@@ -212,7 +212,10 @@ test('offerToUpdatedServer: the card goes into the admin\'s setup chat once, els
   assert.ok(id && id !== setup.id);
   assert.equal(store.getTask(id!)?.title, g.OFFER_TITLE);
   assert.equal(store.getTask(id!)?.owner, 'ann');
-  assert.ok(store.getEvents(id!).some((e) => e.kind === 'ask' && e.proposal?.kind === 'security-mode'));
+  const evs = store.getEvents(id!);
+  assert.ok(evs.some((e) => e.kind === 'ask' && e.proposal?.kind === 'security-mode'));
+  const intro = evs.findIndex((e) => e.kind === 'assistant' && e.text === g.OFFER_INTRO);
+  assert.ok(intro >= 0 && intro < evs.findIndex((e) => e.kind === 'ask'), 'a line above the card says why it is there');
 
   // Declined in the setup, or a mode already chosen: nothing.
   fs.writeFileSync(setupItems, JSON.stringify({ skipped: {}, done: { security: { by: 'agent', at: 1 } }, declined: { security: 1 } }));

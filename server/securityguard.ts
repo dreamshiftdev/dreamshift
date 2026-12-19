@@ -163,6 +163,9 @@ export function proposeGuardMode(taskId: string): string {
 const offeredFile = (dir: string) => path.join(dir, 'offered.json');
 /** The chat the card goes into when the admin's setup chat is gone (not the bot's, which mode full makes). */
 export const OFFER_TITLE = 'Keep this server safe';
+/** The chat's first line, above the card: why Dreamshift asks now, without anyone having asked it. */
+export const OFFER_INTRO =
+  "This server was set up before Server Security existed, so nobody has chosen yet how Dreamshift keeps it safe: it is off for now. Dreamshift asks this once. Each choice is explained on the card below; any answer, Not now too, ends the question. You can change it any time in Settings › Maintenance › Server security.";
 
 /**
  * Whether a server updated from before Server Security (0.5.x) should get the three choices now (#5178). Its setup
@@ -209,6 +212,8 @@ export async function offerToUpdatedServer(dir = SECURITY_DIR, now = Date.now())
     });
     taskId = task.id;
   }
+  // Says why the card is there before it: it comes without anyone asking, often in a chat of its own.
+  addEvent(taskId, { kind: 'assistant', text: OFFER_INTRO });
   proposeGuardMode(taskId);
   updateTask(taskId, { status: 'input', pending: null });
   return taskId;

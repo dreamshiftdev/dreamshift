@@ -422,6 +422,7 @@ struct SuggestBar: View {
         case "bug": return "ladybug"
         case "takeover": return "person.crop.circle.badge.checkmark"
         case "risky-login", "hard-site", "site-blocked": return "exclamationmark.triangle"
+        case "security-mode": return "checkmark.shield"
         default: return "desktopcomputer"
         }
     }
@@ -453,6 +454,10 @@ struct SuggestBar: View {
             // A Bot takeover changes whose Bot it is: what that means stays on the card.
             if event.proposal?.kind == "takeover" || warns, let c = event.context, !c.isEmpty {
                 Text(event.proposal?.kind == "site-blocked" ? (c.components(separatedBy: "\n\n").first ?? c) : c).font(.caption).foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
+            }
+            // Server Security's three choices (server/securityguard.ts proposeGuardMode): what each one does, in full.
+            if event.proposal?.kind == "security-mode", let c = event.context, !c.isEmpty {
+                Markdown(text: c, card: true).font(.caption).foregroundStyle(Palette.inkMuted)
             }
             // Wraps onto a second row when the buttons do not fit (a bug report offer has four).
             FlowLayout(spacing: 6) {

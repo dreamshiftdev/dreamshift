@@ -4,6 +4,8 @@
 .bot-form .bot-field input { height: auto; }
 /* A Bot takeover card says in full what taking it over means (no line clamp). */
 .dock-suggest-why.full { display: block; -webkit-line-clamp: unset; }
+/* A suggestion card whose choices need their explanation (Server Security's three modes): the context in full. */
+.dock-suggest-md { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-muted); overflow-wrap: anywhere; }
 
 /* Bot stat tiles fold by the chat's own width, not the window's (the sidebar and side panel take their share). */
 .bot-tiles-wrap { container-type: inline-size; container-name: bottiles; }
