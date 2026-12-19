@@ -2079,7 +2079,9 @@ export function register(router: Router) {
           } catch (e) {
             console.error(`[move-job] state file: ${(e as Error).message}`);
           }
-          updateTask(into.id, { workflow: { jobs: [...there, { ...job, cron, stateTaskId: undefined, paused: null, failures: 0 }] } });
+          // A paused job stays paused (and keeps its failures): its next run was not moved on while it was paused, so
+          // unpausing here would run it at once on the other account, before the person looked at it (resume-job).
+          updateTask(into.id, { workflow: { jobs: [...there, { ...job, cron, stateTaskId: undefined, ...(job.paused ? {} : { paused: null, failures: 0 }) }] } });
           const left = jobs.filter((j) => j.id !== job.id);
           updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
           const name = job.title || job.cron;
