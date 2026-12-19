@@ -35,6 +35,17 @@ test('MEMORY.md: server order, newer side wins per file, Mac-only lines appended
   assert.equal(mergeIndex(server, mac, false), '# Memory\n- [A](a.md) — a old\n- [B](b.md) — b\n- [S](s.md) — only server\n- [M](m.md) — only mac\n')
 })
 
+test("MEMORY.md: a note's line comes from the side with the newer note, also when the other side's index is newer", () => {
+  const p = pair()
+  put(p.server, 'office.md', fm('office', 'Hamburg'), T + 60_000)
+  put(p.server, 'MEMORY.md', '- [Office](office.md) — Hamburg\n', T + 60_000)
+  put(p.mac, 'office.md', fm('office', 'Berlin'), T)
+  put(p.mac, 'coffee.md', fm('coffee', 'flat white'), T + 120_000)
+  put(p.mac, 'MEMORY.md', '- [Office](office.md) — Berlin\n- [Coffee](coffee.md) — flat white\n', T + 120_000)
+  syncSides(...sides(p), { stateFile: p.state, target: 't' })
+  for (const d of [p.mac, p.server]) assert.equal(read(d, 'MEMORY.md'), '- [Office](office.md) — Hamburg\n- [Coffee](coffee.md) — flat white\n')
+})
+
 test('plan: newer wins, tie goes to the server, one-sided files copied, known ones gone on one side are deletions', () => {
   const f = (sha, mtimeMs) => ({ sha, mtimeMs })
   const plan = planSync(
