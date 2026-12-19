@@ -36,17 +36,23 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
   const [data, setData] = useState<Agenda | null>(() => kept.get(key)?.v ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The newest request owns the data, the cache and the spinner: a slow first read must not overwrite a Refresh
+  // (the same day too, which the day check alone did not tell apart).
+  const seq = useRef(0);
   const load = (fresh = false) => {
     const reqDay = day;
+    const id = ++seq.current;
+    const newest = () => id === seq.current;
     setBusy(true);
     setError(null);
     api.inboxCalendar(reqDay, tz, fresh).then(
       (v) => {
+        if (!newest()) return;
         kept.set(`${v.tz}|${v.day}`, { at: Date.now(), v });
         if (v.day === dayRef.current) setData(v);
       },
-      (e) => { if (reqDay === dayRef.current) setError((e as Error).message); },
-    ).finally(() => { if (reqDay === dayRef.current) setBusy(false); });
+      (e) => { if (newest() && reqDay === dayRef.current) setError((e as Error).message); },
+    ).finally(() => { if (newest() && reqDay === dayRef.current) setBusy(false); });
   };
   useEffect(() => {
     const k = kept.get(key);
