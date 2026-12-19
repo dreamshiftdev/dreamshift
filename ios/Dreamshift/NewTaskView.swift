@@ -918,9 +918,12 @@ struct NotificationsView: View {
                 Section {
                     ForEach(Push.kinds) { k in
                         Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(k.title)
-                                Text(k.detail).font(.caption).foregroundStyle(.secondary)
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                kindMark(k.id)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(k.title)
+                                    Text(k.detail).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
                         .tint(Palette.live)
@@ -938,6 +941,16 @@ struct NotificationsView: View {
         }
         .fileImporter(isPresented: $pickingSound, allowedContentTypes: [.audio]) { result in
             if case .success(let url) = result { Task { await uploadSound(url) } }
+        }
+    }
+
+    private static let markKind: [String: StatusKind] = ["question": .ask, "approval": .approve, "done": .done, "problem": .failed, "reminder": .later, "todo": .todo]
+    /// The mark a chat of this kind carries in the list (ChatMark; web Settings.tsx KIND_MARK): a plug for logins.
+    @ViewBuilder private func kindMark(_ id: String) -> some View {
+        if let kind = Self.markKind[id] {
+            StatusMark(kind, size: .inline)
+        } else {
+            Image(systemName: "powerplug").foregroundStyle(Palette.inkMuted).frame(width: 20, height: 20).accessibilityHidden(true)
         }
     }
 

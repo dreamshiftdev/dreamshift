@@ -2438,8 +2438,9 @@ struct TaskChat: View {
             // effect from the next message (server/routes/tasks.ts).
             Section {
                 ForEach(places) { p in
-                    Button { move(to: p, t) } label: {
-                        if p.id == (t.place ?? "mac") { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
+                    // Ticked by the menu while it is the current one; each with its kind icon (IconCells PlaceItem.symbol).
+                    Toggle(isOn: Binding(get: { p.id == (t.place ?? "mac") }, set: { if $0 { move(to: p, t) } })) {
+                        Label(p.name, systemImage: p.symbol)
                     }
                 }
             } header: { Text(tr("Runs on")) }

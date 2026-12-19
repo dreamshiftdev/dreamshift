@@ -808,6 +808,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             val m = runCatching { api.me() }.getOrNull() ?: return@launch
             if (!isActive || pairing.value != p || me.value != null) return@launch
             me.value = m
+            dev.taskdesk.mobile.ui.PlaceHost.server = m.multiplayer
             cache.saveMe(m)
             savedMe.value = m
             readTeam(api)
@@ -1120,7 +1121,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun loadMe() {
         val p = pairing.value ?: return
-        viewModelScope.launch { runCatching { me.value = Api(p).me() } }
+        viewModelScope.launch { runCatching { me.value = Api(p).me().also { dev.taskdesk.mobile.ui.PlaceHost.server = it.multiplayer } } }
     }
 
     /** True while Refresh asks the server for new numbers (the button shows it). */

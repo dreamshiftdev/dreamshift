@@ -1550,6 +1550,20 @@ struct TaskListView: View {
                 Button(tr("Pin"), systemImage: "pin") { Haptics.selection(); Task { await store.setPin(t, true) } }
             }
         }
+        // Priority, the ⚡ the row shows: off in one tap, on with the chat menu's choices (TaskDetailView, web
+        // SessionMenu.tsx).
+        if t.bot == nil && t.status != "archived" {
+            if t.isPriority {
+                Button(tr("Priority off"), systemImage: "bolt") { setPriority(t, nil) }
+            } else {
+                Menu {
+                    Button(tr("Until I turn it off")) { setPriority(t, 0) }
+                    Button(tr("For 1 hour")) { setPriority(t, 60) }
+                    Button(tr("For 2 hours")) { setPriority(t, 120) }
+                    Button(tr("For 4 hours")) { setPriority(t, 240) }
+                } label: { Label(tr("Priority"), systemImage: "bolt") }
+            }
+        }
         if t.status != "archived" {
             if store.isUnread(t) {
                 Button(tr("Mark as read"), systemImage: "envelope.open") { Task { await store.markSeen(t, unread: false) } }
@@ -1603,6 +1617,19 @@ struct TaskListView: View {
         }
         if own {
             Button(tr("Delete"), systemImage: "trash", role: .destructive) { deleting = t }.disabled(store.offline)
+        }
+    }
+
+    /// Priority on (`minutes`: 0 = until turned off) or off (nil), as the open chat's menu sets it (TaskDetailView).
+    private func setPriority(_ t: TaskItem, _ minutes: Int?) {
+        let st = store
+        var body: [String: Any] = ["on": minutes != nil]
+        if let minutes, minutes > 0 { body["minutes"] = minutes }
+        Haptics.selection()
+        Task {
+            if await st.run(t.id, "priority", body: body) {
+                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
+            }
         }
     }
 

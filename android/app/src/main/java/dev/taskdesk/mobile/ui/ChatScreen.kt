@@ -1424,7 +1424,8 @@ private fun ChatOverflowMenu(
                 val here = pl.id == ChatMenu.current(task)
                 DropdownMenuItem(
                     text = { Text(pl.name) },
-                    leadingIcon = { if (here) Icon(Icons.Filled.Check, tr("Current")) else Spacer(Modifier.size(24.dp)) },
+                    leadingIcon = { PlaceIcon(pl) },
+                    trailingIcon = if (here) ({ Icon(Icons.Filled.Check, tr("Current"), Modifier.size(IconSize.row)) }) else null,
                     enabled = !offline,
                     onClick = { onDismiss(); if (!here) actions.act("place", mapOf("place" to pl.id)) {} },
                 )

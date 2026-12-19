@@ -207,6 +207,8 @@ fun TaskListScreen(
     onPin: ((TaskItem, Boolean) -> Unit)? = null,
     /** Mark a task read or unread for me (a row's long press). */
     onSeen: ((TaskItem, Boolean) -> Unit)? = null,
+    /** Priority on for some minutes (null: until turned off) or off (a row's long press, Store.setPriority). */
+    onPriority: ((TaskItem, Boolean, Int?) -> Unit)? = null,
     /** The archive comes in pages (Store.loadArchive): more wait, and how to load the next one. */
     archiveMore: Boolean = false,
     archiveLoading: Boolean = false,
@@ -449,6 +451,7 @@ fun TaskListScreen(
                             onRename = if (own && onRename != null) ({ renameText = t.title; renamingTask = t }) else null,
                             onMoveProject = if (canMove) ({ movingTask = t }) else null,
                             onLater = if (own && onRemindAt != null && (t.remindAt ?: 0.0) <= System.currentTimeMillis() && t.status != "archived") ({ remindingTask = t }) else null,
+                            priority = if (onPriority != null && !t.isBot && t.status != "archived") ({ on, minutes -> onPriority(t, on, minutes) }) else null,
                         ) { menu ->
                             val offerFrom = if (dev.taskdesk.mobile.Cards.offeredToMe(t.ownerOffer, t.status, viewer.person)) (t.ownerOffer?.from?.let { people[it]?.name ?: it } ?: "") else null
                             TaskRow(t, v, unread = unread, owner = if (offerFrom != null) null else dev.taskdesk.mobile.PeopleRules.rowOwner(t, viewer, people, everyone), offerFrom = offerFrom, query = query, onClick = { onOpen(t.id) }, onLongClick = menu)
@@ -975,9 +978,13 @@ private fun SwipeRow(
     onRename: (() -> Unit)? = null,
     onMoveProject: (() -> Unit)? = null,
     onLater: (() -> Unit)? = null,
+    priority: ((Boolean, Int?) -> Unit)? = null,
     content: @Composable (menu: (() -> Unit)?) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    // Priority's choices open under it (the web's submenu) until the menu closes.
+    var priorityOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(menu) { if (!menu) priorityOpen = false }
     val haptic = LocalHapticFeedback.current
     var delete by remember(t.id) { mutableStateOf(false) }
     if (delete && act != null) DeleteChatDialog(t, { delete = false }) { act(t, "delete") }
@@ -985,6 +992,17 @@ private fun SwipeRow(
         if (pin != null) DropdownMenuItem(text = { Text(if (pinned) tr("Unpin") else tr("Pin")) }, onClick = { menu = false; pin(t, !pinned) })
         if (seen != null) DropdownMenuItem(text = { Text(if (unread) tr("Mark as read") else tr("Mark as unread")) }, onClick = { menu = false; seen(t, !unread) })
         if (onMoveProject != null) DropdownMenuItem(text = { Text(tr("Move to project")) }, onClick = { menu = false; onMoveProject() })
+        // Priority (the row's amber bolt): on, one item to turn it off; off, the timed choices.
+        if (priority != null) {
+            val bolt: @Composable () -> Unit = { Icon(Glyphs.Bolt, null, tint = LocalPalette.current.amber, modifier = Modifier.size(IconSize.row)) }
+            if (t.isPriority()) DropdownMenuItem(text = { Text(tr("Priority off")) }, leadingIcon = bolt, onClick = { menu = false; priority(false, null) })
+            else {
+                DropdownMenuItem(text = { Text(tr("Priority")) }, leadingIcon = bolt, onClick = { priorityOpen = !priorityOpen })
+                if (priorityOpen) Priority.CHOICES.forEach { c ->
+                    DropdownMenuItem(text = { Text(c.label) }, leadingIcon = { Spacer(Modifier.size(IconSize.row)) }, onClick = { menu = false; priority(true, c.minutes.takeIf { it > 0 }) })
+                }
+            }
+        }
     }
     if (act == null) {
         // A teammate's task: no swipes, only Pin / Mark read / Move to project in the long-press menu.

@@ -892,6 +892,7 @@ class MainActivity : ComponentActivity() {
             whoShown = personal.whoShown(Viewer.of(listMe).shared), smartOrder = personal.smartOrder, botsOn = botsOn,
             hidden = hiddenRows, updating = updating, refreshing = refreshing,
             onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin, onSeen = store::markSeen,
+            onPriority = { t, on, minutes -> store.setPriority(t.id, on, minutes) },
             archiveMore = archiveMore,
             archiveLoading = counts == null && pairing?.isDemo == false,
             archiveTotal = if (pairing?.isDemo == true) archiveKey.size else counts?.total,
