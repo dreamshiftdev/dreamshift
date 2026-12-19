@@ -4,8 +4,11 @@ import SwiftUI
 /// or the legacy SwiftUI `VStack`. Read once per opened chat (in `ChatModel.init`), never flipped mid-chat.
 /// Launch argument `-chatListLazy 1|0` overrides `defaultOn` through `UserDefaults`'s `NSArgumentDomain`.
 enum ChatListMode {
-    /// Flipped to TestFlight / `true` in a follow-up PR once CI hold, typing and screenshot-diff gates pass.
-    static let defaultOn = false
+    /// Enabled by default on TestFlight builds (`sandboxReceipt`) after CI hold, typing A/B and screenshot-diff gates
+    /// passed; App Store builds keep the legacy VStack until TestFlight telemetry confirms stability.
+    static var defaultOn: Bool {
+        Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    }
 
     static var lazy: Bool {
         if let v = UserDefaults.standard.object(forKey: "chatListLazy") {
