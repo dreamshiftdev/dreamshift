@@ -246,3 +246,10 @@ test('mask: short values hide fully, longer ones keep two characters', () => {
   assert.equal(mask('abcdefghij'), 'ab********')
   assert.equal(mask('abcdefghijklmno'), 'ab********')
 })
+
+test('the denylist finds a name of several words that has a hyphen or an apostrophe in it', () => {
+  const d = parseDenylist([denyLine('Anna-Lena Quorn', 'person'), denyLine("Zed O'Quorn", 'person')].join('\n'))
+  const r = text => scanText(text, { config, deny: d }).map(f => f.rule)
+  assert.deepEqual(r('Thanks, Anna-Lena Quorn!'), ['private-denylist'])
+  assert.deepEqual(r("Thanks, Zed O'Quorn!"), ['private-denylist'])
+})
