@@ -371,10 +371,12 @@ internal fun SwitchRow(title: String, sub: String?, on: Boolean, enabled: Boolea
 
 /** A line that only says how something is (no action). */
 @Composable
-internal fun InfoRow(title: String, value: String, loading: Boolean = false) {
+internal fun InfoRow(title: String, value: String, loading: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = p.ink, modifier = Modifier.padding(end = 12.dp))
+        // The icon of the list column that says the same (a key's "Used by": the terminal), so the column reads.
+        if (icon != null) Icon(icon, null, Modifier.padding(end = 6.dp).size(16.dp), tint = p.inkFaint)
         Text(value, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.weight(1f).shimmer(loading), textAlign = TextAlign.End)
     }
 }

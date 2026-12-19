@@ -594,6 +594,7 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
                     LEVELS.forEach { (id, label) ->
                         Row(Modifier.fillMaxWidth().clickable { level = id }, verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(level == id, { level = id })
+                            Icon(LineIcons.level(id), null, Modifier.padding(end = 6.dp).size(16.dp), tint = p.inkMuted)
                             Text(tr(label))
                         }
                     }

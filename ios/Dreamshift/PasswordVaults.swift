@@ -575,12 +575,13 @@ struct PwItemEditor: View {
                 if let e = s.error { Section { Text(e).foregroundStyle(.red).font(.subheadline) } }
                 if item == nil {
                     Section {
+                        // The kinds carry the icons of the vault list's count columns (key, card, note), like the web's
+                        // Login / Card / Note. A segmented control shows an icon or a word, not both: a menu, like Agents.
                         Picker(tr("Kind"), selection: $kind) {
-                            Text(tr("Login")).tag("login")
-                            Text(tr("Card")).tag("card")
-                            Text(tr("Note")).tag("note")
+                            Label(tr("Login"), systemImage: "key").tag("login")
+                            Label(tr("Card"), systemImage: "creditcard").tag("card")
+                            Label(tr("Note"), systemImage: "note.text").tag("note")
                         }
-                        .pickerStyle(.segmented)
                     }
                 }
                 Section {
