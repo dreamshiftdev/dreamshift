@@ -32,7 +32,7 @@ import {
   usePicks,
   type CardRef,
 } from "./Chat.tsx";
-import { doneSteps, foldLine, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
+import { doneSteps, fieldTabTarget, foldLine, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
 import { approvalGone, clock, isSameDay, openApproval, useMinuteTick } from "./approval.ts";
 import { I } from "./icons.tsx";
 import { VoiceError, VoiceMic, useVoice } from "./Voice.tsx";
@@ -521,6 +521,15 @@ function CardFieldRow({ task, card, field, index, count, value, on, can, onPoint
             onFocus={onPoint}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => {
+              if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                const to = fieldTabTarget(index, count, e.shiftKey);
+                const next = to === null ? null : document.getElementById(`${task}-${card}-field-${to}`);
+                if (next) {
+                  e.preventDefault();
+                  next.focus();
+                }
+                return;
+              }
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
               if (long && !e.metaKey && !e.ctrlKey) return;
               if (e.metaKey || e.ctrlKey) return; // ⌘↵ sends the card (useModEnter)

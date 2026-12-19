@@ -145,6 +145,14 @@ export function cardFolded(cardId: string, sent: number, f: CardFold): boolean {
 }
 
 /** What the folded line of the open card says. `t`: the app's translator (Dock.tsx passes useT's). */
+/** Tab and Shift+Tab in a card's form field go to the next or the previous field (#5733): the field's mic sits between
+ *  them in the page, and a letter typed after Tab landed on the mic ran the chat's one-key shortcuts (E archived the
+ *  chat). Null at the ends: there the browser's own Tab order goes on (to Send, or before the form). */
+export function fieldTabTarget(index: number, count: number, back: boolean): number | null {
+  const to = back ? index - 1 : index + 1;
+  return to >= 0 && to < count ? to : null;
+}
+
 export function foldLineText(card: AskEv | DoneEv, t: (k: string, v?: Record<string, string>) => string = (k, v) => k.replace(/\{(\w+)\}/g, (_, n) => v?.[n] ?? '')): string {
   if (card.kind === 'done') return t('Done · {text}', { text: firstLine(card.summary) });
   if (card.proposal?.kind === 'risky-login' || card.proposal?.kind === 'hard-site' || card.proposal?.kind === 'site-blocked') return t('Dreamshift warns · {text}', { text: firstLine(card.question) });
