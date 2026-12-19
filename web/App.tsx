@@ -66,6 +66,7 @@ import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRow
 import { ago, duration, folderName } from "./md.tsx";
 import { agoText, dayMonth } from "./ago.ts";
 import { ServerSecurity } from "./ServerSecurity.tsx";
+import { StartAtSignIn } from "./StartAtSignIn.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { cronText, nextRunText, Panel, schedTitle } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
@@ -7577,6 +7578,7 @@ export function App() {
               </SetRow>
               {featureSwitch("developer")}
               <SetSwitch label={tr("Agents may use the clipboard")} tip={tr("An agent puts text you will paste (a command, a draft, an address) into the clipboard of the device you use: at once in the desktop app and the phone app, with a Copy button (⌥⇧C) in a browser; never passwords or codes; all your devices")} on={clipboardOn} onChange={toggleClipboard} />
+              <StartAtSignIn />
             </SetGroup>
             <SetGroup title={tr("Sidebar")} note={tr("These switches control which rows can appear in the sidebar on this device.")}>
               {SIDEBAR_GROUP_ROWS.map((row) => (

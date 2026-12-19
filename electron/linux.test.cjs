@@ -40,6 +40,49 @@ test('autostartPlan: writes it, keeps it when turned off or already right', () =
   assert.equal(linux.autostartPlan(want.replace('X-GNOME-Autostart-enabled=true', 'X-GNOME-Autostart-enabled=false'), '/x/T.AppImage'), null);
 });
 
+test('autostartSwitch: Settings › App › Start at sign-in turns the entry off the way the desktops do, and on again (#5582)', () => {
+  const want = linux.desktopEntry({ exec: '/x/T.AppImage', autostart: true });
+  const off = linux.autostartSwitch(want, '/x/T.AppImage', false);
+  assert.match(off, /^Hidden=true$/m);
+  assert.match(off, /^X-GNOME-Autostart-enabled=false$/m);
+  assert.doesNotMatch(off, /X-GNOME-Autostart-enabled=true/);
+  assert.equal(linux.autostartOff(off), true);
+  // Every start keeps it off (integrate's plan), and a second off changes nothing.
+  assert.equal(linux.autostartPlan(off, '/x/T.AppImage'), null);
+  assert.equal(linux.autostartSwitch(off, '/x/T.AppImage', false), null);
+  // Turned off in the desktop's own settings: left as the desktop wrote it.
+  assert.equal(linux.autostartSwitch(`${want}Hidden=true\n`, '/x/T.AppImage', false), null);
+  // No entry yet: off writes one that is off, so the next start does not add it.
+  assert.equal(linux.autostartOff(linux.autostartSwitch(null, '/x/T.AppImage', false)), true);
+  // On: the plain entry, whatever was there; nothing to write when it is already right.
+  assert.equal(linux.autostartSwitch(off, '/x/T.AppImage', true), want);
+  assert.equal(linux.autostartSwitch('Hidden=true\n', '/x/T.AppImage', true), want);
+  assert.equal(linux.autostartSwitch(null, '/x/T.AppImage', true), want);
+  assert.equal(linux.autostartSwitch(want, '/x/T.AppImage', true), null);
+});
+
+test('setAutostart and autostartOn: the switch writes the file, and integrate keeps what the person chose', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-linux-'));
+  const env = { APPIMAGE: path.join(home, 'Taskdesk-x86_64.AppImage') };
+  const file = linux.autostartFile(env, home);
+  assert.equal(file, path.join(home, '.config/autostart/taskdesk.desktop'));
+  assert.equal(linux.autostartOn({ env, home }), false, 'no entry: not on');
+  linux.integrate({ kind: 'appimage', env, home, run: () => {} });
+  assert.equal(linux.autostartOn({ env, home }), true);
+  assert.equal(linux.setAutostart({ kind: 'appimage', on: false, env, home }), false);
+  assert.match(fs.readFileSync(file, 'utf8'), /^Hidden=true$/m);
+  linux.integrate({ kind: 'appimage', env, home, run: () => {} });
+  assert.equal(linux.autostartOn({ env, home }), false, 'the next start keeps it off');
+  assert.equal(linux.setAutostart({ kind: 'appimage', on: true, env, home }), true);
+  assert.equal(fs.readFileSync(file, 'utf8'), linux.desktopEntry({ exec: env.APPIMAGE, autostart: true }));
+  // XDG_CONFIG_HOME is where the entry goes when it is set.
+  const cfg = path.join(home, 'cfg');
+  assert.equal(linux.setAutostart({ kind: 'deb', on: false, env: { XDG_CONFIG_HOME: cfg }, home }), false);
+  assert.match(fs.readFileSync(path.join(cfg, 'autostart/taskdesk.desktop'), 'utf8'), /^Exec=\/usr\/bin\/taskdesk-desktop$/m);
+  // The zip (a plain folder) has no sign-in start, so there is nothing to switch.
+  assert.throws(() => linux.setAutostart({ kind: 'portable', on: true, env: {}, home }), /cannot start at sign-in/);
+});
+
 test('protocolUrl and launcher', () => {
   assert.equal(linux.protocolUrl(['/opt/Taskdesk/taskdesk', '--no-sandbox', 'taskdesk://tile']), 'taskdesk://tile');
   assert.equal(linux.protocolUrl(['x', 'https://example.com']), null);

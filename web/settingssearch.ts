@@ -147,6 +147,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "app", label: "Appearance", words: "theme dark mode light mode white night system colors colours darstellung dunkel hell" }, // i18n-ignore
   { section: "app", label: "Developer tools", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
   { section: "app", label: "Agents may use the clipboard", words: "clipboard copy paste clipboard_set agent text copy button" }, // i18n-ignore
+  { section: "app", label: "Start at sign-in", words: "autostart login item startup boot launch open at login sign in start automatically", only: ["electron"] }, // i18n-ignore
   { section: "app", label: "Sidebar", words: "hidden rows hide show unhide restore navigation" }, // i18n-ignore
   ...SIDEBAR_GROUP_ROWS.map((row): SettingsEntry => ({ section: "app", label: SIDE_ROW_NAME[row], group: "Sidebar", words: "sidebar hide show unhide restore" })), // i18n-ignore
   { section: "app", label: "Links", words: "open links browser" }, // i18n-ignore

@@ -45,6 +45,7 @@ const deviceKey = require('./devicekey.cjs');
 const cuaDriver = require('./cuadriver.cjs');
 const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
+const { startAtLogin } = require('./startatlogin.cjs');
 const mesh = require('./mesh.cjs');
 const watch = require('./watch.cjs');
 const chromeRelay = require('./chromerelay.cjs');
@@ -1043,6 +1044,19 @@ ipcMain.handle('app:start-at-login', (e) => {
   if (!MAC || !app.getPath('exe').includes('/Applications/')) return false;
   if (!app.getLoginItemSettings().openAtLogin) app.setLoginItemSettings({ openAtLogin: true });
   return true;
+});
+// Settings › App › Start at sign-in (#5582, startatlogin.cjs): { on } for the switch, or null where this copy cannot
+// start at sign-in (no row then). Only the app's own page asks or changes it.
+const signInStart = () => startAtLogin({ app, execPath: app.getPath('exe'), linuxKind: LINUX_KIND, env: { ...process.env, APPIMAGE } });
+ipcMain.handle('app:login-item', (e) => {
+  if (!fromOurPage(e)) throw new Error('not allowed');
+  const s = signInStart();
+  return s.available ? { on: s.get() } : null;
+});
+ipcMain.handle('app:set-login-item', (e, on) => {
+  if (!fromOurPage(e)) throw new Error('not allowed');
+  const s = signInStart();
+  return s.available ? { on: s.set(on === true) } : null;
 });
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromOurPage(e) ? updProgress : null));

@@ -249,7 +249,8 @@ beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desk
   or [Taskdesk-aarch64.AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-aarch64.AppImage).
   Put it where it stays (for example `~/Applications`), `chmod +x` it and start it. On its first start it adds itself
   to the app menu (`~/.local/share/applications/taskdesk.desktop`, with the icon and the `taskdesk://` handler) and to
-  the sign-in start (`~/.config/autostart/taskdesk.desktop`); both follow the file when you move it. It needs FUSE
+  the sign-in start (`~/.config/autostart/taskdesk.desktop`); both follow the file when you move it. Settings › App ›
+  Start at sign-in turns the sign-in start off and on again (on the Mac and Windows too). It needs FUSE
   (`fuse3` or `libfuse2`, there on most desktops). Where the system forbids unprivileged user namespaces (Ubuntu 24.04+)
   it starts without Chromium's sandbox, since an AppImage cannot carry the setuid helper; the .deb/.rpm keep it.
   Its files exist only while it runs: Claude Code's hooks, status line and connectors and the `taskdesk` command go
