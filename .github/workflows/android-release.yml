@@ -106,7 +106,7 @@ jobs:
           # Play's "What's new" (at most 500 characters): the android/ commits since the last release.
           mkdir -p "$RUNNER_TEMP/whatsnew"
           { if [ -n "$last" ]; then git log --format='- %s' "$last"..HEAD -- android/; else echo "- First release"; fi; } \
-            | sed -E 's/ \(#[0-9]+\)$//; s/^- Android: /- /' | head -c 490 > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
+            | sed -E 's/ \(#[0-9]+\)$//; s/^- Android: /- /' | node -e 'process.stdout.write(require("node:fs").readFileSync(0, "utf8").slice(0, 490).replace(/\p{Surrogate}$/u, ""))' > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
           [ -s "$RUNNER_TEMP/whatsnew/whatsnew-en-US" ] || echo "- Small fixes" > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
           cat "$RUNNER_TEMP/whatsnew/whatsnew-en-US" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

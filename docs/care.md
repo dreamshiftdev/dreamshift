@@ -117,7 +117,7 @@ Report problems in Dreamshift › Off.
 
 ## On the phone
 
-The iPhone and Android apps have the same page, Settings › Maintenance (`ios/Taskdesk/CareView.swift`, Android
+The iPhone and Android apps have the same page, Settings › Maintenance (`ios/Dreamshift/CareView.swift`, Android
 `ui/CarePage.kt`): the update line (a tap opens the Server page with Update now), Repair failures at once, Nightly care,
 Report problems in Dreamshift, the last nightly run (a tap opens its chat), Bug reports and the failures of the last 7 days
 (a tap opens the chat, a long press the upstream report). Their words come from the same rules as the web's

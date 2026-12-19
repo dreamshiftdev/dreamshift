@@ -363,6 +363,33 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         }
     }
 
+    /** Settings › Your computer › Keep awake (POST /api/mac/awake): toggles keep awake on a paired computer. */
+    fun setMacAwake(c: MacPage.Paired, on: Boolean) {
+        val a = api ?: return
+        val key = "awake-${c.id}"
+        if (busy.value == key) return
+        val before = mac.value
+        val ready = c.info?.awake?.ready ?: (c.platform != "mac")
+        mac.value = before?.copy(macs = before.macs.map { m -> if (m.id == c.id) m.copy(info = (m.info ?: MacPage.Paired.Info()).copy(awake = MacPage.Paired.Awake(on, ready))) else m })
+        busy.value = key
+        scope.launch {
+            try {
+                val r = json.parseToJsonElement(a.call("/api/mac/awake", "POST", mapOf("on" to on, "mac" to c.id))).jsonObject
+                val aw = r["awake"]?.jsonObject
+                val updated = MacPage.Paired.Awake(
+                    on = aw?.get("on")?.jsonPrimitive?.booleanOrNull ?: on,
+                    ready = aw?.get("ready")?.jsonPrimitive?.booleanOrNull ?: ready,
+                )
+                mac.value = mac.value?.let { cur -> cur.copy(macs = cur.macs.map { m -> if (m.id == c.id) m.copy(info = (m.info ?: MacPage.Paired.Info()).copy(awake = updated)) else m }) }
+            } catch (e: Exception) {
+                mac.value = before
+                note.value = Note(false, e.message ?: tr("Failed."))
+            } finally {
+                if (busy.value == key) busy.value = null
+            }
+        }
+    }
+
     /**
      * "I'm closing my computer" (server/closing.ts, POST /api/mac/closing): every task there moves to the server; the
      * answer says how many move and how many of them were working (the iPhone's Your computer page does the same).

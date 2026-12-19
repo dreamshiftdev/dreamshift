@@ -280,14 +280,14 @@ if [ "$CHANNEL" = stable ] || [ "$CHANNEL" = beta ]; then
   esac
 fi
 
-# A failed install leaves the checkout on the new commit while the old one still runs: --auto installs it again, at
-# once when the admin asks, else at most once an hour (a broken release does not install every 5 minutes).
+# A failed install leaves the checkout on the new commit while the old one still runs: a run by hand and Update now
+# install it again at once, the timer at most once an hour (a broken release does not install every 5 minutes).
 RETRY=0
 LIVE="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
-if [ "$AUTO" = 1 ] && [ -n "$LIVE" ] && [ "$LIVE" != "$(git_root rev-parse HEAD)" ]; then
+if [ -n "$LIVE" ] && [ "$LIVE" != "$(git_root rev-parse HEAD)" ]; then
   FAILED_AT="$(cat "$STATE_DIR/failed-at" 2>/dev/null || echo 0)"
   case "$FAILED_AT" in '' | *[!0-9]*) FAILED_AT=0 ;; esac
-  if [ "$NOW" = 1 ] || [ $(( $(date +%s) - FAILED_AT )) -ge 3600 ]; then RETRY=1; fi
+  if [ "$AUTO" = 0 ] || [ "$NOW" = 1 ] || [ $(( $(date +%s) - FAILED_AT )) -ge 3600 ]; then RETRY=1; fi
 fi
 if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "$RETRY" = 1 ]; then
   echo "$(date '+%F %T') Installing $BEFORE again (the last install did not finish)"

@@ -43,6 +43,22 @@ test('a renamed Settings row keeps its gap; another place, other apps or a reaso
   assert.equal(check(new Map([['page.notifications//Bring Taskdesk to the front', row], ['page.notifications//New row', row]]), {}, was).errors.length, 1);
 });
 
+test('renaming a gap row keeps its gap, but only for the same block, apps and reason', () => {
+  const row = { on: ['web'], missing: ['ios', 'android'], why: 'a window on the computer' };
+  const old = new Map([['page.notifications//Old name', row]]);
+  const compare = (key, entry) => check(new Map([[key, entry]]), {}, old).errors;
+  assert.deepEqual(compare('page.notifications//New name', row), []);
+  assert.equal(compare('page.places//New name', row).length, 1);
+  assert.equal(compare('page.notifications//New name', { ...row, why: 'other' }).length, 1);
+  assert.equal(compare('page.notifications//New name', { ...row, on: ['ios'], missing: ['web', 'android'] }).length, 1);
+  const two = new Map([['page.notifications//A', row], ['page.notifications//B', row]]);
+  assert.equal(check(two, {}, old).errors.length, 2);
+  assert.equal(check(new Map([['new', gap]]), {}, new Map([['old', gap]])).errors.length, 1);
+  // An approved row renamed while its exception is deleted stays an error, not an open gap.
+  const was = { 'page.notifications//Old name': { on: ['web'], why: row.why } };
+  assert.equal(check(new Map([['page.notifications//New name', row]]), {}, old, was).errors.length, 1);
+});
+
 test('an exception must match both sources exactly and be retired with the gap', () => {
   assert.deepEqual(check(entries, register, base), { errors: [], open: [] });
   assert.match(check(entries, {}).errors.join(), /no matching approval/);
@@ -76,8 +92,8 @@ test('mechanism additions, removals and changed review conditions force a new fi
 });
 
 test('new controls and deleted controls surface on every client, ignoring comments and tests', () => {
-  const files = ['web/Menu.tsx', 'ios/Taskdesk/List.swift', 'android/app/src/main/java/Menu.kt', 'electron/start.html'];
+  const files = ['web/Menu.tsx', 'ios/Dreamshift/List.swift', 'android/app/src/main/java/Menu.kt', 'electron/start.html'];
   const changes = ['+ <button>', '- Button {', '+ Modifier.clickable {', '- <button>'];
   const diff = files.map((p, i) => '--- a/' + p + '\n+++ b/' + p + '\n' + changes[i]).join('\n');
-  assert.deepEqual(controlChanges(diff + '\n+++ b/web/Other.tsx\n+ // <button>\n+++ b/ios/TaskdeskTests/Menu.swift\n+ Button {'), files);
+  assert.deepEqual(controlChanges(diff + '\n+++ b/web/Other.tsx\n+ // <button>\n+++ b/ios/DreamshiftTests/Menu.swift\n+ Button {'), files);
 });

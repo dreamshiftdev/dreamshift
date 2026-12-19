@@ -145,7 +145,7 @@ private fun ApproveRow(busy: Boolean, enabled: Boolean = true, label: String = t
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = rememberLazyListState(), onRefresh: (suspend () -> Unit)? = null, content: LazyListScope.() -> Unit) {
+internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = rememberLazyListState(), onRefresh: (suspend () -> Unit)? = null, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
@@ -155,6 +155,8 @@ internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = reme
             TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
+                // A page's own add or menu sits here, top right (Settings › Environments' Add), like ColumnPage's actions.
+                actions = actions,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
@@ -784,6 +786,30 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
                     Text(tr(M.CLOSING))
                     OutlinedButton(onClick = vm::closing, enabled = busy != "closing") { Text(if (busy == "closing") tr("Moving chats…") else tr("I'm closing my computer")) }
                     Text(tr("Every chat on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new chats go there until it connects again."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+            }
+        }
+        if (computers.isNotEmpty()) {
+            item { Head(tr(M.KEEP_AWAKE)) }
+            computers.forEach { c ->
+                item(key = "ma-awake-" + c.id) {
+                    val label = if (computers.size == 1) tr(M.KEEP_AWAKE_ROW) else c.label
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(label)
+                            if (c.online != true) {
+                                HelpText(tr("Your computer is offline"))
+                            } else if (!c.canSwitchAwake) {
+                                HelpText(tr("Update Dreamshift on your computer"))
+                            } else if ((c.info?.awake?.on ?: true) && c.info?.awake?.ready == false) {
+                                HelpText(tr("Needs a one-time step on your computer"))
+                            }
+                        }
+                        if (c.canSwitchAwake) {
+                            val on = c.info?.awake?.on ?: true
+                            Switch(on, { vm.setMacAwake(c, it) }, enabled = busy != "awake-${c.id}", colors = tdSwitchColors())
+                        }
+                    }
                 }
             }
         }

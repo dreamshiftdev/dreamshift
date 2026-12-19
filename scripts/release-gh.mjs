@@ -247,7 +247,7 @@ export function canaryStatus({ branch = BRANCH, commitSha = null, reportPath, ma
 export const CHROME_DIR = 'chrome-extension/extension/'
 
 /** The beta store item's id (CHROME_BETA_ID in server/chromestore.ts at the commit): '' while it does not exist. */
-const chromeBetaId = (sha) => /CHROME_BETA_ID = '([a-p]{32})'/.exec(fileAt('server/chromestore.ts', sha) ?? '')?.[1] ?? ''
+const chromeBetaId = (sha) => /CHROME_BETA_ID(?:\s*:\s*string)?\s*=\s*'([a-p]{32})'/.exec(fileAt('server/chromestore.ts', sha) ?? '')?.[1] ?? ''
 
 /**
  * The Chrome extension of a promotion (release-lib chromeItems): { items: [{ item, version, since }], zip }, items

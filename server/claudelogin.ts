@@ -168,7 +168,11 @@ export const claudeRenewal: RenewAdapter<string> = {
     }
     const next = loginOf(d, Date.now(), login);
     // Removed during the renewal: its secrets do not come back.
-    if (!readFullLogin(l.account)) throw new RenewError('The account was removed.');
+    const now = readFullLogin(l.account);
+    if (!now) throw new RenewError('The account was removed.');
+    // Signed in again meanwhile: the new sign-in's refresh token is the one to keep, not this answer's (made from the
+    // old one, which Claude has rotated away).
+    if (now.refreshToken !== login.refreshToken) throw new RenewError('The sign-in changed during the renewal.');
     writeFullLogin(l.account, next.access, next.login);
     return next.access;
   },

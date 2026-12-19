@@ -117,7 +117,7 @@ body.pane-dragging .app { transition: none; }
 @media (prefers-reduced-motion: no-preference) {
   .rp-launch { transition: transform 240ms var(--rp-spring), box-shadow 200ms var(--ease), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
   .rp-launch svg { transition: color var(--dur-fast) var(--ease), transform 240ms var(--rp-spring); }
-  .rp-launch:hover { transform: translateY(-1.5px); box-shadow: 0 0 0 1px var(--line-soft), var(--shadow-pop); background: var(--surface); }
+  .rp-launch:hover { box-shadow: 0 0 0 1px var(--line-soft), var(--shadow-pop); background: var(--surface); }
   .rp-launch:hover svg { transform: scale(1.06); }
   .rp-launch:active { transform: scale(0.985); transition-duration: 90ms; }
 }

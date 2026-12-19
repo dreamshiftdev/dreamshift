@@ -854,3 +854,32 @@ test('awakeThereOf: keep awake a computer reports, strict booleans', () => {
   assert.deepEqual(mc.awakeThereOf({ on: true, ready: 'yes' }), { on: true, ready: false });
   assert.deepEqual(mc.awakeThereOf({ on: true, ready: true }), { on: true, ready: true });
 });
+
+test('setAwakeOn toggles keep awake on a paired computer over the channel and updates macStatus', async () => {
+  mc.unpair('ann');
+  from = '100.64.0.201';
+  // Offline: refused with 409.
+  const offline = await mc.setAwakeOn('ann', undefined, false);
+  assert.equal(offline.ok, false);
+  if (!offline.ok) assert.equal(offline.status, 409);
+
+  agent.startMacAgent();
+  try {
+    await until('pending', () => mc.macStatus('ann').pending?.id === 'nMac');
+    mc.answerPairing('ann', true, 'nMac');
+    await until('connected with awake cap', () => !!mc.macStatus('ann').macs.find((m) => m.id === 'nMac')?.info?.caps.includes('awake'));
+
+    const off = await mc.setAwakeOn('ann', 'nMac', false);
+    assert.equal(off.ok, true);
+    if (off.ok) assert.equal(off.awake.on, false);
+    assert.equal(mc.macStatus('ann').macs.find((m) => m.id === 'nMac')?.info?.awake?.on, false);
+
+    const on = await mc.setAwakeOn('ann', 'nMac', true);
+    assert.equal(on.ok, true);
+    if (on.ok) assert.equal(on.awake.on, true);
+    assert.equal(mc.macStatus('ann').macs.find((m) => m.id === 'nMac')?.info?.awake?.on, true);
+  } finally {
+    agent.stopMacAgent();
+    mc.unpair('ann');
+  }
+});

@@ -9,6 +9,8 @@ const updater = require('./updater.cjs');
 if (process.platform === 'win32' && updater.handleSquirrelEvent(app)) return;
 // If that hook was cancelled before the shortcuts were written, create them on this start (#1474).
 if (process.platform === 'win32') updater.repairMissingShortcuts(app);
+// Installed apps keeps the icon the first install wrote: an install from before the rename gets Dreamshift's (#5202).
+if (process.platform === 'win32') updater.refreshInstalledIcon(require('node:path').join(__dirname, '..', 'assets', 'Dreamshift.ico'));
 // TASKDESK_* and DREAMSHIFT_* hold the same values before the desktop modules read them (the product is being renamed;
 // envalias.cjs, a copy of kit/lib/envalias.cjs, says which value wins). The service it starts gets both. After the
 // installer hooks above, which must load nothing else.
@@ -1139,8 +1141,14 @@ ipcMain.handle('sound:allowed', (e) => {
 });
 
 app.on('web-contents-created', (_e, contents) => {
-  // Once a quit began, a page's beforeunload cannot stop it halfway (quitguard.cjs).
-  contents.on('will-prevent-unload', (ev) => quitGuard.willPreventUnload(ev));
+  // A page with unsaved changes (beforeunload) asks before it is left, like Chrome; once a quit began it cannot stop it (quitguard.cjs).
+  contents.on('will-prevent-unload', (ev) =>
+    quitGuard.willPreventUnload(ev, () => {
+      const w = BrowserWindow.fromWebContents(contents.hostWebContents || contents);
+      const opts = { type: 'question', message: L('Leave this page?'), detail: L('Changes you made may not be saved.'), buttons: [L('Leave'), L('Stay')], defaultId: 1, cancelId: 1, noLink: true };
+      return (w ? dialog.showMessageBoxSync(w, opts) : dialog.showMessageBoxSync(opts)) === 0;
+    }),
+  );
   contents.on('will-attach-webview', (ev, prefs, params) => {
     delete prefs.preload;
     prefs.nodeIntegration = false;
@@ -2052,14 +2060,29 @@ const item = (en, id, accelerator, local = false) => {
 // userData folder and the safeStorage key, see app.setName at the top), while the name a person reads is "Dreamshift".
 const NAMED_ROLES = new Set(['about', 'hide', 'quit']);
 const role = (r, en, extra = {}) => (i18n.getLang() === 'en' && !NAMED_ROLES.has(r) ? { role: r, ...extra } : { role: r, label: L(en), ...extra });
+// About: our own dialog on every platform, with the active brand's name, icon and title (appversion.cjs aboutDialog).
+function showAbout() {
+  const label = L(currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift');
+  const opts = appVersion.aboutDialog(appVersion.readShown(app), brand.brandTitle(currentBrand), label);
+  try {
+    const img = nativeImage.createFromPath(brand.brandIconPath(APP_ROOT, currentBrand, process.platform));
+    if (!img.isEmpty()) opts.icon = img;
+  } catch {}
+  const parent = appVersion.aboutParent(process.platform, win);
+  void (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts)).catch(() => {});
+}
+const aboutItem = () => ({ label: L(currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift'), click: showAbout });
 
 // "Run on your computer" on Windows and Linux (computeragent.cjs): this app is the computer's end of the server's
 // channel while it shows a server. The Mac's local service does this on a Mac (server/macagent.ts).
 let computer = null;
 let awakeBlockId = null;
-function setComputerAwake(busy) {
-  if (busy && awakeBlockId === null) awakeBlockId = powerSaveBlocker.start('prevent-app-suspension');
-  else if (!busy && awakeBlockId !== null) {
+let computerBusy = false;
+let computerKeepAwake = readPrefs().keepAwake !== false;
+function applyComputerAwake() {
+  const want = computerBusy && computerKeepAwake;
+  if (want && awakeBlockId === null) awakeBlockId = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!want && awakeBlockId !== null) {
     try {
       if (powerSaveBlocker.isStarted(awakeBlockId)) powerSaveBlocker.stop(awakeBlockId);
     } catch {
@@ -2067,6 +2090,10 @@ function setComputerAwake(busy) {
     }
     awakeBlockId = null;
   }
+}
+function setComputerAwake(busy) {
+  computerBusy = !!busy;
+  applyComputerAwake();
 }
 function computerLabel() {
   const s = computer?.status().state;
@@ -2238,6 +2265,16 @@ function startComputer() {
     channel: { get: () => ownChannel.now(), set: (c) => updater.setUpdateChannel(c) },
     // Settings › Maintenance › Your computers › Update now on the web or the phone: this app's own update.
     update: { now: remoteUpdate, feed: () => updProgress, available: updateAvailable },
+    // Settings › Your computer › Keep awake on the web or the phone: whether this app holds powerSaveBlocker while busy.
+    awake: {
+      get: () => ({ on: computerKeepAwake, ready: true }),
+      set: (on) => {
+        computerKeepAwake = !!on;
+        setPref('keepAwake', computerKeepAwake);
+        applyComputerAwake();
+        return { on: computerKeepAwake, ready: true };
+      },
+    },
     // The Chrome relay's port on the Dreamshift network: the phone app makes a connect code for this Chrome with it.
     chromePort: () => relayPort,
     log: (...a) => console.log('[computer]', ...a),
@@ -2293,7 +2330,7 @@ function menu() {
     ...(!MAC ? [] : [{
       label: brand.brandTitle(currentBrand),
       submenu: [
-        role('about', currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift'),
+        aboutItem(),
         { label: L('Update Now ({key})', { key: platform.keyLabel('Shift+U') }), click: () => updateNow() },
         { type: 'separator' },
         ...appItems,
@@ -2402,7 +2439,7 @@ function menu() {
     // Report a Bug (⇧Q, ⌘K): the page's report dialog (web/BugReport.tsx), with a picture of the window (window:capture).
     MAC
       ? { label: L('Help'), role: 'help', submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true)] }
-      : { label: L('Help'), submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, role('about', currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift')] },
+      : { label: L('Help'), submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, aboutItem()] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -3674,9 +3711,11 @@ app.whenReady().then(async () => {
     if (updater.wantsUpdateNow(process.argv)) updateNow();
   }
   // Linux: start at sign-in and (AppImage) the menu entry with the taskdesk:// handler; the AppImage updates itself,
-  // a .deb/.rpm hears of a new version (updater.setupLinux).
+  // a .deb/.rpm hears of a new version (updater.setupLinux). The menu entry's icon is what the dock and the app grid
+  // show: Dreamshift's, as every icon Windows itself shows (WIN_ICON in build-desktop.mjs); only the window's own icon
+  // follows the in-app reveal (#5174).
   if (LINUX && process.env.TASKDESK_SMOKE !== '1') {
-    linux.integrate({ kind: LINUX_KIND, env: { ...process.env, APPIMAGE }, icon: path.join(__dirname, '..', 'assets', 'Taskdesk.png'), log: (...a) => console.log('[desktop]', ...a) });
+    linux.integrate({ kind: LINUX_KIND, env: { ...process.env, APPIMAGE }, icon: path.join(__dirname, '..', 'assets', 'Dreamshift.png'), log: (...a) => console.log('[desktop]', ...a) });
     upd = updater.setupLinux({
       app,
       net,

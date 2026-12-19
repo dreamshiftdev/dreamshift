@@ -241,7 +241,7 @@ test('calendar card shorthand honors the clicked date and durations count from t
 });
 
 test('a reminder in words picked on the iPhone is set: its until 0 counts as a click without a time', async () => {
-  // ios/Taskdesk/TaskDetailView.swift remindFrom sends `until: RemindTime.of(at) ?? 0`, and RemindTime.of reads only
+  // ios/Dreamshift/TaskDetailView.swift remindFrom sends `until: RemindTime.of(at) ?? 0`, and RemindTime.of reads only
   // relative and ISO times, so a step or option in words comes with `until: 0`.
   const t = newTask();
   await tools(t.id)('report_done').handler({ summary: 'Waiting', next_steps: [{ label: 'Check tomorrow', description: 'd', kind: 'remind', at: 'tomorrow 9:00', reply: 'Check the ticket again' }] });
