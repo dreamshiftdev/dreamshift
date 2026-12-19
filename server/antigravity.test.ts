@@ -300,6 +300,9 @@ test('Acp.adopt: a reattach waits for the answer to the prompt an earlier client
   assert.equal(JSON.parse(sent[0]).id, 7);
   child.emit('stderr', 'warn from the relay');
   assert.match(acp.stderr, /warn from the relay/);
+  // The stderr tail keeps its last 4,000 units: a cut must not start on half an emoji.
+  child.emit('stderr', 'a📅' + 'x'.repeat(3999));
+  assert.ok(!/^[\uDC00-\uDFFF]/.test(acp.stderr), 'the kept tail starts on a whole character');
   child.stdout.write('{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn","usage":{"totalTokens":42}}}\n');
   assert.deepEqual(await prompt, { stopReason: 'end_turn', usage: { totalTokens: 42 } });
   const u = new Updates({ text: () => {}, tool: () => {}, context: () => {} });
