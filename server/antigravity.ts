@@ -213,7 +213,8 @@ export class Acp {
   }
 
   private why(code: number | null, signal: NodeJS.Signals | null): string {
-    const tail = this.stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 500);
+    // clip, not slice: the reason shown in the chat never ends in half an emoji.
+    const tail = clip(this.stderr.trim().split('\n').filter(Boolean).slice(-3).join(' '), 500);
     return `${this.name} ended (${signal ?? `exit ${code}`})${tail ? `: ${tail}` : ''}`;
   }
 

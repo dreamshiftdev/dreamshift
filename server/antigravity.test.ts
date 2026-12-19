@@ -297,6 +297,18 @@ test('Acp.adopt: a reattach waits for the answer to the prompt an earlier client
   assert.equal(u.held, 'hello world');
 });
 
+test('Acp: the reason of an ended agent cut at 500 keeps a whole emoji', async () => {
+  const { PassThrough } = await import('node:stream');
+  const { EventEmitter } = await import('node:events');
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: null });
+  const acp = new Acp(child, () => {});
+  const failed = acp.request('session/cancel', {}).catch((e: Error) => e);
+  child.emit('stderr', `${'w'.repeat(499)}📅tail`);
+  child.emit('exit', 1, null);
+  const err = (await failed) as Error;
+  assert.ok(!/[\uD800-\uDBFF]/.test(err.message), 'no half of a surrogate pair');
+});
+
 test('the bridge waits for Dreamshift while it restarts: a refused connection and a 503 are tried again', async () => {
   // A free port with nothing on it yet.
   const probe = http.createServer();
