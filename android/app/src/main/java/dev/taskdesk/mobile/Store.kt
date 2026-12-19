@@ -514,7 +514,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             .post("{}".toRequestBody("application/json".toMediaType()))
             .build()
         val final = Api.http.newCall(req).execute().use { r -> Pairing.fromTokenReply(link.control, r.code, r.body?.string().orEmpty()) }
-        MeshNode.ensure(final.mesh!!, null)
+        // Not the current server yet: the join's node hands over to the phone listener's.
+        MeshNode.ensure(final.mesh!!, null, takeOver = true)
         final
     }
 

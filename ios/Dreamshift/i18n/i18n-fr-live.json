@@ -418,6 +418,7 @@
   "The server is not reachable right now. Is Tailscale on?": "Le serveur est injoignable pour le moment. Tailscale est-il activé ?",
   "Dreamshift is not reachable right now. Is Tailscale on?": "Dreamshift est injoignable pour le moment. Tailscale est-il activé ?",
   "it is still starting": "il démarre encore",
+  "another server is open in the app": "un autre serveur est ouvert dans l’app",
   "{version} (build {build})": "{version} (build {build})",
   "This app": "Cette application",
   "Apple's speech to text needs iOS 26.": "La reconnaissance vocale d’Apple nécessite iOS 26.",

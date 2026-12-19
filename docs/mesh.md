@@ -102,7 +102,12 @@ each waiting request ran a failed node start again, each up to a minute.
 1. **One readiness state.** The node is stopped, starting, ready or recovering (requests got no answer a moment ago,
    or the phone's network just changed; `MeshNet.state`, `MeshNode.state()`). There is one start at a time, shared by
    every request that waits for it (`MeshNet.ensure`, `MeshNode.ensure`): a start that failed fails its waiters once
-   and the next request starts it again. A request waits for the start at most the time it has left.
+   and the next request starts it again. A request waits for the start at most the time it has left. One node runs
+   at a time, so a start for one saved server ends another's: while the app is in front only the current server's
+   node starts (`MeshNet.mayStart`, `MeshNode.mayStart`). A request of another saved server (a view or loop that still
+   holds the server the app was on before) fails with "another server is open in the app" instead; before this rule
+   two such requesters ended each other's node every few seconds and neither server ever connected. A join with a new
+   server's code (`takeOver`) and a notification's button in the background still start the other server's node.
 2. **Every request waits, then tries again by one rule.** `web/connection.cases.json` is the rule (iPhone
    `ConnectionRules` in `ios/Dreamshift/Connection.swift`, Android `api/ConnectionRules.kt`; both run every case). A
    request has a budget (a read 20 s, a send 30 s, longer when its own timeout is longer). A failure is one of:

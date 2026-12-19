@@ -410,6 +410,7 @@
   "The server is not reachable right now. Check your phone's connection.": "El servidor no es accesible ahora mismo. Comprueba la conexión de tu móvil.",
   "Dreamshift is not reachable right now. Check your phone's connection.": "Dreamshift no es accesible ahora mismo. Comprueba la conexión de tu móvil.",
   "it is still starting": "todavía se está iniciando",
+  "another server is open in the app": "hay otro servidor abierto en la app",
   "{version} (build {build})": "{version} (compilación {build})",
   "This app": "Esta app",
   "Apple's speech to text needs iOS 26.": "El reconocimiento de voz de Apple necesita iOS 26.",

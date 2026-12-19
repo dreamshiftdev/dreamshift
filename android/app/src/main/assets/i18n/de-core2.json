@@ -350,6 +350,7 @@
  "Connect a model": "Modell verbinden",
  "No AI model is connected yet. Connect one, then reply to go on.": "Noch ist kein KI-Modell verbunden. Verbinde eins, dann antworte, damit es weitergeht.",
  "it is still starting": "es startet noch",
+ "another server is open in the app": "ein anderer Server ist in der App geöffnet",
  "Dreamshift is not reachable right now. Check your phone's connection.": "Dreamshift ist gerade nicht erreichbar. Prüf die Verbindung deines Handys.",
  "{version} (build {build})": "{version} (Build {build})",
  "This app": "Diese App",
