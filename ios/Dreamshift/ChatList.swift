@@ -83,6 +83,13 @@ final class ChatCollectionView: UICollectionView {
 /// so multi-line SwiftUI text wraps to the column width before self-sizing its height.
 @MainActor
 final class ChatHostedCell: UICollectionViewCell {
+    /// Up to the next whole pixel, ignoring float noise: a plain `ceil` turned 325.0001 into 326, so a row's height
+    /// flipped between 325 and 326 at every layout pass.
+    nonisolated static func pixelCeil(_ h: CGFloat, scale: CGFloat) -> CGFloat {
+        let s = max(scale, 1)
+        return ceil(h * s - 0.01) / s
+    }
+
     override func preferredLayoutAttributesFitting(
         _ layoutAttributes: UICollectionViewLayoutAttributes
     ) -> UICollectionViewLayoutAttributes {
@@ -100,7 +107,7 @@ final class ChatHostedCell: UICollectionViewCell {
         )
         // Any safe area that still reaches the cell is not part of the row (see viewSafeAreaInsetsDidChange).
         let safe = contentView.safeAreaInsets.top + contentView.safeAreaInsets.bottom
-        attrs.frame.size = CGSize(width: targetWidth, height: ceil(max(0, fitted.height - safe)))
+        attrs.frame.size = CGSize(width: targetWidth, height: Self.pixelCeil(max(0, fitted.height - safe), scale: traitCollection.displayScale))
         return attrs
     }
 }
@@ -140,7 +147,7 @@ final class ChatCardHostCell: UICollectionViewCell {
         )
         if fitted.height > 1 {
             let safe = contentView.safeAreaInsets.top + contentView.safeAreaInsets.bottom
-            attrs.frame.size = CGSize(width: targetWidth, height: ceil(max(1, fitted.height - safe)))
+            attrs.frame.size = CGSize(width: targetWidth, height: ChatHostedCell.pixelCeil(max(1, fitted.height - safe), scale: traitCollection.displayScale))
         }
         return attrs
     }
