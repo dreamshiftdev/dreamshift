@@ -781,7 +781,7 @@ struct SettingsView: View {
             Text(tr("Your agents keep working when this computer sleeps or is off, and every device you own reaches them."))
                 .font(.subheadline).foregroundStyle(Palette.inkMuted)
             Button(tr("Set up a server")) { addingServer = true }
-                .buttonStyle(.borderedProminent).tint(Palette.ink)
+                .buttonStyle(InkButtonStyle())
         }
         .padding(.vertical, 4)
     }
