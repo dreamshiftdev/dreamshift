@@ -30,6 +30,13 @@ test('desktop entries: the menu entry handles taskdesk://, the sign-in entry doe
   assert.equal(linux.execQuote('/a/$x"`\\'), '"/a/\\$x\\"\\`\\\\"');
 });
 
+test('desktop entries keep literal percent signs in AppImage paths', () => {
+  const exec = '/home/a b/100% ready/Taskdesk.AppImage';
+  const execLine = (autostart) => linux.desktopEntry({ exec, autostart }).split('\n').find((line) => line.startsWith('Exec='));
+  assert.equal(execLine(false), 'Exec="/home/a b/100%% ready/Taskdesk.AppImage" %U');
+  assert.equal(execLine(true), 'Exec="/home/a b/100%% ready/Taskdesk.AppImage"');
+});
+
 test('autostartPlan: writes it, keeps it when turned off or already right', () => {
   const want = linux.desktopEntry({ exec: '/x/T.AppImage', autostart: true });
   assert.equal(linux.autostartPlan(null, '/x/T.AppImage'), want);

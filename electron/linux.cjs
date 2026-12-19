@@ -33,7 +33,8 @@ function installKind({ env = process.env, resourcesPath = process.resourcesPath,
 
 /** A value for Exec= (the Desktop Entry spec's quoting: double quotes when needed, \ " ` $ escaped). */
 function execQuote(s) {
-  const v = String(s);
+  // Desktop Entry Exec field codes are expanded even inside quotes; keep path percent signs literal.
+  const v = String(s).replace(/%/g, '%%');
   if (/^[A-Za-z0-9_\-./=:+,@]+$/.test(v)) return v;
   return `"${v.replace(/([\\"`$])/g, '\\$1')}"`;
 }
