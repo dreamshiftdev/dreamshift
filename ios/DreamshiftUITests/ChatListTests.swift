@@ -24,7 +24,13 @@ final class ChatListTests: XCTestCase {
     }
 
     private func visibleTexts(_ app: XCUIApplication) -> [String: CGFloat] {
-        guard let root = try? app.snapshot() else { return [:] }
+        // A snapshot can fail while the chat streams; try again a few times before giving up.
+        var snap: XCUIElementSnapshot?
+        for _ in 0 ..< 4 where snap == nil {
+            snap = try? app.snapshot()
+            if snap == nil { usleep(300_000) }
+        }
+        guard let root = snap else { return [:] }
         let screen = root.frame
         var identified: XCUIElementSnapshot?
         var scrolls: [XCUIElementSnapshot] = []
@@ -131,6 +137,13 @@ final class ChatListTests: XCTestCase {
     func testT10bScrollUpBesideRows() { checkScrollUp(list: "1", x: 0.02, name: "lazy-edge") }
     func testT10cScrollUpStack() { checkScrollUp(list: "0", x: 0.5, name: "stack-middle") }
 
+    /// Texts that occur once in the long demo chat (`-demoLong`, Demo.swift): the section counter, the change count
+    /// and the pull request number. Most other texts ("CHANGELOG.md", "Updated", the area bullets) repeat every
+    /// section or every eight, so a drag could match one copy before and another copy after it.
+    private func uniqueTexts(_ texts: [String: CGFloat]) -> [String: CGFloat] {
+        texts.filter { $0.key.range(of: #"Section \d+ of \d+ is written|\d+ changes since v2\.4|#1[0-9]{3}"#, options: .regularExpression) != nil }
+    }
+
     private func checkScrollUp(list: String, x: CGFloat, name: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-demoApp", "1", "-chatListLazy", list, "-demoLong", "1", "-demoLongCount", "230", "-demoOpen", "t9"]
@@ -141,35 +154,32 @@ final class ChatListTests: XCTestCase {
         let dragPt = w.frame.height * 0.25
         var shifts: [CGFloat] = []
         var spreads: [CGFloat] = []
-        var under: [String] = []
+        var seen: [String] = []
         var trace: [String] = []
-        let list = app.collectionViews["chatList"]
-        func state() -> String { list.exists ? ((list.value as? String) ?? "?") : "-" }
-        let startY = w.frame.minY + w.frame.height * 0.35
-        for _ in 0 ..< 6 {
-            trace.append("before " + state())
-            let before = visibleTexts(app)
-            // What the finger lands on: the texts within 30 pt of the start point (for the log).
-            under.append(before.filter { abs($0.value - startY) < 30 }.keys.map { String($0.prefix(24)) }.sorted().joined(separator: "|"))
+        let listView = app.collectionViews["chatList"]
+        func state() -> String { listView.exists ? ((listView.value as? String) ?? "?") : "-" }
+        for i in 0 ..< 8 {
+            let before = uniqueTexts(visibleTexts(app))
+            let s0 = state()
             w.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.35))
                 .press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0.3)
             sleep(1)
-            trace.append("after " + state())
-            let after = visibleTexts(app)
-            let deltas = before.compactMap { label, y in after[label].map { $0 - y } }.sorted()
+            let after = uniqueTexts(visibleTexts(app))
+            let pairs = before.compactMap { label, y in after[label].map { (label, $0 - y) } }
+            let deltas = pairs.map(\.1).sorted()
+            trace.append("#\(i) [\(s0)] -> [\(state())] " + pairs.map { "\($0.0.prefix(18))=\(Int($0.1))" }.joined(separator: ","))
             guard !deltas.isEmpty else { continue }
+            seen.append(contentsOf: pairs.map { String($0.0.prefix(18)) })
             shifts.append(deltas[deltas.count / 2])
             spreads.append((deltas.last ?? 0) - (deltas.first ?? 0))
         }
-        print("T10 \(name): drag \(Int(dragPt)) pt, shifts \(shifts.map { Int($0) }), spreads \(spreads.map { Int($0) }), under \(under)")
-        XCTAssertGreaterThanOrEqual(shifts.count, 4, "\(name): enough drags with rows seen before and after")
+        let log = "\(name): drag \(Int(dragPt)) pt, shifts \(shifts.map { Int($0) }), spreads \(spreads.map { Int($0) }), trace \(trace)"
+        print("T10 " + log)
+        XCTAssertGreaterThanOrEqual(shifts.count, 4, "enough drags with the same unique text before and after: " + log)
         guard !shifts.isEmpty else { return }
-        for sp in spreads { XCTAssertLessThan(sp, 4, "\(name): rows in view moved apart: \(spreads.map { Int($0) }), shifts \(shifts.map { Int($0) }), trace \(trace)") }
-        let mid = shifts.sorted()[shifts.count / 2]
-        for s in shifts {
-            XCTAssertLessThan(abs(s - mid), 24, "\(name): shifts \(shifts.map { Int($0) }) for \(Int(dragPt)) pt drags, under \(under), trace \(trace)")
-        }
-        XCTAssertLessThan(abs(mid - dragPt), 48, "\(name): text moved \(Int(mid)) pt for a \(Int(dragPt)) pt drag")
+        for sp in spreads { XCTAssertLessThan(sp, 4, "rows in view moved apart: " + log) }
+        // Every drag moves the text by the drag (the finger's path), within a few points of touch slop.
+        for s in shifts { XCTAssertLessThan(abs(s - dragPt), 32, "text did not move with the finger: " + log) }
     }
 
     // T11: A slow drag away from the bottom (less than 0.5 pt per frame) leaves the bottom: the streaming text that
