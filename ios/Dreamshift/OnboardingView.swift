@@ -237,7 +237,7 @@ struct OnboardingView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line))
             Text(tr("What will you use Dreamshift for? Pick one or both.")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
             SetupChoiceRow(selected: everyday, title: tr("Everyday work"), subtitle: tr("Email, documents, research, websites."), systemImage: "sparkles", multi: true) { everyday.toggle() }
-            SetupChoiceRow(selected: dev, title: tr("Also for code"), subtitle: tr("Agents work in your GitHub repositories. Turns on the developer view; Settings › App can change it."), systemImage: "chevron.left.forwardslash.chevron.right", multi: true) { dev.toggle() }
+            SetupChoiceRow(selected: dev, title: tr("Coding"), subtitle: tr("Agents work in your GitHub repositories. Turns on the developer view."), systemImage: "chevron.left.forwardslash.chevron.right", multi: true) { dev.toggle() }
             SetupPrimaryButton(title: tr("Continue"), busy: busy) { Task { await sendHello() } }
         }
     }
@@ -284,7 +284,7 @@ struct OnboardingView: View {
         }
     }
 
-    /// P3: GitHub by device code, only when Also for code was ticked; Skip for now.
+    /// P3: GitHub by device code, only when Coding was ticked; Skip for now.
     private var github: some View {
         VStack(alignment: .leading, spacing: 14) {
             heading(ghSignedIn ? tr("GitHub is connected") : tr("Connect GitHub"),

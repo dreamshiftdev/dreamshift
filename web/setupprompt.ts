@@ -72,7 +72,7 @@ export type AgentPromptContext = {
 };
 
 /**
- * Tailored prompt for the top-right "Copy prompt & set up with my AI agent" button on any server-phase screen.
+ * Tailored prompt for the "Prefer to use your AI agent? Copy prompt" line under the footer of the server-phase screens.
  * Uses the real setup token, cloud-config, one-line installer, and per-provider prompts from electron/setupclaim.cjs.
  */
 export function setupAgentPrompt(model: SetupModel, ctx: AgentPromptContext): string {

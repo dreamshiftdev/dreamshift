@@ -415,19 +415,6 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
               />
             ))}
           </div>
-          <div className="wz-agent-box">
-            <span className="wz-agent-box-text">
-              <I.copy />
-              <span>
-                <b>{tr('Prefer to use your AI agent?')}</b>{' '}
-                {tr('Copy the prompt for your AI agent — we stay here until setup starts.')}
-              </span>
-            </span>
-            <Button size="sm" className="wz-agent-btn" busy={copyingAgent} onClick={() => void copyAgentPrompt()}>
-              {copied === 'agent-top' ? <I.check /> : <I.copy />}
-              {copied === 'agent-top' ? tr('Copied prompt') : tr('Copy prompt')}
-            </Button>
-          </div>
           <DataFlow />
           {cloudOn && (
             <Button variant="ghost" size="sm" className="tw-local" onClick={openCloud} tip={tr('Dreamshift runs the server for you: sign in to Dreamshift Cloud (C)')}>
@@ -1144,23 +1131,25 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     return () => window.removeEventListener('keydown', onKey, true);
   }, [setWarn]);
 
-  const showTopAgent = at !== 'where' && at !== 'progress' && at !== 'agent';
-  const topAgentAction = useMemo(
-    () =>
-      showTopAgent ? (
-        <Button
-          size="sm"
-          className="wz-agent-btn"
-          busy={copyingAgent}
-          onClick={() => void copyAgentPrompt()}
-          tip={tr('Copy a tailored prompt for Claude Code, Codex, or another AI agent to finish the rest of the setup for you')}
-        >
-          {copied === 'agent-top' ? <I.check /> : <I.copy />}
-          {copied === 'agent-top' ? tr('Copied prompt') : tr('Copy AI setup prompt')}
-        </Button>
-      ) : null,
-    [showTopAgent, copyingAgent, copyAgentPrompt, copied, tr],
-  );
+  // The slim line under the footer, the same place on every screen: hand the rest of the setup to an AI agent (on the
+  // first screen also key 3). Not while a setup runs ('progress' has its own troubleshoot prompt) or on the prompt itself.
+  const showAgent = at !== 'progress' && at !== 'agent';
+  const agentLine = showAgent ? (
+    <>
+      <span>{tr('Prefer to use your AI agent?')}</span>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="wz-agent-link"
+        busy={copyingAgent}
+        onClick={() => void copyAgentPrompt()}
+        tip={tr('Copy a tailored prompt for Claude Code, Codex, or another AI agent to finish the rest of the setup for you') + (at === 'where' ? ' (3)' : '')}
+      >
+        {copied === 'agent-top' ? <I.check /> : <I.copy />}
+        {copied === 'agent-top' ? tr('Copied prompt') : tr('Copy prompt')}
+      </Button>
+    </>
+  ) : null;
 
   if (!screen) {
     return (
@@ -1174,7 +1163,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   }
   return (
     <>
-      <WizardScreen id={at} mascot={screen.mascot} title={screen.title} lede={screen.lede} wide={screen.wide} topAction={topAgentAction} foot={screen.foot}>
+      <WizardScreen id={at} mascot={screen.mascot} title={screen.title} lede={screen.lede} wide={screen.wide} agent={agentLine} foot={screen.foot}>
         {screen.body}
         {flash && (
           <p className="tour-note tw-flash" role="status">

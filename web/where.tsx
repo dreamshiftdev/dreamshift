@@ -26,6 +26,8 @@ import { setupApp } from './setupapp.ts';
 import { back, begin, forward, jump, phaseStates, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 
 document.documentElement.classList.add('electron');
+// The Mac app draws its window buttons over the page (room for them: --mac-buttons, as in web/main.tsx).
+if (navigator.userAgent.includes('Macintosh')) document.documentElement.classList.add('mac-app');
 localizeKeys(document.body);
 for (const type of ['dragover', 'drop'] as const) window.addEventListener(type, (e) => e.preventDefault());
 

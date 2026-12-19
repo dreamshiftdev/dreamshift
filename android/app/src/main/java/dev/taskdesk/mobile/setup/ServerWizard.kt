@@ -345,7 +345,8 @@ internal fun WizardHeaderBar(
 @Composable
 internal fun PhaseBar(states: List<SetupFlow.PhaseState>, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Centered on the screen like the web's phase bar (web/SetupShell.tsx).
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         states.forEachIndexed { idx, s ->
             if (idx > 0) {
                 Box(Modifier.widthIn(min = 8.dp, max = 16.dp).height(1.dp).background(if (s.state == "todo") p.line else p.inkMuted.copy(alpha = 0.45f)))

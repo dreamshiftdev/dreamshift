@@ -113,7 +113,7 @@ private val CHOICES = listOf(
 
 /**
  * The setup wizard after the join (docs/phone-setup.md "After the join"): P1 the name and the use, P2 the AI account
- * (required on a server), P3 GitHub (only when Also for code), P7 the launch screen, driven by [SetupFlow] on a server
+ * (required on a server), P3 GitHub (only when Coding), P7 the launch screen, driven by [SetupFlow] on a server
  * ([SetupFlow.PHONE] with `onServer`), Back through its history. The server's tour (`/api/onboarding`) keeps each step;
  * a step done elsewhere moves the start on, and a tour finished elsewhere closes this screen.
  * `onFinish(task)`: the setup task's id (Start setup with my agent), or null (Look around first).
@@ -294,7 +294,7 @@ private fun HelloScreen(known: String, everydayAt: Boolean = false, devAt: Boole
     Text(tr("What will you use Dreamshift for? Pick one or both."), color = p.ink, fontWeight = FontWeight.SemiBold)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Tick(everyday, tr("Everyday work"), tr("Email, documents, research, websites."), monogram = "Aa") { everyday = it } // i18n-ignore: monogram
-        Tick(dev, tr("Also for code"), tr("Agents work in your GitHub repositories. Turns on the developer view; Settings › App can change it."), monogram = "</>") { dev = it } // i18n-ignore: symbol
+        Tick(dev, tr("Coding"), tr("Agents work in your GitHub repositories. Turns on the developer view."), monogram = "</>") { dev = it } // i18n-ignore: symbol
     }
     Primary(tr("Continue")) { onNext(typed, everyday, dev) }
 }

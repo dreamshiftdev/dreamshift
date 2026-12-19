@@ -432,7 +432,9 @@ struct SetupPhaseBar: View {
 
     var body: some View {
         let list = SetupFlow.phaseStates(flow, ctx)
+        // Centered on the screen like the web's phase bar (web/SetupShell.tsx): the same room on both sides.
         HStack(spacing: 6) {
+            Spacer(minLength: 0)
             ForEach(Array(list.enumerated()), id: \.element.id) { idx, p in
                 if idx > 0 {
                     Rectangle()

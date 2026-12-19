@@ -48,8 +48,8 @@ A setup that already runs opens at S5 (the app was closed). Back is on every scr
 
 The server's tour (`GET`/`POST /api/onboarding`) with the steps hello, use, model, github, intro, drawn as the
 wizard's P1, P2, P3 and P7: **P1** “What should your agents call you?” with the first name and “What will you use
-Dreamshift for? Pick one or both.” (Everyday work, Also for code; neither ticked at first). **P2** “Connect your AI
-account”: required on a server, no Skip. **P3** “Connect GitHub” only when Also for code is ticked, by device code,
+Dreamshift for? Pick one or both.” (Everyday work, Coding; neither ticked at first). **P2** “Connect your AI
+account”: required on a server, no Skip. **P3** “Connect GitHub” only when Coding is ticked, by device code,
 Skip for now. **P7** “Nice work, {name}. Now let’s make Dreamshift yours.”: Start setup with my agent (`then: "agent"`)
 or Look around first (`then: "none"`).
 

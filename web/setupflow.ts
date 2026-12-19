@@ -630,7 +630,7 @@ export const WORDS: Record<ScreenId | 'common', string[]> = {
   progress: ['Start over'],
   invite: ['Invite link'],
   practice: [],
-  hello: ['First name', 'What will you use Dreamshift for? Pick one or both.', 'Everyday work', 'Also for code'],
+  hello: ['First name', 'What will you use Dreamshift for? Pick one or both.', 'Everyday work', 'Coding'],
   model: ['Claude', 'ChatGPT', 'Google Gemini', 'Sign in with ChatGPT', 'Sign in with Google'],
   github: ['Skip for now'],
   bring: [],

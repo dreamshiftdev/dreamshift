@@ -107,7 +107,7 @@ The app opens on its welcome tour, the AI setup only. Tell the person what comes
    connection when sign-in finishes. Use **Copy link** if the tab does not open; for Claude and Google Gemini, **Use a sign-in code
    instead** only if automatic sign-in does not complete. For a local model, start Ollama or LM Studio and load a
    model first. The model can also be connected later.
-3. **Connect GitHub** (only for "Also for code", optional). The sign-in hands its token to the GitHub CLI, so on this
+3. **Connect GitHub** (only for "Coding", optional). The sign-in hands its token to the GitHub CLI, so on this
    computer a missing `gh` is installed right there first (a pinned, checksum-checked release in `~/.taskdesk/bin`, no
    admin rights or Homebrew); on a Mac Apple's Command Line Tools (git for agents) are an optional line with its own
    Install (T), never required.
