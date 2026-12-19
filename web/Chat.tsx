@@ -54,7 +54,7 @@ import { useRetrySrc } from "./mediaretry.ts";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
 import { creditBalance, isCreditOffer, limitOffers } from "./defaultModel.ts";
-import { Md, ago, duration, kTok, tildify } from "./md.tsx";
+import { Md, StreamMd, ago, duration, kTok, tildify } from "./md.tsx";
 import { dayMonth } from "./ago.ts";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
@@ -3851,7 +3851,7 @@ export function stepText(s: { description?: string; kind: string; reply?: string
 function StreamBubble({ taskId, scrollRef, stick }: { taskId: string; scrollRef: React.RefObject<HTMLDivElement | null>; stick: React.RefObject<boolean> }) {
   const text = useStream(taskId);
   useEffect(() => stickToEnd(scrollRef.current, () => !!stick.current), [text, scrollRef, stick]);
-  return text ? <Md text={text} className="msg-agent streaming" /> : null;
+  return text ? <StreamMd text={text} className="msg-agent streaming" /> : null;
 }
 
 /** "Start now" on a task that waits for room: it shimmers until the server took it, and a refusal shows as a toast. */
