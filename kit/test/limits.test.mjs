@@ -185,3 +185,23 @@ test('checkAccountsUsage reads every account with its own login: live for the ac
   assert.deepEqual(res.map(r => [r.email, r.ok, r.ok ? r.change : r.err]), [['a@example.com', true, null], ['b@example.com', true, 'blocked'], ['c@example.com', false, 'no valid access token right now']])
   assert.equal(limits.blockOf('b@example.com', now).until, now + H)
 })
+
+test('live usage does not replace an active block with an expired reset time', () => {
+  clear()
+  const now = Date.parse('2026-11-17T14:00:00Z')
+  const usage = (fiveUntil, week, weekUntil) => limits.parseLiveUsage({
+    five_hour: { utilization: 100, resets_at: new Date(fiveUntil).toISOString() },
+    seven_day: { utilization: week, resets_at: new Date(weekUntil).toISOString() },
+  })
+  const stale = usage(now, 40, now + 40 * H)
+  limits.block('a', now + 10 * H, 'usage-limit message', now - 5 * 60e3)
+  const change = limits.applyLive('a', stale, now)
+  assert.equal(limits.blockOf('a', now)?.until, now + 10 * H)
+  assert.equal(change, null)
+  assert.equal(limits.applyLive('free', stale, now), null)
+  assert.equal(limits.blockOf('free', now), null)
+
+  assert.equal(limits.applyLive('a', usage(now - 1, 100, now + 40 * H), now), 'blocked')
+  assert.equal(limits.blockOf('a', now).until, now + 40 * H)
+  assert.equal(limits.blockOf('a', now).reason, 'weekly limit at 100% (live)')
+})

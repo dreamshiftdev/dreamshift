@@ -176,9 +176,9 @@ export function parseLiveUsage(u) {
 }
 
 /** The block the live usage means: until the latest reset of a full window; null when usable. */
-export function liveBlock({ windows, extraOpen }) {
+export function liveBlock({ windows, extraOpen }, now = Date.now()) {
   if (extraOpen) return null
-  const full = windows.filter(w => w.used >= 100 && w.resetsAt)
+  const full = windows.filter(w => w.used >= 100 && w.resetsAt > now)
   if (!full.length) return null
   const last = full.sort((a, b) => b.resetsAt - a.resetsAt)[0]
   return { until: last.resetsAt, reason: `${full.map(w => w.name).join(' and ')} at 100% (live)` }
@@ -188,13 +188,16 @@ export function liveBlock({ windows, extraOpen }) {
 export function applyLive(email, parsed, now = Date.now()) {
   const all = blocks(now)
   const old = all[email]
-  const lb = liveBlock(parsed)
+  const lb = liveBlock(parsed, now)
   if (lb) {
     if (old && Math.abs(old.until - lb.until) < 60_000) return null // the endpoint's reset time jitters by under a second
     all[email] = { until: lb.until, reason: lb.reason, at: new Date(now).toISOString(), live: true }
     writeJson(LIMITS_FILE, all)
     return 'blocked'
   }
+  // A full window with a reset at or before this check can be stale. It is neither a new block
+  // nor evidence that a current block has ended.
+  if (!parsed.extraOpen && parsed.windows.some(w => w.used >= 100 && w.resetsAt !== null && w.resetsAt <= now)) return null
   if (!old || now - Date.parse(old.at) < FRESH_BLOCK_MS) return null
   delete all[email]
   writeJson(LIMITS_FILE, all)

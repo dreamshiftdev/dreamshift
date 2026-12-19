@@ -223,14 +223,18 @@ async function renewRound() {
 }
 
 async function usageRound() {
+  const now = Date.now()
   let res
   try {
-    res = await checkAccountsUsage()
+    res = await checkAccountsUsage({ now })
   } catch (err) {
     return log(`account usage: ${err.message}`)
   }
   for (const r of res) {
-    if (r.change === 'blocked') log(`account usage: ${r.email} blocked until ${localTime(liveBlock(r.parsed).until)} (${liveBlock(r.parsed).reason})`)
+    if (r.change === 'blocked') {
+      const b = liveBlock(r.parsed, now)
+      log(`account usage: ${r.email} blocked until ${localTime(b.until)} (${b.reason})`)
+    }
     if (r.change === 'freed') log(`account usage: ${r.email} is free again`)
   }
 }
