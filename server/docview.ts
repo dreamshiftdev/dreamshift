@@ -11,6 +11,7 @@
 // - PowerPoint (.pptx): read here: each slide as a scaled box with its text, pictures and tables where the slide
 //   puts them (placeholders from the layout and master, theme colours).
 // - CSV/TSV: a table.
+// - Hangul (.hwp, .hwpx): read here (hwp-parser): paragraphs, tables and pictures as a page.
 // Older binary formats (.doc, .xls, .ppt) and OpenDocument files get a page that says so, with Download.
 // No page here runs a script of the file: Office content becomes markup only, links only to http(s) and mail.
 
@@ -18,17 +19,19 @@ import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { hwpToHtml } from 'hwp-parser';
 import { child, find, findAll, kids, parseXml, rels, Zip, type XmlNode } from './officezip.ts';
 import { chartSvg, readChart } from './pptxchart.ts';
 
 export const LIB_SEGMENT = '_dreamshift/';
 
-export const DOC_KINDS: Record<string, 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'tsv' | 'legacy'> = {
+export const DOC_KINDS: Record<string, 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'tsv' | 'hwp' | 'legacy'> = {
   '.pdf': 'pdf',
   '.docx': 'docx', '.docm': 'docx', '.dotx': 'docx',
   '.xlsx': 'xlsx', '.xlsm': 'xlsx', '.xltx': 'xlsx',
   '.pptx': 'pptx', '.pptm': 'pptx', '.ppsx': 'pptx', '.potx': 'pptx',
   '.csv': 'csv', '.tsv': 'tsv',
+  '.hwp': 'hwp', '.hwpx': 'hwp',
   '.doc': 'legacy', '.xls': 'legacy', '.ppt': 'legacy', '.rtf': 'legacy',
   '.odt': 'legacy', '.ods': 'legacy', '.odp': 'legacy', '.pages': 'legacy', '.numbers': 'legacy', '.key': 'legacy',
 };
@@ -1106,6 +1109,22 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   return `<div class="slide" style="${esc(`aspect-ratio:${cx}/${cy}${bg ? `;background:${bg}` : ''};${family(minor)}`)}">${body}</div>`;
 }
 
+// ---------- Hangul ----------
+
+const HWP_CSS = `body{background:#e9e9ee;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif}.hwp-page{color:#1d1d1f;font-family:'Malgun Gothic','맑은 고딕',sans-serif}
+@media (prefers-color-scheme:dark){body{background:#111113}}`;
+
+export function hwpPage(name: string, buf: Buffer, shim: string): string {
+  const raw = hwpToHtml(buf);
+  const styleStart = raw.indexOf('<style>');
+  const styleEnd = styleStart >= 0 ? raw.indexOf('</style>', styleStart) : -1;
+  const css = styleStart >= 0 && styleEnd > styleStart ? raw.slice(styleStart + 7, styleEnd) : '';
+  const bodyStart = raw.indexOf('<body>');
+  const bodyEnd = bodyStart >= 0 ? raw.lastIndexOf('</body>') : -1;
+  const body = bodyStart >= 0 && bodyEnd > bodyStart ? raw.slice(bodyStart + 6, bodyEnd) : raw;
+  return shell(name, `${bar(name)}${safeLinks(body)}`, shim, `${css}\n${HWP_CSS}`);
+}
+
 // ---------- the rest ----------
 
 export function legacyPage(name: string, shim: string): string {
@@ -1125,6 +1144,7 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
   try {
     if (kind === 'xlsx') html = xlsxPage(name, buf, shim);
     else if (kind === 'pptx') html = pptxPage(name, buf, shim);
+    else if (kind === 'hwp') html = hwpPage(name, buf, shim);
     else if (kind === 'csv' || kind === 'tsv') {
       // Without a mark, bytes that are not valid UTF-8 read as Windows-1252: Excel on Windows saves "CSV (Comma
       // delimited)" in the system's code page, Windows-1252 in Western Europe and the Americas (ü, é and € one byte

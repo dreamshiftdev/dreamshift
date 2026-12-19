@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { test } from 'node:test';
-import { colIndex, colName, delimitedPage, docxPage, documentPage, fontStack, formatNumber, guessSep, hex6, libFile, metaLine, parseDelimited, pdfPage, pptxPage, safeLinks, withMods, xlsxPage } from './docview.ts';
+import { DOC_KINDS, colIndex, colName, delimitedPage, docxPage, documentPage, fontStack, formatNumber, guessSep, hex6, libFile, metaLine, parseDelimited, pdfPage, pptxPage, safeLinks, withMods, xlsxPage } from './docview.ts';
 import { parseXml, resolvePart, Zip } from './officezip.ts';
 
 /** A zip of these parts (deflated), enough for the readers. */
@@ -515,4 +515,18 @@ test('pptx: a chart frame is drawn from its chart part as an SVG', () => {
   const html = pptxPage('d.pptx', buf, '');
   assert.ok(html.includes('class="sh chart" style="left:0%;top:0%;width:50%;height:50%"'));
   assert.ok(html.includes('<svg class="chart"') && html.includes('<path d="M'), 'the line of the series');
+});
+
+test('hwp and hwpx: paragraphs, tables and links, or a broken-file page', async () => {
+  assert.equal(DOC_KINDS['.hwp'], 'hwp');
+  assert.equal(DOC_KINDS['.hwpx'], 'hwp');
+  const buf = zip({
+    'Contents/header.xml': '<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"></hh:head>',
+    'Contents/section0.xml': '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph"><hp:p><hp:run><hp:t>계약서 &lt;script&gt;</hp:t></hp:run><hp:run><hp:tbl rowCnt="1" colCnt="2"><hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>항목</hp:t></hp:run></hp:p></hp:subList></hp:tc><hp:tc><hp:subList><hp:p><hp:run><hp:t>금액</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr></hp:tbl></hp:run></hp:p></hs:sec>',
+  });
+  const html = await documentPage('hwp', 'contract.hwpx', buf, '');
+  assert.ok(html.includes(' · HWPX · '));
+  assert.ok(html.includes('계약서 &lt;script&gt;') && !html.includes('<script>'));
+  assert.ok(html.includes('<table>') && html.includes('항목') && html.includes('금액'));
+  assert.match(await documentPage('hwp', 'broken.hwp', Buffer.from('not hwp'), ''), /could not be read:/);
 });

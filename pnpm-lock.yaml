@@ -32,6 +32,9 @@ importers:
       docx-preview:
         specifier: 0.4.1
         version: 0.4.1
+      hwp-parser:
+        specifier: 0.3.1
+        version: 0.3.1
       imapflow:
         specifier: 2.12.4
         version: 2.12.4
@@ -2262,6 +2265,10 @@ packages:
   http-errors@2.0.1:
     resolution: {integrity: sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==}
     engines: {node: '>= 0.8'}
+
+  hwp-parser@0.3.1:
+    resolution: {integrity: sha512-aHqto/7Oe7Nf1b2hZEj8r9tcXEiGLPGLkmL8Wsbdf8qREN1Tws+3k1SbXcsQx6HtL5+j7ncmUxnRVCzOP6fCEQ==}
+    engines: {node: '>=18'}
 
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
@@ -4985,6 +4992,8 @@ snapshots:
       setprototypeof: 1.2.0
       statuses: 2.0.2
       toidentifier: 1.0.1
+
+  hwp-parser@0.3.1: {}
 
   iconv-lite@0.7.3:
     dependencies:
