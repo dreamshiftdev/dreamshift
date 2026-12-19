@@ -74,9 +74,10 @@ test('infoPlistEdits: the main executable is Taskdesk (the release checks it wit
   // The local network alert says why (#1283).
   assert.match(e.NSLocalNetworkUsageDescription.v, /local network/);
   for (const [, t] of infoPlistEdits('1.2.3')) assert.ok(['string', 'json', 'bool'].includes(t));
-  // Shown as Dreamshift; CFBundleName stays Taskdesk: Electron finds its helpers by it (unlocalized).
+  // Shown as Dreamshift via InfoPlist.strings; CFBundleName stays Taskdesk (Electron finds its helpers by it)
+  // and unlocalized CFBundleDisplayName must match Taskdesk.app so Finder applies the localized display name.
   assert.equal(e.CFBundleName.v, 'Taskdesk');
-  assert.equal(e.CFBundleDisplayName.v, 'Dreamshift');
+  assert.equal(e.CFBundleDisplayName.v, 'Taskdesk');
   assert.equal(e.LSHasLocalizedDisplayName.v, 'YES');
   assert.equal(localizedNames(), '"CFBundleName" = "Dreamshift";\n"CFBundleDisplayName" = "Dreamshift";\n');
 });

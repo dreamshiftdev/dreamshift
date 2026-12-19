@@ -115,11 +115,12 @@ export const LOCAL_NETWORK_TEXT = 'Dreamshift connects this computer to your Dre
 
 /**
  * The name a person reads (Dock, Finder, the menu bar, the permission lists): "Dreamshift" (formerly Taskdesk). The
- * bundle keeps the name Taskdesk inside: the file Taskdesk.app (Squirrel.Mac replaces it in place), CFBundleExecutable
- * and CFBundleName, which Electron reads unlocalized to find its helpers ("Taskdesk Helper (Renderer).app"; another
- * name stops the app at start). So CFBundleDisplayName says Dreamshift, and each .lproj's InfoPlist.strings
- * (localizedNames) gives CFBundleName and CFBundleDisplayName the shown name; LSHasLocalizedDisplayName makes Finder
- * and the Dock use it.
+ * bundle keeps the name Taskdesk inside: the file Taskdesk.app (Squirrel.Mac replaces it in place), CFBundleExecutable,
+ * CFBundleName (which Electron reads unlocalized to find its helpers, "Taskdesk Helper (Renderer).app"; another name
+ * stops the app at start), and the unlocalized CFBundleDisplayName (Finder uses InfoPlist.strings only when the bundle
+ * file name matches the unlocalized CFBundleDisplayName; otherwise Finder assumes the user renamed the app and shows
+ * the file name). Each .lproj's InfoPlist.strings (localizedNames) gives CFBundleName and CFBundleDisplayName the shown
+ * name, and LSHasLocalizedDisplayName makes Finder and the Dock use it.
  */
 export const SHOWN_NAME = 'Dreamshift';
 
@@ -127,7 +128,7 @@ export function infoPlistEdits(version) {
   return [
     ['CFBundleExecutable', 'string', 'Taskdesk'],
     ['CFBundleName', 'string', 'Taskdesk'],
-    ['CFBundleDisplayName', 'string', SHOWN_NAME],
+    ['CFBundleDisplayName', 'string', 'Taskdesk'],
     ['LSHasLocalizedDisplayName', 'bool', 'YES'],
     ['CFBundleIdentifier', 'string', APP_ID],
     ['CFBundleShortVersionString', 'string', version],
