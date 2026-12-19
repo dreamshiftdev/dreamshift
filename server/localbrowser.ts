@@ -297,7 +297,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 /**
  * The first script of every served page: storage in memory (the sandbox has none), the page's title and address
  * for the pane, the element picker on the pane's request, and quiet while the pane is hidden (web/quiet.ts: its
- * sound pauses). It talks only to its parent window. (Anyone who
+ * sound pauses), and says it again when the pane asks (`hello`: the pane's proof that the page arrived, web/framecheck.ts).
+ * It talks only to its parent window. (Anyone who
  * frames the page needs its token; what it hears is the page's own title, address and the elements picked in it.)
  */
 export function shimOf(): string {
@@ -321,6 +322,7 @@ addEventListener("message",function(e){
   else if(d.kind==="stop"){try{P({stop:true})}catch(_){}}
   else if(d.kind==="focus"){try{window.focus()}catch(_){}}
   else if(d.kind==="quiet"){try{Q(!!d.on)}catch(_){}}
+  else if(d.kind==="hello"){last="";info()}
 });
 })();</script>`;
 }

@@ -87,6 +87,8 @@ test('localBrowserFailure: a page whose server is gone says so; restartAsk names
   assert.equal(localBrowserFailure('https://host.example.com:5774/', 'ERR_NAME_NOT_RESOLVED'), 'other');
   assert.equal(localBrowserFailure('http://0123456789abcdef.share.localhost:38649/', 'HTTP_502', true), 'other');
   assert.equal(localBrowserFailure('http://localhost:5173/', 'HTTP_502', true), 'other', 'a running local dev server returning an upstream error is not "not answering"');
+  assert.equal(localBrowserFailure('/local-browser/abc/page.html', 'HTTP_502'), 'other', 'a task file preview has no dev server to blame');
+  assert.equal(localBrowserFailure('http://127.0.0.1:23456/local-browser/abc/page.html', 'HTTP_502'), 'other');
   const ask = restartAsk({ url: 'https://host.example.com:5774/', label: 'AI models demo' });
   assert.match(ask, /"AI models demo" \(https:\/\/host\.example\.com:5774\/\)/);
   assert.match(ask, /start its server again/);
@@ -100,6 +102,7 @@ test('localBrowserAddress: host and port for web pages, empty for task files', (
   assert.equal(localBrowserAddress('https://example.com/docs'), 'example.com');
   assert.equal(localBrowserAddress('https://host.example.com/local-browser/abc/index.html'), '');
   assert.equal(localBrowserAddress('http://0123456789abcdef.share.localhost:32090/'), '');
+  assert.equal(localBrowserAddress('http://127.0.0.1:23456/local-browser/abc/index.html'), '');
   assert.equal(localBrowserAddress('/local-browser/abc/index.html'), '');
   assert.equal(localBrowserAddress('not a url'), '');
 });

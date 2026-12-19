@@ -1223,12 +1223,13 @@ test('readMail: a message gives its Reply-To, where a reply goes (the compose sh
   const body = { mimeType: 'text/plain', body: { data: Buffer.from('hi').toString('base64url') } }
   const thread = { messages: [
     { id: 'm1', payload: { ...body, headers: [{ name: 'From', value: 'GitHub <notifications@github.com>' }, { name: 'Reply-To', value: 'acme/app <reply+abc@reply.github.com>' }, { name: 'To', value: 'me@example.com' }] } },
-    { id: 'm2', payload: { ...body, headers: [{ name: 'From', value: 'jane@example.com' }] } },
+    { id: 'm2', payload: { ...body, headers: [{ name: 'From', value: 'jane@example.com' }, { name: 'To', value: `${'t'.repeat(1999)}📅tail` }] } },
   ] }
   const r = await s.readMail({ channel: 'email', connector: 'google-work', account: 'me@example.com', ext: 't1' }, { fetcher: async () => new Response(JSON.stringify(thread), { status: 200 }), dir })
   assert.equal(r.ok, true)
   assert.equal(r.messages[0].replyTo, 'acme/app <reply+abc@reply.github.com>')
   assert.equal(r.messages[1].replyTo, undefined)
+  assert.equal(r.messages[1].to, 't'.repeat(1999), 'a long To header is cut without half an emoji')
 })
 
 test('readMail: an image named many times stays a cid: address (no copy per mention); a normal newsletter still inlines', async () => {

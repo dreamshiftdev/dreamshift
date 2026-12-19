@@ -74,7 +74,7 @@ struct AddComputerScanView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(tr("Point the camera at the QR code under “Connect from my phone” in the desktop app on the computer."))
+                    Text(tr("Point the camera at the QR code under “Connect using phone” in the desktop app on the computer."))
                         .font(.callout)
                     cameraView
                         .listRowInsets(EdgeInsets())

@@ -1351,7 +1351,9 @@ function ensureMesh() {
       void fetchHostKeys();
       if (!meshHooked) {
         meshHooked = true;
-        session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1/*', 'ws://127.0.0.1/*'] }, (d, cb) =>
+        const originHost = new globalThis.URL(ORIGIN).hostname;
+        const proxyUrls = [...new Set(['127.0.0.1', originHost])].flatMap((h) => [`http://${h}/*`, `ws://${h}/*`]);
+        session.defaultSession.webRequest.onBeforeSendHeaders({ urls: proxyUrls }, (d, cb) =>
           cb({ requestHeaders: chromeRelay.withRelay(mesh.withSecret(d.requestHeaders, d.url, ORIGIN, meshNode?.secret), d.url, ORIGIN, relayPort) }),
         );
         // The preview's webview shows share links at their own origin on the proxy (`<id>.share.localhost:<port>`): the
@@ -3672,9 +3674,11 @@ app.whenReady().then(async () => {
     if (updater.wantsUpdateNow(process.argv)) updateNow();
   }
   // Linux: start at sign-in and (AppImage) the menu entry with the taskdesk:// handler; the AppImage updates itself,
-  // a .deb/.rpm hears of a new version (updater.setupLinux).
+  // a .deb/.rpm hears of a new version (updater.setupLinux). The menu entry's icon is what the dock and the app grid
+  // show: Dreamshift's, as every icon Windows itself shows (WIN_ICON in build-desktop.mjs); only the window's own icon
+  // follows the in-app reveal (#5174).
   if (LINUX && process.env.TASKDESK_SMOKE !== '1') {
-    linux.integrate({ kind: LINUX_KIND, env: { ...process.env, APPIMAGE }, icon: path.join(__dirname, '..', 'assets', 'Taskdesk.png'), log: (...a) => console.log('[desktop]', ...a) });
+    linux.integrate({ kind: LINUX_KIND, env: { ...process.env, APPIMAGE }, icon: path.join(__dirname, '..', 'assets', 'Dreamshift.png'), log: (...a) => console.log('[desktop]', ...a) });
     upd = updater.setupLinux({
       app,
       net,

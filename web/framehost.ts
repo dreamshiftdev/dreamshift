@@ -90,6 +90,11 @@ export class FrameHost {
     this.frame()?.focus();
     this.post({ kind: 'focus' });
   }
+  /** Asks the page to say its title and address again: the answer proves the page itself arrived (not an error page),
+   *  also when its own first word came before the frame's load event (web/framecheck.ts). */
+  hello() {
+    this.post({ kind: 'hello' });
+  }
   /** A hidden pane's page pauses its sound; shown again, it plays on what it paused (web/quiet.ts). */
   quiet(on: boolean) {
     this.post({ kind: 'quiet', on });

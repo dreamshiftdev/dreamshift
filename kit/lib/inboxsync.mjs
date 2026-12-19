@@ -1362,11 +1362,11 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
         id: m.id,
         html: html ?? undefined,
         text: html ? undefined : clip(tidyText(parts.text ?? '')) || undefined,
-        from: header(m.payload, 'From').slice(0, 400),
+        from: cutText(header(m.payload, 'From'), 400),
         // Where a reply goes (gmailReply answers Reply-To before From): the compose shows it in To.
-        replyTo: header(m.payload, 'Reply-To').slice(0, 400) || undefined,
-        to: header(m.payload, 'To').slice(0, 2000) || undefined,
-        cc: header(m.payload, 'Cc').slice(0, 2000) || undefined,
+        replyTo: cutText(header(m.payload, 'Reply-To'), 400) || undefined,
+        to: cutText(header(m.payload, 'To'), 2000) || undefined,
+        cc: cutText(header(m.payload, 'Cc'), 2000) || undefined,
         files: parts.files.slice(0, 30).map(f => ({ name: f.name, size: f.size, mime: f.mime })),
       })
     }
