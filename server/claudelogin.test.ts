@@ -53,6 +53,8 @@ test('the sign-in link is Claude Code\'s own: claude.ai page, manual code, PKCE,
   assert.deepEqual(login.splitCode(' abc#def '), { code: 'abc', state: 'def' });
   assert.deepEqual(login.splitCode('abc'), { code: 'abc', state: null });
   assert.deepEqual(login.splitCode('http://localhost:54545/callback?code=abc12345&state=st-1'), { code: 'abc12345', state: 'st-1' });
+  // An OAuth error cut at 200 keeps a whole emoji.
+  assert.equal(login.splitCode(`http://localhost:54545/callback?error=access_denied&error_description=${'e'.repeat(199)}📅tail&state=s`).error, 'e'.repeat(199));
   assert.equal(login.validRedirectUri('http://localhost:54545/callback'), 'http://localhost:54545/callback');
   assert.equal(login.validRedirectUri('https://evil.example.com/callback'), null, 'non-localhost redirect is refused');
   assert.equal(login.validRedirectUri('http://localhost:80/callback'), null, 'privileged port refused');

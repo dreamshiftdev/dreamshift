@@ -15,6 +15,7 @@ import nodeHttp from 'node:http';
 import type { SetupView } from './tokenstore.ts';
 import { type Login, type RenewAdapter, RenewError, refreshService } from './auth/refresh.ts';
 import { type FullLogin, readFullLogin, readToken, writeFullLogin } from './tokenstore.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const AUTHORIZE_URL = 'https://claude.com/cai/oauth/authorize';
@@ -78,7 +79,8 @@ export function splitCode(pasted: string): { code: string; state: string | null;
       const err = u.searchParams.get('error')?.trim();
       if (err) {
         const desc = u.searchParams.get('error_description')?.trim();
-        return { code: '', state, error: (desc || err).slice(0, 200) };
+        // clip, not slice: the dialog never shows half an emoji.
+        return { code: '', state, error: clip(desc || err, 200) };
       }
       const code = u.searchParams.get('code')?.trim() ?? '';
       if (code) return { code, state };
