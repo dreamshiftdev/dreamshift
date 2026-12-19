@@ -85,6 +85,12 @@ test('a saved Groups sort reads as Projects', () => {
   assert.equal(sidebarOf({ sort: 'groups' }).sort, 'folders');
 });
 
+test('project instructions cut at 8,000 keep a whole emoji', () => {
+  const sb = sidebarOf({ sort: 'folders', projects: [{ id: 'p1', name: 'Work', instructions: `${'i'.repeat(7999)}📅tail` }] });
+  assert.equal(sb.projects[0].instructions?.length, 7999);
+  assert.ok(!/[\uD800-\uDBFF]/.test(sb.projects[0].instructions ?? ''));
+});
+
 test('projects deduplicate case-insensitively across sidebarOf, addFolder and withGroupProjects', async () => {
   const { withGroupProjects } = await import('./sidesort.ts');
   const loaded = sidebarOf({ sort: 'folders', projects: [{ id: 'p1', name: 'Work' }, { id: 'p2', name: 'work' }] });
