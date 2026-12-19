@@ -13,7 +13,7 @@ const minutes = (name: string, fallback: number) => {
 
 /** No output and no open tool call for this long: the engine stopped (0 turns the watchdog off). */
 export const SILENCE_MS = minutes('TASKDESK_TURN_SILENCE_MIN', 30);
-/** No output for this long while a tool call is still open (a long build, a subagent): the engine stopped too. */
+/** No output for this long while a tool call is still open (0 skips those turns until the tool ends). */
 export const TOOL_SILENCE_MS = minutes('TASKDESK_TURN_TOOL_SILENCE_MIN', 180);
 /** How often a running turn is checked. */
 export const WATCH_EVERY_MS = Math.max(200, Math.min(60_000, Math.floor((SILENCE_MS || 60_000) / 4)));
@@ -63,7 +63,9 @@ export function stalledFor(events: readonly ChatEvent[], o: { since: number; now
   const silence = o.silenceMs ?? SILENCE_MS;
   if (!silence) return null;
   const { lastAt, open } = turnActivity(events, o.since, o.lastMsgAt);
+  const toolSilence = o.toolSilenceMs ?? TOOL_SILENCE_MS;
+  if (open && !toolSilence) return null;
   const quiet = o.now - lastAt;
-  const limit = open ? Math.max(silence, o.toolSilenceMs ?? TOOL_SILENCE_MS) : silence;
+  const limit = open ? Math.max(silence, toolSilence) : silence;
   return quiet >= limit ? quiet : null;
 }
