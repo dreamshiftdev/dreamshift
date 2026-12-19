@@ -1350,7 +1350,7 @@ type Run = {
   onStep?: () => void;
   /** The turn runs in a fresh scheduled run's own session (Task.freshRun), not the task's. */
   fresh?: boolean;
-  /** The fresh run goes on later by itself (a retry, a limit): its session stays the task's fresh run. */
+  /** The fresh run goes on by itself (a retry, a limit, another account or provider): it stays the task's fresh run. */
   keepFresh?: boolean;
   /** The session compacted (Claude Code): the boundary it wrote. `manual`: the person asked for it (/compact, ⇧C), so
    *  the turn is only that command and the orchestrator stays out; `auto`: Claude Code compacted at the window.
@@ -1744,7 +1744,11 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   }
   const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
   const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.handover ? { handover: true } : {}), ...(opts.resume ? { resume: true } : {}), ...(opts.origin ? { origin: opts.origin } : {}) });
-  if (opts.handover) updateTask(taskId, { autoTurns: 0 });
+  if (opts.handover) {
+    updateTask(taskId, { autoTurns: 0 });
+    // For the chat's own session, not for a scheduled run that waits. One that waits for room takes it along (holdStart).
+    if (!running.has(taskId) && !isPlacing(taskId)) dropFreshRun(taskId);
+  }
   return deliver(task, ev, text, opts.context ? `${opts.context}\n${text}` : text, mode, by, askId, from, opts);
 }
 
@@ -2144,7 +2148,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // own session may be long and cold). Read before markAnswered closes the card. Several fresh runs can each have
   // left their own open card (#1812), so freshCards is a list: pick the one this answer's card belongs to.
   const cards = getTask(task.id)?.freshCards ?? null;
-  const target = cards?.length && (by === 'person' || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
+  const target = cards?.length && ((by === 'person' && !redelivered) || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
   const matchedCard = freshCardFor(cards, target?.freshSession);
   const resumeCard = !!matchedCard;
   // An answer: from the person, or the last command of a card (a system message with the card's id).
@@ -2164,9 +2168,17 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // session starts (`unreadTurn`).
   let own = task.incognito ? text : text + note + keptText;
   // The turn's own text and events, without the held messages it takes in front (run.first.keep).
-  const turnText = own;
+  let turnText = own;
   const ownIds = evIds;
   let taken: Pushed[] = [];
+  const readFirst = (held: Pushed[]) => {
+    taken = held;
+    if (!held.length) return;
+    const first = held.map((u) => u.text).join('\n\n');
+    message = [first, message].filter(Boolean).join('\n\n');
+    own = [first, own].filter(Boolean).join('\n\n');
+    evIds = [...held.flatMap((u) => u.evIds), ...evIds];
+  };
   if (blocksReloginProvider(task, getProvider(task.provider))) {
     const safe = reloginRunner(codexReloginTargets(task), task.owner);
     const patch = { provider: safe.provider === 'claude' ? undefined : safe.provider, model: safe.model };
@@ -2179,13 +2191,18 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // Fresh scheduled runs (WorkflowJob.fresh): the run and its own follow-ups go on in the run's session. The person
   // (or an answer to a card) goes to the task's own session, which first hears what the fresh runs did. Other fresh
   // runs' open cards (#1812) stay in freshCards untouched: their own answer still finds them later.
-  if (resumeCard) updateTask(task.id, { freshRun: matchedCard, freshCards: withoutFreshCard(cards, matchedCard) });
-  const fr = getTask(task.id)?.freshRun ?? null;
+  if (resumeCard) {
+    dropFreshRun(task.id); // another run that still waited
+    updateTask(task.id, { freshRun: matchedCard, freshCards: withoutFreshCard(cards, matchedCard) });
+  }
+  let fr = getTask(task.id)?.freshRun ?? null;
   const fresh = !!fr && ((by !== 'person' && !askId) || resumeCard);
-  if (fr && !fresh) updateTask(task.id, { freshRun: null });
+  if (!fresh) dropFreshRun(task.id);
+  // The turn startRun began (a go-on turn joins scheduledRuns only below): its text is the job's prompt.
+  const job = fresh && by === 'system' && !askId && scheduledRuns.has(task.id);
   const runModel = runModels.get(task.id);
   runModels.delete(task.id);
-  if (fresh) {
+  if (fr && fresh) {
     run.fresh = true;
     // Dreamshift goes on with the run (a restart, a retry, another account, the end of a usage limit): it is still that
     // job's run, so its end counts for the job and a quiet one needs nobody.
@@ -2195,10 +2212,17 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     // The run's first message stays the same every run (prompt cache): cards still open and kept notes go to run_input.
     if (!fr.sessionId && (open || kept.length)) {
-      message = text + note;
+      message = own = turnText = text + note;
       const more = [open.trim(), ...kept].filter(Boolean).join('\n\n');
-      updateTask(task.id, { freshRun: { ...fr, input: [fr.input, more].filter(Boolean).join('\n\n') } });
+      fr = { ...fr, input: [fr.input, more].filter(Boolean).join('\n\n') };
     }
+    // What an earlier turn of the run left unread (settleTurn). Never Task.unread: those wait for the chat's own session.
+    // A turn stopped before this point takes none: they stay with the run.
+    if (!run.abort.signal.aborted) {
+      readFirst(heldMessages(task.id, fr.unread));
+      fr = { ...fr, unread: [] };
+    }
+    updateTask(task.id, { freshRun: fr });
     // The run's session is its own, on the provider that started it: a follow-up (a card's answer) resumes it,
     // also when the task's main session never ran or ran on another provider.
     task = { ...task, sessionId: fr.sessionId, sessionProvider: fr.sessionId ? (fr.sessionProvider ?? provider.id) : null, lastUuid: fr.lastUuid, resumeAt: null, ...(await runModelOn(provider, fr.model, task.owner)) };
@@ -2218,31 +2242,26 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     // rewound meanwhile (its events hidden) is left out. A slash command or Explain reads none: they wait, still
     // "Queued", for the next turn that does (#3365). So does a turn stopped before this point.
     if (!command && !explain && !run.abort.signal.aborted && getTask(task.id)?.unread?.length) {
-      taken = heldMessages(task.id);
+      readFirst(heldMessages(task.id, getTask(task.id)?.unread));
       run.waited = taken;
       updateTask(task.id, { unread: [] });
-    }
-    if (taken.length) {
-      const first = taken.map((u) => u.text).join('\n\n');
-      message = [first, message].filter(Boolean).join('\n\n');
-      own = [first, own].filter(Boolean).join('\n\n');
-      evIds = [...taken.flatMap((u) => u.evIds), ...evIds];
     }
     const since = getTask(task.id)?.freshSince;
     if (since && !task.incognito) {
       updateTask(task.id, { freshSince: null });
-      const what = transcript(task.id, 8000, since);
+      const what = transcript(task.id, 8000, since, undelivered(task.id, evIds));
       if (what) message = `[Dreamshift: since your last turn, scheduled runs of this chat ran in their own short sessions. What they did (oldest first, long parts cut):\n${what}\n]\n\n${message}`;
     }
   }
-  if (!command && !explain && (!fresh || engineOf(provider) === 'codex')) {
-    const mine = (parts ?? [{ text, evIds: ownIds }]).map((p) => ({ ...p, note: by === 'system' }));
+  if (!command && !explain) {
+    // A fresh run's prompt and an answer to its card are no notes: nobody writes them again.
+    const mine: Pushed[] = (parts ?? [{ text, evIds: ownIds }]).map((p) => ({ ...p, note: by === 'system' && !job && !resumeCard, ...(job ? { job } : {}) }));
     mine[mine.length - 1].text += turnText.slice(text.length); // the notes behind the text go with the last message
     run.first = { text: own, evIds, keep: [...taken, ...mine] };
   }
   const messageBefore = message;
   // A session belongs to one provider. On another one the agent starts a new session with the conversation so far.
-  if (fresh) {
+  if (fr && fresh) {
     if (!removed && task.sessionId && ((task.sessionProvider ?? provider.id) !== provider.id || foreignSession(task.sessionId, engineOf(provider)))) {
       message = handoverFor(task.id, run, `this chat moved to ${provider.name} (${task.model || 'default model'}). This is a new session.`, message, HANDOVER_CHARS, fr.startedAt);
       updateTask(task.id, { freshRun: { ...fr, sessionId: null, sessionProvider: null, lastUuid: null } });
@@ -2715,12 +2734,15 @@ const unreadTurn = (outcome: TurnOutcome) => !outcome.aborted && !!outcome.error
 
 /** Messages no engine read: they show "Queued" while they wait, and the next turn of the task (of any engine) hands
  *  them to the agent before its own message (runTurn), once. One whose events all left the chat (Cancel, a rewind) is
- *  not kept. */
-function keepUnread(taskId: string, msgs: Pushed[]) {
+ *  not kept. `fresh`: they wait with the task's fresh run (FreshRun.unread), for its own next turn. */
+function keepUnread(taskId: string, msgs: Pushed[], fresh = false) {
   const shown = shownIds(taskId);
-  const add = msgs.filter((m) => m.text.trim() && (!m.evIds.length || m.evIds.some((id) => shown.has(id)))).map(({ text, evIds }) => ({ text, evIds }));
-  for (const m of add) for (const id of m.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
-  if (add.length) updateTask(taskId, { unread: [...(getTask(taskId)?.unread ?? []), ...add] });
+  const add = msgs.filter((m) => m.text.trim() && (!m.evIds.length || m.evIds.some((id) => shown.has(id)))).map(({ text, evIds, job }) => ({ text, evIds, ...(job ? { job } : {}) }));
+  for (const m of add) if (!m.job) for (const id of m.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
+  if (!add.length) return;
+  const fr = getTask(taskId)?.freshRun;
+  if (!fresh) updateTask(taskId, { unread: [...(getTask(taskId)?.unread ?? []), ...add] });
+  else if (fr) updateTask(taskId, { freshRun: { ...fr, unread: [...(fr.unread ?? []), ...add] } });
 }
 
 /** Takes every message a stopped turn's engine did not read, to wait for the next turn. The turn's own first message is
@@ -2736,14 +2758,26 @@ function takeLeft(run: Run): Pushed[] {
   return left;
 }
 
-/** The task's held messages (Task.unread) still in the chat: Cancel and a rewind hide their events. */
-function heldMessages(taskId: string): Pushed[] {
+/** The task's fresh run is over: the next turn is the chat's own session again. An answer no session read moves to
+ *  Task.unread, so the chat's agent reads it. The job's prompt is dropped until its next time: no session ever reads it
+ *  from the chat either (`skipped`, transcript), or it could take it for work to do. */
+export function dropFreshRun(taskId: string) {
+  const fr = getTask(taskId)?.freshRun;
+  if (!fr) return;
+  updateTask(taskId, { freshRun: null });
+  for (const m of fr.unread ?? []) if (m.job) for (const id of m.evIds) patchEvent(taskId, id, { skipped: true });
+  keepUnread(taskId, (fr.unread ?? []).filter((m) => !m.job));
+}
+
+/** The held messages (Task.unread, or a fresh run's) still in the chat: Cancel and a rewind hide their events. */
+function heldMessages(taskId: string, held: Pushed[] | undefined): Pushed[] {
   const shown = shownIds(taskId);
-  return (getTask(taskId)?.unread ?? []).filter((m) => !m.evIds.length || m.evIds.some((id) => shown.has(id)));
+  return (held ?? []).filter((m) => !m.evIds.length || m.evIds.some((id) => shown.has(id)));
 }
 /** The texts of the held messages, for another task that reads them in this one's place (a merge): they wait here no more. */
 export function takeUnread(taskId: string): string[] {
-  const held = heldMessages(taskId);
+  dropFreshRun(taskId);
+  const held = heldMessages(taskId, getTask(taskId)?.unread);
   if (getTask(taskId)?.unread?.length) updateTask(taskId, { unread: [] });
   for (const m of held) for (const id of m.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
   return held.map((m) => m.text);
@@ -5816,7 +5850,8 @@ async function afterTurn(taskId: string, run: Run) {
     // another fresh run's card from earlier may still be open and waiting for its own answer.
     const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
     const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
-    updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
+    dropFreshRun(taskId);
+    updateTask(taskId, { freshCards: card ? [...prior, { ...fr, unread: [] }] : prior.length ? prior : null });
   }  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
   afterTurnHandover(taskId);
 }
@@ -5850,8 +5885,9 @@ async function settleTurn(taskId: string, run: Run) {
   runJobs.delete(taskId);
   // Dreamshift goes on with the run by itself below (a retry, another account or provider, the end of a limit): the turn
   // that goes on is still the job's run, also after a restart (Task.runOn, read in runTurn). A fresh run keeps its job
-  // in Task.freshRun (#2852).
+  // in Task.freshRun (#2852), which the turn that goes on ends, not this one (afterTurn).
   const goOn = () => {
+    run.keepFresh = true;
     if (scheduled && jobId && !run.fresh) updateTask(taskId, { runOn: { jobId, ...(run.prior ? { prior: run.prior } : {}) } });
   };
   updateTask(taskId, { busy: false, queue: [], liveMessages: can(engineOf(getProvider(task.provider)), 'liveMessages'), ...(task.questionTurn ? { questionTurn: null } : {}) });
@@ -5881,7 +5917,7 @@ async function settleTurn(taskId: string, run: Run) {
   // again and again.
   // After "Send now" only the messages sent now start the turn; the ones queued after them stay queued in it.
   // A fresh run reads no held message (Task.unread): one that came while it failed and ran again goes in now.
-  const held = run.fresh && !outcome.error && !outcome.limit && !outcome.aborted ? heldMessages(taskId) : [];
+  const held = run.fresh && !outcome.error && !outcome.limit && !outcome.aborted ? heldMessages(taskId, getTask(taskId)?.unread) : [];
   if (held.length) updateTask(taskId, { unread: [] });
   const pending = [...held, ...(sentNow && !outcome.aborted ? run.inbox.late : run.inbox.left())];
   const queuedLater = sentNow && !outcome.aborted ? [...run.inbox.held, ...run.inbox.unread.values()] : [];
@@ -5890,13 +5926,16 @@ async function settleTurn(taskId: string, run: Run) {
   // retry, the move to another provider, the person's reply or Resume) reads it first, once. The turn's first message
   // waits by its parts (Pushed.keep). Dreamshift's own note waits only when no session started (no usable account, e.g. a
   // scheduled run's prompt); else the next turn writes its own.
+  const first = !run.first || outcome.read ? [] : (run.first.keep ?? [run.first]);
+  // A fresh scheduled run's own message waits with the run, for its own next turn, never for the chat's session. Also
+  // after a limit: Codex can be out of credits before it opens a session.
+  if (run.fresh && (outcome.error || outcome.limit) && !outcome.aborted) keepUnread(taskId, first.filter((p) => !p.note), true);
   if (outcome.error && !outcome.aborted) {
-    // A fresh scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
     const started = !unreadTurn(outcome);
-    const first = !run.first || outcome.read || (run.fresh && started) ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
+    const mine = run.fresh ? [] : first.filter((p) => !started || !p.note);
     // The own loop's session holds the message already: out of it, else the agent reads it twice, or after a Delete.
-    if (first.length && run.loopMessage) takeBackMessage(run.loopMessage.file, run.loopMessage.text);
-    keepUnread(taskId, [...first, ...run.inbox.left(run.firstUuid ?? undefined)]);
+    if ((run.fresh ? first.some((p) => !p.note) : mine.length) && run.loopMessage) takeBackMessage(run.loopMessage.file, run.loopMessage.text);
+    keepUnread(taskId, [...mine, ...run.inbox.left(run.firstUuid ?? undefined)]);
   }
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
@@ -6007,7 +6046,6 @@ async function settleTurn(taskId: string, run: Run) {
       retryNote(taskId, tries, `${getProvider(task.provider).name}: ${outcome.limit.text} Trying again in ${secs} s (${tries}/${TRANSIENT_RETRIES}).`);
       // Waits like at a limit (also after a restart), but goes on by itself unless the person moved or answered it.
       updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: Date.now() + secs * 1000 });
-      run.keepFresh = true;
       goOn();
       setTimeout(() => {
         const t = getTask(taskId);
@@ -6097,7 +6135,6 @@ async function settleTurn(taskId: string, run: Run) {
       text: noModel ? outcome.limit.text : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.`,
       ...(noModel ? {} : { action: outcome.limit.signedOut ? { key: 'signIn', arg: from.id } : { key: 'switchAccount' } }),
     });
-    run.keepFresh = true;
     goOn();
     // Capture a pending verification now, even if it finishes before the next timer tick.
     if (outcome.limit.signedOut && !task.incognito) void checkWaitingSignIns().catch(logSignInCheckError);
@@ -6152,15 +6189,13 @@ async function settleTurn(taskId: string, run: Run) {
   const provider = getProvider(task.provider);
   if (outcome.error && !run.compactOnly && outcome.codexBareExit && engineOf(provider) === 'codex' && inRestartWindow() && !retryingRestart.has(taskId)) {
     retryingRestart.add(taskId);
-    run.keepFresh = true;
-    // The messages Codex did not read wait in Task.unread (above); a fresh run's own prompt goes into its retry.
+    // The messages Codex did not read wait for the retry (above).
     const note = `${provider.name} stopped shortly after Dreamshift started. Check where you stopped and continue.`;
-    const freshInput = run.fresh && !outcome.read && run.first ? [run.first.text] : [];
     addEvent(taskId, { kind: 'status', text: `${provider.name} stopped shortly after Dreamshift started. Trying again.` });
     updateTask(taskId, { status: 'working', pending: null });
     goOn();
     try {
-      await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system');
+      await send(taskId, note, mode, 'system');
     } finally {
       retryingRestart.delete(taskId);
     }
@@ -6231,7 +6266,6 @@ async function settleTurn(taskId: string, run: Run) {
     const most = images ? `at most ${images} images` : 'only a few images';
     if (secs !== null) {
       crashTries.set(taskId, tries);
-      run.keepFresh = true;
       goOn();
       const engine = capsOf(engineOf(getProvider(getTask(taskId)?.provider))).label;
       const why = images !== null ? `The model takes ${most} per request and the session held more; Dreamshift starts a new one with the conversation so far.` : lost ? `The ${engine} session of this chat is gone; Dreamshift starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
@@ -6268,7 +6302,6 @@ async function settleTurn(taskId: string, run: Run) {
       updateTask(taskId, { providerRetryAt: { ...task.providerRetryAt, [from.id]: null }, status: 'input', pending: 'limit', limitResetsAt: null, limitFailed: from.name });
       transientTries.delete(taskId);
       addEvent(taskId, { kind: 'status', text: `${from.name} could not finish the turn: ${reason} Dreamshift goes on when another subscription has room.` });
-      run.keepFresh = true;
       goOn();
       report(outcome.error);
       return;
@@ -7443,15 +7476,18 @@ async function sendNowOne(taskId: string, eventId: string) {
   const run = running.get(taskId);
   // Held after a failed turn (Task.unread): a new turn reads every held message at once, in order; a turn that does
   // not read them (a slash command) gets them queued.
+  // One that waits with a fresh run starts that run's turn (by 'system': the person's would end the run).
   const held = getTask(taskId)?.unread ?? [];
-  if (held.some((p) => p.evIds.includes(eventId))) {
+  const inRun = !run && !!getTask(taskId)?.freshRun?.unread?.some((p) => p.evIds.includes(eventId));
+  if (inRun || held.some((p) => p.evIds.includes(eventId))) {
+    if (run?.fresh) throw new Error('A scheduled run is working and does not read this message. Try again when the run has ended.');
     if (run) {
       updateTask(taskId, { unread: [] });
       for (const p of held) run.inbox.push(p.text, p.evIds);
     } else if (!isPlacing(taskId)) {
       const t = getTask(taskId)!;
       patchEvent(taskId, eventId, { queued: true, sendingNow: true });
-      void asPerson(t.owner ?? null, () => runTurn(t, '', ev.mode, 'person', undefined, true, undefined, [])).catch((e) => console.error(`[${taskId}] send now: ${String(e)}`));
+      void asPerson(t.owner ?? null, () => runTurn(t, '', ev.mode, inRun ? 'system' : 'person', undefined, true, undefined, [])).catch((e) => console.error(`[${taskId}] send now: ${String(e)}`));
     }
     if (!run) return;
   }
@@ -8040,6 +8076,11 @@ function settleCut(t: Task) {
   const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
   if (last?.kind === 'user' && last.by === 'person' && !last.explain) {
     if (t.judgingStop) updateTask(t.id, { judgingStop: null });
+    // Kept for the next turn already (keepUnread, the retry was due when the service stopped): that turn reads it, once.
+    if ([...(t.unread ?? []), ...(t.freshRun?.unread ?? [])].some((p) => p.evIds.includes(last.id))) {
+      patchEvent(t.id, last.id, { sendingNow: false }); // a Send now the restart cut off: sendNow skips a marked one
+      return void sendNow(t.id, last.id);
+    }
     void deliver(t, last, last.text, last.text, last.mode ?? 'continue', 'person', undefined, last.person ?? null, {});
     return;
   }
@@ -8116,10 +8157,10 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
 }
 
 /** The person's messages whose chat rows still say "Queued" after a restart, with no list holding them (`waiting`,
- *  Task.unread): the session that had them ended with the old service. An Explain click (or a question on a card)
+ *  Task.unread, FreshRun.unread): the session that had them ended with the old service. An Explain click (or a question on a card)
  *  carries a note the row does not keep, and a voice message whose text is not ready goes out by itself (resumeVoice). */
 export function notRead(t: Task, waiting: Task['queue'], unsentId?: string): Pushed[] {
-  const held = new Set([...waiting, ...(t.unread ?? [])].flatMap((q) => q.evIds ?? []));
+  const held = new Set([...waiting, ...(t.unread ?? []), ...(t.freshRun?.unread ?? [])].flatMap((q) => q.evIds ?? []));
   return getEvents(t.id)
     .filter((e): e is Extract<ChatEvent, { kind: 'user' }> => e.kind === 'user' && !!e.queued && e.by === 'person' && !e.explain && e.voice?.state !== 'pending' && e.id !== unsentId && !held.has(e.id))
     .map((e) => ({ text: e.text, evIds: [e.id] }));
@@ -8863,6 +8904,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   bumpTally(taskId, job.id, 'runs');
   scheduledRuns.add(taskId);
   runJobs.set(taskId, job.id);
+  dropFreshRun(taskId); // another run that still waited
   // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat.
   const fresh = (!!job.fresh || !!t.bot) && !t.incognito;
   let prompt = job.prompt + gateNote + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi);
