@@ -132,6 +132,15 @@ test('a message cut at 20,000 keeps a whole emoji', async () => {
   assert.ok(!/[\uD800-\uDBFF]/.test(full.messages[0].text));
 });
 
+test('a recorded sent message cut at 20,000 keeps a whole emoji', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'record@example.com' })).body.source;
+  const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'record1', messages: [{ id: 'r1', from: 'Bob', at: 5, text: 'hi' }] })).body;
+  inbox.recordSent(null, t.id, { text: `${'f'.repeat(19_999)}📅tail` });
+  const last = inbox.findThread(null, t.id)!.messages.at(-1)!;
+  assert.equal(last.text.length, 19_999);
+  assert.ok(!/[\uD800-\uDBFF]/.test(last.text));
+});
+
 test('the style profile: the agent saves it, the person edits it, the note carries it per channel', async () => {
   const src = inbox.readInbox(null).sources[0];
   const slack = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'acme' })).body.source;

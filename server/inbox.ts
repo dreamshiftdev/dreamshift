@@ -564,7 +564,7 @@ export function recordSent(person: string | null, id: string, body: { messageId?
   if (!t) throw new Error('No such thread');
   const at = Date.now();
   const mid = str(body.messageId, 200) ?? `sent-${at}`;
-  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: body.text.slice(0, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: clip(body.text, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
   t.lastAt = at;
   t.updatedAt = at;
   save(person, data);
