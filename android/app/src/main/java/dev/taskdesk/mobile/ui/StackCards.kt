@@ -88,7 +88,13 @@ class StackActions(
  *  on a card, a question on one of its options, or on the whole stack. The box shows `label` as a chip above the text,
  *  and Send hands the text to `send` instead of sending a message; `done(false)` puts the text back in the box.
  *  `card` is "<stack id>:<card id>" ("<stack id>:" for the stack), so a card that leaves the screen drops its own. */
-class CardTarget(val label: String, val card: String, val send: (text: String, done: (Boolean) -> Unit) -> Unit)
+class CardTarget(
+    val label: String,
+    val card: String,
+    /** A form's field the text goes to (Cards.kt CardForm), else null. */
+    val field: Int? = null,
+    val send: (text: String, done: (Boolean) -> Unit) -> Unit,
+)
 
 /** The chat's reply box as the stack's card sees it (state kept by the chat screen, in memory only): its target, and its
  *  text, which a pick on the target's card takes along as the note. */
@@ -101,6 +107,10 @@ class ComposerLink(
     val takeDraft: () -> String,
     /** A pick that failed gives its note back to the box, so nothing typed is lost. */
     val restoreDraft: (String) -> Unit,
+    /** Points the box at a card without focusing it (a card that just came in must not take the box). */
+    val point: (CardTarget) -> Unit = { set(it) },
+    /** Puts the text into the box in place of what it holds (a form field moves its value there to edit it). */
+    val putDraft: (String) -> Unit = {},
 ) {
     /** Takes the target away (`card`: only when it is still that card's). */
     fun clear(card: String? = null) {
@@ -148,7 +158,7 @@ internal fun stackCardText(c: StackCard): String {
 
 /** The decision stack's waiting card at the end of the chat (docs/cards.md "Decision stack", web Stack.tsx StackDock):
  *  the question and its context, the options (each with its "?"), then centred: "Question or instructions" and Skip,
- *  a tile per card between ← and →, and one line of status. Every text is typed in the chat's reply box (`link`), never
+ *  a tile per card between ← and →, and the count ("4 / 14") in the head's corner. Every text is typed in the chat's reply box (`link`), never
  *  in a field on the card: "Question or instructions" and an option's "?" point the box at the card, and an option or
  *  Skip takes the typed text along as its note. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -331,8 +341,30 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
         Modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp)).border(1.dp, p.line, RoundedCornerShape(12.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val status = listOf(
+            if (monitorMode) tr("All decided") else card?.let { c -> Stacks.position(cards, c.id).let { (n, of) -> tr("Card {n} of {of}", "n" to n, "of" to of) } } ?: "",
+            if (!monitorMode && counts.waiting > 0) tr("{n} wait", "n" to counts.waiting) else "",
+            if (counts.running > 0) tr("{n} running", "n" to counts.running) else "",
+            if (counts.done > 0) tr("{n} done", "n" to counts.done) else "",
+            if (counts.failed > 0) tr("{n} failed", "n" to counts.failed) else "",
+        ).filter { it.isNotEmpty() }.joinToString(" · ")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stack.title ?: tr("Decisions"), fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            // Where the person is, in the corner: "4 / 14" (the full status is its accessibility label), or the
+            // decisions that wait to go out with Send now.
+            val small = MaterialTheme.typography.bodySmall
+            if (unsent.isNotEmpty()) {
+                GraceCountdown(dueAt, flushing, small)
+                TextButton(
+                    onClick = ::flushNow,
+                    enabled = !flushing && inFlight.isEmpty(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.heightIn(min = 32.dp),
+                ) { Text(tr("Send now"), style = small) }
+            } else {
+                val corner = if (monitorMode) tr("All decided") else card?.let { c -> Stacks.position(cards, c.id).let { (n, of) -> "$n / $of" } }
+                corner?.let { Text(it, style = small, color = p.inkFaint, maxLines = 1, modifier = Modifier.semantics { contentDescription = status }) }
+            }
             if (inFlight.isEmpty()) {
                 IconButton(onClick = { a.close(stack) }) {
                     Icon(Icons.Filled.Close, tr("Close decision stack"), Modifier.size(IconSize.inline), tint = p.inkFaint)
@@ -441,22 +473,11 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
             undo = if (decidedView && card != null) Stacks.undoKind(card) else null,
             undoEnabled = card != null && undoing != card.id && phase != "saving",
             targetHere = link?.target()?.card == "${stack.id}:${shownId ?: ""}",
-            status = listOf(
-                if (monitorMode) tr("All decided") else card?.let { c -> Stacks.position(cards, c.id).let { (n, of) -> tr("Card {n} of {of}", "n" to n, "of" to of) } } ?: "",
-                if (!monitorMode && counts.waiting > 0) tr("{n} wait", "n" to counts.waiting) else "",
-                if (counts.running > 0) tr("{n} running", "n" to counts.running) else "",
-                if (counts.done > 0) tr("{n} done", "n" to counts.done) else "",
-                if (counts.failed > 0) tr("{n} failed", "n" to counts.failed) else "",
-            ).filter { it.isNotEmpty() }.joinToString(" · "),
-            sending = unsent.isNotEmpty(),
-            dueAt = dueAt,
-            flushing = flushing,
             onTarget = { openTarget() },
             onSkip = ::skip,
             onUndo = { card?.let(::takeBack) },
             onNavigate = ::navigate,
             onGo = { go(it) },
-            onFlush = ::flushNow,
         )
     }
 }
@@ -484,7 +505,7 @@ private fun GraceCountdown(dueAt: Double?, flushing: Boolean, style: androidx.co
 }
 
 /** The card's foot, centred: "Question or instructions" and Skip (or "Change answer" on a decided card), the tiles
- *  between ← and →, and one status line with the 5 s before queued decisions go out. */
+ *  between ← and →. The count and the 5 s before queued decisions go out sit in the head's corner. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StackFoot(
@@ -497,16 +518,11 @@ private fun StackFoot(
     undo: String?,
     undoEnabled: Boolean,
     targetHere: Boolean,
-    status: String,
-    sending: Boolean,
-    dueAt: Double?,
-    flushing: Boolean,
     onTarget: () -> Unit,
     onSkip: () -> Unit,
     onUndo: () -> Unit,
     onNavigate: (Int) -> Unit,
     onGo: (String) -> Unit,
-    onFlush: () -> Unit,
 ) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -529,22 +545,6 @@ private fun StackFoot(
             StackTiles(cards, current, inFlight, onGo, Modifier.weight(1f, fill = false))
             IconButton(onClick = { onNavigate(1) }, modifier = Modifier.size(36.dp)) { // design-lint: allow 36 dp arrows beside the tiles, the same size on every app
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next card"), tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
-            }
-        }
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.Center) {
-            val small = MaterialTheme.typography.bodySmall
-            Text(status, style = small, color = p.inkFaint, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.CenterVertically))
-            if (sending) {
-                Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
-                    if (status.isNotEmpty()) Text(" · ", style = small, color = p.inkFaint)
-                    GraceCountdown(dueAt, flushing, small)
-                }
-                TextButton(
-                    onClick = onFlush,
-                    enabled = !flushing && inFlight.isEmpty(),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.heightIn(min = 32.dp).align(Alignment.CenterVertically),
-                ) { Text(tr("Send now"), style = small) }
             }
         }
     }

@@ -431,6 +431,8 @@ fun ChatScreen(
             set = { t -> cardTarget = t; if (t != null) focusAsk++ },
             takeDraft = { if (cardTarget == null) "" else draft.trim().also { if (it.isNotEmpty()) draft = "" } },
             restoreDraft = { text -> if (text.isNotEmpty()) draft = if (draft.isBlank()) text else "$text\n$draft" },
+            point = { t -> cardTarget = t },
+            putDraft = { text -> draft = text },
         )
     }
     // The target goes with its card (a stack, a question card): another card at the end of the chat (or none) takes it away.
@@ -838,7 +840,9 @@ fun ChatScreen(
                             if (text.isNotEmpty()) {
                                 draft = ""
                                 t.send(text) { ok ->
-                                    if (ok) { if (cardTarget?.card == t.card) cardTarget = null }
+                                    // A card may point the box somewhere new while it takes the text (a form moves on to its
+                                    // next field): keep that one.
+                                    if (ok) { if (cardTarget === t) cardTarget = null }
                                     else draft = if (draft.isBlank()) text else "$text\n$draft"
                                 }
                                 return@send

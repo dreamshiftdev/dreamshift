@@ -1676,7 +1676,11 @@ struct TaskChat: View {
                             guard card == nil || model.cardTarget?.card == card else { return }
                             withAnimation(.snappy) { model.cardTarget = nil }
                         },
-                        draft: { draft })
+                        draft: { draft },
+                        targetField: model.cardTarget?.field,
+                        pointTarget: { t in withAnimation(.snappy) { model.cardTarget = t } },
+                        setDraft: { text in draft = text },
+                        pickText: { text, note in HardwareKeyboard.shared.tapped("option"); if send(text, askId: a.id, note: note) { decided(tr("Sent")) } })
                 .id(a.id)
         } else if let st = d.dockStack {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },
@@ -1756,8 +1760,33 @@ struct TaskChat: View {
     /// card (CardTarget; the send empties the box, a failed one gives it back).
     private func pickOption(_ a: ChatEvent, _ i: Int, note picked: String? = nil) {
         guard let o = a.options?[safe: i] else { return }
+        if picked == nil, let fields = a.fields, !fields.isEmpty {
+            pickWithFields(a, fields, o.reply ?? o.label)
+            return
+        }
         let note = picked ?? noteText
         if send(o.reply ?? o.label, askId: a.id, note: note) { decided(tr("Sent")) }
+    }
+
+    /// A number key on a card with form fields: the same path as a tap there (DockAskCard.choose). The values (this
+    /// card's draft, else the agent's) go in front of the reply; while the reply box writes one of its fields, the box's
+    /// text is that field's value, else (the box aimed at the card) it goes along as a note.
+    private func pickWithFields(_ a: ChatEvent, _ fields: [CardFieldItem], _ reply: String) {
+        var all = fields.map { $0.value ?? "" }
+        if let kept = CardDrafts.load(a.id, "fields", as: [String].self), kept.count == fields.count { all = kept }
+        var note: String? = nil
+        let card = DockAskCard.key(a.id)
+        if let t = model.cardTarget, t.card == card {
+            let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let f = t.field, all.indices.contains(f) {
+                if !text.isEmpty { all[f] = text; CardDrafts.save(a.id, "fields", all) }
+                draft = ""
+            } else if !text.isEmpty {
+                note = text
+            }
+            withAnimation(.snappy) { model.cardTarget = nil }
+        }
+        if send(CardParts.replyWithFields(fields.map(\.label), all, reply), askId: a.id, note: note) { decided(tr("Sent")) }
     }
 
     /// A card of the decision stack (Stack.swift): applies an optimistic local pick on the model, reconciles the
@@ -2262,6 +2291,10 @@ struct TaskChat: View {
     }
 
     private var placeholder: String {
+        // A form's field: its own placeholder (or its label).
+        if let f = model.cardTarget?.field, let item = focusedAsk?.fields?[safe: f] {
+            return item.placeholder?.isEmpty == false ? item.placeholder! : item.label
+        }
         if model.cardTarget != nil { return tr("Your question or instructions for the card…") }
         if let a = focusedAsk {
             if answerMode { return a.input?.placeholder?.isEmpty == false ? a.input!.placeholder! : tr("Your answer…") }
@@ -2757,7 +2790,8 @@ struct TaskChat: View {
                 draft = ""
                 Haptics.send()
                 if await target.send(text) {
-                    if model.cardTarget?.card == target.card { withAnimation(.snappy) { model.cardTarget = nil } }
+                    // Only the target it sent to: a form's next field (a new target of the same card) stays.
+                    if model.cardTarget?.token == target.token { withAnimation(.snappy) { model.cardTarget = nil } }
                 } else {
                     restoreTargetDraft(text)
                 }

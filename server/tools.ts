@@ -397,7 +397,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
             }),
           )
           .optional()
-          .describe(`Buttons for a choice. Recommended option first: ${n} picks it with one tap. One choice by default; set \`multi\` when several may be picked together. ${n} can add their own note to a pick (you then get the reply and their note below it). For a wait on someone outside, add a kind "remind" option with a time that fits the wait.`),
+          .describe(`Buttons for a choice. Recommended option first: ${n} picks it with one tap. One choice by default; set \`multi\` when several may be picked together. ${n} can add their own note to a pick (you then get the reply and their note below it). For a wait on someone outside, add a kind "remind" option with a time that fits the wait. Only real choices: never an option to skip, to edit, for "something else" or to write an answer; every card has Skip and "Question or instructions" built in.`),
         multi: z
           .boolean()
           .optional()
@@ -1495,7 +1495,7 @@ const stackCard = z.object({
   question: z.string().describe('The decision, short, standing on its own (e.g. "#2059 Gateway: refuse private network URLs").'),
   context: z.string().optional().describe('2-5 short lines in plain words, as if explaining to someone outside the project: what changes for the person, what you checked, and the risks when there are some (Markdown). There is no separate explanation: this is all the person reads besides the options.'),
   links: z.array(linkSchema).optional().describe('The PR, the issue, a diff.'),
-  options: z.array(stackOption).min(1).max(9).describe('The choices, your recommendation FIRST (key 1).'),
+  options: z.array(stackOption).min(1).max(9).describe('The choices, your recommendation FIRST (key 1). Only real choices: never an option to skip, to edit, for "something else" or to write an answer; every card has Skip and "Question or instructions" built in.'),
   media: z
     .array(z.union([z.string(), z.object({ path: z.string(), caption: z.string().optional().describe('A few words, e.g. "Before", "After"') })]))
     .max(6)

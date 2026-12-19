@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
@@ -100,9 +99,16 @@ class ChatScenarioUiTest {
             set = { target = it },
             takeDraft = { if (target == null) "" else draft.trim().also { draft = "" } },
             restoreDraft = { draft = it },
+            point = { target = it },
+            putDraft = { draft = it },
         )
-        /** Send in the reply box: the text goes to the card the box points at. */
-        fun send(text: String) { target!!.send(text) { ok -> if (ok) target = null } }
+        /** Send in the reply box: the text goes to the card the box points at (a form may point it at its next field
+         *  meanwhile: that one stays, like ChatScreen). */
+        fun send(text: String) {
+            val t = target!!
+            draft = ""
+            t.send(text) { ok -> if (ok && target === t) target = null }
+        }
     }
 
     private fun solidPngBytes(w: Int = 64, h: Int = 64, color: Int = 0xFF1E5ADC.toInt()): ByteArray {
@@ -274,15 +280,29 @@ class ChatScenarioUiTest {
             ),
             options = emptyList(),
         )
+        val box = TestBox()
         compose.setContent {
             DreamshiftTheme {
-                OpenAskCard(askForm, noopActions(answer = { _, text -> sentAnswer = text }))
+                OpenAskCard(askForm, noopActions(answer = { _, text -> sentAnswer = text }), link = box.link)
             }
         }
         compose.onNodeWithText("Canary: fill the form", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Workspace").performTextInput("ACME-71")
-        compose.onNodeWithText("Code").performTextInput("PIN-4092")
-        compose.onNodeWithText("Send").performClick()
+        // No inputs on the card: the reply box points at the first empty field, and each send moves to the next one.
+        compose.waitForIdle()
+        assertEquals("Field 1 of 2 · Workspace", box.target?.label)
+        box.send("ACME-71")
+        compose.waitForIdle()
+        assertEquals("Field 2 of 2 · Code", box.target?.label)
+        compose.onNodeWithText("ACME-71").assertIsDisplayed()
+        // A tap on a filled row moves the box back there with its value to edit.
+        compose.onNodeWithText("ACME-71").performClick()
+        compose.waitForIdle()
+        assertEquals("Field 1 of 2 · Workspace", box.target?.label)
+        assertEquals("ACME-71", box.draft)
+        box.send("ACME-71")
+        compose.waitForIdle()
+        // After the last field a card without options sends every value at once.
+        box.send("PIN-4092")
         assertTrue("Expected Workspace: ACME-71 in form reply, got: $sentAnswer", sentAnswer?.contains("Workspace: ACME-71") == true)
         assertTrue("Expected Code: PIN-4092 in form reply, got: $sentAnswer", sentAnswer?.contains("Code: PIN-4092") == true)
     }
@@ -439,6 +459,31 @@ class ChatScenarioUiTest {
     }
 
     @Test
+    fun askFieldWithOptionsPickSendsTheBoxTextAsTheFieldsValue() {
+        var answered: String? = null
+        var picked: List<Int>? = null
+        val ask = ChatEvent(
+            id = "cfo",
+            kind = "ask",
+            question = "Canary: which region?",
+            fields = listOf(CardFieldItem(label = "Account")),
+            options = listOf(Option(label = "EU", reply = "EU"), Option(label = "US", reply = "US")),
+        )
+        val box = TestBox()
+        compose.setContent {
+            DreamshiftTheme {
+                OpenAskCard(ask, noopActions(pick = { _, i -> picked = i }, answer = { _, text -> answered = text }), link = box.link)
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("Field 1 of 1 · Account", box.target?.label)
+        box.draft = "acme"
+        compose.onNodeWithText("US").performClick()
+        assertEquals("Account: acme\nUS", answered)
+        assertEquals(null, picked)
+    }
+
+    @Test
     fun askSkipTakesTheReplyBoxTextAlong() {
         var skipped: Pair<String, String>? = null
         val ask = ChatEvent(
@@ -482,10 +527,10 @@ class ChatScenarioUiTest {
                 OpenAskCard(ask, noopActions(answer = { _, text -> sent = text }), link = box.link)
             }
         }
-        compose.onNodeWithText("Question 1 of 2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Question 1 of 2").assertIsDisplayed()
         compose.onNodeWithText("Blue").performClick()
         compose.onNodeWithText("Next").performClick()
-        compose.onNodeWithText("Question 2 of 2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Question 2 of 2").assertIsDisplayed()
         compose.onNodeWithText("Other").performClick()
         compose.waitForIdle()
         assertEquals("Your answer · Canary: which size?", box.target?.label)

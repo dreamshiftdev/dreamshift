@@ -681,4 +681,8 @@ export const FR_CHAT: Record<string, string> = {
   "Question {n} of {of}": "Question {n} sur {of}",
   "Start it as a chat of its own, in the same folder": "Le lancer comme un chat à part, dans le même dossier",
   "Keep it in this chat: the agent does it here": "Le garder dans ce chat : l’agent le fait ici",
+  "Field {n} of {of} \u00b7 {label}": "Champ {n} sur {of} · {label}",
+  "Form": "Formulaire",
+  "Type it in the reply box": "Écris-le dans le champ de saisie",
+  "Field {n} of {of}": "Champ {n} sur {of}",
 };

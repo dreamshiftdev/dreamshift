@@ -80,7 +80,7 @@ import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from ".
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
-import { clearCardTarget, registerDraft, useCardTarget } from "./cardtarget.ts";
+import { cardTarget, clearCardTarget, registerDraft, useCardTarget } from "./cardtarget.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, isQuotable, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
@@ -2130,6 +2130,7 @@ export function Chat(props: {
         get: () => draftRef.current,
         clear: () => setDraft(""),
         put: (text: string) => setDraft((d) => (d.trim() ? `${text}\n${d}` : text)),
+        set: (text: string) => setDraft(text),
         focus: () => {
           composerRef.current?.focus();
           if (!composingRef.current) openComposerRef.current();
@@ -2630,7 +2631,10 @@ export function Chat(props: {
     if (target && draft.trim()) {
       const text = draft.trim();
       setDraft("");
-      if (await target.send(text)) clearCardTarget(task.id, target.card);
+      // A card may point the box somewhere new while it takes the text (a form moves on to its next field): keep that one.
+      if (await target.send(text)) {
+        if (cardTarget(task.id) === target) clearCardTarget(task.id, target.card);
+      }
       else setDraft((d) => (d ? `${text}\n${d}` : text));
       return;
     }
@@ -3751,7 +3755,7 @@ export function Chat(props: {
                 <I.clip />
               </IconButton>
               <Button variant="ghost" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} tip={tr("Write · ↵")} kbd="↵">
-                <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this chat") : tr("Reply")}</span>
+                <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : target ? target.label : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this chat") : tr("Reply")}</span>
               </Button>
               {/* One click on the mic opens the box and dictates (#24). */}
               {!dictation.working && <VoiceMic voice={voice} onStart={onOpenComposer} />}

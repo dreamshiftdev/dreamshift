@@ -166,7 +166,18 @@ struct DockAskCard: View {
     var clearTarget: (String?) -> Void = { _ in }
     /// The reply box's text now (it stays in the box: the send empties it, a failed one gives it back).
     var draft: () -> String = { "" }
+    /// The form field the reply box writes now (CardTarget.field), nil without one.
+    var targetField: Int? = nil
+    /// Points the reply box at this card without giving it the keyboard (a form's first field when the card comes in).
+    var pointTarget: (CardTarget) -> Void = { _ in }
+    /// Puts a text into the reply box in place of what it holds (a field's value to edit).
+    var setDraft: (String) -> Void = { _ in }
+    /// Sends this text as the card's pick (a card with fields: the option's reply with the values in front), with the note.
+    var pickText: ((String, String?) -> Void)? = nil
     @State private var picked: [Int] = Picks.demo
+    /// The form's values (ask_user `fields`), kept as a draft of this card on this phone (CardDrafts).
+    @State private var fieldValues: [String] = []
+    @State private var pointedField = false
     @State private var ran: [Int: String] = [:]
     @State private var running: Set<Int> = []
     @Environment(\.dockFold) private var fold
@@ -203,7 +214,10 @@ struct DockAskCard: View {
             if let c = event.context, !c.isEmpty {
                 Markdown(text: c, card: true).font(.subheadline).foregroundStyle(Palette.inkMuted)
             }
-            if let fields = event.fields, !fields.isEmpty, let answer { CardForm(cardId: event.id, fields: fields, send: answer) }
+            if !fields.isEmpty, answer != nil {
+                CardForm(fields: fields, values: fieldValues, at: target == key ? targetField : nil, hasOptions: !options.isEmpty,
+                         point: { i in point(i, focus: true) }, send: { sendFields(fieldValues) })
+            }
             MediaList(paths: event.mediaPaths)
             if hasRows { rows }
             if paged, let answer {
@@ -215,7 +229,81 @@ struct DockAskCard: View {
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .raisedCard()
-        .onAppear { if multi { Picks.demoSend { let p = picked; picked = []; if !p.isEmpty { pickMany(p, nil) } } } }
+        .onAppear {
+            if multi { Picks.demoSend { let p = picked; picked = []; if !p.isEmpty { pickMany(p, nil) } } }
+            loadFields()
+        }
+        .onChange(of: fieldValues) { _, v in
+            guard v.count == fields.count, !fields.isEmpty else { return }
+            CardDrafts.save(event.id, "fields", v.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ? v : nil)
+        }
+    }
+
+    private var fields: [CardFieldItem] { event.fields ?? [] }
+
+    /// The form's values: the draft of this card, else the agent's given values. The reply box then points at the first
+    /// empty field, without taking the keyboard (a tap on the reply box writes there).
+    private func loadFields() {
+        guard !fields.isEmpty else { return }
+        if fieldValues.count != fields.count {
+            if let kept = CardDrafts.load(event.id, "fields", as: [String].self), kept.count == fields.count { fieldValues = kept } else { fieldValues = fields.map { $0.value ?? "" } }
+        }
+        guard !pointedField, answer != nil, target == nil else { return }
+        pointedField = true
+        let first = fieldValues.firstIndex(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ?? 0
+        point(first, focus: false)
+    }
+
+    /// Points the reply box at field `i` ("Field 2 of 2 · Code"). `focus`: it gets the keyboard and the field's value to
+    /// edit. Sending there keeps the value and moves on to the next empty field (else the next one); after the last one
+    /// a card without options sends all values.
+    private func point(_ i: Int, focus: Bool) {
+        let fields = fields
+        guard let f = fields[safe: i] else { return }
+        let t = CardTarget(label: tr("Field {n} of {of} · {label}", ["n": i + 1, "of": fields.count, "label": f.label]), card: key, field: i) { text in
+            var all = fieldValues.count == fields.count ? fieldValues : fields.map { $0.value ?? "" }
+            all[i] = text
+            fieldValues = all
+            let empty = { (k: Int) in all[k].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            if let next = all.indices.first(where: { $0 > i && empty($0) }) {
+                point(next, focus: true)
+            } else if i + 1 < fields.count {
+                point(i + 1, focus: true)
+            } else if options.isEmpty {
+                sendFields(all)
+            }
+            return true
+        }
+        if focus {
+            setTarget(t)
+            setDraft(fieldValues[safe: i] ?? "")
+        } else {
+            pointTarget(t)
+        }
+    }
+
+    /// Sends the form: one "label: value" line per field (CardParts.fieldsReply).
+    private func sendFields(_ values: [String]) {
+        guard let answer, values.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return }
+        clearTarget(key)
+        answer(CardParts.fieldsReply(fields.map(\.label), values))
+    }
+
+    /// An option's pick (`reply`: its reply, or several combined). While the reply box writes a form field, its text is
+    /// that field's value (not a note); on a card with fields the values go in front of the reply.
+    private func choose(_ reply: String, fallback: () -> Void) {
+        guard !fields.isEmpty, let pickText else { fallback(); return }
+        var all = fieldValues.count == fields.count ? fieldValues : fields.map { $0.value ?? "" }
+        var note: String? = nil
+        if target == key, let f = targetField, all.indices.contains(f) {
+            let v = draft().trimmingCharacters(in: .whitespacesAndNewlines)
+            if !v.isEmpty { all[f] = v; fieldValues = all }
+            setDraft("")
+            clearTarget(key)
+        } else {
+            note = takeNote()
+        }
+        pickText(CardParts.replyWithFields(fields.map(\.label), all, reply), note)
     }
 
     /// What kind of card this is: a passkey approval, a sign-in in the server browser, or a teammate's card.
@@ -288,7 +376,9 @@ struct DockAskCard: View {
                 Button {
                     let p = picked
                     picked = []
-                    pickMany(p, takeNote())
+                    let opts = event.options ?? []
+                    let replies = p.compactMap { opts[safe: $0] }.filter { !$0.isRemind }.map { $0.reply ?? $0.label }
+                    choose(Picks.combine(replies)) { pickMany(p, takeNote()) }
                 } label: {
                     CapsuleLabel(note ? tr("Send {n} + note", ["n": picked.count]) : tr("Send {n}", ["n": picked.count]), primary: true, icon: "paperplane.fill")
                 }
@@ -307,7 +397,7 @@ struct DockAskCard: View {
         HStack(spacing: 4) {
             DockOption(label: o.label, description: o.description, primary: first, tag: recommended ? tr("Recommended") : nil,
                        note: note && !multi) {
-                if multi { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } else { pick(i, takeNote()) }
+                if multi { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } else { choose(o.reply ?? o.label) { pick(i, takeNote()) } }
             }
             .contextMenu {
                 if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i, nil) } }
@@ -1127,59 +1217,70 @@ enum DockRules {
     }
 }
 
-/// A card's small form (ask_user `fields`): one field per value, one Send for all. The message says "label: value"
-/// per line (CardParts.fieldsReply), like the web's CardFields.
+/// A card's small form (ask_user `fields`), in the decision look (web Dock.tsx CardFields): one row per field with its
+/// label and value, typed in the chat's reply box ("Field 2 of 2 · Code", CardTarget). The field the box writes is
+/// framed and says so; a filled one has ✓. A tap on a row moves the reply box there with its value to edit. A card
+/// without options gets Send under the fields. The message says "label: value" per line (CardParts.fieldsReply).
 struct CardForm: View {
-    let cardId: String
     let fields: [CardFieldItem]
-    let send: (String) -> Void
-    @State private var values: [String] = []
-    @FocusState private var focus: Int?
+    let values: [String]
+    /// The field the reply box writes now, nil when it points elsewhere.
+    let at: Int?
+    let hasOptions: Bool
+    let point: (Int) -> Void
+    let send: () -> Void
 
     private var ready: Bool { values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(spacing: 0) {
             ForEach(Array(fields.enumerated()), id: \.offset) { i, f in
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(f.label).font(.caption.weight(.medium)).foregroundStyle(Palette.ink)
-                    let binding = Binding(get: { i < values.count ? values[i] : "" }, set: { v in if i < values.count { values[i] = v } })
-                    Group {
-                        if f.kind == "long" {
-                            TextField(f.placeholder ?? "", text: binding, axis: .vertical).lineLimit(3...6)
-                        } else if f.kind == "code" {
-                            TextField(f.placeholder ?? "", text: binding)
-                                .font(.title3.monospaced()).textContentType(.oneTimeCode)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        } else {
-                            TextField(f.placeholder ?? "", text: binding).autocorrectionDisabled()
-                        }
-                    }
-                    .focused($focus, equals: i)
-                    .accessibilityIdentifier("card-field-\(i)")
-                    .padding(.horizontal, 11).padding(.vertical, 9)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focus == i ? Palette.inkFaint : Palette.line, lineWidth: focus == i ? 1 : 0.5))
-                }
+                if i > 0 { CardRowLine() }
+                row(i, f)
             }
-            HStack {
-                Spacer()
-                Button { send(CardParts.fieldsReply(fields.map(\.label), values)) } label: {
-                    CapsuleLabel(tr("Send"), primary: true, icon: "paperplane.fill")
-                }
-                .buttonStyle(PressableStyle())
-                .disabled(!ready)
-                .accessibilityIdentifier("card-fields-send")
+            if !hasOptions {
+                CardRowLine()
+                DockOption(label: tr("Send"), primary: ready) { send() }
+                    .background(ready ? Palette.ink : Color.clear)
+                    .disabled(!ready)
+                    .accessibilityIdentifier("card-fields-send")
             }
         }
-        .onAppear {
-            guard values.count != fields.count else { return }
-            // What was typed stays as a draft of this card (CardDrafts): leaving the task never loses it.
-            if let kept = CardDrafts.load(cardId, "fields", as: [String].self), kept.count == fields.count { values = kept } else { values = fields.map { $0.value ?? "" } }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(tr("Form"))
+    }
+
+    private func row(_ i: Int, _ f: CardFieldItem) -> some View {
+        let v = (values[safe: i] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let on = at == i
+        let shown = !v.isEmpty ? v : (f.placeholder?.isEmpty == false ? f.placeholder! : (on ? tr("Type it in the reply box below") : "–"))
+        let valueFont: Font = f.kind == "code" && !v.isEmpty ? .subheadline.weight(.semibold).monospaced() : .subheadline.weight(v.isEmpty ? .regular : .semibold)
+        return Button { point(i) } label: {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(f.label).font(.caption).foregroundStyle(Palette.inkMuted)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Text(shown).font(valueFont).foregroundStyle(v.isEmpty ? Palette.inkFaint : Palette.ink)
+                        .lineLimit(1).truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !v.isEmpty {
+                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Palette.live)
+                } else if on {
+                    Text(tr("Field {n} of {of}", ["n": i + 1, "of": fields.count])).font(.caption).foregroundStyle(Palette.inkMuted).fixedSize()
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(on ? Palette.surfaceHover : Color.clear)
+            .overlay(alignment: .leading) { if on { Rectangle().fill(Palette.ink).frame(width: 2) } }
+            .contentShape(Rectangle())
         }
-        .onChange(of: values) { _, v in
-            guard v.count == fields.count else { return }
-            CardDrafts.save(cardId, "fields", v.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ? v : nil)
-        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("card-field-\(i)")
+        .accessibilityValue(v)
+        .accessibilityHint(tr("Type it in the reply box"))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

@@ -750,4 +750,8 @@ export const DE_CHAT: Record<string, string> = {
   "Question {n} of {of}": "Frage {n} von {of}",
   "Start it as a chat of its own, in the same folder": "Als eigenen Chat starten, im selben Ordner",
   "Keep it in this chat: the agent does it here": "In diesem Chat behalten: der Agent macht es hier",
+  "Field {n} of {of} \u00b7 {label}": "Feld {n} von {of} · {label}",
+  "Form": "Formular",
+  "Type it in the reply box": "Schreib es ins Eingabefeld",
+  "Field {n} of {of}": "Feld {n} von {of}",
 };

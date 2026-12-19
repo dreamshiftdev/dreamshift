@@ -75,7 +75,11 @@
 .stack-tile.withdrawn { opacity: 0.4; }
 .stack-tile.cur { border: 2px solid var(--ink); color: var(--ink); }
 .stack-tile:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.stack-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 4px; color: var(--ink-faint); font-size: var(--fs-xs); text-align: center; }
 /* The chip above the reply box while it writes to a card (cardtarget.ts). */
 .msg-quote.card-target { border-left-color: var(--action); }
 .msg-quote.card-target .quote-who { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+/* Where the person is, in the card's top right corner ("4 / 14", "2 / 3", or Sends in 5 s · Send now). */
+.stack-count { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ink-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ask-page-head { display: flex; align-items: flex-start; gap: 12px; }
+.ask-page-head .dock-q { flex: 1; min-width: 0; }
+.ask-page-head .stack-count { padding-top: 3px; }

@@ -7,13 +7,11 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { AskField, QuestionThread, questionsFor } from "./CardQA.tsx";
 import { Dot, Badge, Button, Chip, IconButton, Kbd, Shimmer } from "./ui.tsx";
 import { CardFoot, CardTag, useCardLetters } from "./DecisionLook.tsx";
-import { clearCardTarget, setCardTarget, takeTargetDraft } from "./cardtarget.ts";
+import { cardTarget, clearCardTarget, setCardTarget, setTargetDraft, takeTargetDraft, useCardTarget } from "./cardtarget.ts";
 import { isTyping } from "./typing.ts";
 import { Checkbox } from "./components/ui/checkbox.tsx";
-import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
-import { Textarea } from "./components/ui/textarea.tsx";
 import { answerText, answered, emptyPage, pagesOf, pickOn, type PageState } from "./multiask.ts";
 import { loadCardDraft, saveCardDraft } from "./carddraft.ts";
 import { ariaKeys, modKey } from "./keys.ts";
@@ -196,7 +194,17 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
     clearCardTarget(task.id, ask.id);
     return n;
   };
-  const send = (reply: string) => p.onPick(withFields(reply), ask.id, takeNote());
+  // While the reply box writes a form field, its text is that field's value, not a note.
+  const send = (reply: string) => {
+    const t = cardTarget(task.id);
+    if (t?.card === ask.id && t.field !== undefined) {
+      const v = takeTargetDraft(task.id);
+      clearCardTarget(task.id, ask.id);
+      const all = fieldValues.map((x, k) => (k === t.field && v ? v : x));
+      return p.onPick(replyWithFields(ask.fields, all, reply), ask.id, "");
+    }
+    p.onPick(withFields(reply), ask.id, takeNote());
+  };
   const picks = usePicks(multi && on, (idx) => send(combineReplies(idx.map((k) => opts[k]).filter(Boolean).map(({ o }) => o.reply || o.label))), cmds);
   const runs = cardRuns(p.events, ask);
   const pick = (k: number) => {
@@ -269,7 +277,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         {ask.context && <CardText text={ask.context} className="dock-ctx" />}
         <MediaList paths={mediaOf(ask)} />
         <ArtifactCards items={artifactsIn(ask.links, ask.question, ask.context)} />
-        {!!ask.fields?.length && <CardFields key={ask.id} fields={ask.fields} values={fieldValues} onValues={(values) => setFieldState({ id: ask.id, values })} hasOptions={opts.length > 0} can onSend={(reply) => p.onAnswer(reply, ask.id)} />}
+        {!!ask.fields?.length && <CardFields key={ask.id} task={task.id} card={ask.id} fields={ask.fields} values={fieldValues} onValues={(values) => setFieldState({ id: ask.id, values })} hasOptions={opts.length > 0} can onSend={(reply) => p.onAnswer(reply, ask.id)} />}
         {rows && (
           <div className="dock-opts">
             {ask.commands.map((c, ci) => {
@@ -395,52 +403,81 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
   );
 }
 
-/** A card's small form (ask_user `fields`): one field per value only the person has, one Send (⌘↵, or ↵ in a one-line
- *  field) for all. The message says "label: value" per line (cardparts.ts `fieldsReply`). */
-function CardFields({ fields, values, onValues, hasOptions, can, onSend }: { fields: NonNullable<AskEv["fields"]>; values: string[]; onValues: (v: string[]) => void; hasOptions: boolean; can: boolean; onSend: (reply: string) => void }) {
+/** A card's small form (ask_user `fields`), in the decision look: one row per field with its value, typed in the chat's
+ *  reply box ("Field 2 of 2 · Code from the SMS", cardtarget.ts). ↵ there keeps the value and moves on to the next
+ *  field; a click on a row moves the reply box there with its value to edit. A card without options sends after the
+ *  last field (and with Send, ⌘↵); with options, every option sends the values along (replyWithFields). The message
+ *  says "label: value" per line (cardparts.ts `fieldsReply`). */
+function CardFields({ task, card, fields, values, onValues, hasOptions, can, onSend }: { task: string; card: string; fields: NonNullable<AskEv["fields"]>; values: string[]; onValues: (v: string[]) => void; hasOptions: boolean; can: boolean; onSend: (reply: string) => void }) {
   const tr = useT();
-  const setValues = (f: (all: string[]) => string[]) => onValues(f(values));
+  const target = useCardTarget(task);
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+  const onValuesRef = useRef(onValues);
+  onValuesRef.current = onValues;
   const ready = values.some((v) => v.trim());
-  const send = () => ready && can && onSend(fieldsReply(fields, values));
-  const keys = (e: React.KeyboardEvent, long: boolean) => {
-    e.stopPropagation();
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (!long && !e.shiftKey))) {
-      e.preventDefault();
-      send();
-    }
+  const send = (all = valuesRef.current) => all.some((v) => v.trim()) && can && (clearCardTarget(task, card), onSend(fieldsReply(fields, all)));
+  const at = target?.card === card && target.field !== undefined ? target.field : null;
+  const point = (i: number, focus = true) => {
+    setCardTarget(
+      {
+        task,
+        card,
+        field: i,
+        label: tr("Field {n} of {of} · {label}", { n: i + 1, of: fields.length, label: fields[i].label }),
+        send: async (text) => {
+          const all = valuesRef.current.map((x, k) => (k === i ? text : x));
+          valuesRef.current = all;
+          onValuesRef.current(all);
+          const next = all.findIndex((v, k) => k > i && !v.trim());
+          if (next >= 0) point(next);
+          else if (i + 1 < fields.length) point(i + 1);
+          else if (!hasOptions) send(all);
+          return true;
+        },
+      },
+      { focus },
+    );
+    if (focus) setTargetDraft(task, valuesRef.current[i] ?? "");
   };
+  // The reply box points at the first empty field once the card is there, without taking the focus: ↵ opens it there.
+  useEffect(() => {
+    if (!can) return;
+    const first = valuesRef.current.findIndex((v) => !v.trim());
+    point(first >= 0 ? first : 0, false);
+    return () => clearCardTarget(task, card);
+  }, [task, card, can]);
+  useModEnter(ready && can && !hasOptions, () => send());
   return (
-    <form className="card-fields" onSubmit={(e) => (e.preventDefault(), send())}>
+    <div className="dock-opts card-fields" role="group" aria-label={tr("Form")}>
       {fields.map((f, i) => {
-        const set = (v: string) => setValues((all) => all.map((x, k) => (k === i ? v : x)));
-        const id = `card-field-${i}`;
+        const v = values[i] ?? "";
+        const on = at === i;
         return (
-          <label className={`card-field${f.kind ? ` ${f.kind}` : ""}`} key={f.label + i} htmlFor={id}>
-            <span className="card-field-label">{f.label}</span>
-            {f.kind === "long" ? (
-              <Textarea id={id} rows={3} value={values[i]} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} onKeyDown={(e) => keys(e, true)} disabled={!can} />
-            ) : (
-              <Input
-                id={id}
-                value={values[i]}
-                placeholder={f.placeholder}
-                onChange={(e) => set(e.target.value)}
-                onKeyDown={(e) => keys(e, false)}
-                disabled={!can}
-                autoFocus={i === 0}
-                {...(f.kind === "code" ? { inputMode: "text" as const, autoComplete: "one-time-code", spellCheck: false, autoCapitalize: "off" } : { autoComplete: "off" })}
-              />
-            )}
-          </label>
+          <div className={`dock-opt-wrap card-field-row${on ? " on" : ""}${f.kind ? ` ${f.kind}` : ""}`} key={f.label + i}>
+            {/* design-lint: allow the same option row as every card's (dock-opt) */}
+            <button type="button" className="dock-opt" disabled={!can} onClick={() => point(i)} aria-pressed={on} data-tip={tr("Type it in the reply box")}>
+              <span className="opt-text">
+                <span className="opt-desc card-field-label">{f.label}</span>
+                <span className={`opt-label card-field-value${v.trim() ? "" : " unset"}`}>{v.trim() ? v : f.placeholder || (on ? tr("Type it in the reply box below") : "–")}</span>
+              </span>
+              {v.trim() ? <I.check /> : on ? <span className="card-field-here">{tr("Field {n} of {of}", { n: i + 1, of: fields.length })}</span> : null}
+            </button>
+          </div>
         );
       })}
-      <div className="card-fields-foot">
-        <Button type="submit" variant="primary" size="sm" disabled={!ready || !can} kbd={fields.length === 1 && fields[0].kind !== "long" ? "↵" : "⌘↵"}>
-          {tr("Send")}
-        </Button>
-        {hasOptions && <span className="card-fields-hint">{tr("The buttons below send what you typed here too")}</span>}
-      </div>
-    </form>
+      {!hasOptions && (
+        <div className="dock-opt-wrap">
+          {/* design-lint: allow the same option row as every card's (dock-opt) */}
+          <button type="button" className="dock-opt first" disabled={!ready || !can} onClick={() => send()} aria-keyshortcuts={ariaKeys("⌘↵")}>
+            <span className="opt-text">
+              <span className="opt-label">{tr("Send")}</span>
+            </span>
+            <Kbd className="dock-mod">⌘↵</Kbd>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -560,7 +597,12 @@ function DockPages({ task, ask, cmds, onRunCmd, onSend }: { task: string; ask: A
   const otherDesc = st.other?.trim() ? st.other.trim() : st.other !== null ? tr("Type it in the reply box below") : undefined;
   return (
     <div ref={root} className="ask-pages">
-      <Md text={page.question} className="dock-q" card />
+      <div className="ask-page-head">
+        <Md text={page.question} className="dock-q" card />
+        <span className="stack-count" role="status" aria-live="polite" aria-label={tr("Question {n} of {of}", { n: at + 1, of: pages.length })}>
+          {at + 1} / {pages.length}
+        </span>
+      </div>
       {page.multi ? (
         <div className="ask-page-opts" role="group" aria-label={page.question}>
           {page.options.map((o, k) => row(k, o.label, o.description))}
@@ -608,9 +650,6 @@ function DockPages({ task, ask, cmds, onRunCmd, onSend }: { task: string; ask: A
           <IconButton disabled={last} onClick={() => go(at + 1)} label={tr("Next question")} tip={`${tr("Next question")} · →`} aria-keyshortcuts="ArrowRight">
             <I.chevron />
           </IconButton>
-        </div>
-        <div className="stack-status" role="status" aria-live="polite">
-          {tr("Question {n} of {of}", { n: at + 1, of: pages.length })}
         </div>
       </div>
     </div>

@@ -260,22 +260,28 @@ final class ChatScenarioUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Scenario: ask-fields — fill both form fields ("ACME-71", "PIN-4092"), tap Send, verify server receives formatted reply.
+    /// Scenario: ask-fields — the card shows a row per field and the reply box writes them ("Field 1 of 2 · Workspace"):
+    /// tap the first row, send "ACME-71" from the reply box (it moves on to the second field), send "PIN-4092" (the last
+    /// field of a card without options sends the form), verify the server receives the formatted reply.
     func testAskFieldsFillAndSend() throws {
         let h = try harness()
         let app = launch(task: "canary-ask-fields", pair: h.pair)
         XCTAssertTrue(findText(app, containing: "Canary: fill the form").waitForExistence(timeout: 20), "ask-fields card visible")
         waitUntilSettled(app)
-        let f0 = app.textFields["card-field-0"]
-        let f1 = app.textFields["card-field-1"]
-        XCTAssertTrue(f0.waitForExistence(timeout: 10), "Workspace form field visible")
-        XCTAssertTrue(f1.waitForExistence(timeout: 10), "Code form field visible")
-        typeInto(f0, in: app, text: "ACME-71")
-        typeInto(f1, in: app, text: "PIN-4092")
+        let row0 = app.buttons["card-field-0"]
+        XCTAssertTrue(row0.waitForExistence(timeout: 10), "Workspace field row visible")
+        XCTAssertTrue(app.buttons["card-field-1"].waitForExistence(timeout: 10), "Code field row visible")
+        XCTAssertTrue(app.buttons["card-fields-send"].waitForExistence(timeout: 10), "the form's Send row visible")
+        row0.tap()
+        XCTAssertTrue(findText(app, containing: "Field 1 of 2").waitForExistence(timeout: 10), "reply box points at the first field")
+        let box = app.textFields["composer-input"]
+        XCTAssertTrue(box.waitForExistence(timeout: 10), "reply box visible")
+        typeInto(box, in: app, text: "ACME-71")
+        app.buttons["composer-send"].tap()
+        XCTAssertTrue(findText(app, containing: "Field 2 of 2").waitForExistence(timeout: 10), "reply box moved on to the second field")
+        typeInto(box, in: app, text: "PIN-4092")
         attach(app, "scenario-ask-fields")
-        let send = app.buttons["card-fields-send"]
-        XCTAssertTrue(send.waitForExistence(timeout: 10), "CardForm Send button visible")
-        send.tap()
+        app.buttons["composer-send"].tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-fields") { events in
             let answered = events.contains { ($0["id"] as? String) == "cf2" && ($0["answered"] as? Bool) == true }
             let replied = events.contains { e in

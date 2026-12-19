@@ -34,3 +34,13 @@
 /* Small links under a text (Show the whole brief, Copy the brief). */
 .card-links { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; }
 .card-links .btn { color: var(--ink-muted); }
+
+/* A form (CardFields): one row per field, its value typed in the reply box; the row it writes to is framed. */
+.dock-card .dock-opts.card-fields .card-field-row.on { background: var(--surface-hover); }
+.dock-card .dock-opts.card-fields .card-field-row.on > .dock-opt { box-shadow: inset 2px 0 0 var(--action); }
+.card-field-row .card-field-label { font-size: var(--fs-xs); }
+.card-field-row .card-field-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-field-row .card-field-value.unset { color: var(--ink-faint); font-weight: 400; }
+.card-field-row.code .card-field-value:not(.unset) { font-family: var(--font-mono); letter-spacing: 0.08em; }
+.card-field-row .dock-opt > svg { flex: none; align-self: center; width: 16px; height: 16px; color: var(--add); }
+.card-field-here { flex: none; align-self: center; font-size: var(--fs-xs); color: var(--ink-muted); }

@@ -57,6 +57,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import dev.taskdesk.mobile.MultiAsk
+import dev.taskdesk.mobile.CardParts
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.DisposableEffect
@@ -193,7 +196,65 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
         if (l.target()?.card != key) return ""
         return l.takeDraft().also { l.clear(key) }
     }
-    fun send(indices: List<Int>) = a.pickNote(card, indices, takeNote())
+    // The form (ask_user `fields`): its values live here, not in the form, so a pick sends them too (replyWithFields).
+    // What was typed stays as a draft of this card on this device (Drafts.cardFields): leaving the task never loses it.
+    val fields = card.fields.orEmpty()
+    val labels = fields.map { it.label }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var values by rememberSaveable(card.id) {
+        mutableStateOf(dev.taskdesk.mobile.Drafts.cardFields(ctx, card.id)?.takeIf { it.size == fields.size } ?: fields.map { it.value.orEmpty() })
+    }
+    LaunchedEffect(card.id, values) { if (fields.isNotEmpty()) dev.taskdesk.mobile.Drafts.setCardFields(ctx, card.id, values.takeIf { v -> v.any { it.isNotBlank() } }) }
+    val hasOptions = choices.isNotEmpty()
+    fun withFields(reply: String) = CardParts.replyWithFields(labels, values, reply)
+    /** Sends the form: one "label: value" line per field. */
+    fun sendForm(all: List<String> = values) {
+        if (all.none { it.isNotBlank() }) return
+        link?.clear(key)
+        a.answer(card, CardParts.fieldsReply(labels, all))
+    }
+    /** Points the reply box at field `i` ("Field 2 of 2 · Code"): its text becomes that field's value and the box moves
+     *  on to the next empty field (else the next one); after the last one a card without options sends the form.
+     *  `focus`: a tap on the row, which also puts the field's value into the box to edit. */
+    fun point(i: Int, focus: Boolean) {
+        val l = link ?: return
+        val t = CardTarget(tr("Field {n} of {of} · {label}", "n" to i + 1, "of" to fields.size, "label" to fields[i].label), key, field = i) { text, done ->
+            val all = values.mapIndexed { k, x -> if (k == i) text else x }
+            values = all
+            val next = all.indices.firstOrNull { it > i && all[it].isBlank() }
+            when {
+                next != null -> point(next, true)
+                i + 1 < fields.size -> point(i + 1, true)
+                !hasOptions -> sendForm(all)
+            }
+            done(true)
+        }
+        if (focus) { l.set(t); l.putDraft(values.getOrElse(i) { "" }) } else l.point(t)
+    }
+    // The reply box points at the first empty field once the card is there, without taking the focus.
+    LaunchedEffect(card.id, link != null) {
+        if (fields.isEmpty() || link == null) return@LaunchedEffect
+        val first = values.indexOfFirst { it.isBlank() }
+        point(if (first >= 0) first else 0, false)
+    }
+    /** An option's (or Skip's) reply goes out: while the reply box writes a form field, its text is that field's value
+     *  (not a note) and the values go in front of the reply; else the box's text for this card is the note. */
+    fun out(reply: String, plain: (note: String) -> Unit) {
+        val l = link
+        val t = l?.target()
+        if (l != null && t != null && t.card == key && t.field != null) {
+            val v = l.takeDraft()
+            l.clear(key)
+            val all = values.mapIndexed { k, x -> if (k == t.field && v.isNotEmpty()) v else x }
+            values = all
+            a.answer(card, CardParts.replyWithFields(labels, all, reply))
+            return
+        }
+        val note = takeNote()
+        if (values.any { it.isNotBlank() }) a.answer(card, withFields(reply) + (if (note.isNotEmpty()) "\n\n$note" else ""))
+        else plain(note)
+    }
+    fun send(indices: List<Int>) = out(Cards.combine(indices.map { opts[it].replyText })) { note -> a.pickNote(card, indices, note) }
     // "?" on an option: the reply box asks about it; the agent answers inside the card, nothing is picked.
     fun askOn(i: Int, n: Int, label: String) {
         val l = link ?: return a.explain(card.id, i, null)
@@ -203,13 +264,13 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
     val instructions: (() -> Unit)? = link?.let { l ->
         {
             val label = if (text) tr("Your answer · {q}", "q" to short) else tr("Question or instructions · {card}", "card" to short)
-            l.set(CardTarget(label, key) { t, done -> a.answer(card, t); done(true) })
+            l.set(CardTarget(label, key) { t, done -> a.answer(card, withFields(t)); done(true) })
         }
     }
     // Skip: the agent goes on without an answer (the text in the reply box goes along). A next-step offer
     // (card.canDismissOffer) has no Skip: its second option, Not now, is that.
     val offer = card.offer == true || card.canDismissOffer
-    val skip: (() -> Unit)? = if (paged || offer) null else ({ a.skip(card, takeNote()) })
+    val skip: (() -> Unit)? = if (paged || offer) null else ({ out(Cards.SKIPPED) { note -> a.skip(card, note) } })
     DisposableEffect(card.id) { onDispose { link?.clear(key) } }
     DecisionCard {
         when {
@@ -218,7 +279,10 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
         }
         if (!paged) Markdown(card.question.orEmpty(), card = true)
         card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
-        card.fields?.takeIf { it.isNotEmpty() }?.let { CardForm(card.id, it) { t -> a.answer(card, t) } }
+        if (fields.isNotEmpty()) {
+            val t = link?.target()
+            CardForm(fields, values, at = if (t?.card == key) t.field else null, hasOptions = hasOptions, onRow = { point(it, true) }, onSend = { sendForm() })
+        }
         val rows = commands.isNotEmpty() || approval != null || card.browser != null || (!paged && choices.isNotEmpty())
         if (rows) DecisionRows {
             var n = 0
@@ -410,7 +474,14 @@ private fun PagedQuestions(card: ChatEvent, link: ComposerLink?, send: (String) 
     }
     DisposableEffect(card.id) { onDispose { link?.clear(key) } }
     val multi = page.multi == true
-    Markdown(page.question, card = true)
+    // The question with where the person is in the corner ("2 / 3"), like the decision stack's head.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { Markdown(page.question, card = true) }
+        Text(
+            "${at + 1} / ${pages.size}", style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
+            modifier = Modifier.padding(top = 2.dp).semantics { contentDescription = tr("Question {n} of {of}", "n" to at + 1, "of" to pages.size) },
+        )
+    }
     val otherDesc = st.other?.trim()?.takeIf { it.isNotEmpty() } ?: if (st.other != null) tr("Type it in the reply box below") else null
     DecisionRows {
         @Composable
@@ -468,7 +539,6 @@ private fun PagedQuestions(card: ChatEvent, link: ComposerLink?, send: (String) 
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next question"), tint = if (!last) p.inkMuted else p.inkFaint, modifier = Modifier.size(IconSize.row))
             }
         }
-        Text(tr("Question {n} of {of}", "n" to at + 1, "of" to pages.size), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, textAlign = TextAlign.Center)
     }
 }
 
@@ -784,34 +854,42 @@ private fun RecommendedTag(onDark: Boolean = false) {
     Text(tr("Recommended"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = if (onDark) p.onInk.copy(alpha = 0.72f) else p.inkFaint)
 }
 
-/** A card's form (`fields`): one box per value only the person has, Send answers the card with "label: value" lines. */
+/** A card's form (ask_user `fields`, web Dock.tsx CardFields), in the decision look: one row per field with its value,
+ *  typed in the chat's reply box ("Field 2 of 2 · Code from the SMS"). The field the box writes to (`at`) is framed; a
+ *  tap on a row moves the box there with its value to edit. A card without options gets a Send row under the fields. */
 @Composable
-private fun CardForm(cardId: String, fields: List<dev.taskdesk.mobile.api.CardFieldItem>, send: (String) -> Unit) {
+private fun CardForm(fields: List<dev.taskdesk.mobile.api.CardFieldItem>, values: List<String>, at: Int?, hasOptions: Boolean, onRow: (Int) -> Unit, onSend: () -> Unit) {
     val p = LocalPalette.current
-    // What was typed stays as a draft of this card (Drafts.cardFields): leaving the task never loses it.
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var values by rememberSaveable(cardId) {
-        mutableStateOf(dev.taskdesk.mobile.Drafts.cardFields(ctx, cardId)?.takeIf { it.size == fields.size } ?: fields.map { it.value.orEmpty() })
-    }
-    LaunchedEffect(cardId, values) { dev.taskdesk.mobile.Drafts.setCardFields(ctx, cardId, values.takeIf { v -> v.any { it.isNotBlank() } }) }
     val ready = values.any { it.isNotBlank() }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    DecisionRows(Modifier.semantics { contentDescription = tr("Form") }) {
         fields.forEachIndexed { i, f ->
-            androidx.compose.material3.OutlinedTextField(
-                value = values.getOrElse(i) { "" },
-                onValueChange = { v -> values = values.toMutableList().also { it[i] = v } },
-                label = { Text(f.label) },
-                placeholder = f.placeholder?.let { { Text(it, color = p.inkFaint) } },
-                singleLine = f.kind != "long",
-                minLines = if (f.kind == "long") 3 else 1,
-                textStyle = if (f.kind == "code") MaterialTheme.typography.bodyLarge.copy(fontFamily = GeistMono) else MaterialTheme.typography.bodyLarge,
-                keyboardOptions = if (f.kind == "code") androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii, autoCorrectEnabled = false) else androidx.compose.foundation.text.KeyboardOptions.Default,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (i > 0) RowLine()
+            val v = values.getOrElse(i) { "" }
+            val on = at == i
+            val set = v.isNotBlank()
+            DecisionRow(
+                first = false,
+                picked = on,
+                onClick = { onRow(i) },
+                onClickLabel = tr("Type it in the reply box"),
+                leading = if (on) ({ Box(Modifier.padding(end = 9.dp).width(3.dp).height(32.dp).background(p.ink, RoundedCornerShape(2.dp))) }) else null,
+                end = {
+                    if (set) Icon(Icons.Filled.Check, null, Modifier.padding(start = 6.dp).size(IconSize.inline), tint = p.ink)
+                    else if (on) Text(tr("Field {n} of {of}", "n" to i + 1, "of" to fields.size), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+                },
+            ) {
+                Text(f.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Text(
+                    if (set) v else f.placeholder?.takeIf { it.isNotBlank() } ?: if (on) tr("Type it in the reply box below") else "–",
+                    fontWeight = if (set) FontWeight.Medium else null,
+                    fontFamily = if (f.kind == "code" && set) GeistMono else null,
+                    color = if (set) p.ink else p.inkFaint,
+                )
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Button(enabled = ready, onClick = { send(dev.taskdesk.mobile.CardParts.fieldsReply(fields.map { it.label }, values)) }) { Text(tr("Send")) }
+        if (!hasOptions) {
+            RowLine()
+            DecisionRow(first = true, enabled = ready, onClick = onSend) { RowText(tr("Send"), first = true, enabled = ready) }
         }
     }
 }

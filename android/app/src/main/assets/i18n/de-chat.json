@@ -730,5 +730,9 @@
   "Start chat": "Chat starten",
   "Do it here": "Hier erledigen",
   "Start it as a chat of its own, in the same folder": "Als eigenen Chat starten, im selben Ordner",
-  "Keep it in this chat: the agent does it here": "In diesem Chat behalten: der Agent macht es hier"
+  "Keep it in this chat: the agent does it here": "In diesem Chat behalten: der Agent macht es hier",
+  "Field {n} of {of} · {label}": "Feld {n} von {of} · {label}",
+  "Field {n} of {of}": "Feld {n} von {of}",
+  "Type it in the reply box": "Schreib es ins Eingabefeld",
+  "Form": "Formular"
 }
