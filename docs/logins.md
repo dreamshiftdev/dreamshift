@@ -184,7 +184,7 @@ through the residential IP, Always, and a Report to Dreamshift tickbox ([hard-si
   secrets (username, password, TOTP secret) stay in the service's memory, for 2 hours (`minutes` per person,
   default 120), for that chat and those sites. A new site or another chat asks again.
 - End now (on the phone, or in the app: Settings › Passwords and keys › Website logins now, ⌫ there, or ⌘K "End
-  now: …"), the end of the time, or a restart forget them. Deny is final for that request. End now in the app works
+  now: …"), the end of the time, a change to that item, or a restart forget them. Deny is final for that request. End now in the app works
   without the phone: ending only takes rights away, so the person's own browser or desktop app may do it (never an
   agent: `POST /api/approvals/end` refuses them). The same list exists for protected connectors (Connectors › Account
   access now) and Computer guard grants (Your computer › Computer access now); a computer grant ended in the app
@@ -211,7 +211,7 @@ through the residential IP, Always, and a Report to Dreamshift tickbox ([hard-si
     dialog is replaced, the phone shows the new command, and an approval signed for the old text is refused. A
     one-job ("every time") approval covers only the command it showed.
   - Every kind keeps at most 10 open requests per chat (a new one closes the oldest, `endedBy: replaced`); logins,
-    cards and SMS codes also take at most 4 new requests per chat in 10 minutes.
+    cards and SMS codes also take at most 4 new requests per chat in 10 minutes that the person did not approve (when none of those is still open, the refusal says in how many minutes the chat may ask again).
   - At start, Dreamshift closes the open requests of chats that are gone or archived (unless a schedule of the chat
     still runs) and Mac guard requests for a Mac that is no longer paired (`closeAtStart` in
     `server/taskapprovals.ts`).

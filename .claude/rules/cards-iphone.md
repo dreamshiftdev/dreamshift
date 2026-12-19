@@ -13,6 +13,6 @@ Cards and the inbox, one system on the web and the iPhone (one design on both). 
 
 Share links and server pages (docs/mesh.md "Pages and links"): `NetLinks.swift` runs `web/netlinks.cases.json` (`NetLinksTests`); `NetOpen` opens them in the in-app local browser from links, menus (`LinkMenu`) and `taskdesk://netshare/<id>` (`onOpenURL`); a share loads from its own loopback listener of the app's node (`PreviewListeners.swift`, `MeshNet.previewShare`, `http://127.0.0.1:<port>/__td/open/<token>?to=<page>` first), `API.shareMeshPort` shares a port first.
 
-Questions on a card (docs/cards.md "Questions on a card"): the same as the web's `web/CardQA.tsx`: "?" opens a field under the option (action `explain` with `text`, or `stack-ask` on a stack card), each option shows its `qa` thread, messages with `cardQ` are left out of the chat, and a stack card shows `media` with `captions`. Android does the same.
+Questions on a card (docs/cards.md "Questions on a card"): the same as the web's `web/CardQA.tsx`: "?" opens a field under the option (action `explain` with `text`; on a stack card it points the reply box at the card instead and ↵ sends `stack-ask`, see .claude/rules/decision-stack.md), each option shows its `qa` thread, messages with `cardQ` are left out of the chat, and a stack card shows `media` with `captions`. Android does the same.
 
 See also (notes that name the same files; read them before you change shared rules): `android-app`, `step-list`, `approval-cards`, `todos-issues`.

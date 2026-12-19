@@ -221,7 +221,7 @@ async function probeNow(spec: AcpAgentSpec, person: string | null | undefined, k
       // Only a check that ends by itself with an error code means signed out. One that cannot start, is killed,
       // times out or prints past the cap is an error with its own words, not "Not signed in".
       const signedOut = typeof st.code === 'number' && st.code !== 0 && !st.signal && !st.over && !st.timedOut;
-      const said = st.out.split('\n')[0]?.slice(0, 200);
+      const said = clip(st.out.split('\n')[0] ?? '', 200);
       const error = said || (st.timedOut ? 'the sign-in check timed out' : st.signal ? `the sign-in check was killed (${st.signal})` : 'the sign-in check did not answer');
       const r = { ok: false, signedOut, error, models: learnedModels(spec.id, person) };
       if (isFresh()) probes.set(key, { at: Date.now(), r });

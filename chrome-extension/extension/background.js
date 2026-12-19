@@ -8,7 +8,7 @@
 // A client sees only the tabs it opened (and their popups). The person's other tabs stay invisible to it until the
 // server shares one with it (shareTab, asked for by the agent through Dreamshift's API); unshareTab takes it back.
 import { CONFIG } from './config.js'
-import { bridgeProof, closeReason, isRelay, validServer } from './shared.js'
+import { bridgeProof, closeReason, isRelay, shouldRetry, validServer } from './shared.js'
 
 const CLAIM_IDLE_MS = 5 * 60_000
 const PING_MS = 20_000
@@ -46,16 +46,18 @@ function state(cid, label) {
 let cfg = { server: '', token: '' }
 let cfgLoaded = false
 async function loadCfg() {
-  const s = await chrome.storage.local.get(['server', 'token', 'off'])
-  if (s.server && s.token) cfg = { server: s.server, token: s.token }
-  else if (!s.off && CONFIG.server && CONFIG.token) cfg = { server: CONFIG.server, token: CONFIG.token }
+  const s = await chrome.storage.local.get(['server', 'token', 'off', 'stopped'])
+  if (s.off) cfg = { server: '', token: '' }
+  else if (s.server && s.token) cfg = { server: s.server, token: s.token }
+  else if (CONFIG.server && CONFIG.token) cfg = { server: CONFIG.server, token: CONFIG.token }
   else cfg = { server: '', token: '' }
+  if (!cfgLoaded && !lastError && typeof s.stopped === 'string' && !shouldRetry(s.stopped)) lastError = s.stopped
   cfgLoaded = true
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !('server' in changes || 'token' in changes || 'off' in changes)) return
-  void loadCfg().then(() => {
-    if (ws) { try { ws.close(4003, 'config changed') } catch {} ws = null }
+  void chrome.storage.local.remove('stopped').catch(() => {}).then(loadCfg).then(() => {
+    closeBridge(4003, 'config changed')
     lastError = ''
     connect()
   })
@@ -73,17 +75,30 @@ function configured() {
 }
 
 // --- connection ---------------------------------------------------------------
+function resetBridge() {
+  wsReady = false
+  tabCount = 0
+  for (const cid of [...clients.keys()]) dropClient(cid)
+  claims.clear()
+  for (const tabId of [...attached]) maybeDetach(tabId)
+}
+function closeBridge(code, reason) {
+  const cur = ws
+  ws = null
+  resetBridge()
+  if (cur) { try { cur.close(code, reason) } catch {} }
+}
 function connect() {
   clearTimeout(reconnectTimer)
   if (!cfgLoaded) { void loadCfg().then(connect); return }
   if (!configured()) {
-    if (ws) { try { ws.close(4003, 'not configured') } catch {} ws = null }
+    closeBridge(4003, 'not configured')
     return
   }
+  if (!shouldRetry(lastError)) return
   if (ws) {
     if (ws.readyState === 1 && Date.now() - lastRx > STALE_WS_MS) {
-      try { ws.close(4002, 'stale') } catch {}
-      ws = null
+      closeBridge(4002, 'stale')
     } else if (ws.readyState <= 1) {
       return
     }
@@ -98,6 +113,7 @@ function connect() {
   const ready = async () => {
     wsReady = true
     lastError = ''
+    void chrome.storage.local.remove('stopped').catch(() => {})
     log('connected')
     const tabs = await pageTargets().catch(() => [])
     for (const t of tabs) known.set(t.tabId, t.id)
@@ -138,11 +154,9 @@ function connect() {
     if (ws !== me) return // replaced by a newer connection (config changed)
     lastError = closeReason(e?.code)
     ws = null
-    wsReady = false
-    tabCount = 0
-    for (const cid of [...clients.keys()]) dropClient(cid)
-    claims.clear()
-    retry()
+    resetBridge()
+    if (shouldRetry(lastError)) retry()
+    else void chrome.storage.local.set({ stopped: lastError }).catch(() => {})
   }
   ws.onerror = () => {}
 }
@@ -171,8 +185,8 @@ connect()
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return
   if (m?.type === 'reconnect') {
-    void loadCfg().then(() => {
-      if (ws && !wsReady) { try { ws.close(4003, 'reconnect') } catch {} ws = null }
+    void chrome.storage.local.remove('stopped').catch(() => {}).then(loadCfg).then(() => {
+      if (ws && !wsReady) closeBridge(4003, 'reconnect')
       lastError = ''
       connect()
       reply({ ok: true })

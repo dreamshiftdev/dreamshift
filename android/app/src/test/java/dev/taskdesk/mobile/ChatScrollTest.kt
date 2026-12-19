@@ -36,6 +36,14 @@ class ChatScrollTest {
     }
 
     @Test
+    fun showsJumpDownCases() {
+        for (c in cases["showsJumpDown"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(o["name"]!!.jsonPrimitive.content, o["want"]!!.jsonPrimitive.boolean, ChatScroll.showsJumpDown(o["atEnd"]!!.jsonPrimitive.boolean, o["newCount"]!!.jsonPrimitive.int))
+        }
+    }
+
+    @Test
     fun cardTopCases() {
         for (c in cases["cardTop"]!!.jsonArray) {
             val o = c.jsonObject

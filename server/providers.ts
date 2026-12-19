@@ -1897,9 +1897,15 @@ export function invalidateProviderStatus(id?: string): void {
   for (const k of lastGoodUsage.keys()) if (k.startsWith(prefix)) lastGoodUsage.delete(k);
 }
 
-/** Synchronous snapshot of cached weekly (fallback 5h) subscription % per provider kind (`codex`, `antigravity`). */
-export function cachedProviderSubPcts(person?: string | null, now = Date.now()): Partial<Record<string, number>> {
-  const byKind = new Map<string, number[]>();
+const WINDOW_MS: Partial<Record<UsageWindow['window'], number>> = {
+  '5h': 5 * 3_600_000,
+  day: 24 * 3_600_000,
+  week: 7 * 24 * 3_600_000,
+};
+
+/** Synchronous snapshot of cached weekly (fallback 5h/day/month) subscription % and window start per provider kind (`codex`, `antigravity`). */
+export function cachedProviderSubPcts(person?: string | null, now = Date.now()): Partial<Record<string, { pct: number; since: number | null }>> {
+  const byKind = new Map<string, { pct: number; since: number | null }[]>();
   const list = listProviders();
   for (const p of list) {
     if (p.kind !== 'codex' && p.kind !== 'antigravity') continue;
@@ -1909,13 +1915,30 @@ export function cachedProviderSubPcts(person?: string | null, now = Date.now()):
     if (!fresh.length) continue;
     const weeks = fresh.filter((w) => w.window === 'week');
     const pool = weeks.length ? weeks : fresh;
-    const max = Math.max(...pool.map((w) => Math.max(0, Math.min(100, w.pct))));
+    let bestPct = -1;
+    let bestSince: number | null = null;
+    for (const w of pool) {
+      const pct = Math.max(0, Math.min(100, w.pct));
+      const span = WINDOW_MS[w.window];
+      const since = span && typeof w.resetsAt === 'number' && Number.isFinite(w.resetsAt) ? w.resetsAt - span : null;
+      if (pct > bestPct || (pct === bestPct && since !== null && (bestSince === null || since < bestSince))) {
+        bestPct = pct;
+        bestSince = since;
+      }
+    }
     const arr = byKind.get(p.kind) ?? [];
-    arr.push(max);
+    arr.push({ pct: bestPct, since: bestSince });
     byKind.set(p.kind, arr);
   }
-  const out: Partial<Record<string, number>> = {};
-  for (const [k, arr] of byKind) if (arr.length) out[k] = arr.reduce((a, b) => a + b, 0) / arr.length;
+  const out: Partial<Record<string, { pct: number; since: number | null }>> = {};
+  for (const [k, arr] of byKind) {
+    if (!arr.length) continue;
+    const sinces = arr.map((x) => x.since).filter((s): s is number => s !== null);
+    out[k] = {
+      pct: arr.reduce((a, b) => a + b.pct, 0) / arr.length,
+      since: sinces.length ? Math.min(...sinces) : null,
+    };
+  }
   return out;
 }
 

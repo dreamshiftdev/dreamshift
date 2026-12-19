@@ -8,6 +8,8 @@ final class ChatScrollTests: XCTestCase {
         var atBottom: [AtBottom]
         var newSince: [NewSince]
         var cardTop: [CardTop]
+        var showsJumpDown: [JumpDown]
+        struct JumpDown: Decodable { var name: String; var atEnd: Bool; var newCount: Int; var want: Bool }
         struct AtBottom: Decodable { var name: String; var scrollHeight: Double; var scrollTop: Double; var clientHeight: Double; var want: Bool }
         struct Ev: Decodable { var kind: String; var hidden: String? }
         struct NewSince: Decodable { var name: String; var seen: Int?; var events: [Ev]; var want: Int }
@@ -31,6 +33,12 @@ final class ChatScrollTests: XCTestCase {
             let kinds = c.events.filter { $0.hidden == nil }.map(\.kind)
             let seen = c.seen.map { s in c.events.prefix(s).filter { $0.hidden == nil }.count }
             XCTAssertEqual(ChatScroll.newSince(kinds, seen: seen), c.want, c.name)
+        }
+    }
+
+    func testShowsJumpDown() throws {
+        for c in try cases().showsJumpDown {
+            XCTAssertEqual(ChatScroll.showsJumpDown(atEnd: c.atEnd, newCount: c.newCount), c.want, c.name)
         }
     }
 

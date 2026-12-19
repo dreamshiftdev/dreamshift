@@ -38,3 +38,5 @@ A page's question that holds it (Chrome's "Leave site?" on unsaved changes, `ale
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `browser-host`, `computer-channel`, `website-logins`.
 
 CDP frames are NUL-delimited UTF-8. Decode per stream on both sides of the host connection, including bytes left after the handshake. Tests in `server/cdpmux.test.ts` use in-memory streams.
+
+WebGL without a GPU: on a Linux host with no render node (`/dev/dri/renderD*`, Xvfb or headless) `ServerBrowser.args()` adds `--use-angle=swiftshader --enable-unsafe-swiftshader` (`webglArgs`, `hasGpu` in `browser.ts`, the same flags as `cfsolve.ts`), else `getContext('webgl')` is null and maps never render; a Mac or a Linux host with a GPU keeps hardware WebGL. Test in `server/browser.test.ts` (the flags only where there is no render node).

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createECDH } from 'node:crypto';
+import { until } from './testuntil.ts';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-logins-'));
 process.env.TASKDESK_SECRETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-logins-secrets-'));
@@ -13,6 +14,7 @@ const sl = await import('./sitelogins.ts');
 const sealed = await import('./sealed.ts');
 const op = await import('./onepass.ts');
 const flow = await import('./loginflow.ts');
+const pw = await import('./pwstore.ts');
 const { FILL_FN, sameSiteFrame } = await import('./loginfill.ts');
 const { _personOf, _openRequests, _phoneOnly, _macGuards, _failedApprovals } = await import('./routes/sitelogins.ts');
 
@@ -539,6 +541,21 @@ test('the free token lives only in the service-only secret store, 0600', async (
   // An on-request vault never takes a token in the clear.
   assert.throws(() => sl.putVault('alice', { name: 'Server Prod (Freigabe)', account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, PROD_TOKEN, sealed.aadFor('release', 'alice', 'server-prod-freigabe')) }), /tokenHash/);
   assert.throws(() => sl.putVault('alice', { name: 'Privat (auf Anfrage)', account: 'x', tier: 'request', token: PRIV_TOKEN, sealed: sealed.seal(phone.pub, PRIV_TOKEN, sealed.aadFor('release', 'alice', 'privat-auf-anfrage')) }));
+});
+
+test("a password changed in Passwords is never typed from the approval's old copy: the next fill asks again", async () => {
+  await setup();
+  const v = pw.createVault('alice', { name: 'Bank', level: 'approval' });
+  const it = pw.putItem('alice', v.slug, { title: 'Bank', urls: ['https://bank.example.com'], username: 'alice', password: 'old-pw' });
+  const b = browser('https://bank.example.com/login');
+  const first = flow.loginFill(ctx, { reason: 'Download the statement' }, 'login', b.deps);
+  const grant = await until('login approval request', () => sl.loginGrantsOf('alice')[0]);
+  await phoneApprove(grant.id);
+  assert.ok(!(await first).isError);
+  pw.putItem('alice', v.slug, { id: it.id, password: 'new-pw' });
+  const again = await flow.loginFill(ctx, { reason: 'Try again' }, 'login', { ...b.deps, waitMs: 10 });
+  assert.ok(again.waiting, again.text);
+  assert.deepEqual(b.state.fills.map((f) => f.password), ['old-pw']);
 });
 
 test('grant expiry: an approval ends after its minutes and its secrets are gone', async () => {

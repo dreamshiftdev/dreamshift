@@ -751,7 +751,12 @@ struct SettingsView: View {
 
     private func rowLabel(_ e: SettingsTree.Entry, value: String? = nil, loading: Bool = false) -> some View {
         HStack {
-            Label(tr(e.key), systemImage: e.icon)
+            if e.id == "connector-github" {
+                // GitHub's own mark (the same asset as To-dos › Import), not a code symbol.
+                Label { Text(tr(e.key)) } icon: { Image("logo-src-github").resizable().renderingMode(.template).scaledToFit().frame(width: 20, height: 20) }
+            } else {
+                Label(tr(e.key), systemImage: e.icon)
+            }
             Spacer()
             if loading { Skeleton(width: 64, height: 11) }
             else if let value { Text(value).font(.caption).foregroundStyle(.secondary).lineLimit(1) }

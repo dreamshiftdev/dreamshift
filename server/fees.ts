@@ -45,6 +45,7 @@ export type Picks = Record<string, PlanPick>;
  *  hand); `monthly`: its list price (null: plan unknown or prices unavailable). */
 export type FeeRow = {
   id: string;
+  ids?: string[];
   vendor: Vendor;
   label: string;
   owner?: string;
@@ -147,7 +148,7 @@ export const googleFeedName = (script: string): string | null => /\bpricing_\d{4
 
 /** One subscription on the Usage page: a Claude account, or a person's ChatGPT or Google AI plan. `plan` set means
  *  the vendor said it (`planName`: its own name for it); else a pick by hand counts (Claude only). */
-export type Sub = { id: string; vendor?: Vendor; label: string; owner?: string; plan?: string | null; planName?: string | null };
+export type Sub = { id: string; ids?: string[]; vendor?: Vendor; label: string; owner?: string; plan?: string | null; planName?: string | null };
 
 /** The rows of the Usage page: per subscription its plan (automatic, else picked), its price and the part in `days`
  *  days. A vendor whose prices are unavailable (null) counts nothing. */
@@ -161,6 +162,7 @@ export function feeRows(subs: Sub[], detected: Record<string, string | null>, pi
     const monthly = p ? p.monthly : null;
     return {
       id: a.id,
+      ...(a.ids ? { ids: a.ids } : {}),
       vendor,
       label: a.label,
       ...(a.owner ? { owner: a.owner } : {}),

@@ -578,22 +578,24 @@ func (n *Node) handler(target string) http.Handler {
 			http.Error(w, "wrong host", http.StatusMisdirectedRequest)
 			return
 		}
+		// First page load of the desktop app: ?taskdesk-net=<secret> once, then a cookie for this origin. This runs
+		// whatever else the request carries: the app puts the header on every request, the first page included, and
+		// the secret must not go on to the server in the address. A request that sends the header needs no cookie
+		// (a cookie for 127.0.0.1 is not bound to a port, so the browser would send it to other local servers too).
+		if qs := r.URL.Query(); hasSecret(qs["taskdesk-net"], n.Secret) {
+			if !same(r.Header.Get(SecretName), n.Secret) {
+				http.SetCookie(w, &http.Cookie{Name: SecretName, Value: n.Secret, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			}
+			u := *r.URL
+			qs.Del("taskdesk-net")
+			u.RawQuery = qs.Encode()
+			http.Redirect(w, r, u.RequestURI(), http.StatusFound)
+			return
+		}
 		given := r.Header.Get(SecretName)
 		if given == "" {
 			if c, err := r.Cookie(SecretName); err == nil {
 				given = c.Value
-			}
-		}
-		if given == "" {
-			// First page load of the desktop app: ?taskdesk-net=<secret> once, then a cookie for this origin.
-			if q := r.URL.Query().Get("taskdesk-net"); q != "" && same(q, n.Secret) {
-				http.SetCookie(w, &http.Cookie{Name: SecretName, Value: n.Secret, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-				u := *r.URL
-				qs := u.Query()
-				qs.Del("taskdesk-net")
-				u.RawQuery = qs.Encode()
-				http.Redirect(w, r, u.RequestURI(), http.StatusFound)
-				return
 			}
 		}
 		if !same(given, n.Secret) {
@@ -697,6 +699,16 @@ func (n *Node) lookup(ctx context.Context, name string) (string, error) {
 
 func same(a, b string) bool {
 	return len(a) == len(b) && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+// hasSecret says whether one of the values of the ?taskdesk-net= parameter is the secret.
+func hasSecret(values []string, secret string) bool {
+	for _, v := range values {
+		if v != "" && same(v, secret) {
+			return true
+		}
+	}
+	return false
 }
 
 func dropSecretCookie(r *http.Request) {

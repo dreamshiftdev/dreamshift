@@ -16,7 +16,7 @@ import type { LiveView as LiveViewT, ServerBrowser as ServerBrowserT } from './b
 // A throwaway data folder before anything reads it (people.json decides single-user or multiplayer).
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browser-test-'));
 process.env.TASKDESK_DATA = path.join(TMP, 'data');
-const { LiveView, ServerBrowser, claimTab, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
+const { LiveView, ServerBrowser, claimTab, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, webglArgs, hasGpu, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
 const { reloadPeople, isMultiplayer, PEOPLE_FILE } = await import('./people.ts');
 
 const BIN = findChrome();
@@ -73,6 +73,24 @@ test('address bar: http(s) only', () => {
   assert.match(desktopUA(150), /Chrome\/150\.0\.0\.0 Safari/);
   assert.doesNotMatch(desktopUA(150), /Headless/);
   assert.deepEqual(profileNames({ TASKDESK_BROWSER_PROFILES: 'default, Work examplecorp ../x' }), ['default', 'work', 'examplecorp']);
+});
+
+test('WebGL without a GPU: SwiftShader on a Linux host with no render node only (#5328)', () => {
+  const sw = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  assert.deepEqual(webglArgs('linux', false), sw);
+  assert.deepEqual(webglArgs('linux', true), []);
+  assert.deepEqual(webglArgs('darwin', false), []);
+  const dri = fs.mkdtempSync(path.join(TMP, 'dri-'));
+  assert.equal(hasGpu(path.join(TMP, 'no-such-dir')), false);
+  assert.equal(hasGpu(dri), false);
+  fs.writeFileSync(path.join(dri, 'card0'), '');
+  assert.equal(hasGpu(dri), false);
+  fs.writeFileSync(path.join(dri, 'renderD128'), '');
+  assert.equal(hasGpu(dri), true);
+  // ServerBrowser.args() carries them on this host, as webglArgs() says.
+  const args = new ServerBrowser({ name: 'default', bin: path.join(TMP, 'no-chrome'), dir: path.join(TMP, 'args-profile') }).args();
+  for (const a of sw) assert.equal(args.includes(a), webglArgs().includes(a), a);
+  assert.equal(args.at(-1), 'about:blank');
 });
 
 const person = (id: string, admin: boolean) => ({

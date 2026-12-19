@@ -929,6 +929,14 @@ export function secretsOf(grantId: string, key: string): ItemSecrets | null {
   return secrets.get(grantId)?.get(key)?.s ?? null;
 }
 
+/** Drops the held copy of one item from active approvals (when its secrets changed or it was deleted). */
+export function forgetHeldItem(person: string, vault: string, id: string) {
+  const key = `${vault}/${id}`;
+  for (const g of load().grants) {
+    if (g.person === person && g.state === 'active') secrets.get(g.id)?.delete(key);
+  }
+}
+
 /** Asks the phone for an on-request item (or a site without a known item): joins the task's open request from the
  *  last BUNDLE_MS, else a new one. */
 export function requestLogin(input: { person: string; taskId: string; taskTitle: string; reason: string; site: string; host: string; vaults: string[]; item?: { vault: string; id: string; title: string } }, now = Date.now()): { grant: LoginGrant; joined: boolean } {
@@ -1440,6 +1448,7 @@ export function changeDone(person: string, grantId: string, result: { ok: boolea
   g.result = { ok: result.ok === true, ...(typeof result.item === 'string' ? { item: result.item.slice(0, 40) } : {}), ...(typeof result.error === 'string' ? { error: result.error.slice(0, 300) } : {}) };
   delete g.signed;
   finish(g, 'ended', result.ok ? 'used' : 'error');
+  if (result.ok && g.change && 'item' in g.change) forgetHeldItem(person, g.change.vault, g.change.item);
   if (!result.ok) g.error = g.result.error ?? 'The change failed on the Mac.';
   // A free vault's list is the server's own (freeItems): read it again, so the new or moved item shows in login_list.
   if (result.ok && g.change) {

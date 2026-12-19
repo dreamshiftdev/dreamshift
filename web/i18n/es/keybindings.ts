@@ -37,7 +37,7 @@ export const ES_KEYBINDINGS: Record<string, string> = {
   "Delete the to-do": "Eliminar el pendiente",
   "Quote an older message": "Citar un mensaje anterior",
   "Quote a newer message": "Citar un mensaje más reciente",
-  "Decision stack: add custom instructions": "Pila de decisiones: añadir instrucciones propias",
+  "Decision stack: question or instructions in the reply box": "Pila de decisiones: pregunta o instrucciones en el cuadro de respuesta",
   "Side panel: the tab before": "Panel lateral: la pestaña anterior",
   "Side panel: the tab after": "Panel lateral: la pestaña siguiente",
   "Previous image": "Imagen anterior",

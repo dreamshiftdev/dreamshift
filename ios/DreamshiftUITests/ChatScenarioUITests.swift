@@ -309,7 +309,7 @@ final class ChatScenarioUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Scenario: decisions-stack — toggle plain words, decide both cards ("Merge" then "Hold"), flush with "Send now",
+    /// Scenario: decisions-stack — plain words in the card's text, decide both cards ("Merge" then "Hold"), flush with "Send now",
     /// and verify both decisions are recorded and sent on the server.
     func testDecisionStackPickAndFlush() throws {
         let h = try harness()
@@ -318,10 +318,8 @@ final class ChatScenarioUITests: XCTestCase {
         waitUntilSettled(app)
         attach(app, "scenario-decisions-stack")
 
-        let plainBtn = findButton(app, containing: "Plain words")
-        XCTAssertTrue(plainBtn.waitForExistence(timeout: 10), "Plain words button visible")
-        plainBtn.tap()
-        XCTAssertTrue(findText(app, containing: "Small docs fix.").waitForExistence(timeout: 10), "Plain words explanation visible")
+        // The card's plain words show inside its text (Stacks.cardText), no button to open them.
+        XCTAssertTrue(findText(app, containing: "Small docs fix.").waitForExistence(timeout: 10), "plain words in the card's text")
 
         let merge1 = findButton(app, containing: "Merge")
         XCTAssertTrue(merge1.waitForExistence(timeout: 10), "pr-1 Merge button visible")

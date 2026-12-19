@@ -240,10 +240,19 @@ test('an engine that refuses the language code is asked again without it (Voxtra
   calls.length = 0;
   globalThis.fetch = (async (_url: string, init: { body: FormData }) => {
     calls.push(init.body.get('language') as string | null);
-    return new Response(JSON.stringify({ error: { message: 'file too short' } }), { status: 400 });
+    return new Response(`${'f'.repeat(199)}📅tail`, { status: 400 });
   }) as typeof fetch;
-  await assert.rejects(transcribe(wav(12), 'sw'));
+  // The engine's answer is cut at 200 for the error: never through an emoji.
+  await assert.rejects(transcribe(wav(12), 'sw'), (e: Error) => {
+    assert.ok(!/[\uD800-\uDBFF]/.test(e.message), 'no half of a surrogate pair');
+    return true;
+  });
   assert.ok(calls.every((l) => l === 'sw'), String(calls));
+  globalThis.fetch = (async () => new Response(`${'g'.repeat(199)}📅tail`, { status: 500 })) as typeof fetch;
+  await assert.rejects(transcribe(wav(12), 'sw'), (e: Error) => {
+    assert.ok(!/[\uD800-\uDBFF]/.test(e.message), 'no half of a surrogate pair');
+    return true;
+  });
 });
 
 test("legacyLanguage: Whisper's two-letter code, else auto", () => {

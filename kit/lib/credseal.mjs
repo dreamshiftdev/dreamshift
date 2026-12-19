@@ -18,7 +18,7 @@
 // use the same GitHub App sign-in.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { createDecipheriv, createHash } from 'node:crypto'
 import { CONFIG_DIR, HOME, fill, readJson, writeJson } from './util.mjs'
 import { ms365EmailOf, tokenFile } from './signin.mjs'
 
@@ -254,12 +254,27 @@ export function importCred(name, c, bundle, { dir = CONFIG_DIR, connectors } = {
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 
+function openMs365(raw, c, purpose, dir) {
+  const j = JSON.parse(raw)
+  const cachePath = c?.env?.MS365_MCP_TOKEN_CACHE_PATH
+  if (j?._cacheEnvelope !== true || typeof cachePath !== 'string' || !cachePath) return j
+  try {
+    const key = Buffer.from(fs.readFileSync(path.join(path.dirname(expand(cachePath, dir)), '.cache-key'), 'utf8').trim(), 'base64')
+    const d = createDecipheriv('aes-256-gcm', key, Buffer.from(j.iv, 'base64'))
+    d.setAAD(Buffer.from(`ms365:v${j.v}:${j.alg}:${purpose}`, 'utf8'))
+    d.setAuthTag(Buffer.from(j.tag, 'base64'))
+    return JSON.parse(Buffer.concat([d.update(Buffer.from(j.data, 'base64')), d.final()]).toString('utf8'))
+  } catch {
+    return j
+  }
+}
+
 /**
  * The mint part of a bundle (see the top): from the OAuth entry of a remote connector, a Google token file or a
  * Microsoft token cache. `secret` reads a key of the person (an own OAuth app's secret, never kept in the entry).
  * null when the sign-in has nothing a device could refresh with or hand over.
  */
-export function mintOf(c, bundle, { secret = () => null } = {}) {
+export function mintOf(c, bundle, { secret = () => null, dir = CONFIG_DIR } = {}) {
   const l = bundle?.logins
   if (l && typeof l === 'object') {
     const own = c?.oauthClient?.id && c.oauthClient.secret ? fill(c.oauthClient.secret, n => secret(n) ?? '') || undefined : undefined
@@ -274,13 +289,13 @@ export function mintOf(c, bundle, { secret = () => null } = {}) {
   const selFile = (bundle?.files ?? []).find(f => f.env === 'MS365_MCP_SELECTED_ACCOUNT_PATH')
   if (selFile) {
     try {
-      selected = JSON.parse(selFile.content)
+      selected = openMs365(selFile.content, c, 'selected-account', dir)
     } catch {}
   }
   for (const f of bundle?.files ?? []) {
     let j
     try {
-      j = JSON.parse(f.content)
+      j = f.env === 'MS365_MCP_TOKEN_CACHE_PATH' ? openMs365(f.content, c, 'token-cache', dir) : JSON.parse(f.content)
     } catch {
       continue
     }

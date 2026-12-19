@@ -59,7 +59,7 @@ import { dayMonth } from "./ago.ts";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
 import { stickToEnd } from "./stickend.ts";
-import { NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
+import { JumpDownButton, NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
 import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { AddAccount, Avatar } from "./Team.tsx";
 import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
@@ -79,6 +79,7 @@ import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from ".
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
+import { clearCardTarget, registerDraft, useCardTarget } from "./cardtarget.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, isQuotable, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
@@ -2118,12 +2119,37 @@ export function Chat(props: {
       window.removeEventListener(QUOTE_SELECTION, onEvent);
     };
   }, []);
-  // Esc in the open reply box drops the quote first; the box stays open (App asks with DROP_QUOTE).
+  // A card's target for the reply box (cardtarget.ts): the chip above the text, Enter sends to the card.
+  const target = useCardTarget(task.id);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  useEffect(
+    () =>
+      registerDraft(task.id, {
+        get: () => draftRef.current,
+        clear: () => setDraft(""),
+        put: (text: string) => setDraft((d) => (d.trim() ? `${text}\n${d}` : text)),
+        focus: () => {
+          composerRef.current?.focus();
+          if (!composingRef.current) openComposerRef.current();
+          requestAnimationFrame(() => composerRef.current?.focus());
+        },
+      }),
+    [task.id],
+  );
+  // Esc in the open reply box drops the quote first, then a card's target; the box stays open (App asks with DROP_QUOTE).
   const dropQuoteRef = useRef<() => boolean>(() => false);
   dropQuoteRef.current = () => {
-    if (!quote || voiceRef.current.recording) return false;
-    setQuote(null);
-    return true;
+    if (voiceRef.current.recording) return false;
+    if (quote) {
+      setQuote(null);
+      return true;
+    }
+    if (target) {
+      clearCardTarget(task.id);
+      return true;
+    }
+    return false;
   };
   useEffect(() => {
     const on = (e: Event) => {
@@ -2599,6 +2625,14 @@ export function Chat(props: {
     const take = takeWorking(task.id);
     if (take) return sendDictated(take);
     if (!canSend) return;
+    // A card's target (cardtarget.ts): the text goes to the card, not as a message. A refusal keeps it in the box.
+    if (target && draft.trim()) {
+      const text = draft.trim();
+      setDraft("");
+      if (await target.send(text)) clearCardTarget(task.id, target.card);
+      else setDraft((d) => (d ? `${text}\n${d}` : text));
+      return;
+    }
     const own = slashAction(draft.trim(), slashes);
     if (own) return runSlash(own.slash, own.args);
     // A command for the agent's Claude Code runs only between turns and answers no card.
@@ -3508,6 +3542,7 @@ export function Chat(props: {
         </div>
         </div>
         <NewMessagesPill count={scroll.newCount} onClick={scroll.toBottom} />
+        <JumpDownButton atEnd={scroll.atEnd} newCount={scroll.newCount} onClick={scroll.toBottom} />
       </div>
       <div className="chat-foot">
       <div className="chat-foot-main">
@@ -3528,7 +3563,9 @@ export function Chat(props: {
             placeholder={
               task.status === "archived"
                 ? tr("Reply to reopen this chat")
-                : focused
+                : target
+                  ? tr("Your question or instructions for the card…")
+                  : focused
                   ? wantsText(focused)
                     ? focused.input?.placeholder || tr("Your answer…")
                     : tr("Your answer…")
@@ -3588,6 +3625,18 @@ export function Chat(props: {
             }}
             top={
               <>
+                {target && (
+                  <div className="msg-quote in-composer card-target">
+                    <div className="quote-main">
+                      <span className="quote-who">
+                        <I.reply /> {target.label}
+                      </span>
+                    </div>
+                    <IconButton size="sm" className="quote-x" onClick={() => (clearCardTarget(task.id), composerRef.current?.focus())} tip={tr("Write a normal message · esc")} label={tr("Write a normal message")}>
+                      <I.close />
+                    </IconButton>
+                  </div>
+                )}
                 {quote && (
                   <QuoteBlock
                     quote={quote}

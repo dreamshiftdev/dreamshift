@@ -40,6 +40,14 @@ export function isAcpSteerDeclined(err: unknown): boolean {
   return /busy|in progress|already running|active prompt|concurrent|not supported|cannot steer|method not found|unknown method|invalid request/i.test(msg);
 }
 
+/** agy refuses a `session/prompt` while its running prompt waits for the answer to a permission request or a question
+ *  ("Can't add this prompt to session …: the running prompt is waiting for a permission or question answer", agy
+ *  1.5.21). Nothing failed: the same message goes in once that answer is out (pure, tested). */
+export function isAcpSteerBusy(err: unknown): boolean {
+  const msg = typeof (err as { message?: unknown } | null)?.message === 'string' ? (err as { message: string }).message : String(err ?? '');
+  return /waiting for a permission or question answer/i.test(msg);
+}
+
 /** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
 export const AGY_SYSTEM = '/usr/local/bin/agy';
 
@@ -194,6 +202,11 @@ export class Acp {
   private onRequest: (method: string, params: Record<string, unknown>) => unknown;
   /** The agent's name in errors ("Kiro ended (exit 1): …"). */
   private name: string;
+  /** Requests of the agent (a permission, a question) this client has not answered yet: agy takes no new
+   *  `session/prompt` meanwhile (isAcpSteerBusy). */
+  answering = 0;
+  /** Called after this client answered one of the agent's requests. */
+  onAnswered?: () => void;
 
   constructor(child: AcpChild, onUpdate: (update: Record<string, unknown>) => void, onRequest: (method: string, params: Record<string, unknown>) => unknown = () => null, name = 'Antigravity') {
     this.child = child;
@@ -250,12 +263,17 @@ export class Acp {
         return;
       }
       if (m.id === undefined || m.id === null) return;
+      this.answering++;
       Promise.resolve()
         .then(() => this.onRequest(m.method!, m.params ?? {}))
         .then(
           (result) => this.send({ jsonrpc: '2.0', id: m.id, result: result ?? null }),
           (e: Error) => this.send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: e.message } }),
-        );
+        )
+        .finally(() => {
+          this.answering--;
+          this.onAnswered?.();
+        });
       return;
     }
     if (typeof m.id !== 'number') return;

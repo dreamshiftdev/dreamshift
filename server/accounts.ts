@@ -927,14 +927,32 @@ function tokenOf(a: RegAccount): string | null {
   return envAccounts().find((e) => accountIdOf(e.label) === a.id)?.token || null;
 }
 
+/** The Claude accounts of a single person, for AI cost: those listAccounts shows, each email once, without asking
+ *  Claude for their usage. The id is what a usage row records (claudeLogin). */
+export function claudeSubscriptions(): { id: string; label: string }[] {
+  if (isServer()) return srvAccounts().map((a) => ({ id: a.id, label: a.email }));
+  const saved = loadIndex().accounts;
+  const own = saved.length ? saved : [cliLogin() ?? []].flat();
+  return [...new Set([...own, ...localIndex().accounts].map((a) => a.email.toLowerCase()))].map((email) => ({ id: email, label: email }));
+}
+
 /** A token that may read an account's plan (fees.ts `detectPlan`): on a shared server the registry account's own, else
- *  Claude Code's current login while it is valid. Stays in the service; never logged or returned. */
+ *  the saved slot's token for an inactive account (read only, never renewed here: listAccounts and the kit keep it
+ *  fresh), Claude Code's current login for the active or only account ("claude"), or null for an account with only a
+ *  setup-token. Stays in the service; never logged or returned. */
 export async function planTokenOf(id: string): Promise<string | null> {
   if (isMultiplayer()) {
     const a = loadRegistry().accounts.find((x) => x.id === id);
     return a ? tokenOf(a) : null;
   }
-  const c = (await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined;
+  let inactive: string | null = null;
+  if (id !== 'claude') {
+    const idx = loadIndex();
+    const saved = idx.accounts.find((a) => a.email.toLowerCase() === id);
+    if (!saved && (isServer() || cliLogin()?.email.toLowerCase() !== id)) return null;
+    if (saved && saved.email !== idx.active) inactive = saved.email;
+  }
+  const c = (await (inactive ? readItem(SAVED, inactive) : readItem(LIVE, user())))?.claudeAiOauth as Creds | undefined;
   return c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? c.accessToken : null;
 }
 
@@ -1760,32 +1778,42 @@ export function reloginNow(ctx: Ctx, key: string): string {
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can sign this account in again.');
   throw new Error('Sign in again directly from Settings › AI providers.');
 }
-/** Index of the active cached subscription weekly % (fallback 5h %) for a person's Claude subscription accounts; null when none cached. */
-export function cachedClaudeSubPct(person?: string | null, now = Date.now()): number | null {
-  const pcts: number[] = [];
+const FIVE_HOURS_MS = 5 * 3_600_000;
+const SEVEN_DAYS_MS = 7 * 24 * 3_600_000;
+
+/** Active cached subscription weekly % (fallback 5h %) and window start for a person's Claude accounts; null when none cached. */
+export function cachedClaudeSubPct(person?: string | null, now = Date.now()): { pct: number; since: number | null } | null {
+  const items: { pct: number; since: number | null }[] = [];
   const pick = (u: { sevenDay?: { pct: number; resetsAt: number | null } | null; fiveHour?: { pct: number; resetsAt: number | null } | null } | null | undefined) => {
     if (!u) return null;
-    const w = u.sevenDay && (u.sevenDay.resetsAt === null || u.sevenDay.resetsAt > now)
-      ? u.sevenDay
+    const [w, span] = u.sevenDay && (u.sevenDay.resetsAt === null || u.sevenDay.resetsAt > now)
+      ? [u.sevenDay, SEVEN_DAYS_MS] as const
       : u.fiveHour && (u.fiveHour.resetsAt === null || u.fiveHour.resetsAt > now)
-        ? u.fiveHour
-        : null;
-    return w && Number.isFinite(w.pct) ? Math.max(0, Math.min(100, w.pct)) : null;
+        ? [u.fiveHour, FIVE_HOURS_MS] as const
+        : [null, 0] as const;
+    if (!w || !Number.isFinite(w.pct)) return null;
+    const since = typeof w.resetsAt === 'number' && Number.isFinite(w.resetsAt) ? w.resetsAt - span : null;
+    return { pct: Math.max(0, Math.min(100, w.pct)), since };
   };
   if (mp()) {
     const r = registry();
     const list = person ? r.accounts.filter((a) => !a.rejected && mayUse(a, person)) : r.accounts.filter((a) => !a.rejected);
     for (const a of list) {
       const p = pick(a.usage);
-      if (p !== null) pcts.push(p);
+      if (p !== null) items.push(p);
     }
   } else {
     const cache = loadCache();
     for (const u of Object.values(cache)) {
       const p = pick(u);
-      if (p !== null) pcts.push(p);
+      if (p !== null) items.push(p);
     }
   }
-  return pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
+  if (!items.length) return null;
+  const sinces = items.map((x) => x.since).filter((s): s is number => s !== null);
+  return {
+    pct: items.reduce((a, b) => a + b.pct, 0) / items.length,
+    since: sinces.length ? Math.min(...sinces) : null,
+  };
 }
 

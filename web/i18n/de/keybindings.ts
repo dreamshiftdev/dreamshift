@@ -40,7 +40,7 @@ export const DE_KEYBINDINGS: Record<string, string> = {
   'Delete the to-do': 'To-do löschen',
   'Quote an older message': 'Ältere Nachricht zitieren',
   'Quote a newer message': 'Neuere Nachricht zitieren',
-  'Decision stack: add custom instructions': 'Entscheidungsstapel: eigene Anweisungen hinzufügen',
+  'Decision stack: question or instructions in the reply box': 'Entscheidungsstapel: Rückfrage oder Anweisung im Eingabefeld',
   'Previous side chat of this chat': 'Vorheriger Nebenchat dieses Chats',
   'Next side chat of this chat': 'Nächster Nebenchat dieses Chats',
   'Open the priority chat that needs you (the pop-up)': 'Den Prioritäts-Chat öffnen, der dich braucht (das Pop-up)',

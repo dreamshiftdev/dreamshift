@@ -3,7 +3,7 @@
 // first view. Chat.tsx calls `follow()` where the person sends or picks something, so their own action brings them down.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { atBottom, cardTop, firstBelow, leavesBottom, newSince, seenUpTo } from "./chatscroll.ts";
+import { atBottom, cardTop, firstBelow, leavesBottom, newSince, seenUpTo, showsJumpDown } from "./chatscroll.ts";
 import { isTyping } from "./typing.ts";
 import { isMacLike } from "./keys.ts";
 import { useOwns } from "./chatowner.ts";
@@ -13,7 +13,7 @@ import { reportError } from "./errors.ts";
 /** ⌘K "Go to the newest message" sends this; the open chat goes to its bottom. */
 export const TO_NEWEST = "taskdesk:to-newest";
 import { useT } from "./i18n.ts";
-import { Button } from "./ui.tsx";
+import { Button, IconButton } from "./ui.tsx";
 import { I } from "./icons.tsx";
 
 type Ev = { id: string; kind: string; hidden?: unknown; local?: unknown };
@@ -259,7 +259,8 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     };
   }, [toBottom]);
 
-  return { stick, onScroll, follow, toBottom, newCount: newSince(events ?? [], seenUpTo(events ?? [], seen)) };
+  // `seen` is null exactly while the chat follows the bottom.
+  return { stick, onScroll, follow, toBottom, atEnd: seen === null, newCount: newSince(events ?? [], seenUpTo(events ?? [], seen)) };
 }
 
 /** "2 new messages" in the middle above the reply box while the chat is scrolled up; a click goes to the newest. */
@@ -271,6 +272,20 @@ export function NewMessagesPill({ count, onClick }: { count: number; onClick: ()
       <Button variant="primary" size="sm" className="chat-new-pill" icon={<I.chevronDown />} tip={tr("Go to the newest message · ⌘↓")} aria-keyshortcuts={isMacLike() ? "Meta+ArrowDown" : "Control+ArrowDown"} onClick={onClick}>
         {count === 1 ? tr("1 new message") : tr("{n} new messages", { n: count })}
       </Button>
+    </div>
+  );
+}
+
+/** The small round ↓ at the right above the reply box while the chat is scrolled up and no pill shows (showsJumpDown):
+ *  a click goes to the end, where the open card waits, like the button on long web pages. ⌘↓ does the same. */
+export function JumpDownButton({ atEnd, newCount, onClick }: { atEnd: boolean; newCount: number; onClick: () => void }) {
+  const tr = useT();
+  if (!showsJumpDown(atEnd, newCount)) return null;
+  return (
+    <div className="chat-jump-down-wrap">
+      <IconButton className="chat-jump-down" label={tr("Go to the newest message")} tip={tr("Go to the newest message · ⌘↓")} aria-keyshortcuts={isMacLike() ? "Meta+ArrowDown" : "Control+ArrowDown"} onClick={onClick}>
+        <I.arrowDown />
+      </IconButton>
     </div>
   );
 }

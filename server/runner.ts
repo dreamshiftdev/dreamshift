@@ -33,6 +33,7 @@ import { jobNameFromPrompt } from '../shared/items/originsummary.ts';
 import { isOwnFlagNotice } from '../shared/items/hiddenrows.ts';
 import type { ItemStatus, Origin } from '../shared/contracts/chatitem.gen.ts';
 import { runningThought, thinkingEvent } from './thinking.ts';
+import { codexJudgeTiming, codexOneShotText, type CodexJudgeTiming } from './codexjudge.ts';
 import { AppServerMapper, AppServerUnavailable, appServerThread, codexTransport, serverRequestAnswer, type CodexTurnEvent } from './codexturn.ts';
 import { stepSubOf } from '../web/stepsub.ts';
 import { codexChangeStats, diffStats, toolStats } from './editstats.ts';
@@ -66,7 +67,7 @@ import { ownerName, dreamshiftTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { composeHandover, formatTranscript, handoverInstructions, handoverSummary } from './sessionhandover.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
-import { proxyServer } from './mcpproxy.ts';
+import { checkHelperHeaders, personConnectorCfg, proxyServer } from './mcpproxy.ts';
 import { repeatsAfterCard } from './cardecho.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac, waitsForComputer } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
@@ -117,7 +118,7 @@ import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFol
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
@@ -1175,6 +1176,16 @@ export class Inbox implements AsyncIterable<SDKUserMessage> {
       if (uuid && p) out.push({ uuid, p });
     }
     return out;
+  }
+  /** Steered messages the engine refused for now (it waits for an answer of ours): back in front, still unread, so
+   *  the next steer, or else the next turn, takes them first. */
+  putBack(entries: Array<{ uuid: string; p: Pushed }>) {
+    const back = entries.map(({ uuid, p }) => {
+      this.unread.set(uuid, p);
+      if (this.taskId) for (const id of p.evIds) patchEvent(this.taskId, id, { queued: true, sendingNow: false });
+      return { type: 'user', message: { role: 'user', content: p.text }, parent_tool_use_id: null, uuid } as unknown as SDKUserMessage;
+    });
+    this.items.unshift(...back);
   }
   /** A message an earlier service gave the CLI and the CLI has not acknowledged yet (a reattach). */
   restore(uuid: string, p: Pushed) {
@@ -2408,7 +2419,9 @@ const steerDelayMs = () => {
   return Number.isFinite(n) && n >= 0 ? n : 250;
 };
 
-type SteerOutcome = 'ok' | 'declined' | 'unsupported' | 'error';
+/** `busy`: the engine takes no steer right now (agy while it waits for our answer to a permission or a question); the
+ *  messages go back in front and the next step boundary or answer (`answered`) sends them. */
+type SteerOutcome = 'ok' | 'busy' | 'declined' | 'unsupported' | 'error';
 
 /**
  * Coordinates mid-turn steering for engines that accept concurrent steer RPCs (Codex app-server `turn/steer`,
@@ -2430,6 +2443,8 @@ function createSteerController(
   let timer: NodeJS.Timeout | undefined;
   let flushing = false;
   let flushDone: Promise<void> = Promise.resolve();
+  /** The engine said it is busy (`busy`, `retry`): no steer until a step boundary or `answered`. */
+  let busy = false;
   const awaitingAck: Array<{ uuid: string; p: Pushed }> = [];
 
   const clear = () => {
@@ -2464,6 +2479,7 @@ function createSteerController(
 
   const canFlush = () =>
     !stopped &&
+    !busy &&
     turnReady &&
     !run.inbox.closed &&
     !run.abort.signal.aborted &&
@@ -2495,6 +2511,11 @@ function createSteerController(
             if (outcome === 'ok') {
               if (run.inbox.unread.has(uuid)) awaitingAck.push({ uuid, p });
               continue;
+            }
+            if (outcome === 'busy') {
+              busy = true;
+              run.inbox.putBack(batch.slice(i).filter((e) => run.inbox.unread.has(e.uuid)));
+              return;
             }
             if (outcome === 'error') {
               run.inbox.unread.delete(uuid);
@@ -2548,7 +2569,29 @@ function createSteerController(
     /** Call when a tool/command step completes: ack steered messages the engine is now injecting and flush any newly queued ones immediately. */
     onStepBoundary() {
       ackAll();
+      busy = false;
       schedule(true);
+    },
+    /** Call after an answer to the engine's own request (a permission, a question): a busy steer goes now. */
+    answered() {
+      if (!busy) return;
+      busy = false;
+      schedule(true);
+    },
+    /** The engine refused a dispatched steer for now (busy): it never read it, so it is unread again, back in front. */
+    retry(uuid: string, p: Pushed) {
+      const idx = awaitingAck.findIndex((e) => e.uuid === uuid);
+      if (idx >= 0) awaitingAck.splice(idx, 1);
+      if (!run.inbox.unread.has(uuid)) return; // the person deleted it meanwhile
+      busy = true;
+      if (stopped || !turnReady) {
+        // Between turns or at the end: the next prompt takes it, as a refused steer.
+        run.inbox.unread.delete(uuid);
+        for (const id of p.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
+        run.inbox.late.push(p);
+        return;
+      }
+      run.inbox.putBack([{ uuid, p }]);
     },
     ackOne,
     ackAll,
@@ -3222,7 +3265,7 @@ function personHeaders(owner: Person, name: string): Promise<Record<string, stri
   const key = `${owner.id}:${name}`;
   const hit = kitHeaders.get(key);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.headers;
-  const headers = kitText(owner, ['headers', name, '--gateway']).then((t) => JSON.parse(t) as Record<string, string>);
+  const headers = kitText(owner, ['headers', name, '--gateway']).then((t) => checkHelperHeaders(name, JSON.parse(t)));
   headers.catch(() => kitHeaders.delete(key));
   kitHeaders.set(key, { at: Date.now(), headers });
   return headers;
@@ -3253,14 +3296,18 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
     try {
       if (c.type === 'sdk' && c.instance) out[name] = c as SdkServer;
       else if (owner && c.headersHelper) {
-        // The helper is the person's kit: run as them, never as the service.
-        const { headersHelper: _, ...rest } = c;
-        out[name] = proxyServer(`${name}@${owner.id}`, { ...rest, headers: { ...(c.headers ?? {}), ...(await personHeaders(owner, name)) } } as McpServerConfig, os.homedir()) as unknown as SdkServer;
+        // The helper is the person's kit: run as them, never as the service. Its output is the person's own text: sent
+        // as it is, never expanded with the service's environment (GHSA-hxfr-74cj-rc9j).
+        out[name] = proxyServer(`${name}@${owner.id}`, personConnectorCfg(name, c, await personHeaders(owner, name)), os.homedir()) as unknown as SdkServer;
+      } else if (owner) {
+        // A person's other connectors on a shared server: nothing of the service's environment in them either.
+        const own = PER_SESSION.has(name) ? `#${task.id}` : '';
+        out[name] = proxyServer(`${name}@${owner.id}${own}`, personConnectorCfg(name, cfg as object), task.cwd) as unknown as SdkServer;
       } else {
         // Claude Code starts these itself, one per session (PER_SESSION in mcp.ts: Cua Driver keeps state per client):
         // here one process per task instead of one shared by every task.
         const own = PER_SESSION.has(name) ? `#${task.id}` : '';
-        out[name] = proxyServer(`${owner ? `${name}@${owner.id}` : name}${own}`, cfg as McpServerConfig, task.cwd) as unknown as SdkServer;
+        out[name] = proxyServer(`${name}${own}`, cfg as McpServerConfig, task.cwd) as unknown as SdkServer;
       }
     } catch (e) {
       console.error(`[${task.id}] connector ${name} for ${task.provider ?? 'engine'}: ${(e as Error).message}`);
@@ -5076,10 +5123,11 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     try {
       for (;;) {
         const steered: Promise<void>[] = [];
-        let steerError: unknown = null;
         if (canSteer && !run.inbox.closed) {
           steerer = createSteerController(task.id, run, {
             dispatch: async (p, uuid) => {
+              // agy takes no prompt while it waits for our answer to its permission request or question.
+              if (acp.answering) return 'busy';
               const req = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: p.text }] });
               const steeredId = acp.lastId;
               inFlightSteered.add(steeredId);
@@ -5093,17 +5141,22 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
                   (err) => {
                     inFlightSteered.delete(steeredId);
                     if (run.abort.signal.aborted || run.parked) return;
-                    if (isAcpSteerDeclined(err)) {
-                      steerer?.revert(uuid);
-                      for (const id of p.evIds) patchEvent(task.id, id, { queued: true, sendingNow: false });
-                      run.inbox.late.push(p);
-                      const more = run.inbox.takeUnsent();
-                      if (more.length) run.inbox.late.push(...more);
-                      run.inbox.close();
-                      setLiveMessages(task.id, run, false);
-                    } else {
-                      steerError ??= err;
+                    // Busy (it asked us something just before it read this): the same message goes once answered.
+                    if (isAcpSteerBusy(err)) {
+                      steerer?.retry(uuid, p);
+                      return;
                     }
+                    // Any other refusal: the agent did not read it, so it starts the next turn. A refused steer is no
+                    // failure of the turn (the turn's own prompt says how the turn went), and never a reason to
+                    // leave this provider.
+                    if (!isAcpSteerDeclined(err)) console.warn(`[${task.id}] ${flavor.name} refused a steered message: ${(err as Error)?.message ?? err}`);
+                    steerer?.revert(uuid);
+                    for (const id of p.evIds) patchEvent(task.id, id, { queued: true, sendingNow: false });
+                    run.inbox.late.push(p);
+                    const more = run.inbox.takeUnsent();
+                    if (more.length) run.inbox.late.push(...more);
+                    run.inbox.close();
+                    setLiveMessages(task.id, run, false);
                   },
                 ),
               );
@@ -5111,6 +5164,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
             },
           });
           updates.onStepBoundary = () => steerer?.onStepBoundary();
+          acp.onAnswered = () => steerer?.answered();
         }
         const prompt = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: currentMessage }] });
         const thisPromptId = acp.lastId;
@@ -5140,7 +5194,6 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
           if (steerer) await steerer.stop(true);
           throw e;
         }
-        if (steerError) throw steerError;
         if (res.stopReason === 'cancelled' || res.stopReason === 'refusal' || run.abort.signal.aborted || (flavor === AGY && parseAgyWarning(updates.held))) return res;
         // Reuse this live ACP process for queued next-turn messages if task settings, provider, and cards are unchanged.
         const latest = canReuseProcess(task, run, provider, compact);
@@ -5222,7 +5275,6 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
       : null;
     const activeSteered = new Set<number>(eng.steeredPromptIds ?? []);
     let lastSteered: AcpPromptResult | null = null;
-    let steerError: unknown = null;
     const adoptedSteered = [...activeSteered].map((id) =>
       acp.adopt<AcpPromptResult>(id, eng.nextId).then(
         (sr) => {
@@ -5233,7 +5285,8 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
         },
         (err) => {
           activeSteered.delete(id);
-          if (!run.abort.signal.aborted && !run.parked && !isAcpSteerDeclined(err)) steerError ??= err;
+          // Refused (also busy): not read, so it stays for the next turn below; no failure of the turn.
+          if (!run.abort.signal.aborted && !run.parked && !isAcpSteerDeclined(err)) console.warn(`[${task.id}] ${flavor.name} refused a steered message: ${(err as Error)?.message ?? err}`);
           return false;
         },
       ),
@@ -5253,7 +5306,6 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
     await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, async () => {
       const res = prompt ? await prompt : null;
       const read = (await Promise.all(adoptedSteered)).every(Boolean);
-      if (steerError) throw steerError;
       // The agent read what the service before the restart steered in, as at the end of a live turn. One it refused goes
       // into the next turn.
       if (read && !run.abort.signal.aborted) for (const p of run.inbox.takeRestored()) markTaken(task.id, p);
@@ -6491,7 +6543,7 @@ function nudgedLast(taskId: string): boolean {
 }
 
 /** One question to the task's provider, no session kept: the orchestrator and the one-line summary use it. */
-async function oneShot(task: Task, o: { system: string; prompt: string; readFiles?: boolean; small?: boolean; maxTurns: number; abort?: AbortController; model?: string; judge?: boolean }): Promise<string> {
+async function oneShot(task: Task, o: { system: string; prompt: string; readFiles?: boolean; small?: boolean; maxTurns: number; abort?: AbortController; model?: string; judge?: CodexJudgeTiming }): Promise<string> {
   const p = providerOf(task);
   const fastModel = async () => (o.small && !o.model ? (await tierModelsFor(p, task.owner ?? null).catch(() => ({ fast: '' }))).fast || undefined : undefined);
   if (engineOf(p) === 'antigravity') return acpOneShot(task, `${o.system}\n\n${o.prompt}`, AGY, o.abort?.signal, { model: o.model ?? (await fastModel()), small: o.small, readFiles: o.readFiles });
@@ -6521,22 +6573,24 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
         sandbox: 'read-only',
       });
       try {
-        let text = '';
+        o.judge?.starting('app-server');
         const { events } = await as.runStreamed(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
-        for await (const e of events) {
-          if (e.type === 'item.completed' && e.item.type === 'agent_message') text = e.item.text;
-          if (e.type === 'turn.failed') throw new Error(e.error.message);
-          if (e.type === 'error') throw new Error(e.message);
-        }
-        return text;
+        return await codexOneShotText(events, 'app-server', o.judge);
       } catch (e) {
         // An app-server that cannot run it: exec below with a fresh unit, on a copy kept young (codexfresh.ts).
         if (!(e instanceof AppServerUnavailable) || as.started) throw e;
+        o.judge?.starting();
         execUnit = `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`;
         if (selected.sharedFrom) await freshBeforeCopy(p, selected.sharedFrom);
       }
     } else if (selected.sharedFrom) await freshBeforeCopy(p, selected.sharedFrom);
+    o.abort?.signal.throwIfAborted();
     const thread = codexClient(task, p, config, execUnit, false, selected).client.startThread({ model, workingDirectory: task.incognito ? INCOGNITO_HOME : task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
+    if (o.judge) {
+      o.judge.starting('sdk');
+      const { events } = await thread.runStreamed(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
+      return codexOneShotText(events, 'sdk', o.judge);
+    }
     const r = await thread.run(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
     return r.finalResponse;
   }
@@ -6793,10 +6847,23 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
   });
   const stopped = new Promise<never>((_, reject) => abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true }));
   stopped.catch(() => {});
+  let timing: CodexJudgeTiming | undefined;
+  // Model selection must also run inside the race. A late lookup must not launch a stopped judge.
+  const decide = async () => {
+    const p = providerOf(task);
+    if (engineOf(p) === 'codex') timing = codexJudgeTiming();
+    const fast = p.kind === 'claude' ? '' : (await tierModelsFor(p, task.owner ?? null).catch(() => ({ fast: '' }))).fast;
+    abort.signal.throwIfAborted();
+    timing?.modelReady();
+    return oneShot(task, { system: orchestratorSystem(n), prompt, judge: timing, readFiles: true, maxTurns: 10, abort, model: judgeModel(p.kind, task.model, fast) });
+  };
   try {
-    text = await Promise.race([oneShot(task, { system: orchestratorSystem(n), prompt, judge: true, readFiles: true, maxTurns: 10, abort, model: judgeModel(providerOf(task).kind, task.model, providerOf(task).kind === 'claude' ? '' : (await tierModelsFor(providerOf(task), task.owner ?? null).catch(() => ({ fast: '' }))).fast) }), timedOut, stopped]);
+    text = await Promise.race([decide(), timedOut, stopped]);
   } catch (err) {
-    if (err instanceof JudgeTimeout) return { action: 'escalate', message: '', reason: `The orchestrator did not decide within ${Math.round(JUDGE_TIMEOUT_MS / 1000)} s, so the chat waits for you.` };
+    if (err instanceof JudgeTimeout) {
+      if (timing) console.warn(`[${task.id}] Codex judge timed out ${JSON.stringify({ kind, ...timing.snapshot() })}`);
+      return { action: 'escalate', message: '', reason: `The orchestrator did not decide within ${Math.round(JUDGE_TIMEOUT_MS / 1000)} s, so the chat waits for you.` };
+    }
     if (abort.signal.aborted) return { action: 'escalate', message: '', reason: 'Stopped while the orchestrator was deciding.' };
     return { action: 'escalate', message: '', reason: `Orchestrator failed: ${err instanceof Error ? err.message : String(err)}` };
   } finally {
@@ -8854,11 +8921,21 @@ export function botAiLimitReached(t: Pick<Task, 'id' | 'owner' | 'bot'>, now = D
   const tz = personZone(t.owner);
   const fam = familyOf(t.id, listTasks());
   if (limit.mode === 'subscription') {
-    const start = weekStart(now, tz);
-    const planPct: Partial<Record<string, number>> = { ...cachedProviderSubPcts(t.owner, now) };
+    const monday = weekStart(now, tz);
+    const planPct: Partial<Record<string, number>> = {};
+    const since: Partial<Record<string, number>> = {};
+    for (const [k, v] of Object.entries(cachedProviderSubPcts(t.owner, now))) {
+      if (!v) continue;
+      planPct[k] = v.pct;
+      if (v.since !== null) since[k] = v.since;
+    }
     const claude = cachedClaudeSubPct(t.owner, now);
-    if (claude !== null) planPct.claude = claude;
-    return subscriptionPctOf(fam, loadLedgerRows(start, now), { owner: t.owner, planPct }) >= limit.pct;
+    if (claude !== null) {
+      planPct.claude = claude.pct;
+      if (claude.since !== null) since.claude = claude.since;
+    }
+    const readFrom = Math.min(monday, ...Object.values(since).filter((s): s is number => s !== undefined));
+    return subscriptionPctOf(fam, loadLedgerRows(readFrom, now), { owner: t.owner, planPct, since, defaultSince: monday }) >= limit.pct;
   }
   const start = monthStart(now, tz);
   return paidSpentOf(fam, loadRows(start, now)) >= limit.usd;

@@ -195,6 +195,9 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
         collectionView.alwaysBounceHorizontal = false
         collectionView.selfSizingInvalidation = .enabled
         collectionView.accessibilityIdentifier = "chatList"
+        // A tap on the status bar or on the selected Chats tab must not throw the chat up to its oldest loaded row
+        // (ChatScroll.scrollsToTop): the way back to the newest is the ↓ button above the reply box.
+        collectionView.scrollsToTop = ChatScroll.scrollsToTop
         collectionView.delegate = self
 
         view.addSubview(collectionView)

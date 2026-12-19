@@ -36,7 +36,7 @@ export const FR_KEYBINDINGS: Record<string, string> = {
   "Delete the to-do": "Supprimer la tâche",
   "Quote an older message": "Citer un message plus ancien",
   "Quote a newer message": "Citer un message plus récent",
-  "Decision stack: add custom instructions": "Pile de décisions : ajouter des instructions personnalisées",
+  "Decision stack: question or instructions in the reply box": "Pile de décisions : question ou instructions dans la zone de réponse",
   "Previous side chat of this chat": "Discussion annexe précédente de cette discussion",
   "Next side chat of this chat": "Discussion annexe suivante de cette discussion",
   "Open the priority chat that needs you (the pop-up)": "Ouvrir la discussion prioritaire qui vous attend (fenêtre contextuelle)",

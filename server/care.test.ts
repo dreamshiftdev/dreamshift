@@ -98,6 +98,9 @@ test('a good run marks the job fixed; patches from the repair; summary', () => {
   assert.equal(p.report?.url, 'https://github.com/example/taskdesk/issues/1');
   const q = care.patchFailure(f, b.id, { report: { url: 'https://evil.example/x' } }) as import('./care.ts').Failure;
   assert.equal(q.report?.url, undefined, 'only GitHub links');
+  // The note is cut at 500: a whole emoji, never half of one.
+  const long = care.patchFailure(f, b.id, { note: `${'n'.repeat(499)}📅tail` }, T0) as import('./care.ts').Failure;
+  assert.equal(long.note, 'n'.repeat(499));
   const s = care.summary(f, T0 + H);
   assert.equal(s.total, 2);
   assert.equal(s.fixed, 1);

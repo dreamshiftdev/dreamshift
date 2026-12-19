@@ -1,10 +1,21 @@
 import SwiftUI
+import UIKit
 
 /// The chat holds still while the person reads (web/chatscroll.ts has the why): only a chat scrolled to the very
 /// bottom follows what comes in; scrolled up even a little, nothing moves, and a pill counts the messages that came in
 /// meanwhile. Every case of web/chatscroll.cases.json runs in ChatScrollTests (the web and Android run the same):
 /// change them together. Pure, tested.
 enum ChatScroll {
+    /// The system's scroll to the top (a tap on the status bar, or on the selected tab) is off in the chat: it threw the
+    /// chat up to its oldest loaded row, far from the card waiting at the end. The ↓ button goes to the end instead.
+    static let scrollsToTop = false
+
+    /// The ↓ button at the right above the reply box: while the chat is scrolled up and no "N new messages" pill
+    /// shows (the pill goes to the same place). The web and Android show it the same way (web/chatscroll.ts).
+    static func showsJumpDown(atEnd: Bool, newCount: Int) -> Bool {
+        !atEnd && newCount == 0
+    }
+
     /// How far from the bottom still counts as at the bottom: rounding only, not a real scroll.
     static let bottomSlack: CGFloat = 4
 
@@ -153,5 +164,48 @@ struct NewMessagesPill: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(tr("Goes to the newest message"))
+    }
+}
+
+/// Turns the system's scroll to the top off for the plain chat's ScrollView (ChatScroll.scrollsToTop): a probe in the
+/// content finds the UIScrollView around it once it is in a window.
+struct NoScrollToTop: UIViewRepresentable {
+    final class Probe: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var v: UIView? = superview
+            while let s = v {
+                if let scroll = s as? UIScrollView { scroll.scrollsToTop = ChatScroll.scrollsToTop; return }
+                v = s.superview
+            }
+        }
+    }
+    func makeUIView(context: Context) -> Probe {
+        let p = Probe()
+        p.isUserInteractionEnabled = false
+        p.isAccessibilityElement = false
+        return p
+    }
+    func updateUIView(_ view: Probe, context: Context) {}
+}
+
+/// The small round ↓ at the right above the reply box while the chat is scrolled up (ChatScroll.showsJumpDown): a tap
+/// goes to the chat's end, where the open card waits.
+struct JumpDownButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.down")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(width: 40, height: 40)
+                // The shadow on the shape, not on the view with content (.claude/rules/mobile-smooth.md).
+                .background(Circle().fill(Palette.surface).shadow(color: .black.opacity(0.16), radius: 8, y: 3))
+                .overlay(Circle().strokeBorder(Palette.line))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(tr("Go to the newest message"))
+        .accessibilityIdentifier("chat-jump-down")
     }
 }

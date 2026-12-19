@@ -155,6 +155,9 @@ final class ChatModel: ObservableObject {
     @Published private(set) var sent = 0
     /// Reply to one earlier message (Quote.swift): kept per task next to the draft.
     @Published var quote: QuoteDrafts.Saved? { didSet { if quote != oldValue { QuoteDrafts.set(taskId, quote) } } }
+    /// A card of the decision stack points the reply box at itself (CardTarget, web cardtarget.ts): the chip above the
+    /// text, and Send goes to the card instead of as a message. In memory only: a chat opened again starts without one.
+    @Published var cardTarget: CardTarget?
     @Published private(set) var d = ChatDerived()
     @Published private(set) var seen = ChatStoreView()
     /// The reply box has the focus (TaskDetailView): the Store's changes then come without animation, the agent's text
