@@ -176,26 +176,29 @@ export function withKeys<S extends object>(id: ChannelId, p: string | null, file
   const map = MESSENGER_KEYS[id];
   if (!map) return file;
   const out = { ...(file ?? {}) } as Record<string, unknown>;
-  let any = !!file;
+  let complete = true;
   const who = pw(p);
   for (const [field, name] of Object.entries(map)) {
     const v = serverSecret(p, name);
     const old = file && typeof (file as Record<string, unknown>)[field] === 'string' ? ((file as Record<string, unknown>)[field] as string) : '';
     if (v) {
       out[field] = v;
-      any = true;
       continue;
     }
     delete out[field];
-    if (!old || findSecret(who, name) || archivedSecretOf(who, DEFAULT_SERVICE, name)) continue;
+    if (!old || findSecret(who, name) || archivedSecretOf(who, DEFAULT_SERVICE, name)) {
+      complete = false;
+      continue;
+    }
     try {
       putSecret(who, { name, value: old, from: 'messenger' });
     } catch {
       // not moved now: the next read tries again
     }
     if (oldStoresRead()) out[field] = old;
+    else complete = false;
   }
-  return any ? (out as S) : null;
+  return complete ? (out as S) : null;
 }
 
 /** An adapter's per-person files: config.json (allowlist and state, never a secret) and secret.json (the rest of its
