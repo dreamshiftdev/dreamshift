@@ -811,8 +811,8 @@ struct ProfileView: View {
                         .onSubmit { Task { await saveName() } }
                         .disabled(store.api == nil)
                 }
-                // The person's picture, on a shared server only (the web's Profile picture row).
-                if store.me?.multiplayer == true { ProfilePictureRow { error = $0 } }
+                // The person's picture, alone or on a shared server (the web's Profile picture row).
+                ProfilePictureRow { error = $0 }
                 if let me = store.me, me.multiplayer, let who = me.person ?? me.name {
                     LabeledContent(tr(P.signedInAs), value: me.admin == true ? tr("{name} · admin", ["name": who]) : who)
                 }
