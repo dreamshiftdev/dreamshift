@@ -1053,7 +1053,7 @@ fun ChatScreen(
                     approvals?.let { a -> item(key = "approvals") { a() } }
                     dockCard?.let { c ->
                         item(key = "open-" + c.id) {
-                            if (folded) FoldedOpenCard(Cards.foldLineText(c)) { cardFold = null; cardOpened = c.id; cardOpenedAt = sentAfter }
+                            if (folded) FoldedOpenCard(c) { cardFold = null; cardOpened = c.id; cardOpenedAt = sentAfter }
                             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MediaList(Media.of(c))
                                 when (c.kind) {

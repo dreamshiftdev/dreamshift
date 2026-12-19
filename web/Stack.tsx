@@ -46,6 +46,7 @@ import {
   type StackEv,
 } from "./stack.ts";
 import { I } from "./icons.tsx";
+import { FoldRow } from "./DecisionLook.tsx";
 
 /** A number key (1–9) for the open card (App.tsx sends it; Dock.tsx exports the same name). */
 const DOCK_KEY = "taskdesk:dock-key";
@@ -818,20 +819,23 @@ export function StackRow({ stack }: { stack: StackEv }) {
     });
   };
   return (
-    <div className={`stack-row${open ? " open" : ""}`} data-ev={stack.id}>
-      {/* design-lint: allow a whole line that opens, like the folded past cards */}
-      <button type="button" className="stack-row-line" onClick={toggle} aria-expanded={open} data-tip={open ? tr("Fold the card") : tr("Show the whole card")}>
-        <span className="card-icon">
-          <I.listView />
-        </span>
-        <span className="stack-row-title">
-          {tr("Decisions")} · {stack.title}
-        </span>
-        <span className="stack-row-counts">{stack.closed ? `${stackLine(stack)} · ${stack.closed}` : stackLine(stack)}</span>
-        <span className={`chev${open ? " open" : ""}`}>
-          <I.chevron />
-        </span>
-      </button>
+    <div className={`stack-row${open ? " open" : " card-fold"}`} data-ev={stack.id}>
+      {open ? (
+        // design-lint: allow the open stack's head folds it again, like an open past card's head
+        <button type="button" className="stack-row-line" onClick={toggle} aria-expanded data-tip={tr("Fold the card")}>
+          <span className="card-icon">
+            <I.listView />
+          </span>
+          <span className="stack-row-title">
+            {tr("Decisions")} · {stack.title}
+          </span>
+          <span className="chev open">
+            <I.chevron />
+          </span>
+        </button>
+      ) : (
+        <FoldRow icon={<I.listView />} title={`${tr("Decisions")} · ${stack.title}`} answer={stack.closed ? `${stackLine(stack)} · ${stack.closed}` : stackLine(stack)} onOpen={toggle} />
+      )}
       {open && (selected ? <PastStackCard stack={stack} card={selected} onBack={() => setSelectedId(null)} onGo={(id) => setSelectedId(id)} /> : <Overview stack={stack} onGo={(id) => setSelectedId(id)} allowWithdrawn />)}
     </div>
   );

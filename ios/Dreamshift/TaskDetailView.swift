@@ -841,11 +841,10 @@ struct TaskChat: View {
                     // The open card, at the end of the chat: it scrolls with the messages like any of them. Folded to one
                     // line once the person sent something while it stays open, so their message and the answer show.
                     if !dockIds.isEmpty, dockFolded, let id = openCardId {
-                        DockLine(text: dockLineText, icon: "chevron.up") {
+                        foldedOpenCard {
                             withAnimation(Motion.tap) { cardFold = nil; cardOpened = id; cardOpenedAt = sentAfterCard }
                             cardJump += 1
                         }
-                        .accessibilityHint(tr("Shows the whole card"))
                         .id("card")
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.dockHeight = $0 }
                         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.cardTop = $0; updateCardInSight() }
@@ -1015,11 +1014,10 @@ struct TaskChat: View {
             {
                 if dockFolded {
                     return AnyView(
-                        DockLine(text: dockLineText, icon: "chevron.up") {
+                        foldedOpenCard {
                             cardFold = nil; cardOpened = id; cardOpenedAt = sentAfterCard
                             cardJump += 1
                         }
-                        .accessibilityHint(tr("Shows the whole card"))
                     )
                 }
                 return AnyView(
@@ -1641,6 +1639,14 @@ struct TaskChat: View {
     private var dockFolded: Bool {
         guard let id = openCardId else { return false }
         return CardFold.folded(card: id, sent: sentAfterCard, fold: cardFold, opened: cardOpened.map { (id: $0, n: cardOpenedAt) })
+    }
+
+    /// The open card folded to one row at the end of the chat (FoldedOpenCard): the card's fold icon and title, "Show
+    /// card"; a decision stack its list icon and title.
+    private func foldedOpenCard(_ open: @escaping () -> Void) -> FoldedOpenCard {
+        if let a = focusedAsk { return FoldedOpenCard(card: a, open: open) }
+        if let st = d.dockStack { return FoldedOpenCard(stackTitle: st.title, open: open) }
+        return FoldedOpenCard(card: dockProposal ?? dockDone, open: open)
     }
 
     /// What the line back to the card says.

@@ -259,6 +259,50 @@ object Cards {
         }
     }
 
+    /** The person's answer to a folded card: the picked options (or none) and their note. */
+    data class FoldAnswer(val picked: List<Int>, val note: String)
+
+    /** What a card folded in the chat shows (web/dock.ts `foldLine`, docs/cards.md "Folded cards"): its kind's icon
+     *  (question | done | suggest | warn | approval), the question (or the done card's first line) and, on the right,
+     *  what came of it. `answer` is the person's own text (shown as is); `answerKey` a status to translate (`n` fills
+     *  "{n}"). Shared with the web and the iPhone: web/cardfold.cases.json "line". */
+    data class FoldLine(val icon: String, val title: String, val answer: String? = null, val answerKey: String? = null, val n: Int? = null)
+
+    private val FOLD_WARNS = setOf("risky-login", "hard-site", "site-blocked")
+    private val SPACES = Regex("\\s+")
+
+    fun foldLine(card: ChatEvent, answer: FoldAnswer? = null): FoldLine {
+        fun first(t: String?) = t.orEmpty().lineSequence().map { unmark(it.replace(LINE_MARK, "")).trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        fun withNote(labels: List<String>, note: String?) = listOf(labels.joinToString(" · "), note.orEmpty().trim().replace(SPACES, " ")).filter { it.isNotEmpty() }.joinToString(" · ")
+        if (card.kind == "done") {
+            val steps = card.nextSteps.orEmpty()
+            val idx = if (!card.chosenMany.isNullOrEmpty()) card.chosenMany else listOfNotNull(card.chosen)
+            val picked = idx.mapNotNull { steps.getOrNull(it)?.label?.takeIf { l -> l.isNotEmpty() } }
+            val base = FoldLine("done", first(card.summary))
+            if (picked.isNotEmpty()) return base.copy(answer = withNote(picked, answer?.note))
+            val open = card.todos.orEmpty().count { it.done != true }
+            if (open == 1) return base.copy(answerKey = "1 to-do open")
+            if (open > 1) return base.copy(answerKey = "{n} to-dos open", n = open)
+            return base
+        }
+        val kind = card.proposal?.kind
+        val icon = when {
+            card.approval != null -> "approval"
+            kind != null && kind in FOLD_WARNS -> "warn"
+            card.proposal != null -> "suggest"
+            else -> "question"
+        }
+        val base = FoldLine(icon, first(card.question))
+        if (!card.closed.isNullOrEmpty()) return base.copy(answerKey = "No longer needed")
+        if (card.approval?.done.let { it != null && it != 0.0 }) return base.copy(answerKey = "Approved")
+        if (card.byOrchestrator == true) return base.copy(answerKey = "Answered by Dreamshift")
+        if (answer == null) return base
+        val opts = card.options.orEmpty()
+        val labels = answer.picked.mapNotNull { opts.getOrNull(it)?.label?.takeIf { l -> l.isNotEmpty() } }
+        if (labels.isNotEmpty()) return base.copy(answer = withNote(labels, answer.note))
+        return base.copy(answerKey = "You replied below")
+    }
+
     private val CODE = Regex("`[^`\n]*`")
 
     /** Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`); `marks`: the

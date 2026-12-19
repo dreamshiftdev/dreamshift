@@ -25,11 +25,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -764,8 +764,11 @@ private fun PastStackCard(cards: List<StackCard>, card: StackCard, openUrl: (Str
     }
 }
 
-/** Where the stack stays in the chat once finished or closed: one line with the counts; a tap shows every card and lets
- *  the person inspect each card in full. */
+/** The decision stack's icon on its fold row (FoldRow): a list. */
+val STACK_ICON: androidx.compose.ui.graphics.vector.ImageVector get() = Icons.AutoMirrored.Filled.List
+
+/** Where the stack stays in the chat once finished or closed: the one fold row of every card (FoldRow) with the counts
+ *  on the right; a tap shows every card and lets the person inspect each card in full. */
 @Composable
 fun StackRow(e: ChatEvent, openUrl: (String) -> Unit = {}) {
     val p = LocalPalette.current
@@ -773,22 +776,26 @@ fun StackRow(e: ChatEvent, openUrl: (String) -> Unit = {}) {
     var selectedId by rememberSaveable(e.id) { mutableStateOf<String?>(null) }
     val cards = e.cards.orEmpty()
     val selected = selectedId?.let { id -> cards.firstOrNull { it.id == id } }
+    val title = tr("Decisions") + " · " + e.title.orEmpty()
+    val counts = Stacks.shownLine(cards) + (e.closed?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
+    if (!open) {
+        FoldRow(STACK_ICON, title, counts, onOpen = { open = true })
+        return
+    }
     Column(Modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp)).border(0.5.dp, p.line, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp)) {
         Row(
             Modifier.fillMaxWidth().clickable {
-                if (open) selectedId = null
-                open = !open
+                selectedId = null
+                open = false
             },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(tr("Decisions") + " · " + e.title.orEmpty(), fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(Stacks.shownLine(cards) + (e.closed?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
-            Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
+            Text(title, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(counts, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
+            Icon(Icons.Filled.KeyboardArrowUp, null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
         }
-        if (open) {
-            if (selected != null) PastStackCard(cards, selected, openUrl, onBack = { selectedId = null }, onGo = { selectedId = it })
-            else StackOverview(cards, onGo = { selectedId = it }, allowWithdrawn = true)
-        }
+        if (selected != null) PastStackCard(cards, selected, openUrl, onBack = { selectedId = null }, onGo = { selectedId = it })
+        else StackOverview(cards, onGo = { selectedId = it }, allowWithdrawn = true)
     }
 }

@@ -987,7 +987,7 @@ extension FoldedCard: Equatable {
     }
 }
 
-/// An answered or closed card (or an older done card) in the chat: one quiet line; a tap unfolds it.
+/// An answered or closed card (or an older done card) in the chat: one FoldRow; a tap unfolds it.
 struct FoldedCard: View {
     let event: ChatEvent
     /// How the person answered it (the next message after the card).
@@ -1015,8 +1015,8 @@ struct FoldedCard: View {
         if event.kind == "done" { doneLine } else { askCard }
     }
 
-    /// A past done card: folded to the summary's first sentence and the picked step(s) with the note (as on the web);
-    /// a tap shows the whole card.
+    /// A past done card: folded to its row (the summary's first line, the picked step(s) with the note or the open
+    /// to-dos); a tap shows the whole card.
     @ViewBuilder private var doneLine: some View {
         if open {
             VStack(alignment: .leading, spacing: 8) {
@@ -1035,59 +1035,25 @@ struct FoldedCard: View {
                 }
             }
         } else {
-            let steps = (event.chosenMany ?? event.chosen.map { [$0] } ?? []).compactMap { i -> String? in
-                guard let s = event.nextSteps?[safe: i] else { return nil }
-                return s.kind == "new" ? tr("{label} (new chat)", ["label": s.label]) : s.label
-            }
-            let note = answer?.note ?? ""
-            Button(action: runToggle) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "checkmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.inkFaint)
-                        Text(DoneCard.headline(event.summary ?? "")).font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
-                    }
-                    if !steps.isEmpty {
-                        (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + steps.joined(separator: " · ")).font(.footnote.weight(.semibold))
-                            + Text(note.isEmpty ? "" : "  " + note).font(.footnote).foregroundStyle(Palette.inkMuted))
-                            .foregroundStyle(Palette.ink).lineLimit(3).padding(.leading, 15)
-                    }
-                }
-                .padding(.horizontal, 12).padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityHint(tr("Shows the card"))
+            foldRow
         }
     }
 
-    /// A past question card: folded to the question and what was picked (with the note) or that the answer is the
-    /// message below; a tap shows the whole card with its options (web: AskCard in Chat.tsx).
+    /// A past question card: folded to its row (the question, what was picked with the note, or that the answer is the
+    /// message below); a tap shows the whole card with its options (web: AskCard in Chat.tsx).
     @ViewBuilder private var askCard: some View {
         if open {
             AskCard(event: event, owner: owner, answeredBy: answeredBy, answer: answer, fold: runToggle)
         } else {
-            Button(action: runToggle) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "questionmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.inkFaint)
-                        Text(Self.plainLine(event.question ?? "")).font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
-                    }
-                    PastAnswerLine(event: event, answer: answer).padding(.leading, 15)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityHint(tr("Shows the card"))
+            foldRow
         }
+    }
+
+    /// The card folded: one row (FoldRow) with what came of it (CardFold.line, the same rule as the web's foldLine).
+    private var foldRow: some View {
+        let l = CardFold.line(event, answer: answer.map { (picked: $0.picked, note: $0.note) })
+        let by = event.kind == "ask" && event.closed == nil ? answeredBy.map { tr("Answered by {name}", ["name": $0]) } : nil
+        return FoldRow(icon: .fold(l.icon), title: l.title, answer: l.shownAnswer, badge: by, hint: tr("Shows the card"), open: runToggle)
     }
 }
 
@@ -1160,32 +1126,6 @@ struct ApprovalButton: View {
         .buttonStyle(PressableStyle())
         .disabled(!open || gone || URL(string: approval.url) == nil)
         .accessibilityHint(tr("Opens {host} in a small window on this device", ["host": approval.host]))
-    }
-}
-
-/// How a past card was answered, in one or two lines: the picked option(s) and the note, the written answer below,
-/// or why it closed.
-struct PastAnswerLine: View {
-    let event: ChatEvent
-    let answer: PastAnswer?
-
-    var body: some View {
-        let opts = event.options ?? []
-        if let why = event.closed {
-            Text(tr("No longer needed") + (why.isEmpty ? "" : " · " + why)).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(2)
-        } else if event.approval?.done != nil {
-            (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + tr("Approved with your passkey")).font(.footnote.weight(.semibold)))
-                .foregroundStyle(Palette.ink)
-        } else if event.byOrchestrator == true {
-            Text(tr("Answered by Dreamshift")).font(.footnote).foregroundStyle(Palette.inkMuted)
-        } else if let a = answer, !a.picked.isEmpty {
-            let labels = a.picked.compactMap { opts[safe: $0]?.label }.joined(separator: " · ")
-            (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + labels).font(.footnote.weight(.semibold))
-                + Text(a.note.isEmpty ? "" : "  " + a.note).font(.footnote).foregroundStyle(Palette.inkMuted))
-                .foregroundStyle(Palette.ink).lineLimit(3)
-        } else if answer != nil {
-            Text(tr("You replied below")).font(.footnote).foregroundStyle(Palette.inkMuted)
-        }
     }
 }
 
@@ -1306,6 +1246,207 @@ enum CardFold {
     static func folded(card: String, sent: Int, fold: String?, opened: (id: String, n: Int)?) -> Bool {
         if let o = opened, o.id == card, o.n == sent, fold != card { return false }
         return sent > 0 || fold == card
+    }
+
+    /// What a card folded in the chat shows (web/dock.ts `foldLine`, docs/cards.md "Folded cards"): its kind's icon, the
+    /// question (or the done card's first line) and, on the right, what came of it. The cases of web/cardfold.cases.json
+    /// "line" (CardFoldTests). `answer`: how the person answered it (the picked options and the note).
+    static func line(_ card: ChatEvent, answer: (picked: [Int], note: String)? = nil) -> FoldLine {
+        func withNote(_ labels: [String], _ note: String?) -> String {
+            let n = (note ?? "").replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+            return [labels.joined(separator: " · "), n].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        if card.kind == "done" {
+            let steps = card.nextSteps ?? []
+            let many = card.chosenMany ?? []
+            let idx = !many.isEmpty ? many : (card.chosen.map { [$0] } ?? [])
+            let picked = idx.compactMap { steps[safe: $0]?.label }.filter { !$0.isEmpty }
+            let base = FoldLine(icon: .done, title: firstLine(card.summary ?? ""))
+            if !picked.isEmpty { return base.with(answer: withNote(picked, answer?.note)) }
+            let open = (card.todos ?? []).filter { $0.done != true }.count
+            if open == 1 { return base.with(key: "1 to-do open") }
+            if open > 1 { return base.with(key: "{n} to-dos open", n: open) }
+            return base
+        }
+        let kind = card.proposal?.kind
+        let icon: FoldLine.Icon = card.approval != nil ? .approval : kind.map { ["risky-login", "hard-site", "site-blocked"].contains($0) } == true ? .warn : card.proposal != nil ? .suggest : .question
+        let base = FoldLine(icon: icon, title: firstLine(card.question ?? ""))
+        if !(card.closed ?? "").isEmpty { return base.with(key: "No longer needed") }
+        if card.approval?.done != nil { return base.with(key: "Approved") }
+        if card.byOrchestrator == true { return base.with(key: "Answered by Dreamshift") }
+        guard let answer else { return base }
+        let opts = card.options ?? []
+        let labels = answer.picked.compactMap { opts[safe: $0]?.label }.filter { !$0.isEmpty }
+        if !labels.isEmpty { return base.with(answer: withNote(labels, answer.note)) }
+        return base.with(key: "You replied below")
+    }
+
+    /// The first line with text, without Markdown marks (web/dock.ts `firstLine`): `#`/`>` only where they start a
+    /// heading or a quote.
+    static func firstLine(_ t: String) -> String {
+        t.components(separatedBy: "\n").lazy
+            .map { $0.replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? ""
+    }
+}
+
+/// One folded card's line (web/dock.ts `FoldLine`): `answer` is the person's own text, shown as is; `answerKey` a status
+/// to translate (`n` fills "{n}").
+struct FoldLine: Equatable, Decodable {
+    enum Icon: String, Decodable { case question, done, suggest, warn, approval }
+    var icon: Icon
+    var title: String
+    var answer: String? = nil
+    var answerKey: String? = nil
+    var n: Int? = nil
+
+    func with(answer: String) -> FoldLine { var l = self; l.answer = answer; return l }
+    func with(key: String, n: Int? = nil) -> FoldLine { var l = self; l.answerKey = key; l.n = n; return l }
+
+    /// The right side in the app's language.
+    var shownAnswer: String {
+        if let answer { return answer }
+        switch answerKey {
+        case "You replied below": return tr("You replied below")
+        case "No longer needed": return tr("No longer needed")
+        case "Approved": return tr("Approved")
+        case "Answered by Dreamshift": return tr("Answered by Dreamshift")
+        case "1 to-do open": return tr("1 to-do open")
+        case "{n} to-dos open": return tr("{n} to-dos open", ["n": n ?? 0])
+        default: return answerKey ?? ""
+        }
+    }
+}
+
+/// Every folded card in the chat is this one row (web DecisionLook.tsx `FoldRow`, docs/cards.md "Folded cards"): the
+/// kind's icon in a soft square, the question or title on one line and, on the right, what came of it (muted, at most
+/// about half the width; the title gets the room first). A tap anywhere shows the whole card.
+struct FoldRow: View {
+    enum Glyph: Equatable { case fold(FoldLine.Icon), symbol(String) }
+    let icon: Glyph
+    let title: String
+    var answer: String = ""
+    /// The answer in the accent colour ("Show card" on the open card folded at the end of the chat).
+    var accent = false
+    /// A small badge before the answer ("Answered by Alice").
+    var badge: String? = nil
+    var hint: String = tr("Shows the whole card")
+    let open: () -> Void
+
+    private var symbol: String {
+        switch icon {
+        case .symbol(let s): return s
+        case .fold(let i):
+            switch i {
+            case .question: return "questionmark"
+            case .done: return "checkmark"
+            case .suggest: return "sparkles"
+            case .warn: return "exclamationmark.triangle"
+            case .approval: return "lock.fill"
+            }
+        }
+    }
+
+    private var chip: (fill: Color, ink: Color) {
+        switch icon {
+        case .fold(.done): (Palette.live.opacity(0.12), Palette.live)
+        case .fold(.warn): (Palette.warn.opacity(0.16), Palette.warn)
+        case .fold(.suggest): (Palette.infoSoft, Palette.info)
+        default: (Palette.surfaceHover, Palette.inkMuted)
+        }
+    }
+
+    var body: some View {
+        let c = chip
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.caption2.weight(.bold))
+                    .frame(width: 18, height: 18)
+                    .background(c.fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .foregroundStyle(c.ink)
+                    .accessibilityHidden(true)
+                FoldTitleAnswer().callAsFunction {
+                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)
+                        .lineLimit(1).truncationMode(.tail)
+                    if !answer.isEmpty || badge != nil {
+                        HStack(spacing: 6) {
+                            if let badge {
+                                Text(badge).font(.caption2.weight(.medium)).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Palette.surfaceHover, in: Capsule())
+                                    .fixedSize()
+                            }
+                            if !answer.isEmpty {
+                                Text(answer).font(.footnote.weight(accent ? .medium : .regular))
+                                    .foregroundStyle(accent ? (PartColor.of("action") ?? Palette.ink) : Palette.inkFaint)
+                                    .lineLimit(1).truncationMode(.tail)
+                            }
+                        }
+                    }
+                }
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([title, badge ?? "", answer].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(hint)
+    }
+}
+
+/// The title and the answer of a fold row on one line: the answer takes what it needs up to half the width (more when
+/// the title is short), the title the rest; each ends with "…" when it does not fit.
+private struct FoldTitleAnswer: Layout {
+    private let gap: CGFloat = 8
+
+    private func widths(_ total: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        guard subviews.count > 1 else { return [min(ideal.first ?? 0, total ?? .infinity)] }
+        guard let total else { return ideal }
+        let room = max(0, total - gap)
+        let answer = min(ideal[1], max(room - ideal[0], room / 2))
+        return [room - answer, answer]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ws = widths(proposal.width, subviews)
+        let h = subviews.indices.map { subviews[$0].sizeThatFits(ProposedViewSize(width: ws[$0], height: nil)).height }.max() ?? 0
+        let w = proposal.width ?? (ws.reduce(0, +) + (subviews.count > 1 ? gap : 0))
+        return CGSize(width: w, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let ws = widths(bounds.width, subviews)
+        guard let first = subviews.first else { return }
+        first.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: ws[0], height: bounds.height))
+        if subviews.count > 1 {
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(width: ws[1], height: bounds.height))
+        }
+    }
+}
+
+/// The open card folded to one line at the end of the chat (web Dock.tsx `FoldedOpenCard`): the person sent something
+/// while it stays open, so their message and the agent's answer show right above it. The card's fold icon and title, and
+/// "Show card"; a tap shows the card whole again. A decision stack shows its list icon and title.
+struct FoldedOpenCard: View {
+    var card: ChatEvent? = nil
+    var stackTitle: String? = nil
+    let open: () -> Void
+
+    var body: some View {
+        if let card {
+            let l = CardFold.line(card)
+            FoldRow(icon: .fold(l.icon), title: l.title, answer: tr("Show card"), accent: true, open: open)
+        } else {
+            FoldRow(icon: .symbol("list.bullet"), title: tr("Decisions") + " · " + (stackTitle ?? ""), answer: tr("Show card"), accent: true, open: open)
+        }
     }
 }
 

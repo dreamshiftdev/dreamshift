@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
 import fs from 'node:fs';
-import { proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf } from './dock.ts';
+import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -151,7 +151,7 @@ test('a pick with a note: the reply, then the note on its own paragraph', () => 
   assert.equal(withNote('Use the EU region', undefined), 'Use the EU region');
 });
 
-type FoldCases = { sent: { name: string; card: string; n: number; events: unknown[] }[]; folded: { name: string; card: string; sent: number; fold: string | null; opened: { id: string; n: number } | null; folded: boolean }[] };
+type FoldCases = { line: { name: string; card: unknown; answer: { picked: number[]; note: string } | null; line: unknown }[]; sent: { name: string; card: string; n: number; events: unknown[] }[]; folded: { name: string; card: string; sent: number; fold: string | null; opened: { id: string; n: number } | null; folded: boolean }[] };
 const cases = JSON.parse(fs.readFileSync(new URL('./cardfold.cases.json', import.meta.url), 'utf8')) as FoldCases;
 
 test('the open card folds to its line once the person sends something while it stays open (cardfold.cases.json)', () => {
@@ -302,4 +302,8 @@ test('done steps: a reminder that is already set is not offered again', () => {
   const steps = [{ label: 'Later', kind: 'remind' as const, at: '+1d' }, { label: 'Soon', kind: 'remind' as const, at: '+1h' }];
   assert.deepEqual(doneSteps(steps, [0]).remind, [1]);
   assert.equal(doneSteps(steps, [0, 1]).main, 'archive');
+});
+
+test('a folded card shows its icon, title and answer on one line (cardfold.cases.json "line")', () => {
+  for (const c of cases.line) assert.deepEqual(foldLine(c.card as never, c.answer), c.line, c.name);
 });

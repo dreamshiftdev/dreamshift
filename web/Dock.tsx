@@ -6,7 +6,7 @@ import { ArtifactCards, artifactsIn } from "./Artifact.tsx";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { QuestionThread, questionsFor } from "./CardQA.tsx";
 import { Dot, Badge, Button, Chip, IconButton, Kbd, Shimmer } from "./ui.tsx";
-import { CardFoot, CardTag, useCardLetters } from "./DecisionLook.tsx";
+import { CardFoot, CardTag, FoldRow, useCardLetters } from "./DecisionLook.tsx";
 import { cardTarget, clearCardTarget, setCardTarget, setTargetDraft, takeTargetDraft, useCardTarget } from "./cardtarget.ts";
 import { isTyping } from "./typing.ts";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -32,7 +32,7 @@ import {
   usePicks,
   type CardRef,
 } from "./Chat.tsx";
-import { doneSteps, foldLineText, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
+import { doneSteps, foldLine, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
 import { approvalGone, clock, isSameDay, openApproval, useMinuteTick } from "./approval.ts";
 import { I } from "./icons.tsx";
 import { VoiceError, VoiceMic, useVoice } from "./Voice.tsx";
@@ -119,16 +119,10 @@ export function OpenCards(p: DockProps) {
  *  click (or a number key) shows the card whole again. */
 export function FoldedOpenCard({ card, onOpen }: { card: AskEv | DoneEv; onOpen: () => void }) {
   const tr = useT();
+  const line = foldLine(card);
   return (
-    <section className="dock" aria-label={card.kind === "done" ? tr("Done") : tr("Needs you")}>
-      {/* design-lint: allow a whole card line that opens, like the folded past cards, not a Button */}
-      <button type="button" className="dock-folded" onClick={onOpen} data-tip={tr("Show the whole card · 1")} aria-expanded={false}>
-        <Dot tone="accent" />
-        <span className="dock-folded-text">{foldLineText(card, tr)}</span>
-        <span className="dock-folded-open">
-          {tr("Show card")} <I.chevron />
-        </span>
-      </button>
+    <section className="dock dock-fold" aria-label={card.kind === "done" ? tr("Done") : tr("Needs you")}>
+      <FoldRow icon={line.icon} title={line.title} answer={tr("Show card")} tone="accent" onOpen={onOpen} tip={tr("Show the whole card · 1")} />
     </section>
   );
 }

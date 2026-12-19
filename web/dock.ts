@@ -150,6 +150,35 @@ export function foldLineText(card: AskEv | DoneEv, t: (k: string, v?: Record<str
   if (card.proposal?.kind === 'risky-login' || card.proposal?.kind === 'hard-site' || card.proposal?.kind === 'site-blocked') return t('Dreamshift warns · {text}', { text: firstLine(card.question) });
   return card.proposal ? t('Dreamshift suggests · {text}', { text: firstLine(card.question) }) : firstLine(card.question);
 }
+/** What a card folded in the chat shows (docs/cards.md "Folded cards"): its kind's icon, the question (or the done
+ *  card's first line) and, on the right, what came of it. `answer` is the person's own text (picked labels, their
+ *  note); `answerKey` a status to translate (`n` fills "{n}"). Shared with the phones: cardfold.cases.json "line". */
+export type FoldIcon = 'question' | 'done' | 'suggest' | 'warn' | 'approval';
+export type FoldLine = { icon: FoldIcon; title: string; answer?: string; answerKey?: string; n?: number };
+const WARNS = ['risky-login', 'hard-site', 'site-blocked'];
+export function foldLine(card: AskEv | DoneEv, answer?: { picked?: number[]; note: string } | null): FoldLine {
+  const withNote = (labels: string[], note: string | undefined): string => [labels.join(' · '), (note ?? '').trim().replace(/\s+/g, ' ')].filter(Boolean).join(' · ');
+  if (card.kind === 'done') {
+    const steps = card.nextSteps ?? [];
+    const picked = (card.chosenMany?.length ? card.chosenMany : card.chosen !== undefined ? [card.chosen] : []).map((i) => steps[i]?.label).filter((l): l is string => !!l);
+    const title = firstLine(card.summary);
+    const base = { icon: 'done' as const, title };
+    if (picked.length) return { ...base, answer: withNote(picked, answer?.note) };
+    const open = (card.todos ?? []).filter((t) => !t.done).length;
+    if (open) return open === 1 ? { ...base, answerKey: '1 to-do open' } : { ...base, answerKey: '{n} to-dos open', n: open };
+    return base;
+  }
+  const kind = card.proposal?.kind;
+  const icon: FoldIcon = card.approval ? 'approval' : kind && WARNS.includes(kind) ? 'warn' : card.proposal ? 'suggest' : 'question';
+  const base = { icon, title: firstLine(card.question) };
+  if (card.closed) return { ...base, answerKey: 'No longer needed' };
+  if (card.approval?.done) return { ...base, answerKey: 'Approved' };
+  if (card.byOrchestrator) return { ...base, answerKey: 'Answered by Dreamshift' };
+  if (!answer) return base;
+  const labels = (answer.picked ?? []).map((i) => card.options[i]?.label).filter((l): l is string => !!l);
+  if (labels.length) return { ...base, answer: withNote(labels, answer.note) };
+  return { ...base, answerKey: 'You replied below' };
+}
 // The first line with text, without Markdown marks: `_` only as emphasis, so `parse_date` keeps it (`noMarks`, as the
 // done card's headline), and `#`/`>` only where they start a heading or a quote, so "#4512" and "a > b" keep theirs.
 const firstLine = (t: string): string => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, '')).trim()).find(Boolean) ?? '';

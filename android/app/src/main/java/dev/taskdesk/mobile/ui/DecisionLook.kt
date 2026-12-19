@@ -15,6 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -154,6 +160,69 @@ fun CardFoot(onInstructions: (() -> Unit)?, onSkip: (() -> Unit)?, answer: Boole
                 Text(if (answer) tr("Write your answer") else tr("Question or instructions"))
             }
             if (onSkip != null) OutlinedButton(onClick = onSkip) { Text(tr("Skip")) }
+        }
+    }
+}
+
+/** A fold line's icon (Cards.FoldLine.icon), one fixed icon per kind like the web's FoldRow: question mark, the done
+ *  check (ok tone), the "Dreamshift suggests" sparkle, the warning triangle, the approval lock. */
+fun foldIcon(icon: String): ImageVector = when (icon) {
+    "done" -> androidx.compose.material.icons.Icons.Filled.Check
+    "suggest" -> LineIcons.Sparkle
+    "warn" -> androidx.compose.material.icons.Icons.Filled.Warning
+    "approval" -> androidx.compose.material.icons.Icons.Filled.Lock
+    else -> Glyphs.Help
+}
+
+/** The answer side of a fold line: the person's own text as is, a status translated (web `foldAnswerText`). */
+fun foldAnswerText(l: dev.taskdesk.mobile.Cards.FoldLine): String =
+    l.answer ?: l.answerKey?.let { k -> if (l.n != null) tr(k, "n" to l.n) else tr(k) }.orEmpty()
+
+/** Every folded card in the chat is this one line (docs/cards.md "Folded cards", web DecisionLook.tsx FoldRow): its icon
+ *  in a soft square, the question or title (the room first, one line) and on the right what came of it (at most half
+ *  the width, muted; `accent` for the open card's "Show card"). `extra`: small badges before the answer. A tap anywhere
+ *  opens the whole card. */
+@Composable
+fun FoldRow(
+    icon: ImageVector,
+    title: String,
+    answer: String?,
+    onOpen: () -> Unit,
+    ok: Boolean = false,
+    accent: Boolean = false,
+    open: Boolean = false,
+    label: String = tr("Show the whole card"),
+    extra: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.surface, RoundedCornerShape(12.dp))
+            .border(1.dp, p.line, RoundedCornerShape(12.dp)).clickable(onClickLabel = label, onClick = onOpen),
+    ) {
+        val half = maxWidth / 2
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(18.dp).background(p.surfaceStrong, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = if (ok) p.live else p.inkMuted, modifier = Modifier.size(12.dp)) // design-lint: allow the 12 dp icon in the 18 dp fold chip, as the web
+            }
+            Text(
+                title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            extra?.invoke(this)
+            if (!answer.isNullOrEmpty()) Text(
+                answer, style = MaterialTheme.typography.bodySmall, color = if (accent) (p.part("action") ?: p.ink) else p.inkFaint,
+                fontWeight = if (accent) FontWeight.Medium else null,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = half),
+            )
+            Icon(
+                if (open) androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp else androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown,
+                null, tint = p.inkFaint, modifier = Modifier.size(IconSize.inline),
+            )
         }
     }
 }

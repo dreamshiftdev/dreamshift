@@ -793,5 +793,8 @@
   "Field {n} of {of} · {label}": "Champ {n} sur {of} · {label}",
   "Field {n} of {of}": "Champ {n} sur {of}",
   "Type it in the reply box": "Écris-le dans le champ de saisie",
-  "Form": "Formulaire"
+  "Form": "Formulaire",
+  "1 to-do open": "1 tâche ouverte",
+  "{n} to-dos open": "{n} tâches ouvertes",
+  "Show card": "Afficher la carte"
 }

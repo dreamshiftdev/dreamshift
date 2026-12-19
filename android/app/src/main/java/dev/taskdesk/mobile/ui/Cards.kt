@@ -5,7 +5,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
@@ -115,20 +114,16 @@ class CardActions(
 )
 
 /** The open card folded to one line (Cards.cardFolded): the person sent something while it stays open, so their
- *  message and the agent's answer show right above it. A tap shows the whole card (iPhone DockLine, web FoldedOpenCard). */
+ *  message and the agent's answer show right above it. The one fold row of every card (FoldRow): the card's icon and
+ *  title, "Show card" on the right; a tap shows the whole card (iPhone FoldedCard, web FoldedOpenCard). */
 @Composable
-fun FoldedOpenCard(text: String, onOpen: () -> Unit) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(p.surface, RoundedCornerShape(14.dp)).border(1.dp, p.line, RoundedCornerShape(14.dp))
-            .clickable(onClickLabel = tr("Show the whole card"), onClick = onOpen).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Dot(DotTone.accent)
-        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Icon(Icons.Filled.KeyboardArrowUp, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
+fun FoldedOpenCard(card: ChatEvent, onOpen: () -> Unit) {
+    if (card.kind == "stack") {
+        FoldRow(STACK_ICON, tr("Decisions") + " · " + Cards.noMarks(card.title.orEmpty()), tr("Show card"), onOpen, accent = true)
+        return
     }
+    val line = Cards.foldLine(card)
+    FoldRow(foldIcon(line.icon), line.title.ifEmpty { if (card.kind == "done") tr("Done") else "" }, tr("Show card"), onOpen, ok = line.icon == "done", accent = true)
 }
 
 /** The raised card of the Mac app (Theme.swift raisedCard) with its head. */
@@ -790,12 +785,18 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions, link: ComposerLink? = null) {
     }
 }
 
-/** A past question card, folded to the question and how it was answered; a tap shows it whole with the pick ticked. */
+/** A past question card, folded to its one line (FoldRow: the question and how it was answered); a tap shows it whole
+ *  with the pick ticked. */
 @Composable
 fun PastAskCard(e: ChatEvent, answer: Cards.Answer?, openUrl: (String) -> Unit = {}) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val opts = e.options.orEmpty()
+    if (!open) {
+        val line = Cards.foldLine(e, answer?.let { Cards.FoldAnswer(it.picked, it.note) })
+        FoldRow(foldIcon(line.icon), line.title, foldAnswerText(line), onOpen = { open = true })
+        return
+    }
     val how = when {
         e.closed != null -> tr("Closed: {reason}", "reason" to e.closed)
         e.byOrchestrator == true -> tr("Answered by Dreamshift")
@@ -805,76 +806,78 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?, openUrl: (String) -> Unit =
         else -> tr("You replied below")
     }
     Column(
-        Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = !open }.padding(12.dp),
+        Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = false }.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (open) Markdown(e.question.orEmpty()) else Text(Cards.noMarks(e.question.orEmpty()), color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (open) {
-            e.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
-            QuestionThread(e.qa, null)
-            opts.forEachIndexed { i, o ->
-                if (!o.isRemind) {
-                    val picked = answer?.picked?.contains(i) == true
-                    IconLabel(icon = {
-                        if (picked) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
-                        else Spacer(Modifier.size(IconSize.inline))
-                    }, style = MaterialTheme.typography.bodyMedium) {
-                        Text(o.label, color = if (picked) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    QuestionThread(e.qa, i)
+        Markdown(e.question.orEmpty())
+        e.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+        QuestionThread(e.qa, null)
+        opts.forEachIndexed { i, o ->
+            if (!o.isRemind) {
+                val picked = answer?.picked?.contains(i) == true
+                IconLabel(icon = {
+                    if (picked) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
+                    else Spacer(Modifier.size(IconSize.inline))
+                }, style = MaterialTheme.typography.bodyMedium) {
+                    Text(o.label, color = if (picked) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
                 }
+                QuestionThread(e.qa, i)
             }
-            e.links.orEmpty().forEach { l ->
-                Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
-            }
+        }
+        e.links.orEmpty().forEach { l ->
+            Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
         }
         AnswerLine(how, arrow = answer?.picked?.isNotEmpty() == true)
         answer?.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
     }
 }
 
-/** An older done card: the summary's first sentence and the picked step(s) with the note; a tap shows it whole. */
+/** An older done card, folded to its one line (FoldRow: the summary's first line and the picked step(s) with the
+ *  note, or the open to-dos); a tap shows it whole. */
 @Composable
 fun PastDoneCard(e: ChatEvent, answer: Cards.DoneAnswer?, openUrl: (String) -> Unit = {}) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
+    if (!open) {
+        val line = Cards.foldLine(e, answer?.let { Cards.FoldAnswer(emptyList(), it.note) })
+        FoldRow(foldIcon(line.icon), line.title.ifEmpty { tr("Done") }, foldAnswerText(line), onOpen = { open = true }, ok = true)
+        return
+    }
     val steps = e.nextSteps.orEmpty()
     val pickedIndices = (if (!e.chosenMany.isNullOrEmpty()) e.chosenMany else listOfNotNull(e.chosen)).toSet()
     val picked = pickedIndices.mapNotNull { steps.getOrNull(it)?.label }
     Column(
-        Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = !open }.padding(12.dp),
+        Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = false }.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(tr("Done"), style = MaterialTheme.typography.labelMedium, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
-        if (open) Markdown(e.summary.orEmpty()) else Text(Cards.firstSentence(e.summary.orEmpty()), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Markdown(e.summary.orEmpty())
         if (picked.isNotEmpty()) AnswerLine(picked.joinToString(", "))
         answer?.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
-        if (open) {
-            QuestionThread(e.qa, null)
-            e.todos?.takeIf { it.isNotEmpty() }?.let { todos ->
-                todos.forEach { t ->
-                    val done = t.done == true
-                    IconLabel(icon = {
-                        if (done) Icon(Icons.Filled.Check, tr("Done"), Modifier.size(IconSize.inline), tint = p.ink)
-                        else Spacer(Modifier.size(IconSize.inline))
-                    }, style = MaterialTheme.typography.bodyMedium) {
-                        Text(t.text, color = if (done) p.inkMuted else p.ink, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            steps.forEachIndexed { i, st ->
-                val on = i in pickedIndices
+        QuestionThread(e.qa, null)
+        e.todos?.takeIf { it.isNotEmpty() }?.let { todos ->
+            todos.forEach { t ->
+                val done = t.done == true
                 IconLabel(icon = {
-                    if (on) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
+                    if (done) Icon(Icons.Filled.Check, tr("Done"), Modifier.size(IconSize.inline), tint = p.ink)
                     else Spacer(Modifier.size(IconSize.inline))
                 }, style = MaterialTheme.typography.bodyMedium) {
-                    Text(st.label, color = if (on) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
+                    Text(t.text, color = if (done) p.inkMuted else p.ink, style = MaterialTheme.typography.bodyMedium)
                 }
-                QuestionThread(e.qa, i)
             }
-            e.links.orEmpty().forEach { l ->
-                Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
+        }
+        steps.forEachIndexed { i, st ->
+            val on = i in pickedIndices
+            IconLabel(icon = {
+                if (on) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
+                else Spacer(Modifier.size(IconSize.inline))
+            }, style = MaterialTheme.typography.bodyMedium) {
+                Text(st.label, color = if (on) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
             }
+            QuestionThread(e.qa, i)
+        }
+        e.links.orEmpty().forEach { l ->
+            Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
         }
     }
 }

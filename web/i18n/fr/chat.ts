@@ -263,6 +263,7 @@ export const FR_CHAT: Record<string, string> = {
   "Dreamshift warns · {text}": "Dreamshift avertit · {text}",
   "Done · {text}": "Terminé · {text}",
   "Show card": "Afficher la carte",
+  "Approved": "Approuvé",
   "Show the whole card · 1": "Afficher toute la carte · 1",
   "Needs your passkey": "Nécessite votre clé d’accès",
   "Runs in the terminal; the agent gets the result": "S’exécute dans le terminal ; l’agent reçoit le résultat",

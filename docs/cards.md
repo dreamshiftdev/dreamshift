@@ -28,21 +28,25 @@ used 2, 1 and 2 times; only 21 % of to-dos get ticked while open to-dos blocked 
 On the web and in the desktop app a chat is **one continuous stream**: everything shows in the chat, in the order it
 happened. There is no pinned dock and no Questions column: the open card is the last thing in the stream. Only past question cards fold (below). Where §1 and §2 below describe a dock, they describe the iPhone only.
 
-- **Past cards** stay where they were in the chat. An older done card folds to the summary's first sentence and the
-  picked step(s) with the note; a click shows it whole (`DoneCard` in `web/Chat.tsx`, `doneAnswers` in `web/dock.ts`). The
-  message that picked the step is not shown again as a bubble. A past question card (so the person sees how they interacted with the cards) folds to the
-  question and how it was answered: the picked option(s) with the note, "You replied below" for a
-  written answer, or "No longer needed · reason". A click shows the whole card with its options, the pick ticked, the
-  note below (`AskCard`; `cardAnswers`/`readAnswer` in `web/dock.ts`). A message that only picked an option is not
-  shown again as a bubble; a written answer stays a message. The iPhone does the same (`FoldedCard`, `PastAnswer`).
+- **Folded cards: one line for every kind.** A past question card, a past done card, a finished decision stack and
+  the open card folded at the end of the chat all show as the same line: the kind's icon (question, ✓ done, sparkle for
+  "Dreamshift suggests", warning, lock for an approval, the list icon for a stack), the question or title on one line,
+  and on the right, muted, what came of it. A click shows the whole card. What the line says is one rule for all apps
+  (`foldLine` in `web/dock.ts`, the `"line"` cases of `web/cardfold.cases.json`, run by the web, the iPhone and Android):
+  the picked option(s) or next step(s) with the person's note ("Frankfurt · Paris · both please"), "You replied below"
+  for a written answer, "No longer needed", "Approved", "Answered by Dreamshift", "n to-dos open" on a done card without
+  a picked step; a stack shows its counts; the open card folded at the end shows "Show card". The line is `FoldRow` in
+  `web/DecisionLook.tsx`. Past cards stay where they were in the chat; the message that only picked an option or a step
+  is not shown again as a bubble (`cardAnswers`/`readAnswer`, `doneAnswers` in `web/dock.ts`); a written answer stays a
+  message. Unfolded, a past question card shows its options with the pick ticked and the note below (`AskCard` in
+  `web/Chat.tsx`), a done card its summary, steps and to-dos (`DoneCard`).
 - **Open cards** (the same choice as in §1: the open questions, else a proposal, else the open done card; `web/dock.ts`)
   are the last thing in the stream, right above the reply box, whole: no height limit, no scroll of their own, no fold,
   no handle, no F key (`OpenCards` in `web/Dock.tsx`). Only ever one open card shows: no tabs, no "1 of 2". The number keys and the reply box
   answer it.
 - **Questions and answers** show in the chat like every message: the person's question (tagged "question only"), what
   the agent looked at, then its answer as plain text. An Explain click shows as a short message ("Explain “EU”").
-- **The open card folds once the person sends something while it stays open** (an Explain click, a question the agent only answered on a done card): it becomes one line at the end of the stream ("Done · <first
-  line>", the question, "Dreamshift suggests · …"), and the person's message and the agent's answer show right above it,
+- **The open card folds once the person sends something while it stays open** (an Explain click, a question the agent only answered on a done card): it becomes the fold line at the end of the stream (its icon, the question or the done card's first line, "Show card"), and the person's message and the agent's answer show right above it,
   so the person sees at once that it went out and then the answer. A click on the line (or a number key) shows the card
   whole again, until the next such message folds it again; a new card comes in open. An Explain folds it at once, before
   the service has the click. `sentAfterCard`/`cardFolded` in `web/dock.ts`, `FoldedOpenCard` in `web/Dock.tsx`; the
@@ -201,7 +205,8 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
   newest, then the next after an answer.
 - **iPhone: the dock sits between the chat and the reply box** (`ios/Dreamshift/Dock.swift`). It is as tall as its card, up to right below the navigation bar, and scrolls inside when the card is longer. The ↓ in the card's head folds the dock to one line ("Needs you · <question>", "Done · <summary>"); the ↑ on that line opens it again. A new card comes in open. The question's context and the Done summary always show whole.
 - Answered and closed cards leave the dock. In the chat they stay where they were, folded to the question and the
-  pick with the note (or "You replied below", or "No longer needed · reason"); a tap unfolds them.
+  pick with the note on the right (or "You replied below", "No longer needed"), the one fold line of every app; a tap
+  unfolds them.
 - **The reply box answers the open card** (send its `askId`), also with a side question (see "One open card").
 
 ### Question card in the dock

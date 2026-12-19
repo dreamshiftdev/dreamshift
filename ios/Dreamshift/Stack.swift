@@ -1054,8 +1054,8 @@ private struct PastStackCard: View {
     }
 }
 
-/// Where the stack stays in the chat once finished or closed: one line with the counts; a tap shows every card and lets
-/// the person inspect each card in full.
+/// Where the stack stays in the chat once finished or closed: one FoldRow with the counts; a tap shows every card and
+/// lets the person inspect each card in full.
 struct StackRow: View {
     let event: ChatEvent
     @State private var open = false
@@ -1064,34 +1064,41 @@ struct StackRow: View {
     private var motion: Animation? { animateLocally ? Motion.tap : nil }
     private var cards: [StackCard] { event.cards ?? [] }
     private var selected: StackCard? { selectedId.flatMap { id in cards.first { $0.id == id } } }
+    private var countsLine: String {
+        Stacks.shownLine(cards) + ((event.closed ?? "").isEmpty ? "" : " · " + (event.closed ?? ""))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(motion) {
-                    if open { selectedId = nil }
-                    open.toggle()
+        if open {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    withAnimation(motion) { selectedId = nil; open = false }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(tr("Decisions") + " · " + (event.title ?? "")).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(countsLine).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                        Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                    }
+                    .contentShape(Rectangle())
                 }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(tr("Decisions") + " · " + (event.title ?? "")).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(Stacks.shownLine(cards) + ((event.closed ?? "").isEmpty ? "" : " · " + (event.closed ?? ""))).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).foregroundStyle(Palette.ink)
-            if open {
+                .buttonStyle(.plain).foregroundStyle(Palette.ink)
+                .accessibilityLabel(tr("Fold the card"))
                 if let card = selected {
                     PastStackCard(cards: cards, card: card, onBack: { selectedId = nil }, onGo: { selectedId = $0 })
                 } else {
                     StackOverview(cards: cards, onGo: { id in withAnimation(motion) { selectedId = id } }, allowWithdrawn: true)
                 }
             }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
+        } else {
+            // Folded: the one row of every folded card (FoldRow), the stack's list icon, its title and the counts.
+            FoldRow(icon: .symbol("list.bullet"), title: tr("Decisions") + " · " + (event.title ?? ""), answer: countsLine) {
+                withAnimation(motion) { open = true }
+            }
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
     }
 }
 

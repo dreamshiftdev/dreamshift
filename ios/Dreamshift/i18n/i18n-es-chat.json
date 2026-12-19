@@ -794,5 +794,8 @@
   "Field {n} of {of} · {label}": "Campo {n} de {of} · {label}",
   "Field {n} of {of}": "Campo {n} de {of}",
   "Type it in the reply box": "Escríbelo en el campo de texto",
-  "Form": "Formulario"
+  "Form": "Formulario",
+  "1 to-do open": "1 tarea pendiente",
+  "{n} to-dos open": "{n} tareas pendientes",
+  "Show card": "Mostrar tarjeta"
 }

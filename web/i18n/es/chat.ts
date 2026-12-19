@@ -294,6 +294,7 @@ export const ES_CHAT: Record<string, string> = {
   "Dreamshift warns · {text}": "Dreamshift advierte · {text}",
   "Done · {text}": "Hecho · {text}",
   "Show card": "Mostrar tarjeta",
+  "Approved": "Aprobado",
   "Show the whole card · 1": "Mostrar toda la tarjeta · 1",
   "Needs your passkey": "Necesita tu passkey",
   "Runs in the terminal; the agent gets the result": "Se ejecuta en el terminal; el agente recibe el resultado",
