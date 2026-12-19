@@ -275,10 +275,18 @@ func (l *previewListener) open(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad target", http.StatusBadRequest)
 		return
 	}
+	// Only a path on this listener: parsed and rebuilt from its path and query, never a scheme or a host.
+	u, err := url.Parse(to)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
+		http.Error(w, "bad target", http.StatusBadRequest)
+		return
+	}
+	local := url.URL{Path: u.Path, RawPath: u.RawPath, RawQuery: u.RawQuery}
 	http.SetCookie(w, &http.Cookie{Name: l.cookie, Value: l.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(w, r, to, http.StatusSeeOther)
+	w.Header().Set("Location", local.String())
+	w.WriteHeader(http.StatusSeeOther)
 }
 
 // sameOrigin refuses a request that a page of another origin starts. The cookie jar of 127.0.0.1 ignores ports, so
