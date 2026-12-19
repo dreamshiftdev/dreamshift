@@ -172,6 +172,26 @@ test('the folder: the same path below home on the Mac, made when it is missing',
   assert.equal(await mp.prepareMacFolder('ann', 't4', serverCwd, () => {}), got, 'there: nothing to do');
 });
 
+test('the clone is on the branch the folder has on the server', async () => {
+  const { execFileSync } = await import('node:child_process');
+  // The run-as wrapper: git in the folder, as this user.
+  process.env.TASKDESK_RUNAS_SUDO = path.join(dir, 'sudo');
+  fs.writeFileSync(process.env.TASKDESK_RUNAS_SUDO, '#!/bin/sh\nwhile [ "$1" != -- ]; do [ "$1" = --cwd ] && cd "$2"; shift; done\nshift\nexec git "$@"\n', { mode: 0o755 });
+  const origin = path.join(dir, 'origin.git');
+  const serverCwd = path.join(dir, 'homes', 'td-ann', 'Source', 'app');
+  const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...a], { encoding: 'utf8' }).trim();
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+  execFileSync('git', ['clone', '-q', origin, serverCwd], { stdio: 'ignore' });
+  fs.mkdirSync(path.join(serverCwd, 'web'));
+  fs.writeFileSync(path.join(serverCwd, 'web', 'a.txt'), 'a');
+  git(serverCwd, 'add', '.');
+  git(serverCwd, 'commit', '-qm', 'one');
+  git(serverCwd, 'push', '-q', 'origin', 'HEAD:main', 'HEAD:web');
+  git(serverCwd, 'checkout', '-qB', 'web', '--'); // named like a folder of the repository
+  const got = await mp.prepareMacFolder('ann', 't4', serverCwd, () => {});
+  assert.equal(git(got, 'rev-parse', '--abbrev-ref', 'HEAD'), 'web');
+});
+
 test('the clone: a refused git login on the Mac is tried once more with the GitHub CLI login', async () => {
   const { execFileSync } = await import('node:child_process');
   const bin = path.join(dir, 'fake-bin');
