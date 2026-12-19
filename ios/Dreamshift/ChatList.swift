@@ -750,7 +750,8 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
             format: "y=%.0f min=%.0f max=%.0f h=%.0f n=%d meas=%d %@ end=%d drag=%d",
             collectionView.contentOffset.y, g.minY, g.maxY, g.contentHeight, g.items.count,
             g.measured.filter { $0 }.count, m, atEnd ? 1 : 0, collectionView.isDragging ? 1 : 0
-        ) + " log=" + layout.heightLog.suffix(8).joined(separator: " ")
+        ) + " first=\(g.firstVisibleIndex(offsetY: collectionView.contentOffset.y).map { "\($0)/\(g.items[$0].base)" } ?? "-")"
+            + " log=" + layout.heightLog.suffix(8).joined(separator: " ")
         #endif
     }
 

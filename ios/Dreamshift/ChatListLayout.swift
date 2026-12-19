@@ -472,7 +472,9 @@ final class ChatListLayout: UICollectionViewLayout {
         #endif
         let adj = geometry.updateHeight(at: index, to: height, mode: anchorMode, currentOffsetY: offsetY, interacting: interacting)
         #if DEBUG
-        heightLog.append(String(format: "%d:%.0f>%.0f%@%.0f%@", index, old, height, adj.offsetDelta < 0 ? "" : "+", adj.offsetDelta, interacting ? "f" : ""))
+        let item = geometry.items[index]
+        let name = (item.base as? ChatListItem).map { if case let .row(id) = $0 { return id } else { return "\($0)" } } ?? "\(item)"
+        heightLog.append(String(format: "%d/%@:%.0f>%.0f%@%.0f%@", index, name, old, height, adj.offsetDelta < 0 ? "" : "+", adj.offsetDelta, interacting ? "f" : ""))
         if heightLog.count > 12 { heightLog.removeFirst(heightLog.count - 12) }
         #endif
         return adj
