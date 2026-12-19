@@ -76,6 +76,13 @@ class Api(private val pairing: Pairing) {
     /** The node's loopback listeners for the local browser (PreviewSession); null without the Dreamshift network. */
     fun previewNode(): dev.taskdesk.mobile.PreviewNode? = pairing.mesh?.let { dev.taskdesk.mobile.MeshPreviewNode(it, pairing.token) }
 
+    /** A connector's icon in the catalog (`/connectors/<file>` built in, `/connector-icons/<hash>.<ext>` fetched by the
+     *  server, server/connectoricons.ts), from the same server as the catalog. */
+    suspend fun iconRequest(path: String): Request {
+        require((path.startsWith("/connectors/") || path.startsWith("/connector-icons/")) && ".." !in path && "?" !in path)
+        return Request.Builder().url(base() + path).authorized().build()
+    }
+
     /** Where links of this pairing open (NetLinks.kt): over the Dreamshift network or not, and the server's names. */
     val netCtx: dev.taskdesk.mobile.NetLinks.Ctx get() = dev.taskdesk.mobile.NetLinks.ctxOf(pairing)
 
