@@ -7,7 +7,7 @@ import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
 import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { splitForRestore } from "./restore.ts";
-import { dropRef, goneRefs, imageRef, insertRef, keepMessage, refParts, splitAttachments } from "./imagerefs.ts";
+import { clip, dropRef, goneRefs, imageRef, insertRef, keepMessage, refParts, splitAttachments } from "./imagerefs.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
@@ -3814,7 +3814,8 @@ export function stepText(s: { description?: string; kind: string; reply?: string
   if (s.description?.trim()) return s.description.trim();
   const text = (s.kind === 'new' ? s.prompt : s.reply)?.trim() ?? '';
   if (!text || text === s.label) return '';
-  return text.length > 220 ? `${text.slice(0, 217).trimEnd()}…` : text;
+  // clip, not slice: the line under a step never ends in half an emoji.
+  return text.length > 220 ? `${clip(text, 217).trimEnd()}…` : text;
 }
 
 /** The agent's streamed text while it writes: the only part of the app that draws on each delta (streamstore.ts). It
