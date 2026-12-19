@@ -106,7 +106,7 @@ import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
 import { WATCH_EVERY_MS, stalledFor, stalledText } from './turnwatch.ts';
 import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
-import { LoopHttpError, askOnce, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { LoopHttpError, askOnce, holdsMessage, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
@@ -2761,7 +2761,10 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
  *  the turn's, not a queued one: it is not sent again, only the messages it carried (`Run.waited`). */
 function takeLeft(run: Run): Pushed[] {
   // Claude Code's first message is in the inbox until it is read, or until a drain moves it whole to the task's queue.
-  const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read;
+  // The own loop saved its message (with the ones it carried) in its session before the model read it: they reach the
+  // agent from there, so they wait in Task.unread no more, else the agent reads them twice, or after a Delete.
+  const loopHolds = !!run.loopMessage && holdsMessage(run.loopMessage.file, run.loopMessage.text);
+  const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read && !loopHolds;
   const left = [...(unreadFirst ? (run.waited ?? []) : []), ...run.inbox.left(run.firstUuid ?? undefined)];
   run.waited = undefined; // a second Stop must not take them again
   run.inbox.unread.clear();
