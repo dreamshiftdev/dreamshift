@@ -602,8 +602,6 @@ export const PHONE_WHY: Record<string, string> = {
   bring: 'Claude Code, Codex or Antigravity sessions and a computer’s setup are on a computer, not on the phone; the setup chat brings them from there.',
   computer: 'Computer use runs on a computer (Cua Driver); the setup checklist shows a join code for the desktop app.',
   access: 'The macOS permissions belong to the Mac app.',
-  'model:signin': 'ChatGPT and Google Gemini sign in with a terminal on the server, which the phone has not: the phone says where to do it and goes on by itself once a model is connected.',
-  'model:openrouter': 'OpenRouter is named alone: “or a model on this computer” would mean the phone; a local model on the server is set up in Settings › AI providers.',
   'invite:scan': 'Phone only: the invite link can also be scanned as a QR code (the phone has a camera).',
   'where:demo': 'Phone only: “Try the demo” below S1, a look at the app without a server (App Store and Play review, a first look).',
 };
@@ -628,7 +626,7 @@ export const WORDS: Record<ScreenId | 'common', string[]> = {
   invite: ['Invite link'],
   practice: [],
   hello: ['First name', 'What will you use Dreamshift for? Pick one or both.', 'Everyday work', 'Coding'],
-  model: ['Claude', 'ChatGPT', 'Google Gemini', 'Sign in with ChatGPT', 'Sign in with Google'],
+  model: ['With your plan', 'More coding agents ({n})', 'Sign in with ChatGPT', 'Sign in with Google'],
   github: ['Skip for now'],
   bring: [],
   computer: [],

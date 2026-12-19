@@ -2190,8 +2190,13 @@ export type CatalogEntry = {
   agent?: string;
   label: string;
   hint: string;
+  /** One short line for the welcome tour's AI account picker (web/tourmodel.ts and the phone apps' copies). */
+  short?: string;
   vendor?: string;
   docs?: string;
+  /** An agent that is on this machine or that Dreamshift can install (a pinned version with its release day); the
+   *  welcome tour lists only these. */
+  installable?: boolean;
   /** Its CLI is on this machine (agents, Codex, Antigravity); missing = nothing to install. */
   installed?: boolean;
   /** Not installed: the exact command an admin runs on a server (the pinned install scripts); a computer: none. */
@@ -2217,6 +2222,16 @@ export const catalogExisting = (providers: Provider[] = listProviders()): Catalo
   providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) }));
 
 /** Every kind and every known ACP agent, with what the wizard needs to offer it. Admin-only parts: `install`. */
+/** The tour's one-line hints of the main kinds (the agents keep theirs in acpagents.ts `short`). */
+const KIND_SHORT: Partial<Record<Kind, string>> = {
+  claude: 'Sign in with Claude Pro or Max.',
+  codex: 'Sign in with ChatGPT Plus or Pro.',
+  antigravity: 'Sign in with Google AI Pro or Ultra.',
+  openrouter: 'Any model, pay per token with a key.',
+  anthropic: 'LiteLLM, a gateway or an API.',
+};
+const localShort = (server: boolean) => (server ? 'Free models on this server.' : 'Free models on this computer.');
+
 export function providerCatalog(): CatalogEntry[] {
   const server = isServer();
   // The demo shows both: most agents installed, two not (the admin's install command).
@@ -2231,6 +2246,7 @@ export function providerCatalog(): CatalogEntry[] {
       kind,
       label: info.label,
       hint: info.hint,
+      short: kind === 'ollama' || kind === 'lmstudio' ? localShort(server) : KIND_SHORT[kind],
       ...(KIND_DOCS[kind] ? { docs: KIND_DOCS[kind] } : {}),
       ...(installed !== undefined ? { installed } : {}),
       ...(installed === false && server && script ? { install: `sudo ${DEPLOY}/scripts/${script}` } : {}),
@@ -2246,7 +2262,7 @@ export function providerCatalog(): CatalogEntry[] {
     const installed = DEMO ? !demoMissing.has(a.id) : !!acpBin(a);
     if (server && !DEMO && !installed && !pins.has(a.id)) return [];
     // Only an agent with a pin that has its release day (out 3 days) installs: install-acp-agent.sh refuses the rest.
-    return [{ kind: 'acp' as const, agent: a.id, label: a.label, hint: a.hint, vendor: a.vendor, ...(a.docs ? { docs: a.docs } : {}), installed, ...(!installed && server && pins.has(a.id) ? { install: `sudo ${DEPLOY}/scripts/install-acp-agent.sh ${a.id}` } : {}), multi: false }];
+    return [{ kind: 'acp' as const, agent: a.id, label: a.label, hint: a.hint, short: a.short, vendor: a.vendor, ...(a.docs ? { docs: a.docs } : {}), installed, installable: installed || pins.has(a.id), ...(!installed && server && pins.has(a.id) ? { install: `sudo ${DEPLOY}/scripts/install-acp-agent.sh ${a.id}` } : {}), multi: false }];
   });
   return [...kinds, ...agents];
 }

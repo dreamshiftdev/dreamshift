@@ -982,7 +982,7 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
     Primary(if (joining) tr("Connecting…") else tr(SetupFlow.screen("invite").primary), enabled = code.isNotBlank(), busy = joining) { connect(code) }
 }
 
-/** One choice of a list: a calm Dreamshift card with optional monogram tile, title, subtext, badge and crisp custom radio ring. */
+/** One choice of a list: a calm Dreamshift card with optional provider logo or monogram tile, title, subtext, badge and crisp custom radio ring. */
 @Composable
 internal fun Choice(
     on: Boolean,
@@ -991,6 +991,7 @@ internal fun Choice(
     badge: String? = null,
     monogram: String? = null,
     tint: Color? = null,
+    logoKey: String? = null,
     enabled: Boolean = true,
     onPick: () -> Unit,
 ) {
@@ -1006,7 +1007,12 @@ internal fun Choice(
             verticalAlignment = if (sub.isNullOrEmpty()) Alignment.CenterVertically else Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (monogram != null) {
+            if (logoKey != null) {
+                Box(
+                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(p.bubble),
+                    contentAlignment = Alignment.Center,
+                ) { dev.taskdesk.mobile.ui.ProviderLogo(logoKey, 20) }
+            } else if (monogram != null) {
                 Box(
                     modifier = Modifier
                         .size(34.dp)

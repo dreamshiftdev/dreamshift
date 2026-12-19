@@ -612,6 +612,7 @@ export function Onboarding({
           id={at}
           mascot={say}
           title={ready ? tr('Your AI account is connected') : tr('Connect your AI account')}
+          lede={ready ? undefined : tr('Use a plan you already pay for. You can add more later in Settings › AI providers.')}
           wide={!ready}
           foot={foot}
         >

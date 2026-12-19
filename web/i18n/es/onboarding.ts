@@ -1132,4 +1132,11 @@ export const ES_ONBOARDING: Record<string, string> = {
   "Finish setup later?": "¿Terminar la configuración más tarde?",
   "Your agents can’t start until a server is set up. Setup stays on your checklist.": "Tus agentes no pueden empezar hasta que haya un servidor configurado. La configuración sigue en tu lista.",
   "Keep going": "Seguir",
+  "Use a plan you already pay for. You can add more later in Settings › AI providers.": "Usa un plan que ya pagas. Puedes añadir más después en Ajustes › Proveedores de IA.",
+  "With your plan": "Con tu plan",
+  "Pay per use or on this computer": "Pago por uso o en este ordenador",
+  "Pay per use or on this server": "Pago por uso o en este servidor",
+  "More coding agents ({n})": "Más agentes de código ({n})",
+  "Sign in with {name}": "Iniciar sesión con {name}",
+  "Start {name} and load a model before connecting.": "Inicia {name} y carga un modelo antes de conectar.",
 };

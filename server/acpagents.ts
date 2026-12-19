@@ -47,6 +47,8 @@ export type AcpAgentSpec = {
    *  read-only one-shots (the orchestrator, summaries); those fail and the caller goes on without them. */
   oneShot?: false;
   hint: string;
+  /** One short line for the welcome tour's AI account picker. */
+  short: string;
   /** The agent's own docs (the registry's website), the wizard's "Open docs". */
   docs?: string;
   /** An API key the agent reads from this environment variable instead of a sign-in (KIRO_API_KEY, CURSOR_API_KEY, …). */
@@ -108,6 +110,7 @@ export const AGENTS: AcpAgentSpec[] = [
     // Autopilot: no review of a turn's changes before it ends (Supervised asks).
     fullAccess: { autopilot: 'on' },
     hint: 'Amazon\'s Kiro agent: sign in with kiro-cli login (AWS Builder ID or your company login).',
+    short: 'Sign in with your Kiro account.',
     docs: 'https://kiro.dev/docs/cli/acp/',
     keyEnv: 'KIRO_API_KEY',
     // Not seen yet how it ends a turn at a limit.
@@ -122,6 +125,7 @@ export const AGENTS: AcpAgentSpec[] = [
     args: ['acp'],
     login: ['auth', 'login'],
     hint: 'The open-source OpenCode agent with the providers you connect in it (opencode auth login).',
+    short: 'Bring any model.',
     docs: 'https://opencode.ai/docs/',
     limitMark: 'none',
     authFiles: ['.local/share/opencode/auth.json'],
@@ -136,6 +140,7 @@ export const AGENTS: AcpAgentSpec[] = [
     login: ['login'],
     status: ['status'],
     hint: 'Cursor\'s coding agent with your Cursor plan (cursor-agent login).',
+    short: 'Sign in with your Cursor plan.',
     docs: 'https://cursor.com/docs/cli/acp',
     keyEnv: 'CURSOR_API_KEY',
     limitMark: 'Error: ',
@@ -151,6 +156,7 @@ export const AGENTS: AcpAgentSpec[] = [
     login: [],
     fullAccessModes: ['yolo'],
     hint: 'Google\'s Gemini CLI: sign in with your Google account or a Gemini API key.',
+    short: 'Sign in with Google.',
     docs: 'https://geminicli.com',
     keyEnv: 'GEMINI_API_KEY',
     limitMark: 'none',
@@ -165,6 +171,7 @@ export const AGENTS: AcpAgentSpec[] = [
     args: ['--acp'],
     login: [],
     hint: 'GitHub Copilot\'s agent with your Copilot plan (start copilot and type /login).',
+    short: 'Sign in with your Copilot plan.',
     docs: 'https://github.com/features/copilot/cli/',
     limitMark: 'Error: ',
   },
@@ -184,6 +191,7 @@ export const AGENTS: AcpAgentSpec[] = [
     turnMeta: { yoloMode: true },
     plan: { method: '_x.ai/billing', format: 'xai-billing' },
     hint: 'xAI\'s Grok Build agent with your SuperGrok or X Premium plan (grok login), or an xAI API key.',
+    short: 'Sign in with your xAI account.',
     docs: 'https://x.ai/cli',
     keyEnv: 'XAI_API_KEY',
     limitMark: 'none',
@@ -203,6 +211,7 @@ export const AGENTS: AcpAgentSpec[] = [
     // pi-acp without arguments is the ACP server itself (a terminal would only wait): --terminal-login starts pi.
     login: ['--terminal-login'],
     hint: 'The Pi coding agent through its ACP adapter (start pi and type /login).',
+    short: 'Bring any model.',
     docs: 'https://github.com/svkozak/pi-acp',
     // pi-acp drops the error: the turn ends without a word of it.
     limitMark: 'none',
@@ -217,6 +226,7 @@ export const AGENTS: AcpAgentSpec[] = [
     env: { MUSE_EXPERIMENTAL_ACP: 'on', MUSE_NO_AUTO_UPDATE: '1' },
     login: ['login'],
     hint: 'Meta\'s Muse Code agent (muse login).',
+    short: 'Sign in with your Meta account.',
     docs: 'https://dev.meta.ai/docs/muse-code',
     // Not seen yet how it ends a turn at a limit.
     limitMark: 'unmarked',
@@ -233,6 +243,7 @@ export const AGENTS: AcpAgentSpec[] = [
     login: ['configure'],
     oneShot: false,
     hint: 'Block\'s open-source goose agent with the provider you set up in it (goose configure).',
+    short: 'Bring any model.',
     docs: 'https://block.github.io/goose/',
     limitMark: 'none',
   },
@@ -246,6 +257,7 @@ export const AGENTS: AcpAgentSpec[] = [
     login: [],
     fullAccessModes: ['yolo'],
     hint: 'Alibaba\'s Qwen Code agent: sign in with Qwen OAuth or an API key (start qwen).',
+    short: 'Sign in with your Qwen account.',
     docs: 'https://qwenlm.github.io/qwen-code-docs/en/users/overview',
     limitMark: 'none',
     authFiles: ['.qwen/oauth_creds.json'],

@@ -218,6 +218,8 @@ targets:
       - DreamshiftTests
       - path: ../web/view.cases.json  # the same cases as web/view.test.ts
         buildPhase: resources
+      - path: ../web/tourmodel.cases.json  # the tour's AI account picker (TourModel.swift), the same cases as web/tourmodel.test.ts
+        buildPhase: resources
       - path: ../web/search.cases.json  # the one search rule (SearchMatch.swift), the same cases as web/search.test.ts
         buildPhase: resources
       - path: ../web/csvtext.cases.json  # the to-do import's file text (CsvText.swift), the same cases as web/csvtext.test.ts

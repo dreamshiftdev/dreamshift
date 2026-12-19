@@ -661,9 +661,13 @@ data class ChatEvent(
     val agent: String? = null,
     val label: String = "",
     val hint: String = "",
+    /** One short line for the welcome tour's AI account picker (setup/TourModel.kt). */
+    val short: String? = null,
     val vendor: String? = null,
     val docs: String? = null,
     val installed: Boolean? = null,
+    /** An agent on this machine or one Dreamshift can install; the tour lists only these. */
+    val installable: Boolean? = null,
     val install: String? = null,
     val multi: Boolean = false,
     val account: Boolean? = null,

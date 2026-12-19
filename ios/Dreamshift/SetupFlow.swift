@@ -668,6 +668,8 @@ struct SetupChoiceRow: View {
     var systemImage: String? = nil
     var monogram: String? = nil
     var tint: Color? = nil
+    /// A provider's logo (ProviderLogo's key: the kind, or an agent's id) instead of an icon.
+    var logoKey: String? = nil
     /// Several may be picked (a tick box instead of a radio).
     var multi = false
     let action: () -> Void
@@ -681,6 +683,10 @@ struct SetupChoiceRow: View {
                         .foregroundStyle(selected ? Palette.ink : Palette.inkMuted)
                         .frame(width: 34, height: 34)
                         .background(selected ? Palette.ink.opacity(0.08) : Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                } else if let logoKey {
+                    ProviderLogo(key: logoKey, size: 20)
+                        .frame(width: 34, height: 34)
+                        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 } else if let monogram {
                     let c = tint ?? Palette.ink
                     Text(monogram)

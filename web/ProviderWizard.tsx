@@ -71,7 +71,7 @@ export type ProviderWizardResult = { provider?: ProviderStatus; checking?: boole
 type Known = ProviderStatus | ProviderStub;
 const statusOf = (k: Known): ProviderStatus | null => ('ready' in k ? k : null);
 
-export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { initialKind?: ProviderKind; existing?: Known[]; onClose: (result?: ProviderWizardResult) => void; onAdded?: (p: ProviderStatus) => void }) {
+export function ProviderWizard({ initialKind, initialAgent, existing, onClose, onAdded }: { initialKind?: ProviderKind; /** With `initialKind` 'acp': the agent to open on (the welcome tour's picks). */ initialAgent?: string; existing?: Known[]; onClose: (result?: ProviderWizardResult) => void; onAdded?: (p: ProviderStatus) => void }) {
   const tr = useT();
   const uid = useId();
   const [catalog, setCatalog] = useState<ProviderCatalog | null>(null);
@@ -107,7 +107,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
       const list: Known[] = c.existing.map((x) => existing?.find((p) => p.id === x.id) ?? x);
       setCatalog(c);
       setProviders(list);
-      const start = initialKind ? c.entries.find((e) => e.kind === initialKind) : undefined;
+      const start = initialKind ? c.entries.find((e) => e.kind === initialKind && (!initialAgent || e.agent === initialAgent)) : undefined;
       if (start) choose(start, list);
     });
     return () => {
