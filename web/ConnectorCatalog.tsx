@@ -48,6 +48,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { openPasswords } from "./secretlink.tsx";
 import { uiLocale, useT } from "./i18n.ts";
+import { isServerMode } from "./mode.ts";
 
 /** How a Connect went, right under its row (a line far above a long list looked like nothing happened). */
 export type RowNote = { entry: string; ok: boolean; text: string; agent?: () => void; command?: string };
@@ -600,7 +601,7 @@ function CatalogSheet({
           {where && (
             <>
               <dt>{tr("Runs")}</dt>
-              <dd>{where.remote ? tr("On {host}", { host: where.text }) : tr("On this side: {what}", { what: where.text })}</dd>
+              <dd>{where.remote ? tr("On {host}", { host: where.text }) : tr(isServerMode() ? "On this server: {what}" : "On this computer: {what}", { what: where.text })}</dd>
             </>
           )}
           <dt>{tr("Sign-in")}</dt>

@@ -289,7 +289,7 @@ One layout on every app, calm like the Settings lists (one idea per row, nothing
   asks nothing; any other opens its sheet first, and on a shared server it starts at "Asks you".
 - **Paste an address or a manifest**: adds by URL or manifest file.
 - **Detail sheet**, top to bottom: icon, name, publisher (name · domain) under it; `about`; a definition list Source,
-  Runs (from `runs`: the remote host, or the package run on this side, "On this side: npm x@1.2.3"), Sign-in (the kind's sentence, "A key you make at the service"), Stars ("8.7K on GitHub", when
+  Runs (from `runs`: the remote host, or the package run on this server or computer, "On this server: npm x@1.2.3"), Sign-in (the kind's sentence, "A key you make at the service"), Stars ("8.7K on GitHub", when
   present), Category, and Publisher only when the header has none; the connect form; then one quiet note block (meta
   size, muted): how its source picks entries (no line when the label says it all), and
   "No guarantee: Dreamshift does not check connectors. Connect only what you trust."; then Close, "Do it for me"

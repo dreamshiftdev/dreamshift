@@ -181,6 +181,7 @@ async function api(): Promise<Router> {
     import('./routes/clipboard.ts'),
     import('./routes/settings.ts'),
     import('./routes/mac.ts'),
+    import('./routes/connectorcatalog.ts'),
     import('./routes/connectors.ts'),
     import('./routes/logins.ts'),
     import('./routes/browser.ts'),
