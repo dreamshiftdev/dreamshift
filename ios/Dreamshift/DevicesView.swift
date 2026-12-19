@@ -40,50 +40,7 @@ struct DevicesView: View {
     var body: some View {
         // An error shows at the top, while the rows that cause one sit further down: scroll up to it, or the tap looks
         // like it did nothing.
-        ScrollViewReader { proxy in
-            List {
-                if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
-                if computerSent {
-                    Section {
-                        Label(tr("Sent. Confirm on the computer to finish."), systemImage: "checkmark.circle")
-                            .foregroundStyle(Palette.live)
-                        Button(tr("Done"), role: .cancel) { computerSent = false }
-                    } header: { Text(tr("Add computer")) }
-                }
-                if (places != nil || placesLoaded), mesh != nil {
-                    Section {
-                        EnvMapView(devices: devices, selected: $selected, onExpand: { fullMap = true })
-                            .listRowInsets(EdgeInsets())
-                        if let device = selectedDevice { deviceDetail(device) }
-                    }
-                    ForEach(EnvMap.groups, id: \.self) { kind in
-                        let group = devices.filter { $0.kind == kind }
-                        if !group.isEmpty {
-                            Section(tr(groupName(kind))) {
-                                ForEach(group) { device in deviceRow(device) }
-                            }
-                        }
-                    }
-                } else if error == nil {
-                    Section { SkeletonRows(count: 3, leading: .dot, trailing: .badge) }
-                }
-                if let m = mac, m.paired != nil { placementSection(m) }
-                // Load: is this server big enough for its agents (the web's row under Where new tasks run, web/Load.tsx).
-                if store.pairing?.isDemo != true {
-                    Section {
-                        NavigationLink { LoadView().environmentObject(store) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(tr("Load"))
-                                Text(Host.isServer ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?"))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 })
-            }
-            .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
-        }
+        deviceList
         .navigationTitle(tr("Environments"))
         .navigationBarTitleDisplayMode(.inline)
         // Add sits in the navigation bar like every other page's add (Team, Accounts, Passwords): the system's own
@@ -155,6 +112,64 @@ struct DevicesView: View {
                 let next = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !next.isEmpty, next != d.name else { renaming = nil; return }
                 Task { await rename(d, to: next) }
+            }
+        }
+    }
+
+    private var deviceList: some View {
+        ScrollViewReader { proxy in
+            List {
+                if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
+                if computerSent {
+                    Section {
+                        Label(tr("Sent. Confirm on the computer to finish."), systemImage: "checkmark.circle")
+                            .foregroundStyle(Palette.live)
+                        Button(tr("Done"), role: .cancel) { computerSent = false }
+                    } header: { Text(tr("Add computer")) }
+                }
+                deviceGroupsContent
+                if let m = mac, m.paired != nil { placementSection(m) }
+                // Load: is this server big enough for its agents (the web's row under Where new tasks run, web/Load.tsx).
+                if store.pairing?.isDemo != true {
+                    Section {
+                        NavigationLink { LoadView().environmentObject(store) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr("Load"))
+                                Text(Host.isServer ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 })
+            }
+            .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
+        }
+    }
+
+    @ViewBuilder
+    private var deviceGroupsContent: some View {
+        if (places != nil || placesLoaded), mesh != nil {
+            let current: [EnvDevice] = devices
+            Section {
+                EnvMapView(devices: current, selected: $selected, onExpand: { fullMap = true })
+                    .listRowInsets(EdgeInsets())
+                if let device = selectedDevice { deviceDetail(device) }
+            }
+            ForEach(EnvMap.groups, id: \.self) { kind in
+                deviceGroupSection(kind, in: current)
+            }
+        } else if error == nil {
+            Section { SkeletonRows(count: 3, leading: .dot, trailing: .badge) }
+        }
+    }
+
+    @ViewBuilder
+    private func deviceGroupSection(_ kind: EnvDevice.Kind, in current: [EnvDevice]) -> some View {
+        let group: [EnvDevice] = current.filter { $0.kind == kind }
+        if !group.isEmpty {
+            Section(tr(groupName(kind))) {
+                ForEach(group) { device in deviceRow(device) }
             }
         }
     }
