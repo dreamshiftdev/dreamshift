@@ -4,9 +4,12 @@ import SwiftUI
 /// or the legacy SwiftUI `VStack`. Read once per opened chat (in `ChatModel.init`), never flipped mid-chat.
 /// Launch argument `-chatListLazy 1|0` overrides `defaultOn` through `UserDefaults`'s `NSArgumentDomain`.
 enum ChatListMode {
-    /// Off everywhere: on TestFlight the lazy list's scrolling did not feel normal on a real phone (build 2454).
-    /// Turn it on again (TestFlight first) only after its scroll behavior is fixed and checked on a device.
-    static var defaultOn: Bool { false }
+    /// On for TestFlight builds (`sandboxReceipt`) again since its rows no longer change size under the bars while
+    /// they scroll (#5719; `ChatListTests` T10: every drag moves the text with the finger, as in the stack list).
+    /// App Store builds keep the legacy VStack until it is checked on a device.
+    static var defaultOn: Bool {
+        Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    }
 
     static var lazy: Bool {
         if let v = UserDefaults.standard.object(forKey: "chatListLazy") {
