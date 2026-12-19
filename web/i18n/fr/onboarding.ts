@@ -1111,8 +1111,8 @@ export const FR_ONBOARDING: Record<string, string> = {
   "Update Dreamshift on your computer": "Mettez à jour Dreamshift sur votre ordinateur",
   "Apple Speech on your computer": "Apple Speech sur votre ordinateur",
   "Setup paused": "Configuration en pause",
-  "See you soon!": "À bientôt !",
+  "See you soon!": "À bientôt !",
   "Nothing is lost. When you open Dreamshift again, the setup goes on here.": "Rien n’est perdu. Quand vous rouvrirez Dreamshift, la configuration reprendra ici.",
   "Continue setup": "Reprendre la configuration",
-  "Pause the setup: it goes on here when you open Dreamshift again (esc)": "Mettre la configuration en pause : elle reprendra ici quand vous rouvrirez Dreamshift (esc)",
+  "Pause the setup: it goes on here when you open Dreamshift again (esc)": "Mettre la configuration en pause : elle reprendra ici quand vous rouvrirez Dreamshift (esc)",
 };
