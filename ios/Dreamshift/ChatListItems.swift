@@ -144,10 +144,16 @@ struct ChatCellEnvironment {
 /// Wrapper view that re-injects `ChatCellEnvironment` at the root of every hosted cell and persistent card host.
 struct ChatCellRoot<Content: View>: View {
     let env: ChatCellEnvironment
+    /// A list row (not the card): never animates a change it gets from outside. A reused cell shows another row,
+    /// and a change of the chat's screen state (leaving the bottom, the card in sight) can come inside an animated
+    /// transaction; either way the row would slide to its new height while on screen and move the rows under the
+    /// finger. Rows in the list do not animate locally anyway (`animateLocally` is off there).
+    var still = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         content()
+            .transaction { if still { $0.animation = nil } }
             .frame(maxWidth: .infinity, alignment: .leading)
             .environmentObject(env.store)
             .environment(\.openURL, env.openURL)

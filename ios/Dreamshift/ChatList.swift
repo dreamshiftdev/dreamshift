@@ -302,8 +302,10 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
             let actions = input.actions
             let env = input.env
             cell.contentConfiguration = UIHostingConfiguration {
-                ChatCellRoot(env: env) {
-                    ChatRowCell(row: row, inputs: rowInputs, actions: actions)
+                // `.id`: a reused cell starts the row's own SwiftUI state fresh (open folds, measured widths), not
+                // the previous row's.
+                ChatCellRoot(env: env, still: true) {
+                    ChatRowCell(row: row, inputs: rowInputs, actions: actions).id(rowId)
                 }
             }
             .margins(.all, 0)
@@ -332,7 +334,7 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
             let env = input.env
             let view = input.tail(item)
             cell.contentConfiguration = UIHostingConfiguration {
-                ChatCellRoot(env: env) { view }
+                ChatCellRoot(env: env, still: true) { view.id(item) }
             }
             .margins(.all, 0)
             .minSize(width: 0, height: 0)

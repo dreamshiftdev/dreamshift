@@ -183,7 +183,9 @@ final class ChatListTests: XCTestCase {
     // T11: A slow drag away from the bottom (less than 0.5 pt per frame) leaves the bottom: the streaming text that
     // comes in afterwards must not pull the chat back down.
     func testT11SlowDragLeavesBottom() {
-        let app = launchLazy(["-demoLong", "1", "-demoOpen", "t9", "-demoStreamGrow", "3"])
+        // The stream starts 20 s after launch: after the chat opened (slow on CI) and the 6 s drag ended. It runs 10 s.
+        let app = launchLazy(["-demoLong", "1", "-demoOpen", "t9", "-demoStreamGrow", "20"])
+        let launched = Date()
         openLong(app)
         let w = app.windows.firstMatch
         // Beside the rows (left margin): a slow start on a message is a long press that opens its menu.
@@ -198,7 +200,9 @@ final class ChatListTests: XCTestCase {
         XCTAssertTrue(state.label.contains("atEnd=false"), "a slow drag up leaves the bottom: \(state.label)")
         let before = visibleTexts(app)
         XCTAssertFalse(before.isEmpty, "visible texts after the drag")
-        sleep(5)
+        XCTAssertLessThan(Date().timeIntervalSince(launched), 19, "the drag ended before the stream started")
+        // Until the stream has run for a while.
+        sleep(UInt32(max(0, 26 - Date().timeIntervalSince(launched))))
         XCTAssertTrue(state.label.contains("atEnd=false"), "still reading after the stream grew: \(state.label)")
         let after = visibleTexts(app)
         let moved = before.filter { label, y in after[label].map { abs($0 - y) > 3 } ?? true }
