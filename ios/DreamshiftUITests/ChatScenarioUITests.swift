@@ -291,14 +291,16 @@ final class ChatScenarioUITests: XCTestCase {
     /// into the first field itself and press return (it moves on to the second field and points the reply box there),
     /// send "PIN-4092" from the reply box (the last field of a card without options sends the form), verify the server
     /// receives the formatted reply. Since #5713 the rows are no longer buttons that only point the reply box at a field.
+    /// The row's `card-field-<i>` identifier sits on a stack, so SwiftUI hands it to the row's children: the text field is
+    /// found as `textFields["card-field-<i>"]` (its own `card-field-input-<i>` does not reach the accessibility tree).
     func testAskFieldsFillAndSend() throws {
         let h = try harness()
         let app = launch(task: "canary-ask-fields", pair: h.pair)
         XCTAssertTrue(findText(app, containing: "Canary: fill the form").waitForExistence(timeout: 20), "ask-fields card visible")
         waitUntilSettled(app)
-        let field0 = app.textFields["card-field-input-0"]
+        let field0 = app.textFields["card-field-0"]
         XCTAssertTrue(field0.waitForExistence(timeout: 10), "Workspace field visible")
-        XCTAssertTrue(app.textFields["card-field-input-1"].waitForExistence(timeout: 10), "Code field visible")
+        XCTAssertTrue(app.textFields["card-field-1"].waitForExistence(timeout: 10), "Code field visible")
         XCTAssertTrue(app.buttons["card-fields-send"].waitForExistence(timeout: 10), "the form's Send row visible")
         XCTAssertTrue(findText(app, containing: "Field 1 of 2").waitForExistence(timeout: 10), "reply box points at the first field")
         typeInto(field0, in: app, text: "ACME-71\n")
