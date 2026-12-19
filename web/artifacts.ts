@@ -20,7 +20,7 @@ const CLAUDE_HOST = /^https:\/\/(?:[\w-]+\.)?claude\.(?:ai|site)(?:[:/?#]|$)/i;
  *  the local browser (a Google sign-in of the person's own app) is not one: the claude.ai hint would be wrong there. */
 export function claudeSignInPage(title: string, previewUrl: string, url: string): boolean {
   // The page's title in the app's languages: English, German, Spanish, French.
-  if (!/anmeld|log ?in|sign ?in|iniciar sesi|connexion|connecter/i.test(title)) return false;
+  if (!/anmeld|log ?in|sign ?in|iniciar sesi|connexion|se connecter/i.test(title)) return false;
   return isArtifact(previewUrl) || CLAUDE_HOST.test(url);
 }
 
