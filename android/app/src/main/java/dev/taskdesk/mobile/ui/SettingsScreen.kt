@@ -295,7 +295,7 @@ private fun ProfileRow(name: String?, onClick: () -> Unit) {
     }
 }
 
-/** Live text's language: a row that opens the three choices. */
+/** Live text's language: a row that opens the choices. */
 @Composable
 internal fun LanguageRow(current: String, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
