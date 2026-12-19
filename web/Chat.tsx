@@ -59,7 +59,7 @@ import { dayMonth } from "./ago.ts";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
 import { stickToEnd } from "./stickend.ts";
-import { NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
+import { JumpDownButton, NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
 import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { AddAccount, Avatar } from "./Team.tsx";
 import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
@@ -3508,6 +3508,7 @@ export function Chat(props: {
         </div>
         </div>
         <NewMessagesPill count={scroll.newCount} onClick={scroll.toBottom} />
+        <JumpDownButton atEnd={scroll.atEnd} newCount={scroll.newCount} onClick={scroll.toBottom} />
       </div>
       <div className="chat-foot">
       <div className="chat-foot-main">

@@ -668,9 +668,15 @@ fun ChatScreen(
             floatingActionButtonPosition = FabPosition.Center,
             floatingActionButton = {
                 val n = if (follow) 0 else ChatScroll.newSince(rows.map { it.kind to (it.hidden != null) }, leftAt)
-                if (n > 0) NewMessagesPill(ChatScroll.pillText(n)) {
+                val toEnd = {
                     follow = true; leftAt = null
                     scope.launch { list.scrollToItem(total - 1, Int.MAX_VALUE / 4) }
+                    Unit
+                }
+                if (n > 0) NewMessagesPill(ChatScroll.pillText(n), toEnd)
+                // Scrolled up without new messages: the small ↓ at the right goes back to the end (the open card).
+                else if (ChatScroll.showsJumpDown(follow, n)) Box(Modifier.fillMaxWidth().padding(end = 14.dp), contentAlignment = Alignment.CenterEnd) {
+                    JumpDownButton(toEnd)
                 }
             },
             topBar = {
@@ -1729,6 +1735,26 @@ private fun NewMessagesPill(text: String, onClick: () -> Unit) {
     ) {
         Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.onInk, modifier = Modifier.size(IconSize.inline))
         Text(text, color = p.onInk, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** The small round ↓ at the right above the reply box while the chat is scrolled up (ChatScroll.showsJumpDown), like
+ *  the web's and the iPhone's: a tap goes to the end of the chat, where the open card waits. */
+@Composable
+private fun JumpDownButton(onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier
+            .size(40.dp)
+            .shadow(6.dp, CircleShape)
+            .clip(CircleShape)
+            .background(p.surface)
+            .border(1.dp, p.line, CircleShape)
+            .clickable(onClickLabel = tr("Go to the newest message"), onClick = onClick)
+            .semantics { contentDescription = tr("Go to the newest message") },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.ink, modifier = Modifier.size(IconSize.bar))
     }
 }
 

@@ -127,6 +127,7 @@
     {"id": "msg.media", "what": "Open an image or video full screen", "find": {"web": "Lightbox", "ios": "MediaViewer", "android": "MediaViewer|FullMedia"}, "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.link-picker", "what": "Pick one of the links of the chat (L)", "find": {"*": "Open a link…"}, "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.jump-quote", "what": "Jump to the quoted message", "find": {"web": "showQuoted|jumpToQuote", "ios": "showQuoted|jumpToQuote|scrollTo", "android": "jumpToQuote|showQuoted"}, "on": ["web", "ios", "android"], "area": "msg"},
+    {"id": "msg.jump-down", "what": "Scrolled up: the ↓ at the right goes to the end of the chat", "find": {"*": "JumpDownButton"}, "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.replies", "what": "N replies: jump to the answer", "find": {"web": "msg-replies", "ios": "1 reply", "android": "1 reply"}, "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.cite", "what": "An agent's cite chip jumps to a message", "find": {"*": "AgentCites"}, "on": ["web", "ios", "android"], "area": "msg"},
     {"id": "msg.run-block", "what": "Run a shell block from the agent's text", "find": {"web": "runBlock", "ios": "ShellButtons", "android": "shellBlocks"}, "route": "POST /api/tasks/x/command", "phoneRoute": "POST /api/tasks/x/phone-terminal", "on": ["web", "ios", "android"], "area": "msg"},

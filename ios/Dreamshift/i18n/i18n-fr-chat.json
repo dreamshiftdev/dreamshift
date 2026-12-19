@@ -362,6 +362,7 @@
   "Your question is with the agent. The answer shows here; decide the other cards meanwhile.": "Votre question a été transmise à l’agent. La réponse s’affichera ici ; décidez des autres cartes en attendant.",
   "1 new message": "1 nouveau message",
   "{n} new messages": "{n} nouveaux messages",
+  "Go to the newest message": "Aller au message le plus récent",
   "Goes to the newest message": "Va au message le plus récent",
   "Orchestrator: went on": "Orchestrateur : a continué",
   "Orchestrator answered for you": "L’orchestrateur a répondu pour vous",

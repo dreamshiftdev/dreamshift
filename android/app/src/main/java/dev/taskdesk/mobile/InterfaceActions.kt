@@ -104,6 +104,7 @@ object InterfaceActions {
         "msg.media",
         "msg.link-picker",
         "msg.jump-quote",
+        "msg.jump-down",
         "msg.replies",
         "msg.cite",
         "msg.run-block",
