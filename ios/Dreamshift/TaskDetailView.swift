@@ -473,7 +473,12 @@ struct TaskChat: View {
         var loaded: Bool
     }
     var body: some View {
-        withSheetsAndTasks(chatBody)
+        withLifecycle(withPreviews(withSheetsAndTasks(chatBody)))
+    }
+
+    @ViewBuilder
+    private func withPreviews<V: View>(_ content: V) -> some View {
+        content
         // A card that asks for a written answer: the reply box is its field (its placeholder says so). No keyboard by
         // itself: on a phone it would cover the dock and the options.
         // Leaving the task stops the pending "Up next" (it would open another task later).
@@ -510,6 +515,11 @@ struct TaskChat: View {
             }
         }
         #endif
+    }
+
+    @ViewBuilder
+    private func withLifecycle<V: View>(_ content: V) -> some View {
+        content
         .onAppear {
             startPoll()
             model.setLinks { openLink($0) }
@@ -963,10 +973,14 @@ struct TaskChat: View {
         }
     }
 
-    /// Sheets, alerts and background tasks attached to the chat view. Split out of `body` so the Swift type checker
-    /// does not time out on one giant modifier chain on busy CI runners.
-    @ViewBuilder
+    /// Sheets, alerts and background tasks attached to the chat view. Split into small chains so the Swift type checker
+    /// does not time out on busy CI runners.
     private func withSheetsAndTasks<V: View>(_ content: V) -> some View {
+        withMoreSheets(withChatTasks(withInfoSheets(withPrimarySheets(content))))
+    }
+
+    @ViewBuilder
+    private func withPrimarySheets<V: View>(_ content: V) -> some View {
         content
         .onAppear { visible = true }
         .onDisappear { visible = false }
@@ -994,6 +1008,11 @@ struct TaskChat: View {
                 Task { await runCommandAction("clear") }
             }
         } message: { Text(tr("Start a new conversation in this chat (its messages stay)")) }
+    }
+
+    @ViewBuilder
+    private func withInfoSheets<V: View>(_ content: V) -> some View {
+        content
         .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true, taskId: taskId) }
         .sheet(isPresented: $showResidentialIp) {
             NavigationStack {
@@ -1007,6 +1026,11 @@ struct TaskChat: View {
             if let api = store.api { SetupChecklistSheet(api: api) }
         }
         .sheet(isPresented: $showLinearSheet) { LinearIssuesSheet(issues: linearIssues) }
+    }
+
+    @ViewBuilder
+    private func withChatTasks<V: View>(_ content: V) -> some View {
+        content
         .task(id: model.seen.task == nil && model.seen.bot?.isFixed == true && !model.seen.offline) {
             if model.seen.task == nil && !model.seen.offline { await model.loadIdleBot() }
         }
@@ -1031,6 +1055,11 @@ struct TaskChat: View {
         // `-demoModels 1` opens the model picker (`-demoModelTab <provider>` on that provider's tab, `fav` on ♥).
         .task { if UserDefaults.standard.bool(forKey: "demoModels") { try? await Task.sleep(for: .seconds(3)); showModels = true } }
         #endif
+    }
+
+    @ViewBuilder
+    private func withMoreSheets<V: View>(_ content: V) -> some View {
+        content
         .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
         .sheet(item: $exported) { f in ActivityView(items: [f.url]) }
         .sheet(isPresented: $showLinks) {
