@@ -20,6 +20,7 @@ import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.api.Place
 import dev.taskdesk.mobile.api.ProviderUsage
+import dev.taskdesk.mobile.api.SendKeys
 import dev.taskdesk.mobile.api.SystemStatus
 import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.TodosPage
@@ -625,6 +626,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         SavedServers.setCurrent(ctx, id)
         servers.value = SavedServers.list(ctx)
         currentServer.value = id
+        unconfirmedReplies.clear()
         browserChecked = false; hasBrowser.value = false; issuesChecked = false; issues.value = null; if (tab.value in setOf(Tab.BOTS, Tab.ISSUES, Tab.INBOX)) tab.value = Tab.TASKS
         inboxChannels.value = false
         openTask.value = null
@@ -885,6 +887,17 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (!chatLoaded.value) chatLoadError.value = msg
     }
 
+    /** A reply whose files were uploaded before its send stopped waiting for an answer. */
+    private data class UnconfirmedReply(
+        val text: String,
+        val askId: String?,
+        val files: List<Uri>,
+        val paths: List<String>,
+        val startedAt: Long,
+    )
+
+    private val unconfirmedReplies = mutableMapOf<String, UnconfirmedReply>()
+
     /** A reply from the box. It answers the open question card (`askId`), as on the web. `files`: attachments, saved
      *  first and named in the message. `voice`: a recording (WAV), sent as a voice message. `failed` returns the draft and files. */
     fun reply(text: String, askId: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, failed: (String, List<Uri>) -> Unit = { _, _ -> }) {
@@ -900,12 +913,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 // In the task's send order (like WhatsApp): a text sent while a voice message or files still upload
                 // reaches Dreamshift after them (web/optimistic.ts afterPrevious, iPhone SendOrder).
-                inOrder(id) {
-                    val api = Api(p)
-                    val paths = files.map { upload(api, it) }
-                    val v = voice?.let { api.voice(it).id }
-                    api.reply(id, Attachments.compose(text, paths), askId = askId, voice = v)
-                }
+                inOrder(id) { sendReply(p, id, text, askId, files, voice) }
                 refreshNow()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -921,6 +929,27 @@ class Store(app: Application) : AndroidViewModel(app) {
             } finally {
                 sending.value = false
             }
+        }
+    }
+
+    private suspend fun sendReply(p: Pairing, id: String, text: String, askId: String?, files: List<Uri>, voice: ByteArray?) {
+        val api = Api(p)
+        val previous = if (pairing.value == p) {
+            val now = System.currentTimeMillis()
+            unconfirmedReplies.entries.removeAll { now - it.value.startedAt >= SendKeys.KEEP_MS }
+            unconfirmedReplies.remove(id)?.takeIf { voice == null && it.text == text && it.askId == askId && it.files == files }
+        } else null
+        val paths = previous?.paths ?: files.map { upload(api, it) }
+        val voiceId = voice?.let { api.voice(it).id }
+        val startedAt = previous?.startedAt ?: System.currentTimeMillis()
+        try {
+            // Reusing the uploaded paths preserves the request body, so SendKeys reuses its key.
+            api.reply(id, Attachments.compose(text, paths), askId = askId, voice = voiceId)
+        } catch (e: ApiException) {
+            if (e.code == 0 && pairing.value == p && files.isNotEmpty() && voice == null) {
+                unconfirmedReplies[id] = UnconfirmedReply(text, askId, files, paths, startedAt)
+            }
+            throw e
         }
     }
 

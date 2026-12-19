@@ -184,8 +184,16 @@ class Api(private val pairing: Pairing) {
                     } else {
                         if (mesh != null) MeshNode.answered()
                         if (res.header(IDEMPOTENT_HEADER) == "1") SendKeys.serverDedups = true
+                        val result = res.use { r ->
+                            try {
+                                Result.success(answer(r, where, ifNoneMatch, seen))
+                            } catch (e: ApiException) {
+                                Result.failure(e)
+                            }
+                        }
+                        // A definitive HTTP error ends the send too. An interrupted body leaves it unconfirmed.
                         if (sendKey != null) SendKeys.answered(method, path, keyBody)
-                        return@withContext res.use { r -> answer(r, where, ifNoneMatch, seen) }
+                        return@withContext result.getOrThrow()
                     }
                 } catch (e: MeshNode.StartException) {
                     ErrorLog.add("$where: the Dreamshift network did not start (${e.message})")

@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.Api
+import dev.taskdesk.mobile.api.ApiException
 import dev.taskdesk.mobile.api.ConnectionRules
 import dev.taskdesk.mobile.api.SendKeys
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +10,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -113,6 +115,28 @@ class PhoneConnectionTest {
     }
 
     @Test
+    fun replyKeepsItsKeyUntilTheResponseBodyArrives() = runBlocking {
+        val attempts = AtomicInteger(0)
+        val keys = Collections.synchronizedList(mutableListOf<String?>())
+        val port = startServer { req ->
+            keys.add(req.headers["idempotency-key"])
+            val partial = attempts.incrementAndGet() == 1
+            val body = "{}"
+            LocalHttpStub.Action.Reply(200, emptyMap(), body, declaredLength = if (partial) 20 else body.length)
+        }
+        val api = Api(Pairing("127.0.0.1", port, "d".repeat(32)))
+        val failed = runCatching { api.reply("task-retry", "Same reply") }.exceptionOrNull() as? ApiException
+        assertEquals(0, failed?.code)
+
+        api.reply("task-retry", "Same reply")
+        api.reply("task-retry", "Same reply")
+        assertEquals(3, attempts.get())
+        assertNotNull(keys[0])
+        assertEquals(keys[0], keys[1])
+        assertTrue(keys[1] != keys[2])
+    }
+
+    @Test
     fun reopenWhileRequestsRunDoesNotCrash() = runBlocking {
         val token = "c".repeat(32)
         val holdRequests = AtomicBoolean(true)
@@ -165,7 +189,7 @@ private class LocalHttpStub(private val handler: (Request) -> Action) {
 
     sealed class Action {
         data object Drop : Action()
-        data class Reply(val status: Int, val headers: Map<String, String>, val body: String) : Action()
+        data class Reply(val status: Int, val headers: Map<String, String>, val body: String, val declaredLength: Int? = null) : Action()
     }
 
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -204,7 +228,7 @@ private class LocalHttpStub(private val handler: (Request) -> Action) {
                     val sb = StringBuilder()
                     sb.append("HTTP/1.1 ${action.status} $reason\r\n")
                     if (action.status != 304) {
-                        sb.append("Content-Length: ${bodyBytes.size}\r\n")
+                        sb.append("Content-Length: ${action.declaredLength ?: bodyBytes.size}\r\n")
                     }
                     sb.append("Connection: close\r\n")
                     for ((k, v) in action.headers) sb.append("$k: $v\r\n")
