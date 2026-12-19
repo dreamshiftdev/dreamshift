@@ -553,9 +553,26 @@ async function main() {
     fs.rmSync(data, { recursive: true, force: true });
   }
 
+  // Another chat's live update draws only its own row and nothing of the open chat (scripts/render-count.mjs, its own
+  // test instance; desktop-smooth.md "Task list and sidebar rows").
+  if (!only || only.split(',').includes('render-count')) {
+    const rc = await new Promise((resolve) => {
+      const p = spawn(process.execPath, [path.join(ROOT, 'scripts/render-count.mjs'), '--assert'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let outText = '';
+      p.stdout.on('data', (d) => (outText += d));
+      p.stderr.on('data', (d) => (outText += d));
+      const t = setTimeout(() => p.kill('SIGKILL'), 300_000);
+      p.on('exit', (code) => (clearTimeout(t), resolve({ code, outText })));
+    });
+    fs.writeFileSync(path.join(out, 'render-count.log'), rc.outText);
+    const last = rc.outText.trim().split('\n').at(-1) ?? '';
+    record('render-count', rc.code === 0 ? 'pass' : 'fail', rc.code === 0 ? last.slice(0, 300) : rc.outText.trim().split('\n').slice(-4).join(' | ').slice(0, 500));
+  }
+
   const ended = Date.now();
   const allScenarios = [
     ...scenarios,
+    { id: 'render-count', title: "Another chat's live update draws one row and nothing of the open chat" },
     { id: 'contract', title: 'Chat rows fit the ChatItem contract' },
     { id: 'raw-stream', title: 'Recorded raw stream matches loop fixtures' },
     { id: 'page-errors', title: 'Zero uncaught browser errors' },

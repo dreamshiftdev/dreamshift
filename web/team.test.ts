@@ -175,7 +175,8 @@ test("a teammate's message that is not on the service yet (or still queued) name
 
 test('main and side chats check permissions without flashing a warning during render (React #301)', () => {
   const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
-  const controls = app.match(/on(?:OpenChanges|MoveTask)=\{[^?\n]+\?/g) ?? [];
+  // A prop (`onMoveTask={…}`) or a stable handler (`onMoveTask: …`, App.tsx chatOn / sideChatOn).
+  const controls = app.match(/on(?:OpenChanges|MoveTask)(?:=\{|: )[^?\n]+\?/g) ?? [];
   assert.ok(controls.length >= 4);
   for (const control of controls) {
     assert.doesNotMatch(control, /\bdenied\(/);

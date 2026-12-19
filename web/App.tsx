@@ -179,6 +179,9 @@ import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, canStop, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { setTasks, useSharedList, useTaskList } from "./taskstore.ts";
+import { isEndedBot, TaskRow, WORKING_HEAD, type RowActions } from "./TaskRow.tsx";
+import { useStableHandlers } from "./stable.ts";
 import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
 import { stepSidebar } from "./sidebarnav.ts";
 
@@ -288,15 +291,6 @@ const addServerApp = () => (window as Window & { dreamshiftApp?: ServerApp }).dr
 const addServer = () => void addServerApp()?.();
 
 // The first three are the tabs at the top; the ones with an icon are entries in the sidebar.
-/** Draft: how long until a time, in one short unit (45m, 5h, 4d, 3w). */
-const shortIn = (ms: number) => {
-  const m = Math.max(1, Math.round(ms / 60_000));
-  if (m < 60) return `${m}m`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h`;
-  const d = Math.round(h / 24);
-  return d < 7 ? `${d}d` : `${Math.round(d / 7)}w`;
-};
 /** The icon in front of each tab at the top (Active, Working, Archive). */
 const TAB_ICON: Partial<Record<View, keyof typeof I>> = { input: "activeDot", working: "play", archived: "archive" };
 // The labels stay English (the keys of web/i18n.ts): TAB_NAME is translated where it shows.
@@ -311,8 +305,6 @@ const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
 /** Views with a page of their own on a wide screen (web/TaskPages.tsx), and the pages that list tasks or to-dos. */
 const VIEW_PAGE: Partial<Record<View, "later" | "workflows">> = { reminders: "later", workflows: "workflows" };
 const LIST_PAGES = new Set<string>(["todos", "later", "workflows", "inbox", "project"]);
-/** The head above the first Working task in the one Active tab. */
-const WORKING_HEAD = "\u0000working";
 const TAB_NAME = Object.fromEntries(TABS.map((t) => [t.id, t.label])) as Record<
   View,
   string
@@ -345,37 +337,6 @@ const archivedTime = (t: Task) => t.archivedAt ?? t.updatedAt;
 /** How many tasks from the top of the open list load before they are opened. */
 const PREFETCH_TOP = 8;
 const nextRun = (t: Task) => nextRunOf(t);
-/** A Scheduled row's next run, short: "in 25 min", "14:30" today, "Tue 09:00" this week, else "Dec 22". */
-function runAtShort(at: number, now: number) {
-  const left = at - now;
-  if (left <= 60_000) return tr("now");
-  if (left < 3600_000) return tr("in {n} min", { n: Math.floor(left / 60_000) });
-  const d = new Date(at);
-  const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit", hour12: false });
-  if (d.toDateString() === new Date(now).toDateString()) return time;
-  if (left < 6 * 86400_000) return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: "short" })} ${time}`;
-  // Another year's run names its year: a yearly job's next run is "17 Dec 2027", never "17 Dec" (yesterday).
-  return dayMonth(at, now);
-}
-/** One word for a row's state (the sidebar's status dot, chip or edge bar). */
-/** How long a working task's turn has run (like T3 Code's timer): ticks once a second, only on rows that work. */
-function RowTimer({ since }: { since: number }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [since]);
-  return <span className="srow-run" title={tr("Working for this long")}>{duration(Math.max(0, now - since))}</span>;
-}
-/** A sidebar row's status line under the title (the rule is web/rowstatus.ts, shared with the phone apps). */
-function rowStatus(t: Task, v: View, run: number | null | undefined): string {
-  const word = rowWord(t, v, needsYou(t), !!run);
-  if (word === "now") return nowLine(t)?.text ?? tr("Working");
-  if (word === "back") return tr("Back {when}", { when: whenAt(t.remindAt!) });
-  if (word === "nextRun") return tr("Next run {when}", { when: whenAt(run!) });
-  return word ? tr(ROW_WORD_TEXT[word]) : "";
-}
 /** Whether a media query matches, following changes (window size, a mouse attached). */
 /** The right panel's tools: icon and name (RightPanel.tsx; the name goes through tr() where shown). */
 const TOOL_LOOK: Record<Tool, { label: string; icon: ReactNode }> = {
@@ -425,7 +386,9 @@ declare global {
 }
 
 export function App() {
-  const [serverTasks, setTasks] = useState<Task[]>([]);
+  // The service's task list lives in web/taskstore.ts: an unchanged task keeps its object, so only what shows a changed
+  // task draws again (the memoized sidebar rows, the open chat).
+  const serverTasks = useTaskList();
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
   const { tasks: tasksAll, mutate, add: addNow, pending: pendingTasks } = useOptimisticTasks(serverTasks);
   const pendingTasksRef = useRef(pendingTasks);
@@ -441,7 +404,7 @@ export function App() {
   const [bots, setBots] = useState<BotStats[]>([]);
   // Dreamshift's fixed Bots have a row only while they work or need the person, like every Bot (web/view.ts
   // fixedBotListed), with the name and face Bots shows; their chats are hidden tasks otherwise.
-  const tasks = useMemo(() => {
+  const tasks = useSharedList(useMemo(() => {
     const fixed = new Map(bots.filter((b) => b.channel).map((b) => [b.id, b]));
     const now = Date.now();
     return forLists(
@@ -451,7 +414,7 @@ export function App() {
         return b && t.status !== "archived" && fixedBotListed(t, now) ? [{ ...t, bot: { ...b.bot, company: "Personal" } }] : []; // i18n-ignore: a project id
       }),
     );
-  }, [tasksAll, bots]);
+  }, [tasksAll, bots]));
   const countSides = useMemo(() => sideChatCounts(tasksAll), [tasksAll]);
   const allById = useMemo(() => new Map(tasksAll.map((t) => [t.id, t])), [tasksAll]);
   // An Inbox row's mark (InboxList `markOf`): the session's own row mark once the person wrote to it (`listed`), the same
@@ -3420,7 +3383,6 @@ export function App() {
     if (creating) leaveListPage(true);
   }, [creating, selected]);
   const myBots = mp ? bots.filter((b) => b.channel || myBot(tasks.find((t) => t.id === b.id) ?? b)) : bots;
-  const isEndedBot = (t: Task) => !!t.bot && t.status === "archived" && !t.workflow?.jobs.length;
   const botPool = mp && who === "mine" ? myBots : bots;
   const activeBotTasks = useMemo(() => {
     const byId = new Map(tasks.map((t) => [t.id, t]));
@@ -8044,141 +8006,48 @@ export function App() {
       : tr("Propose a measurable Bot goal, check its baseline, and start tracking once measured. Wait for my approval before optimizing. Goal: {goal}", { goal: text }),
     "continue", undefined, undefined, task ?? undefined,
   );
-  // The reply box opens and closes in ComposingGate (composing.tsx), not here: only the open chat re-renders.
-  const chatEl = task ? (
-    <ComposingGate>
-    <Chat
-      stepsMode={stepsMode}
-      key={task.id}
-      task={botTask ?? task}
-      onBotDetails={botId ? togglePanel : undefined}
-      onOpenBotGoal={botId ? openBotGoal : undefined}
-      botDetailsExpanded={!!botId && (wideDetails ? detailsShown : panel)}
-      setupSession={setupTaskOpen}
-      events={events[task.id]}
-      loadError={evErrors[task.id]}
-      onRetryLoad={() => loadEvents(task.id, true, true)}
-      onOlder={(all) => loadOlder(task.id, all)}
-      info={info[task.id] ?? null}
-      panelOpen={detailsShown || showDetailSheet}
-      composerRef={composerRef}
-      composing={phone}
-      onOpenComposer={openComposer}
-      onCloseComposer={closeComposer}
-      onLetGoComposer={letGoComposer}
-      onReply={reply}
-      onDictated={replyDictated}
-      onCommand={runCommand}
-      onFork={(evId) => forkTask(task, evId)}
-      onCancelQueued={(evId) => patchNow(task.id, evId, { hidden: "cancelled" }, () => api.cancelQueued(task.id, evId)).then(() => true, (e: Error) => (flash(e.message), false))}
-      onRetryUnsent={(evId) => void retryUnsent(task.id, evId).catch((e: Error) => !(e instanceof KeptUnsent) && flash(tr("Not sent: {error}", { error: e.message })))}
-      onDiscardUnsent={(evId) => discardUnsent(task.id, evId)}
-      onArchive={() => void archive()}
-      onUndo={() => void undo()}
-      onCloseStack={(stackId) => patchNow(task.id, stackId, { closed: tr("Closed by you") }, () => api.stackClose(task.id, stackId))}
-      onBack={phone ? () => setPhoneChat(false) : undefined}
-      onNext={(i, note) => void pickNext(i, note)}
-      onPick={pick}
-      onRemind={(until, from) => void setReminder(until, from)}
-      onRemindCustom={() => !denied(task, "remind") && setRemind(true)}
-      onNextMany={(idx, note) => void pickNextMany(idx, note)}
-      onExplain={(cardId, index, text) => {
-        void api.explain(task.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
-      }}
-      onTodo={(i, done) => {
-        // The tick shows at once on the last done card (the one the service changes); the call runs behind.
-        const card = [...(events[task.id] ?? [])].reverse().find((e) => e.kind === "done");
-        const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
-        const call = () => api.todo(task.id, i, done);
-        void (card && todos ? patchNow(task.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));
-      }
-      }
-      onShell={() => openShell()}
-      onOpenChanges={!task.incognito && canDo(task, "terminal") ? () => openTool(instanceOf(task.id, "changes")) : undefined}
-      shellInPanel={devOn}
-      onExport={() => void exportMarkdown(task)}
-      onTogglePanel={togglePanel}
-      sidePanelOpen={!!panelOpen}
-      onToggleSidePanel={toggleSidePanel}
-      onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
-      onSwitchAccount={() => setAccounts(true)}
-      onMoveTask={placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined}
-      top={() => {
-        const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
-        const firstJob = activeSched[0];
-        const firstJobName = firstJob ? firstJob.title || schedTitle(firstJob.prompt) : "";
-        const stopBtn = firstJob ? (
-          <Button
-            size="sm"
-            variant="outline"
-            className="sched-strip-stop"
-            disabled={!isMine(task)}
-            tip={tr("Stop all scheduled runs on this chat")}
-            onClick={() =>
-              !denied(task, "schedule") &&
-              void mutate(task.id, patches.unschedule(), () => api.action(task.id, "unschedule")).then(
-                () => flash(tr("Schedule ended.")),
-                (e) => flash((e as Error).message),
-              )
-            }
-          >
-            {tr("Stop schedule")}
-          </Button>
-        ) : null;
-        const schedStrip = firstJob ? (
-          <div className="sched-strip" role="status">
-            <div className="sched-pill">
-              <Dot tone="ok" />
-              <span className="sched-strip-text">
-                {activeSched.length === 1 ? cronText(firstJob.cron, true) : tr("{n} schedules", { n: activeSched.length })}
-                <span className="sched-pill-note"> · {tr("keeps running even if archived")}</span>
-              </span>
-              {stopBtn}
-            </div>
-          </div>
-        ) : null;
-        // A phone has no side panel: the side chats are tabs above the chat there (a wide screen: the Side chat tab).
-        const tabs = phone && mainTask && sideTabs.length > 0 && (
-          <SideTabs
-            main={mainTask}
-            sides={sideTabs}
-            current={task.id}
-            onOpen={(id) => setSelected(id)}
-            onNew={mainTask.status !== "archived" ? () => void newSideChat() : undefined}
-            onClose={(t) => (t.id === task.id ? void archive() : void mutate(t.id, patches.archive(), () => api.action(t.id, "archive")).catch((e) => flash((e as Error).message)))}
-          />
-        );
-        const botTop = botId && botTask && !wideDetails && !detailsHere ? (
-          <BotTopBento
-            task={botTask}
-            stats={statsOf(botTask.id)}
-            onExpand={(view, param) => {
-              setBotInitialView(view ? { view, param, nonce: Date.now() } : null);
-              setPanel(true);
-            }}
-          />
-        ) : null;
-        return botTop || schedStrip || tabs ? (
-          <>
-            {botTop}
-            {schedStrip}
-            {tabs}
-          </>
-        ) : undefined;
-      }}
-      parent={(() => {
-        const by = task.createdBy;
-        const id = by && by.kind !== "person" ? by.taskId : null;
-        const p = id ? linkTarget(id, tasksAll, tasks)?.open : undefined;
-        return p ? { id: p.id, title: p.title } : undefined;
-      })()}
-      onOpenTask={openLinkedTask}
-    />
-    </ComposingGate>
-  ) : null;
   // The side panel's Side chat tab (wide screens): one tab per side chat on top, the chat picked there below it. It is a
   // whole chat (messages, cards, its own reply box, voice) for the side task; the app's chat keys reach it while the
   // person works in it (chatowner.ts). Mounted only while the tab shows.
+  // The side chat's handlers (Chat is a memo component): they never change and act on the side chat shown now.
+  const sideChatOn = useStableHandlers({
+    onRetryLoad: () => sideChat && loadEvents(sideChat.id, true, true),
+    onOlder: (all?: boolean) => (sideChat ? loadOlder(sideChat.id, all) : Promise.resolve()),
+    onOpenComposer: openSideComposer,
+    onCloseComposer: closeSideComposer,
+    onLetGoComposer: closeSideComposer,
+    onReply: (text: string, mode: "wait" | "continue", askId?: string, full?: () => Promise<string>) => reply(text, mode, askId, full, sideChat!),
+    onDictated: (take: Dictated, text: string, mode: "wait" | "continue", askId?: string, full?: () => Promise<string>) => replyDictated(take, text, mode, askId, full, sideChat!),
+    onCommand: (c: Command, card?: CardRef) => void runCommand(c, card, sideChat!),
+    onFork: (evId: string) => forkTask(sideChat!, evId),
+    onCancelQueued: (evId: string) => patchNow(sideChat!.id, evId, { hidden: "cancelled" }, () => api.cancelQueued(sideChat!.id, evId)).then(() => true, (e: Error) => (flash(e.message), false)),
+    onRetryUnsent: (evId: string) => void retryUnsent(sideChat!.id, evId).catch((e: Error) => !(e instanceof KeptUnsent) && flash(tr("Not sent: {error}", { error: e.message }))),
+    onDiscardUnsent: (evId: string) => discardUnsent(sideChat!.id, evId),
+    onArchive: () => archiveSideChat(sideChat!),
+    onUndo: () => void undo(),
+    onCloseStack: (stackId: string) => patchNow(sideChat!.id, stackId, { closed: tr("Closed by you") }, () => api.stackClose(sideChat!.id, stackId)),
+    onNext: (i: number, note?: string) => void pickNext(i, note, sideChat!),
+    onPick: (r: string, askId: string, note: string) => pick(r, askId, note, sideChat!),
+    onRemind: (until: number | null, from?: RemindFrom) => void setReminder(until, from, sideChat!),
+    onRemindCustom: () => flash(tr("Pick a time in the main chat (H) or on the card's remind options.")),
+    onOpenChanges: mainTask && !mainTask.incognito && canDo(mainTask, "terminal") ? () => openTool(instanceOf(mainTask.id, "changes")) : undefined,
+    onNextMany: (idx: number[], note?: string) => void pickNextMany(idx, note, sideChat!),
+    onExplain: (cardId: string, index: number, text?: string) => {
+      void api.explain(sideChat!.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
+    },
+    onTodo: (i: number, done: boolean) => {
+      const card = [...(events[sideChat!.id] ?? [])].reverse().find((e) => e.kind === "done");
+      const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
+      const call = () => api.todo(sideChat!.id, i, done);
+      void (card && todos ? patchNow(sideChat!.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));
+    },
+    onShell: () => openShell(),
+    onExport: () => void exportMarkdown(sideChat!),
+    onTogglePanel: togglePanel,
+    onSwitchAccount: () => setAccounts(true),
+    onMoveTask: sideChat && placesShown && !sideChat.incognito && canDo(sideChat, "place") ? () => setPlacesOpen(true) : undefined,
+    onOpenTask: openLinkedTask,
+  });
   const sideChatEl = sideChat && mainTask ? (
     <Chat
       stepsMode={stepsMode}
@@ -8187,46 +8056,11 @@ export function App() {
       task={sideChat}
       events={events[sideChat.id]}
       loadError={evErrors[sideChat.id]}
-      onRetryLoad={() => loadEvents(sideChat.id, true, true)}
-      onOlder={(all) => loadOlder(sideChat.id, all)}
       info={info[sideChat.id] ?? info[mainTask.id] ?? null}
       panelOpen={false}
       composerRef={sideComposerRef}
       composing={sideComposing}
-      onOpenComposer={openSideComposer}
-      onCloseComposer={closeSideComposer}
-      onLetGoComposer={closeSideComposer}
-      onReply={(text, mode, askId, full) => reply(text, mode, askId, full, sideChat)}
-      onDictated={(take, text, mode, askId, full) => replyDictated(take, text, mode, askId, full, sideChat)}
-      onCommand={(c, card) => void runCommand(c, card, sideChat)}
-      onFork={(evId) => forkTask(sideChat, evId)}
-      onCancelQueued={(evId) => patchNow(sideChat.id, evId, { hidden: "cancelled" }, () => api.cancelQueued(sideChat.id, evId)).then(() => true, (e: Error) => (flash(e.message), false))}
-      onRetryUnsent={(evId) => void retryUnsent(sideChat.id, evId).catch((e: Error) => !(e instanceof KeptUnsent) && flash(tr("Not sent: {error}", { error: e.message })))}
-      onDiscardUnsent={(evId) => discardUnsent(sideChat.id, evId)}
-      onArchive={() => archiveSideChat(sideChat)}
-      onUndo={() => void undo()}
-      onCloseStack={(stackId) => patchNow(sideChat.id, stackId, { closed: tr("Closed by you") }, () => api.stackClose(sideChat.id, stackId))}
-      onNext={(i, note) => void pickNext(i, note, sideChat)}
-      onPick={(r, askId, note) => pick(r, askId, note, sideChat)}
-      onRemind={(until, from) => void setReminder(until, from, sideChat)}
-      onRemindCustom={() => flash(tr("Pick a time in the main chat (H) or on the card's remind options."))}
-      onOpenChanges={!mainTask.incognito && canDo(mainTask, "terminal") ? () => openTool(instanceOf(mainTask.id, "changes")) : undefined}
-      onNextMany={(idx, note) => void pickNextMany(idx, note, sideChat)}
-      onExplain={(cardId, index, text) => {
-        void api.explain(sideChat.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
-      }}
-      onTodo={(i, done) => {
-        const card = [...(events[sideChat.id] ?? [])].reverse().find((e) => e.kind === "done");
-        const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
-        const call = () => api.todo(sideChat.id, i, done);
-        void (card && todos ? patchNow(sideChat.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));
-      }}
-      onShell={() => openShell()}
-      onExport={() => void exportMarkdown(sideChat)}
-      onTogglePanel={togglePanel}
-      onSwitchAccount={() => setAccounts(true)}
-      onMoveTask={placesShown && !sideChat.incognito && canDo(sideChat, "place") ? () => setPlacesOpen(true) : undefined}
-      onOpenTask={openLinkedTask}
+      {...sideChatOn}
     />
   ) : null;
   const sideChatPane = mainTask && sideChat ? (
@@ -8317,6 +8151,145 @@ export function App() {
   const railHere = !panelHere && !besideSettings && setupTaskOpen && !creating && !pageView;
   // Details beside the chat: only while the side panel shows nothing (either one of the two).
   const detailsHere = detailsShown && !panelHere && !besideSettings && !todosShown && !pageView;
+  // The open chat (Chat is a memo component): it draws again only when its own task, its events or one of the values
+  // below changed, never for a live update of another chat. Its handlers never change and act on the chat open now.
+  const chatOn = useStableHandlers({
+    onBotDetails: botId ? togglePanel : undefined,
+    onOpenBotGoal: botId ? openBotGoal : undefined,
+    onRetryLoad: () => task && loadEvents(task.id, true, true),
+    onOlder: (all?: boolean) => (task ? loadOlder(task.id, all) : Promise.resolve()),
+    onOpenComposer: openComposer,
+    onCloseComposer: closeComposer,
+    onLetGoComposer: letGoComposer,
+    onReply: reply,
+    onDictated: replyDictated,
+    onCommand: runCommand,
+    onFork: (evId: string) => forkTask(task!, evId),
+    onCancelQueued: (evId: string) => patchNow(task!.id, evId, { hidden: "cancelled" }, () => api.cancelQueued(task!.id, evId)).then(() => true, (e: Error) => (flash(e.message), false)),
+    onRetryUnsent: (evId: string) => void retryUnsent(task!.id, evId).catch((e: Error) => !(e instanceof KeptUnsent) && flash(tr("Not sent: {error}", { error: e.message }))),
+    onDiscardUnsent: (evId: string) => discardUnsent(task!.id, evId),
+    onArchive: () => void archive(),
+    onUndo: () => void undo(),
+    onCloseStack: (stackId: string) => patchNow(task!.id, stackId, { closed: tr("Closed by you") }, () => api.stackClose(task!.id, stackId)),
+    onBack: phone ? () => setPhoneChat(false) : undefined,
+    onNext: (i: number, note?: string) => void pickNext(i, note),
+    onPick: pick,
+    onRemind: (until: number | null, from?: RemindFrom) => void setReminder(until, from),
+    onRemindCustom: () => !denied(task!, "remind") && setRemind(true),
+    onNextMany: (idx: number[], note?: string) => void pickNextMany(idx, note),
+    onExplain: (cardId: string, index: number, text?: string) => {
+      void api.explain(task!.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
+    },
+    onTodo: (i: number, done: boolean) => {
+      // The tick shows at once on the last done card (the one the service changes); the call runs behind.
+      const card = [...(events[task!.id] ?? [])].reverse().find((e) => e.kind === "done");
+      const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
+      const call = () => api.todo(task!.id, i, done);
+      void (card && todos ? patchNow(task!.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));
+    },
+    onShell: () => openShell(),
+    onOpenChanges: task && !task.incognito && canDo(task, "terminal") ? () => openTool(instanceOf(task.id, "changes")) : undefined,
+    onExport: () => void exportMarkdown(task!),
+    onTogglePanel: togglePanel,
+    onToggleSidePanel: toggleSidePanel,
+    onServerBrowser: server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined,
+    onSwitchAccount: () => setAccounts(true),
+    onMoveTask: task && placesShown && !task.incognito && canDo(task, "place") ? () => setPlacesOpen(true) : undefined,
+    onOpenTask: openLinkedTask,
+  });
+  // What the open chat shows under its header: a Bot's bento, the schedule strip, the side chats' tabs (a phone).
+  const topOn = useStableHandlers({
+    stopSchedule: () =>
+      task &&
+      !denied(task, "schedule") &&
+      void mutate(task.id, patches.unschedule(), () => api.action(task.id, "unschedule")).then(
+        () => flash(tr("Schedule ended.")),
+        (e) => flash((e as Error).message),
+      ),
+    openSide: (id: string) => setSelected(id),
+    newSide: () => void newSideChat(),
+    closeSide: (t: Task) => (t.id === task?.id ? void archive() : void mutate(t.id, patches.archive(), () => api.action(t.id, "archive")).catch((e) => flash((e as Error).message))),
+    expandBot: (view?: BentoViewKind, param?: string) => {
+      setBotInitialView(view ? { view, param, nonce: Date.now() } : null);
+      setPanel(true);
+    },
+  });
+  const topBotStats = botId && botTask ? statsOf(botTask.id) : undefined;
+  const taskMine = !!task && isMine(task);
+  const chatTop = useMemo(() => {
+    if (!task) return undefined;
+    const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
+    const firstJob = activeSched[0];
+    const stopBtn = firstJob ? (
+      <Button size="sm" variant="outline" className="sched-strip-stop" disabled={!taskMine} tip={tr("Stop all scheduled runs on this chat")} onClick={topOn.stopSchedule}>
+        {tr("Stop schedule")}
+      </Button>
+    ) : null;
+    const schedStrip = firstJob ? (
+      <div className="sched-strip" role="status">
+        <div className="sched-pill">
+          <Dot tone="ok" />
+          <span className="sched-strip-text">
+            {activeSched.length === 1 ? cronText(firstJob.cron, true) : tr("{n} schedules", { n: activeSched.length })}
+            <span className="sched-pill-note"> · {tr("keeps running even if archived")}</span>
+          </span>
+          {stopBtn}
+        </div>
+      </div>
+    ) : null;
+    // A phone has no side panel: the side chats are tabs above the chat there (a wide screen: the Side chat tab).
+    const tabs = phone && mainTask && sideTabs.length > 0 && (
+      <SideTabs
+        main={mainTask}
+        sides={sideTabs}
+        current={task.id}
+        onOpen={topOn.openSide}
+        onNew={mainTask.status !== "archived" ? topOn.newSide : undefined}
+        onClose={topOn.closeSide}
+      />
+    );
+    const botTop = botId && botTask && !wideDetails && !detailsHere ? <BotTopBento task={botTask} stats={topBotStats} onExpand={topOn.expandBot} /> : null;
+    return botTop || schedStrip || tabs ? (
+      <>
+        {botTop}
+        {schedStrip}
+        {tabs}
+      </>
+    ) : undefined;
+    // `lang`: the texts above follow the language.
+  }, [task, taskMine, phone, mainTask, sideTabs, botId, botTask, wideDetails, detailsHere, topBotStats, topOn, lang]);
+  // Multiplayer: the chat whose agent (or workflow) started this one.
+  const parentOf = (() => {
+    const by = task?.createdBy;
+    const id = by && by.kind !== "person" ? by.taskId : null;
+    return id ? linkTarget(id, tasksAll, tasks)?.open : undefined;
+  })();
+  const parentId = parentOf?.id;
+  const parentTitle = parentOf?.title;
+  const chatParent = useMemo(() => (parentId ? { id: parentId, title: parentTitle ?? "" } : undefined), [parentId, parentTitle]);
+  // The reply box opens and closes in ComposingGate (composing.tsx), not here: only the open chat re-renders.
+  const chatEl = task ? (
+    <ComposingGate>
+      <Chat
+        stepsMode={stepsMode}
+        key={task.id}
+        task={botTask ?? task}
+        botDetailsExpanded={!!botId && (wideDetails ? detailsShown : panel)}
+        setupSession={setupTaskOpen}
+        events={events[task.id]}
+        loadError={evErrors[task.id]}
+        info={info[task.id] ?? null}
+        panelOpen={detailsShown || showDetailSheet}
+        composerRef={composerRef}
+        composing={phone}
+        shellInPanel={devOn}
+        sidePanelOpen={!!panelOpen}
+        top={chatTop}
+        parent={chatParent}
+        {...chatOn}
+      />
+    </ComposingGate>
+  ) : null;
   const columns = panelHere ? (panelNarrow ? "with-panel" : `with-preview${browserDocked ? " with-browser" : ""}`) : besideSettings ? "with-preview" : detailsHere || railHere ? "with-panel" : "";
   const tabOf = (id: TabId): PanelTab => {
     const path = filePath(id);
@@ -8463,311 +8436,94 @@ export function App() {
     window.addEventListener(SLASH_RUN, on);
     return () => window.removeEventListener(SLASH_RUN, on);
   }, []);
-  // One sidebar row: the main list and the folded sections use the same layout.
-  const rowFor = (t: Task, head: string | null, drawer = false, botProject?: string, drawerId?: string) => {
-      const v = viewOf(t, now);
-      const mark = rowMark(t, v, needsYou(t));
-      const markText = tr(rowMarkText(t, mark));
-      const run = nextRun(t);
-      const theirs = mp && !isMine(t);
-      const shown = splitIssueKey(serverText(t.title));
-      const face = t.bot?.face?.trim();
-      // A Bot's row always carries the Bot's name (its tasks' own titles change with each wake-up).
-      const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
-      const isCurrentChat = t.id === rowSel && !creating && !botsBoard && !listPage;
-      const botDrag = !drawer && botsMode && !!t.bot && !t.channel && !isEndedBot(t);
-      // An Ended Bot drags out of its drawer onto a folder or a Bot: that restores it there.
-      const endedDrag = drawerId === "archived-bots" && !!t.bot && !t.channel && isEndedBot(t);
-      const rowDrop = botDrag && botDrop?.kind === "row" && botDrop.id === t.id ? ` drop-${botDrop.pos}` : "";
-      const jumpN = !drawer ? jumpIndexById.get(t.id) : undefined;
-      return (
-        <Fragment key={t.id}>
-        {head === OFFER_HEAD && <div className="side-group side-offer"><I.handover />{tr("Waiting for you to take over")}</div>}
-        {head && (head === PINNED_HEAD || head === REST_HEAD || head === WORKING_HEAD) && <div className="side-group">{tr(head === PINNED_HEAD ? "Pinned" : head === WORKING_HEAD ? "Working" : "Chats")}</div>}
-        {head && head !== OFFER_HEAD && head !== PINNED_HEAD && head !== REST_HEAD && head !== WORKING_HEAD && (
-          <div
-            className={`side-group ${dropOn === head ? "drop" : ""}`}
-            onDragOver={folderSort ? (e) => (e.preventDefault(), setDropOn(head)) : undefined}
-            onDragLeave={folderSort ? () => setDropOn(null) : undefined}
-            onDrop={
-              folderSort
-                ? (e) => {
-                    e.preventDefault();
-                    setDropOn(null);
-                    const id = e.dataTransfer.getData("text/x-taskdesk-task");
-                    if (id) moveChat(id, head === NO_FOLDER ? null : head);
-                  }
-                : undefined
-            }
-          >
-            {head}
-          </div>
-        )}
-        <button
-          type="button"
-          draggable={botDrag || endedDrag || folderSort || undefined}
-          onDragStart={
-            botDrag || endedDrag
-              ? (e) => {
-                  e.dataTransfer.setData("text/x-taskdesk-bot", t.id);
-                  e.dataTransfer.effectAllowed = "move";
-                  dragBotId.current = t.id;
-                }
-              : folderSort
-                ? (e) => e.dataTransfer.setData("text/x-taskdesk-task", t.id)
-                : undefined
-          }
-          onDragEnd={botDrag || endedDrag ? () => (endSpring(), setBotDrop(null), (dragBotId.current = null)) : undefined}
-          onDragOver={
-            botDrag
-              ? (e) => {
-                  if (!e.dataTransfer.types.includes("text/x-taskdesk-bot")) return;
-                  e.preventDefault();
-                  const r = e.currentTarget.getBoundingClientRect();
-                  const pos = e.clientY < r.top + r.height / 2 ? "before" : "after";
-                  setBotDrop((cur) => (cur?.kind === "row" && cur.id === t.id && cur.pos === pos ? cur : { kind: "row", id: t.id, pos }));
-                }
-              : undefined
-          }
-          onDragLeave={botDrag ? () => setBotDrop((cur) => (cur?.kind === "row" && cur.id === t.id ? null : cur)) : undefined}
-          onDrop={
-            botDrag
-              ? (e) => {
-                  const id = e.dataTransfer.getData("text/x-taskdesk-bot");
-                  if (!id) return;
-                  e.preventDefault();
-                  const r = e.currentTarget.getBoundingClientRect();
-                  const pos = e.clientY < r.top + r.height / 2 ? "before" : "after";
-                  setBotDrop(null);
-                  reorderBot(id, t.id, pos, botProject ?? NO_FOLDER);
-                }
-              : undefined
-          }
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setRowMenu({ x: e.clientX, y: e.clientY, taskId: t.id });
-          }}
-          onPointerEnter={t.bot ? startBotRowHover : undefined}
-          onPointerMove={t.bot ? followBotPointer : undefined}
-          onPointerLeave={t.bot ? stopBotRowHover : undefined}
-          onPointerCancel={t.bot ? stopBotRowHover : undefined}
-          className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${offeredToMe(t, myId()) ? "offer" : ""} ${isCurrentChat ? "sel" : ""} ${!drawer && !botsMode && v !== listTab && !(listTab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
-          aria-current={isCurrentChat ? "true" : undefined}
-          aria-keyshortcuts={jumpN ? ariaKeys(`⌘${jumpN}`) : undefined}
-          data-k={rowKind(t, v, needsYou(t))}
-          title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
-          onClick={() => {
-            setCreating(false);
-            setBotsBoard(false);
-            leaveListPage();
-            setSelected(chatOf(t.id));
-            setPhoneChat(true);
-          }}
-        >
-          {t.bot ? (
-            <span className="srow-face" aria-hidden="true">
-              <BotFace
-                state={expression(t)}
-                alert={(mark === "question" || mark === "error" || mark === "limit" || mark === "passkey" ? mark : null) as BotAlert}
-                face={face || "🤖"}
-                size={28}
-                rowHover
-              />
-            </span>
-          ) : offeredToMe(t, myId()) ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
-          <span className="srow-text">
-            <span className="srow-title fade-text">
-              {isPriority(t, now) && (
-                <span className="srow-prio" title={priorityLeft(t, now) ? tr("Priority, {time} left · ⇧X to change", { time: priorityLeft(t, now) ?? "" }) : tr("Priority · ⇧X to change")} aria-label={tr("Priority")}>
-                  <I.zap />
-                </span>
-              )}
-              <Highlight text={title} query={query} />
-              {isPriority(t, now) && priorityLeft(t, now) && <span className="srow-prio-left">{priorityLeft(t, now)}</span>}
-            </span>
-            {(() => {
-              // Every row has a second line: one status word (web/rowstatus.ts), never empty. The coloured dot sits left of both lines.
-              const offered = offeredToMe(t, myId());
-              const st = offered ? tr("From {name} · take it over?", { name: personName(t.ownerOffer?.from) }) : rowStatus(t, v, run) || tr("Done");
-              return (
-                <span className={`srow-st ${offered ? "srow-st-offer" : ""}`} title={st}>
-                  {theirs && !offered && <span className="srow-owner">{personName(t.owner)} · </span>}
-                  <span className="srow-st-text">{st}</span>
-                </span>
-              );
-            })()}
-          </span>
-          {showRowOwner(t, who, botsMode) && (
-            <span className="srow-col srow-own">
-              <Avatar person={t.owner!} size={18} title={theirs ? personName(t.owner) : tr("You")} />
-            </span>
-          )}
-          {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
-          {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
-            <span className="srow-col srow-chan">
-              <InboxBadge channel={inboxSourceOf.get(t.id)!.channel} connector={inboxSourceOf.get(t.id)!.connector} account={inboxSourceOf.get(t.id)!.account} small />
-            </span>
-          )}
-          {(() => {
-            const n = countSides(t);
-            return n > 0 ? <span className="srow-sides" title={tr("{n} chats: open one with ⇧← / ⇧→", { n: n + 1 })}>{tr("{n} chats", { n: n + 1 })}</span> : null;
-          })()}
-          {drawer && v === "reminders" && t.remindAt && (
-            // Draft: a Later row shows when it comes back; a click changes the time (the remind picker, H).
-            <span
-              role="button"
-              tabIndex={-1}
-              className="srow-when"
-              data-tip={`${tr("Back {when}", { when: whenText(t.remindAt, now, tr) })} · ${tr("Click to change")} · H`}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (denied(t, "remind")) return;
-                setSelected(t.id);
-                setRemind(true);
-              }}
-            >
-              <I.clock />
-              {shortIn(t.remindAt - now)}
-            </span>
-          )}
-          {drawer && drawerId === "workflows" && nextRun(t) !== null && Number.isFinite(nextRun(t)) && (
-            // A Scheduled row shows when it runs next (the soonest of its jobs).
-            <span className="srow-when srow-when-run" data-tip={tr("Next run {when}", { when: nextRunText(nextRun(t)!, now) })}>
-              <I.clock />
-              {runAtShort(nextRun(t)!, now)}
-            </span>
-          )}
-          {((!t.bot && t.status === "archived") || isEndedBot(t)) && !t.channel && !(drawer && !t.bot && t.workflow?.jobs.length) && (
-            // Archived chat or Ended Bot row: Restore / Unarchive + More on hover.
-            <span className="srow-acts">
-              <span
-                role="button"
-                tabIndex={-1}
-                className="srow-pin"
-                aria-label={t.bot ? tr("Restore Bot") : tr("Unarchive")}
-                data-tip={t.bot ? tr("Restore Bot") : `${tr("Unarchive")} · E`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  archiveRow(t);
-                }}
-              >
-                <I.reply />
-              </span>
-              {t.bot && (
-                <span
-                  role="button"
-                  tabIndex={-1}
-                  className="srow-pin srow-more"
-                  aria-label={tr("More")}
-                  data-tip={tr("More")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setRowMenu({ x: r.left, y: r.bottom + 2, taskId: t.id });
-                  }}
-                >
-                  <I.more />
-                </span>
-              )}
-            </span>
-          )}
-          {botsMode && t.bot && !isEndedBot(t) && !t.channel && (
-            <span className="srow-acts">
-              <span
-                role="button"
-                tabIndex={-1}
-                className="srow-pin srow-more"
-                aria-label={tr("More")}
-                data-tip={tr("More")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const r = e.currentTarget.getBoundingClientRect();
-                  setRowMenu({ x: r.left, y: r.bottom + 2, taskId: t.id });
-                }}
-              >
-                <I.more />
-              </span>
-            </span>
-          )}
-          {drawer && !t.bot && !!t.workflow?.jobs.length && (() => {
-            // Draft: a Scheduled row has the Scheduled page's actions on hover: run now, pause/resume, delete (twice).
-            const j = t.workflow!.jobs[0];
-            const name = j.about || t.title;
-            const fail = (e: unknown) => flash((e as Error).message);
-            const armed = delArmed === `${t.id}:${j.id}`;
-            return (
-              <span className={`srow-acts${armed ? " armed" : ""}`}>
-                <span role="button" tabIndex={-1} className="srow-pin" aria-label={tr("Run now")} data-tip={`${tr("Run now")} · R`} onClick={(e) => { e.stopPropagation(); void api.runJob(t.id, j.id).then(() => flash(tr("Started: {name}", { name })), fail); }}>
-                  <I.play />
-                </span>
-                <span role="button" tabIndex={-1} className="srow-pin" aria-label={tr(j.paused ? "Resume" : "Pause")} data-tip={`${tr(j.paused ? "Resume" : "Pause")} · P`} onClick={(e) => { e.stopPropagation(); void (j.paused ? api.resumeJob(t.id, j.id) : api.pauseJob(t.id, j.id)).then(() => flash(tr(j.paused ? "Resumed: {name}" : "Paused: {name}", { name })), fail); }}>
-                  {j.paused ? <I.repeat /> : <I.pause />}
-                </span>
-                <span role="button" tabIndex={-1} className={`srow-pin${armed ? " danger" : ""}`} aria-label={tr("Delete schedule")} data-tip={armed ? tr("Click again to delete the schedule") : `${tr("Delete schedule")} · ⌫`} onClick={(e) => { e.stopPropagation(); if (!armed) { setDelArmed(`${t.id}:${j.id}`); return; } setDelArmed(null); void api.unscheduleJob(t.id, j.id).then(() => flash(tr("Deleted: {name}", { name })), fail); }}>
-                  <I.trash />
-                </span>
-              </span>
-            );
-          })()}
-          {((!t.bot && t.status !== "archived") || (!botsMode && t.bot && !isEndedBot(t))) && !t.channel && !(drawer && !t.bot && t.workflow?.jobs.length) && (
-            // On hover in Chats: active chats show Archive (E), Later (H), More (⋯); active Bots in Chats show Back to Bots (E), Later (H), More (⋯).
-            <span className="srow-acts">
-              <span
-                role="button"
-                tabIndex={-1}
-                className="srow-pin"
-                aria-label={t.bot ? tr("Back to Bots") : tr("Archive##verb")}
-                data-tip={`${t.bot ? tr("Back to Bots") : tr("Archive##verb")} · E`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  archiveRow(t);
-                }}
-              >
-                <I.archive />
-              </span>
-              <span
-                role="button"
-                tabIndex={-1}
-                className="srow-pin"
-                aria-label={tr("Remind me later…")}
-                data-tip={`${tr("Remind me later…")} · H`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (denied(t, "remind")) return;
-                  setSelected(t.id);
-                  setRemind(true);
-                }}
-              >
-                <I.clock />
-              </span>
-              <span
-                role="button"
-                tabIndex={-1}
-                className="srow-pin srow-more"
-                aria-label={tr("More")}
-                data-tip={tr("More")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const r = e.currentTarget.getBoundingClientRect();
-                  setRowMenu({ x: r.left, y: r.bottom + 2, taskId: t.id });
-                }}
-              >
-                <I.more />
-              </span>
-            </span>
-          )}
-          {modHold && jumpN !== undefined && (() => {
-            const label = jumpLabel(jumpN - 1);
-            return (
-              <Kbd className={`srow-kbd${label.length > 3 ? " wide" : ""}`} hint>
-                {label}
-              </Kbd>
-            );
-          })()}
-        </button>
-        </Fragment>
+  // What a sidebar row does (TaskRow.tsx): handlers that never change and run the newest code, so a row draws again
+  // only when its own task or one of its own values changed.
+  const rowOn = useStableHandlers<RowActions>({
+    open: (t) => {
+      setCreating(false);
+      setBotsBoard(false);
+      leaveListPage();
+      setSelected(chatOf(t.id));
+      setPhoneChat(true);
+    },
+    menu: (taskId, x, y) => setRowMenu({ x, y, taskId }),
+    archive: (t) => archiveRow(t),
+    remind: (t) => {
+      if (denied(t, "remind")) return;
+      setSelected(t.id);
+      setRemind(true);
+    },
+    dropOnHead: (head) => setDropOn(head),
+    moveChat: (id, folder) => moveChat(id, folder),
+    botDragStart: (id) => {
+      dragBotId.current = id;
+    },
+    botDragEnd: () => {
+      endSpring();
+      setBotDrop(null);
+      dragBotId.current = null;
+    },
+    botDropOver: (id, pos) =>
+      setBotDrop((cur) =>
+        pos === null
+          ? cur?.kind === "row" && cur.id === id ? null : cur
+          : cur?.kind === "row" && cur.id === id && cur.pos === pos ? cur : { kind: "row", id, pos },
+      ),
+    reorderBot: (dragId, targetId, pos, project) => {
+      setBotDrop(null);
+      void reorderBot(dragId, targetId, pos, project);
+    },
+    runJob: (t, j) => {
+      const name = j.about || t.title;
+      void api.runJob(t.id, j.id).then(() => flash(tr("Started: {name}", { name })), (e: Error) => flash(e.message));
+    },
+    pauseJob: (t, j) => {
+      const name = j.about || t.title;
+      void (j.paused ? api.resumeJob(t.id, j.id) : api.pauseJob(t.id, j.id)).then(
+        () => flash(tr(j.paused ? "Resumed: {name}" : "Paused: {name}", { name })),
+        (e: Error) => flash(e.message),
       );
-  };
+    },
+    deleteJob: (t, j, armed) => {
+      if (!armed) {
+        setDelArmed(`${t.id}:${j.id}`);
+        return;
+      }
+      setDelArmed(null);
+      const name = j.about || t.title;
+      void api.unscheduleJob(t.id, j.id).then(() => flash(tr("Deleted: {name}", { name })), (e: Error) => flash(e.message));
+    },
+  });
+  // One sidebar row: the main list and the folded sections use the same layout (TaskRow.tsx, a memo component).
+  const rowFor = (t: Task, head: string | null, drawer = false, botProject?: string, drawerId?: string) => (
+    <TaskRow
+      key={t.id}
+      t={t}
+      head={head}
+      drawer={drawer}
+      drawerId={drawerId}
+      botProject={botProject}
+      current={t.id === rowSel && !creating && !botsBoard && !listPage}
+      selected={t.id === rowSel}
+      headDrop={!!head && dropOn === head}
+      botDrop={botDrop?.kind === "row" && botDrop.id === t.id ? botDrop.pos : null}
+      jumpN={!drawer ? jumpIndexById.get(t.id) : undefined}
+      armed={delArmed?.startsWith(`${t.id}:`) ? delArmed : null}
+      inbox={t.channel === "inbox" ? inboxSourceOf.get(t.id) : undefined}
+      sides={countSides(t)}
+      now={now}
+      mp={mp}
+      botsMode={botsMode}
+      listTab={listTab}
+      workingTab={workingTab}
+      folderSort={folderSort}
+      query={query}
+      who={who}
+      anyTimerRow={!!t.bot && anyTimerRow}
+      modHold={modHold}
+      on={rowOn}
+    />
+  );
   return (
     <TaskActions.Provider value={taskActions}>
     <div
