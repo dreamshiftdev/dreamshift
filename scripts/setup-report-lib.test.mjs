@@ -10,6 +10,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server', 'lib.sh')
+// setup_report runs `timeout 30 node …` (GNU coreutils, always on a Linux server); macOS has no `timeout`, and the
+// `|| true` after it hides that, so the report never runs there.
+const noTimeout = spawnSync('sh', ['-c', 'command -v timeout']).status !== 0 && 'needs timeout (GNU coreutils; on macOS: brew install coreutils)'
 
 function run(dir, withEnvFile) {
   const claim = path.join(dir, 'claim')
@@ -27,14 +30,14 @@ function run(dir, withEnvFile) {
   return { ...r, calls: fs.existsSync(path.join(dir, 'calls')) ? fs.readFileSync(path.join(dir, 'calls'), 'utf8') : '' }
 }
 
-test('no claim.env: the script goes on and reports to the default relay', () => {
+test('no claim.env: the script goes on and reports to the default relay', { skip: noTimeout }, () => {
   const r = run(fs.mkdtempSync(path.join(os.tmpdir(), 'td-sr-')), false)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /after/)
   assert.match(r.calls, /^relay=default .*step network running testing/)
 })
 
-test('claim.env names another relay: it is used', () => {
+test('claim.env names another relay: it is used', { skip: noTimeout }, () => {
   const r = run(fs.mkdtempSync(path.join(os.tmpdir(), 'td-sr-')), true)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.calls, /^relay=https:\/\/relay\.example\.com\/v1 /)
