@@ -4,6 +4,13 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+## 0.6.1 (2026-12-19)
+
+- Security: on a server shared by several people, a member's connectors in Codex, Antigravity and ACP chats could fill `${VAR}` in their headers from the service's own environment, so the server's own keys could reach that member. Connectors now take `${VAR}` only from the environment a chat gets, a person's connectors never use the service's environment, and headers a connector's helper prints are checked and sent as they are. Update shared servers now; single-person installs were not affected.
+- Sign-ins: an address saved with capitals signs in to Google as the same account, and Microsoft 365 sign-in works with an encrypted token cache.
+- Server and network: Oracle Cloud servers find their public IPv4, a firewall rule that shadowed ufw is gone, and a server update that stopped halfway is tried again.
+- Many small fixes across the desktop, iPhone and Android apps.
+
 ## 0.6.0 (2026-12-19)
 
 - Dreamshift 0.6.0 introduces the new Obsidian Corona mark and Source Serif 4 wordmark across web, desktop, iPhone, iPad, and Android. Existing installations keep the familiar Taskdesk icon and name until a one-time reveal plays on first launch, then switch the app icon and title automatically; fresh installs start directly as Dreamshift.
