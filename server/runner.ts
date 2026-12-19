@@ -104,7 +104,7 @@ import { findSecret, pw } from './secrets.ts';
 import { summarize as summarizeLogins, withSeal, withVaultLevels } from './logins.ts';
 import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
-import { WATCH_EVERY_MS, stalledFor, stalledText } from './turnwatch.ts';
+import { WATCH_EVERY_MS, stalledFor, stalledText, turnClock } from './turnwatch.ts';
 import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
 import { LoopHttpError, askOnce, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
@@ -1359,6 +1359,9 @@ type Run = {
   /** When the engine last showed life for the silence watchdog: new or changed `assistant`/`tool` events, streamed
    *  text, an ACP agent's content updates (`markAlive`). Kept across a restart (RunSnap). */
   aliveAt?: number;
+  /** When the engine started this turn (Claude Code's query, the Codex CLI's turn, the ACP agent, the loop): the silence
+   *  watchdog counts the engine's silence from here; before it, Dreamshift's own preparation (turnwatch.ts PREP_MS). */
+  engineAt?: number;
 };
 const running = new Map<string, Run>();
 /** Tasks whose current turn is a scheduled workflow run (no orchestrator at the end). */
@@ -2718,8 +2721,9 @@ function watchSilence(taskId: string, run: Run, provider: Provider): ReturnType<
       pausedAt = Date.now();
       return;
     }
-    const since = run.reattached ? Math.min(start, t.turnStartedAt ?? start) : start;
-    const quiet = stalledFor(rawEvents(taskId), { since, now: Date.now(), lastMsgAt: Math.max(run.aliveAt ?? 0, pausedAt) });
+    // Until the engine starts (Run.engineAt), the time is Dreamshift's own preparation, not the engine's silence.
+    const { since, silenceMs } = turnClock({ start, engineAt: run.engineAt, ...(run.reattached ? { reattachedFrom: t.turnStartedAt ?? start } : {}) });
+    const quiet = stalledFor(rawEvents(taskId), { since, now: Date.now(), lastMsgAt: Math.max(run.aliveAt ?? 0, pausedAt), silenceMs });
     if (quiet === null) return;
     run.stalled = quiet;
     console.error(`[${taskId}] ${provider.name} sent nothing for ${Math.round(quiet / 1000)} s and did not end its turn: ending it`);
@@ -3086,6 +3090,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     // step), before any line sent while the turn started. Its uuid: the CLI's acknowledgement marks it read.
     run.firstUuid = run.inbox.open(first, evIds);
   }
+  run.engineAt ??= Date.now();
   const q = query({
     prompt: run.inbox,
     options: {
@@ -3747,6 +3752,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     // Before its first event the CLI may not run yet (nothing to let go): such a turn drains the old way.
     if (relayed) run.engine = { snap: () => (seen ? { kind: 'codex', lines: as ? as.lines : lines, metered, home, ...(as ? { proto: 'appserver' as const } : {}), ...(as && brokered ? { from: selected.sharedFrom } : {}) } : null) };
     try {
+      run.engineAt ??= Date.now();
       const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
       for await (const e of events) {
         if (!as) recordRawEvent('codex', e);
@@ -3782,6 +3788,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         console.error(`[${task.id}] codex app-server unavailable, using exec: ${exit.slice(0, 300)}`);
         markAppServerDown(where);
         viaAppServer = false;
+        // The app-server never ran the turn: until exec starts it, this is still preparation (turnwatch.ts PREP_MS).
+        run.engineAt = undefined;
         closeToNextTurn();
         if (shared && !away) await stopRunAs(run.unit).catch(() => {});
         // exec copies the shared sign-in (--shared-from): renew the owner's first, as for any copy (codexfresh.ts).
@@ -4252,6 +4260,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
   for (const id of evIds) patchEvent(task.id, id, { queued: false, sendingNow: false });
   for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
   run.started = true;
+  run.engineAt ??= Date.now();
   try {
     const target = loopTarget(task, provider);
     const own = task.sessionId?.startsWith('loop-') && (task.sessionProvider ?? '') === provider.id;
@@ -4984,6 +4993,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   }
   const cwd = incog ? INCOGNITO_HOME : (away?.cwd ?? task.cwd);
   const start = (): AcpProc => (away ? away.spawn() : flavor.process(task, run));
+  run.engineAt ??= Date.now();
   let child = start();
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
