@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { extract as extractEpisodes } from '../retro/extract.mjs'
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'retro')
 const T0 = Date.parse('2026-11-20T10:00:00Z')
@@ -57,6 +58,26 @@ test('extract: one episode per interruption, only the person\'s tasks', () => {
   assert.equal(m.asks, 2); assert.equal(m.dones, 1); assert.equal(m.restarts, 1); assert.equal(m.corrections, 1)
 })
 
+test('extract: long replies keep requests before and after pasted context', () => {
+  const paste = 'x'.repeat(700)
+  const events = [
+    { kind: 'user', text: 'Fix the build' },
+    { kind: 'ask', question: 'Which error?' },
+    { kind: 'user', text: paste + '\nFix the last error' },
+    { kind: 'done', summary: 'Fixed' },
+    { kind: 'user', text: 'Try again\n' + paste },
+    { kind: 'user', text: 'a'.repeat(99) + '😀' + paste + '😀' + 'b'.repeat(496) },
+    { kind: 'user', text: '  ' + 'c'.repeat(598) + '\n\t d ' },
+  ].map((e, i) => ({ ...e, at: at(i) }))
+  const { episodes } = extractEpisodes({ tasks: [{ id: 'a' }], eventsOf: () => events, since: T0, until: at(10) })
+  assert.deepEqual(episodes.map((e) => e.type), ['ask', 'after-done', 'interjection', 'interjection'])
+  assert.equal(episodes[0].reply.length, 600)
+  assert.ok(episodes[0].reply.endsWith(' Fix the last error'))
+  assert.ok(episodes[1].reply.startsWith('Try again '))
+  assert.equal(episodes[2].reply, 'a'.repeat(99) + ' … ' + 'b'.repeat(496))
+  assert.equal(episodes[3].reply, 'c'.repeat(598) + ' d')
+})
+
 test('extract: a copied events folder adds events once (dedupe by id)', () => {
   const d = data()
   const copy = path.join(d, 'copy'); fs.cpSync(path.join(d, 'events'), copy, { recursive: true })
@@ -103,19 +124,4 @@ test('ledger: counts patterns over days, a fixed pattern that comes back is regr
   assert.equal(led.patterns['merge-ok'].count, 4)
   assert.equal(led.patterns['merge-ok'].status, 'regressed')
   assert.ok(led.days['2026-11-21'])
-})
-
-test('extract: empty page events preserve a pending question and editor replies retain the request', () => {
-  const d = data()
-  const page = '<external_codex_apps_open_page>{"page_id":null}</external_codex_apps_open_page>'
-  const snapshot = '<external_codex_apps_selected_page_part_1_of_1>Companion Page snapshot part 1 of 1: {"page_id":null,"document_view":null}</external_codex_apps_selected_page_part_1_of_1>'
-  const header = '# Open LaTeX document\nThe user has this source file open in the document editor: ' + 'x'.repeat(700)
-  const replies = [page, snapshot, header + '\n## My request:\nRevise the proof', page + ' keep this', 'Explain ## My request: here']
-  fs.appendFileSync(path.join(d, 'events', 'a.jsonl'), replies.map((text, i) =>
-    JSON.stringify({ id: String(10 + i), at: at(71 + i), kind: 'user', by: 'person', text })).join('\n') + '\n')
-  const { eps, m } = extract(d)
-  assert.equal(m.personMsgs, 6)
-  assert.equal(eps[3].type, 'ask')
-  assert.equal(eps[3].waitMin, 3)
-  assert.deepEqual(eps.slice(3).map(e => e.reply), ['Revise the proof', ...replies.slice(3)])
 })

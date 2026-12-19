@@ -10,21 +10,19 @@ import { fileURLToPath } from 'node:url';
 import dreamshiftPaths from '../lib/dreamshift-paths.cjs';
 
 const MAX = 600;
-const short = (s, n = MAX) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
-// Imported editor sessions can include a page event with no user input.
-// Match only the entire empty payload so a request alongside it still counts.
-const emptyPage = /^\s*(?:<external_codex_apps_open_page>\{"page_id":null\}<\/external_codex_apps_open_page>|<external_codex_apps_selected_page_part_1_of_1>Companion Page snapshot part 1 of 1: \{"page_id":null,"document_view":null\}<\/external_codex_apps_selected_page_part_1_of_1>)\s*$/;
-// Keep the request visible when the editor preamble alone exceeds MAX.
+const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const short = (s, n = MAX) => { s = oneLine(s); return s.length > n ? s.slice(0, n) + '…' : s; };
+
+// A request can come before or after a long paste. Keep the opening and give most of the space to the end.
 function shortReply(text) {
-  if (typeof text === 'string' && /^# Open LaTeX document\s+The user has this source file open in the document editor:/.test(text)) {
-    const marker = '## My request:';
-    const start = text.indexOf(marker);
-    if (start >= 0) {
-      const request = text.slice(start + marker.length).trim();
-      if (request) return short(request);
-    }
-  }
-  return short(text);
+  const s = oneLine(text);
+  if (s.length <= MAX) return s;
+  const head = 100;
+  const gap = ' … ';
+  // Drop a split surrogate pair at either cut.
+  const start = s.slice(0, head).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+  const end = s.slice(-(MAX - head - gap.length)).replace(/^[\uDC00-\uDFFF]/, '').trimStart();
+  return start + gap + end;
 }
 
 // A person's own message. Notes from other tasks' agents come as by 'system' (or carry the note header).
@@ -32,7 +30,6 @@ function shortReply(text) {
 // too, by design — the running agent must read it like any other message — but it is not something the person
 // typed, so the retro must not count it as an interruption.
 const isPerson = (e) => e.kind === 'user' && (e.by === 'person' || e.by === 'tim' || e.by === undefined)
-  && !emptyPage.test(e.text ?? '')
   && !/^\[A note from the agent of the (?:task|chat) /.test(e.text ?? '') && !/^<task-notification>/.test(e.text ?? '');
 
 /** tasks: [{id, title, cwd, owner}]; eventsOf(id) → the task's visible events, oldest first. */
@@ -71,19 +68,20 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
       if (e.kind === 'user' && e.by === 'system' && /restarted/.test(e.text ?? '')) { m.restarts++; continue; }
       if (!isPerson(e) || e === first) continue;
       m.personMsgs++;
+      const reply = shortReply(e.text);
       if (last?.kind === 'ask') {
         const wait = Math.round((e.at - last.at) / 60000);
         m.waitMinutes += wait;
         episodes.push({ ...base, type: 'ask', at: last.at, question: short(last.question), context: short(last.context, 400),
           options: (last.options ?? []).map((o) => o.label), commands: (last.commands ?? []).map((c) => short(c.label ?? c.command, 120)),
           orchestrator: lastEsc && lastEsc.at >= last.at - 5000 ? short(lastEsc.reason, 300) : undefined,
-          reply: shortReply(e.text), waitMin: wait });
+          reply, waitMin: wait });
       } else if (last?.kind === 'done') {
         m.corrections++;
-        episodes.push({ ...base, type: 'after-done', at: e.at, done: short(last.summary, 400), reply: shortReply(e.text) });
+        episodes.push({ ...base, type: 'after-done', at: e.at, done: short(last.summary, 400), reply });
       } else {
         m.interjections++;
-        episodes.push({ ...base, type: 'interjection', at: e.at, reply: shortReply(e.text) });
+        episodes.push({ ...base, type: 'interjection', at: e.at, reply });
       }
       last = null;
     }
