@@ -44,7 +44,8 @@ function codexContext(text) {
   if (CODEX_CONTEXT.test(text)) return true
   const wrapper = /^<(external_codex_apps_(?:open_page|selected_page_part_1_of_1))>([\s\S]*)<\/\1>$/.exec(text)
   if (!wrapper) return false
-  const payload = parse(wrapper[2].replace(/^\s*Companion Page snapshot part 1 of 1:/, ''))
+  const [, tag, body] = wrapper
+  const payload = parse(tag === 'external_codex_apps_open_page' ? body : body.replace(/^\s*Companion Page snapshot part 1 of 1:/, ''))
   return payload?.page_id === null && Object.values(payload).every(value => value === null)
 }
 

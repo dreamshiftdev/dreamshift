@@ -76,11 +76,18 @@ test('Codex: only standalone empty page events are context', () => {
   const empty = [meta, message(emptyPage), message(snapshot), message(reordered)]
   assert.equal(readCodex(empty), null)
 
+  const split = j({ type: 'response_item', payload: { type: 'message', role: 'user', content: [
+    { type: 'input_text', text: emptyPage },
+    { type: 'input_text', text: 'Fix the proof' },
+  ] } })
+  assert.equal(readCodex([meta, split]).messages[0].text, emptyPage + '\nFix the proof')
+
   const keep = [
     emptyPage + ' Fix the proof',
     emptyPage.replace('null', '"abc"'),
     snapshot.replace('"document_view":null', '"document_view":{}'),
     emptyPage.replace('null', 'invalid'),
+    snapshot.replaceAll('selected_page_part_1_of_1', 'open_page'),
     '<example>{"page_id":null}</example>',
   ]
   const result = readCodex([...empty, ...keep.map(text => message(text)), message(emptyPage, 'assistant')])
