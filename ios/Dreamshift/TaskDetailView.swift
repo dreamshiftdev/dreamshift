@@ -40,7 +40,9 @@ struct TaskChat: View {
     /// Opens another task (Undo's or Next's task of the note after a decision).
     var openTask: (String) -> Void = { _ in }
     /// The chat's events, the poll and everything worked out from them, made once per open task (ChatModel.swift).
-    @StateObject private var model: ChatModel
+    /// Observed value by value (`@Observable`): the screen builds again only when something it reads changes.
+    @StateObject private var owned: OwnedModel<ChatModel>
+    private var model: ChatModel { owned.model }
     /// The topic bar shows the whole title (else two lines).
     // `-demoTopicOpen 1` (debug builds): the topic bar opens whole, for the screenshots.
     @State private var topicOpen = Self.demoTopicOpen
@@ -199,7 +201,7 @@ struct TaskChat: View {
         self.next = next
         self.openTask = openTask
         // Made once (the autoclosure runs only for a new task): the saved chat, the draft and the quote are read then.
-        _model = StateObject(wrappedValue: ChatModel(taskId: taskId, store: store))
+        _owned = StateObject(wrappedValue: OwnedModel(ChatModel(taskId: taskId, store: store)))
     }
 
     private typealias Outgoing = ChatOutgoing
@@ -257,6 +259,8 @@ struct TaskChat: View {
     private static let pageSize = 25
     @State private var shown = TaskChat.pageSize
     @State private var rowActions = ChatRowActions()
+    /// The rows' inputs of the last build: only changed rows get new ones (ChatRowInputsMemo).
+    @State private var inputsMemo = ChatRowInputsMemo()
     @State private var mediaPresentation: ChatMediaPresentation?
     @State private var lazyTopInset: CGFloat = 0
     @State private var lazyScrollRequest: ChatScrollRequest?
@@ -346,7 +350,8 @@ struct TaskChat: View {
             derived: d,
             canFork: { e in editable && task?.incognito != true && ChatHistory.message(e) },
             canRewind: { e in editable && ChatHistory.checkpoint(task, e) },
-            jobName: { jobId in jobName(for: jobId) }
+            jobName: { jobId in jobName(for: jobId) },
+            rules: .init(editable: editable, incognito: task?.incognito == true, provider: task?.provider, workflow: task?.workflow)
         )
     }
 
@@ -465,6 +470,9 @@ struct TaskChat: View {
         var loaded: Bool
     }
     var body: some View {
+        // The Store reaches this screen only through `model.seen` (it does not observe the Store): read here, so every
+        // change of it builds the screen again, also one that only `task` or `store.offline` below reads.
+        let _ = model.seen
         withLifecycle(withPreviews(withSheetsAndTasks(chatBody)))
     }
 
@@ -629,14 +637,16 @@ struct TaskChat: View {
         let activeFindId: String? = (showFind && findIndex >= 0 && findIndex < findMatches.count) ? findMatches[findIndex] : nil
         let _ = bindRowActions()
         let rowCtx = makeRowContext(last: allRows.last?.id, activeFindId: activeFindId)
+        // Made again only for the rows that changed (the plain VStack: only its page of rows).
+        let rowInputs = inputsMemo.inputs(for: model.useLazyList ? allRows : Array(allRows.suffix(pageLength)), in: rowCtx)
         // The reply box sits below the chat, not in its bottom safe area: as a safe area inset, every height change of
         // the box (each new line typed, the keyboard) laid out every shown message again, ~250 ms per keystroke in a
         // long chat with its earlier pages loaded (CI typing probe). Below it, only the scroll view's frame changes.
         VStack(spacing: 0) {
             if model.useLazyList {
-                lazyChatArea(allRows: allRows, findMatches: findMatches, rowCtx: rowCtx)
+                lazyChatArea(allRows: allRows, findMatches: findMatches, rowInputs: rowInputs)
             } else {
-                stackChatArea(allRows: allRows, findMatches: findMatches, rowCtx: rowCtx)
+                stackChatArea(allRows: allRows, findMatches: findMatches, rowCtx: rowCtx, rowInputs: rowInputs)
             }
             VStack(spacing: 6) {
                 if store.offline { OfflineNote().padding(.horizontal, 12).padding(.top, 6) }
@@ -788,7 +798,7 @@ struct TaskChat: View {
     }
 
     @ViewBuilder
-    private func stackChatArea(allRows: [ChatRow], findMatches: [String], rowCtx: ChatRowContext) -> some View {
+    private func stackChatArea(allRows: [ChatRow], findMatches: [String], rowCtx: ChatRowContext, rowInputs: [String: ChatRowInputs]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 // A plain VStack: a LazyVStack with a bottom anchor drops rows and jumps while the keyboard or a card changes height.
@@ -808,7 +818,7 @@ struct TaskChat: View {
                             }
                     }
                     ForEach(allRows.suffix(pageLength)) { r in
-                        ChatRowCell(row: r, inputs: ChatRowInputs.make(for: r, in: rowCtx), actions: rowActions)
+                        ChatRowCell(row: r, inputs: rowInputs[r.id] ?? ChatRowInputs.make(for: r, in: rowCtx), actions: rowActions)
                             .id(r.id)
                     }
                     // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
@@ -974,7 +984,7 @@ struct TaskChat: View {
     }
 
     @ViewBuilder
-    private func lazyChatArea(allRows: [ChatRow], findMatches: [String], rowCtx: ChatRowContext) -> some View {
+    private func lazyChatArea(allRows: [ChatRow], findMatches: [String], rowInputs: [String: ChatRowInputs]) -> some View {
         let showWorking = isWorking && !hasPrioritizeNotice
         let showLimit = task.map { $0.pending == "limit" && $0.status == "input" } ?? false
         let showResume = task.map { !$0.busy && $0.status == "input" && ($0.pending == "error" || $0.pending == "stopped") } ?? false
@@ -991,7 +1001,6 @@ struct TaskChat: View {
             cardId: activeCardId
         )
         let rowDict = Dictionary(allRows.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        let inputDict = Dictionary(allRows.map { ($0.id, ChatRowInputs.make(for: $0, in: rowCtx)) }, uniquingKeysWith: { _, last in last })
         let cellEnv = ChatCellEnvironment(
             store: store,
             openURL: model.openURL { openLink($0) },
@@ -1019,7 +1028,7 @@ struct TaskChat: View {
         let listInput = ChatListInput(
             items: items,
             rows: rowDict,
-            inputs: inputDict,
+            inputs: rowInputs,
             actions: rowActions,
             live: model.live,
             tail: { item in lazyTailView(item) },
