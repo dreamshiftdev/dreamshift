@@ -71,6 +71,7 @@ on:
       - 'scripts/windows-setup.mjs'
       - 'scripts/windows-setup/**'
       - 'scripts/mac-sign.mjs'
+      - 'scripts/dmg-volume-icon.swift'
       - 'scripts/desktop-mac.mjs'
       - 'scripts/dmg-requirements.txt'
       - 'assets/dmg/**'
