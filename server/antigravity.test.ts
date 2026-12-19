@@ -133,6 +133,17 @@ test('Updates: the text before a taskdesk tool call goes into the chat before th
   assert.equal(u.held, '');
 });
 
+test('Updates: the plan input cut at 20,000 keeps a whole emoji', () => {
+  const tools: { input?: unknown }[] = [];
+  const u = new Updates({ text: () => {}, tool: (_id, ev) => void tools.push(ev as never), context: () => {} });
+  // Where the first content starts in the pretty-printed JSON, so the cut lands inside the emoji.
+  const start = JSON.stringify({ todos: [{ content: '', status: 'pending', activeForm: '' }] }, null, 2).indexOf('"content": "') + '"content": "'.length;
+  u.on({ sessionUpdate: 'plan', entries: [{ content: `${'x'.repeat(19_999 - start)}📅tail`, status: 'pending' }] });
+  const input = String(tools[0]?.input ?? '');
+  assert.equal(input.length, 19_999);
+  assert.ok(!/[\uD800-\uDBFF]/.test(input), 'no half of a surrogate pair');
+});
+
 /** A fake `agy acp`: answers initialize, session/new, session/prompt (with updates and a permission request first). */
 const FAKE_AGENT = `
 const rl=require('node:readline').createInterface({input:process.stdin});

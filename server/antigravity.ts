@@ -619,7 +619,8 @@ export class Updates {
         const entries = (Array.isArray(u.entries) ? u.entries : []) as { content?: string; status?: string }[];
         const todos = entries.map((e) => ({ content: str(e.content), status: e.status === 'completed' ? 'completed' : e.status === 'in_progress' ? 'in_progress' : 'pending', activeForm: str(e.content) }));
         this.flush();
-        this.sink.tool('acp-plan', { kind: 'tool', name: 'TodoWrite', summary: `${todos.filter((t) => t.status === 'completed').length}/${todos.length} done`, input: JSON.stringify({ todos }, null, 2).slice(0, 20000) }, false);
+        // clip, not slice: the plan step never holds half an emoji at its cut.
+        this.sink.tool('acp-plan', { kind: 'tool', name: 'TodoWrite', summary: `${todos.filter((t) => t.status === 'completed').length}/${todos.length} done`, input: clip(JSON.stringify({ todos }, null, 2), 20000) }, false);
         return;
       }
       case 'usage_update':
