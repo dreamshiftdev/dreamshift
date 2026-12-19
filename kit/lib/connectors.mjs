@@ -57,7 +57,14 @@ const SERVER_FILE = path.join(CONFIG_DIR, 'server.json')
 export const serverMode = () => readJson(SERVER_FILE, null)?.url ?? null
 export const setServerMode = url => (url ? writeJson(SERVER_FILE, { url, at: new Date().toISOString() }) : fs.rmSync(SERVER_FILE, { force: true }))
 
-const installHint = t => (process.platform === 'darwin' ? `brew install ${t === 'uvx' ? 'uv' : 'node'}` : t === 'uvx' ? 'uv: astral.sh/uv' : 'Node.js 20+')
+/** How to get a program a connector needs, after its name in "waits for …" (#5760: a missing cua-driver said
+ *  "Node.js 20+"). Node and uv by their installers; Cua Driver comes with computer use; anything else by its name. Pure. */
+export function installHint(t, platform = process.platform) {
+  if (t === 'npx' || t === 'node' || t === 'npm') return platform === 'darwin' ? 'brew install node' : 'Node.js 20+'
+  if (t === 'uvx' || t === 'uv') return platform === 'darwin' ? 'brew install uv' : 'uv: astral.sh/uv'
+  if (t === 'cua-driver') return 'turn on computer use: Settings › Your computer'
+  return `not found: install ${t}`
+}
 /** A connector that drives this machine itself (its Chrome, its apps; manifest `thisMachine`): it never moves to a gateway. */
 export const thisMachine = c => Boolean(c && (c.thisMachine ?? manifestOf(c)?.thisMachine ?? false))
 const viaGateway = c => Boolean(serverMode()) && !thisMachine(c)
