@@ -280,7 +280,10 @@ export function httpFailure(status: number, body: string, retryAfter?: number): 
     : status === 402 ? 'quota'
     : status === 429 ? (quota ? 'quota' : 'transient')
     : status === 408 || status >= 500 ? 'transient'
-    : status === 400 || status === 404 || status === 413 ? 'request'
+    // A 400 that says the credits or the budget are gone is a quota (LiteLLM and other proxies answer so): it must
+    // wait for the reset or move, not end on an error card.
+    : status === 400 ? (quota ? 'quota' : 'request')
+    : status === 404 || status === 413 ? 'request'
     : failureFromText(body).kind;
   return { ...structured(kind, body, status), ...(kind === 'transient' && retryAfter ? { retryAfterMs: retryAfter } : {}) };
 }

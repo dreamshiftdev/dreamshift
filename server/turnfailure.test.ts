@@ -159,6 +159,8 @@ test('own loop: the HTTP status, a 429 a pause unless its body says the credits 
   assert.equal(kind(429, 'Your monthly budget is used up'), 'quota');
   for (const s of [408, 500, 502, 503, 504]) assert.equal(kind(s), 'transient', String(s));
   for (const s of [400, 404, 413]) assert.equal(kind(s), 'request', String(s));
+  // A proxy that answers 400 for a spent budget (LiteLLM) is a quota, not a bad request: it waits or moves.
+  assert.equal(kind(400, 'Budget has been exceeded'), 'quota');
   assert.equal(httpFailure(429, 'slow down', 20_000).retryAfterMs, 20_000);
   assert.equal(httpFailure(400, 'bad', 20_000).retryAfterMs, undefined);
   assert.equal(retryAfterMs('20'), 20_000);
