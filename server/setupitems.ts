@@ -510,6 +510,16 @@ export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: bo
   return { ok: false, detail: 'Install and allow it on your computer' };
 }
 
+/** Computer use on this computer (the item `cua` on the desktop app's own service): Cua Driver found and its connector
+ *  added; on a Mac also its two macOS switches (`perms`, macperms.ts). A Windows PC or a Linux desktop has no such
+ *  switches (`perms` null). Fixed texts only. */
+export function localCuaState(o: { installed: boolean; connector: boolean; perms: { accessibility: boolean; screenRecording: boolean } | null }): Detected {
+  if (!o.installed) return { ok: false, detail: 'Cua Driver is not installed' };
+  const missing = o.perms ? [o.perms.accessibility ? '' : 'Accessibility', o.perms.screenRecording ? '' : 'Screen Recording'].filter(Boolean) : [];
+  if (missing.length) return { ok: false, detail: `Allow ${missing.join(' and ')}` };
+  return o.connector ? { ok: true, detail: 'Ready' } : { ok: false, detail: 'Connector not added (taskdesk add cua-driver)' };
+}
+
 /** Keep awake on a server (the item `awake`): the person's computer holds itself awake while the server runs chats there.
  *  `computers`: each online computer, its platform and its report (macagent.ts `awakeHere`). A Windows or Linux desktop
  *  app holds itself awake while it works and reports nothing: done. A Mac without a report runs an older service: it

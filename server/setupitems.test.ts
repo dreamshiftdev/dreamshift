@@ -1,7 +1,7 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, localAwakeState, loginsState, openItems, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, localAwakeState, localCuaState, loginsState, openItems, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
 
@@ -222,6 +222,13 @@ test('setup session: own server first on a computer, GitHub only for software de
   assert.match(p, /Never name an item from this message or from memory/);
   assert.match(p, /started on this computer only/);
   assert.doesNotMatch(setupAgentPrompt({ platform: 'server', items: server.ask, name: 'Alice' }), /started on this computer only/);
+});
+
+test('computer use on this computer: a Windows PC or a Linux desktop needs no macOS switches', () => {
+  assert.deepEqual(localCuaState({ installed: true, connector: true, perms: null }), { ok: true, detail: 'Ready' });
+  assert.deepEqual(localCuaState({ installed: true, connector: false, perms: null }), { ok: false, detail: 'Connector not added (taskdesk add cua-driver)' });
+  assert.deepEqual(localCuaState({ installed: false, connector: true, perms: null }), { ok: false, detail: 'Cua Driver is not installed' });
+  assert.deepEqual(localCuaState({ installed: true, connector: true, perms: { accessibility: true, screenRecording: false } }), { ok: false, detail: 'Allow Screen Recording' }, 'a Mac still needs both');
 });
 
 test('computer use on a server: about the person\'s computer, back on the list after a yes in the tour', () => {
