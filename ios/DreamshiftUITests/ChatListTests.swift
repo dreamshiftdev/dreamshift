@@ -149,6 +149,30 @@ final class ChatListTests: XCTestCase {
         XCTAssertLessThan(abs(mid - dragPt), 48, "text moved \(Int(mid)) pt for a \(Int(dragPt)) pt drag")
     }
 
+    // T11: A slow drag away from the bottom (less than 0.5 pt per frame) leaves the bottom: the streaming text that
+    // comes in afterwards must not pull the chat back down.
+    func testT11SlowDragLeavesBottom() {
+        let app = launchLazy(["-demoLong", "1", "-demoOpen", "t9", "-demoStreamGrow", "3"])
+        openLong(app)
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40))
+            .press(
+                forDuration: 0.3,
+                thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52)),
+                withVelocity: XCUIGestureVelocity(20),
+                thenHoldForDuration: 0.5
+            )
+        let state = app.staticTexts["chatScrollState"]
+        XCTAssertTrue(state.label.contains("atEnd=false"), "a slow drag up leaves the bottom: \(state.label)")
+        let before = visibleTexts(app)
+        XCTAssertFalse(before.isEmpty, "visible texts after the drag")
+        sleep(5)
+        XCTAssertTrue(state.label.contains("atEnd=false"), "still reading after the stream grew: \(state.label)")
+        let after = visibleTexts(app)
+        let moved = before.filter { label, y in after[label].map { abs($0 - y) > 3 } ?? true }
+        XCTAssertTrue(moved.isEmpty, "the chat moved while reading: \(moved.keys.prefix(3).map { String($0.prefix(32)) })")
+    }
+
     // T4: Quote jump into unmeasured top of a 1,150-row chat
     func testT4QuoteJumpIntoUnmeasuredTop() {
         let app = launchLazy(["-demoLong", "1", "-demoLongCount", "230", "-demoQuoteFar", "1", "-demoOpen", "t9"])

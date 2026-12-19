@@ -112,6 +112,51 @@ final class ChatListGeometryTests: XCTestCase {
         XCTAssertEqual(z.frameY(at: 2) - (zOffset + zAdj.offsetDelta), zR2)
     }
 
+    func testMeasuredRowPartlyInViewKeepsItsTop() {
+        // r1 is measured and partly in view at the top (the person taps a fold in it open): it grows downward,
+        // its top stays where it is on screen.
+        var g = makeGeo(height: 400, topInset: 50, items: ["r0", "r1", "r2", "r3"], heights: [200, 200, 200, 200])
+        g.setItems(["r0", "r1", "r2", "r3"], heights: [200, 200, 200, 200], measured: [true, true, true, true])
+        let offsetY = g.frameY(at: 1) + 50 - g.top   // r1's top 50 pt above the view, 150 pt of it in view
+        let r1Before = g.frameY(at: 1) - offsetY
+        let adj = g.updateHeight(at: 1, to: 300, mode: .hold("r1"), currentOffsetY: offsetY)
+        XCTAssertEqual(adj.offsetDelta, 0)
+        XCTAssertEqual(g.frameY(at: 1) - (offsetY + adj.offsetDelta), r1Before)
+
+        // The same row wholly above the view: its growth goes upward.
+        let above = g.frameY(at: 2) + 10 - g.top
+        let r2Before = g.frameY(at: 2) - above
+        let adj2 = g.updateHeight(at: 1, to: 350, mode: .hold("r2"), currentOffsetY: above)
+        XCTAssertEqual(adj2.offsetDelta, 50)
+        XCTAssertEqual(g.frameY(at: 2) - (above + adj2.offsetDelta), r2Before)
+    }
+
+    func testInteractingNeverClampsOrJumps() {
+        var g = makeGeo(height: 400, topInset: 50, items: ["a", "b", "c", "stream"], heights: [200, 200, 200, 0])
+        // Bouncing 40 pt past the bottom while the stream grows: the bounce stays, the bottom follows by the growth.
+        let bounceY = g.maxY + 40
+        let adj = g.updateHeight(at: 3, to: 30, mode: .follow, currentOffsetY: bounceY, interacting: true)
+        XCTAssertEqual(adj.offsetDelta, 44)
+        XCTAssertEqual(bounceY + adj.offsetDelta - g.maxY, 40)
+        // Idle, the same change pins the bottom.
+        let idle = g.updateHeight(at: 3, to: 60, mode: .follow, currentOffsetY: bounceY + adj.offsetDelta)
+        XCTAssertEqual(bounceY + adj.offsetDelta + idle.offsetDelta, g.maxY)
+
+        // Pulled 30 pt past the top while reading: a row far below changing size leaves the pull alone.
+        let pullY = g.minY - 30
+        let hold = g.updateHeight(at: 2, to: 260, mode: .hold("a"), currentOffsetY: pullY, interacting: true)
+        XCTAssertEqual(hold.offsetDelta, 0)
+        let holdIdle = g.updateHeight(at: 2, to: 280, mode: .hold("a"), currentOffsetY: pullY)
+        XCTAssertEqual(pullY + holdIdle.offsetDelta, g.minY)
+
+        // A batch apply in follow while gliding shifts by the bottom's move only.
+        let oldMax = g.maxY
+        g.setItems(["a", "b", "c", "d", "stream"], heights: [200, 200, 280, 100, 60])
+        let y = g.targetOffsetY(for: .follow, proposedY: oldMax - 120, interacting: true, oldMaxY: oldMax)
+        XCTAssertEqual(y, oldMax - 120 + (g.maxY - oldMax))
+        XCTAssertEqual(g.targetOffsetY(for: .follow, proposedY: oldMax - 120), g.maxY)
+    }
+
     func testBatchUpdateTargetOffsetForFollowHoldPrependAndFallback() {
         var g = makeGeo(height: 400, topInset: 50, items: ["r1", "r2", "r3", "r4"], heights: [200, 200, 200, 200])
 

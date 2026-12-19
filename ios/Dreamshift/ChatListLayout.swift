@@ -47,6 +47,8 @@ struct ChatListGeometry<ID: Hashable> {
     private(set) var heights: [CGFloat] = []
     /// Raw top y of each item before `shortPad`. Non-decreasing; `offsets[i] + heights[i]` is also non-decreasing.
     private var offsets: [CGFloat] = []
+    /// Whether each height came from a real measurement (else an estimate the next measurement corrects).
+    private(set) var measured: [Bool] = []
     private var indexById: [ID: Int] = [:]
     /// Height of all non-zero items plus spacing between consecutive non-zero items, before `shortPad`.
     private(set) var rawContentHeight: CGFloat = 0
@@ -96,10 +98,12 @@ struct ChatListGeometry<ID: Hashable> {
     }
 
     /// Replaces the ordered item list and their initial (cached or estimated) heights in O(n).
-    mutating func setItems(_ newItems: [ID], heights newHeights: [CGFloat]) {
+    mutating func setItems(_ newItems: [ID], heights newHeights: [CGFloat], measured newMeasured: [Bool]? = nil) {
         precondition(newItems.count == newHeights.count)
         items = newItems
         heights = newHeights.map { max(0, $0) }
+        measured = newMeasured.flatMap { $0.count == newItems.count ? $0 : nil }
+            ?? Array(repeating: false, count: newItems.count)
         indexById = Dictionary(newItems.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { _, last in last })
         offsets = Array(repeating: 0, count: newItems.count)
         rebuildOffsets(from: 0)
@@ -130,21 +134,32 @@ struct ChatListGeometry<ID: Hashable> {
 
     /// Updates one item's measured height and returns the content-size and offset adjustments that keep the active
     /// anchor still (`.follow` pins the bottom; `.hold` shifts only when the anchor moved; `.pinned` keeps `screenY`).
+    /// `interacting` (the person's finger is down or the list still glides): never clamp and never jump to an
+    /// absolute place, only shift by what changed, so a drag, a fling and the bounce at either end go on undisturbed.
     @discardableResult
     mutating func updateHeight(
         at index: Int,
         to rawHeight: CGFloat,
         mode: ChatListAnchorMode<ID>,
-        currentOffsetY: CGFloat
+        currentOffsetY: CGFloat,
+        interacting: Bool = false
     ) -> HeightAdjustment {
         guard index >= 0, index < heights.count else {
             return HeightAdjustment(contentSizeDelta: 0, offsetDelta: 0)
         }
         let oldContentHeight = contentHeight
         let oldRawHeight = rawContentHeight
-        // A row whose top is above the visible band (the one that comes into view at the top while the person
-        // scrolls up, measured only now) never pushes the rows in view: its growth goes upward, off screen.
-        let startsAboveView = frameY(at: index) < currentOffsetY + top - 0.5
+        let oldMaxY = maxY
+        // A row whose top is above the visible band never pushes the rows in view: its change goes upward, off
+        // screen. That is a row wholly above the view, or one measured for the first time (it comes into view at
+        // the top while the person scrolls up, with its estimate). A measured row the person sees part of (a fold
+        // they tap open, the card they read) keeps its top still instead.
+        let visibleTop = currentOffsetY + top
+        let rowTop = frameY(at: index)
+        let wasMeasured = index < measured.count ? measured[index] : true
+        let startsAboveView = rowTop < visibleTop - 0.5
+            && (!wasMeasured || rowTop + heights[index] <= visibleTop + 0.5)
+        if index < measured.count { measured[index] = true }
         let oldAnchorY: CGFloat?
         if case let .hold(anchorId) = mode, let ai = indexById[anchorId] {
             oldAnchorY = frameY(at: ai)
@@ -156,18 +171,20 @@ struct ChatListGeometry<ID: Hashable> {
         rebuildOffsets(from: index)
 
         let newContentHeight = contentHeight
+        let lo = minY, hi = maxY
+        let place: (CGFloat) -> CGFloat = { interacting ? $0 : min(max($0, lo), hi) }
         let afterY: CGFloat
         switch mode {
         case .follow:
-            afterY = maxY
+            afterY = interacting ? currentOffsetY + (maxY - oldMaxY) : maxY
         case let .hold(anchorId):
             if startsAboveView {
-                afterY = clamp(currentOffsetY + (rawContentHeight - oldRawHeight))
+                afterY = place(currentOffsetY + (rawContentHeight - oldRawHeight))
             } else if let oldY = oldAnchorY, let ai = indexById[anchorId] {
                 let shift = frameY(at: ai) - oldY
-                afterY = clamp(currentOffsetY + shift)
+                afterY = place(currentOffsetY + shift)
             } else {
-                afterY = clamp(currentOffsetY)
+                afterY = place(currentOffsetY)
             }
         case let .pinned(anchorId, screenY):
             if let ai = indexById[anchorId] {
@@ -207,15 +224,23 @@ struct ChatListGeometry<ID: Hashable> {
         return Array(items[(index + 1) ..< end])
     }
 
-    /// Content offset after a snapshot apply to keep `captured` in place.
-    func targetOffsetY(for captured: ChatListCapturedAnchor<ID>, proposedY: CGFloat) -> CGFloat {
+    /// Content offset after a snapshot apply to keep `captured` in place. `interacting` (finger down, gliding or
+    /// bouncing): no clamp, and `.follow` shifts by how far the bottom moved (`oldMaxY`) instead of jumping to it.
+    func targetOffsetY(
+        for captured: ChatListCapturedAnchor<ID>,
+        proposedY: CGFloat,
+        interacting: Bool = false,
+        oldMaxY: CGFloat? = nil
+    ) -> CGFloat {
+        let place: (CGFloat) -> CGFloat = { [lo = minY, hi = maxY] in interacting ? $0 : min(max($0, lo), hi) }
         switch captured {
         case .follow:
+            if interacting, let oldMaxY { return proposedY + (maxY - oldMaxY) }
             return maxY
         case let .hold(id, screenY, fallbacks):
             let match = indexById[id] ?? fallbacks.lazy.compactMap { indexById[$0] }.first
-            guard let ai = match else { return clamp(proposedY) }
-            return clamp(frameY(at: ai) - screenY)
+            guard let ai = match else { return place(proposedY) }
+            return place(frameY(at: ai) - screenY)
         }
     }
 
@@ -420,6 +445,7 @@ final class ChatListLayout: UICollectionViewLayout {
     private(set) var geometry = ChatListGeometry<AnyHashable>()
     var anchorMode: ChatListAnchorMode<AnyHashable> = .follow
     private var capturedAnchor: ChatListCapturedAnchor<AnyHashable>?
+    private var capturedMaxY: CGFloat?
     private var lastBoundsSize: CGSize = .zero
 
     /// Caps synchronous preferred-attribute invalidations per layout pass so iOS 26's `_updateVisibleCellsNow:`
@@ -440,6 +466,8 @@ final class ChatListLayout: UICollectionViewLayout {
         }
     }
 
+    var hasPendingHeights: Bool { !pendingHeights.isEmpty }
+
     func endLayoutPass() {
         layoutPassDepth = max(0, layoutPassDepth - 1)
         if layoutPassDepth == 0, !pendingHeights.isEmpty {
@@ -447,10 +475,16 @@ final class ChatListLayout: UICollectionViewLayout {
         }
     }
 
-    func setItems(_ ids: [AnyHashable], heights: [CGFloat]) {
+    func setItems(_ ids: [AnyHashable], heights: [CGFloat], measured: [Bool]? = nil) {
         pendingHeights.removeAll()
-        geometry.setItems(ids, heights: heights)
+        geometry.setItems(ids, heights: heights, measured: measured)
         invalidateLayout()
+    }
+
+    /// The person's finger is down or the list still glides (momentum, bounce).
+    var interacting: Bool {
+        guard let cv = collectionView else { return false }
+        return cv.isTracking || cv.isDragging || cv.isDecelerating
     }
 
     func updateContainer(boundsSize: CGSize, topInset: CGFloat) {
@@ -466,6 +500,7 @@ final class ChatListLayout: UICollectionViewLayout {
     func captureAnchor(mode: ChatListAnchorMode<AnyHashable>) {
         guard let cv = collectionView else { return }
         capturedAnchor = geometry.captureAnchor(mode: mode, offsetY: cv.contentOffset.y)
+        capturedMaxY = geometry.maxY
     }
 
     func clearCapturedAnchor() {
@@ -505,7 +540,7 @@ final class ChatListLayout: UICollectionViewLayout {
         guard let cv = collectionView, index >= 0, index < geometry.heights.count else { return }
         guard abs(geometry.height(at: index) - height) > 0.5 else { return }
         let oldShortPad = geometry.shortPad
-        let adj = geometry.updateHeight(at: index, to: height, mode: anchorMode, currentOffsetY: cv.contentOffset.y)
+        let adj = geometry.updateHeight(at: index, to: height, mode: anchorMode, currentOffsetY: cv.contentOffset.y, interacting: interacting)
         let ctx = UICollectionViewLayoutInvalidationContext()
         let affected = affectedIndexPaths(in: cv, changed: index, shortPadChanged: abs(geometry.shortPad - oldShortPad) > 0.5)
         if !affected.isEmpty { ctx.invalidateItems(at: affected) }
@@ -596,7 +631,7 @@ final class ChatListLayout: UICollectionViewLayout {
         for i in batch.keys.sorted() {
             guard i >= 0, i < geometry.heights.count, let h = batch[i] else { continue }
             guard abs(h - geometry.height(at: i)) > 0.5 else { continue }
-            let adj = geometry.updateHeight(at: i, to: h, mode: anchorMode, currentOffsetY: baseOffsetY + totalOffsetDelta)
+            let adj = geometry.updateHeight(at: i, to: h, mode: anchorMode, currentOffsetY: baseOffsetY + totalOffsetDelta, interacting: interacting)
             totalSizeDelta += adj.contentSizeDelta
             totalOffsetDelta += adj.offsetDelta
             minChanged = min(minChanged, i)
@@ -628,7 +663,7 @@ final class ChatListLayout: UICollectionViewLayout {
         guard i >= 0, i < geometry.items.count else { return ctx }
         let oldShortPad = geometry.shortPad
         let newHeight = max(0, preferredAttributes.size.height)
-        let adj = geometry.updateHeight(at: i, to: newHeight, mode: anchorMode, currentOffsetY: cv.contentOffset.y)
+        let adj = geometry.updateHeight(at: i, to: newHeight, mode: anchorMode, currentOffsetY: cv.contentOffset.y, interacting: interacting)
         onMeasured?(geometry.items[i], newHeight)
         let affected = affectedIndexPaths(in: cv, changed: i, shortPadChanged: abs(geometry.shortPad - oldShortPad) > 0.5)
         if !affected.isEmpty { ctx.invalidateItems(at: affected) }
@@ -640,6 +675,12 @@ final class ChatListLayout: UICollectionViewLayout {
     override func targetContentOffset(forProposedContentOffset proposedContentOffset: CGPoint) -> CGPoint {
         guard let captured = capturedAnchor else { return proposedContentOffset }
         capturedAnchor = nil
-        return CGPoint(x: 0, y: geometry.targetOffsetY(for: captured, proposedY: proposedContentOffset.y))
+        let y = geometry.targetOffsetY(
+            for: captured,
+            proposedY: interacting ? (collectionView?.contentOffset.y ?? proposedContentOffset.y) : proposedContentOffset.y,
+            interacting: interacting,
+            oldMaxY: capturedMaxY
+        )
+        return CGPoint(x: 0, y: y)
     }
 }
