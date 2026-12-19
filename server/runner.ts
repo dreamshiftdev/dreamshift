@@ -66,7 +66,7 @@ import { ownerName, dreamshiftTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { composeHandover, formatTranscript, handoverInstructions, handoverSummary } from './sessionhandover.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
-import { proxyServer } from './mcpproxy.ts';
+import { checkHelperHeaders, personConnectorCfg, proxyServer } from './mcpproxy.ts';
 import { repeatsAfterCard } from './cardecho.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac, waitsForComputer } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
@@ -3222,7 +3222,7 @@ function personHeaders(owner: Person, name: string): Promise<Record<string, stri
   const key = `${owner.id}:${name}`;
   const hit = kitHeaders.get(key);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.headers;
-  const headers = kitText(owner, ['headers', name, '--gateway']).then((t) => JSON.parse(t) as Record<string, string>);
+  const headers = kitText(owner, ['headers', name, '--gateway']).then((t) => checkHelperHeaders(name, JSON.parse(t)));
   headers.catch(() => kitHeaders.delete(key));
   kitHeaders.set(key, { at: Date.now(), headers });
   return headers;
@@ -3253,14 +3253,18 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
     try {
       if (c.type === 'sdk' && c.instance) out[name] = c as SdkServer;
       else if (owner && c.headersHelper) {
-        // The helper is the person's kit: run as them, never as the service.
-        const { headersHelper: _, ...rest } = c;
-        out[name] = proxyServer(`${name}@${owner.id}`, { ...rest, headers: { ...(c.headers ?? {}), ...(await personHeaders(owner, name)) } } as McpServerConfig, os.homedir()) as unknown as SdkServer;
+        // The helper is the person's kit: run as them, never as the service. Its output is the person's own text: sent
+        // as it is, never expanded with the service's environment (GHSA-hxfr-74cj-rc9j).
+        out[name] = proxyServer(`${name}@${owner.id}`, personConnectorCfg(name, c, await personHeaders(owner, name)), os.homedir()) as unknown as SdkServer;
+      } else if (owner) {
+        // A person's other connectors on a shared server: nothing of the service's environment in them either.
+        const own = PER_SESSION.has(name) ? `#${task.id}` : '';
+        out[name] = proxyServer(`${name}@${owner.id}${own}`, personConnectorCfg(name, cfg as object), task.cwd) as unknown as SdkServer;
       } else {
         // Claude Code starts these itself, one per session (PER_SESSION in mcp.ts: Cua Driver keeps state per client):
         // here one process per task instead of one shared by every task.
         const own = PER_SESSION.has(name) ? `#${task.id}` : '';
-        out[name] = proxyServer(`${owner ? `${name}@${owner.id}` : name}${own}`, cfg as McpServerConfig, task.cwd) as unknown as SdkServer;
+        out[name] = proxyServer(`${name}${own}`, cfg as McpServerConfig, task.cwd) as unknown as SdkServer;
       }
     } catch (e) {
       console.error(`[${task.id}] connector ${name} for ${task.provider ?? 'engine'}: ${(e as Error).message}`);
