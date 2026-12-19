@@ -66,11 +66,11 @@ test('iPhone: no .borderedProminent (white label on the near-white ink tint in d
 })
 
 test('Phone apps: no hand-made ink buttons (ink-raw)', () => {
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', 'Label("Add", systemImage: "plus").padding(8).background(Palette.ink, in: RoundedRectangle(cornerRadius: 8))'), ['ink-raw'])
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', '.background(Palette.ink.opacity(0.8), in: Capsule())'), ['ink-raw'])
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', 'Button("Go") {}.buttonStyle(InkButtonStyle())'), [])
-  assert.deepEqual(rules('ios/Taskdesk/X.swift', 'Image(systemName: "mic").background(Palette.ink, in: Circle())'), [], 'round icon marks')
-  assert.deepEqual(rules('ios/Taskdesk/Theme.swift', '.background(Palette.ink, in: shape)'), [], 'the shared style')
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', 'Label("Add", systemImage: "plus").padding(8).background(Palette.ink, in: RoundedRectangle(cornerRadius: 8))'), ['ink-raw'])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', '.background(Palette.ink.opacity(0.8), in: Capsule())'), ['ink-raw'])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', 'Button("Go") {}.buttonStyle(InkButtonStyle())'), [])
+  assert.deepEqual(rules('ios/Dreamshift/X.swift', 'Image(systemName: "mic").background(Palette.ink, in: Circle())'), [], 'round icon marks')
+  assert.deepEqual(rules('ios/Dreamshift/Theme.swift', '.background(Palette.ink, in: shape)'), [], 'the shared style')
   assert.deepEqual(rules('android/app/src/main/java/X.kt', 'Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = p.ink, contentColor = p.onInk)) {}'), ['ink-raw'])
   assert.deepEqual(rules('android/app/src/main/java/X.kt', 'IconButton(onClick = {}) { Icon(Icons.Filled.Add, "Add") }'), [])
 })
