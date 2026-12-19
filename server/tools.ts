@@ -42,6 +42,7 @@ import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './ca
 import { askBeforeAnswer, cardNeedsText, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron, normalizeCron } from './addjob.ts';
+import { metrics } from './goaltypes.ts';
 import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
@@ -738,7 +739,11 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
       },
       async (args) => {
         // Calling it again with the same cron updates that job: fields not given keep their current values.
-        const old = getTask(taskId)?.workflow?.jobs.find((j) => normalizeCron(j.cron) === normalizeCron(args.cron));
+        // Match addJob: a goal check at the same time is a separate job.
+        const task = getTask(taskId);
+        const goalIds = new Set(metrics(task?.bot).map((g) => g.id));
+        const cron = normalizeCron(args.cron);
+        const old = task?.workflow?.jobs.find((j) => !goalIds.has(j.id) && normalizeCron(j.cron) === cron);
         const gate = args.gate !== undefined ? args.gate.trim() || undefined : old?.gate;
         const c = checkCron(args.cron, gate);
         if (!c.ok && c.why === 'invalid') return text('Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.', true);
