@@ -160,6 +160,13 @@ type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { p
 export const wantsText = (a: CardShape): boolean =>
   !a.proposal && (!!a.input || (a.options.every((o) => o.kind === 'remind') && a.commands.length === 0 && !a.browser));
 
+/** Small offers have their own layout, without an Explain button beside each option. */
+export const isOfferCard = (ask: AskEv): boolean => !!ask.offer && ask.options.length >= 2 && !ask.commands.length;
+
+/** The regular options in an open question have Explain buttons (not reminders, offers or paged questions). */
+export const hasOptionQuestions = (ask: AskEv): boolean =>
+  !isOfferCard(ask) && !ask.more?.length && ask.options.some((o) => o.kind !== 'remind');
+
 /** A question mark outside code and links: the message asks something (server asks.ts uses the same rule). */
 export function asksSomething(text: string): boolean {
   return text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, '').includes('?');

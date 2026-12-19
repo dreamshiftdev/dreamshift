@@ -62,7 +62,8 @@ import { stickToEnd } from "./stickend.ts";
 import { NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
 import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { AddAccount, Avatar } from "./Team.tsx";
-import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, hasOptionQuestions, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { onExplainHint } from "./keyhints.ts";
 import { archiveKey, needsYou, viewOf } from "./view.ts";
 import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
@@ -664,6 +665,21 @@ export function ExplainBtn({ n, keys, what, label, asked, onExplain }: { n: numb
       <I.question />
     </IconButton>
   );
+}
+
+/** Mounted only beside a reply box whose open question card has visible Explain buttons. */
+function OptionQuestionHint() {
+  const tr = useT();
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    try {
+      if (onExplainHint(localStorage)) setShown(true);
+    } catch {
+      // Storage is unavailable: do not show a hint we cannot remember.
+    }
+  }, []);
+  if (!shown) return null;
+  return <div className="reply-question-hint" role="status">{tr("Use ? beside an option to ask without deciding.")}</div>;
 }
 
 export function PicksBar({ count, keys, onSend, onClear, what }: { count: number; keys: boolean; onSend: () => void; onClear: () => void; what: string }) {
@@ -3510,6 +3526,7 @@ export function Chat(props: {
       </div>
       <div className="chat-foot">
       <div className="chat-foot-main">
+        {!folded && focused && hasOptionQuestions(focused) && <OptionQuestionHint key={focused.id} />}
         {composing && strip}
         {composing && (
           // Its state as classes, not `:has()` in the CSS (the box changes on every key; styles.css).

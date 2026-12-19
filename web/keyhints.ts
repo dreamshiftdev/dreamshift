@@ -29,6 +29,7 @@ export const isHintId = (s: string | null | undefined): s is HintId => !!s && Ob
 
 export const STATE_KEY = 'keyHints:state';
 export const OFF_KEY = 'keyHints';
+const EXPLAIN_HINT_KEY = 'keyHints:explain';
 
 /** One hint at most every 5 min, the same one at most once a day and five times in all; learned after 3 key uses. */
 export const LIMITS = { gap: 5 * 60_000, same: 24 * 3600_000, shows: 5, learned: 3, showFor: 2600 };
@@ -58,6 +59,18 @@ function write(s: Storage, st: HintState) {
 export function hintsOn(s: Storage): boolean {
   try {
     return s.getItem(OFF_KEY) !== '0';
+  } catch {
+    return false;
+  }
+}
+
+/** A one-time hint beside the main reply box, when an open card offers Explain. */
+export function onExplainHint(s: Storage): boolean {
+  if (!hintsOn(s)) return false;
+  try {
+    if (s.getItem(EXPLAIN_HINT_KEY) !== null) return false;
+    s.setItem(EXPLAIN_HINT_KEY, '1');
+    return true;
   } catch {
     return false;
   }

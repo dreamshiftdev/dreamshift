@@ -595,6 +595,7 @@ export const ES_CHAT: Record<string, string> = {
   "Your question on this next step. ↵ sends, empty ↵ asks for an explanation": "Tu pregunta sobre este siguiente paso. ↵ envía, ↵ vacío pide una explicación",
   "Ask again. The answers show under it": "Volver a preguntar. Las respuestas salen debajo",
   "Ask about this option before you decide. Nothing is picked": "Pregunta sobre esta opción antes de decidir. No se elige nada",
+  "Use ? beside an option to ask without deciding.": "Usa el ? junto a una opción para preguntar sin decidir.",
   "Ask about this next step before you decide. Nothing is picked": "Pregunta sobre este siguiente paso antes de decidir. No se elige nada",
   "Ask about this option": "Preguntar sobre esta opción",
   "Ask about this next step": "Preguntar sobre este siguiente paso",

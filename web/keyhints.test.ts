@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HINTS, LIMITS, OFF_KEY, isHintId, onKey, onMouse, readState } from './keyhints.ts';
+import { HINTS, LIMITS, OFF_KEY, isHintId, onExplainHint, onKey, onMouse, readState } from './keyhints.ts';
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -51,9 +51,22 @@ test('off on this device: no hints', () => {
   assert.equal(onMouse(s, 'archive', 0), false);
 });
 
+test('the option question hint shows once per device and respects the hints setting', () => {
+  const s = mem();
+  s.setItem(OFF_KEY, '0');
+  assert.equal(onExplainHint(s), false);
+  s.setItem(OFF_KEY, '1');
+  assert.equal(onExplainHint(s), true, 'having hints off did not consume it');
+  assert.equal(onExplainHint(s), false);
+  assert.equal(onMouse(s, 'option'), true, 'the one-time hint is independent of shortcut hints');
+  assert.equal(onExplainHint(mem()), true, 'another browser can see it once');
+});
+
 test('broken storage never throws', () => {
   const bad = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
   assert.equal(onMouse(bad, 'archive', 0), false);
+  assert.equal(onExplainHint(bad), false);
+  assert.equal(onExplainHint({ getItem: () => null, setItem: bad.setItem }), false);
   onKey(bad, key('e'));
   assert.equal(isHintId('archive'), true);
   assert.equal(isHintId('toString'), false);

@@ -1,0 +1,2 @@
+/* One quiet line above the open or closed reply box on the first choice card. */
+.reply-question-hint { max-width: var(--w-read); margin: 0 auto; padding: 0 4px 5px; font-size: var(--fs-xs); line-height: 18px; color: var(--ink-muted); }

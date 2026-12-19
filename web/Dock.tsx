@@ -32,7 +32,7 @@ import {
   usePicks,
   type CardRef,
 } from "./Chat.tsx";
-import { doneSteps, foldLineText, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
+import { doneSteps, foldLineText, hasOptionQuestions, isOfferCard, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
 import { approvalGone, clock, openApproval, useMinuteTick } from "./approval.ts";
 import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
@@ -92,7 +92,7 @@ export function OpenCards(p: DockProps) {
     const ask = dock.asks[0];
     return (
       <section className="dock" aria-label={tr("Needs you")}>
-        {ask.offer && ask.options.length >= 2 && !ask.commands.length ? <DockOffer key={ask.id} p={p} ask={ask} /> : <DockAsk key={ask.id} p={p} ask={ask} />}
+        {isOfferCard(ask) ? <DockOffer key={ask.id} p={p} ask={ask} /> : <DockAsk key={ask.id} p={p} ask={ask} />}
       </section>
     );
   }
@@ -309,7 +309,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         <ArtifactCards items={artifactsIn(ask.links, ask.question, ask.context)} />
         {!!ask.fields?.length && <CardFields key={ask.id} fields={ask.fields} values={fieldValues} onValues={(values) => setFieldState({ id: ask.id, values })} hasOptions={opts.length > 0} can onSend={(reply) => p.onAnswer(reply, ask.id)} />}
         {paged && <DockPages ask={ask} cmds={cmds} onRunCmd={(k) => pick(k)} onSend={(reply) => p.onAnswer(withFields(reply), ask.id)} />}
-        {!paged && opts.length > 0 && (
+        {hasOptionQuestions(ask) && (
           <div className="dock-opts">
             {opts.map(({ o, i }, k) => (
               <Fragment key={o.label + i}>

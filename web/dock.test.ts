@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
 import fs from 'node:fs';
-import { proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf } from './dock.ts';
+import { proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, hasOptionQuestions, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -35,6 +35,20 @@ test('a proposal shows only without open questions; an archived task has no dock
   assert.equal(dockOf([user('a'), q, offer], false, 'ben').proposal?.id, offer.id);
   assert.equal(dockOf([user('a'), q, offer], false, 'ana').proposal, null);
   assert.equal(dockOf([user('a'), q, offer], false).proposal, null);
+});
+
+test('the reply hint teaches Explain only on question cards with option Explain buttons', () => {
+  const canExplain = (extra: Record<string, unknown> = {}) => hasOptionQuestions(dockOf([ask('Region?', extra)], true).asks[0]);
+  assert.equal(canExplain(), true);
+  assert.equal(canExplain({ multi: true }), true);
+  assert.equal(canExplain({ input: {} }), true, 'real options are still shown alongside a text field');
+  assert.equal(canExplain({ options: [{ label: 'EU' }, { label: 'Later', kind: 'remind' }] }), true);
+  assert.equal(canExplain({ options: [{ label: 'Later', kind: 'remind' }] }), false);
+  assert.equal(canExplain({ options: [], input: {} }), false);
+  assert.equal(canExplain({ offer: true }), false);
+  assert.equal(canExplain({ offer: true, options: [{ label: 'EU' }] }), true, 'a one-option offer uses the regular question layout');
+  assert.equal(canExplain({ offer: true, commands: [{ label: 'Inspect', command: 'ls' }] }), true, 'offers with commands use the regular layout');
+  assert.equal(canExplain({ more: [{ question: 'When?', options: [{ label: 'Today' }] }] }), false);
 });
 
 test('the done card stays through side questions and Explain, and folds on a normal reply or a chosen step', () => {
