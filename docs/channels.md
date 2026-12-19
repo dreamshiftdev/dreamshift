@@ -35,6 +35,7 @@ Now write to your bot.
 - Voice notes are written down (the same transcription as everywhere in Dreamshift); photos, files and videos reach the agent as files (up to 20 MB, the bot limit).
 - Reply to a message to quote it; the agent sees the quote.
 - The agent reacts to your message with an emoji (Telegram's own set) and shows "typing…" while it works.
+- Dreamshift saves incoming Telegram updates before confirming them to Telegram. If the service restarts during processing, it picks up the saved updates in order.
 - Commands: `/new` starts a fresh chat, `/stop` stops the agent, `/help` lists them.
 - What you type in the Dreamshift app in the assistant's chat also shows in Telegram ("💻 In Dreamshift: …"), so the chat there stays whole.
 - Scheduled runs of the chat (a morning briefing) send their message to Telegram.

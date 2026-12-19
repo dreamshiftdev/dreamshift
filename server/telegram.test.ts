@@ -2,6 +2,8 @@
 // allowlist, Disconnect; plus the text rules of the shared chat core (channels.ts) that Telegram leans on.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -21,16 +23,23 @@ const TOKEN = '123456789:AAtesttokentesttokentesttokentest01';
 const calls: { method: string; body: Record<string, unknown> }[] = [];
 let queue: unknown[] = [];
 let nextId = 1;
+let blockFile = false;
 const api = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => (raw += d));
   req.on('end', () => {
+    if (req.url === `/file/bot${TOKEN}/invalid-audio`) return res.end('Not a recording.');
     const m = /^\/bot([^/]+)\/(\w+)$/.exec(req.url ?? '');
     const send = (j: unknown) => res.end(JSON.stringify(j));
     if (!m || m[1] !== TOKEN) return (res.statusCode = 401), send({ ok: false, description: 'Unauthorized' });
     const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     calls.push({ method: m[2], body });
     if (m[2] === 'getMe') return send({ ok: true, result: { id: 42, username: 'test_bot' } });
+    if (m[2] === 'getFile') {
+      if (blockFile) return;
+      if (body.file_id === 'invalid-audio') return send({ ok: true, result: { file_path: 'invalid-audio' } });
+      return send({ ok: false, description: 'Fixture: file unavailable' });
+    }
     if (m[2] === 'getUpdates') {
       const ups = queue;
       queue = [];
@@ -52,6 +61,21 @@ after(() => {
 });
 
 const msg = (from: number, text: string) => ({ update_id: nextId++, message: { message_id: nextId, chat: { id: from, type: 'private' }, from: { id: from, first_name: 'Ada', username: 'ada' }, text } });
+
+function startChild(data: string, script: string) {
+  const env = { ...process.env, TASKDESK_DATA: data, TASKDESK_SECRETS_DIR: path.join(data, 'secrets') };
+  return spawn(process.execPath, ['--input-type=module', '-e', `
+    const tg = await import('./server/telegram.ts');
+    ${script}
+  `], { env, stdio: 'inherit' });
+}
+
+async function stopChild(child: ReturnType<typeof startChild>) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, 'exit');
+  child.kill('SIGKILL');
+  await exited;
+}
 
 test('a bad token is refused before anything is saved', async () => {
   await assert.rejects(tg.setToken(null, '123:abc'), /BotFather/);
@@ -137,6 +161,107 @@ test('Disconnect drops open link codes: an old code lets nobody in on the next b
   await until('the help after the old code is answered', () => helps() > before, 3000);
   assert.deepEqual(tg.telegramStatus(null).allow, ['3003']);
   tg.telegramUnlink(null);
+});
+
+test('a received Telegram batch survives a process killed during an attachment download', async () => {
+  const data = path.join(dir, 'restart');
+  const first = msg(1001, '');
+  Object.assign(first.message, { text: undefined, caption: '/help', document: { file_id: 'restart', file_name: 'report.txt' } });
+  const second = msg(1001, '/new');
+  const before = calls.length;
+  blockFile = true;
+  queue.push(first, second);
+  const started = startChild(data, `tg.setTelegramAllow(null, ['1001']); await tg.setToken(null, ${JSON.stringify(TOKEN)});`);
+  try {
+    await until('first process is waiting on Telegram getFile', () => calls.slice(before).some((c) => c.method === 'getFile'), 8000);
+  } finally {
+    await stopChild(started);
+    blockFile = false;
+    queue = [];
+  }
+  const restartedAt = calls.length;
+  assert.equal(calls.slice(before, restartedAt).some((c) => c.method === 'getUpdates' && Number(c.body.offset) > first.update_id), false);
+  const resumed = startChild(data, 'tg.startTelegram();');
+  try {
+    const replies = () => calls.slice(restartedAt).filter((c) => c.method === 'sendMessage').map((c) => String(c.body.text));
+    await until('both Telegram messages recovered from the previous process', () => replies().some((s) => /starts a fresh chat/.test(s)), 8000);
+    assert.ok(calls.slice(restartedAt).some((c) => c.method === 'getFile' && c.body.file_id === 'restart'));
+    assert.equal(replies().filter((s) => /Write or speak to me/.test(s)).length, 1);
+    assert.ok(replies().findIndex((s) => /Write or speak to me/.test(s)) < replies().findIndex((s) => /starts a fresh chat/.test(s)));
+    await until('both recovered messages are acknowledged', () => calls.slice(restartedAt).some((c) => c.method === 'getUpdates' && c.body.offset === second.update_id + 1), 3000);
+  } finally {
+    await stopChild(resumed);
+  }
+});
+
+test('a restart keeps pending Telegram updates for the bot that received them', async () => {
+  const data = path.join(dir, 'wrong-bot');
+  const configured = startChild(data, `await tg.setToken(null, ${JSON.stringify(TOKEN)}); process.exit(0);`);
+  assert.deepEqual(await once(configured, 'exit'), [0, null]);
+  const file = path.join(data, 'channels', 'telegram', 'local', 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const update = msg(1001, '/help');
+  fs.writeFileSync(file, JSON.stringify({ ...config, allow: ['1001'], botId: '99', offset: update.update_id + 1, pending: [update] }));
+
+  const before = calls.length;
+  const resumed = startChild(data, `
+    const { until } = await import('./server/testuntil.ts');
+    tg.startTelegram();
+    await until('the token does not match the saved bot', () => tg.telegramStatus(null).state === 'error', 3000);
+  `);
+  try {
+    assert.deepEqual(await once(resumed, 'exit'), [0, null]);
+    assert.deepEqual(calls.slice(before).map((c) => c.method), ['getMe']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pending, [update]);
+  } finally {
+    await stopChild(resumed);
+  }
+});
+
+test('a failed Telegram dequeue write is retried without processing the message twice', async (t) => {
+  await tg.setToken(null, TOKEN);
+  tg.setTelegramAllow(null, ['1001']);
+  const u = msg(1001, '/help');
+  const from = calls.length;
+  const config = path.join(dir, 'data', 'channels', 'telegram', 'local', 'config.json');
+  const rename = fs.renameSync;
+  let failed = false;
+  t.mock.method(fs, 'renameSync', (source: Parameters<typeof rename>[0], dest: Parameters<typeof rename>[1]) => {
+    if (dest === config && !failed) {
+      const next = JSON.parse(fs.readFileSync(source, 'utf8'));
+      if (next.offset === u.update_id + 1 && !next.pending?.length) {
+        failed = true;
+        fs.rmSync(source);
+        throw new Error('Fixture: dequeue write failed');
+      }
+    }
+    rename(source, dest);
+  });
+  try {
+    queue.push(u);
+    await until('poller retries the durable checkpoint before asking Telegram for more', () => calls.slice(from).some((c) => c.method === 'getUpdates' && c.body.offset === u.update_id + 1), 8000);
+    assert.equal(failed, true);
+    assert.equal(calls.slice(from).filter((c) => c.method === 'sendMessage' && /Write or speak to me/.test(String(c.body.text))).length, 1);
+  } finally {
+    tg.telegramUnlink(null);
+  }
+});
+
+test('an invalid Telegram voice note still delivers its caption and the next message', async () => {
+  await tg.setToken(null, TOKEN);
+  tg.setTelegramAllow(null, ['1001']);
+  const voice = msg(1001, '');
+  Object.assign(voice.message, { text: undefined, caption: '/help', voice: { file_id: 'invalid-audio' } });
+  const before = calls.length;
+  const replies = () => calls.slice(before).filter((c) => c.method === 'sendMessage').map((c) => String(c.body.text));
+  try {
+    queue.push(voice, msg(1001, '/new'));
+    await until('the message after the invalid voice note is handled', () => replies().some((s) => /starts a fresh chat/.test(s)), 8000);
+    assert.ok(replies().some((s) => /could not load a file/.test(s)));
+    assert.ok(replies().some((s) => /Write or speak to me/.test(s)));
+  } finally {
+    tg.telegramUnlink(null);
+  }
 });
 
 test('Telegram HTML: formatting kept, everything else escaped', () => {
