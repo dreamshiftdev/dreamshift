@@ -63,10 +63,24 @@ const DATA_DIR = process.env.TASKDESK_DATA ?? homeData();
  * Chrome on purpose: the server browser is driven over the Chrome DevTools Protocol (cdpmux.ts), which only
  * Chromium-based browsers speak. It is the agents' browser, never what opens a link for the person.
  */
+/** Where Chrome or Chromium is installed, most wanted first: Windows where their installers put it, elsewhere the
+ *  Linux paths (a Mac has none of these and uses Playwright's, or TASKDESK_BROWSER_BIN). Pure, tested. */
+export function chromeCandidates(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (platform === 'win32') {
+    const under = (dir: string | undefined, name: string) => (dir ? path.win32.join(dir, name) : '');
+    return [
+      under(env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
+      under(env['ProgramFiles(x86)'], 'Google/Chrome/Application/chrome.exe'),
+      under(env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe'),
+      under(env.ProgramFiles, 'Chromium/Application/chrome.exe'),
+    ].filter(Boolean);
+  }
+  return ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome', '/opt/google/chrome/chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+}
 export function findChrome(home = os.homedir()): string | null {
   const env = process.env.TASKDESK_BROWSER_BIN;
   if (env) return fs.existsSync(env) ? env : null;
-  for (const p of ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome', '/opt/google/chrome/chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+  for (const p of chromeCandidates()) {
     if (fs.existsSync(p)) return p;
   }
   const pw = [path.join(home, '.cache/ms-playwright'), path.join(home, 'Library/Caches/ms-playwright')];
@@ -78,7 +92,7 @@ export function findChrome(home = os.homedir()): string | null {
       continue;
     }
     for (const d of dirs) {
-      for (const sub of ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-linux-arm64/chrome', 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium']) {
+      for (const sub of ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-linux-arm64/chrome', 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-win64/chrome.exe', 'chrome-win/chrome.exe']) {
         const p = path.join(base, d, sub);
         if (fs.existsSync(p)) return p;
       }

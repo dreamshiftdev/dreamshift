@@ -16,7 +16,7 @@ import type { LiveView as LiveViewT, ServerBrowser as ServerBrowserT } from './b
 // A throwaway data folder before anything reads it (people.json decides single-user or multiplayer).
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browser-test-'));
 process.env.TASKDESK_DATA = path.join(TMP, 'data');
-const { LiveView, ServerBrowser, claimTab, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
+const { LiveView, ServerBrowser, claimTab, onHandBack, chromeCandidates, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
 const { reloadPeople, isMultiplayer, PEOPLE_FILE } = await import('./people.ts');
 
 const BIN = findChrome();
@@ -54,6 +54,13 @@ async function start() {
 const until = (fn: () => boolean | Promise<boolean>, ms = 15_000) =>
   pollUntil('browser condition', fn, ms, { poll: 100 }).then(() => true, () => false);
 
+test('Chrome is looked for where each platform installs it', () => {
+  const win = chromeCandidates('win32', { ProgramFiles: 'C:\\Program Files', LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' } as NodeJS.ProcessEnv);
+  assert.ok(win.includes('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'), win.join(' '));
+  assert.ok(win.includes('C:\\Users\\a\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe'), win.join(' '));
+  assert.deepEqual(chromeCandidates('win32', {} as NodeJS.ProcessEnv), [], 'nothing guessed without its folders');
+  assert.equal(chromeCandidates('linux', {} as NodeJS.ProcessEnv)[0], '/usr/bin/google-chrome-stable');
+});
 test('address bar: http(s) only', () => {
   assert.equal(navUrl('stripe.com'), 'https://stripe.com/');
   assert.equal(navUrl('https://a.example/x?y=1'), 'https://a.example/x?y=1');
