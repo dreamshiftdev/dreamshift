@@ -631,7 +631,7 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
     WizardTitle(tr(SetupFlow.screen("invite").title), tr("Paste the invite link from your server."))
     if (joining) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            EclipseMark(size = 64.dp)
+            EclipseMark(Modifier.padding(bottom = 54.dp), size = 64.dp)
             ShimmerText(tr("Connecting to your server…"))
         }
     }

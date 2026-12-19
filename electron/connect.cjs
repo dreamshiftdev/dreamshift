@@ -184,17 +184,25 @@ function offlinePage(state) {
      left an empty window whenever the next frames came late (#1284). It only settles into place. */
   .card { width:min(420px,86vw); text-align:center; animation:in .35s ease-out }
   @keyframes in { from { transform:translateY(6px) } to { transform:none } }
-  /* Eclipse Rising, the Dreamshift icon in motion (same parts as web/css/eclipse.css): the sphere rises, the corona opens
-     and breathes. Offline, unreachable and error: the sphere stays low, no corona. */
-  .eclipse { position:relative; width:72px; height:72px; margin:0 auto 46px }
-  .eclipse .glow { position:absolute; inset:-30%; border-radius:50%; background:radial-gradient(circle, #FFF5C4 0%, #FFC24D 22%, #F56E1E 46%, #BA3410 60%, rgba(74,17,9,0) 74%); opacity:0; transform:scale(.35); animation:ec-open 2.4s cubic-bezier(.16,1,.3,1) forwards, ec-breathe 3.2s ease-in-out 2.4s infinite alternate }
-  .eclipse .win { position:absolute; inset:0; border-radius:50%; overflow:hidden }
-  .eclipse .sph { position:absolute; left:18%; top:18%; width:64%; height:64%; border-radius:50%; background:#090B12; transform:translate(-42%,120%); animation:ec-rise 2.4s cubic-bezier(.16,1,.3,1) forwards }
-  body[data-kind=offline] .eclipse .glow, body[data-kind=unreachable] .eclipse .glow, body[data-kind=error] .eclipse .glow { animation:none; opacity:.18; transform:scale(.7) }
-  body[data-kind=offline] .eclipse .sph, body[data-kind=unreachable] .eclipse .sph, body[data-kind=error] .eclipse .sph { animation:none; transform:translate(-42%,60%) }
-  @keyframes ec-rise { to { transform:translate(-14%,16%) } }
-  @keyframes ec-open { to { opacity:.95; transform:scale(1) } }
-  @keyframes ec-breathe { from { opacity:.95; transform:scale(1) } to { opacity:.78; transform:scale(1.07) } }
+  /* Eclipse Rising (same parts as web/css/eclipse.css): the real Dreamshift icon wakes up (the planet rises, the light and
+     the rim open), then four squircle waves leave it. Offline, unreachable and error: the finished icon, no waves. */
+  .eclipse { position:relative; width:72px; height:72px; margin:0 auto 72px }
+  .eclipse > * { position:absolute }
+  .eclipse svg { inset:0; width:100%; height:100%; overflow:visible; z-index:2 }
+  .eclipse .pl { transform:translate(-30px,62px); animation:ec-rise 2.8s cubic-bezier(.16,1,.3,1) forwards }
+  .eclipse .lt { opacity:0; animation:ec-show 2.6s .5s ease-out forwards } .eclipse .rm { opacity:0; animation:ec-show 2.6s 1.1s ease-out forwards }
+  .eclipse .glow { inset:-25%; border-radius:40%; background:radial-gradient(circle, rgba(245,110,30,.34), rgba(245,110,30,0) 65%); filter:blur(14px); opacity:0; animation:ec-show 2.4s 1s ease-out forwards, ec-dim 4s 3.4s ease-in-out infinite alternate }
+  .eclipse .wave { inset:0; border-radius:22.5%; border:2px solid rgba(245,110,30,.8); background:rgba(245,110,30,.07); opacity:0; z-index:1; animation:ec-wave 3.2s cubic-bezier(.2,.6,.3,1) infinite backwards }
+  .eclipse .wave:nth-of-type(2) { animation-delay:2.6s } .eclipse .wave:nth-of-type(3) { animation-delay:3.4s } .eclipse .wave:nth-of-type(4) { animation-delay:4.2s } .eclipse .wave:nth-of-type(5) { animation-delay:5s }
+  body[data-kind=offline] .eclipse .wave, body[data-kind=unreachable] .eclipse .wave, body[data-kind=error] .eclipse .wave,
+  body[data-kind=offline] .eclipse .glow, body[data-kind=unreachable] .eclipse .glow, body[data-kind=error] .eclipse .glow { display:none }
+  body[data-kind=offline] .eclipse .pl, body[data-kind=unreachable] .eclipse .pl, body[data-kind=error] .eclipse .pl { animation:none; transform:none }
+  body[data-kind=offline] .eclipse .lt, body[data-kind=unreachable] .eclipse .lt, body[data-kind=error] .eclipse .lt,
+  body[data-kind=offline] .eclipse .rm, body[data-kind=unreachable] .eclipse .rm, body[data-kind=error] .eclipse .rm { animation:none; opacity:1 }
+  @keyframes ec-rise { to { transform:translate(0,0) } }
+  @keyframes ec-show { to { opacity:1 } }
+  @keyframes ec-dim { from { opacity:1 } to { opacity:.55 } }
+  @keyframes ec-wave { 0% { opacity:.85; transform:scale(1) } 100% { opacity:0; transform:scale(2.7) } }
   h1 { font-size:17px; font-weight:600; margin:0 0 6px }
   p { margin:0; color:var(--muted) }
   .next { margin-top:18px; font-size:12.5px; color:var(--muted); min-height:19px; font-variant-numeric:tabular-nums }
@@ -218,11 +226,11 @@ function offlinePage(state) {
   body[data-kind=noservice] #r, body[data-kind=noservice] .next, body[data-kind=joining] #r { display:none }
   body[data-kind=connecting] form,
   body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { visibility:hidden }
-  @media (prefers-reduced-motion: reduce) { .eclipse .glow, .eclipse .sph, .shim { animation:none !important } .eclipse .glow { opacity:.95; transform:scale(1) } .eclipse .sph { transform:translate(-14%,16%) } body[data-kind=offline] .eclipse .glow, body[data-kind=unreachable] .eclipse .glow, body[data-kind=error] .eclipse .glow { opacity:.18; transform:scale(.7) } body[data-kind=offline] .eclipse .sph, body[data-kind=unreachable] .eclipse .sph, body[data-kind=error] .eclipse .sph { transform:translate(-42%,60%) } .shim { -webkit-text-fill-color:currentColor; background:none } }
+  @media (prefers-reduced-motion: reduce) { .eclipse .pl, .eclipse .lt, .eclipse .rm, .eclipse .glow, .shim { animation:none !important } .eclipse .pl { transform:none } .eclipse .lt, .eclipse .rm, .eclipse .glow { opacity:1 } .eclipse .wave { display:none } .shim { -webkit-text-fill-color:currentColor; background:none } }
 </style></head><body>
 <div class="drag"></div>
 <div class="card" role="status" aria-live="polite">
-  <div class="eclipse" aria-hidden="true"><div class="glow"></div><div class="win"><div class="sph"></div></div></div>
+  <div class="eclipse" aria-hidden="true"><div class="glow"></div><svg viewBox="0 0 100 100"><defs><clipPath id="sq"><rect width="100" height="100" rx="22.5"/></clipPath><radialGradient id="bg" cx="68%" cy="28%" r="92%"><stop offset="0" stop-color="#FFF5C4"/><stop offset=".18" stop-color="#FFC24D"/><stop offset=".44" stop-color="#F56E1E"/><stop offset=".74" stop-color="#BA3410"/><stop offset="1" stop-color="#4A1109"/></radialGradient><radialGradient id="sn" cx="70%" cy="27%" r="42%"><stop offset="0" stop-color="#fff"/><stop offset=".28" stop-color="#FFE68C" stop-opacity=".96"/><stop offset=".62" stop-color="#FF8424" stop-opacity=".52"/><stop offset="1" stop-color="#F56E1E" stop-opacity="0"/></radialGradient><radialGradient id="pn" cx="34%" cy="66%" r="76%"><stop offset="0" stop-color="#171A29"/><stop offset=".46" stop-color="#090B12"/><stop offset=".82" stop-color="#04050A"/><stop offset="1" stop-color="#020205"/></radialGradient><radialGradient id="bl" cx="76%" cy="24%" r="40%"><stop offset="0" stop-color="#FFAE42" stop-opacity=".26"/><stop offset=".45" stop-color="#D94C18" stop-opacity=".1"/><stop offset="1" stop-color="#020205" stop-opacity="0"/></radialGradient><linearGradient id="rm" x1="18" y1="82" x2="84" y2="16" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5C2012" stop-opacity=".55"/><stop offset=".4" stop-color="#D9541A" stop-opacity=".82"/><stop offset=".72" stop-color="#FFA436"/><stop offset=".92" stop-color="#FFE89E"/><stop offset="1" stop-color="#fff"/></linearGradient><clipPath id="pc"><circle cx="48" cy="52" r="35"/></clipPath><filter id="bf" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3.2"/></filter></defs><g clip-path="url(#sq)"><rect width="100" height="100" fill="url(#bg)"/><g transform="translate(-33 5) scale(1.38)"><circle class="lt" cx="68" cy="29" r="32" fill="url(#sn)" filter="url(#bf)"/><circle class="lt" cx="49" cy="51" r="36.6" fill="none" stroke="#FFDC82" stroke-width="3.6" opacity=".68" filter="url(#bf)"/><g class="pl"><g clip-path="url(#pc)"><circle cx="48" cy="52" r="35" fill="url(#pn)"/><circle cx="48" cy="52" r="35" fill="url(#bl)"/></g><circle class="rm" cx="48" cy="52" r="34.6" fill="none" stroke="url(#rm)" stroke-width="1.8"/></g></g></g><rect x=".5" y=".5" width="99" height="99" rx="22" fill="none" stroke="rgba(255,255,255,.16)" stroke-width=".9"/></svg><div class="wave"></div><div class="wave"></div><div class="wave"></div><div class="wave"></div></div>
   <h1 id="t"></h1><p id="b"></p>
   <div class="checks" id="k" hidden></div>
   <div class="next" id="n"></div>

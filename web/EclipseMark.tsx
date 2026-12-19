@@ -1,9 +1,11 @@
-// Eclipse Rising: the Dreamshift icon in motion, for the screens where the app connects to a server (web/css/eclipse.css).
-// It is a picture, never the only sign of waiting: the shimmering line of text under it stays (docs/ui.md).
+// Eclipse Rising: the real Dreamshift icon wakes up (the planet rises into it, the light and the rim open) and then
+// squircle waves leave it, one after the other (web/css/eclipse.css). Shown where the app connects to a server. It is a
+// picture, never the only sign of waiting: the shimmering line of text under it stays (docs/ui.md "Loading and motion").
+import { DreamshiftMark } from './Logo.tsx';
 import { useT } from './i18n.ts';
 
-/** `connecting` plays the rise and then breathes; `connected` flares one ring; `idle` is the sphere low, no corona. */
-export function EclipseMark({ size = 72, state = 'connecting' }: { size?: number; state?: 'connecting' | 'connected' | 'idle' }) {
+/** `connecting` plays the whole thing; `idle` is the finished icon, no waves (cannot connect). */
+export function EclipseMark({ size = 72, state = 'connecting' }: { size?: number; state?: 'connecting' | 'idle' }) {
   const tr = useT();
   return (
     <div
@@ -14,8 +16,11 @@ export function EclipseMark({ size = 72, state = 'connecting' }: { size?: number
       aria-label={tr('Loading…')}
     >
       <div className="eclipse-glow" />
-      <div className="eclipse-window"><div className="eclipse-sphere" /></div>
-      <div className="eclipse-flare" />
+      <DreamshiftMark className="eclipse-icon" animate />
+      <div className="eclipse-wave" />
+      <div className="eclipse-wave" />
+      <div className="eclipse-wave" />
+      <div className="eclipse-wave" />
     </div>
   );
 }
