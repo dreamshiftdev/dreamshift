@@ -141,8 +141,12 @@ final class ChatListTests: XCTestCase {
         let dragPt = w.frame.height * 0.25
         var shifts: [CGFloat] = []
         var spreads: [CGFloat] = []
+        var under: [String] = []
+        let startY = w.frame.minY + w.frame.height * 0.35
         for _ in 0 ..< 6 {
             let before = visibleTexts(app)
+            // What the finger lands on: the texts within 30 pt of the start point (for the log).
+            under.append(before.filter { abs($0.value - startY) < 30 }.keys.map { String($0.prefix(24)) }.sorted().joined(separator: "|"))
             w.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.35))
                 .press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0.3)
             sleep(1)
@@ -152,13 +156,13 @@ final class ChatListTests: XCTestCase {
             shifts.append(deltas[deltas.count / 2])
             spreads.append((deltas.last ?? 0) - (deltas.first ?? 0))
         }
-        print("T10 \(name): drag \(Int(dragPt)) pt, shifts \(shifts.map { Int($0) }), spreads \(spreads.map { Int($0) })")
+        print("T10 \(name): drag \(Int(dragPt)) pt, shifts \(shifts.map { Int($0) }), spreads \(spreads.map { Int($0) }), under \(under)")
         XCTAssertGreaterThanOrEqual(shifts.count, 4, "\(name): enough drags with rows seen before and after")
         guard !shifts.isEmpty else { return }
         for sp in spreads { XCTAssertLessThan(sp, 4, "\(name): rows in view moved apart: \(spreads.map { Int($0) })") }
         let mid = shifts.sorted()[shifts.count / 2]
         for s in shifts {
-            XCTAssertLessThan(abs(s - mid), 24, "\(name): shifts \(shifts.map { Int($0) }) for \(Int(dragPt)) pt drags")
+            XCTAssertLessThan(abs(s - mid), 24, "\(name): shifts \(shifts.map { Int($0) }) for \(Int(dragPt)) pt drags, under \(under)")
         }
         XCTAssertLessThan(abs(mid - dragPt), 48, "\(name): text moved \(Int(mid)) pt for a \(Int(dragPt)) pt drag")
     }
