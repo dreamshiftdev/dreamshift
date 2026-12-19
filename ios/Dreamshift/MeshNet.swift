@@ -135,6 +135,11 @@ enum MeshNet {
                 watchNetwork()
                 let key = readKey(server) ?? ""
                 let dir = stateDir(server)
+                // Without a join key the node can only reconnect with its saved state file (a restored phone whose
+                // Application Support folder was not backed up must pair again instead of hanging on login).
+                if key.isEmpty && !FileManager.default.fileExists(atPath: dir.appendingPathComponent("tailscaled.state").path) {
+                    return done(.failure(APIError.meshRemoved))
+                }
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 // The interface the node binds to is the process's (the engine's netmon), not the node's: name the
                 // phone's current one, else a node started after a network change in the background binds to the
@@ -142,7 +147,10 @@ enum MeshNet {
                 if let primary = currentPrimary() { MobileNetworkChanged(primary, "") }
                 var err: NSError?
                 let json = MobileStart(server.control, key, dir.path, hostname, server.target, &err)
-                if let err { return done(.failure(APIError.mesh(err.localizedDescription))) }
+                if let err {
+                    if isRemovedError(err.localizedDescription) { return done(.failure(APIError.meshRemoved)) }
+                    return done(.failure(APIError.mesh(err.localizedDescription)))
+                }
                 guard let e = endpoint(from: json) else { return done(.failure(APIError.mesh(tr("unexpected answer from the network")))) }
                 let stopNow = lock.withLock { () -> Bool in
                     running = e; runningFor = server; failingSince = nil
@@ -254,6 +262,19 @@ enum MeshNet {
     /// Posted on the main queue after the node was told of a network change: the list and the open chat load at once
     /// (and a few times more while the new path forms), so the app does not stay "offline" until its next poll.
     static let changed = Notification.Name("dev.taskdesk.mesh.changed")
+    /// Posted on the main queue when the server's network says this device was removed (meshclient.ErrRemoved or proxy
+    /// 502 `X-Taskdesk-Net-Error: removed`). `userInfo["serverId"]` names the server id to disconnect.
+    static let removed = Notification.Name("dev.taskdesk.mesh.removed")
+
+    static func isRemovedError(_ message: String) -> Bool {
+        message.localizedCaseInsensitiveContains("device removed from the network")
+    }
+
+    static func notifyRemoved(serverId: String) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: removed, object: nil, userInfo: ["serverId": serverId])
+        }
+    }
 
     /// Watches the phone's network while the app runs (started with the first node). The node itself learns little of
     /// the phone's network from inside the app (Android: nothing), and a node left on a network that is gone hangs:

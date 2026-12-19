@@ -69,7 +69,7 @@ export function register(router: Router) {
         const rows = devices.map((d) => ({ ...d, place: placeOfDevice(ctx.person, d.name, d.id) }));
         const names = deviceLabels(rows.map((d) => ({ name: d.name, kind: d.kind, first: !!d.place })), personName(ctx.person), getSettings().language);
         const shownName = (d: (typeof rows)[number], i: number) => customDeviceName(ctx, d.id) ?? (d.place ? macCustomName(ctx.person, d.id) : null) ?? names[i];
-        return json(res, 200, { on: !!cfg, control: cfg?.control ?? null, devices: rows.map((d, i) => ({ ...d, name: shownName(d, i), ...(d.id === self ? { self: true } : {}) })) });
+        return json(res, 200, { on: !!cfg, control: cfg?.control ?? null, devices: rows.map(({ ips: _ips, ...d }, i) => ({ ...d, name: shownName(rows[i], i), ...(d.id === self ? { self: true } : {}) })) });
       }
       if (method === 'POST' && parts[2] === 'join' && parts.length === 3) {
         const body = (await readBody(req)) as { kind?: unknown; claim?: unknown; key?: unknown };

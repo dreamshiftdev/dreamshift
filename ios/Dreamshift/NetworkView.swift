@@ -16,6 +16,7 @@ struct NetworkSections: View {
     /// The Dreamshift network as loaded here (a new device after a code): My devices above shows it too.
     var onMesh: (MeshPage) -> Void = { _ in }
     @State private var advanced = false
+    @State private var confirmDisconnect = false
     /// The Dreamshift network (GET /api/mesh): on or off, and the devices (a new one ends the code below).
     @State private var mesh: MeshPage?
     @State private var error: String?
@@ -45,6 +46,20 @@ struct NetworkSections: View {
                 await load()
             }
             .onChange(of: reload) { _, _ in Task { await load() } }
+            Section {
+                Button(tr("Disconnect"), role: .destructive) { confirmDisconnect = true }
+            }
+            .confirmationDialog(Host.isServer ? tr("Disconnect from the server?") : tr("Disconnect from Dreamshift?"), isPresented: $confirmDisconnect, titleVisibility: .visible) {
+                Button(tr("Disconnect"), role: .destructive) {
+                    let wasLast = store.servers.count <= 1
+                    store.unpair(tellServer: !store.offline)
+                    if wasLast { dismiss() }
+                }
+            } message: {
+                Text(Host.isServer
+                     ? tr("Your chats stay on the server. Connect this {device} again, or to another server, any time.", ["device": Device.name])
+                     : tr("Your chats stay in Dreamshift. Connect this {device} again, or to another server, any time.", ["device": Device.name]))
+            }
         }
     }
 

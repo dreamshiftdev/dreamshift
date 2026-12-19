@@ -104,6 +104,11 @@ struct SetupWizardView: View {
             .navigationDestination(isPresented: $scanning) { PairView() }
         }
         .onAppear(perform: start)
+        .onChange(of: store.disconnectNotice) { _, notice in
+            guard let notice else { return }
+            joinError = notice
+            if flow.at != .invite && flow.at != .progress { jump(.invite) }
+        }
         .onChange(of: engine.model) { _, m in modelChanged(m) }
         .onChange(of: engine.watch?.phase) { _, _ in reported() }
         // The new server's join code: joined only on the person's yes, named with its address.
@@ -120,11 +125,16 @@ struct SetupWizardView: View {
 
     // MARK: The flow
 
-    /// A setup that already runs (the app was closed meanwhile) opens at its progress.
+    /// A setup that already runs (the app was closed meanwhile) opens at its progress; a removed device jumps to invite.
     private func start() {
         guard !started else { return }
         started = true
-        if engine.hasSetup || engine.model?.creating == true { flow = SetupFlow.begin(ctx, at: ScreenId.progress.rawValue) }
+        if engine.hasSetup || engine.model?.creating == true {
+            flow = SetupFlow.begin(ctx, at: ScreenId.progress.rawValue)
+        } else if let notice = store.disconnectNotice {
+            joinError = notice
+            flow = SetupFlow.jump(flow, to: .invite, commit: false)
+        }
     }
 
     private func go(_ patch: SetupFlow.Answers = SetupFlow.Answers()) {

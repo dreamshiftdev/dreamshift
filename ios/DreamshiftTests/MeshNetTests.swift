@@ -256,4 +256,52 @@ final class MeshNetTests: XCTestCase {
         MeshNet.answered()
         XCTAssertEqual(MeshNet.state, .ready)
     }
+
+    /// `GET /api/mesh` automatically adds `?self=<node IP>` once the node is running so the server marks this phone as
+    /// "This device" and Environments never lists the phone twice.
+    func testFreshAddsSelfIPOnMeshEndpoint() throws {
+        let p = try XCTUnwrap(join("control=https://mesh.example.com&target=taskdesk:5272&key=\(key)&token=\(token)"))
+        let api = API(pairing: p)
+        let secret = String(repeating: "ef", count: 32)
+        MeshNet.setCurrentForTests(MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: secret, ip: "100.64.0.7"), server: p.mesh)
+
+        let meshReq = api.fresh(try XCTUnwrap(api.request("/api/mesh")))
+        XCTAssertEqual(meshReq.url?.absoluteString, "http://127.0.0.1:50123/api/mesh?self=100.64.0.7")
+
+        let explicit = api.fresh(try XCTUnwrap(api.request("/api/mesh?self=100.64.0.9")))
+        XCTAssertEqual(explicit.url?.absoluteString, "http://127.0.0.1:50123/api/mesh?self=100.64.0.9")
+
+        let other = api.fresh(try XCTUnwrap(api.request("/api/tasks")))
+        XCTAssertEqual(other.url?.absoluteString, "http://127.0.0.1:50123/api/tasks")
+    }
+
+    /// A 502 with `X-Taskdesk-Net-Error: removed` fails immediately with `.meshRemoved` (no retry) and notifies Store.
+    func testRemovedProxyAnswerDoesNotRetry() async throws {
+        let p = try XCTUnwrap(join("control=https://mesh.example.com&target=taskdesk:5272&key=\(key)&token=\(token)"))
+        let api = API(pairing: p)
+        let secret = String(repeating: "ef", count: 32)
+        MeshNet.setCurrentForTests(MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: secret, ip: "100.64.0.7"), server: p.mesh)
+
+        XCTAssertTrue(MeshNet.isRemovedError("meshclient: device removed from the network"))
+        XCTAssertFalse(MeshNet.isRemovedError("meshclient: joining the mesh: context deadline exceeded"))
+
+        var tries = 0
+        let expect = expectation(description: "removed notification")
+        let obs = NotificationCenter.default.addObserver(forName: MeshNet.removed, object: nil, queue: .main) { note in
+            if note.userInfo?["serverId"] as? String == p.id { expect.fulfill() }
+        }
+        defer { NotificationCenter.default.removeObserver(obs) }
+
+        do {
+            _ = try await api.perform({ api.request("/api/tasks") }) { req in
+                tries += 1
+                let http = HTTPURLResponse(url: req.url!, statusCode: 502, httpVersion: "HTTP/1.1", headerFields: ["X-Taskdesk-Net-Error": "removed"])!
+                return (Data(), http)
+            }
+            XCTFail("expected APIError.meshRemoved")
+        } catch APIError.meshRemoved {
+            XCTAssertEqual(tries, 1, "a removed device must not retry")
+        }
+        await fulfillment(of: [expect], timeout: 2)
+    }
 }

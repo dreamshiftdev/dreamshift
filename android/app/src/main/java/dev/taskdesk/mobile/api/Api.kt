@@ -22,7 +22,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class ApiException(val code: Int, message: String, val body: String? = null) : Exception(message)
+class ApiException(val code: Int, message: String, val body: String? = null, val removed: Boolean = false) : Exception(message)
 
 /**
  * The phone listener's calls (server/mobile.ts; the same allowlist as the iPhone app, ios/Dreamshift/API.swift):
@@ -170,14 +170,21 @@ class Api(private val pairing: Pairing) {
                 val failure: ConnectionRules.Failure = try {
                     // Waits for the node's shared start, at most the time this request has left.
                     val left = ConnectionRules.budget(method) - (System.currentTimeMillis() - first)
-                    val base = mesh?.let { "http://" + MeshNode.ensure(it, null, within = maxOf(left, 5_000L)).listen } ?: pairing.baseUrl
-                    val b = Request.Builder().url(base + path).authorized().method(method, body)
+                    val node = mesh?.let { MeshNode.ensure(it, null, within = maxOf(left, 5_000L)) }
+                    val base = node?.let { "http://" + it.listen } ?: pairing.baseUrl
+                    val reqPath = if (path == "/api/mesh" && !node?.ip.isNullOrEmpty()) "/api/mesh?self=${enc(node!!.ip)}" else path
+                    val b = Request.Builder().url(base + reqPath).authorized().method(method, body)
                     if (ifNoneMatch != null) b.header("If-None-Match", ifNoneMatch)
                     if (sendKey != null) b.header("Idempotency-Key", sendKey)
                     val res = http.newCall(b.build()).execute()
                     if (res.code == 502 && mesh != null) {
                         val h = res.header(NET_ERROR_HEADER)
                         res.close()
+                        if (h == "removed") {
+                            ErrorLog.add("$where: device removed from the Dreamshift network")
+                            MeshNode.notifyRemoved(mesh)
+                            throw ApiException(0, tr("This device was removed from the Dreamshift network. Connect it again to continue."), removed = true)
+                        }
                         ErrorLog.add("$where: HTTP 502 from the Dreamshift network (${h ?: "no detail"})")
                         MeshNode.noAnswer()
                         ConnectionRules.failureOfProxyAnswer(h)
@@ -189,6 +196,10 @@ class Api(private val pairing: Pairing) {
                     }
                 } catch (e: MeshNode.StartException) {
                     ErrorLog.add("$where: the Dreamshift network did not start (${e.message})")
+                    if (e.removed) {
+                        if (mesh != null) MeshNode.notifyRemoved(mesh)
+                        throw ApiException(0, e.message ?: tr("This device was removed from the Dreamshift network. Connect it again to continue."), removed = true)
+                    }
                     if (e.left) throw ApiException(0, e.message ?: awayMessage())
                     ConnectionRules.Failure.START
                 } catch (e: IOException) {

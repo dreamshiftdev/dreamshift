@@ -108,9 +108,18 @@ object MeshNode {
     /** The secret of the running node for this link (null when it is not running). */
     fun secretFor(link: MeshLink): String? = running?.takeIf { runningFor == link }?.secret
 
-    /** The node did not start. `left`: it never can without a new invite link (its keys are gone), so a request does
-     *  not wait for it; else a request waits and asks again (ConnectionRules, failure "start"). */
-    class StartException(message: String, val left: Boolean = false) : IOException(message)
+    /** The node did not start. `left`: it never can without a new invite link (its keys are gone or the server removed
+     *  this device), so a request does not wait for it; `removed`: the server removed this device and Store should
+     *  disconnect from it right away. */
+    class StartException(message: String, val left: Boolean = false, val removed: Boolean = false) : IOException(message)
+
+    fun isRemovedError(message: String?): Boolean =
+        message?.contains("device removed from the network", ignoreCase = true) == true
+
+    private val removedEvents = MutableSharedFlow<MeshLink>(extraBufferCapacity = 4)
+    /** Emitted when the coordination server says this device was removed from a server's network. */
+    val deviceRemoved: SharedFlow<MeshLink> = removedEvents
+    fun notifyRemoved(link: MeshLink) { removedEvents.tryEmit(link) }
 
     /** The node's state for requests: stopped, starting, ready, or recovering (requests got no answer a moment ago,
      *  or the phone's network just changed: they wait and go out again). */
@@ -152,7 +161,7 @@ object MeshNode {
         if (running != null) stopLocked()
         val dir = stateDir(home, link)
         // Without a key the node can only come back with its saved keys; never wait for a login that cannot come.
-        if (key.isNullOrEmpty() && dir.list().isNullOrEmpty()) throw StartException(tr("This phone has left the Dreamshift network. Connect it again."), left = true)
+        if (key.isNullOrEmpty() && dir.list().isNullOrEmpty()) throw StartException(tr("This device was removed from the Dreamshift network. Connect it again to continue."), left = true, removed = true)
         dir.mkdirs()
         // The interface the node binds to is the process's (the engine's netmon), not the node's: name the phone's
         // current one, else a node started after a network change in the background binds to the interface that is
@@ -161,6 +170,9 @@ object MeshNode {
         val text = try {
             engine.start(link.control, key.orEmpty(), dir.path, hostname(), link.target)
         } catch (e: Exception) {
+            if (isRemovedError(e.message)) {
+                throw StartException(tr("This device was removed from the Dreamshift network. Connect it again to continue."), left = true, removed = true)
+            }
             // gomobile turns a Go error into an Exception; its text names no secret.
             throw StartException(tr("Cannot connect to the Dreamshift network: {error}", "error" to e.message))
         }

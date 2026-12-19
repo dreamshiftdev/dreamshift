@@ -5,6 +5,7 @@ import SwiftUI
 struct DevicesView: View {
     @EnvironmentObject var store: Store
     @State private var mesh: MeshPage?
+    @State private var meshLoaded = false
     @State private var places: [PlaceItem]?
     @State private var placesLoaded = false
     @State private var removing: MeshDevice?
@@ -46,7 +47,7 @@ struct DevicesView: View {
         // Add sits in the navigation bar like every other page's add (Team, Accounts, Passwords): the system's own
         // Liquid Glass button, never a styled button inside the list.
         .toolbar { ToolbarItem(placement: .primaryAction) { addMenu } }
-        .task(id: store.pairing?.id) { selected = nil; computerSent = false; await load() }
+        .task(id: store.pairing?.id) { selected = nil; computerSent = false; meshLoaded = false; placesLoaded = false; await load() }
         .refreshable { reloadNetwork += 1; await load() }
         .confirmationDialog(removing.map { tr("Remove {name}?", ["name": $0.name]) } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { d in
             Button(tr("Remove"), role: .destructive) { Task { await remove(d) } }
@@ -102,8 +103,13 @@ struct DevicesView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Close")) { fullMap = false } } }
             }
         }
-        .confirmationDialog(tr("Remove this server?"), isPresented: Binding(get: { removingServer != nil }, set: { if !$0 { removingServer = nil } }), titleVisibility: .visible, presenting: removingServer) { id in
-            Button(tr("Remove"), role: .destructive) { store.removeServer(id); removingServer = nil }
+        .confirmationDialog(removingServerTitle, isPresented: Binding(get: { removingServer != nil }, set: { if !$0 { removingServer = nil } }), titleVisibility: .visible, presenting: removingServer) { id in
+            Button(tr("Remove"), role: .destructive) {
+                store.removeServer(id, tellServer: !store.offline)
+                removingServer = nil
+            }
+        } message: { id in
+            Text(removingServerMessage(id))
         }
         .alert(renaming.map { tr("Rename {name}", ["name": $0.name]) } ?? "", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { d in
             TextField(tr("Name"), text: $renameText)
@@ -149,7 +155,7 @@ struct DevicesView: View {
 
     @ViewBuilder
     private var deviceGroupsContent: some View {
-        if (places != nil || placesLoaded), mesh != nil {
+        if (places != nil || placesLoaded), (mesh != nil || meshLoaded) {
             let current: [EnvDevice] = devices
             Section {
                 EnvMapView(devices: current, selected: $selected, onExpand: { fullMap = true })
@@ -296,7 +302,21 @@ struct DevicesView: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func canForget(_ id: String) -> Bool { id != store.pairing?.id }
+    private func canForget(_ id: String) -> Bool { true }
+    private var removingServerTitle: String {
+        guard let id = removingServer,
+              let idx = store.servers.firstIndex(where: { $0.id == id }) else { return tr("Remove this server?") }
+        return tr("Remove {name}?", ["name": Servers.labels(store.servers)[idx]])
+    }
+    private func removingServerMessage(_ id: String) -> String {
+        if store.servers.count <= 1 {
+            return tr("Your chats stay on the server. This phone forgets it and shows the connect screen; connect again any time.")
+        }
+        if id == store.pairing?.id {
+            return tr("Your chats stay on the server. This phone forgets it and switches to the next server in the list.")
+        }
+        return tr("Your chats stay on the server. This phone forgets it; connect again any time.")
+    }
     private func deviceActions(_ device: EnvDevice) -> [EnvMap.Action] {
         EnvMap.actionsFor(device, admin: admin, canForget: canForget)
     }
@@ -424,7 +444,8 @@ struct DevicesView: View {
     }
 
     private func loadMesh() async {
-        guard let api = store.api else { return }
+        guard let api = store.api else { meshLoaded = true; return }
+        defer { meshLoaded = true }
         do { mesh = try await api.mesh(); error = nil } catch { self.error = error.localizedDescription }
     }
 

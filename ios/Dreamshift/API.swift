@@ -1506,7 +1506,7 @@ struct Pairing: Equatable {
 // MARK: - Client
 
 enum APIError: LocalizedError {
-    case notPaired, http(Int, String), offline(String), viewOnly, mesh(String)
+    case notPaired, http(Int, String), offline(String), viewOnly, mesh(String), meshRemoved
     var errorDescription: String? {
         switch self {
         case .notPaired: return tr("Not connected yet.")
@@ -1516,6 +1516,7 @@ enum APIError: LocalizedError {
             // error log (Settings › Maintenance › Bug reports), not in front of the person.
             return Host.isServer ? tr("The server is not reachable right now. Check your phone's connection.") : tr("Dreamshift is not reachable right now. Check your phone's connection.")
         case let .mesh(msg): return tr("Cannot connect to the Dreamshift network: {error}", ["error": msg])
+        case .meshRemoved: return tr("This device was removed from the Dreamshift network. Connect it again to continue.")
         case .viewOnly: return Host.isServer ? tr("Offline: view only. Nothing is sent until the server is reachable again.") : tr("Offline: view only. Nothing is sent until Dreamshift is reachable again.")
         }
     }
@@ -1580,11 +1581,17 @@ struct API {
     }
 
     /// A request built earlier (a picture's, before the node restarted) against the node's current port and secret.
+    /// For `GET /api/mesh`, also adds `?self=<node IP>` once the node is up so the server marks this phone as "This device".
     func fresh(_ r: URLRequest) -> URLRequest {
         guard pairing.mesh != nil, let e = MeshNet.current, let url = r.url, var c = URLComponents(url: url, resolvingAgainstBaseURL: true),
               let base = e.baseURL, let b = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return r }
         c.host = b.host
         c.port = b.port
+        if c.path == "/api/mesh", !e.ip.isEmpty, !(c.queryItems?.contains { $0.name == "self" } ?? false) {
+            var items = c.queryItems ?? []
+            items.append(URLQueryItem(name: "self", value: e.ip))
+            c.queryItems = items
+        }
         var out = r
         out.url = c.url
         out.setValue(e.secret, forHTTPHeaderField: MeshNet.header)
@@ -1635,8 +1642,12 @@ struct API {
                 let (data, resp) = try await send(r)
                 guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                 if http.statusCode == 502, mesh != nil {
-                    // The node's own proxy: no path to the server, or the connection to it broke.
+                    // The node's own proxy: removed from the network, no path to the server, or the connection broke.
                     let kind = http.value(forHTTPHeaderField: "X-Taskdesk-Net-Error")
+                    if kind == "removed" {
+                        ErrorLog.add("\(method) \(path): device removed from the Dreamshift network") // i18n-ignore: log line
+                        throw APIError.meshRemoved
+                    }
                     failure = ConnectionRules.failure(ofProxyAnswer: kind)
                     last = "502 \(kind ?? "")"
                 } else {
@@ -1648,6 +1659,10 @@ struct API {
             } catch {
                 // The caller went away (a view's task ended): no more tries.
                 if Task.isCancelled { throw CancellationError() }
+                if case APIError.meshRemoved = error {
+                    MeshNet.notifyRemoved(serverId: pairing.id)
+                    throw error
+                }
                 guard let f = ConnectionRules.failure(of: error) else { throw error }
                 failure = f
                 last = (error as? APIError).flatMap(\.errorDescription) ?? error.localizedDescription

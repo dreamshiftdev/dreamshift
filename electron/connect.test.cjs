@@ -346,10 +346,14 @@ test('the demo: Try the demo (D) and Leave the demo are the app’s own actions,
 });
 
 test('no start page text sends the person to Tailscale or another way in (the Dreamshift network is the one way)', () => {
-  for (const kind of ['connecting', 'starting', 'noservice', 'meshdown', 'joining', 'offline', 'unreachable', 'error']) {
+  for (const kind of ['connecting', 'starting', 'noservice', 'meshdown', 'removed', 'joining', 'offline', 'unreachable', 'error']) {
     const s = c.pageState({ url: 'https://taskdesk.example.com', reason: { kind }, mac: false });
     assert.doesNotMatch(`${s.title} ${s.body}`, /Tailscale|tailnet/i, kind);
   }
+  const rem = c.pageState({ url: 'http://127.0.0.1:31234', reason: { kind: 'removed' }, mac: true, mesh: { target: 'taskdesk.mesh.internal:80' } });
+  assert.equal(rem.kind, 'removed');
+  assert.equal(rem.ask, true);
+  assert.match(rem.title, /removed from the Dreamshift network/i);
 });
 
 test('connecting shows a single shimmering "Connecting to Dreamshift" line paced to the icon pulse without timer resets', () => {

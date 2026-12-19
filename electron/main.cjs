@@ -1627,10 +1627,15 @@ async function load() {
   stopWatchStart();
   let status = null;
   let answered = false;
+  let removed = false;
   try {
     await withTimeout(ensureMesh(), connect.MESH_WAIT_MS);
     if (!verifyLocalOwner()) throw new Error('Local service is not ready');
     const res = await fetch(`${URL}/`, { method: 'GET', headers: meshHeaders(), cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) });
+    if (res.status === 502 && MESH && res.headers.get('x-taskdesk-net-error') === 'removed') {
+      removed = true;
+      throw new Error('device removed');
+    }
     if (!res.ok) {
       status = res.status;
       throw new Error(String(res.status));
@@ -1645,6 +1650,10 @@ async function load() {
     showingOffline = false;
     void checkServiceVersion();
   } catch (err) {
+    if (removed || err?.removed) {
+      if (win) showOffline(connect.pageState({ url: URL, reason: { kind: 'removed' }, mac: MAC, mesh: MESH }));
+      return;
+    }
     // The service answered the app but the window's own load failed: after a service swap (#1422) Chromium kept a dead
     // connection to it and every load hung. Drop the window's connections, so the next try opens fresh ones.
     if (answered) {

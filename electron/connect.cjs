@@ -86,6 +86,10 @@ const TEXT = {
     title: 'Can’t reach the Dreamshift server',
     body: 'Your network is on, but the server does not answer over the Dreamshift network. Your chats keep running on the server.',
   },
+  removed: {
+    title: 'This computer was removed from the Dreamshift network',
+    body: 'Paste a new invite link from Settings › Environments › Add › Add computer on a device that is in already, or run sudo taskdesk-join on the server.',
+  },
   joining: { title: 'Connecting to the Dreamshift network…', body: 'This computer is connecting to your server’s network. This takes a few seconds.' },
   offline: { title: 'You are offline', body: 'Dreamshift connects again by itself when your network is back. Your chats keep running on the server.' },
   unreachable: {
@@ -141,7 +145,7 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, changi
     // too), unless the app runs its own service (Linux with no server set); on the Mac when the person chose File ›
     // Server › Add Server… (or the welcome tour's "Dreamshift is already on it", both call changeServer), or opened an invite link.
     // Otherwise the app shows its own local service.
-    ask: ask ?? ((!mac && !selfService) || changing),
+    ask: ask ?? ((!mac && !selfService) || changing || reason.kind === 'removed'),
     // Add Server… can be left again: Cancel goes back to the server this app showed.
     cancel: Boolean(changing),
     server: url,
@@ -223,7 +227,7 @@ function offlinePage(state) {
   form button { margin-top:0 }
   .alt { margin-top:18px; font-size:12.5px }
   button.alt-btn { margin-top:8px; background:transparent; color:var(--ink); border:1px solid var(--line) }
-  body[data-kind=noservice] #r, body[data-kind=noservice] .next, body[data-kind=joining] #r { display:none }
+  body[data-kind=noservice] #r, body[data-kind=noservice] .next, body[data-kind=removed] #r, body[data-kind=removed] .next, body[data-kind=joining] #r { display:none }
   body[data-kind=connecting] .next, body[data-kind=connecting] form,
   body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { display:none }
   @media (prefers-reduced-motion: reduce) { .eclipse .pl, .eclipse .lt, .eclipse .rm, .eclipse .glow, .shim { animation:none !important } .eclipse .pl { transform:none } .eclipse .lt, .eclipse .rm, .eclipse .glow { opacity:1 } .eclipse .wave { display:none } .shim { -webkit-text-fill-color:currentColor; background:none } }

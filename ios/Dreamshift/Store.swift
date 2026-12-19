@@ -52,6 +52,9 @@ final class Store: ObservableObject {
     private var seq = 0
     private static let keep: TimeInterval = 15
     @Published var error: String?
+    /// Shown on the connect screen after the server removed this device from its Dreamshift network.
+    @Published var disconnectNotice: String?
+    private var removedObserver: NSObjectProtocol?
     /// The server could not be reached on the last try: the app is view-only (the cached list and chats show,
     /// nothing can be sent or changed) until a list comes in again. Same rule on the Mac (web App.tsx `connected`).
     @Published private(set) var offline = false {
@@ -109,6 +112,10 @@ final class Store: ObservableObject {
     init() {
         Store.live = self
         loadSaved()
+        removedObserver = NotificationCenter.default.addObserver(forName: MeshNet.removed, object: nil, queue: .main) { [weak self] note in
+            guard let id = note.userInfo?["serverId"] as? String else { return }
+            Task { @MainActor in self?.handleDeviceRemoved(serverId: id) }
+        }
     }
 
     /// The list as last loaded (ListCache), so the app opens on it, also after iOS ended it in the background. Read
@@ -334,6 +341,7 @@ final class Store: ObservableObject {
     /// servers (or updated in its place) and made the current one. The server the app was on stays saved.
     func pair(_ p: Pairing) {
         let old = pairing
+        disconnectNotice = nil
         p.save()
         servers = Servers.all
         move(from: old, to: p)
@@ -490,6 +498,22 @@ final class Store: ObservableObject {
     func unpair(tellServer: Bool = true) {
         guard let id = pairing?.id else { return }
         removeServer(id, tellServer: tellServer)
+    }
+
+    /// The server's Dreamshift network says this phone was removed: leave that server right away (without waiting on
+    /// a dead node for Push.unregister) and tell the person why they are back on the connect screen (or switched server).
+    func handleDeviceRemoved(serverId: String) {
+        guard servers.contains(where: { $0.id == serverId }) || pairing?.id == serverId else { return }
+        let labels = Servers.labels(servers)
+        let label = servers.firstIndex(where: { $0.id == serverId }).map { labels[$0] }
+            ?? pairing?.mesh?.controlHost ?? pairing?.host ?? tr("the server")
+        let wasLast = servers.count <= 1
+        removeServer(serverId, tellServer: false)
+        if wasLast || pairing == nil {
+            disconnectNotice = tr("This device was removed from the Dreamshift network. Connect it again to continue.")
+        } else {
+            show(tr("This device was removed from {name}.", ["name": label]), undo: nil, reopen: nil)
+        }
     }
 
     var multiplayer: Bool { me?.multiplayer == true }
@@ -710,7 +734,9 @@ final class Store: ObservableObject {
             if error is DecodingError { ErrorLog.add("Task list did not decode: \(error)") }
             // Away after the request's whole wait (API.perform): the offline line says it once, calmly; no second
             // red line under it.
-            if case APIError.offline = error {
+            if case APIError.meshRemoved = error {
+                // handleDeviceRemoved disconnects this server via MeshNet.removed.
+            } else if case APIError.offline = error {
                 if self.error != nil { self.error = nil }
                 if !offline { offline = true }
             } else {

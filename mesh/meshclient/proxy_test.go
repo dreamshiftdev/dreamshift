@@ -23,6 +23,8 @@ func TestProxyErrorSaysWhetherAnythingWentOut(t *testing.T) {
 		err  error
 		want string
 	}{
+		{ErrRemoved, "removed"},
+		{dialError{ErrRemoved}, "removed"},
 		{dialError{errors.New("taskdesk is not on the mesh (yet)")}, "unreachable"},
 		{fmt.Errorf("wrapped: %w", dialError{errors.New("i/o timeout")}), "unreachable"},
 		{io.ErrUnexpectedEOF, "broken"},

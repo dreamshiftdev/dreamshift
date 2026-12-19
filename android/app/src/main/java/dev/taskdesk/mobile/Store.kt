@@ -544,11 +544,11 @@ class Store(app: Application) : AndroidViewModel(app) {
      * Takes a server off this phone (web/servers.ts removeServer): the current one hands over to the next (or the one
      * before); the last one is a full disconnect (the pairing screen), and only then does the push seal key go.
      */
-    fun removeServer(id: String): Boolean {
+    fun removeServer(id: String, tellServer: Boolean = !offline.value): Boolean {
         val r = Servers.remove(servers.value, currentServer.value, id) { it.id }
         val p = SavedServers.pairing(ctx, id)
         if (r.list.isEmpty()) {
-            disconnectAll(p)
+            disconnectAll(p, tellServer = tellServer)
             return true
         }
         if (id == currentServer.value) {
@@ -559,7 +559,10 @@ class Store(app: Application) : AndroidViewModel(app) {
             moveTo(nextId, next)
         } else SavedServers.remove(ctx, id)
         // Only this server stops pushing; its notifications and its own seal key go.
-        if (p != null) viewModelScope.launch { Push.stop(ctx, p); p.mesh?.let { m -> MeshNode.forget(m) } }
+        if (p != null) viewModelScope.launch {
+            if (tellServer) Push.stop(ctx, p)
+            p.mesh?.let { m -> MeshNode.forget(m) }
+        }
         Push.clearShown(ctx, id)
         ServerFiles.drop(ctx, id)
         servers.value = SavedServers.list(ctx)
@@ -584,15 +587,34 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /** Disconnect: the current server is removed (the next saved one takes over); the demo is left. */
-    fun unpair() {
+    fun unpair(tellServer: Boolean = !offline.value) {
         val id = currentServer.value
         if (id == null || id == SavedServers.DEMO) { moveTo(null, null, keepOld = false); return }
-        removeServer(id)
+        removeServer(id, tellServer = tellServer)
+    }
+
+    /** The server's Dreamshift network says this phone was removed: disconnect right away (without waiting on
+     *  Push.unregister over the dead node) and tell the person why they are back on the connect screen. */
+    private fun handleDeviceRemoved(link: MeshLink) {
+        val list = servers.value
+        val idx = list.indexOfFirst { it.mesh == link }.takeIf { it >= 0 }
+            ?: currentServer.value?.takeIf { pairing.value?.mesh == link }?.let { cur -> list.indexOfFirst { it.id == cur } }
+            ?: -1
+        val id = if (idx >= 0) list[idx].id else currentServer.value?.takeIf { pairing.value?.mesh == link } ?: return
+        val label = if (idx >= 0) Servers.labels(list.map { it.saved }).getOrNull(idx) ?: list[idx].name.ifEmpty { list[idx].host }
+        else pairing.value?.host ?: tr("the server")
+        val wasLast = list.size <= 1
+        removeServer(id, tellServer = false)
+        if (wasLast || pairing.value == null) {
+            joinError.value = tr("This device was removed from the Dreamshift network. Connect it again to continue.")
+        } else {
+            toast.value = Toast(tr("This device was removed from {name}.", "name" to label))
+        }
     }
 
     /** The last server goes: nothing of it stays on the phone. */
-    private fun disconnectAll(p: Pairing?) {
-        if (p != null && !p.isDemo) viewModelScope.launch { Push.unregister(ctx, p) }
+    private fun disconnectAll(p: Pairing?, tellServer: Boolean = true) {
+        if (tellServer && p != null && !p.isDemo) viewModelScope.launch { Push.unregister(ctx, p) }
         runCatching { androidx.core.app.NotificationManagerCompat.from(ctx).cancelAll() }
         p?.mesh?.let { m -> viewModelScope.launch { MeshNode.forget(m) } }
         vault.forgetAll()
@@ -856,7 +878,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 runCatching { bots.value = api.bots() }
             }
         } catch (e: ApiException) {
-            if (pairing.value != p) return
+            if (e.removed || pairing.value != p) return
             // Code 0: no answer at all (Api.sendRaw); else the Dreamshift answered with an error.
             if (e.code == 0) { offline.value = true; loaded.value = true } else { error.value = e.message; readError = e.message }
             failChatLoad(gen, e)
@@ -2127,6 +2149,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     init {
         VoiceOutbox.init(app)
         VoiceOutbox.onSent = { refresh() }
+        viewModelScope.launch { MeshNode.deviceRemoved.collect { handleDeviceRemoved(it) } }
     }
 
     fun pullRefresh() {

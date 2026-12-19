@@ -685,6 +685,8 @@ internal fun LazyListScope.networkAdvanced(b: NetworkBlocks, api: Api, pairing: 
         }
     }
     if (b.advanced) sharedLinksBlock(api)
+    item { Spacer8() }
+    item { SettingsRow(tr("Disconnect"), danger = true, chevron = false, onClick = { b.disconnecting = true }) }
 }
 
 /** The network blocks' questions: remove a saved server, disconnect from the current one. */

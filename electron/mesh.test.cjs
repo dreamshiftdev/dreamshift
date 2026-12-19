@@ -120,6 +120,11 @@ test('start: an exit before the first line rejects with the helper\'s reason', a
     setImmediate(() => c.emit('exit', 1));
   });
   await assert.rejects(m.start({ bin: '/x', control: 'https://c', target: 't:80', state, port: 1, key: 'k', spawnImpl: f.spawnImpl }), /expired/);
+  const rm = fakeSpawn((c) => {
+    c.stderr.emit('data', 'meshclient: device removed from the network\n');
+    setImmediate(() => c.emit('exit', 1));
+  });
+  await assert.rejects(m.start({ bin: '/x', control: 'https://c', target: 't:80', state, port: 1, spawnImpl: rm.spawnImpl }), (e) => e.removed === true && /removed from the Dreamshift network/.test(e.message));
   await assert.rejects(m.start({ bin: null, control: 'https://c', target: 't:80', state, port: 1 }), /no Dreamshift network helper/);
   const slow = fakeSpawn(() => {});
   await assert.rejects(m.start({ bin: '/x', control: 'https://c', target: 't:80', state, port: 1, timeoutMs: 20, spawnImpl: slow.spawnImpl }), /in time/);

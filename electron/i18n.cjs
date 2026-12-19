@@ -284,6 +284,9 @@ const DE = {
   'Can’t reach the Dreamshift server': 'Dreamshift-Server nicht erreichbar',
   'Your network is on, but the server does not answer over the Dreamshift network. Your chats keep running on the server.':
     'Dein Netzwerk ist an, aber der Server antwortet nicht über das Dreamshift-Netzwerk. Deine Chats laufen auf dem Server weiter.',
+  'This computer was removed from the Dreamshift network': 'Dieser Computer wurde aus dem Dreamshift-Netzwerk entfernt',
+  'Paste a new invite link from Settings › Environments › Add › Add computer on a device that is in already, or run sudo taskdesk-join on the server.':
+    'Füge einen neuen Einladungslink aus Einstellungen › Umgebungen › Hinzufügen › Computer hinzufügen auf einem Gerät ein, das schon drin ist, oder führe sudo taskdesk-join auf dem Server aus.',
   'Connecting to the Dreamshift network…': 'Verbinde mit dem Dreamshift-Netzwerk …',
   'This computer is connecting to your server’s network. This takes a few seconds.': 'Dieser Computer verbindet sich mit dem Netzwerk deines Servers. Das dauert ein paar Sekunden.',
   'You are offline': 'Du bist offline',
@@ -677,6 +680,8 @@ const ES = {
   "Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Add › Add computer on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.": "Pega el enlace de invitación que te dio la configuración de tu servidor (taskdesk://join?…). Para uno nuevo: Ajustes › Entornos › Añadir › Añadir ordenador en un dispositivo que ya esté dentro, o sudo taskdesk-join en el servidor. ¿Aún no tienes servidor? Configura uno abajo.",
   "Can’t reach the Dreamshift server": "No se puede conectar con el servidor de Dreamshift",
   "Your network is on, but the server does not answer over the Dreamshift network. Your chats keep running on the server.": "Tu red está activa, pero el servidor no responde a través de la red Dreamshift. Tus chats siguen funcionando en el servidor.",
+  "This computer was removed from the Dreamshift network": "Este ordenador se eliminó de la red de Dreamshift",
+  "Paste a new invite link from Settings › Environments › Add › Add computer on a device that is in already, or run sudo taskdesk-join on the server.": "Pega un nuevo enlace de invitación desde Ajustes › Entornos › Añadir › Añadir ordenador en un dispositivo que ya esté dentro, o ejecuta sudo taskdesk-join en el servidor.",
   "Connecting to the Dreamshift network…": "Conectando a la red de Dreamshift…",
   "This computer is connecting to your server’s network. This takes a few seconds.": "Este ordenador se está conectando a la red de tu servidor. Tarda unos segundos.",
   "You are offline": "Estás sin conexión",
@@ -1060,6 +1065,8 @@ const FR = {
   "Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Add › Add computer on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.": "Collez le lien d’invitation fourni lors de la configuration de votre serveur (taskdesk://join?…). Pour en obtenir un nouveau : Paramètres › Environnements › Ajouter › Ajouter un ordinateur sur un appareil déjà connecté, ou sudo taskdesk-join sur le serveur. Pas encore de serveur ? Configurez-en un ci-dessous.",
   "Can’t reach the Dreamshift server": "Impossible de joindre le serveur Dreamshift",
   "Your network is on, but the server does not answer over the Dreamshift network. Your chats keep running on the server.": "Votre réseau est actif, mais le serveur ne répond pas via le réseau Dreamshift. Vos discussions continuent sur le serveur.",
+  "This computer was removed from the Dreamshift network": "Cet ordinateur a été retiré du réseau Dreamshift",
+  "Paste a new invite link from Settings › Environments › Add › Add computer on a device that is in already, or run sudo taskdesk-join on the server.": "Collez un nouveau lien d’invitation depuis Paramètres › Environnements › Ajouter › Ajouter un ordinateur sur un appareil déjà connecté, ou exécutez sudo taskdesk-join sur le serveur.",
   "Connecting to the Dreamshift network…": "Connexion au réseau Dreamshift…",
   "This computer is connecting to your server’s network. This takes a few seconds.": "Cet ordinateur se connecte au réseau de votre serveur. Cela prend quelques secondes.",
   "You are offline": "Vous êtes hors ligne",

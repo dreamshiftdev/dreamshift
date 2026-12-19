@@ -336,6 +336,10 @@ final class LiveStream {
             guard let http = resp as? HTTPURLResponse else { return .failed }
             if http.statusCode == 404 { return .unsupported }
             if http.statusCode == 401 { return .refused }
+            if http.statusCode == 502, api.pairing.mesh != nil, http.value(forHTTPHeaderField: "X-Taskdesk-Net-Error") == "removed" {
+                MeshNet.notifyRemoved(serverId: api.pairing.id)
+                return .refused
+            }
             guard http.statusCode == 200 else {
                 ErrorLog.add("GET /api/stream: \(http.statusCode)") // i18n-ignore: log line
                 return .failed
@@ -350,6 +354,10 @@ final class LiveStream {
             case .ended: break
             }
         } catch {
+            if case APIError.meshRemoved = error {
+                MeshNet.notifyRemoved(serverId: api.pairing.id)
+                return .refused
+            }
             if !(error is CancellationError), (error as? URLError)?.code != .cancelled, !said {
                 ErrorLog.add("GET /api/stream: \(error.localizedDescription)") // i18n-ignore: log line
             }

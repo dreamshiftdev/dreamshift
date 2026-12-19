@@ -62,6 +62,7 @@ fun DevicesScreen(
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var mesh by remember { mutableStateOf<MeshPage?>(null) }
+    var meshLoaded by remember { mutableStateOf(false) }
     var places by remember { mutableStateOf<List<Place>?>(null) }
     var placesLoaded by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<MeshDevice?>(null) }
@@ -78,7 +79,10 @@ fun DevicesScreen(
     var addMenu by remember { mutableStateOf(false) }
     val admin = me?.multiplayer != true || me.admin == true
 
-    suspend fun loadMesh() { runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message } }
+    suspend fun loadMesh() {
+        runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message }
+        meshLoaded = true
+    }
     // The network blocks at the end; a device that joined with their code shows up in My devices too.
     val net = rememberNetworkBlocks(api, pairing)
     LaunchedEffect(net.mesh) { net.mesh?.let { mesh = it } }
@@ -110,7 +114,7 @@ fun DevicesScreen(
     val devices = EnvMap.envDevices(EnvMap.EnvInput(places.orEmpty(), mesh?.devices.orEmpty(), mapServers,
         if (isServer) "server" else "computer", servers?.currentLabel ?: tr("This server"), EnvMap.Client("phone", tr("This phone"))))
     val picked = devices.firstOrNull { it.id == selected }
-    val canForget: (String) -> Boolean = { it != servers?.current }
+    val canForget: (String) -> Boolean = { true }
     fun select(id: String) { selected = if (selected == id) null else id }
     fun actionsForUi(device: EnvMap.EnvDevice): List<String> {
         val list = EnvMap.actionsFor(device, admin, canForget).toMutableList()
@@ -161,7 +165,7 @@ fun DevicesScreen(
     }) {
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
         networkInvite(net)
-        if ((places == null && !placesLoaded) || mesh == null) {
+        if ((places == null && !placesLoaded) || (mesh == null && !meshLoaded)) {
             if (error == null) item { SkeletonRows(4, leading = SkeletonLeading.DOT, trailing = SkeletonTrailing.BADGE) }
         } else {
             item { EnvMapView(devices, selected, ::select, Modifier.padding(horizontal = 16.dp), onExpand = { fullMap = true }) }
