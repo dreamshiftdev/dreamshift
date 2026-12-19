@@ -2290,6 +2290,7 @@ struct TaskChat: View {
                     .disabled(sending || dictation.busy || files.uploading)
                     .accessibilityLabel(tr("Send"))
                     .accessibilityIdentifier("composer-send")
+                    .accessibilityValue(model.sendTrace)
                 }
             }
             .animation(Motion.tap, value: voice.phase)
@@ -2785,6 +2786,7 @@ struct TaskChat: View {
 
     /// Send while you dictate: first the full transcription and clean-up, then that text goes out (never the raw live text).
     private func sendDraft() async {
+        trace("tap")
         if dictation.state == .recording || dictationJobs.working(taskId) { return sendDictated() }
         if dictation.busy {
             sending = true
@@ -2801,6 +2803,7 @@ struct TaskChat: View {
                 draft = ""
                 Haptics.send()
                 let took = await target.send(text)
+                trace("target \(took)")
                 if took == .kept {
                     restoreTargetDraft(text)
                     return
@@ -2818,7 +2821,15 @@ struct TaskChat: View {
             if let command = ChatHistory.local(text, list) { choose(command); return }
         }
         // The box answers the focused card of the dock (docs/cards.md §1), never silently the newest one.
-        send(draft, askId: focusedAsk?.id, attach: true)
+        let ok = send(draft, askId: focusedAsk?.id, attach: true)
+        trace("send \(ok) offline=\(store.offline) api=\(store.api != nil)")
+    }
+
+    /// Debug builds: the Send button's accessibility value says what the last Send did (UI tests read it).
+    private func trace(_ step: String) {
+        #if DEBUG
+        model.sendTrace = step == "tap" ? step : model.sendTrace + "; " + step
+        #endif
     }
 
     /// `attach`: the box's attachments go with it (a card's answer button sends only its text). True when it was sent.

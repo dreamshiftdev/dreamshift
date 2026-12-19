@@ -421,7 +421,7 @@ final class ChatScenarioUITests: XCTestCase {
         // What the phone shows right after Send: whether the text left the box, its bubble is in the chat, the chip
         // is gone and an error shows (in the log when the server never gets it).
         Thread.sleep(forTimeInterval: 1.5)
-        let after = "box=\((box.value as? String) ?? "-") bubble=\(findText(app, containing: "PLAIN-MSG-4471").exists) chip=\(findText(app, containing: "Question or instructions · Done").exists) notSent=\(findText(app, containing: "Not sent").exists)"
+        let after = "trace=\((app.buttons["composer-send"].value as? String) ?? "-") box=\((box.value as? String) ?? "-") bubble=\(findText(app, containing: "PLAIN-MSG-4471").exists) chip=\(findText(app, containing: "Question or instructions · Done").exists) notSent=\(findText(app, containing: "Not sent").exists)"
         attach(app, "scenario-done-instructions-sent")
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-done-plain", note: {
             let texts = app.staticTexts.allElementsBoundByIndex.prefix(80).map(\.label).filter { !$0.isEmpty }.joined(separator: " | ")
