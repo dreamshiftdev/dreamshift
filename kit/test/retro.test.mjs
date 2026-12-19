@@ -23,7 +23,7 @@ function data() {
   const ev = (id, list) => fs.writeFileSync(path.join(d, 'events', id + '.jsonl'), list.map((e) => JSON.stringify(e)).join('\n') + '\n')
   ev('a', [
     { id: '1', at: at(0), kind: 'user', by: 'person', person: 'bob', text: 'Fix the login' },
-    { id: '2', at: at(10), kind: 'ask', question: 'Merge PR #1?', options: [{ label: 'Merge (Recommended)' }] },
+    { id: '2', at: at(10), kind: 'ask', question: `${'q'.repeat(599)}📅tail`, options: [{ label: 'Merge (Recommended)' }] },
     { id: '3', at: at(11), kind: 'orchestrator', action: 'escalate', reason: 'merge needs OK' },
     { id: '4', at: at(40), kind: 'user', by: 'person', person: 'bob', text: 'Merge PR #1.' },
     { id: '5', at: at(50), kind: 'done', summary: 'Merged.' },
@@ -50,6 +50,8 @@ test('extract: one episode per interruption, only the person\'s tasks', () => {
   const { eps, m } = extract(data())
   assert.deepEqual(eps.map((e) => e.type), ['ask', 'after-done', 'interjection', 'ask-open'])
   assert.equal(eps[0].reply, 'Merge PR #1.')
+  // Every excerpt is cut at 600 without half an emoji, not only the reply.
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(eps[0].question), 'no half of a surrogate pair')
   assert.equal(eps[0].waitMin, 30)
   assert.equal(eps[0].orchestrator, 'merge needs OK')
   assert.deepEqual(eps[0].options, ['Merge (Recommended)'])
