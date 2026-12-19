@@ -22,7 +22,7 @@ import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasSharedFrom } from './runas.ts';
 import { pickCredential, providerShares, type ProviderAccountGrant } from './providersharing.ts';
-import { Acp, AGY_SYSTEM, GOOGLE_VERIFICATION, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, rejectPermission, type UsageWindow } from './antigravity.ts';
+import { Acp, AGY_SYSTEM, GOOGLE_VERIFICATION, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, rejectPermission, type UsageWindow } from './antigravity.ts';
 import { deleteProviderKey } from './tokenstore.ts';
 import { refreshService } from './auth/refresh.ts';
 import { setAside } from './setaside.ts';
@@ -31,6 +31,7 @@ import { findSecret, noteSecretCheck, putSecret, pw, removeSecret, secretCheckSt
 import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured, claudeSignedInQuiet, activeCliExpired } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { exhaustedUntil, tierModels, type TierModel } from './fallback.ts';
+import { AGENT_SIGNED_OUT } from './turnfailure.ts';
 import { openModel } from './openmodels.ts';
 import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
@@ -1250,7 +1251,7 @@ export async function probeAntigravity(
   const models = googleModels(parseModels(r.out));
   if (!r.ok || !models.length || GOOGLE_VERIFICATION.test(r.out)) return { ok: false, out: r.out };
   const u = await exec(['-p', '/usage']);
-  if (GOOGLE_VERIFICATION.test(u.out) || NOT_SIGNED_IN.test(u.out)) return { ok: false, out: u.out };
+  if (GOOGLE_VERIFICATION.test(u.out) || AGENT_SIGNED_OUT.test(u.out)) return { ok: false, out: u.out };
   return { ok: true, usage: u.ok ? googleUsage(parseUsage(u.out)) : [] };
 }
 
@@ -1258,7 +1259,7 @@ export async function probeAntigravity(
  *  otherwise surface the first real error line (e.g. reauth/network/timeout). */
 export function antigravityErrorStatus(out: string): string {
   const lines = out.split('\n').map((l) => l.trim()).filter(Boolean);
-  if (!lines.length || NOT_SIGNED_IN.test(out)) return 'Not signed in: sign in with your Google account';
+  if (!lines.length || AGENT_SIGNED_OUT.test(out)) return 'Not signed in: sign in with your Google account';
   const meaningful = lines.find((l) => !/^fetching available models\b/i.test(l)) ?? lines[0];
   // clip, not slice: the status line never ends in half an emoji.
   return clip(meaningful, 160);

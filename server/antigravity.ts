@@ -12,6 +12,8 @@ import path from 'node:path';
 import type { EventEmitter } from 'node:events';
 import type { Readable, Writable } from 'node:stream';
 import { recordRawEvent } from './engines/rawrecord.ts';
+import { AGENT_SIGNED_OUT, AGY_WAITING, acpFailure } from './turnfailure.ts';
+import { SessionState, acpAskKind } from './sessionstate.ts';
 
 /** What Acp needs of the agent's process: a ChildProcess, or a RelayChild (relaychild.ts) when agy runs under the relay. */
 export type AcpChild = EventEmitter & { stdin: Writable | null; stdout: Readable | null; stderr?: Readable | null };
@@ -29,23 +31,24 @@ export function agySupportsSteer(initRes: unknown): boolean {
   return major > 1 || (major === 1 && minor >= 5);
 }
 
-/** Whether a steering `session/prompt` rejection means the agent declined concurrent steering (safe to fall back to
- *  next-turn queueing) rather than a real turn failure (auth expiry, quota limit, or process exit). */
+/** Whether a refused steering `session/prompt` means only that the agent took no concurrent prompt (then it starts the
+ *  next turn, nothing to log), by the agent's own answer: a bad request (-32600/-32601/-32602) or words that name no
+ *  known cause. A sign-in, a quota, an outage or the process's end is worth a line in the log (pure, tested). */
 export function isAcpSteerDeclined(err: unknown): boolean {
-  const e = err as { code?: unknown; message?: unknown } | null;
-  const msg = typeof e?.message === 'string' ? e.message : String(err ?? '');
-  if (NOT_SIGNED_IN.test(msg) || GOOGLE_VERIFICATION.test(msg)) return false;
-  if (/quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED|rate.?limit|ended \(|ENOENT|exit \d+/i.test(msg)) return false;
-  if (e?.code === -32601) return true;
-  return /busy|in progress|already running|active prompt|concurrent|not supported|cannot steer|method not found|unknown method|invalid request/i.test(msg);
+  if (acpExited(err)) return false;
+  const e = (err ?? {}) as { message?: unknown; code?: unknown; data?: unknown };
+  const kind = acpFailure({ message: typeof e.message === 'string' ? e.message : String(err ?? ''), code: e.code, data: e.data }).kind;
+  return kind === 'request' || kind === 'unknown';
 }
 
 /** agy refuses a `session/prompt` while its running prompt waits for the answer to a permission request or a question
  *  ("Can't add this prompt to session …: the running prompt is waiting for a permission or question answer", agy
- *  1.5.21). Nothing failed: the same message goes in once that answer is out (pure, tested). */
+ *  1.5.21). Nothing failed: the same message goes in again. The session state (sessionstate.ts) already holds a steer
+ *  while our answer is open, so this catches only the moment agy has not read our answer yet; its words stay the only
+ *  sign, as agy answers with the bare internal error -32603 (pure, tested). */
 export function isAcpSteerBusy(err: unknown): boolean {
   const msg = typeof (err as { message?: unknown } | null)?.message === 'string' ? (err as { message: string }).message : String(err ?? '');
-  return /waiting for a permission or question answer/i.test(msg);
+  return AGY_WAITING.test(msg);
 }
 
 /** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
@@ -117,7 +120,6 @@ import { GOOGLE_VERIFICATION } from '../web/tourSignIn.ts';
 import { clip } from '../web/imagerefs.ts';
 import { quotaText } from './fallback.ts';
 export { GOOGLE_VERIFICATION };
-export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed) in|log in to/i;
 
 /**
  * Antigravity emits runtime, API, quota and verification failures as an `agent_message_chunk` starting with `⚠ ` and
@@ -151,7 +153,7 @@ export function parseAgyWarning(text: string | undefined): AgyWarning | null {
   if (!message) return null;
   if (quotaText(raw) || quotaText(message)) return { before, message, kind: 'limit' };
   if (GOOGLE_VERIFICATION.test(message) || /^verification required\b/i.test(message)) return { before, message, kind: 'verification' };
-  if (NOT_SIGNED_IN.test(message) || /^UNAUTHENTICATED\s*\(code\s+\d{3}\)/.test(message)) return { before, message, kind: 'signed_out' };
+  if (AGENT_SIGNED_OUT.test(message) || /^UNAUTHENTICATED\s*\(code\s+\d{3}\)/.test(message)) return { before, message, kind: 'signed_out' };
   if (AGY_GRPC_ERROR.test(message) || AGY_RUNTIME_ERROR.test(message)) return { before, message, kind: 'error' };
   return null;
 }
@@ -205,11 +207,11 @@ export class Acp {
   private onRequest: (method: string, params: Record<string, unknown>) => unknown;
   /** The agent's name in errors ("Kiro ended (exit 1): …"). */
   private name: string;
-  /** Requests of the agent (a permission, a question) this client has not answered yet: agy takes no new
-   *  `session/prompt` meanwhile (isAcpSteerBusy). */
-  answering = 0;
-  /** Called after this client answered one of the agent's requests. */
-  onAnswered?: () => void;
+  /** What the agent's session does now (sessionstate.ts): its prompts, its requests Dreamshift has not answered yet
+   *  (agy takes no new `session/prompt` meanwhile), a cancel, the process's end. */
+  readonly session = new SessionState();
+  /** The `session/prompt` requests not answered yet (a steer is one more): the turn runs while any is open. */
+  private prompts = new Set<number>();
 
   constructor(child: AcpChild, onUpdate: (update: Record<string, unknown>) => void, onRequest: (method: string, params: Record<string, unknown>) => unknown = () => null, name = 'Antigravity') {
     this.child = child;
@@ -238,6 +240,7 @@ export class Acp {
   private fail(e: Error) {
     if (this.exited) return;
     this.exited = e;
+    this.session.on({ type: 'exit' });
     for (const p of this.pending.values()) p.reject(e);
     this.pending.clear();
   }
@@ -267,23 +270,22 @@ export class Acp {
         return;
       }
       if (m.id === undefined || m.id === null) return;
-      this.answering++;
+      const id = m.id;
+      this.session.on({ type: 'ask', id: `agent-${id}`, kind: acpAskKind(m.method) });
       Promise.resolve()
         .then(() => this.onRequest(m.method!, m.params ?? {}))
         .then(
-          (result) => this.send({ jsonrpc: '2.0', id: m.id, result: result ?? null }),
-          (e: Error) => this.send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: e.message } }),
+          (result) => this.send({ jsonrpc: '2.0', id, result: result ?? null }),
+          (e: Error) => this.send({ jsonrpc: '2.0', id, error: { code: -32603, message: e.message } }),
         )
-        .finally(() => {
-          this.answering--;
-          this.onAnswered?.();
-        });
+        .finally(() => this.session.on({ type: 'answered', id: `agent-${id}` }));
       return;
     }
     if (typeof m.id !== 'number') return;
     const p = this.pending.get(m.id);
     if (!p) return;
     this.pending.delete(m.id);
+    if (this.prompts.delete(m.id) && !this.prompts.size) this.session.on({ type: 'turnEnd' });
     if (m.error) p.reject(Object.assign(new Error(m.error.message || 'ACP error'), { code: m.error.code, data: m.error.data }));
     else p.resolve(m.result);
   }
@@ -296,10 +298,16 @@ export class Acp {
     if (this.exited) return Promise.reject(this.exited);
     const id = ++this.next;
     this.lastId = id;
+    if (method === 'session/prompt') this.prompting(id);
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
       this.send({ jsonrpc: '2.0', id, method, params });
     });
+  }
+
+  private prompting(id: number) {
+    this.prompts.add(id);
+    this.session.on({ type: 'prompt' });
   }
 
   /**
@@ -310,12 +318,14 @@ export class Acp {
     this.next = Math.max(this.next, next, id);
     this.lastId = id;
     if (this.exited) return Promise.reject(this.exited);
+    this.prompting(id);
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
     });
   }
 
   notify(method: string, params: Record<string, unknown>) {
+    if (method === 'session/cancel') this.session.on({ type: 'cancel' });
     this.send({ jsonrpc: '2.0', method, params });
   }
 }

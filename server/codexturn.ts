@@ -21,6 +21,8 @@ import type { ThreadErrorEvent, ThreadEvent, ThreadItem, TurnFailedEvent } from 
 import { sessionHookTrust } from './codexhooks.ts';
 import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
+import { type SessionState, codexSessionEvents } from './sessionstate.ts';
+import { codexFailure } from './turnfailure.ts';
 
 /** The agent's text as it is written (one piece of an `agent_message` item). */
 export type AgentTextDelta = { type: 'agent_message.delta'; item_id: string; delta: string };
@@ -82,7 +84,7 @@ export const OPT_OUT = [
 /** Nothing ran: the app-server is missing, too old or refused the protocol. The caller runs the turn another way. */
 export class AppServerUnavailable extends Error {}
 
-type Rpc = { id?: number | string; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code?: number; message?: string } };
+type Rpc = { id?: number | string; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code?: number; message?: string; data?: unknown } };
 type Item = Record<string, unknown> & { type?: string; id?: string };
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -270,9 +272,15 @@ export type CodexSteerResult =
   | { ok: true; turnId: string }
   | { ok: false; code?: number; message: string; permanent?: boolean };
 
-/** True when a `turn/steer` error means steering cannot work for this turn (method missing or non-steerable turn). */
-export function isPermanentCodexSteerError(code: number | undefined, message: string): boolean {
-  return code === -32601 || /ActiveTurnNotSteerable|not steerable|method not found|unknown method/i.test(message);
+/** The running turn takes no steer: `turn/steer`'s error carries the turn error with `codexErrorInfo`
+ *  `{ activeTurnNotSteerable: { turnKind } }` (a review or compact turn; its words: "cannot steer a compact turn"). */
+export const notSteerable = (data: unknown): boolean =>
+  codexFailure((data as { codexErrorInfo?: unknown } | null | undefined)?.codexErrorInfo, '')?.code === 'activeTurnNotSteerable';
+
+/** True when a `turn/steer` error means steering cannot work for this turn, by its structured answer: an app-server
+ *  without the method (-32601), or a turn that is not steerable. */
+export function isPermanentCodexSteerError(code: number | undefined, data?: unknown): boolean {
+  return code === -32601 || notSteerable(data);
 }
 
 export type AppServerTurnOptions = {
@@ -291,6 +299,8 @@ export type AppServerTurnOptions = {
   /** A teammate's turn on a shared ChatGPT sign-in (codextokens.ts): Codex gets the owner's access token through its
    *  external sign-in and asks here for a new one; its own home holds no copy of the login. */
   auth?: CodexAuth;
+  /** What the thread does now (sessionstate.ts), fed from the app-server's messages: the runner's steering reads it. */
+  session?: SessionState;
   /** The thread's sandbox: a turn has full access (the default); a one-shot (the orchestrator) only reads. */
   sandbox?: 'read-only' | 'danger-full-access';
 };
@@ -359,7 +369,10 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     });
   });
   let exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
-  void exited.then((x) => (exit = x));
+  void exited.then((x) => {
+    exit = x;
+    opts.session?.on({ type: 'exit' });
+  });
 
   // Messages in, in order, each with its line number (`state.lines` follows the handled ones); `wake` resumes the
   // reader below.
@@ -407,6 +420,11 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     return id;
   };
   const mapper = new AppServerMapper();
+  /** Answers one of the server's requests (an approval, a question): it no longer waits on Dreamshift. */
+  const refuse = (reply: Rpc) => {
+    write(reply);
+    opts.session?.on({ type: 'answered', id: `codex-${reply.id}` });
+  };
 
   let last = 0;
   /** The next message; 'end' once the output ended, 'timeout' after `ms`, 'abort' on a stop before the turn started. */
@@ -417,6 +435,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
       if (queue.length) {
         const q = queue.shift()!;
         last = q.n;
+        for (const e of codexSessionEvents(q.m, mapper.threadId)) opts.session?.on(e);
         return q.m;
       }
       if (closed) return 'end';
@@ -470,7 +489,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
       if (opts.auth) refusedLogin(m);
       const reply = serverRequestAnswer(m);
       if (reply) {
-        write(reply);
+        refuse(reply);
         continue;
       }
       if (m.method === undefined && m.id === id) return m;
@@ -488,6 +507,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
   const onAbort = () => {
     if (!interrupted && state.started && mapper.threadId && mapper.turnId) {
       interrupted = true;
+      opts.session?.on({ type: 'cancel' });
       request('turn/interrupt', { threadId: mapper.threadId, turnId: mapper.turnId });
     }
     poke();
@@ -565,7 +585,9 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
         pending.set(id, (res) => {
           if (res.error) {
             const msg = res.error.message || 'Codex declined turn/steer.';
-            resolve({ ok: false, code: res.error.code, message: msg, permanent: isPermanentCodexSteerError(res.error.code, msg) });
+            // A review or compact turn: none of its steers goes in, so the rest wait for the turn's end too.
+            if (notSteerable(res.error.data)) opts.session?.on({ type: 'notSteerable' });
+            resolve({ ok: false, code: res.error.code, message: msg, permanent: isPermanentCodexSteerError(res.error.code, res.error.data) });
           } else {
             resolve({ ok: true, turnId: str(res.result?.turnId) || mapper.turnId! });
           }
@@ -581,6 +603,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
         throw new Error(turn.error.message || 'Codex could not start the turn.');
       }
       state.started = true;
+      opts.session?.on({ type: 'prompt' });
       firstTurn = false;
       yield* mapper.feed(turn);
       opts.onTurnReady?.(mapper.turnId);
@@ -601,7 +624,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
         if (opts.auth) refusedLogin(m);
         const reply = serverRequestAnswer(m);
         if (reply) {
-          write(reply);
+          refuse(reply);
           continue;
         }
         if (m.method === undefined && typeof m.id === 'number' && pending.has(m.id)) {

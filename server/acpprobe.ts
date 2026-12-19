@@ -14,8 +14,9 @@ import { STATUS_OUT_CAP, capOutput } from './capout.ts';
 import { isServer } from './mode.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { engineRelay, runAs, type RunAsChild } from './runas.ts';
-import { Acp, rejectPermission, type AcpChild } from './antigravity.ts';
-import { ACP_SIGNED_OUT, agentEnv, learn, readPlan, wrapperMode, type AcpAgentSpec, type AcpPlan, type AcpSession, type Learned } from './acpagents.ts';
+import { Acp, acpExited, rejectPermission, type AcpChild } from './antigravity.ts';
+import { acpFailure } from './turnfailure.ts';
+import { agentEnv, learn, readPlan, wrapperMode, type AcpAgentSpec, type AcpPlan, type AcpSession, type Learned } from './acpagents.ts';
 import type { OptionDescriptor } from '../web/modeloptions.ts';
 import { acpAuthMethods, type AcpAuthMethod } from './loginmethods.ts';
 
@@ -248,8 +249,10 @@ async function probeNow(spec: AcpAgentSpec, person: string | null | undefined, k
     const plan = spec.plan && !env ? readPlan(spec.plan.format, await Promise.race([acp.request(spec.plan.method, {}).catch(() => null), new Promise((res) => setTimeout(() => res(null), 8000))])) : null;
     r = { ok: true, models: learnedModels(spec.id, person), ...(plan ? { plan } : {}) };
   } catch (e) {
-    const text = `${(e as Error).message} ${acp.stderr.slice(-300)}`;
-    r = { ok: false, signedOut: ACP_SIGNED_OUT.test(text), error: clip((e as Error).message, 200), models: learnedModels(spec.id, person) };
+    // The agent's JSON-RPC code says it (-32000); its words only without one, and its stderr only when it ended.
+    const err = e as Error & { code?: unknown; data?: unknown };
+    const text = acpExited(err) && acp.stderr ? `${err.message} ${acp.stderr.slice(-300)}` : err.message;
+    r = { ok: false, signedOut: acpFailure(err, text).kind === 'auth', error: clip((e as Error).message, 200), models: learnedModels(spec.id, person) };
   } finally {
     clearTimeout(timer);
     child.stdin?.end();

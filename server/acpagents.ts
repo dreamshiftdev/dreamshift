@@ -468,9 +468,6 @@ export function resumeWay(init: unknown): 'resume' | 'load' | null {
   return null;
 }
 
-/** An agent's answer that means it has no sign-in (initialize/session/new errors, its status command). */
-export const ACP_SIGNED_OUT = /auth(entication)? required|not (logged|signed) in|sign in|log ?in (first|required|to)|unauthori[sz]ed|no credentials|-32000/i;
-
 /** The instructions for an agent without a system prompt of its own: the first message of a new session carries them. */
 export const withInstructions = (instructions: string, message: string) => `<taskdesk_instructions>\n${instructions.trim()}\n</taskdesk_instructions>\n\n${message}`;
 

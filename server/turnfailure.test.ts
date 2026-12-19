@@ -149,6 +149,23 @@ test('ACP: the JSON-RPC code decides; -32603 and errors without a code by their 
   assert.equal(acpFailure({ message: 'Antigravity ended (exit 1)' }).kind, 'unknown');
 });
 
+test('structured signals that replaced word patterns give the same kind', () => {
+  // A Codex steer into a compact turn: its words ("cannot steer a compact turn") never matched the old pattern; the
+  // turn error in the answer's data says it (codexturn.ts isPermanentCodexSteerError).
+  assert.equal(codexFailure({ activeTurnNotSteerable: { turnKind: 'compact' } }, 'cannot steer a compact turn')?.kind, 'session');
+  assert.equal(codexFailure({ activeTurnNotSteerable: { turnKind: 'compact' } }, '')?.code, 'activeTurnNotSteerable');
+  // Codex's sign-in, without the words CODEX_SIGNED_OUT looks for.
+  assert.equal(codexFailure('unauthorized', 'Your session ended.')?.kind, 'auth');
+  assert.equal(codexFailure({ responseStreamConnectionFailed: { httpStatusCode: 401 } }, 'stream failed')?.kind, 'auth');
+  // An ACP agent's sign-in by its code alone (acpprobe.ts read "-32000" in the words before).
+  assert.equal(acpFailure({ message: 'Request failed', code: -32000 }).kind, 'auth');
+  // The one pattern for an agent's sign-in words (agy, the ACP agents, the probe) where no code says it.
+  for (const words of ['Authentication required', 'auth required', 'Not logged in', 'not signed in', 'Please sign in', 'log in to continue', 'login required', 'Unauthorized', 'no credentials found']) {
+    assert.equal(acpFailure({ message: words }).kind, 'auth', words);
+    assert.equal(acpFailure({ message: words, code: -32603 }).kind, 'auth', `${words} (-32603)`);
+  }
+});
+
 test('own loop: the HTTP status, a 429 a pause unless its body says the credits or the budget are gone', () => {
   const kind = (status: number, body = '{"error":{"message":"x"}}') => httpFailure(status, body).kind;
   assert.equal(kind(401), 'auth');

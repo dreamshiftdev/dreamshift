@@ -119,6 +119,7 @@ import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFol
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { SessionState, canSteer, claudeSessionEvents, steerDecision } from './sessionstate.ts';
 import { Acp, Updates, acpExited, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
@@ -1376,6 +1377,10 @@ type Run = {
   engineKind?: Engine;
   /** Whether this running turn can take queued messages mid-turn (false once closed or downgraded to next-turn queueing). */
   liveMessages?: boolean;
+  /** What the engine's session does now (sessionstate.ts), fed by the engine's edge: an ACP turn takes its client's, a
+   *  Codex app-server turn hands it to its thread, Claude Code and the own loop feed it here. Only in memory: a reattach
+   *  derives it again. */
+  session: SessionState;
   /** The engine turn has begun executing (past startup/initialization), so Send now aborts instead of deferring to openingReplies. */
   started?: boolean;
   /** The drain is letting go of this session (detach): it goes on in its relay and here after the restart. */
@@ -2179,6 +2184,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     live: new Set(),
     tools: new Set(),
     idle: false,
+    session: new SessionState(),
     compactOnly: !!compactRequest(text),
     commandOnly: !task0.incognito && by === 'person' && !explain && isAgentCommand(text, task0.commands),
     ...(by === 'person' && !redelivered ? { before, asked: explain || asksQuestion(text), askedIds: evIds } : resumed?.before ? { before: resumed.before, asked: true, askedIds: resumed.askedIds ?? [] } : {}),
@@ -2476,9 +2482,7 @@ const steerDelayMs = () => {
   return Number.isFinite(n) && n >= 0 ? n : 250;
 };
 
-/** `busy`: the engine takes no steer right now (agy while it waits for our answer to a permission or a question); the
- *  messages go back in front and the next step boundary or answer (`answered`) sends them. */
-type SteerOutcome = 'ok' | 'busy' | 'declined' | 'unsupported' | 'error';
+type SteerOutcome = 'ok' | 'declined' | 'unsupported' | 'error';
 
 /**
  * Coordinates mid-turn steering for engines that accept concurrent steer RPCs (Codex app-server `turn/steer`,
@@ -2486,22 +2490,29 @@ type SteerOutcome = 'ok' | 'busy' | 'declined' | 'unsupported' | 'error';
  * running so the engine already holds the message before the current step completes and injects it into the very next
  * model step. Keeps each dispatched message in `run.inbox.unread` (with `queued: true` and `Send now` available) until
  * the engine consumes it (`ackOne` / `ackAll` at a step boundary or turn transition).
+ *
+ * The engine's session state (`session`, sessionstate.ts) says when a steer can go: while the engine waits for our
+ * answer to its own request (a permission, a question) the messages stay queued and go once it is answered; a turn that
+ * takes no steer leaves them for the next turn.
  */
-function createSteerController(
+export function createSteerController(
   taskId: string,
   run: Run,
   opts: {
     dispatch: (p: Pushed, uuid: string) => Promise<SteerOutcome>;
+    session: SessionState;
     initiallyReady?: boolean;
   },
 ) {
+  const { session } = opts;
   let turnReady = !!opts.initiallyReady;
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let flushing = false;
   let flushDone: Promise<void> = Promise.resolve();
-  /** The engine said it is busy (`busy`, `retry`): no steer until a step boundary or `answered`. */
-  let busy = false;
+  /** The engine refused a steer although its state let it go (`retry`: agy had not read our answer yet): no steer until
+   *  the next step boundary or change of its state. */
+  let refused = false;
   const awaitingAck: Array<{ uuid: string; p: Pushed }> = [];
 
   const clear = () => {
@@ -2536,7 +2547,8 @@ function createSteerController(
 
   const canFlush = () =>
     !stopped &&
-    !busy &&
+    !refused &&
+    steerDecision(session.now) === 'steer' &&
     turnReady &&
     !run.inbox.closed &&
     !run.abort.signal.aborted &&
@@ -2556,6 +2568,12 @@ function createSteerController(
           if (!batch.length) break;
           for (let i = 0; i < batch.length; i++) {
             const { uuid, p } = batch[i];
+            // The engine asked us something meanwhile (or its turn became one that takes no steer): the rest wait, still
+            // unread, in front; a change of its state or the turn's end takes them.
+            if (steerDecision(session.now) !== 'steer') {
+              run.inbox.putBack(batch.slice(i).filter((e) => run.inbox.unread.has(e.uuid)));
+              return;
+            }
             if (stopped || !turnReady || run.abort.signal.aborted || run.sendNow || run.parked || run.detaching) {
               for (const rest of batch.slice(i)) {
                 if (!run.inbox.unread.delete(rest.uuid)) continue; // a Stop or Send now took it back
@@ -2568,11 +2586,6 @@ function createSteerController(
             if (outcome === 'ok') {
               if (run.inbox.unread.has(uuid)) awaitingAck.push({ uuid, p });
               continue;
-            }
-            if (outcome === 'busy') {
-              busy = true;
-              run.inbox.putBack(batch.slice(i).filter((e) => run.inbox.unread.has(e.uuid)));
-              return;
             }
             if (outcome === 'error') {
               run.inbox.unread.delete(uuid);
@@ -2616,6 +2629,11 @@ function createSteerController(
   };
 
   run.inbox.onPush = () => schedule(false);
+  // The engine's state changed (our answer went out, its turn started): what waits goes now when it can.
+  const unsubscribe = session.subscribe(() => {
+    refused = false;
+    schedule(true);
+  });
 
   return {
     /** Call when the active turn is ready to accept steers (`turn/start` or `session/prompt` accepted). */
@@ -2626,21 +2644,16 @@ function createSteerController(
     /** Call when a tool/command step completes: ack steered messages the engine is now injecting and flush any newly queued ones immediately. */
     onStepBoundary() {
       ackAll();
-      busy = false;
+      refused = false;
       schedule(true);
     },
-    /** Call after an answer to the engine's own request (a permission, a question): a busy steer goes now. */
-    answered() {
-      if (!busy) return;
-      busy = false;
-      schedule(true);
-    },
-    /** The engine refused a dispatched steer for now (busy): it never read it, so it is unread again, back in front. */
+    /** The engine refused a dispatched steer for now (it still waited for our answer): it never read it, so it is
+     *  unread again, back in front. */
     retry(uuid: string, p: Pushed) {
       const idx = awaitingAck.findIndex((e) => e.uuid === uuid);
       if (idx >= 0) awaitingAck.splice(idx, 1);
       if (!run.inbox.unread.has(uuid)) return; // the person deleted it meanwhile
-      busy = true;
+      refused = true;
       if (stopped || !turnReady) {
         // Between turns or at the end: the next prompt takes it, as a refused steer.
         run.inbox.unread.delete(uuid);
@@ -2666,6 +2679,7 @@ function createSteerController(
     async stop(failed = false) {
       stopped = true;
       turnReady = false;
+      unsubscribe();
       clear();
       if (run.inbox.onPush) run.inbox.onPush = undefined;
       await flushDone.catch(() => {});
@@ -2717,6 +2731,9 @@ async function prepareReuseTurn(latest: Task, run: Run, provider: Provider): Pro
 async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Promise<void>) {
   run.engineKind = engineOf(provider);
   setLiveMessages(task.id, run, can(run.engineKind, 'liveMessages') && !run.compactOnly);
+  // A stop (Stop, Send now, the watchdog) asks the engine to end its turn, whatever engine runs it (sessionstate.ts).
+  const cancel = () => run.session.on({ type: 'cancel' });
+  run.abort.signal.addEventListener('abort', cancel, { once: true });
   const watch = watchSilence(task.id, run, provider);
   try {
     await go();
@@ -2742,6 +2759,7 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
     }
   } finally {
     clearInterval(watch);
+    run.abort.signal.removeEventListener('abort', cancel);
     // The watchdog ended the turn: an error (the next subscription or the crash retry takes over), not a Stop.
     if (run.stalled !== undefined && !run.sendNow) {
       run.outcome.aborted = false;
@@ -3270,6 +3288,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     } else handleMessage(task.id, m, run, toolEvents, true, run.account ?? null);
     trackSubagents(task.id, m, run);
     trackTools(run.tools, m);
+    for (const e of claudeSessionEvents(m)) run.session.on(e);
     // The service stops: end the session as soon as no tool call runs (its result is in the session). A session under
     // the relay is not ended: the drain lets go of it (detach) and it goes on after the restart.
     if (draining && !detachable(run) && !run.tools.size) {
@@ -3530,7 +3549,9 @@ function noteSignedOut(task: Task, reason: string) {
   }
 }
 
-/** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). */
+/** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). Read only where
+ *  Codex says nothing structured: `codex exec`'s error items and a bare exit's stderr; the app-server's `codexErrorInfo`
+ *  (`unauthorized`, a 401 status) wins (codexStreamFailure). */
 export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authentication|Not logged in/i;
 export const codexSignedOut = (p: Provider, name: string) =>
   `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.`;
@@ -3556,10 +3577,13 @@ export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' 
   }
 }
 
-export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut' | 'codexBareExit'>, exit: string, provider: Provider, name: string): string | null {
+export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut' | 'codexBareExit' | 'failure'>, exit: string, provider: Provider, name: string): string | null {
   if (outcome.limit) return null;
   const details = codexExitDetails(exit);
-  if (outcome.codexSignedOut || CODEX_SIGNED_OUT.test(outcome.error ?? '') || CODEX_SIGNED_OUT.test(details?.stderr ?? exit)) return codexSignedOut(provider, name);
+  if (outcome.codexSignedOut) return codexSignedOut(provider, name);
+  // A kind the app-server named (a 5xx, a bad request) is not read again from the words or the stderr's log lines.
+  const named = outcome.failure?.source === 'structured' && outcome.failure.kind !== 'unknown';
+  if (!named && (CODEX_SIGNED_OUT.test(outcome.error ?? '') || CODEX_SIGNED_OUT.test(details?.stderr ?? exit))) return codexSignedOut(provider, name);
   if (outcome.error) return outcome.error;
   outcome.codexBareExit = details?.stderr === '';
   return formatCodexExit(exit, details);
@@ -3783,6 +3807,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     const activeTools = new Set<string>();
     let seenInitialUserMsg = false;
     let steerer: ReturnType<typeof createSteerController> | null = null;
+    // One state per app-server process (sessionstate.ts): `turn/started`, `turn/completed`, its requests, a refused steer.
+    run.session = new SessionState();
     const as = viaAppServer
       ? appServerThread(() => spawn(asLaunch.bin!, ['app-server', '--listen', 'stdio://'], { env: asLaunch.env, stdio: ['pipe', 'pipe', 'pipe'] }), {
           ...(brokered ? { auth: brokered.auth } : {}),
@@ -3797,6 +3823,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
             web_search: 'live',
             ...(reasoningEffort ? { model_reasoning_effort: reasoningEffort } : {}),
           },
+          session: run.session,
           onTurnReady: () => {
             seenInitialUserMsg = false;
             steerer?.ready();
@@ -3816,9 +3843,11 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       : null;
     if (as) {
       steerer = createSteerController(task.id, run, {
+        session: run.session,
         dispatch: async (p, uuid) => {
           const r = await as.steer(p.text, uuid);
           if (r.ok) return 'ok';
+          // No turn/steer at all, or a turn that takes none (`activeTurnNotSteerable`): the rest go to the next turn.
           return r.permanent ? 'unsupported' : 'declined';
         },
       });
@@ -4375,7 +4404,8 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       // and on a server the heavy-job slots (loophooks.ts).
       guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input, undefined, undefined, task.cwd) : null) : undefined }),
       takeMessages: () => {
-        if (run.abort.signal.aborted || run.sendNow) return [];
+        // Between tool batches the loop's turn reads what came, unless it is being stopped (Send now stops it too).
+        if (!canSteer(run.session.now)) return [];
         const next = run.inbox.takeUnsent();
         for (const p of next) markTaken(task.id, p);
         return next.map((p) => p.text);
@@ -4421,7 +4451,9 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       },
     };
     run.loopMessage = { file: sessionFile, text: message };
-    const r = await runLoop(opts, message, sessionId);
+    // The loop's turn runs from here until runLoop returns (its own state, like the other engines').
+    run.session.on({ type: compactRequest(message) ? 'compact' : 'prompt' });
+    const r = await runLoop(opts, message, sessionId).finally(() => run.session.on({ type: 'turnEnd' }));
     run.outcome.lastText = r.lastText;
     if (r.stopped === 'aborted' || run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else if (r.stopped === 'max_steps') addEvent(task.id, { kind: 'status', text: `Stopped after ${r.steps} model calls in one turn.` });
@@ -5083,6 +5115,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   let loading = false;
   const guard = acpGuard(task, !!away);
   let acp = acpClient(child, updates, flavor.name, () => loading, guard);
+  run.session = acp.session;
   let sessionId: string | null = null;
   // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
   let promptId: number | null = null;
@@ -5118,6 +5151,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       await stopRunAs(run.unit).catch(() => {});
       child = start();
       acp = acpClient(child, updates, flavor.name, () => loading, guard);
+      run.session = acp.session;
       initRes = await init();
     }
     const token = !incog && !away && requiresMcpToken() ? mcpTokenFor(task.id) : null;
@@ -5221,9 +5255,10 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
         const steered: Promise<void>[] = [];
         if (canSteer && !run.inbox.closed) {
           steerer = createSteerController(task.id, run, {
+            // agy takes no prompt while it waits for our answer to its permission request or question: its session
+            // state holds the steer until then.
+            session: acp.session,
             dispatch: async (p, uuid) => {
-              // agy takes no prompt while it waits for our answer to its permission request or question.
-              if (acp.answering) return 'busy';
               const req = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: p.text }] });
               const steeredId = acp.lastId;
               inFlightSteered.add(steeredId);
@@ -5237,7 +5272,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
                   (err) => {
                     inFlightSteered.delete(steeredId);
                     if (run.abort.signal.aborted || run.parked) return;
-                    // Busy (it asked us something just before it read this): the same message goes once answered.
+                    // Refused as busy although our answer was out (agy had not read it yet): the same message goes
+                    // again at the next step boundary or change of its state.
                     if (isAcpSteerBusy(err)) {
                       steerer?.retry(uuid, p);
                       return;
@@ -5260,7 +5296,6 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
             },
           });
           updates.onStepBoundary = () => steerer?.onStepBoundary();
-          acp.onAnswered = () => steerer?.answered();
         }
         const prompt = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: currentMessage }] });
         const thisPromptId = acp.lastId;
@@ -5362,6 +5397,7 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
     const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents, run.outcome);
     updates.restore(eng.text);
     const acp = acpClient(child, updates, flavor.name, undefined, acpGuard(task, isRemote(placeOf(task)) || isMacPlace(placeOf(task))));
+    run.session = acp.session;
     const hasPrimary = typeof eng.promptId === 'number';
     let primaryPending = hasPrimary;
     const prompt = hasPrimary
@@ -7962,6 +7998,7 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     mode: s.mode,
     live: new Set(s.live),
     idle: s.idle,
+    session: new SessionState(),
     account: s.account,
     lastUuid: s.lastUuid,
     firstUuid: s.firstUuid ?? null,
@@ -7980,6 +8017,9 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     ...(s.aliveAt ? { aliveAt: s.aliveAt } : {}),
   };
   for (const [uuid, p] of s.unread ?? []) run.inbox.restore(uuid, p);
+  // A Claude Code session that was in a turn when the service stopped is still in it (the other engines' reattach
+  // takes the state of its new client).
+  if (!s.idle) run.session.on({ type: 'prompt' });
   return run;
 }
 

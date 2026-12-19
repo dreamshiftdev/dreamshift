@@ -472,7 +472,10 @@ test('isAcpSteerDeclined separates steer-busy rejections from auth, quota, and p
   assert.equal(isAcpSteerDeclined(new Error('Concurrent session/prompt not supported')), true);
   assert.equal(isAcpSteerDeclined(new Error('Not logged in: authentication required')), false);
   assert.equal(isAcpSteerDeclined(new Error('RESOURCE_EXHAUSTED: quota exceeded')), false);
-  assert.equal(isAcpSteerDeclined(new Error('Antigravity ended (exit 1)')), false);
+  // The process's end: Acp marks it `exited` (its words alone say nothing).
+  assert.equal(isAcpSteerDeclined(Object.assign(new Error('Antigravity ended (exit 1)'), { exited: true })), false);
+  // A sign-in refused by its JSON-RPC code, without words.
+  assert.equal(isAcpSteerDeclined(Object.assign(new Error('Request failed'), { code: -32000 })), false);
 });
 
 test("isAcpSteerBusy: agy's refusal while it waits for our answer to a permission or question (agy 1.5.21)", () => {
@@ -482,25 +485,44 @@ test("isAcpSteerBusy: agy's refusal while it waits for our answer to a permissio
   assert.equal(isAcpSteerBusy(new Error('RESOURCE_EXHAUSTED: quota exceeded')), false);
 });
 
-test('Acp.answering: counts the agent requests not answered yet; onAnswered after each answer', async () => {
+test('Acp.session: prompts, the agent\'s permission requests and questions until answered, cancel and exit', async () => {
   const { PassThrough } = await import('node:stream');
   const { EventEmitter } = await import('node:events');
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: null });
   const sent: string[] = [];
   child.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
-  let release = () => {};
-  const acp = new Acp(child, () => {}, () => new Promise((r) => (release = () => r({ outcome: { outcome: 'selected', optionId: 'once' } }))));
-  let answered = 0;
-  acp.onAnswered = () => answered++;
-  child.stdout.write('{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"options":[]}}\n');
-  await new Promise((r) => setImmediate(r));
-  assert.equal(acp.answering, 1);
-  assert.equal(answered, 0);
-  release();
-  await new Promise((r) => setImmediate(r));
-  assert.equal(acp.answering, 0);
-  assert.equal(answered, 1);
+  const release: (() => void)[] = [];
+  const acp = new Acp(child, () => {}, () => new Promise((r) => release.push(() => r({ outcome: { outcome: 'selected', optionId: 'once' } }))));
+  const tick = () => new Promise((r) => setImmediate(r));
+  assert.equal(acp.session.state, 'idle');
+  const prompt = acp.request<AcpPromptResult>('session/prompt', { sessionId: 's1', prompt: [{ type: 'text', text: 'hi' }] });
+  assert.equal(acp.session.state, 'prompting');
+  // agy 1.5.21's permission request (the shape of agysteerbusy.test.ts), then a question (ACP elicitation).
+  child.stdout.write('{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"toolCallId":"c1","name":"run_command","kind":"execute"},"options":[{"optionId":"once","kind":"allow_once","name":"Allow"}]}}\n');
+  await tick();
+  assert.equal(acp.session.state, 'awaitingPermission');
+  release.shift()!();
+  await tick();
+  assert.equal(acp.session.state, 'prompting');
   assert.equal(JSON.parse(sent.at(-1)!).id, 900);
+  child.stdout.write('{"jsonrpc":"2.0","id":901,"method":"elicitation/create","params":{"sessionId":"s1","message":"Which branch?","requestedSchema":{"type":"object","properties":{}}}}\n');
+  await tick();
+  assert.equal(acp.session.state, 'awaitingQuestion');
+  release.shift()!();
+  await tick();
+  assert.equal(acp.session.state, 'prompting');
+  // A steer is one more prompt: the turn ends once every prompt is answered.
+  const steer = acp.request<AcpPromptResult>('session/prompt', { sessionId: 's1', prompt: [{ type: 'text', text: 'also' }] });
+  child.stdout.write(`{"jsonrpc":"2.0","id":${acp.lastId},"result":{"stopReason":"end_turn"}}\n`);
+  await steer;
+  assert.equal(acp.session.state, 'prompting');
+  acp.notify('session/cancel', { sessionId: 's1' });
+  assert.equal(acp.session.state, 'cancelling');
+  child.stdout.write('{"jsonrpc":"2.0","id":1,"result":{"stopReason":"cancelled"}}\n');
+  await prompt;
+  assert.equal(acp.session.state, 'idle');
+  child.emit('exit', 0, null);
+  assert.equal(acp.session.state, 'ended');
 });
 
 test('Updates tracks active tools and fires onStepBoundary when the last tool finishes', () => {
