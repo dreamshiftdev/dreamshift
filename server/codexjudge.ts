@@ -40,7 +40,8 @@ export function codexJudgeTiming() {
       run.firstEventMs ??= ms;
       run.lastEventMs = ms;
       run.lastEvent = eventNames.has(e.type) ? e.type : 'unknown';
-      if (e.type === 'item.completed' && e.item.type === 'agent_message') run.firstMessageMs ??= ms;
+      // Its item may be missing (the CLI's runtime values need not match the SDK types): never a TypeError.
+      if (e.type === 'item.completed' && e.item?.type === 'agent_message') run.firstMessageMs ??= ms;
       if (e.type === 'turn.started') run.turnCompletedMs = undefined;
       if (e.type === 'turn.completed') run.turnCompletedMs = ms;
     },
@@ -63,10 +64,10 @@ export async function codexOneShotText(events: AsyncIterable<CodexTurnEvent>, pa
   for await (const e of events) {
     timing?.observe(e);
     if (e.type === 'turn.started' && path === 'sdk') text = '';
-    if (e.type === 'item.completed' && e.item.type === 'agent_message') text = e.item.text;
-    if (e.type === 'turn.failed') throw new Error(e.error.message);
+    if (e.type === 'item.completed' && e.item?.type === 'agent_message' && typeof e.item.text === 'string') text = e.item.text;
+    if (e.type === 'turn.failed') throw new Error(e.error?.message || 'The Codex turn failed.');
     // Exec can emit a recoverable error before a successful retry. The app-server treats it as fatal.
-    if (e.type === 'error' && path === 'app-server') throw new Error(e.message);
+    if (e.type === 'error' && path === 'app-server') throw new Error(e.message || 'Codex reported an error.');
   }
   return text;
 }
