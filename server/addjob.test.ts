@@ -197,3 +197,28 @@ test('a routine about set when creating or editing the task keeps a whole emoji'
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
   assert.equal(store.getTask(t.id)!.workflow!.jobs[0].about, kept);
 });
+
+test('moving a routine twice keeps its original state even when a rename would fail', async () => {
+  const { stateFileOf } = await import('./runner.ts');
+  const chat = () => store.createTask({ prompt: 'Check', cwd: dir, model: 'sonnet' });
+  const first = chat();
+  const second = chat();
+  const third = chat();
+  addJob(first.id, { cron: '0 9 * * *', prompt: 'Check', title: 'Check' });
+  const job = store.getTask(first.id)!.workflow!.jobs[0];
+  const file = stateFileOf(first, job.id);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'last report 42');
+  // A directory at the destination prevents renaming a file over it.
+  fs.mkdirSync(stateFileOf(second, job.id));
+  for (const [from, to] of [[first, second], [second, third]]) {
+    const result = await callApi(LOCAL_CTX, 'POST', '/api/tasks/' + from.id + '/move-job', { jobId: job.id, to: to.id });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(store.getTask(from.id)!.workflow, null);
+    const moved = store.getTask(to.id)!.workflow!.jobs[0];
+    assert.equal(moved.id, job.id);
+    assert.equal(moved.nextRunAt, job.nextRunAt);
+    assert.equal(moved.stateTaskId, first.id);
+    assert.equal(fs.readFileSync(stateFileOf(to, moved.id, moved.stateTaskId), 'utf8'), 'last report 42');
+  }
+});
