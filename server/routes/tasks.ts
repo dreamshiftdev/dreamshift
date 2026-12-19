@@ -25,7 +25,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
@@ -2066,21 +2066,11 @@ export function register(router: Router) {
           const there = into.workflow?.jobs ?? [];
           const cron = normalizeCron(job.cron);
           if (there.some((j) => normalizeCron(j.cron) === cron)) return json(res, 409, { error: `${into.bot?.name ?? into.title} already has a job at ${cron}. Change one of the times first.` });
-          // Its state file (statePath) moves with it, so the routine goes on where it was.
-          // Multiplayer: the file is in the owner's home, so the move runs as the owner (this service may not write there).
-          const from = stateFileOf(task, job.id, job.stateTaskId);
-          // Same folder as now (the old ~/.claude one or ~/.taskdesk), so the folder exists and stateFileOf finds it.
-          const to = path.join(path.dirname(from), path.basename(stateFileOf(into, job.id)));
-          const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
-          try {
-            if (owner) {
-              const q = (x: string) => `'${x.replace(/'/g, `'\\''`)}'`;
-              runAs(owner, 'pty', ['-c', `test -f ${q(from)} && mv -n -- ${q(from)} ${q(to)}; true`], { cwd: personHome(owner) }).stdin?.end();
-            } else if (fs.existsSync(from)) fs.renameSync(from, to);
-          } catch (e) {
-            console.error(`[move-job] state file: ${(e as Error).message}`);
-          }
-          updateTask(into.id, { workflow: { jobs: [...there, { ...job, cron, stateTaskId: undefined, paused: null, failures: 0 }] } });
+          // As in a chat merge, keep the original file, including after a second move.
+          // The file lives in the owner's home, so its task ID only works within that home.
+          if (isMultiplayer() && task.owner !== into.owner) return json(res, 409, { error: 'A schedule can only move between chats with the same owner.' });
+          const stateTaskId = job.stateTaskId ?? task.id;
+          updateTask(into.id, { workflow: { jobs: [...there, { ...job, cron, stateTaskId, paused: null, failures: 0 }] } });
           const left = jobs.filter((j) => j.id !== job.id);
           updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
           const name = job.title || job.cron;
