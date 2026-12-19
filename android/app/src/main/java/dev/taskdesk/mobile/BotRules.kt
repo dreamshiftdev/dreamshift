@@ -6,7 +6,7 @@ import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** The Bot sheet's words and checks (ios/Taskdesk/BotSheet.swift, API.swift `BotStats`). Pure, tested. */
+/** The Bot sheet's words and checks (ios/Dreamshift/BotSheet.swift, API.swift `BotStats`). Pure, tested. */
 object BotRules {
     const val DEFAULT_FACE = "g:smile"
 

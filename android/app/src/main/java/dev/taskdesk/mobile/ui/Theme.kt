@@ -41,7 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import dev.taskdesk.mobile.R
 
-/** The palette of ios/Taskdesk/Theme.swift (the Mac app's web/styles.css): warm neutrals, black primary, green only for live, red only for errors. */
+/** The palette of ios/Dreamshift/Theme.swift (the Mac app's web/styles.css): warm neutrals, black primary, green only for live, red only for errors. */
 @Immutable
 data class Palette(
     val bg: Color, val surface: Color, val surfaceStrong: Color, val line: Color, val ink: Color, val onInk: Color,

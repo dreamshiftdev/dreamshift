@@ -5,6 +5,7 @@
 // and web/where.tsx (the desktop app's own page while it has no server) own the flow and the shell; this part draws
 // the server screens, does their desktop calls and handles their keys. Every desktop call is feature-detected.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { EclipseMark } from './EclipseMark.tsx';
 import { Badge, Button, Dialog, InfoTip, Segmented, Select, Shimmer, Skeleton, StatusMark, Switch } from './ui.tsx';
 import { I } from './icons.tsx';
 import { Input } from './components/ui/input.tsx';
@@ -1011,7 +1012,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
               </Button>
             </div>
           )}
-          {model?.joining && <p className="tour-note"><Shimmer>{tr('Connecting… The desktop app asks once, then opens your server.')}</Shimmer></p>}
+          {model?.joining && <div className="tour-connecting"><EclipseMark size={56} /><p className="tour-note"><Shimmer>{tr('Connecting to Dreamshift')}</Shimmer></p></div>}
         </>
       ),
       keys: (e) => {
@@ -1073,7 +1074,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
               {phone?.state === 'asking' ? (
                 <p className="tour-note">{tr('Your phone sent an invite. Confirm it in the dialog.')}</p>
               ) : phone?.state === 'joining' ? (
-                <p className="tour-note"><Shimmer>{tr('Connecting to your server…')}</Shimmer></p>
+                <div className="tour-connecting"><EclipseMark size={56} /><p className="tour-note"><Shimmer>{tr('Connecting to Dreamshift')}</Shimmer></p></div>
               ) : !expired ? (
                 <p className="tour-note"><Shimmer>{tr('Waiting for your phone…')}</Shimmer></p>
               ) : null}

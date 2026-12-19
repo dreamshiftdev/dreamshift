@@ -136,7 +136,7 @@ export function controlChanges(diff) {
   for (const line of diff.split('\n')) {
     if (line.startsWith('--- a/') || line.startsWith('+++ b/')) path = line.slice(6);
     if (!path || !/^[+-]/.test(line) || /^(\+\+\+|---) /.test(line) || /^[+-]\s*(\/\/|\*)/.test(line)) continue;
-    if (/^(web\/.*\.tsx|ios\/Taskdesk\/.*\.swift|android\/app\/src\/main\/.*\.kt|electron\/.*\.(html|cjs))$/.test(path) &&
+    if (/^(web\/.*\.tsx|ios\/Dreamshift\/.*\.swift|android\/app\/src\/main\/.*\.kt|electron\/.*\.(html|cjs))$/.test(path) &&
         /<(?:button|Button|MenuItem|DropdownMenuItem|IconButton)\b|\b(?:Button|Menu|Toggle|IconButton|DropdownMenuItem|TextButton|FilledTonalButton)\s*[(\{]|\b(?:onClick|onSubmit|onPress)\s*[:=]|\.onTapGesture\b|\.clickable\b/.test(line)) files.add(path);
   }
   return [...files];
@@ -154,7 +154,7 @@ function main() {
     if (git('ls-tree', '--name-only', base, register).trim()) previous = JSON.parse(before(register));
     diff = git('diff', '--no-ext-diff', '--unified=0', base, '--', 'web', 'ios', 'android/app/src/main',
       'electron', 'native', 'server', 'kit/lib', ':(exclude)**/*.test.*', ':(exclude)**/i18n/**',
-      ':(exclude)ios/TaskdeskTests/**', ':(exclude)**/*.json');
+      ':(exclude)ios/DreamshiftTests/**', ':(exclude)**/*.json');
   }
   const { errors, open } = check(entries, exceptions, old, previous);
   const review = reviewChanges(previous, exceptions, diff, entries, old, process.env.PARITY_MAINTAINER !== 'false');

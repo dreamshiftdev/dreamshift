@@ -39,7 +39,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * The app's state, like ios/Taskdesk/Store.swift: the pairing, the task list and the open task's chat, read every 4 s
+ * The app's state, like ios/Dreamshift/Store.swift: the pairing, the task list and the open task's chat, read every 4 s
  * while the app is in front (the phone listener has no live channel).
  */
 class Store(app: Application) : AndroidViewModel(app) {

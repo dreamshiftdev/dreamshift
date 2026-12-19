@@ -30,7 +30,7 @@ const say = (text) => { console.log(text); summary(text) }
 const API = 'https://chromewebstore.googleapis.com'
 /** The store id of an item (`stable` or `beta`) from server/chromestore.ts; '' when it has none. */
 export const itemIdOf = (item, text = readFileSync(join(root, 'server/chromestore.ts'), 'utf8')) =>
-  new RegExp(`${item === 'beta' ? 'CHROME_BETA_ID' : 'CHROME_STORE_ID'} = '([a-p]{32})'`).exec(text)?.[1] ?? ''
+  new RegExp(`${item === 'beta' ? 'CHROME_BETA_ID' : 'CHROME_STORE_ID'}(?:\\s*:\\s*string)?\\s*=\\s*'([a-p]{32})'`).exec(text)?.[1] ?? ''
 function itemPath(item) {
   const publisher = (process.env.CWS_PUBLISHER_ID || '').trim()
   const id = itemIdOf(item)

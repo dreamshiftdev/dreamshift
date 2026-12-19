@@ -592,7 +592,7 @@ const SHOWN_DOC: Partial<Record<ScreenId, string>> = {
 };
 
 // ---- The phone apps (web/setupflow.cases.json): the iPhone and Android app run this same wizard, without what a phone
-// cannot have. Their own copies of the flow (ios/Taskdesk/SetupFlow.swift, android/…/setup/SetupFlow.kt) are tested
+// cannot have. Their own copies of the flow (ios/Dreamshift/SetupFlow.swift, android/…/setup/SetupFlow.kt) are tested
 // against the cases file, as web/setupflow.test.ts tests it against this file (.claude/rules/setup-parity.md).
 
 /** The phone apps before they have a server: the server phase as in the desktop app, nothing of this computer. */

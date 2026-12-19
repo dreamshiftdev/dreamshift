@@ -9,6 +9,8 @@ const updater = require('./updater.cjs');
 if (process.platform === 'win32' && updater.handleSquirrelEvent(app)) return;
 // If that hook was cancelled before the shortcuts were written, create them on this start (#1474).
 if (process.platform === 'win32') updater.repairMissingShortcuts(app);
+// Installed apps keeps the icon the first install wrote: an install from before the rename gets Dreamshift's (#5202).
+if (process.platform === 'win32') updater.refreshInstalledIcon(require('node:path').join(__dirname, '..', 'assets', 'Dreamshift.ico'));
 // TASKDESK_* and DREAMSHIFT_* hold the same values before the desktop modules read them (the product is being renamed;
 // envalias.cjs, a copy of kit/lib/envalias.cjs, says which value wins). The service it starts gets both. After the
 // installer hooks above, which must load nothing else.
@@ -2058,6 +2060,18 @@ const item = (en, id, accelerator, local = false) => {
 // userData folder and the safeStorage key, see app.setName at the top), while the name a person reads is "Dreamshift".
 const NAMED_ROLES = new Set(['about', 'hide', 'quit']);
 const role = (r, en, extra = {}) => (i18n.getLang() === 'en' && !NAMED_ROLES.has(r) ? { role: r, ...extra } : { role: r, label: L(en), ...extra });
+// About: our own dialog on every platform, with the active brand's name, icon and title (appversion.cjs aboutDialog).
+function showAbout() {
+  const label = L(currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift');
+  const opts = appVersion.aboutDialog(appVersion.readShown(app), brand.brandTitle(currentBrand), label);
+  try {
+    const img = nativeImage.createFromPath(brand.brandIconPath(APP_ROOT, currentBrand, process.platform));
+    if (!img.isEmpty()) opts.icon = img;
+  } catch {}
+  const parent = appVersion.aboutParent(process.platform, win);
+  void (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts)).catch(() => {});
+}
+const aboutItem = () => ({ label: L(currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift'), click: showAbout });
 
 // "Run on your computer" on Windows and Linux (computeragent.cjs): this app is the computer's end of the server's
 // channel while it shows a server. The Mac's local service does this on a Mac (server/macagent.ts).
@@ -2316,7 +2330,7 @@ function menu() {
     ...(!MAC ? [] : [{
       label: brand.brandTitle(currentBrand),
       submenu: [
-        role('about', currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift'),
+        aboutItem(),
         { label: L('Update Now ({key})', { key: platform.keyLabel('Shift+U') }), click: () => updateNow() },
         { type: 'separator' },
         ...appItems,
@@ -2425,7 +2439,7 @@ function menu() {
     // Report a Bug (⇧Q, ⌘K): the page's report dialog (web/BugReport.tsx), with a picture of the window (window:capture).
     MAC
       ? { label: L('Help'), role: 'help', submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true)] }
-      : { label: L('Help'), submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, role('about', currentBrand === 'taskdesk' ? 'About Taskdesk' : 'About Dreamshift')] },
+      : { label: L('Help'), submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, aboutItem()] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
