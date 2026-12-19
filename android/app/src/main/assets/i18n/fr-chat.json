@@ -267,8 +267,6 @@
   "Previous card": "Carte précédente",
   "Next card": "Carte suivante",
   "The agent answers…": "L’agent répond…",
-  "Your question on this option. Empty asks for an explanation": "Votre question sur cette option. Vide demande une explication",
-  "Your question on this next step. Empty asks for an explanation": "Votre question sur cette prochaine étape. Vide demande une explication",
   "Ask about this option": "Question sur cette option",
   "Ask about this next step": "Question sur cette prochaine étape",
   "Asked about {card}. It comes back with the answer.": "Question posée à propos de {card}. La carte reviendra avec la réponse.",

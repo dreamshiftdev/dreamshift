@@ -444,6 +444,12 @@ final class ChatScenarioUITests: XCTestCase {
         typeInto(box, in: app, text: "PLAIN-MSG-4471 how is it going?")
         attach(app, "scenario-done-instructions")
         app.buttons["composer-send"].tap()
+        // What the phone shows right after Send: whether the text left the box, its bubble is in the chat, the chip
+        // is gone and an error shows (in the log when the server never gets it).
+        Thread.sleep(forTimeInterval: 1.5)
+        let after = "box=\((box.value as? String) ?? "-") bubble=\(findText(app, containing: "PLAIN-MSG-4471").exists) chip=\(findText(app, containing: "Question or instructions · Done").exists) notSent=\(findText(app, containing: "Not sent").exists)"
+        print("DONE-PLAIN after send: \(after)")
+        attach(app, "scenario-done-instructions-sent")
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-done-plain") { events in
             let sent = events.contains { e in
                 (e["kind"] as? String) == "user" && e["cardQ"] == nil && ((e["text"] as? String) ?? "").contains("PLAIN-MSG-4471")
