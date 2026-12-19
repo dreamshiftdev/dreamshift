@@ -601,8 +601,8 @@
   "paused after failed runs": "en pause après des exécutions échouées",
   "New device on your Dreamshift network": "Nouvel appareil sur votre réseau Dreamshift",
   "{name} joined your Dreamshift network. Not yours? Remove it in Settings › Environments.": "{name} a rejoint votre réseau Dreamshift. Pas à vous ? Supprimez-le dans Paramètres › Environnements.",
-  "Connect a model first: then your agent finishes the setup with you.": "Connectez d’abord un modèle : votre agent terminera ensuite la configuration avec vous.",
+  "Connect a model first: then your agent finishes the setup with you.": "Connectez d’abord un modèle : votre agent terminera ensuite la configuration avec vous.",
   "Claude Code is not installed here, so the agent cannot start. Install it (curl -fsSL https://claude.ai/install.sh | bash), then press Resume.": "Claude Code n’est pas installé ici, l’agent ne peut donc pas démarrer. Installez-le (curl -fsSL https://claude.ai/install.sh | bash), puis appuyez sur Reprendre.",
   "The Codex CLI is not installed here, so the agent cannot start. Pick another model for this chat or install Dreamshift again, then press Resume.": "La CLI Codex n’est pas installée ici, l’agent ne peut donc pas démarrer. Choisissez un autre modèle pour ce chat ou réinstallez Dreamshift, puis appuyez sur Reprendre.",
-  "Claude Code is too old, Dreamshift needs 2.1.326 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.": "Claude Code est trop ancien, Dreamshift a besoin de la version 2.1.326 ou plus récente. Mettez-le à jour (claude update, ou : curl -fsSL https://claude.ai/install.sh | bash), puis appuyez sur Reprendre."
+  "Claude Code is too old, Dreamshift needs 2.1.326 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.": "Claude Code est trop ancien, Dreamshift a besoin de la version 2.1.326 ou plus récente. Mettez-le à jour (claude update, ou : curl -fsSL https://claude.ai/install.sh | bash), puis appuyez sur Reprendre."
 }
