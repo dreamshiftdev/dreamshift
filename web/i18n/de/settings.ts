@@ -925,6 +925,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "{cost} a month": "{cost} im Monat",
   "{share} of what you pay": "{share} deiner Kosten",
   "{n} calls · {cost} at API prices": "{n} Aufrufe · {cost} zu API-Preisen",
+  "{cost} at API prices": "{cost} zu API-Preisen",
   "Plans": "Tarife",
   "Free": "Kostenlos",
   "The work per day, by provider": "Die Arbeit pro Tag, nach Anbieter",

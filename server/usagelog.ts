@@ -901,7 +901,6 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: CostSplitOptions
     const cost = agyCostOf(row);
     const p = getP('antigravity');
     p.planRows++;
-    p.calls++;
     p.value += cost;
     list.add(row, 'antigravity', cost);
     tally.add(row.t, row.p ?? 'unknown', row.antigravityTokens);

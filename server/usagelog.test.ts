@@ -363,6 +363,7 @@ test('Antigravity list prices include historical turns and leave actual fees tok
       assert.ok(Math.abs(value - expected) < 1e-9, String(value));
     }
     assert.equal(s.providers[0].perUse, 0);
+    assert.equal(s.providers[0].calls, 0, 'ACP turn totals do not report how many model calls ran');
     assert.equal(s.actual.work, 10);
     assert.deepEqual(s.actual.perTask.map((x) => x.cost), [5, 5]);
   } finally {

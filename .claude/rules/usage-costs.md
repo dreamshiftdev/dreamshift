@@ -29,6 +29,6 @@ For every Codex task or workflow turn that started (the event `turn.started`), h
 
 A manual `/compact` on a Codex task is counted too: Codex runs it as a turn of its own, and `compactCodex` ends with the same lookup. One that fails or is stopped adds no rows.
 
-Antigravity's ACP prompt result can report `usage.totalTokens` for the whole turn. The runner records that total once on the normal, reattached, or one-shot response, with the task owner's scope. On AI cost they carry no API list price and can receive allocations of the Google subscription fee. The turn records stay out of model-call counts, context statistics and list-price estimates because ACP does not break the total down by model call. Older agents that omit usage leave no record.
+Antigravity's ACP prompt result can report `usage.totalTokens` for the whole turn. The runner records that total once on the normal, reattached, or one-shot response, with the task owner's scope. AI cost estimates the turn's list price and can allocate part of the Google subscription fee to it. The turn records stay out of model-call counts and context statistics because ACP does not break the total down by model call. Older agents that omit usage leave no record.
 
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`.

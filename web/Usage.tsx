@@ -96,7 +96,9 @@ function ProviderRow({ p, s, actual, onChange, loading, barLoading, stalled }: {
   const unknown = editable.some((f) => !f.plan);
   const as = PAID_AS[p.paidAs];
   const plansTip = fees.map((f) => `${f.label}: ${f.planName ?? f.plan ?? tr("unknown")}${f.monthly === null ? "" : ` (${tr("{cost} a month", { cost: money(f.monthly) })})`}`).join(" · ");
-  const tip = [barLoading ? "" : tr("{share} of the total", { share: pct(p.share) }), p.calls ? tr("{n} calls · {cost} at API prices", { n: p.calls.toLocaleString(loc()), cost: money(p.value) }) : "", loading ? "" : plansTip].filter(Boolean).join(" · ");
+  // ACP turn totals have a list price but no model-call count: show the price without a made-up number of calls.
+  const priced = !p.value ? "" : p.calls ? tr("{n} calls · {cost} at API prices", { n: p.calls.toLocaleString(loc()), cost: money(p.value) }) : tr("{cost} at API prices", { cost: money(p.value) });
+  const tip = [barLoading ? "" : tr("{share} of the total", { share: pct(p.share) }), priced, loading ? "" : plansTip].filter(Boolean).join(" · ");
   return (
     <div className="mrow aic-prov">
       <span className="aic-mark" aria-hidden>
