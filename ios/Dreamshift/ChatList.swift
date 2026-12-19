@@ -77,9 +77,13 @@ final class ChatHostedCell: UICollectionViewCell {
     override func preferredLayoutAttributesFitting(
         _ layoutAttributes: UICollectionViewLayoutAttributes
     ) -> UICollectionViewLayoutAttributes {
-        let attrs = super.preferredLayoutAttributesFitting(layoutAttributes)
+        // Not `super`: it measures the SwiftUI row once more (at a free width), doubling the work of every row
+        // that comes into view while the person scrolls.
+        guard let attrs = layoutAttributes.copy() as? UICollectionViewLayoutAttributes else {
+            return super.preferredLayoutAttributesFitting(layoutAttributes)
+        }
         let targetWidth = layoutAttributes.size.width
-        guard targetWidth > 0 else { return attrs }
+        guard targetWidth > 0 else { return super.preferredLayoutAttributesFitting(layoutAttributes) }
         let fitted = contentView.systemLayoutSizeFitting(
             CGSize(width: targetWidth, height: UIView.layoutFittingCompressedSize.height),
             withHorizontalFittingPriority: .required,

@@ -92,6 +92,26 @@ final class ChatListGeometryTests: XCTestCase {
         XCTAssertEqual(g.frameY(at: 2) - nextOffset, anchorBefore)
     }
 
+    func testHoldRowEnteringAtTopGrowsUpwardWithoutMovingRowsInView() {
+        // Scrolling up: r1 just came into view at the top (its top is above the visible band) and is the hold
+        // anchor (first visible). Measured only now, it is 120 pt taller than its estimate. The rows in view must
+        // not move; before, everything below it jumped down by 120 pt on each row that came in.
+        var g = makeGeo(height: 400, topInset: 50, items: ["r0", "r1", "r2", "r3", "r4"], heights: [200, 200, 200, 200, 200])
+        let offsetY = g.frameY(at: 1) + 100 - g.top   // r1's top is 100 pt above the visible band
+        let r2Before = g.frameY(at: 2) - offsetY
+        let adj = g.updateHeight(at: 1, to: 320, mode: .hold("r1"), currentOffsetY: offsetY)
+        XCTAssertEqual(adj.contentSizeDelta, 120)
+        XCTAssertEqual(adj.offsetDelta, 120)
+        XCTAssertEqual(g.frameY(at: 2) - (offsetY + adj.offsetDelta), r2Before)
+
+        // A zero-height row (the stream) that appears above the view adds its spacing too.
+        var z = makeGeo(height: 400, topInset: 50, items: ["z", "r1", "r2", "r3"], heights: [0, 200, 200, 200])
+        let zOffset: CGFloat = 300
+        let zR2 = z.frameY(at: 2) - zOffset
+        let zAdj = z.updateHeight(at: 0, to: 30, mode: .hold("r2"), currentOffsetY: zOffset)
+        XCTAssertEqual(z.frameY(at: 2) - (zOffset + zAdj.offsetDelta), zR2)
+    }
+
     func testBatchUpdateTargetOffsetForFollowHoldPrependAndFallback() {
         var g = makeGeo(height: 400, topInset: 50, items: ["r1", "r2", "r3", "r4"], heights: [200, 200, 200, 200])
 

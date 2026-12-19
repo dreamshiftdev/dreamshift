@@ -120,6 +120,35 @@ final class ChatListTests: XCTestCase {
         XCTAssertGreaterThan(same, 0)
     }
 
+    // T10: Scrolling up through rows not measured yet moves the text exactly with the finger. Rows that come into
+    // view at the top are measured then; their size change must go upward, never push the rows in view.
+    func testT10ScrollUpMovesWithFinger() {
+        let app = launchLazy(["-demoLong", "1", "-demoLongCount", "230", "-demoOpen", "t9"])
+        openLong(app)
+        let w = app.windows.firstMatch
+        let dragPt = w.frame.height * 0.25
+        var shifts: [CGFloat] = []
+        for _ in 0 ..< 6 {
+            let before = visibleTexts(app)
+            dragUp(app, amount: 0.25)
+            let after = visibleTexts(app)
+            let deltas = before.compactMap { label, y in after[label].map { $0 - y } }.sorted()
+            guard !deltas.isEmpty else { continue }
+            let median = deltas[deltas.count / 2]
+            // Every row in view moved together (no row jumped against the others).
+            XCTAssertLessThan((deltas.last ?? 0) - (deltas.first ?? 0), 4, "rows in view moved apart: \(deltas)")
+            shifts.append(median)
+        }
+        XCTAssertGreaterThanOrEqual(shifts.count, 4, "enough drags with rows seen before and after")
+        let sorted = shifts.sorted()
+        let mid = sorted[sorted.count / 2]
+        // The same drag moves the text by the same distance each time, about the finger's way.
+        for s in shifts {
+            XCTAssertLessThan(abs(s - mid), 24, "a drag moved the text by \(Int(s)) pt, the others by about \(Int(mid)) pt: \(shifts.map { Int($0) })")
+        }
+        XCTAssertLessThan(abs(mid - dragPt), 48, "text moved \(Int(mid)) pt for a \(Int(dragPt)) pt drag")
+    }
+
     // T4: Quote jump into unmeasured top of a 1,150-row chat
     func testT4QuoteJumpIntoUnmeasuredTop() {
         let app = launchLazy(["-demoLong", "1", "-demoLongCount", "230", "-demoQuoteFar", "1", "-demoOpen", "t9"])

@@ -141,6 +141,10 @@ struct ChatListGeometry<ID: Hashable> {
             return HeightAdjustment(contentSizeDelta: 0, offsetDelta: 0)
         }
         let oldContentHeight = contentHeight
+        let oldRawHeight = rawContentHeight
+        // A row whose top is above the visible band (the one that comes into view at the top while the person
+        // scrolls up, measured only now) never pushes the rows in view: its growth goes upward, off screen.
+        let startsAboveView = frameY(at: index) < currentOffsetY + top - 0.5
         let oldAnchorY: CGFloat?
         if case let .hold(anchorId) = mode, let ai = indexById[anchorId] {
             oldAnchorY = frameY(at: ai)
@@ -157,7 +161,9 @@ struct ChatListGeometry<ID: Hashable> {
         case .follow:
             afterY = maxY
         case let .hold(anchorId):
-            if let oldY = oldAnchorY, let ai = indexById[anchorId] {
+            if startsAboveView {
+                afterY = clamp(currentOffsetY + (rawContentHeight - oldRawHeight))
+            } else if let oldY = oldAnchorY, let ai = indexById[anchorId] {
                 let shift = frameY(at: ai) - oldY
                 afterY = clamp(currentOffsetY + shift)
             } else {
