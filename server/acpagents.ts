@@ -200,7 +200,8 @@ export const AGENTS: AcpAgentSpec[] = [
     env: { PI_SKIP_VERSION_CHECK: '1' },
     // Only `pi` (install-acp-agent.sh makes this folder from the pin's pathBins), never all of node_modules/.bin.
     path: [`${AGENTS_ROOT}/pi-acp/path`],
-    login: [],
+    // pi-acp without arguments is the ACP server itself (a terminal would only wait): --terminal-login starts pi.
+    login: ['--terminal-login'],
     hint: 'The Pi coding agent through its ACP adapter (start pi and type /login).',
     docs: 'https://github.com/svkozak/pi-acp',
     // pi-acp drops the error: the turn ends without a word of it.
