@@ -1647,7 +1647,8 @@ struct TaskChat: View {
     private var dockKey: DockKey {
         DockKey(ask: focusedAsk, stack: d.dockStack, proposal: dockProposal, done: dockDone, taskId: taskId,
                 owner: teammate?.name, note: hasNote, own: own, canRunHere: canRunHere, canArchive: canArchive,
-                status: task?.status, archiveLabel: task?.archiveLabel, keyPickSeq: stackKeyPickSeq, keyPickIndex: stackKeyPickIndex)
+                status: task?.status, archiveLabel: task?.archiveLabel, keyPickSeq: stackKeyPickSeq, keyPickIndex: stackKeyPickIndex,
+                target: model.cardTarget?.card)
     }
 
     private var keyedDockContent: some View {
@@ -4384,6 +4385,8 @@ struct DockKey: Equatable {
     var archiveLabel: String?
     var keyPickSeq: Int
     var keyPickIndex: Int?
+    /// The reply box's card target (`ChatModel.cardTarget`): the stack card shows where it points.
+    var target: String?
 }
 
 /// Builds its content again only when `key` changed (with `.equatable()`). For content whose closures are new on every
