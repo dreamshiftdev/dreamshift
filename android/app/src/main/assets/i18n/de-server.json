@@ -580,6 +580,7 @@
   "{label} at {url} is already added.": "{label} unter {url} ist bereits hinzugefügt.",
   "An endpoint for {url} with the same key is already added.": "Ein Endpunkt für {url} mit demselben Schlüssel ist bereits hinzugefügt.",
   "Someone else on this server connected this Telegram bot already. Make a bot of your own with @BotFather.": "Jemand anderes auf diesem Server hat diesen Telegram-Bot bereits verbunden. Erstelle mit @BotFather deinen eigenen Bot.",
+  "The saved token is for a different Telegram bot. Add the bot token again.": "Das gespeicherte Token gehört zu einem anderen Telegram-Bot. Füge das Bot-Token erneut hinzu.",
   "{ssh} is already added as \"{name}\".": "{ssh} ist bereits als „{name}“ hinzugefügt.",
   "A sound named \"{name}\" is already there.": "Ein Ton namens „{name}“ ist bereits vorhanden.",
   "This sound is already there as \"{name}\".": "Dieser Ton ist bereits als „{name}“ vorhanden.",
