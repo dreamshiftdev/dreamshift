@@ -2835,8 +2835,15 @@ struct TaskChat: View {
                 // Only the target it sent to: a form's next field (a new target of the same card) stays.
                 if model.cardTarget?.token == target.token { withAnimation(.snappy) { model.cardTarget = nil } }
                 if took == .taken { return }
-                // The card took nothing: the text goes out below as a normal message.
-                draft = draft.isEmpty ? box : box + "\n" + draft
+                // The card took nothing: the text goes out below as a normal message. It goes out as it was taken
+                // (`box`), not read back from the reply box: the field can still write its own empty text back to it.
+                let since = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                let out = since.isEmpty ? box : box + "\n" + since
+                draft = out
+                let ok = send(out, askId: focusedAsk?.id, attach: true)
+                if !ok, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = out }
+                trace("send \(ok)")
+                return
             }
         }
         if slash {
