@@ -8,6 +8,11 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-bots-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
+// A home of its own and no Claude Code: a Bot wake-up must never start a real session on the developer's account
+// (resolveClaude would find the one installed in ~/.local/bin or on PATH).
+process.env.HOME = dir;
+process.env.TASKDESK_MOBILE = '0';
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const bots = await import('./bots.ts');
 const store = await import('./store.ts');
