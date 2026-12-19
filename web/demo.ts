@@ -7,6 +7,7 @@
 import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
 import { matches } from './search.ts';
+import { clip } from './imagerefs.ts';
 import { PRACTICE_BOT_ID } from './demolink.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -153,7 +154,8 @@ const missing = (what = 'Not in the demo'): DemoAnswer => ({ status: 404, body: 
 function newTask(s: DemoState, now: number, prompt: string, cwd: unknown, d: DemoData): Obj {
   s.n += 1;
   const id = `t${s.n}`;
-  const title = (prompt.split('\n')[0] || 'New chat').slice(0, 48);
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const title = clip(prompt.split('\n')[0] || 'New chat', 48);
   const t: Obj = { id, title, cwd: typeof cwd === 'string' && cwd ? cwd : `${d.dir}api`, status: 'working', busy: true, updatedAt: now, now: { text: d.newTaskNow } };
   s.tasks.unshift(t);
   s.events[id] = [{ id: `u${s.n}`, at: now, kind: 'user', text: prompt, by: 'person', mode: 'continue' }];

@@ -91,6 +91,9 @@ test('new tasks, archive, later, to-dos and issues change the demo; unknown call
   const made = post(s, '/api/tasks', { prompt: 'Write the changelog\nmore', cwd: '/home/alice/Source/docs' }).body as { id: string; title: string; busy: boolean };
   assert.equal(made.title, 'Write the changelog');
   assert.equal(made.busy, true);
+  // The title is cut at 48: a whole emoji, never half of one.
+  const long = post(s, '/api/tasks', { prompt: `${'d'.repeat(47)}📅tail`, cwd: '/home/alice/Source/docs' }).body as { title: string };
+  assert.equal(long.title, 'd'.repeat(47));
   post(s, `/api/tasks/${made.id}/archive`, {});
   assert.ok(!(get(s, '/api/tasks?archived=none', NOW + 2 * 86_400_000) as { id: string }[]).some((t) => t.id === made.id));
   assert.equal((get(s, '/api/tasks/archive') as { tasks: { id: string }[] }).tasks[0].id, made.id);
