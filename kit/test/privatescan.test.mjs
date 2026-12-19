@@ -47,6 +47,17 @@ test('finds a real-looking phone number, Slack ID, Apple Team ID, key block and 
   assert.deepEqual(rules(`token ${j('ghp', '_')}${'a1B2'.repeat(9)}`), ['token'])
 })
 
+test('finds common secret formats and private IPv6 addresses', () => {
+  const google = j('GOCSPX', '-', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4')
+  const hf = j('hf', '_', 'a1B2'.repeat(9))
+  const tskey = j('tskey', '-auth-', 'a1B2'.repeat(7))
+  const pgp = j('-----BEGIN PGP ', 'PRIVATE KEY BLOCK-----')
+  const jwt = j('eyJhbGciOiJIUzI1NiJ9', '.', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', '.', 'dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U')
+  for (const value of [google, hf, tskey, jwt]) assert.ok(rules(`key ${value}`).includes('token'), value.slice(0, 8))
+  assert.ok(rules(pgp).includes('private-key'))
+  for (const ok of ['2001:db8::1', '2606:4700:4700::1111', '[::1]', 'fc00::/7', 'fe80::/10']) assert.deepEqual(rules(ok), [], ok)
+})
+
 test('lets placeholders and public addresses through', () => {
   for (const ok of [
     'write to alice@example.com or bob@example.org',
