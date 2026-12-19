@@ -3,6 +3,9 @@ import { validateHeaderValue } from 'node:http';
 import { test } from 'node:test';
 import type { ChatEvent } from './api.ts';
 import { eventsToMarkdown, exportDisposition, exportFileName } from './exportmd.ts';
+import { ATTACHED, fileLine } from './imagerefs.ts';
+import { PICKED_HEAD, PICKED_HEAD_OLD } from './picker.ts';
+import { withQuote } from './quote.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: String(e.id ?? ++n), at: 1000, ...e }) as unknown as ChatEvent;
@@ -102,4 +105,40 @@ test('the chat as Markdown: what the chat shows, without tools, rewound events o
   );
   // An incognito task's folder (its box) stays out.
   assert.ok(!eventsToMarkdown({ title: 'x', cwd: '/home/user', incognito: true }, []).includes('Folder:'));
+});
+
+test('Markdown keeps picked element descriptions alongside the message and its attachments', () => {
+  const instruction = 'Make [image #1] look like [image #2]';
+  const text = [
+    instruction,
+    '',
+    PICKED_HEAD,
+    '- [image #1]: <button> "Save"',
+    '  selector: .toolbar > button',
+    '  html: <button data-action="submit">Save</button>',
+    '- [image #2]: <button> "Cancel"',
+    '',
+    ATTACHED,
+    fileLine('/tmp/a.png', 1),
+    fileLine('/tmp/b.png', 2),
+  ].join('\n');
+  const msg = ev({ kind: 'user', by: 'person', mode: 'continue', text });
+  const md = eventsToMarkdown({ title: 'Button styles', cwd: '', incognito: false }, [msg]);
+
+  assert.equal(md, [
+    '# Button styles',
+    '## You',
+    instruction,
+    '- Image #1: `<button> "Save"`\n- Image #2: `<button> "Cancel"`',
+    'Attached: `/tmp/a.png`, `/tmp/b.png`\n',
+  ].join('\n\n'));
+});
+
+test('a legacy pick without a screenshot or typed text stays literal below the quote', () => {
+  const block = [PICKED_HEAD_OLD, '- element: <button> "Use `code`"'].join('\n');
+  const text = withQuote(block, { who: "the agent's message", excerpt: 'Which button?' });
+  const msg = ev({ kind: 'user', by: 'person', mode: 'continue', text });
+  const md = eventsToMarkdown({ title: 'Editor', cwd: '', incognito: false }, [msg]);
+
+  assert.equal(md, '# Editor\n\n## You\n\n> Which button?\n\n- Element: ``<button> "Use `code`"``\n');
 });

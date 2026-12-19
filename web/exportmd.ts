@@ -5,7 +5,7 @@ import { toItems, type Ev } from './chatitems.ts';
 import { splitCite } from './cite.ts';
 import { cardAnswers, doneAnswers, type CardAnswer, type DoneAnswer } from './dock.ts';
 import { splitAttachments } from './imagerefs.ts';
-import { splitPicks } from './picker.ts';
+import { splitPicks, type PickedShown } from './picker.ts';
 import { splitQuote } from './quote.ts';
 
 export type ExportOptions = {
@@ -45,6 +45,15 @@ export function exportDisposition(title: string): string {
   return `attachment; filename="${/^[a-z0-9.-]+$/.test(name) ? name : 'chat.md'}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
+function formatPick({ n, what }: PickedShown): string {
+  const label = n ? `Image #${n}` : 'Element';
+  let width = 1;
+  for (const [ticks] of what.matchAll(/`+/g)) width = Math.max(width, ticks.length + 1);
+  const fence = '`'.repeat(width);
+  const text = what.startsWith('`') || what.endsWith('`') ? ` ${what} ` : what;
+  return `- ${label}: ${fence}${text}${fence}`;
+}
+
 function formatUserMessage(ev: Ev<'user'>): string {
   if (ev.explain) {
     const m = /"([^"]+)"/.exec(ev.text);
@@ -57,7 +66,7 @@ function formatUserMessage(ev: Ev<'user'>): string {
   if (quote) chunks.push(formatQuote(quote.excerpt));
   const clean = closeFence(rest.trim());
   if (clean) chunks.push(clean);
-  if (!clean && picks.length) chunks.push(picks.map((p) => p.what).join(', '));
+  if (picks.length) chunks.push(picks.map(formatPick).join('\n'));
   if (files.length) chunks.push(`Attached: ${files.map((f) => `\`${f}\``).join(', ')}`);
   if (!chunks.length && ev.voice) chunks.push('*(Voice message)*');
   return chunks.join('\n\n');
