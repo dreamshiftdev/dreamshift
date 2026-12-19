@@ -522,11 +522,12 @@ test('hwp and hwpx: paragraphs, tables and links, or a broken-file page', async 
   assert.equal(DOC_KINDS['.hwpx'], 'hwp');
   const buf = zip({
     'Contents/header.xml': '<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"></hh:head>',
-    'Contents/section0.xml': '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph"><hp:p><hp:run><hp:t>계약서 &lt;script&gt;</hp:t></hp:run><hp:run><hp:tbl rowCnt="1" colCnt="2"><hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>항목</hp:t></hp:run></hp:p></hp:subList></hp:tc><hp:tc><hp:subList><hp:p><hp:run><hp:t>금액</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr></hp:tbl></hp:run></hp:p></hs:sec>',
+    'Contents/section0.xml': '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph"><hp:p><hp:run><hp:t>계약서 &lt;script&gt;</hp:t></hp:run><hp:run><hp:tbl rowCnt="1" colCnt="2"><hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>항목</hp:t></hp:run></hp:p></hp:subList></hp:tc><hp:tc><hp:subList><hp:p><hp:run><hp:t>금액</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr></hp:tbl></hp:run></hp:p><hp:p></hp:p></hs:sec>',
   });
   const html = await documentPage('hwp', 'contract.hwpx', buf, '');
   assert.ok(html.includes(' · HWPX · '));
   assert.ok(html.includes('계약서 &lt;script&gt;') && !html.includes('<script>'));
   assert.ok(html.includes('<table>') && html.includes('항목') && html.includes('금액'));
+  assert.ok(html.includes('class="empty') && html.includes('.hwp-page .empty{padding:0}'));
   assert.match(await documentPage('hwp', 'broken.hwp', Buffer.from('not hwp'), ''), /could not be read:/);
 });

@@ -1111,7 +1111,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
 
 // ---------- Hangul ----------
 
-const HWP_CSS = `body{background:#e9e9ee;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif}.hwp-page{color:#1d1d1f;font-family:'Malgun Gothic','맑은 고딕',sans-serif}
+const HWP_CSS = `body{background:#e9e9ee;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif}.hwp-page{color:#1d1d1f;font-family:'Malgun Gothic','맑은 고딕',sans-serif}.hwp-page .empty{padding:0}
 @media (prefers-color-scheme:dark){body{background:#111113}}`;
 
 export function hwpPage(name: string, buf: Buffer, shim: string): string {
