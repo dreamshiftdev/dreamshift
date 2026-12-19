@@ -18,7 +18,7 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontex
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { ResultSchema, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+import { PromptListChangedNotificationSchema, ResourceListChangedNotificationSchema, ResultSchema, ToolListChangedNotificationSchema, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import type { McpServerConfig, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { cleanEnv } from './env.ts';
 import { isServer } from './mode.ts';
@@ -393,6 +393,29 @@ type Up = { client: Promise<Client>; last: number; timer: NodeJS.Timeout | null;
 const ups = new Map<string, Up>();
 /** The processes of the shared local connectors, stopped when the service exits. */
 const pids = new Set<number>();
+/** The sessions attached to each connector (by its proxy name), to hear that one of its lists changed. */
+const watchers = new Map<string, Set<Transport>>();
+
+/** The lists each list_changed notification makes stale. */
+const CHANGED: [typeof ToolListChangedNotificationSchema | typeof PromptListChangedNotificationSchema | typeof ResourceListChangedNotificationSchema, string[]][] = [
+  [ToolListChangedNotificationSchema, ['tools/list']],
+  [PromptListChangedNotificationSchema, ['prompts/list']],
+  [ResourceListChangedNotificationSchema, ['resources/list', 'resources/templates/list']],
+];
+
+/**
+ * A connector said one of its lists changed (a person's local connector through the gateway's GET stream, or a remote
+ * one on its own): the cached list goes, so the next list call asks the server, and every session attached hears it too.
+ */
+export async function listChanged(name: string, cacheKey: string, lists: string[], method: string) {
+  const entries = await ensureCache();
+  const entry = entries[cacheKey];
+  if (entry && lists.some((l) => l in entry.lists)) {
+    for (const l of lists) delete entry.lists[l];
+    saveCache();
+  }
+  for (const t of watchers.get(name) ?? []) void t.send({ jsonrpc: '2.0', method } as JSONRPCMessage).catch(() => {});
+}
 process.on('exit', () => {
   for (const pid of pids) {
     try {
@@ -417,6 +440,7 @@ function upstream(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: st
   if (!u) {
     const client = (async () => {
       const c = new Client({ name: 'taskdesk', version: '1' }, { capabilities: {} });
+      for (const [schema, lists] of CHANGED) c.setNotificationHandler(schema, (n) => listChanged(name, cacheKey, lists, n.method));
       const t = await openTransport(name, cfg, cwd);
       await c.connect(t);
       const pid = t instanceof StdioClientTransport ? t.pid : null;
@@ -643,6 +667,7 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
   const cacheKeyNow = () => `${name}:${crypto.createHash('sha256').update(stableCfg + (cfg.type && cfg.type !== 'stdio' ? '' : cwd) + kitCacheStamp(name)).digest('hex').slice(0, 12)}`;
   let page: number | null = null; // this session's page
   const inflight = new Map<string | number, AbortController>();
+  const unwatchers = new Set<() => void>();
   const cancelOne = (id: string | number, reason: string) => {
     const ac = inflight.get(id);
     if (!ac) return;
@@ -658,7 +683,16 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
   const instance = {
     async connect(t: Transport) {
       const prevOnClose = t.onclose;
+      let mine = watchers.get(name);
+      if (!mine) watchers.set(name, (mine = new Set()));
+      mine.add(t);
+      const unwatch = () => {
+        mine.delete(t);
+        if (!mine.size && watchers.get(name) === mine) watchers.delete(name);
+      };
+      unwatchers.add(unwatch);
       t.onclose = () => {
+        unwatch();
         cancelAll('Session closed');
         prevOnClose?.();
       };
@@ -749,6 +783,8 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
       await t.start();
     },
     async close() {
+      for (const u of unwatchers) u();
+      unwatchers.clear();
       cancelAll('Proxy closed');
     },
   };

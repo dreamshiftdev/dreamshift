@@ -135,7 +135,10 @@ test('a local connector: one shared process; every client gets its own initializ
     const batch = await (await post(url, [{ jsonrpc: '2.0', id: 'l', method: 'tools/list' }, { jsonrpc: '2.0', method: 'notifications/x' }])).json()
     assert.equal(batch.length, 1)
     assert.equal(batch[0].result.tools[0].name, 'echo')
-    assert.equal((await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } })).status, 405, 'no server stream for local connectors')
+    const ac = new AbortController()
+    const stream = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}`, accept: 'text/event-stream' }, signal: ac.signal })
+    assert.equal(stream.status, 200, 'a server stream for its notifications (gateway-listchanged.test.mjs)')
+    ac.abort()
     assert.equal(fs.readFileSync(STARTS, 'utf8').trim().split('\n').length, 1, 'one process for all clients')
   } finally {
     await g.close()
