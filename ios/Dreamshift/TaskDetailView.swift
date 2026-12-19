@@ -663,6 +663,10 @@ struct TaskChat: View {
             }
             // The same width as the chat above it.
             .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
+            // With little room above the keyboard (an iPad in landscape, a phone turned sideways) the chat gives way,
+            // not the reply box: without a priority the stack split the room between the two, the reply box's pill
+            // shrank to one line and up to four typed lines ran out of it, over the model chip and behind the keyboard.
+            .layoutPriority(1)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.insetHeight = $0; updateCardInSight() }
             .animation(.snappy, value: cardInSight)
             .animation(.snappy, value: focused)
@@ -2215,6 +2219,9 @@ struct TaskChat: View {
                         }
                         .padding(.trailing, 14).padding(.vertical, 12)
                         .frame(minHeight: Composer.row) // one line: the same height as the buttons' row, so all centers line up
+                        // Always as tall as its lines: a min-height frame takes a smaller offer and lets the text run out
+                        // of the pill (above and below it) instead of growing with it.
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: Composer.row / 2, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Composer.row / 2, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
