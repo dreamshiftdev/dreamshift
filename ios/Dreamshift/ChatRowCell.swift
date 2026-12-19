@@ -289,7 +289,7 @@ struct ChatRowCell: View {
             if !inputs.turnFiles.isEmpty {
                 Button { actions.showTurnFiles(inputs.turnFiles) } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "doc.badge.ellipsis").font(.system(size: 12))
+                        Image(systemName: "doc.badge.ellipsis").font(.caption)
                         Text(TurnFold.filesChangedLabel(inputs.turnFiles.count) { tr($0, $1) }).font(.callout)
                     }
                     .foregroundStyle(Palette.inkFaint)
