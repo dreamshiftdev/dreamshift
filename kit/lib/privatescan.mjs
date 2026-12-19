@@ -111,7 +111,8 @@ export const RULES = [
     re: /(?<![\w+])\+\d{1,3}(?:[ .\/-]?\(?\d{1,5}\)?){2,6}(?![\w])/g,
     hit: m => {
       const n = m[0].replace(/\D/g, '').length
-      return n >= 9 && n <= 15 && !/^\+?1[ .-]?\(?555\)?[ .-]?01\d\d$/.test(m[0].replace(/\s+/g, ' ').trim())
+      // North America's numbers for films and examples, 555-0100 to 555-0199 under any area code, are placeholders.
+      return n >= 9 && n <= 15 && !/^1\d{3}55501\d\d$/.test(m[0].replace(/\D/g, ''))
     },
     value: m => m[0].trim(),
   },

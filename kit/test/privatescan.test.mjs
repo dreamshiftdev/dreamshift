@@ -47,6 +47,11 @@ test('finds a real-looking phone number, Slack ID, Apple Team ID, key block and 
   assert.deepEqual(rules(`token ${j('ghp', '_')}${'a1B2'.repeat(9)}`), ['token'])
 })
 
+test('a 555 number outside the 0100 to 0199 range is a real one', () => {
+  assert.deepEqual(rules(j('Call +1 202 555 ', '0200')), ['phone'])
+  assert.deepEqual(rules(j('Call +1 202 556 ', '0143')), ['phone'])
+})
+
 test('lets placeholders and public addresses through', () => {
   for (const ok of [
     'write to alice@example.com or bob@example.org',
@@ -56,6 +61,7 @@ test('lets placeholders and public addresses through', () => {
     'docs at 192.0.2.10, 198.51.100.7 and 203.0.113.9; dns 1.1.1.1; local 127.0.0.1 and 10.0.0.2',
     'https://host.tailXXXX.ts.net and box.tailnet.ts.net',
     'Call +1 555 0100',
+    'Call +1 202 555 0143 or +1 (415) 555-0100, fax +1.212.555.0199',
     'icon@2x.png',
     'version 1.2.3, node 22.18.0',
     'Linux user td-alice',
