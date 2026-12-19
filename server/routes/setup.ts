@@ -56,7 +56,7 @@ import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppProblem, githubLoginSettled, githubLogout, setGithubApp } from '../github.ts';
 import { openTerminal, terminalOutput } from '../terminal.ts';
-import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneState, resolve, saveStored, serverCuaState, serverAwakeState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
+import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneState, resolve, saveStored, serverCuaState, serverAwakeState, localAwakeState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
 import { kitLink } from '../kitcmd.ts';
 
@@ -141,7 +141,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     // Cua Driver is not touched before the person's yes to computer use: running it (even its read-only status) makes
     // macOS attribute app access to Dreamshift, and its notice came in the middle of the first-start tour.
     out.cua = getSettings(ctx.person ?? null).features.computerUse === true ? await cuaState(s.connections.some((c) => /cua/i.test(c))) : { ok: false, detail: 'Waiting for your yes to computer use' };
-    out.awake = getSettings().keepAwake ? { ok: true, detail: 'On' } : { ok: false };
+    out.awake = localAwakeState({ on: getSettings().keepAwake, ready: ui.awakeReady });
   }
   return out;
 }

@@ -1,7 +1,7 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, loginsState, openItems, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, localAwakeState, loginsState, openItems, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
 
@@ -337,4 +337,10 @@ test('serverAwakeState: keep awake on a server is the person\'s computer\'s own'
   const item = itemsFor('server').find((i) => i.id === 'awake')!;
   assert.match(item.agent.how, /not this server/);
   assert.match(item.agent.how, /where: "mac"/);
+});
+
+test('keep awake on a local install is done only once this computer allows it (the setting alone is on by default)', () => {
+  assert.deepEqual(localAwakeState({ on: true, ready: true }), { ok: true, detail: 'On' });
+  assert.deepEqual(localAwakeState({ on: true, ready: false }), { ok: false, detail: 'Needs a one-time step on your computer' });
+  assert.deepEqual(localAwakeState({ on: false, ready: true }), { ok: false });
 });

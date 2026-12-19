@@ -512,6 +512,10 @@ export function serverAwakeState(o: { paired: boolean; computers: { platform: 'm
   return { ok: false, detail: 'Needs a one-time step on your computer' };
 }
 
+/** Keep awake on a local install (the desktop app's own service): on, and this computer lets Dreamshift hold it awake
+ *  (macOS: the pmset sudoers rule; Linux: systemd-inhibit), as Settings › Your computer says. Fixed texts only. */
+export const localAwakeState = (o: { on: boolean; ready: boolean }): Detected => (!o.on ? { ok: false } : o.ready ? { ok: true, detail: 'On' } : { ok: false, detail: 'Needs a one-time step on your computer' });
+
 /** The passwords item's done text: the password managers the person's website-login vaults really come from
  *  (Dreamshift's own vaults, pwstore.ts, or 1Password, Bitwarden, KeePassXC), never "1Password" for all of them. */
 export function loginsState(vaults: { manager?: ManagerId }[]): Detected {
