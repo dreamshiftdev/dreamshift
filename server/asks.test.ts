@@ -168,6 +168,12 @@ test('asksQuestion: a "?" or a question word without one', () => {
   assert.equal(asksQuestion('Erledigt, bitte prüfen'), false);
   assert.equal(asksQuestion('Go with EU'), false);
   assert.equal(asksQuestion('Run `what` first'), false, 'code is not a question');
+  // Spanish and French too (the app's other languages), also with the opening ¿.
+  assert.equal(asksQuestion('No veo el botón, por qué'), true);
+  assert.equal(asksQuestion('¿Dónde está el enlace'), true);
+  assert.equal(asksQuestion('pourquoi ça casse'), true);
+  assert.equal(asksQuestion('Où est le fichier'), true);
+  assert.equal(asksQuestion('Terminé, merci'), false);
 });
 
 test('closedNote: a written question tells the agent to answer that question first', () => {
