@@ -75,7 +75,7 @@ final class ChatScenarioUITests: XCTestCase {
         return (try JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
     }
 
-    private func waitForServerEvent(api: String, token: String, taskId: String, timeout: TimeInterval = 15, match: ([[String: Any]]) -> Bool) throws {
+    private func waitForServerEvent(api: String, token: String, taskId: String, timeout: TimeInterval = 15, note: () -> String = { "" }, match: ([[String: Any]]) -> Bool) throws {
         let deadline = Date().addingTimeInterval(timeout)
         var last: [[String: Any]] = []
         while Date() < deadline {
@@ -83,7 +83,7 @@ final class ChatScenarioUITests: XCTestCase {
             if match(last) { return }
             Thread.sleep(forTimeInterval: 0.4)
         }
-        XCTFail("Expected server state for \(taskId) not reached within \(Int(timeout))s. Last events: \(last.count)")
+        XCTFail("Expected server state for \(taskId) not reached within \(Int(timeout))s. Last events: \(last.count) \(note())")
     }
 
     private func findText(_ app: XCUIApplication, containing needle: String) -> XCUIElement {
@@ -422,9 +422,11 @@ final class ChatScenarioUITests: XCTestCase {
         // is gone and an error shows (in the log when the server never gets it).
         Thread.sleep(forTimeInterval: 1.5)
         let after = "box=\((box.value as? String) ?? "-") bubble=\(findText(app, containing: "PLAIN-MSG-4471").exists) chip=\(findText(app, containing: "Question or instructions · Done").exists) notSent=\(findText(app, containing: "Not sent").exists)"
-        print("DONE-PLAIN after send: \(after)")
         attach(app, "scenario-done-instructions-sent")
-        try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-done-plain") { events in
+        try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-done-plain", note: {
+            let texts = app.staticTexts.allElementsBoundByIndex.prefix(80).map(\.label).filter { !$0.isEmpty }.joined(separator: " | ")
+            return "after send: \(after); later: box=\((box.value as? String) ?? "-") texts: \(texts)"
+        }) { events in
             let sent = events.contains { e in
                 (e["kind"] as? String) == "user" && e["cardQ"] == nil && ((e["text"] as? String) ?? "").contains("PLAIN-MSG-4471")
             }
