@@ -48,7 +48,7 @@ The four tools are taskdesk tools (`server/tools.ts`), so every engine has them,
 
 - a type, a one-line description (≤ 200 characters), the fact (≤ 4 KB);
 - a why for feedback and project notes;
-- no secrets (private keys, API keys and tokens, a password written out);
+- no secrets (private keys, API keys and tokens, a password written out); where a key lives or how it is handled ("GitHub token: rotated every 90 days", "API key: 1Password, item Stripe", `token=${GITHUB_TOKEN}`) is not a secret and may be kept;
 - no near duplicate: a note that says nearly the same is refused with its name, so the agent updates that one (same name = update), unless it says `new: true`;
 - at most 300 notes.
 

@@ -195,6 +195,21 @@ test('save refuses: wrong type, no why for feedback, secrets, near duplicates (u
   assert.equal(secretIn('see https://example.com/a:b@c and mailto:team@example.com'), null)
 })
 
+test('saying where a key lives or how it is handled is not the key', () => {
+  for (const ok of [
+    'The Stripe API key: 1Password, item "Stripe live"',
+    'GitHub token: rotated every 90 days',
+    'password: changed every month',
+    'export token=${GITHUB_TOKEN} in the shell',
+    'api_key=$OPENAI_API_KEY',
+    'secret: <your secret here>',
+    'token: {{ secrets.NPM_TOKEN }}',
+    'password: in the Keychain under "db"',
+  ]) assert.equal(secretIn(ok), null, ok)
+  // Built from pieces, as above, so no secret scanner takes the test for a leak.
+  for (const bad of ['password: ' + 'Keychain1'.repeat(2), 'password: the-' + 'dog-1', 'token = ' + '9f8e7d6c'.repeat(2), 'password: ' + 'sunshine' + '99']) assert.equal(secretIn(bad), 'a password or key written out', bad)
+})
+
 test('forget moves to the trash with a tombstone; restore brings it back', () => {
   const { store } = fresh()
   const { name } = store.save(fb)

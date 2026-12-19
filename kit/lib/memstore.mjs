@@ -178,7 +178,10 @@ export function secretIn(text) {
     [/\bAKIA[0-9A-Z]{16}\b/, 'an AWS key'],
     [/\bAIza[0-9A-Za-z_-]{30,}/, 'a Google API key'],
     [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, 'a token (JWT)'],
-    [/\b(?:password|passwort|passwd|pwd|secret|api[_ -]?key|token)\s*[:=]\s*\S{6,}/i, 'a password or key written out'],
+    // Not a value but where it lives or how it is handled: a placeholder (${TOKEN}, $TOKEN, <token>, {{token}}, ***)
+    // or a plain word ("token: rotated every 90 days", "API key: 1Password, item Stripe", "password: in the Keychain").
+    // A word with anything glued to it ("Keychain1", "the-dog-1") still counts.
+    [/\b(?:password|passwort|passwd|pwd|secret|api[_ -]?key|token)\s*[:=]\s*(?![$<{%*]|(?:the|a|an|my|our|your|its|in|on|at|see|ask|from|via|under|is|was|set|not|none|empty|required|optional|stored|kept|lives|managed|rotated|changed|changes|expires|expired|reset|revoked|1password|bitwarden|lastpass|keychain|keeper|dashlane|vault|env|environment)(?=[\s,.;:)]|$))\S{6,}/i, 'a password or key written out'],
     // A connection string with its password in it (postgres://app:…@db, mongodb+srv://…, redis://:…@host).
     // Placeholders (<password>, ${DB_PASS}, $PASS, {{pass}}, ***, the word password) and a password equal to
     // the user name (postgres:postgres@localhost, a local default) are not secrets.
