@@ -37,3 +37,9 @@ test('splitStreamed: leading and repeated blank lines', () => {
   assert.deepEqual(parts('\n\nA'), { done: '', tail: '\n\nA' });
   assert.deepEqual(parts('A\n\n\n\nB'), { done: 'A\n\n', tail: '\n\nB' });
 });
+
+test('splitStreamed: a fence indented in a nested list still holds the split', () => {
+  // A code block under a sub-bullet is indented 4 or more spaces: still a fence.
+  const t = 'A\n\n    ```\n    code\n\n    more';
+  assert.deepEqual(parts(t), { done: 'A\n\n', tail: '    ```\n    code\n\n    more' });
+});
