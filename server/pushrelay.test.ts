@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pushrelay-'));
 process.env.TASKDESK_PUSH_RELAY = 'https://relay.example.com/api/taskdesk-push/v1';
@@ -18,13 +19,13 @@ delete process.env.TASKDESK_SECRET_FCM_KEY;
 delete process.env.TASKDESK_FCM_KEY;
 delete process.env.TASKDESK_FCM_KEY_FILE;
 
-const { forDevice, groupId, notifyTask, notifyTest, registerPhone, removeDevice, wantsRelay } = await import('./push.ts');
+const { forDevice, groupId, notifyTask, notifyTest, phonesOf, registerPhone, removeDevice, wantsRelay } = await import('./push.ts');
 const { open, opaqueId, relayBody, seal, tokenHash, MAX_SEALED, AAD } = await import('./pushrelay.ts');
 const { fcmData } = await import('./fcm.ts');
 const relayMod = './../push-relay/src/index.js';
-const relay = (await import(relayMod)).default as { fetch: (r: Request, env: object) => Promise<Response> };
+const { default: relay, MAX_PER_TOKEN } = (await import(relayMod)) as { default: { fetch: (r: Request, env: object) => Promise<Response> }; MAX_PER_TOKEN: number };
 const d1Mod = './../push-relay/fake-d1.mjs';
-const { fakeD1 } = (await import(d1Mod)) as { fakeD1: () => object };
+const { fakeD1 } = (await import(d1Mod)) as { fakeD1: () => { db: DatabaseSync } };
 
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
@@ -53,6 +54,12 @@ const KEY = randomBytes(32).toString('base64');
 const TOKEN = 'cd'.repeat(32);
 const FCM_TOKEN = `fGh1:APA91b${'Ab_-Cd9'.repeat(22)}`;
 const ANDROID = { token: FCM_TOKEN, platform: 'fcm', name: 'Pixel', bundle: 'com.example.taskdesk', project: 'example-taskdesk', key: KEY };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 test('the public app without an Apple key here goes through the relay; a self-built app or an Android phone does not', () => {
   const T = 'com.example.taskdesk';
@@ -113,6 +120,176 @@ test('the test notification reads in the language of the app (Settings â€º App â
     saveSettings({ language: 'en' }, null);
   }
   assert.deepEqual(open(Buffer.from(KEY, 'base64'), apple[0].body.e!), { aps: { alert: { title: 'Dreamshift', body: 'Benachrichtigungen funktionieren.' }, sound: 'default' } });
+});
+
+test('a delayed relay failure cannot clear or unregister a replacement handle', async (t) => {
+  const phone = { token: 'c8'.repeat(32), env: 'production', bundle: relayEnv.TOPIC, key: KEY };
+  const person = 'ivy';
+  const { device: original } = await registerPhone(phone, person);
+  const old = original.relay!;
+  // A real expired handle gives 401. Hold two old send responses until the phone has registered again.
+  relayEnv.DB.db.prepare('DELETE FROM devices WHERE handle = ?').run(old.handle);
+  const fetchFromRelay = globalThis.fetch;
+  const delayed = [deferred<void>(), deferred<void>()];
+  const entered = [deferred<void>(), deferred<void>()];
+  let oldSends = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (!url.endsWith('/send') || JSON.parse(String(init?.body)).handle !== old.handle) return fetchFromRelay(input, init);
+    const i = oldSends++;
+    if (i >= delayed.length) return fetchFromRelay(input, init);
+    entered[i].resolve();
+    await delayed[i].promise;
+    return i === 0 ? fetchFromRelay(input, init) : Response.json({ reason: 'Unregistered' }, { status: 410 });
+  });
+  const staleUnknown = notifyTest(person);
+  const staleGone = notifyTest(person);
+  try {
+    await Promise.all(entered.map((d) => d.promise));
+    assert.equal((await notifyTest(person)).sent, 0);
+    assert.equal(phonesOf(person)[0].relay, undefined, '401 for the current handle makes the phone register again');
+    const { device: replacement } = await registerPhone(phone, person);
+    assert.ok(replacement.relay);
+    assert.notEqual(replacement.relay.handle, old.handle);
+
+    delayed[0].resolve();
+    assert.equal((await staleUnknown).sent, 0);
+    assert.deepEqual(phonesOf(person)[0]?.relay, replacement.relay);
+    delayed[1].resolve();
+    assert.equal((await staleGone).sent, 0);
+    assert.deepEqual(phonesOf(person)[0]?.relay, replacement.relay);
+    assert.equal((await notifyTest(person)).sent, 1);
+  } finally {
+    for (const wait of delayed) wait.resolve();
+    await Promise.allSettled([staleUnknown, staleGone]);
+    removeDevice(phone.token);
+  }
+});
+
+test('concurrent registrations use one relay handle and save the latest phone settings', async (t) => {
+  const person = 'ivy';
+  const phone = { token: 'c9'.repeat(32), env: 'production', bundle: relayEnv.TOPIC, key: KEY };
+  const arrived = deferred<void>();
+  const release = deferred<void>();
+  const fetchFromRelay = globalThis.fetch;
+  let posts = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('/register') && ++posts === 1) {
+      arrived.resolve();
+      await release.promise;
+    }
+    return fetchFromRelay(input, init);
+  });
+  const first = registerPhone({ ...phone, name: 'Before' }, person);
+  await arrived.promise;
+  const second = registerPhone({ ...phone, name: 'After', muted: true }, person);
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    release.resolve();
+    const [a, b] = await Promise.all([first, second]);
+    assert.ok(a.device.relay);
+    assert.deepEqual(b.device.relay, a.device.relay);
+    assert.equal(posts, 1);
+    assert.equal(phonesOf(person)[0].name, 'After');
+    assert.equal(phonesOf(person)[0].muted, true);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([first, second]);
+    removeDevice(phone.token);
+  }
+});
+
+test('unpairing cancels an in-flight relay sign-up and cleans up before a new one', async (t) => {
+  const person = 'ivy';
+  const phone = { token: 'ca'.repeat(32), env: 'production', bundle: relayEnv.TOPIC, key: KEY };
+  const created = deferred<string>();
+  const release = deferred<void>();
+  const fetchFromRelay = globalThis.fetch;
+  const operations: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/unregister')) operations.push('unregister');
+    const answer = await fetchFromRelay(input, init);
+    if (url.endsWith('/register')) {
+      operations.push('register');
+      if (operations.length === 1) {
+        const { handle } = (await answer.clone().json()) as { handle: string };
+        created.resolve(handle);
+        await release.promise;
+      }
+    }
+    return answer;
+  });
+  const cancelled = assert.rejects(registerPhone(phone, person), /unpaired while registering/);
+  const old = await created.promise;
+  removeDevice(phone.token);
+  const next = registerPhone(phone, person);
+  try {
+    assert.deepEqual(phonesOf(person), []);
+    release.resolve();
+    await cancelled;
+    const { device } = await next;
+    assert.ok(device.relay);
+    assert.notEqual(device.relay.handle, old);
+    assert.deepEqual(operations, ['register', 'unregister', 'register']);
+    assert.equal(relayEnv.DB.db.prepare('SELECT handle FROM devices WHERE handle = ?').get(old), undefined);
+    assert.deepEqual(phonesOf(person)[0].relay, device.relay);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([cancelled, next]);
+    removeDevice(phone.token);
+  }
+});
+
+for (const transition of ['unpair', 'direct'] as const) test(`a new relay registration waits for the last slot after ${transition}`, async (t) => {
+  const person = 'ivy';
+  const phone = { token: (transition === 'unpair' ? 'cb' : 'cc').repeat(32), env: 'production', bundle: relayEnv.TOPIC, key: KEY };
+  const { device: original } = await registerPhone(phone, person);
+  assert.ok(original.relay);
+  const oldHandle = original.relay.handle;
+  const db = relayEnv.DB.db;
+  const seed = db.prepare('INSERT INTO devices (handle, token, env, platform, secret_hash, created, last) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  for (let i = 0; i < MAX_PER_TOKEN - 1; i++) seed.run(`another-server-${i}`, phone.token, 'production', 'apns', 'fixture', Date.now(), Date.now());
+
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const fetchFromRelay = globalThis.fetch;
+  let newRegistrations = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('/register')) newRegistrations++;
+    if (String(input).endsWith('/unregister') && JSON.parse(String(init?.body)).handle === oldHandle) {
+      entered.resolve();
+      await release.promise;
+    }
+    return fetchFromRelay(input, init);
+  });
+  const switchToDirect = transition === 'direct' ? registerPhone({ ...phone, bundle: 'com.example.direct' }, person) : undefined;
+  if (transition === 'unpair') removeDevice(phone.token);
+  await entered.promise;
+  const pairing = registerPhone(phone, person);
+  try {
+    const saved = phonesOf(person);
+    assert.equal(saved.length, transition === 'unpair' ? 0 : 1);
+    if (transition === 'direct') {
+      assert.equal(saved[0].token, phone.token);
+      assert.equal(saved[0].relay, undefined);
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(newRegistrations, 0);
+    release.resolve();
+    await switchToDirect;
+    const { device, configured } = await pairing;
+    assert.equal(configured, true);
+    assert.ok(device.relay);
+    assert.notEqual(device.relay.handle, oldHandle);
+    assert.equal(newRegistrations, 1);
+    assert.equal((await notifyTest(person)).sent, 1);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([pairing, switchToDirect]);
+    removeDevice(phone.token);
+    db.prepare('DELETE FROM devices WHERE token = ?').run(phone.token);
+  }
 });
 
 test('relayBody: alerts, silent pushes, badge-only pushes, and a text too long is cut to fit', () => {
