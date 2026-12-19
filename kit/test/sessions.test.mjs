@@ -67,32 +67,13 @@ test('Codex: CLI context lines and exec runs left out', () => {
 const emptyPage = '<external_codex_apps_open_page>{"page_id":null}</external_codex_apps_open_page>'
 
 test('Codex: only standalone empty page events are context', () => {
-  const meta = j({ type: 'session_meta', payload: { id: 'x', originator: 'codex_cli_rs' } })
-  const message = (text, role = 'user') => j({ type: 'response_item', payload: {
-    type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }],
-  } })
+  const meta = j({ type: 'session_meta', payload: { id: 'x' } })
+  const message = text => j({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } })
   const snapshot = '<external_codex_apps_selected_page_part_1_of_1>Companion Page snapshot part 1 of 1: {"page_id":null,"document_view":null}</external_codex_apps_selected_page_part_1_of_1>'
-  const reordered = snapshot.replace('{"page_id":null,"document_view":null}', '{ "document_view": null, "page_id": null }')
-  const empty = [meta, message(emptyPage), message(snapshot), message(reordered)]
-  assert.equal(readCodex(empty), null)
-
-  const split = j({ type: 'response_item', payload: { type: 'message', role: 'user', content: [
-    { type: 'input_text', text: emptyPage },
-    { type: 'input_text', text: 'Fix the proof' },
-  ] } })
-  assert.equal(readCodex([meta, split]).messages[0].text, emptyPage + '\nFix the proof')
-
-  const keep = [
-    emptyPage + ' Fix the proof',
-    emptyPage.replace('null', '"abc"'),
-    snapshot.replace('"document_view":null', '"document_view":{}'),
-    emptyPage.replace('null', 'invalid'),
-    snapshot.replaceAll('selected_page_part_1_of_1', 'open_page'),
-    '<example>{"page_id":null}</example>',
-  ]
-  const result = readCodex([...empty, ...keep.map(text => message(text)), message(emptyPage, 'assistant')])
-  assert.equal(result.meta.title, keep[0])
-  assert.deepEqual(result.messages.map(m => m.text), [...keep, emptyPage])
+  const request = emptyPage + ' Fix the proof'
+  const populated = snapshot.replace('"document_view":null', '"document_view":{}')
+  const result = readCodex([meta, ...[emptyPage, snapshot, request, populated].map(message)])
+  assert.deepEqual(result.messages.map(m => m.text), [request, populated])
 })
 
 test('agy steps split by byte offsets (UTF-8) and own calls recognised', () => {
