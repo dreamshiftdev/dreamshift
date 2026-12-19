@@ -32,7 +32,10 @@ process.env.TASKDESK_RUNAS_SUDO = path.join(dir, 'no-sudo');
 process.env.TASKDESK_VERSION_CHECK = 'off';
 process.env.TASKDESK_KIT_SECRETS = 'file';
 process.env.GIT_CONFIG_NOSYSTEM = '1';
-process.env.SHELL = '/bin/sh';
+// The agent runs `$SHELL -lc …`, and a login shell reads the system's profile, which can put an installed Claude Code
+// ahead of the fake `claude` (a Linux /etc/profile.d entry, macOS's path_helper): this SHELL drops the login flag.
+process.env.SHELL = path.join(dir, 'sh');
+fs.writeFileSync(process.env.SHELL, '#!/bin/sh\ncase $1 in -l) shift ;; -l?*) f=-${1#-l}; shift; set -- "$f" "$@" ;; esac\nexec /bin/sh "$@"\n', { mode: 0o755 });
 delete process.env.TASKDESK_KIT_HOME;
 delete process.env.TASKDESK_MEMORY_DIR;
 // The computer's Dreamshift command line: the kit of this checkout.
