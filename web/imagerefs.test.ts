@@ -48,6 +48,25 @@ test('Undo of a sent message puts its text into the box and its files back as ti
   assert.deepEqual(JSON.parse(store.get('files:u')!).map((f: { upload: { path: string } }) => f.upload.path), ['/up/red.png']);
 });
 
+test('Undo restores a sent message even if its saved attachment draft is damaged', () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+  for (const damaged of ['{', 'null', '[null, {"image":true}]']) {
+    store.clear();
+    store.set('draft:u', 'typed since');
+    store.set('files:u', damaged);
+    R.takeBackSent('u', `[Replying to the agent's message]\n> Original\n\nSee [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/red.png', 1)}`);
+    assert.equal(store.get('draft:u'), 'See [image\u00A0#1]\n\ntyped since');
+    assert.equal(JSON.parse(store.get('quote:u')!).excerpt, 'Original');
+    assert.deepEqual(JSON.parse(store.get('files:u')!).map((f: { upload: { path: string } }) => f.upload.path), ['/up/red.png']);
+  }
+  store.clear();
+  store.set('files:u', '[null, {"image":true,"upload":{"path":"/up/blue.png"}}, {"image":true}]');
+  R.takeBackSent('u', `See [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/red.png', 1)}`);
+  assert.equal(store.get('draft:u'), 'See [image\u00A0#2]');
+  assert.deepEqual(R.readKeptFiles('files:u').map((f) => f.upload.path), ['/up/blue.png', '/up/red.png']);
+});
+
 test('refParts splits text around labels', () => {
   assert.deepEqual(refParts('see [image #1] and [image #12].'), ['see ', { n: 1 }, ' and ', { n: 12 }, '.']);
   assert.deepEqual(refParts('plain'), ['plain']);
