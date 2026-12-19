@@ -11,7 +11,7 @@ import { dropRef, goneRefs, imageRef, insertRef, keepMessage, refParts, splitAtt
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
-import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
 import { automationSummary, errorSummary, jobNameFromPrompt, tidyJobTitle } from "../shared/items/originsummary.ts";
@@ -45,7 +45,7 @@ import { Checkbox } from "./components/ui/checkbox.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { record } from "./undo.ts";
-import { isServerMode } from "./mode.ts";
+import { isServerMode, useServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
 import { widgetVersions } from "./widget.ts";
 import { appPage, linkChoice, openExternal, openLink, openLinkAs, previewLink, safeHref } from "./links.ts";
@@ -61,7 +61,7 @@ import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
 import { stickToEnd } from "./stickend.ts";
 import { JumpDownButton, NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
-import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
+import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, useMe, type OwnerAction } from "./team.ts";
 import { AddAccount, Avatar } from "./Team.tsx";
 import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
 import { archiveKey, needsYou, viewOf } from "./view.ts";
@@ -508,6 +508,7 @@ export function MediaList({ paths, tiles, picked, captions }: { paths: string[];
 
 export function LinkChips({ links: all }: { links: Link[] }) {
   const tr = useT();
+  const server = useServerMode();
   // Artifacts get their own card above; unsafe URL schemes (javascript:, data:, …) are dropped.
   const links = all.flatMap((l) => {
     const url = safeHref(l.url);
@@ -535,7 +536,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   }
   // Server mode: a click asks where to open the link (the server browser, the browser on this device or, in the
   // desktop app, the preview), unless the person told it to remember. ⌥-click or a right click always asks.
-  if (isServerMode()) return <ChoiceChips links={links} />;
+  if (server) return <ChoiceChips links={links} />;
   return (
     <div className="links" data-tip={tr("All links of this chat · L")}>
       {links.map((l) => (
@@ -1767,7 +1768,19 @@ function SignInAgain({ account }: { account?: string | null }) {
   );
 }
 
-export function Chat(props: {
+/** The minute now (Date.now() / 60 000), and a draw when the next one starts. */
+function useMinute(): number {
+  const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
+  useEffect(() => {
+    const t = setTimeout(() => setMinute(Math.floor(Date.now() / 60_000)), (minute + 1) * 60_000 - Date.now() + 50);
+    return () => clearTimeout(t);
+  }, [minute]);
+  return minute;
+}
+
+// A memo component: App.tsx gives it handlers that never change (stable.ts) and values that change only with this
+// chat, so a live update of another chat does not draw it again (desktop-smooth.md, "Task list and sidebar rows").
+export const Chat = memo(function Chat(props: {
   task: Task;
   events: ChatEvent[] | undefined;
   /** The chat's load failed and it has no events yet: the error with Try again instead of placeholders (#1322). */
@@ -1851,6 +1864,8 @@ export function Chat(props: {
   embedded?: boolean;
 }) {
   const tr = useT();
+  // Who I am and the people (team.ts) decide what this chat offers: draw again when they change.
+  useMe();
   const { task, events, composerRef } = props;
   // The side chat in the side panel (`embedded`) and the main chat can both be on screen: the app's chat keys and
   // events reach the one that has the input now (chatowner.ts).
@@ -3152,8 +3167,9 @@ export function Chat(props: {
       return null;
   }
   };
-  // The minute: relative times ("2m") under the messages move on once a minute.
-  const minute = Math.floor(Date.now() / 60_000);
+  // The minute: relative times ("2m") under the messages move on once a minute. Chat is a memo component (App's own
+  // clock no longer draws it), so it keeps this clock itself.
+  const minute = useMinute();
   // Every event, task update or minute used to build every row again: on a long chat (1500 events, 30k nodes) that was
   // 80–95 ms of script per update, and the burst after a Send (the message, the task's state, the echo, "Starting…",
   // the first events) froze the window for seconds. An older row that shows the same item under the same settings is
@@ -3766,7 +3782,7 @@ export function Chat(props: {
     </div>
     </EmbeddedChat.Provider>
   );
-}
+});
 
 function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void }) {
   const tr = useT();

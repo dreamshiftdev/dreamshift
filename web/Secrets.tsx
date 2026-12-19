@@ -12,7 +12,7 @@ import { ConnectorLogo } from "./ConnectorCatalog.tsx";
 import { entryOf, type CatalogEntry } from "./connectorCatalog.ts";
 import { SetTitle } from "./Settings.tsx";
 import type { SettingsId } from "./Settings.tsx";
-import { Badge, Button, Dot, Highlight, Kbd, Notice, SearchEmpty, SearchField, Segmented, SkeletonRows } from "./ui.tsx";
+import { Badge, Button, Highlight, Kbd, Notice, SearchEmpty, SearchField, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { keyAway } from "./surface.tsx";
 import { inOverlay, isTyping } from "./typing.ts";
@@ -279,7 +279,7 @@ function NewSecret({ page, onDone, flash }: { page: Page | null; onDone: (id?: s
       </div>
       <div className="sec-field stack">
         <span className="sec-label">{tr("Level")}</span>
-        <Segmented label={tr("Level")} value={level} onChange={setLevel} options={LEVELS.map((l) => ({ value: l.value, label: tr(l.label), tip: tr(l.tip), disabled: l.value !== "free" && !page?.devices }))} />
+        <Segmented label={tr("Level")} value={level} onChange={setLevel} options={LEVELS.map((l) => ({ value: l.value, label: <span className="seg-ico">{LEVEL_ICON[l.value]}<span className="min-w-0 truncate">{tr(l.label)}</span></span>, tip: tr(l.tip), disabled: l.value !== "free" && !page?.devices }))} />
       </div>
       {!page?.devices && <div className="sec-note muted">{tr("“Asks you” and “Never for agents” open on your phone or computer: set one up on Passwords first.")}</div>}
       {err && <Notice tone="danger" inline>{err}</Notice>}
@@ -382,7 +382,7 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
       {!r.missing && (
         <div className="sec-field stack">
           <span className="sec-label">{tr("Level")}</span>
-          <Segmented label={tr("Level")} value={r.level ?? "free"} onChange={level} options={LEVELS.map((l) => ({ value: l.value, label: tr(l.label), tip: tr(l.tip), disabled: from(r.level, l.value) || busy === "level" }))} />
+          <Segmented label={tr("Level")} value={r.level ?? "free"} onChange={level} options={LEVELS.map((l) => ({ value: l.value, label: <span className="seg-ico">{LEVEL_ICON[l.value]}<span className="min-w-0 truncate">{tr(l.label)}</span></span>, tip: tr(l.tip), disabled: from(r.level, l.value) || busy === "level" }))} />
         </div>
       )}
       {r.level && r.level !== "free" && <div className="sec-note muted">{tr("Back to “Fills at once”, or to another level, on your phone or computer (Passwords there). Replacing the value here keeps its level.")}</div>}
@@ -392,7 +392,7 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
       <div className="sec-field">
         <span className="sec-label">{tr("Used by")}</span>
         <span className="sec-uses">
-          {r.usedBy.length === 0 && <span className="muted small">{tr("Agents and scripts")}</span>}
+          {r.usedBy.length === 0 && <span className="muted small sec-with-ico"><I.terminal />{tr("Agents and scripts")}</span>}
           {r.usedBy.map((u) => (
             <Button key={`${u.kind}-${u.label}`} variant="ghost" size="sm" className="secret-link" onClick={() => onSection(u.to as SettingsId)}>
               {usedLabel(u, tr)} ›
@@ -404,7 +404,7 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
         <div className="sec-field">
           <span className="sec-label">{tr("Check")}</span>
           <span className="sec-value">
-            <Dot tone={c.tone} /> <span className="small" title={r.check?.detail}>{c.text}</span>
+            <span className={`sec-with-ico ${c.tone}`}>{c.icon}<span className="small" title={r.check?.detail}>{c.text}</span></span>
             {r.checkable && (
               <Button size="sm" busy={busy === "check"} onClick={check} tip={tr("One cheap request with it · C")}>
                 {tr("Check")}

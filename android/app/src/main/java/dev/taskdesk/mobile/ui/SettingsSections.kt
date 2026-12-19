@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -1110,7 +1111,7 @@ private fun NewSecret(call: SettingsCall, devices: Boolean, offline: Boolean, on
 private fun LevelChips(level: String?, enabled: (String) -> Boolean, onPick: (String) -> Unit) {
     Text(tr("Level"), color = LocalPalette.current.inkFaint, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LEVELS.forEach { (id, label, _) -> Chip(role = androidx.compose.ui.semantics.Role.RadioButton, on = level == id, onClick = { if (level != id) onPick(id) }, enabled = enabled(id), label = tr(label)) }
+        LEVELS.forEach { (id, label, _) -> Chip(role = androidx.compose.ui.semantics.Role.RadioButton, on = level == id, onClick = { if (level != id) onPick(id) }, enabled = enabled(id), label = tr(label), leading = { Icon(LineIcons.level(id), null, Modifier.size(16.dp)) }) }
     }
     LEVELS.firstOrNull { it.first == level }?.let { SetFoot(tr(it.third)) }
 }
@@ -1157,10 +1158,13 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
         if (r.level == "free" && !devices) SetFoot(tr("“Asks you” and “Never for agents” open on your phone or computer: set one up on Passwords first."))
         if (r.conflict != null) NoteRow(Note(false, tr("When Dreamshift moved your keys into the vaults, an older copy of this key had another value than the one kept here. Dreamshift uses the one here. Replace the value to keep the right one.")))
         if (r.serverCannot == true) NoteRow(Note(false, tr("Dreamshift itself uses this key (a model, voice or a messenger) and opens only keys that fill at once.")))
-        InfoRow(tr("Used by"), if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) })
+        InfoRow(tr("Used by"), if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) }, icon = if (r.usedBy.isEmpty()) LineIcons.Terminal else null)
         if (r.missing != true) {
-            val (c, _) = checkText(r)
+            val (c, bad) = checkText(r)
+            val (checkIcon, checkTone, _) = checkCell(r, c, bad)
             LabeledRow(tr("Check"), c) {
+                // The check's sign from the list's column, beside its words.
+                IconCell(null, checkIcon, checkTone)
                 if (r.checkable) OutlinedButton(onClick = {
                     act("check") {
                         val x = call.send<SecretChecked>("/api/secrets/check", mapOf("name" to r.name, "service" to svc))

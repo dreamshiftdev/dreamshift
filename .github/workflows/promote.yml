@@ -251,9 +251,11 @@ jobs:
 
   # The desktop app: the build of the commit (Plan refuses an older or incomplete one) goes on the channel (desktop-channel.yml; on
   # stable also the download links and the apt/dnf repositories).
+  # The jobs after the release check `always()` and the release's result themselves: the release needs android, which
+  # is skipped when the promotion has no Android, and without always() GitHub skips every job after a skipped one.
   desktop:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.desktop_tag != '' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.release.result == 'success' && !inputs.dry_run && needs.plan.outputs.desktop_tag != '' }}
     name: Desktop app
     permissions:
       contents: write
@@ -269,7 +271,7 @@ jobs:
   # docs/RELEASING.md, "The Chrome extension").
   chrome:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.chrome_items != '' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.release.result == 'success' && !inputs.dry_run && needs.plan.outputs.chrome_items != '' }}
     name: Chrome extension
     permissions:
       contents: write
@@ -286,7 +288,7 @@ jobs:
   # (scripts/chrome-store.mjs attach), so every beta and stable release has the desktop files and it.
   chrome-file:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.chrome_items == '' && needs.plan.outputs.tag != '' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.release.result == 'success' && !inputs.dry_run && needs.plan.outputs.chrome_items == '' && needs.plan.outputs.tag != '' }}
     name: Chrome extension file
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -307,7 +309,7 @@ jobs:
 
   changelog:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.to == 'stable' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.release.result == 'success' && !inputs.dry_run && needs.plan.outputs.to == 'stable' }}
     name: CHANGELOG and next version
     runs-on: ubuntu-24.04
     timeout-minutes: 5
