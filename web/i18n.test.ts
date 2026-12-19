@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DE, DE_CORE } from './i18n/de.ts';
+import { ES } from './i18n/es.ts';
 import { FR, FR_CORE } from './i18n/fr.ts';
 import { PARTS } from './i18n/de/index.ts';
 import { langOf, serverText, translate } from './i18n.ts';
@@ -111,6 +112,18 @@ test('every key passed to t() has German and French', () => {
   const missingFr = (keysUsed() as { file: string; key: string }[]).filter((k) => !(k.key in FR)).map((k) => `${k.file}: ${k.key}`);
   assert.deepEqual(missingFr, []);
   assert.deepEqual(Object.keys(DE).filter((k) => !(k in FR)), []);
+});
+
+// The Bot's permission levels and their descriptions reach tr() as LEVELS[n]: no literal for the scan above to find.
+test('every Bot permission level and its description has German, Spanish and French', () => {
+  const src = readFileSync(new URL('./Bots.tsx', import.meta.url), 'utf8');
+  const texts = ['LEVELS', 'LEVEL_DESCRIPTIONS'].flatMap((name) => {
+    const list = new RegExp(`export const ${name} = \\[([^\\]]+)\\] as const`).exec(src);
+    assert.ok(list, name);
+    return [...list[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  });
+  assert.equal(texts.length, 8);
+  for (const [name, dict] of [['German', DE], ['Spanish', ES], ['French', FR]] as const) assert.deepEqual(texts.filter((k) => !(k in dict)), [], name);
 });
 
 test('a key picked with ?:, || or ?? counts with each of its texts, so each needs German too', () => {
