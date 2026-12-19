@@ -162,6 +162,10 @@ struct ChatCellRoot<Content: View>: View {
             .environment(\.chatRowAnimatesLocally, env.animateLocally)
             .tint(Palette.ink)
             .fixedSize(horizontal: false, vertical: true)
+            // The list runs under the status bar and the top bar: a cell there would get the part of it under them
+            // as safe area and pad its row by it (up to the bars' height), so the row grew at the top of the screen
+            // and shrank step by step while it slid down, moving every row under the finger.
+            .ignoresSafeArea()
     }
 }
 
