@@ -225,7 +225,11 @@ function saveCache() {
  * all, only the default (GHSA-hxfr-74cj-rc9j).
  */
 export function expandVars(s: string, env: Record<string, string> | null): string {
-  return s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_, k: string, d?: string) => (env && Object.hasOwn(env, k) ? env[k] : undefined) ?? d ?? '');
+  return s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_, k: string, d?: string) => {
+    const v = env && Object.hasOwn(env, k) ? env[k] : undefined;
+    // ${A:-d}: the default also for an empty value, as the shell does; ${A} keeps an empty one empty.
+    return v === undefined || (d !== undefined && v === '') ? (d ?? '') : v;
+  });
 }
 
 /** A header name (RFC 9110 token) and the names a connector must not set: they belong to the connection itself. */
