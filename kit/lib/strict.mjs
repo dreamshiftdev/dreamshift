@@ -6,7 +6,7 @@
 // The names come from `claude mcp list`, which no longer shows a denied server, so the list only grows:
 // names seen once stay denied, also after switching to an account that lacks them.
 import path from 'node:path'
-import { CONFIG_DIR, HOME, readJson, tryRun, writeJson } from './util.mjs'
+import { CONFIG_DIR, HOME, readClaudeSettings, readJson, tryRun, writeJson } from './util.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const SEEN = path.join(CONFIG_DIR, 'strict-denied.json')
@@ -33,7 +33,7 @@ const keep = url => {
 
 /** Applies a strict mode to ~/.claude/settings.json: false | 'keep-anthropic' | 'all'. Returns a summary. */
 export function applyStrict(mode, { refresh = true } = {}) {
-  const s = readJson(SETTINGS, {})
+  const s = readClaudeSettings(SETTINGS)
   const seen = readJson(SEEN, { names: [], kept: [] })
   const ours = new Set(seen.names)
   // Remove our entries first; anything else in deniedMcpServers is the user's own and stays.
