@@ -286,25 +286,26 @@ final class ChatScenarioUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Scenario: ask-fields — the card shows a row per field and the reply box writes them ("Field 1 of 2 · Workspace"):
-    /// tap the first row, send "ACME-71" from the reply box (it moves on to the second field), send "PIN-4092" (the last
-    /// field of a card without options sends the form), verify the server receives the formatted reply.
+    /// Scenario: ask-fields — each row of the form holds its own text field (with a mic on its right) and the reply box
+    /// below writes to the same value ("Field 2 of 2 · Code"), as in the web chat e2e (`uiFillFields`): type "ACME-71"
+    /// into the first field itself and press return (it moves on to the second field and points the reply box there),
+    /// send "PIN-4092" from the reply box (the last field of a card without options sends the form), verify the server
+    /// receives the formatted reply. Since #5713 the rows are no longer buttons that only point the reply box at a field.
     func testAskFieldsFillAndSend() throws {
         let h = try harness()
         let app = launch(task: "canary-ask-fields", pair: h.pair)
         XCTAssertTrue(findText(app, containing: "Canary: fill the form").waitForExistence(timeout: 20), "ask-fields card visible")
         waitUntilSettled(app)
-        let row0 = app.buttons["card-field-0"]
-        XCTAssertTrue(row0.waitForExistence(timeout: 10), "Workspace field row visible")
-        XCTAssertTrue(app.buttons["card-field-1"].waitForExistence(timeout: 10), "Code field row visible")
+        let field0 = app.textFields["card-field-input-0"]
+        XCTAssertTrue(field0.waitForExistence(timeout: 10), "Workspace field visible")
+        XCTAssertTrue(app.textFields["card-field-input-1"].waitForExistence(timeout: 10), "Code field visible")
         XCTAssertTrue(app.buttons["card-fields-send"].waitForExistence(timeout: 10), "the form's Send row visible")
-        row0.tap()
         XCTAssertTrue(findText(app, containing: "Field 1 of 2").waitForExistence(timeout: 10), "reply box points at the first field")
+        typeInto(field0, in: app, text: "ACME-71\n")
+        XCTAssertEqual(field0.value as? String, "ACME-71", "the first field keeps what was typed into it")
+        XCTAssertTrue(findText(app, containing: "Field 2 of 2").waitForExistence(timeout: 10), "return moved on to the second field")
         let box = app.textFields["composer-input"]
         XCTAssertTrue(box.waitForExistence(timeout: 10), "reply box visible")
-        typeInto(box, in: app, text: "ACME-71")
-        app.buttons["composer-send"].tap()
-        XCTAssertTrue(findText(app, containing: "Field 2 of 2").waitForExistence(timeout: 10), "reply box moved on to the second field")
         typeInto(box, in: app, text: "PIN-4092")
         attach(app, "scenario-ask-fields")
         app.buttons["composer-send"].tap()
