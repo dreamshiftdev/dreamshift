@@ -1034,6 +1034,7 @@ class MainActivity : ComponentActivity() {
         stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
         stackFlush = { st, done -> store.stackFlush(id, st, done) },
         stackClose = { st -> store.stackClose(id, st) },
+        stackToast = { text, undo -> store.toast.value = Store.Toast(text, undo = undo) },
         tick = { card, on -> store.cardTick(id, card, on) },
     )
 

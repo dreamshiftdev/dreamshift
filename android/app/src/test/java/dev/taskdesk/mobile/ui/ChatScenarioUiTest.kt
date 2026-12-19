@@ -359,7 +359,7 @@ class ChatScenarioUiTest {
         }
         compose.onNodeWithText("Canary stack").assertIsDisplayed()
         compose.onNodeWithText("Merge PR #1?", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Plain words").performClick()
+        // Older stacks' plain words show inside the card's text, no panel to open.
         compose.onNodeWithText("Small docs fix.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Merge").performClick()
 

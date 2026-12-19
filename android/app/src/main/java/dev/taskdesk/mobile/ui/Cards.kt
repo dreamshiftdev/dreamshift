@@ -92,6 +92,8 @@ class CardActions(
     /** A card's tickbox (Report to Dreamshift on a blocked-site card): the person's tap. */
     val tick: (ChatEvent, Boolean) -> Unit = { _, _ -> },
     val openApproval: (ChatEvent) -> Unit = { card -> card.approval?.let { openUrl(it.url) } },
+    /** The app's toast with an Undo action (a stack pick: "Decided D-3: Merge", like the web's toast). */
+    val stackToast: (text: String, undo: () -> Unit) -> Unit = { _, _ -> },
 )
 
 /** The open card folded to one line (Cards.cardFolded): the person sent something while it stays open, so their

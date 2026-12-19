@@ -7090,8 +7090,6 @@ export function App() {
         e.preventDefault();
         fn();
       };
-      // Resolve B here after the G sequences so the stack's Overview does not swallow G B.
-      const stackOverview = sk === "b" ? document.querySelector<HTMLButtonElement>(".stack-overview-toggle") : null;
       // ⇧1–9 ticks an option or next step of the newest card, ⇧↵ sends the ticked ones together (Chat.tsx usePicks).
       // By key position (e.code). Where ⇧7 types "/" (German and other layouts), "/" opens the search first: option 7 is a click there.
       // ⌥1–9 asks the agent to explain an option or next step of the newest card, without picking it (Chat.tsx ExplainBtn).
@@ -7147,7 +7145,6 @@ export function App() {
       else if ((k === "r" || e.key === "Enter") && task && !LIST_PAGES.has(routeRef.current.page)) act(openComposer);
       else if (k === "e" && sideKeys && kt) act(() => archiveSideChat(kt));
       else if (k === "e") act(() => void archive());
-      else if (stackOverview?.getClientRects().length) act(() => stackOverview.click());
       else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
       else if (k === "z") act(() => void undo());
       else if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && sideTabs.length) act(() => stepSideChat(e.key === "ArrowLeft" ? -1 : 1));

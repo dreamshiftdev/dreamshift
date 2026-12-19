@@ -569,7 +569,13 @@ struct TaskChat: View {
             #endif
         }
         // Leaving the chat never ends a recording (VoiceRecorder): it goes on, and the RecordingPill shows it.
-        .onDisappear { speaker.stop(); model.stopPoll(); DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
+        .onDisappear { speaker.stop(); model.stopPoll(); model.cardTarget = nil; DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
+        // A card's target in the reply box goes with its stack: a stack that leaves the dock takes it away.
+        .onChange(of: d.dockStack?.id) { _, id in
+            guard let t = model.cardTarget else { return }
+            if let id, t.card.hasPrefix(id + ":") { return }
+            model.cardTarget = nil
+        }
         // A dictated text that is ready goes into the box while it shows (else into the saved draft, DictationJobs).
         .onAppear {
             files.onImageRemoved = { n in draftBox.text = ImageRefRules.dropRef(draftBox.text, n) }
@@ -1625,7 +1631,16 @@ struct TaskChat: View {
                           flush: { try await stackFlush(st) },
                           close: { stackClose(st) },
                           keyPickSeq: stackKeyPickSeq,
-                          keyPickIndex: stackKeyPickIndex)
+                          keyPickIndex: stackKeyPickIndex,
+                          target: model.cardTarget?.card,
+                          setTarget: { t in withAnimation(.snappy) { model.cardTarget = t }; focused = true },
+                          clearTarget: { card in
+                              guard card == nil || model.cardTarget?.card == card else { return }
+                              withAnimation(.snappy) { model.cardTarget = nil }
+                          },
+                          takeDraft: { takeTargetDraft() },
+                          restoreDraft: { text in restoreTargetDraft(text) },
+                          picked: { text, undo in store.show(text, undo: undo, reopen: nil, icon: "checkmark") })
                 .id(st.id)
         } else if let p = dockProposal {
             SuggestBar(event: p, pick: { i in pickProposal(p, i) }, setTick: { on in setCardTick(p, on) })
@@ -1636,6 +1651,20 @@ struct TaskChat: View {
                          remind: own ? { i in let s = d.nextSteps?[safe: i]; remindFrom(["step": i], at: s?.at, atMs: s?.atMs) } : nil)
                 .id(d.id)
         }
+    }
+
+    /// The reply box's text while a card's target is set: it goes with a pick on that card as its note. Empties the box.
+    private func takeTargetDraft() -> String {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { draft = "" }
+        return text
+    }
+
+    /// A pick (or a question) that failed gives its text back to the reply box, in front of what was typed since.
+    private func restoreTargetDraft(_ text: String) {
+        guard !text.isEmpty else { return }
+        let now = draft
+        draft = now.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : text + "\n" + now
     }
 
     // MARK: Decisions and the inbox flow (docs/cards.md §3)
@@ -2027,6 +2056,14 @@ struct TaskChat: View {
             }
             DictationStatus(dictation: dictation, quietWhileRecording: true)
             DictationJobStatus(box: taskId)
+            if let t = model.cardTarget {
+                CardTargetChip(label: t.label) {
+                    withAnimation(.snappy) { model.cardTarget = nil }
+                    focused = true
+                }
+                .padding(.horizontal, 4)
+                .transition(.opacity)
+            }
             if let q = quote {
                 QuoteBlock(quote: q.quote, onTap: { showQuoted(q.quote, id: q.eventId) }, onRemove: { withAnimation(.snappy) { quote = nil } })
                     .padding(.horizontal, 4)
@@ -2160,6 +2197,7 @@ struct TaskChat: View {
     }
 
     private var placeholder: String {
+        if model.cardTarget != nil { return tr("Your question or instructions for the card…") }
         if let a = focusedAsk {
             if answerMode { return a.input?.placeholder?.isEmpty == false ? a.input!.placeholder! : tr("Your answer…") }
             return tr("Note or own answer…")
@@ -2639,6 +2677,20 @@ struct TaskChat: View {
             let said = await dictation.finish(api: store.api)
             draft = dictation.boxText(said)
             sending = false
+        }
+        // A card's target (CardTarget): the text goes to the card, not as a message. A refusal puts it back in the box.
+        if let target = model.cardTarget {
+            let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty {
+                draft = ""
+                Haptics.send()
+                if await target.send(text) {
+                    if model.cardTarget?.card == target.card { withAnimation(.snappy) { model.cardTarget = nil } }
+                } else {
+                    restoreTargetDraft(text)
+                }
+                return
+            }
         }
         if slash {
             let text = draft

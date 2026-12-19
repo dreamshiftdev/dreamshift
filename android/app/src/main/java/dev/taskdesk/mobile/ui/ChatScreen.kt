@@ -397,6 +397,20 @@ fun ChatScreen(
     var focusAsk by remember { mutableStateOf(0) }
     LaunchedEffect(focusAsk) { if (focusAsk > 0) runCatching { boxFocus.requestFocus() } }
     LaunchedEffect(replyFocus) { if (replyFocus > 0) focusAsk++ }
+    // A decision card's target for the reply box (StackCards.kt CardTarget, web/cardtarget.ts): a chip above the text,
+    // and Send hands the text to the card instead of sending a message. In memory only; another chat starts without one.
+    var cardTarget by remember(taskId) { mutableStateOf<CardTarget?>(null) }
+    val composerLink = ComposerLink(
+        target = { cardTarget },
+        set = { t -> cardTarget = t; if (t != null) focusAsk++ },
+        takeDraft = { if (cardTarget == null) "" else draft.trim().also { if (it.isNotEmpty()) draft = "" } },
+        restoreDraft = { text -> if (text.isNotEmpty()) draft = if (draft.isBlank()) text else "$text\n$draft" },
+    )
+    // The target goes with its stack: another card at the end of the chat (or none) takes it away.
+    LaunchedEffect(dockCard?.id, dockCard?.kind) {
+        val t = cardTarget ?: return@LaunchedEffect
+        if (dockCard == null || dockCard.kind != "stack" || !t.card.startsWith(dockCard.id + ":")) cardTarget = null
+    }
     var menuByKey by remember { mutableStateOf(false) }
     LaunchedEffect(keyLater) { if (keyLater > 0 && taskId != null && !archived) { menuByKey = true; menu = true } }
     LaunchedEffect(keyPick) {
@@ -568,6 +582,7 @@ fun ChatScreen(
             { dev.taskdesk.mobile.KeyHints.tapped(ctx, "archive"); cards.archive() },
             { url -> if (PreviewTap.of(url, taskPages) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) },
             cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk, cards.stackFlush, cards.stackClose, cards.tick, cards.openApproval,
+            cards.stackToast,
         )
     }
     val total = shown.size + (if (dockCard != null) 1 else 0) + (if (archiveUnder != null && !archiveInline) 1 else 0)
@@ -735,6 +750,8 @@ fun ChatScreen(
                     unseen = unseen,
                     openPreview = openPreview,
                     showPreview = ::showPreview,
+                    cardTarget = cardTarget,
+                    onClearTarget = { cardTarget = null; focusAsk++ },
                     quote = quote,
                     onShowQuote = { q -> showQuoted(q, quoteId) },
                     onClearQuote = { setQuote(null) },
@@ -764,6 +781,18 @@ fun ChatScreen(
                     boxFocus = boxFocus,
                     boxId = boxId,
                     onSend = send@{
+                        // A card's target: the text goes to the card, not as a message; a refusal puts it back in the box.
+                        cardTarget?.let { t ->
+                            val text = draft.trim()
+                            if (text.isNotEmpty()) {
+                                draft = ""
+                                t.send(text) { ok ->
+                                    if (ok) { if (cardTarget?.card == t.card) cardTarget = null }
+                                    else draft = if (draft.isBlank()) text else "$text\n$draft"
+                                }
+                                return@send
+                            }
+                        }
                         if (slash) {
                             val localCmd = ChatHistory.local(draft, commands.orEmpty())
                             if (localCmd != null) { pick(localCmd); return@send }
@@ -962,7 +991,7 @@ fun ChatScreen(
                                 MediaList(Media.of(c))
                                 when (c.kind) {
                                     "done" -> OpenDoneCard(c, openCards)
-                                    "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl, openCards.stackAsk, openCards.stackFlush, openCards.stackClose))
+                                    "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl, openCards.stackAsk, openCards.stackFlush, openCards.stackClose, openCards.stackToast), composerLink)
                                     else -> OpenAskCard(c, openCards, if (canRun) { index ->
                                         val cmd = c.commands.orEmpty()[index]
                                         terminal = mapOf("kind" to "secret", "askId" to c.id, "index" to index, "command" to cmd.command)
@@ -1360,6 +1389,8 @@ private fun ChatBottomBar(
     unseen: TaskItem.PreviewRef?,
     openPreview: ((TaskItem.PreviewRef) -> Unit)?,
     showPreview: (TaskItem.PreviewRef) -> Unit,
+    cardTarget: CardTarget?,
+    onClearTarget: () -> Unit,
     quote: Quote?,
     onShowQuote: (Quote) -> Unit,
     onClearQuote: () -> Unit,
@@ -1391,6 +1422,9 @@ private fun ChatBottomBar(
         if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (unseen != null && openPreview != null) PreviewPending(unseen, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { showPreview(unseen) }
         if (task != null && (task.busy || task.status == "working") && PlanRules.shows(steps)) StepStrip(steps!!, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        cardTarget?.let { t ->
+            CardTargetChip(t.label, onRemove = onClearTarget, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp))
+        }
         quote?.let { q ->
             QuoteBlock(q, onClick = { onShowQuote(q) }, onRemove = onClearQuote, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp))
         }
@@ -1399,7 +1433,8 @@ private fun ChatBottomBar(
             ChatCommandMenu(ChatHistory.matches(draft, commands.orEmpty()), onPickCommand)
         }
         ReplyBox(
-            placeholder = dock.ask?.let { a -> a.input?.placeholder ?: tr("Answer") } ?: tr("Reply"),
+            placeholder = if (cardTarget != null) tr("Your question or instructions for the card…")
+            else dock.ask?.let { a -> a.input?.placeholder ?: tr("Answer") } ?: tr("Reply"),
             text = draft,
             onText = onDraft,
             files = files,

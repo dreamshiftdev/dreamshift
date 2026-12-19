@@ -87,8 +87,8 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
 `server/stackflow.ts`; tests `stack.test.ts`, `stackflow.test.ts`).
 
 - **One event** `stack` in the chat: `{title, cards[], closed?}`. Each card: `id` (the agent's, e.g. "pr-2059"),
-  question, context, links, options (the recommendation first, at most 9), `explain` and `risks` (plain words the agent
-  writes beforehand, shown on "?" without an agent turn), `after` (ids it waits for: it shows "waits for …" and can still
+  question, context (plain words from the start, with the risks: there is no separate explanation), links, options (the
+  recommendation first, at most 9), `after` (ids it waits for: it shows "waits for …" and can still
   be decided), `items` (a group card: several things decided together, the person may leave some out), `rev`, `state`,
   `decision`, `note`, `link`, `changed`.
 - **States:** open → decided (the person's pick) → running → done | failed (the agent's status). `back`: the agent
@@ -103,8 +103,14 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
   agent; also on the phone listener) is checked against `rev`: a card the agent changed since the person saw it answers
   409 with the new card. A card someone else decided first answers 409 with who and what. The next card shows at once.
 - **Skip** (S, `option: -1`): the card is done for the person without an option ("Skipped"); Undo (Z) opens it again.
-  Instructions written on a waiting card are sent the same way, as the whole answer ("Instructions only", the note
+  Text the person typed for the card in the reply box goes with Skip as the whole answer ("Instructions only", the note
   says what to do), so a card handed to its own chat never comes back. ← and → only move between the cards.
+- **Typing for a card:** a card has no text field of its own. "Question or instructions" (⌘I, Ctrl+I) and an option's
+  "?" point the chat's reply box at the card (a chip above the text says where it goes, × or esc writes a normal message
+  again, `web/cardtarget.ts`). ↵ sends the text as a question on the card (`stack-ask`): the next card shows, this one
+  comes back with the agent's answer. An option or Skip picked while text waits takes it along as the note. Once every
+  card is decided, "Question on the stack" does the same for the stack. Older cards with `explain` and `risks` show them
+  under the context.
 - **To the agent:** picks go out 5 s after the newest one (`GRACE_MS`), at most 15 s after the oldest waiting one
   (`BUNDLE_MAX_MS`), several in one message (`decisionsText`), as Dreamshift's own message: live into a running turn
   (Claude Code), else it starts the next turn (Codex and Antigravity get it at the turn's end). The chat shows its first
@@ -132,7 +138,8 @@ the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
   aAt?, media?, fromChat?}`. `option` is the index of the option or next step; none means the whole card. No `a` yet:
   the agent has not answered.
 - **Asking:** "?" next to an option or a next step opens a small field under it (⌥1–9 on the web); ↵ sends, an empty ↵
-  sends the default "Explain … before I decide." A stack card also has Custom Instructions (⌘I on the web; Ask on the phone apps) for the whole card: ↵ on a waiting card sends them as its answer (a Skip with the note, see "Decision stack"), on a decided card as a question; with an option picked they go along as its note. Calls:
+  sends the default "Explain … before I decide." On a decision stack card the "?" and "Question or instructions" use the
+  chat's reply box instead (see "Typing for a card" under "Decision stack"). Calls:
   `explain {cardId, index, text?}` (ask and done cards; an old client without `text` gets the default question) and
   `stack-ask {stack, card, text, index?}`; both are person-only, also on the phone listener.
 - **To the agent:** the person's text as a message with `explain` (it answers no card, the chat stays where it is, a
@@ -396,4 +403,4 @@ on." and the row keeps the gauge with "No model". The web opens ⇧A; the phone 
 
 ### Decision stack on the web
 
-`web/Stack.tsx` draws the stack's waiting card as the last thing in the chat (`OpenCards` in `Dock.tsx`, when no question card is open; `dockOf` in `web/dock.ts` picks it with `openStackOf`), with a compact footer (`Explain` W, `Custom Instructions` ⌘I (Ctrl+I), `Undo` Z once a card of the stack is decided, and `Overview` B on the left, `Back` ← and `Skip` → on the right) and the card state squares below it. Keys: 1–9 pick (the server checks `rev`), W the prepared plain words and risks, ⌘I (Ctrl+I) custom instructions (↵ sends them to the agent, or picking an option attaches them as a note; ⌘I again closes the field and empties it, so no hidden text goes with a pick; the options say "+ instructions" while the open field has text). The iPhone and Android apps have the same `Custom Instructions` button in the card's foot, with the same field, Send and attach rules, → the next card and ← the previous card (including decided cards, wrapping at both ends), B the overview of every card with its state, Z undoes the last pick (`record` in `web/undo.ts`). Skip moves a waiting card to the end of the queue used after a pick. The focused side-panel tabs keep their arrow navigation. While the stack is open, Next chat in a toast remains a button. Where the stack was put up, the chat shows one line with the counts (`StackRow`), a click shows the overview. The order rules are `web/stack.ts`, with the cases in `web/stack.cases.json` that the phone apps run too.
+`web/Stack.tsx` draws the stack's waiting card as the last thing in the chat (`OpenCards` in `Dock.tsx`, when no question card is open; `dockOf` in `web/dock.ts` picks it with `openStackOf`). Under the options, centred and the same on the web, the iPhone and Android: the two fixed actions "Question or instructions" (⌘I) and Skip (S) in the app's normal buttons (a decided card shows "Change answer" instead of Skip; once every card is decided only "Question on the stack"); then ← (36 px), one 28 px tile per card and → (the tiles: the number while it waits, grey once decided, yellow "…" while it runs, green ✓ done, red ! failed, a blue frame when it came back or waits for an answer, a black frame for the card on screen; a click shows that card, many tiles scroll sideways); then one status line ("Card 2 of 5 · 3 wait · 1 running"), with "Sends in 4 s" and Send now (⇧↵) while picks wait out their 5 s. Keys: 1–9 pick (the server checks `rev`), ⌘↵ the first option, ⌥1–9 a question on an option, → the next card and ← the previous one (including decided cards, wrapping at both ends), Z undoes the last pick (`record` in `web/undo.ts`), esc on a decided card goes back to the next open one. There is no Explain, no overview and no text field on the card: every text goes into the reply box. Skip moves a waiting card to the end of the queue used after a pick. The focused side-panel tabs keep their arrow navigation. Where the stack was put up, the chat shows one line with the counts (`StackRow`), a click shows every card with its answer and opens each in full. The order rules are `web/stack.ts`, with the cases in `web/stack.cases.json` that the phone apps run too.

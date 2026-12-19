@@ -91,7 +91,7 @@ test('keymap data: labels are set; templates name only their params', () => {
   }
 });
 
-test('keymap data: Custom Instructions has a shortcut of its own across the app', () => {
+test('keymap data: Question or instructions has a shortcut of its own across the app', () => {
   const owners = KEYMAP.filter((a) => parseable(a).some((k) => normKeys(k)?.split(' ')[0] === STACK_INSTRUCTIONS_KEY));
   assert.deepEqual(owners.map((a) => a.id), ['cards.stack-ask']);
 });

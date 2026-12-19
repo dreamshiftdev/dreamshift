@@ -2,10 +2,10 @@ import SwiftUI
 
 // The decision stack on the phone (docs/cards.md "Decision stack"): many prepared decisions, one card at a time. The
 // rules are web/stack.ts ported one to one; StackTests runs every case of web/stack.cases.json (change them together).
-// The card: tap an option to pick (the next card shows at once), Skip marks the card done without an option, swipe or
-// the arrows only move back and forth between cards, Undo reopens the last skipped or decided card, and the header's
-// Overview lists every card with its state. Custom Instructions on a waiting card count as its answer (done, does not
-// come back); "?" next to an option sends a question that waits at the end of the queue.
+// The card (web Stack.tsx): tap an option to pick (the next card shows at once), Skip marks the card done without an
+// option, the tiles under the card show every card with its state (a tap opens it, the arrows and a swipe move along
+// them), and a decided card offers Change answer or Ask to undo. Every text is typed in the chat's reply box: "Question
+// or instructions" and an option's "?" point it at the card (CardTarget), and a pick takes the waiting text along.
 
 struct StackItem: Codable, Equatable { var label: String; var url: String? }
 struct StackDecision: Codable, Equatable {
@@ -99,7 +99,7 @@ enum Stacks {
         return Int(ceil(rem / 1000.0))
     }
 
-    /// Overview & live-monitor filter buckets ("all", "open", "active", "done").
+    /// Filter buckets ("all", "open", "active", "done"): the rule of web/stack.ts (its cases), no view uses them now.
     static func filterCards(_ cards: [StackCard], filter: String, allowWithdrawn: Bool = false) -> [StackCard] {
         let base = allowWithdrawn ? cards : shown(cards)
         switch filter {
@@ -189,6 +189,14 @@ enum Stacks {
     static func position(_ cards: [StackCard], _ id: String) -> (n: Int, of: Int) {
         let s = shown(cards)
         return ((s.firstIndex { $0.id == id } ?? -1) + 1, s.count)
+    }
+
+    /// A card's text under its question: the context, and what older stacks still send apart (plain words, risks as
+    /// "- " lines), like web Stack.tsx `cardText`.
+    static func cardText(_ c: StackCard) -> String {
+        var parts = [c.context, c.explain].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let r = c.risks, !r.isEmpty { parts.append(r.map { "- " + $0 }.joined(separator: "\n")) }
+        return parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     /// The word for a state (English, the key for tr()).
@@ -296,17 +304,6 @@ enum Stacks {
         }
         return "other"
     }
-
-    static func color(_ state: String) -> Color {
-        switch state {
-        case "back": return Palette.warn
-        case "decided": return Palette.inkMuted
-        case "running": return Palette.info
-        case "done": return Palette.live
-        case "failed": return Palette.danger
-        default: return Palette.surfaceStrong
-        }
-    }
 }
 
 /// Outcome of a `stack-pick` call after reconciling authoritative 200/409 server snapshots.
@@ -318,8 +315,24 @@ enum StackPickOutcome: Equatable {
     case changed(String)
 }
 
-/// The stack's waiting card in the dock. `pick` sends the pick (with its note and the items left out) and returns the
-/// reconciled outcome (200 or self-healed 409) or throws on network/server failure; `undo` takes a decision back or asks the agent to.
+/// What the chat's reply box writes to while a card points it at itself (web cardtarget.ts): "Question or
+/// instructions" on a card, an option's "?", or "Question on the stack" once every card is decided. The reply box
+/// shows `label` as a chip above the text and sends the typed text with `send` instead of as a message; a pick on the
+/// card takes the waiting text along as its note. One per chat, kept in memory only (ChatModel.cardTarget).
+struct CardTarget {
+    /// What the chip says: "Question or instructions · D-3", "Question on option 2 · Merge now".
+    let label: String
+    /// "<stack>:<card>" (or "<stack>:" for the whole stack), so another card on screen drops the target.
+    let card: String
+    /// Sends the typed text; false keeps it in the reply box (the card shows why).
+    let send: @MainActor (String) async -> Bool
+}
+
+/// The stack's card that waits now, the last thing in the chat (web Stack.tsx StackDock). One look for every card: the
+/// question and its context, the options (each with its "?"), then centred: "Question or instructions" and Skip, the
+/// tiles of every card between ← and →, and one line of status. Every text goes into the chat's reply box (CardTarget),
+/// never into a field on the card. `pick` sends the pick (with its note and the items left out) and returns the
+/// reconciled outcome (200 or self-healed 409) or throws; `undo` takes a decision back or asks the agent to.
 struct StackDockCard: View {
     let event: ChatEvent
     let pick: (StackCard, Int, String?, [Int]) async throws -> StackPickOutcome
@@ -333,38 +346,33 @@ struct StackDockCard: View {
     /// Hardware keyboard 1–9 pick trigger from `TaskChat` (iPad).
     var keyPickSeq: Int = 0
     var keyPickIndex: Int? = nil
-
-    /// Where the question field is open: the whole card or one option.
-    enum AskOn: Equatable { case card, option(Int) }
+    /// The reply box's target now (CardTarget.card), nil without one.
+    var target: String? = nil
+    /// Points the reply box at a card (and gives it the keyboard).
+    var setTarget: (CardTarget) -> Void = { _ in }
+    /// Takes the target away (a card key: only while it is still that one's).
+    var clearTarget: (String?) -> Void = { _ in }
+    /// The reply box's text, taken out of it (a pick's note).
+    var takeDraft: () -> String = { "" }
+    /// A pick that failed gives its note back to the reply box.
+    var restoreDraft: (String) -> Void = { _ in }
+    /// A pick went through: the toast with its text and Undo (web Stack.tsx `record`).
+    var picked: (String, @escaping () -> Void) -> Void = { _, _ in }
 
     @State private var at: String?
-    /// Cards decided or skipped in this stack (newest last), so Undo reopens the most recent one.
-    @State private var undoIds: [String] = []
     /// The card on screen stays there while the stack changes under it (an answer brings another card back to its
     /// place in the queue): the waiting card shown last, until the person moves on.
     @State private var pin: String?
-    @State private var askOn: AskOn?
-    /// In-flight stack-ask keys so rapid taps do not send duplicate questions before the server update arrives.
-    @State private var askingKeys: Set<String> = []
-    /// Cards currently requesting the whole-card explanation ("Ask the agent to explain more").
-    @State private var explaining: Set<String> = []
     /// Notice shown on the next card (e.g. after asking a question or a card being withdrawn).
     @State private var info: (card: String, text: String)?
-    @State private var plain = false
-    @State private var overview = false
-    @State private var overviewFilter = "all"
-    @State private var monitorFilter = "all"
     @State private var flushing = false
     @State private var clock = Date().timeIntervalSince1970 * 1000
-    @State private var note = ""
-    @State private var noteOpen = false
     @State private var leftOut: [Int] = []
     @State private var error: String?
     /// Optimistic local picks held while `stack-pick` is in flight so rapid sequential taps never bounce back.
     @State private var pending: [String: Stacks.PendingPick] = [:]
     @State private var inFlight: Set<String> = []
     @State private var undoing: String?
-    private var askingBusy: Bool { !askingKeys.isEmpty }
 
     private var rawCards: [StackCard] { event.cards ?? [] }
     private var cards: [StackCard] { Stacks.applyPendingPicks(rawCards, pending: pending) }
@@ -373,48 +381,49 @@ struct StackDockCard: View {
     private var unsent: [StackCard] { Stacks.unsent(cards) }
     private var dueAt: Double? { Stacks.graceDueAt(cards) }
     private var graceSec: Int { Stacks.graceCountdownSec(dueAt, now: clock) }
-    private var gracePct: Double {
-        guard let dueAt else { return 0 }
-        return max(0, min(1, (dueAt - clock) / Stacks.graceMs))
-    }
-    private var latestUnsent: StackCard? {
-        unsent.max { ($0.decision?.at ?? 0) < ($1.decision?.at ?? 0) }
-    }
     private var pinned: String? { pin.flatMap { p in (cards.contains { $0.id == p && Stacks.waiting($0) }) ? p : nil } }
     private var card: StackCard? { Stacks.current(cards, skipped: [], at: at ?? pinned) }
-    private var canUndo: Bool { cards.contains { Stacks.undoKind($0) != nil } }
+    /// The card on screen (nil while every card is decided and none is opened).
+    private var shownId: String? { monitorMode ? nil : card?.id }
+    private var decidedView: Bool {
+        guard let c = card, !monitorMode else { return false }
+        return !Stacks.waiting(c)
+    }
+    /// The reply box's target key of a card ("<stack>:<card>"), or of the whole stack ("<stack>:").
+    private func key(_ id: String?) -> String { event.id + ":" + (id ?? "") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            if !unsent.isEmpty { graceBar }
-            dots
-            if overview {
-                StackOverview(cards: cards, filter: $overviewFilter, inFlight: inFlight) { id in go(id); overview = false }
-            } else if monitorMode {
-                liveMonitor
+            if monitorMode || card == nil {
+                if let error { banner(error, Palette.dangerSoft) }
+                Text(tr("Every card is decided. The agent works on them; a tile shows each card with its answer."))
+                    .font(.callout).foregroundStyle(Palette.inkMuted)
             } else if let c = card {
                 cardBody(c)
-            } else {
-                Text(tr("Every card is decided. The agent works on them; their state shows in the overview.")).font(.callout).foregroundStyle(Palette.inkMuted)
             }
+            foot
         }
         .padding(14)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
         .gesture(DragGesture(minimumDistance: 30).onEnded { v in
-            guard !overview, !monitorMode, Stacks.shown(cards).count > 1 else { return }
+            guard Stacks.shown(cards).count > 1 else { return }
             guard abs(v.translation.width) > abs(v.translation.height) * 1.4 else { return }
             if v.translation.width < -60 { navigate(1) } else if v.translation.width > 60 { navigate(-1) }
         })
-        .onChange(of: card?.id) { _, _ in note = ""; noteOpen = false; leftOut = []; plain = false; askOn = nil; error = nil; pinShown() }
+        .onChange(of: card?.id) { _, _ in leftOut = []; error = nil; pinShown() }
         .onChange(of: card?.rev) { _, _ in leftOut = [] }
+        // A target in the reply box belongs to the card it was set on: another card on screen takes it away.
+        .onChange(of: shownId) { _, id in
+            if let t = target, t.hasPrefix(event.id + ":"), t != key(id) { clearTarget(t) }
+        }
         .onChange(of: rawCards) { _, updated in
             let pruned = Stacks.prunePendingPicks(updated, pending: pending)
             if pruned != pending { pending = pruned }
         }
         .onChange(of: keyPickSeq) { _, _ in
-            guard !overview, !monitorMode, let idx = keyPickIndex, let c = card, Stacks.waiting(c), c.options.indices.contains(idx) else { return }
+            guard !monitorMode, let idx = keyPickIndex, let c = card, Stacks.waiting(c), c.options.indices.contains(idx) else { return }
             choose(c, idx)
         }
         .task(id: dueAt) {
@@ -430,181 +439,15 @@ struct StackDockCard: View {
     }
 
     private var header: some View {
-        let cCounts = Stacks.counts(cards)
-        return HStack(spacing: 8) {
-            Text(event.title ?? tr("Decisions")).font(.subheadline.weight(.semibold)).lineLimit(1)
-            if monitorMode {
-                let doneCount = cCounts.done + cCounts.failed
-                let runPart = cCounts.running > 0 ? " · " + tr("{n} running", ["n": cCounts.running]) : ""
-                let queuedPart = !unsent.isEmpty ? " · " + tr("{n} queued", ["n": unsent.count]) : ""
-                Text(tr("{done} of {total} done", ["done": doneCount, "total": cCounts.total]) + runPart + queuedPart)
-                    .font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
-            } else if let c = card {
-                let p = Stacks.position(cards, c.id)
-                HStack(spacing: 4) {
-                    Text(tr("{n} of {of}", ["n": p.n, "of": p.of]) + " ·").font(.caption).foregroundStyle(Palette.inkFaint)
-                    Button(tr("{n} wait", ["n": cCounts.waiting])) {
-                        withAnimation(Motion.tap) { overviewFilter = "open"; overview = true }
-                    }
-                    .font(.caption).buttonStyle(.plain).foregroundStyle(Palette.inkMuted).underline()
-                    if cCounts.running > 0 {
-                        Text("·").font(.caption).foregroundStyle(Palette.inkFaint)
-                        Button(tr("{n} running", ["n": cCounts.running])) {
-                            withAnimation(Motion.tap) { overviewFilter = "active"; overview = true }
-                        }
-                        .font(.caption).buttonStyle(.plain).foregroundStyle(Palette.inkMuted).underline()
-                    }
-                }
-                .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            if !monitorMode {
-                Button(overview ? tr("Back to the card") : tr("Overview")) {
-                    withAnimation(Motion.tap) {
-                        if !overview { overviewFilter = "all" }
-                        overview.toggle()
-                    }
-                }
-                .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
-            }
+        HStack(spacing: 8) {
+            Text(event.title ?? tr("Decisions")).font(.subheadline.weight(.semibold)).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if inFlight.isEmpty {
                 Button { close() } label: {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(IconButtonStyle(tint: Palette.inkFaint))
                 .accessibilityLabel(tr("Close decision stack"))
-            }
-        }
-    }
-
-    private var graceBar: some View {
-        let busy = flushing || !inFlight.isEmpty
-        let text: String = (busy || graceSec <= 0)
-            ? tr("Sending to the agent…")
-            : unsent.count == 1
-                ? tr("Sending 1 decision in {s}s", ["s": graceSec])
-                : tr("Sending {n} decisions in {s}s", ["n": unsent.count, "s": graceSec])
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                if busy || graceSec <= 0 {
-                    ShimmerText(text, font: .caption)
-                } else {
-                    Text(text).font(.caption.weight(.medium)).foregroundStyle(Palette.ink)
-                }
-                Spacer(minLength: 4)
-                Button(tr("Send now")) { flushNow() }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(ChipButtonStyle(size: .sm))
-                    .disabled(busy)
-                if let latest = latestUnsent {
-                    Button(tr("Undo")) { Task { _ = await takeBack(latest) } }
-                        .font(.caption.weight(.semibold))
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Palette.inkMuted)
-                        .disabled(busy || undoing != nil)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(Palette.line)
-                    Rectangle().fill(Palette.ink).frame(width: geo.size.width * (busy ? 0 : gracePct))
-                }
-            }
-            .frame(height: 2)
-        }
-        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-
-    private var liveMonitor: some View {
-        let visible = Stacks.filterCards(cards, filter: monitorFilter, allowWithdrawn: false)
-        let rows = visible.isEmpty ? Stacks.filterCards(cards, filter: "all", allowWithdrawn: false) : visible
-        return VStack(alignment: .leading, spacing: 8) {
-            if let error { banner(error, Palette.dangerSoft) }
-            StackProgressBar(cards: cards)
-            StackFilterBar(cards: cards, filter: $monitorFilter)
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(rows) { c in
-                    let ph = Stacks.decisionPhase(c, inFlight: inFlight)
-                    HStack(spacing: 6) {
-                        Button { withAnimation(Motion.tap) { go(c.id) } } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    phaseBadge(c, phase: ph)
-                                    Text(c.id).font(.caption2.monospaced()).foregroundStyle(Palette.inkFaint)
-                                    Text(c.question).font(.callout.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
-                                }
-                                HStack(spacing: 4) {
-                                    if let d = c.decision {
-                                        Text("→ " + d.label).font(.caption).foregroundStyle(Palette.ink).lineLimit(1)
-                                    }
-                                    if let n = c.note, !n.isEmpty {
-                                        Text("· " + n).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(1)
-                                    }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 6)
-                            .padding(.leading, 8)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        if ph == "queued" {
-                            Button(tr("Undo")) { Task { _ = await takeBack(c) } }
-                                .font(.caption.weight(.semibold))
-                                .buttonStyle(.plain)
-                                .foregroundStyle(Palette.inkMuted)
-                                .padding(.trailing, 8)
-                                .disabled(undoing == c.id)
-                        }
-                    }
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func phaseBadge(_ c: StackCard, phase: String?) -> some View {
-        switch phase {
-        case "saving": ShimmerText(tr("Saving…"), font: .caption2)
-        case "running": ShimmerText(tr("Running"), font: .caption2)
-        case "queued": Badge(tr("Queued"), tone: .neutral, size: .sm)
-        case "sent": Badge(tr("Sent"), tone: .now, size: .sm)
-        default: StackStateTag(state: c.state)
-        }
-    }
-
-    private func flushNow() {
-        guard !flushing, inFlight.isEmpty, !unsent.isEmpty else { return }
-        flushing = true
-        error = nil
-        Task {
-            defer { flushing = false }
-            do {
-                try await flush()
-            } catch {
-                Haptics.error()
-                self.error = error.localizedDescription
-            }
-        }
-    }
-
-    private var dots: some View {
-        FlowLayout(spacing: 2) {
-            ForEach(Stacks.shown(cards)) { c in
-                let isCur = !monitorMode && c.id == card?.id
-                let phase = Stacks.decisionPhase(c, inFlight: inFlight)
-                let fill: Color = phase == "sent" ? Palette.info.opacity(0.72) : phase == "saving" ? Palette.inkMuted.opacity(0.55) : Stacks.color(c.state)
-                RoundedRectangle(cornerRadius: 2).fill(fill)
-                    .frame(width: 12, height: 12)
-                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(isCur ? Palette.ink : Palette.line, lineWidth: isCur ? 2 : 0.5))
-                    .padding(4)
-                    .contentShape(Rectangle())
-                    .onTapGesture { overview = false; go(c.id) }
-                    .accessibilityLabel(c.id + ": " + tr(Stacks.word(c.state)))
             }
         }
     }
@@ -623,20 +466,17 @@ struct StackDockCard: View {
         let waits = Stacks.waiting(c)
         let phase = Stacks.decisionPhase(c, inFlight: inFlight)
         let isBusy = inFlight.contains(c.id)
-        HStack(spacing: 6) {
-            Text(c.id).font(.caption.monospaced()).foregroundStyle(Palette.inkFaint)
-            if !waits { StackStateTag(state: c.state) }
-            if phase == "saving" { Text(tr("Saving…")).font(.caption2).foregroundStyle(Palette.inkMuted).shimmer(true) }
-        }
+        if !waits { StackStateTag(state: c.state) }
         if c.state == "back", let n = c.note { banner("↩ " + tr("Came back") + ": " + n, Palette.warn.opacity(0.14)) }
         if waits, let ch = c.changed { banner("↻ " + tr("Changed by the agent") + (ch.why.map { ": " + $0 } ?? ""), Palette.infoSoft) }
         let blocked = Stacks.waitsFor(cards, c)
         if !blocked.isEmpty { banner("⏸ " + tr("Waits for {ids}. You can still decide it now.", ["ids": blocked.joined(separator: ", ")]), Palette.surfaceHover) }
-        if Stacks.asking(c) { banner("? " + tr("Your question is with the agent. The answer shows here; decide the other cards meanwhile."), Palette.infoSoft) }
+        if Stacks.asking(c) { banner(tr("Waiting for the agent’s reply. You can decide the other cards now."), Palette.infoSoft) }
         if let info, info.card != c.id { banner(info.text, Palette.surfaceHover) }
         if let error { banner(error, Palette.dangerSoft) }
         Markdown(text: c.question).font(.callout.weight(.semibold))
-        if let ctx = c.context, !ctx.isEmpty { Markdown(text: ctx).font(.callout).foregroundStyle(Palette.inkMuted) }
+        let text = Stacks.cardText(c)
+        if !text.isEmpty { Markdown(text: text).font(.callout).foregroundStyle(Palette.inkMuted) }
         if let media = c.media, !media.isEmpty { MediaList(paths: media, captions: c.captions) }
         if let links = c.links, !links.isEmpty { LinkChips(links: links) }
         QuestionThread(qa: c.qa, option: nil)
@@ -661,25 +501,21 @@ struct StackDockCard: View {
                 }
             }
         }
-        if plain { plainWords(c) }
         if waits {
             VStack(spacing: 0) {
                 ForEach(Array(c.options.enumerated()), id: \.offset) { k, o in
                     let recTag = (k == 0 && o.label.range(of: "recommend", options: .caseInsensitive) == nil) ? tr("Recommended") : nil
                     HStack(spacing: 4) {
-                        DockOption(label: o.label, description: o.description, primary: k == 0, tag: recTag, note: noteOpen && !noteText.isEmpty,
-                                   noteLabel: tr("{label} + instructions", ["label": o.label])) {
+                        DockOption(label: o.label, description: o.description, primary: k == 0, tag: recTag) {
                             choose(c, k)
                         }
                         .disabled(isBusy)
+                        // "?": the reply box asks about this option (CardTarget), no field of its own.
                         ExplainButton(onDark: k == 0, asked: !CardQA.questions(c.qa, option: k).isEmpty) {
-                            withAnimation(Motion.tap) { askOn = askOn == .option(k) ? nil : .option(k) }
+                            openTarget(k)
                         }
                     }
                     .background(k == 0 ? Palette.ink : Color.clear)
-                    if askOn == .option(k) {
-                        AskField(onSend: { text in askNow(c, text, k) }, onClose: { askOn = nil })
-                    }
                     QuestionThread(qa: c.qa, option: k)
                     if k < c.options.count - 1 { Divider() }
                 }
@@ -697,93 +533,153 @@ struct StackDockCard: View {
                 }
                 if let n = c.note { Text(n).font(.caption).foregroundStyle(Palette.inkMuted) }
                 if let l = c.link { LinkChips(links: [l]) }
-                HStack(spacing: 8) {
-                    if let k = Stacks.undoKind(c) {
-                        Button(k == "undo" ? tr("Change answer") : tr("Ask to undo")) { Task { _ = await takeBack(c) } }
-                            .font(.callout.weight(.semibold)).buttonStyle(.bordered)
-                            .disabled(undoing == c.id || phase == "saving")
-                    }
-                    if Stacks.counts(cards).waiting > 0 {
-                        Button(tr("Back to next open")) { withAnimation(Motion.tap) { go(nil) } }
-                            .font(.callout).buttonStyle(.plain).foregroundStyle(Palette.inkMuted)
-                    } else if allDecided {
-                        Button(tr("Back to live monitor")) { withAnimation(Motion.tap) { go(nil) } }
-                            .font(.callout).buttonStyle(.plain).foregroundStyle(Palette.inkMuted)
-                    }
-                }
             }
-        }
-        if noteOpen { instructions(c, waits: waits) }
-        HStack(alignment: .center, spacing: 8) {
-            // Small chips, each its own shape (ChipButtonStyle; on while open): four plain words in a row read as one line.
-            FlowLayout(spacing: 6) {
-                Button(plain ? tr("Hide plain words") : tr("Plain words")) { withAnimation(Motion.tap) { plain.toggle() } }
-                    .buttonStyle(ChipButtonStyle(on: plain, size: .sm))
-                // Custom Instructions (web Stack.tsx): closing empties the field, so no hidden text goes with a pick.
-                Button(tr("Custom Instructions")) { withAnimation(Motion.tap) { if noteOpen { note = "" }; noteOpen.toggle() } }
-                    .buttonStyle(ChipButtonStyle(on: noteOpen, size: .sm))
-                if waits {
-                    Button(tr("Skip")) { skip() }.buttonStyle(ChipButtonStyle(size: .sm)).disabled(isBusy)
-                }
-                if canUndo {
-                    Button(tr("Undo")) { undoLast() }.buttonStyle(ChipButtonStyle(size: .sm)).disabled(undoing != nil)
-                }
-            }
-            Spacer(minLength: 0)
-            if Stacks.shown(cards).count > 1 {
-                HStack(spacing: 12) {
-                    Button { navigate(-1) } label: { Image(systemName: "chevron.left") }
-                        .accessibilityLabel(tr("Previous card"))
-                    Button { navigate(1) } label: { Image(systemName: "chevron.right") }
-                        .accessibilityLabel(tr("Next card"))
-                }
-            }
-        }
-        .font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-    }
-
-    private var noteText: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    /// The Custom Instructions field: on a waiting card, Send counts as the card's answer (done, does not come back);
-    /// on a decided card it asks the agent; a pick takes the text along. Closing the field empties it.
-    @ViewBuilder private func instructions(_ c: StackCard, waits: Bool) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            TextField(waits ? tr("Send instructions or pick an option to attach them") : tr("Write instructions"), text: $note, axis: .vertical)
-                .lineLimit(1...4).textFieldStyle(.roundedBorder).font(.callout)
-                .accessibilityLabel(tr("Custom Instructions"))
-            Button(tr("Send instructions")) {
-                let text = noteText
-                guard !text.isEmpty else { return }
-                if waits {
-                    note = ""; noteOpen = false
-                    choose(c, Stacks.skip, instructions: text)
-                } else {
-                    askNow(c, text, nil, clearNote: true)
-                }
-            }
-            .font(.callout.weight(.semibold)).buttonStyle(.bordered).disabled(noteText.isEmpty || inFlight.contains(c.id) || askingBusy)
         }
     }
 
-    @ViewBuilder private func plainWords(_ c: StackCard) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(c.explain == nil ? tr("The agent wrote no plain words for this card.") : tr("In plain words")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-            if let e = c.explain { Markdown(text: e).font(.callout) }
-            if c.qa?.contains(where: { $0.option == nil && $0.q == "Explain this card before I decide." }) != true {
-                if explaining.contains(c.id) {
-                    ShimmerText(tr("Asking the agent to explain…"), font: .caption)
-                } else {
-                    Button(tr("Ask the agent to explain more")) { askNow(c, "", nil) }
-                        .disabled(Stacks.asking(c) || askingBusy)
+    /// Centred under the card: the actions, the tiles between ← and →, and one line of status.
+    private var foot: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Button(monitorMode ? tr("Question on the stack") : tr("Question or instructions")) { openTarget(nil) }
+                    .buttonStyle(.bordered)
+                    .accessibilityAddTraits(target == key(shownId) ? .isSelected : [])
+                    .accessibilityHint(tr("Type it in the reply box; an option or Skip takes it along"))
+                if !monitorMode, let c = card, Stacks.waiting(c) {
+                    Button(tr("Skip")) { skip() }
+                        .buttonStyle(.bordered)
+                        .disabled(inFlight.contains(c.id))
+                }
+                if decidedView, let c = card, let kind = Stacks.undoKind(c) {
+                    Button(kind == "undo" ? tr("Change answer") : tr("Ask to undo")) { Task { _ = await takeBack(c) } }
+                        .buttonStyle(.bordered)
+                        .disabled(undoing == c.id || Stacks.decisionPhase(c, inFlight: inFlight) == "saving")
                 }
             }
-            if let r = c.risks, !r.isEmpty {
-                Text(tr("Risks")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).padding(.top, 4)
-                ForEach(r, id: \.self) { Text("• " + $0).font(.callout) }
+            .font(.subheadline.weight(.semibold))
+            HStack(spacing: 4) {
+                navButton("chevron.left", label: tr("Previous card")) { navigate(-1) }
+                tiles
+                navButton("chevron.right", label: tr("Next card")) { navigate(1) }
+            }
+            statusRow
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func navButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.body.weight(.semibold))
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .foregroundStyle(Palette.inkMuted)
+        .accessibilityLabel(label)
+    }
+
+    /// One tile per card, in the stack's order: a number while it waits, its state after, the card on screen framed.
+    /// A tap shows that card. Many cards scroll sideways; the one on screen stays in view.
+    private var tiles: some View {
+        let shown = Stacks.shown(cards)
+        let current = shownId
+        let row = HStack(spacing: 4) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, c in
+                tile(c, number: i + 1, current: current)
             }
         }
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.vertical, 2)
+        return ScrollViewReader { proxy in
+            ViewThatFits(in: .horizontal) {
+                row
+                ScrollView(.horizontal, showsIndicators: false) { row.padding(.horizontal, 2) }
+            }
+            .onAppear { if let current { proxy.scrollTo(current, anchor: .center) } }
+            .onChange(of: current) { _, id in
+                guard let id else { return }
+                withAnimation(Motion.tap) { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+
+    private func tile(_ c: StackCard, number: Int, current: String?) -> some View {
+        let phase = Stacks.decisionPhase(c, inFlight: inFlight)
+        let waits = Stacks.waiting(c)
+        let busy = c.state == "running" || phase == "sent"
+        let mark = c.state == "done" ? "✓" : c.state == "failed" ? "!" : busy ? "…" : waits ? String(number) : ""
+        let fill: Color = c.state == "done" ? Palette.live.opacity(0.18)
+            : c.state == "failed" ? Palette.dangerSoft
+            : busy ? Palette.warn.opacity(0.22)
+            : waits ? Palette.surface : Palette.surfaceStrong
+        let fg: Color = c.state == "done" ? Palette.live : c.state == "failed" ? Palette.danger : Palette.ink
+        let isCur = c.id == current
+        let blue = c.state == "back" || Stacks.asking(c)
+        let edge: Color = isCur ? Palette.ink : blue ? Palette.info : Palette.line
+        let word = phase == "saving" ? tr("Saving…") : phase == "sent" ? tr("Sent to the agent") : tr(Stacks.word(c.state))
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return Button { withAnimation(Motion.tap) { go(c.id) } } label: {
+            Text(mark).font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(fg)
+                .frame(width: 28, height: 28)
+                .background(fill, in: shape)
+                .overlay(shape.strokeBorder(edge, lineWidth: isCur ? 2 : blue ? 1.5 : 1))
+                .contentShape(shape)
+        }
+        .buttonStyle(PressableStyle())
+        .id(c.id)
+        .accessibilityLabel(c.id + ": " + word + (c.decision.map { " · " + $0.label } ?? ""))
+        .accessibilityAddTraits(isCur ? .isSelected : [])
+    }
+
+    /// One line under the tiles: where the person is, and what the agent does with the rest.
+    private var statusLine: String {
+        let n = Stacks.counts(cards)
+        var parts: [String] = []
+        if monitorMode {
+            parts.append(tr("All decided"))
+        } else if let c = card {
+            let p = Stacks.position(cards, c.id)
+            parts.append(tr("Card {n} of {of}", ["n": p.n, "of": p.of]))
+        }
+        if !monitorMode && n.waiting > 0 { parts.append(tr("{n} wait", ["n": n.waiting])) }
+        if n.running > 0 { parts.append(tr("{n} running", ["n": n.running])) }
+        if n.done > 0 { parts.append(tr("{n} done", ["n": n.done])) }
+        if n.failed > 0 { parts.append(tr("{n} failed", ["n": n.failed])) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The status line, and while decisions wait out their 5 s: when they go, with Send now.
+    private var statusRow: some View {
+        let busy = flushing || !inFlight.isEmpty
+        let sending = !unsent.isEmpty
+        return HStack(spacing: 6) {
+            Text(statusLine + (sending && !(flushing || graceSec <= 0) ? " · " + tr("Sends in {s} s", ["s": graceSec]) : ""))
+                .multilineTextAlignment(.center)
+            if sending && (flushing || graceSec <= 0) {
+                ShimmerText(tr("Sending to the agent…"), font: .caption)
+            }
+            if sending {
+                Button(tr("Send now")) { flushNow() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(busy)
+            }
+        }
+        .font(.caption).foregroundStyle(Palette.inkMuted)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func flushNow() {
+        guard !flushing, inFlight.isEmpty, !unsent.isEmpty else { return }
+        flushing = true
+        error = nil
+        Task {
+            defer { flushing = false }
+            do {
+                try await flush()
+            } catch {
+                Haptics.error()
+                self.error = error.localizedDescription
+            }
+        }
     }
 
     private func banner(_ text: String, _ fill: Color) -> some View {
@@ -808,50 +704,71 @@ struct StackDockCard: View {
         if let c = card, Stacks.waiting(c), c.id != pin { pin = c.id }
     }
 
-    /// A question on the card or one of its options: it goes to the agent and the person goes on with the next card;
-    /// this one comes back with the answer (Stacks.queue).
-    private func askNow(_ c: StackCard, _ text: String, _ index: Int?, clearNote: Bool = false) {
-        let key = Stacks.askKey(cardId: c.id, text: text, index: index)
-        guard !askingKeys.contains(key) else { return }
-        let isCardExplain = Stacks.isCardExplain(text: text, index: index)
-        askingKeys.insert(key)
-        if isCardExplain { explaining.insert(c.id) }
-        error = nil
+    /// Points the chat's reply box at this card (`k`: one of its options), or at the whole stack once every card is
+    /// decided: the text typed there goes to the agent as a question or instructions.
+    private func openTarget(_ k: Int?) {
+        if monitorMode {
+            let all = cards
+            setTarget(CardTarget(label: tr("Question on the stack · {title}", ["title": event.title ?? ""]), card: key(nil)) { text in
+                guard let last = all.last(where: { $0.state != "withdrawn" }) else { return false }
+                return await askNow(last, text, nil)
+            })
+            return
+        }
+        guard let c = card else { return }
+        let label: String
+        if let k, let o = c.options[safe: k] {
+            label = tr("Question on option {n} · {label}", ["n": k + 1, "label": o.label])
+        } else {
+            label = tr("Question or instructions · {card}", ["card": c.id])
+        }
+        setTarget(CardTarget(label: label, card: key(c.id)) { text in await askNow(c, text, k) })
+    }
+
+    /// A question or instructions on the card or one of its options: it goes to the agent, and the person goes on with
+    /// the next card; this one comes back with the answer (Stacks.queue). False keeps the text in the reply box.
+    private func askNow(_ c: StackCard, _ text: String, _ index: Int?) async -> Bool {
+        let wasWaiting = Stacks.waiting(c)
         let askedId = c.id
-        let next = Stacks.waiting(c) ? Stacks.next(cards, skipped: [], from: askedId) : nil
-        Task {
-            defer {
-                askingKeys.remove(key)
-                if isCardExplain { explaining.remove(c.id) }
+        error = nil
+        do {
+            try await ask(c, text, index)
+            guard card?.id == askedId else { return true }
+            let next = wasWaiting ? Stacks.next(cards, skipped: [], from: askedId) : nil
+            if let next, next != askedId {
+                info = (askedId, tr("The agent’s reply will appear on the card."))
+                withAnimation(Motion.tap) { advanceTo(next) }
+            } else {
+                info = nil
             }
-            do {
-                try await ask(c, text, index)
-                if clearNote, card?.id == askedId { note = ""; noteOpen = false }
-                guard card?.id == askedId else { return }
-                if let next, next != askedId {
-                    info = (askedId, tr("Asked about {card}. It comes back with the answer.", ["card": askedId]))
-                    withAnimation(Motion.tap) { advanceTo(next) }
-                } else {
-                    info = nil
-                }
-            } catch {
-                Haptics.error()
-                if card?.id == askedId { self.error = error.localizedDescription }
-            }
+            return true
+        } catch {
+            Haptics.error()
+            if card?.id == askedId { self.error = error.localizedDescription }
+            return false
         }
     }
     private func skip() {
         guard let c = card, Stacks.waiting(c) else { return }
         choose(c, Stacks.skip)
     }
+    /// Both arrows only move along the tiles (wrapping); nothing is decided or deferred.
     private func navigate(_ direction: Int) {
-        guard let next = Stacks.navigate(cards, from: card?.id, direction: direction) else { return }
+        let order = Stacks.shown(cards).map(\.id)
+        guard !order.isEmpty else { return }
+        let from: Int
+        if let id = shownId, let i = order.firstIndex(of: id) { from = i } else { from = direction == 1 ? -1 : 0 }
+        let next = order[(from + direction + order.count) % order.count]
         withAnimation(Motion.tap) { go(next) }
     }
 
-    private func choose(_ c: StackCard, _ k: Int, instructions: String? = nil) {
+    /// An option, or Stacks.skip: the card is done for the person without an option. Text that waits in the reply box
+    /// for this card goes with it as its note (with Skip it is the whole answer); a failed pick gives it back.
+    private func choose(_ c: StackCard, _ k: Int) {
         guard Stacks.waiting(c), !inFlight.contains(c.id) else { return }
-        let n = instructions ?? (noteOpen ? noteText : "")
+        let mine = target == key(c.id)
+        let n = mine ? takeDraft() : ""
+        if mine { clearTarget(key(c.id)) }
         let out = leftOut
         let label = k == Stacks.skip ? (n.isEmpty ? tr("Skipped") : tr("Instructions only")) : (c.options[safe: k]?.label ?? "")
         let entry = Stacks.PendingPick(option: k, label: label, note: n.isEmpty ? nil : n, skip: out.isEmpty ? nil : out, rev: c.rev, at: Date().timeIntervalSince1970 * 1000)
@@ -873,10 +790,11 @@ struct StackDockCard: View {
                 pending.removeValue(forKey: c.id)
                 switch outcome {
                 case .ok:
-                    undoIds.removeAll { $0 == c.id }
-                    undoIds.append(c.id)
+                    // Undo takes the decision back (stack-undo) and shows the card again.
+                    let text = k == Stacks.skip && n.isEmpty ? tr("Skipped {card}", ["card": c.id]) : tr("Decided {card}: {label}", ["card": c.id, "label": label])
+                    picked(text) { Task { _ = await takeBack(c) } }
                 case .reconciledSame:
-                    // Already decided by the same person with the same option: reconcile silently, never bounce back.
+                    // Same person, same option already decided: reconcile silently, never bounce back.
                     break
                 case let .withdrawn(msg):
                     info = (c.id, msg)
@@ -886,7 +804,7 @@ struct StackDockCard: View {
                 case let .changed(msg):
                     Haptics.error()
                     at = c.id
-                    if !n.isEmpty { note = n; noteOpen = true }
+                    restoreDraft(n)
                     if !out.isEmpty { leftOut = out }
                     self.error = msg
                 }
@@ -894,27 +812,9 @@ struct StackDockCard: View {
                 Haptics.error()
                 pending.removeValue(forKey: c.id)
                 at = c.id
-                if !n.isEmpty { note = n; noteOpen = true }
+                restoreDraft(n)
                 if !out.isEmpty { leftOut = out }
                 self.error = error.localizedDescription
-            }
-        }
-    }
-
-    private func undoLast() {
-        let target = undoIds.reversed().compactMap { id in cards.first { $0.id == id && Stacks.undoKind($0) != nil } }.first
-            ?? card.flatMap { Stacks.undoKind($0) != nil ? $0 : nil }
-            ?? cards.last { Stacks.undoKind($0) != nil }
-        guard let target else { return }
-        Task {
-            let kind = await takeBack(target)
-            guard let kind else { return }
-            undoIds.removeAll { $0 == target.id }
-            if kind != "ask" {
-                withAnimation(Motion.tap) {
-                    overview = false
-                    advanceTo(target.id)
-                }
             }
         }
     }
@@ -929,10 +829,7 @@ struct StackDockCard: View {
             let kind = try await undo(c)
             pending.removeValue(forKey: c.id)
             if kind != "ask" {
-                withAnimation(Motion.tap) {
-                    overview = false
-                    advanceTo(c.id)
-                }
+                withAnimation(Motion.tap) { advanceTo(c.id) }
             }
             return kind
         } catch {
@@ -961,125 +858,38 @@ struct StackStateTag: View {
     }
 }
 
-/// Segmented progress bar across done, failed, active (running/sent), queued, and open cards.
-struct StackProgressBar: View {
-    let cards: [StackCard]
-    var body: some View {
-        let shown = Stacks.shown(cards)
-        if shown.count >= 2 {
-            let total = Double(shown.count)
-            let done = Double(shown.filter { $0.state == "done" }.count)
-            let failed = Double(shown.filter { $0.state == "failed" }.count)
-            let active = Double(shown.filter { $0.state == "running" || ($0.state == "decided" && $0.decision?.sent == true) }.count)
-            let queued = Double(shown.filter { $0.state == "decided" && $0.decision?.sent != true }.count)
-            GeometryReader { geo in
-                HStack(spacing: 1) {
-                    if done > 0 { Rectangle().fill(Palette.live).frame(width: geo.size.width * (done / total)) }
-                    if failed > 0 { Rectangle().fill(Palette.danger).frame(width: geo.size.width * (failed / total)) }
-                    if active > 0 { Rectangle().fill(Palette.info).frame(width: geo.size.width * (active / total)) }
-                    if queued > 0 { Rectangle().fill(Palette.inkMuted).frame(width: geo.size.width * (queued / total)) }
-                    Spacer(minLength: 0)
-                }
-            }
-            .frame(height: 4)
-            .background(Palette.line)
-            .clipShape(Capsule())
-        }
-    }
-}
-
-/// Horizontally scrollable state filter chips for Overview and Live Monitor.
-struct StackFilterBar: View {
-    let cards: [StackCard]
-    @Binding var filter: String
-    var allowWithdrawn: Bool = false
-    var body: some View {
-        let fc = Stacks.filterCounts(cards, allowWithdrawn: allowWithdrawn)
-        let buckets: [(id: String, label: String, count: Int)] = [
-            ("all", tr("All"), fc.all),
-            ("open", tr("Open"), fc.open),
-            ("active", tr("Active"), fc.active),
-            ("done", tr("Done"), fc.done),
-        ].filter { $0.id == "all" || $0.count > 0 }
-        if buckets.count > 2 {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(buckets, id: \.id) { b in
-                        let on = filter == b.id
-                        Button {
-                            withAnimation(Motion.tap) { filter = b.id }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(b.label)
-                                Text("\(b.count)").font(.caption2.monospaced()).opacity(0.78)
-                            }
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .foregroundStyle(on ? Palette.onInk : Palette.inkMuted)
-                            .background(on ? Palette.ink : Color.clear, in: Capsule())
-                            .overlay(Capsule().strokeBorder(on ? Palette.ink : Palette.line, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Every card with its state and answer: the dock's overview and, folded in the chat, the stack's row.
+/// Every card of a past stack with its state and answer (StackRow): a tap shows the card in full.
 struct StackOverview: View {
     let cards: [StackCard]
-    var filter: Binding<String>? = nil
-    var inFlight: Set<String> = []
     var onGo: ((String) -> Void)? = nil
     var allowWithdrawn: Bool = false
-    @State private var localFilter = "all"
-
-    private var activeFilter: Binding<String> { filter ?? $localFilter }
 
     var body: some View {
-        let filtered = Stacks.filterCards(cards, filter: activeFilter.wrappedValue, allowWithdrawn: allowWithdrawn)
-        let rows = filtered.isEmpty ? Stacks.filterCards(cards, filter: "all", allowWithdrawn: allowWithdrawn) : filtered
-        VStack(alignment: .leading, spacing: 8) {
-            StackProgressBar(cards: cards)
-            StackFilterBar(cards: cards, filter: activeFilter, allowWithdrawn: allowWithdrawn)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(rows) { c in
-                    let clickable = onGo != nil && (allowWithdrawn || c.state != "withdrawn")
-                    let ph = inFlight.isEmpty && c.state != "decided" ? nil : Stacks.decisionPhase(c, inFlight: inFlight)
-                    Button { onGo?(c.id) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            if ph == "saving" {
-                                ShimmerText(tr("Saving…"), font: .caption2)
-                            } else if ph == "queued" {
-                                Badge(tr("Queued"), tone: .neutral, size: .sm)
-                            } else if ph == "sent" {
-                                Badge(tr("Sent"), tone: .now, size: .sm)
-                            } else {
-                                StackStateTag(state: c.state)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(c.question).font(.callout).multilineTextAlignment(.leading).foregroundStyle(Palette.ink)
-                                if let n = c.note { Text(n).font(.caption).foregroundStyle(Palette.inkMuted) }
-                            }
-                            Spacer(minLength: 4)
-                            if let d = c.decision {
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(d.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-                                    if let n = d.note, !n.isEmpty {
-                                        Text(n).font(.caption2).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing)
-                                    }
+        let rows = allowWithdrawn ? cards : Stacks.shown(cards)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { c in
+                Button { onGo?(c.id) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        StackStateTag(state: c.state)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.question).font(.callout).multilineTextAlignment(.leading).foregroundStyle(Palette.ink)
+                            if let n = c.note { Text(n).font(.caption).foregroundStyle(Palette.inkMuted) }
+                        }
+                        Spacer(minLength: 4)
+                        if let d = c.decision {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(d.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                                if let n = d.note, !n.isEmpty {
+                                    Text(n).font(.caption2).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing)
                                 }
                             }
                         }
-                        .padding(.vertical, 7).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!clickable)
-                    Divider()
+                    .padding(.vertical, 7).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(onGo == nil)
+                Divider()
             }
         }
     }
@@ -1127,7 +937,8 @@ private struct PastStackCard: View {
                 StackStateTag(state: card.state)
             }
             Markdown(text: card.question).font(.callout.weight(.semibold))
-            if let ctx = card.context, !ctx.isEmpty { Markdown(text: ctx).font(.callout).foregroundStyle(Palette.inkMuted) }
+            let text = Stacks.cardText(card)
+            if !text.isEmpty { Markdown(text: text).font(.callout).foregroundStyle(Palette.inkMuted) }
             if let media = card.media, !media.isEmpty { MediaList(paths: media, captions: card.captions) }
             if let links = card.links, !links.isEmpty { LinkChips(links: links) }
             QuestionThread(qa: card.qa, option: nil)
@@ -1170,20 +981,6 @@ private struct PastStackCard: View {
                     if let l = card.link { LinkChips(links: [l]) }
                 }
             }
-            if !(card.explain ?? "").isEmpty || !(card.risks ?? []).isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let ex = card.explain, !ex.isEmpty {
-                        Text(tr("In plain words")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-                        Markdown(text: ex).font(.callout)
-                    }
-                    if let r = card.risks, !r.isEmpty {
-                        Text(tr("Risks")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
-                        ForEach(r, id: \.self) { Text("• " + $0).font(.callout) }
-                    }
-                }
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
         }
     }
 }
@@ -1224,5 +1021,31 @@ struct StackRow: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
+    }
+}
+
+/// Above the reply box while a card's target is set (CardTarget, like the quote above it): where the text goes, and x
+/// to write a normal message again.
+struct CardTargetChip: View {
+    let label: String
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 0) {
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 1.5).fill(Palette.inkFaint).frame(width: 3)
+                Image(systemName: "arrowshape.turn.up.left").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Text(label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).lineLimit(2)
+                    .padding(.vertical, 7)
+                Spacer(minLength: 0)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Button(action: onRemove) { Image(systemName: "xmark") }
+                .buttonStyle(IconButtonStyle())
+                .accessibilityLabel(tr("Write a normal message"))
+        }
+        .padding(.leading, 6).padding(.trailing, 2)
+        .background(Palette.surfaceStrong.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .contain)
     }
 }
