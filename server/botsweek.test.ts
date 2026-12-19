@@ -75,3 +75,26 @@ test('cold Bot shipped counts scan events asynchronously without loading the ful
   assert.equal(bot.shipped, 2, 'counts patched assistant PR #10 and done link PR #12, ignoring old, tool, hidden, and duplicates');
   assert.equal(store.eventsLoaded(t.id), false, 'cold shipped count must not pull bulky Bot histories into the LRU cache');
 });
+
+test('a failed cold history read does not hide the Bots list', async () => {
+  const t = store.createTask({ prompt: 'ship', cwd: dir, model: 'opus' });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { name: 'Retryable', job: 'Ship.', level: 1, budget: 10 })).status, 200);
+  const evFile = path.join(process.env.TASKDESK_DATA!, 'events', `${t.id}.jsonl`);
+  store.trimEventsTo(0);
+  assert.equal(store.eventsLoaded(t.id), false);
+  const backup = `${evFile}.backup`;
+  fs.renameSync(evFile, backup);
+  fs.mkdirSync(evFile);
+  try {
+    const r = await callApi(LOCAL_CTX, 'GET', '/api/bots');
+    assert.equal(r.status, 200);
+    assert.ok((r.body as { id: string }[]).some((bot) => bot.id === t.id));
+    assert.equal(store.eventsLoaded(t.id), false);
+  } finally {
+    fs.rmdirSync(evFile);
+    fs.renameSync(backup, evFile);
+  }
+  fs.appendFileSync(evFile, `${JSON.stringify({ id: 'a-retry', kind: 'assistant', text: 'Shipped https://github.com/org/repo/pull/42', at: NOW })}\n`);
+  const retried = await callApi(LOCAL_CTX, 'GET', '/api/bots');
+  assert.equal((retried.body as { id: string; shipped: number }[]).find((bot) => bot.id === t.id)?.shipped, 1);
+});

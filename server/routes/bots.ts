@@ -45,11 +45,13 @@ export function register(router: Router) {
     await firstRead;
     const everyone = isAdmin(ctx) && url.searchParams.get('all') === '1';
     const botIds = visibleBotIds(ctx.person, everyone);
-    await ensureShipped(botIds, Date.now());
+    const unreadable = await ensureShipped(botIds, Date.now());
+    // A read failure is temporary: show the list, but do not cache its incomplete counts.
+    if (unreadable.size) return json(res, 200, botsFor(ctx.person, everyone, unreadable));
     // Built again only when a task changed (store.ts tasksVersion) or after CACHED_BODY_MS (15 s: the spend, chat and
     // inbox numbers that change without a task change), with an ETag: the phones read it with every 4-second list poll
     // and mostly get a 304, and the usage files are read once for all of them, not on every call.
-    return jsonCachedBy(req, res, `bots|${ctx.person ?? ''}|${everyone ? 'all' : ''}`, tasksVersion(), () => botsFor(ctx.person, everyone));
+    return jsonCachedBy(req, res, `bots|${ctx.person ?? ''}|${everyone ? 'all' : ''}`, tasksVersion(), () => botsFor(ctx.person, everyone, unreadable));
   });
 }
 
@@ -86,7 +88,7 @@ async function warmBotUsage() {
 }
 
 /** The Bots of GET /api/bots, with their stats (`everyone`: an admin's ?all=1). */
-function botsFor(person: string | null, everyone: boolean): BotStats[] {
+function botsFor(person: string | null, everyone: boolean, unreadable: ReadonlySet<string>): BotStats[] {
   const all = listTasks();
   // An archived Bot whose wake-ups go on is still at work (Archive only clears it from Needs you): it stays here.
   // Fixed Bots (the Personal Assistant's WhatsApp chat and the Inbox manager, channel tasks) are appended below by
@@ -119,7 +121,7 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
   });
   const bots = mine.map((t) => {
     const fam = familyOf(t.id, all);
-    return statsOf(t, shippedCount(t.id, now), spentOf(fam, weekOf(t.owner)), now, personZone(t.owner), aiUsageFor(fam, t.owner));
+    return statsOf(t, unreadable.has(t.id) ? 0 : shippedCount(t.id, now), spentOf(fam, weekOf(t.owner)), now, personZone(t.owner), aiUsageFor(fam, t.owner));
   });
   bots.sort((a, b) => Number(b.needsYou) - Number(a.needsYou) || a.bot.name.localeCompare(b.bot.name));
   // The personal assistant (the WhatsApp chat, hidden in the task lists) comes last, as its own kind of Bot.
@@ -158,14 +160,18 @@ function visibleBotIds(person: string | null, everyone: boolean): string[] {
  *  for seconds, many times a minute. Cold reads run asynchronously (`ensureShipped`) and skip non-assistant/done lines,
  *  yielding between chunks so Chats and To-dos never wait on large Bot histories. */
 const shipped = new Map<string, { key: string; n: number }>();
-const shippedInFlight = new Map<string, Promise<number>>();
+const shippedInFlight = new Map<string, Promise<number | null>>();
 const shippedKey = (id: string, now: number) => `${eventsRev(id)}|${cachedLastEventAt(id)}|${Math.floor(now / 3_600_000)}`;
 const yieldTurn = () => new Promise<void>((r) => setImmediate(r));
 
-async function readShippedAsync(id: string, since: number): Promise<number> {
+async function readShippedAsync(id: string, since: number): Promise<number | null> {
   const cached = cachedRawEvents(id);
   if (cached) return shippedOf(cached, since).length;
-  const text = await readEventsTextAsync(id);
+  const text = await readEventsTextAsync(id).catch((error) => {
+    console.error(`[bots] could not read the events of ${id}: ${(error as Error).message}`);
+    return null;
+  });
+  if (text === null) return null;
   if (!text) return 0;
   const seen = new Map<string, ChatEvent>();
   let pos = 0;
@@ -200,8 +206,9 @@ async function readShippedAsync(id: string, since: number): Promise<number> {
   return shippedOf([...seen.values()], since).length;
 }
 
-async function ensureShipped(ids: readonly string[], now: number): Promise<void> {
+async function ensureShipped(ids: readonly string[], now: number): Promise<Set<string>> {
   const since = now - 7 * 86_400_000;
+  const unreadable = new Set<string>();
   for (const id of ids) {
     const key = shippedKey(id, now);
     if (shipped.get(id)?.key === key) continue;
@@ -210,6 +217,7 @@ async function ensureShipped(ids: readonly string[], now: number): Promise<void>
     if (!p) {
       p = readShippedAsync(id, since)
         .then((n) => {
+          if (n === null) return null;
           if (shipped.size > 1000) shipped.clear(); // Bots deleted long ago
           shipped.set(id, { key, n });
           return n;
@@ -219,8 +227,9 @@ async function ensureShipped(ids: readonly string[], now: number): Promise<void>
         });
       shippedInFlight.set(inflightKey, p);
     }
-    await p;
+    if (await p === null) unreadable.add(id);
   }
+  return unreadable;
 }
 
 function shippedCount(id: string, now: number): number {
