@@ -225,7 +225,8 @@ function factsOf(provider, device = 'computer') {
 /** An error answer as {kind, text} in plain words: token, scope, quota, stock, payment, rate, or other. */
 function plainError(provider, status, body, device = 'computer') {
   const p = factsOf(provider, device) || { name: 'The provider', tokenUrl: '' };
-  const msg = messageOf(body).replace(/\s+/g, ' ').trim().slice(0, 240);
+  // A cut at 240 never ends on the first half of an emoji (web/imagerefs.ts `clip` is the same rule).
+  const msg = messageOf(body).replace(/\s+/g, ' ').trim().slice(0, 240).replace(/[\uD800-\uDBFF]$/, '');
   const code = codeOf(body);
   const said = msg ? ' {provider} said: “{message}”' : '';
   const t = `${msg} ${code}`.toLowerCase();

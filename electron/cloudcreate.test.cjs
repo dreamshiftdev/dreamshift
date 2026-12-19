@@ -94,6 +94,8 @@ test('regions: the time zone as the desktop app reads it, older IANA names and a
 
 test('errors in plain words, never with the token', () => {
   const e = (p, s, b) => cc.plainError(p, s, b);
+  // The provider's own words are cut at 240: never half of an emoji.
+  assert.equal(e('hetzner', 400, { error: { message: `${'a'.repeat(239)}📅tail` } }).vars.message, 'a'.repeat(239));
   assert.equal(e('hetzner', 401, { error: { code: 'unauthorized', message: 'unable to authenticate' } }).kind, 'token');
   assert.equal(e('hetzner', 403, { error: { code: 'forbidden', message: 'insufficient permissions' } }).kind, 'scope');
   assert.equal(e('hetzner', 403, { error: { code: 'resource_limit_exceeded', message: 'project limit exceeded' } }).kind, 'quota');
