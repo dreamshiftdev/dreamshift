@@ -52,6 +52,8 @@ object Checklist {
     fun open(state: String): Boolean = state == "todo" || state == "running"
     /** Done, skipped, declined or not here: muted. */
     fun muted(state: String): Boolean = state == "skipped" || state == "declined" || state == "na"
+    /** Shown in the sheet: not an item this server cannot have (`na`, e.g. WhatsApp turned off), as on the web and the iPhone. */
+    fun shown(state: String): Boolean = state != "na"
 }
 
 /**
@@ -91,7 +93,7 @@ private fun ChecklistSheet(api: Api, page: JsonObject, reload: suspend () -> Uni
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(tr("Setup"), style = MaterialTheme.typography.titleLarge, color = p.ink, fontWeight = FontWeight.SemiBold)
             error?.let { Text(it, color = p.danger) }
-            page.objs("items").forEachIndexed { i, item ->
+            page.objs("items").filter { Checklist.shown(it.str("state")) }.forEachIndexed { i, item ->
                 if (i > 0) HorizontalDivider(color = p.line)
                 Item(api, item, busy == item.str("id"), ::act)
             }
