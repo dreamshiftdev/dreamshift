@@ -56,6 +56,12 @@ export const DMG_FORMAT = 'ULMO';
  */
 export const DMG_VOLUME = 'Dreamshift';
 export const DMG_VOLUME_ICON = 'assets/Dreamshift.icns';
+/**
+ * The mounted image must not look like the app: its volume icon is macOS's own drive icon with the Dreamshift icon on
+ * it as a sticker (scripts/dmg-volume-icon.swift, drawn on the Mac that builds the image, mac-sign.mjs volumeIcon), so
+ * people see a disk to eject. DMG_VOLUME_ICON alone is the fallback when that cannot be drawn.
+ */
+export const DMG_DRIVE_ICON = '/System/Library/Extensions/IOStorageFamily.kext/Contents/Resources/Removable.icns';
 
 /** Mach-O (thin or fat, either byte order) by its first four bytes. Pure. */
 export function isMachO(head) {
@@ -135,7 +141,9 @@ export function infoPlistEdits(version) {
     ['CFBundleIdentifier', 'string', APP_ID],
     ['CFBundleShortVersionString', 'string', version],
     ['CFBundleVersion', 'string', version],
-    ['CFBundleIconFile', 'string', 'Taskdesk.icns'],
+    // The bundle's icon (Finder, Launchpad, the DMG window, the Dock while the app is not running) is Dreamshift's, as
+    // on Windows and Linux; only the running app's Dock icon follows the in-app reveal (electron/brand.cjs, dock.setIcon).
+    ['CFBundleIconFile', 'string', 'Dreamshift.icns'],
     ['LSMinimumSystemVersion', 'string', MIN_MACOS],
     ['LSApplicationCategoryType', 'string', 'public.app-category.productivity'],
     ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk', 'dreamshift'] }])], // both names (electron/deeplink.cjs)
@@ -324,7 +332,7 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
     plist(path.join(C, 'Info.plist'), infoPlistEdits(version));
     writeLocalizedNames(path.join(C, 'Resources'));
     fs.rmSync(path.join(C, 'Resources', 'electron.icns'), { force: true });
-    fs.copyFileSync(path.join(root, 'assets', 'Taskdesk.icns'), path.join(C, 'Resources', 'Taskdesk.icns'));
+    fs.copyFileSync(path.join(root, 'assets', 'Dreamshift.icns'), path.join(C, 'Resources', 'Dreamshift.icns'));
     fs.rmSync(path.join(C, 'Resources', 'default_app.asar'), { force: true });
 
     // 3. Our app files, the Dreamshift network's helper, the fn key helper (dictation) and the permissions' drag helper.

@@ -85,6 +85,7 @@ if (args.includes('--fingerprint')) {
     'assets/dmg/background.png',
     'assets/dmg/background@2x.png',
     'scripts/mac-sign.mjs',
+    'scripts/dmg-volume-icon.swift',
     'scripts/dmg-requirements.txt',
     ...fs.readdirSync(path.join(root, 'native')).filter((f) => f.endsWith('.swift')).sort().map((f) => `native/${f}`),
     // What the .deb/.rpm carry of our package repository.
