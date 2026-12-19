@@ -140,7 +140,7 @@ opens any chat in the terminal. No telemetry, no service in between.
 **For teams.** One server for several people, each with their own Linux user, accounts and keys. Shared Bots, a
 manager who gets their questions, and a usage page that shows where the limits go.
 
-**Docs, FAQ & comparisons.** Full setup and security docs on [dreamshift.dev/docs/](https://dreamshift.dev/docs/) (plus [llms.txt](https://dreamshift.dev/llms.txt) and [llms-full.txt](https://dreamshift.dev/llms-full.txt) for AI agents), answers to common questions in the [FAQ](https://dreamshift.dev/faq.html), ready-to-copy [Bot templates](https://dreamshift.dev/bots/templates/), and sourced [comparisons](https://dreamshift.dev/compare/) against Devin, OpenAI Codex cloud, Claude Code on the web, Cursor background agents, Manus, and Conductor.
+**Docs & FAQ.** Full setup and security docs on [dreamshift.dev/docs/](https://dreamshift.dev/docs/) (plus [llms.txt](https://dreamshift.dev/llms.txt) and [llms-full.txt](https://dreamshift.dev/llms-full.txt) for AI agents), answers to common questions in the [FAQ](https://dreamshift.dev/faq.html), and ready-to-copy [Bot templates](https://dreamshift.dev/bots/templates/).
 
 ## FAQ
 
