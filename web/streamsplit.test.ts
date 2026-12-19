@@ -37,3 +37,12 @@ test('splitStreamed: leading and repeated blank lines', () => {
   assert.deepEqual(parts('\n\nA'), { done: '', tail: '\n\nA' });
   assert.deepEqual(parts('A\n\n\n\nB'), { done: 'A\n\n', tail: '\n\nB' });
 });
+
+test('splitStreamed: handles code fences indented inside nested lists', () => {
+  const open = 'A\n\n    ```\n    code\n\n    more';
+  assert.deepEqual(parts(open), { done: 'A\n\n', tail: '    ```\n    code\n\n    more' });
+  const closed = 'A\n\n    ```\n    code\n\n    more\n    ```\n\nAfter';
+  assert.deepEqual(parts(closed), { done: 'A\n\n    ```\n    code\n\n    more\n    ```\n\n', tail: 'After' });
+  const tabbed = 'A\n\n\t~~~\n\tline1\n\n\tline2';
+  assert.deepEqual(parts(tabbed), { done: 'A\n\n', tail: '\t~~~\n\tline1\n\n\tline2' });
+});

@@ -4,7 +4,7 @@
 // fence) is parsed once each time a paragraph ends; only the paragraph being written is parsed on each frame. The
 // phones do the same (ios AgentText.swift, the `Markdown.blocks` cache).
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 
 /** `done`: the text up to and including its last blank line outside a code fence; `tail`: the rest. `done + tail` is
  *  always `text`. */
