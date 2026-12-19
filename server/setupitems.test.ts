@@ -1,9 +1,35 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, localAwakeState, localCuaState, loginsState, openItems, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, localAwakeState, localCuaState, loginsState, messengerState, openItems, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
+
+test('the messenger item: any messenger linked with someone allowed counts, not only WhatsApp', () => {
+  const off = { available: true, linked: false, allowed: 0, connected: false };
+  const all = (over: Record<string, Partial<typeof off>>) =>
+    ['WhatsApp', 'Telegram', 'Slack', 'Discord', 'Email'].map((label) => ({ label, ...off, ...(over[label] ?? {}) }));
+  // A fresh setup: nothing linked.
+  assert.deepEqual(messengerState(all({})), { ok: false });
+  // Telegram alone, with the person allowed: done, WhatsApp never linked.
+  assert.deepEqual(messengerState(all({ Telegram: { linked: true, allowed: 1, connected: true } })), { ok: true, detail: 'Telegram' });
+  // Linked but nobody may write yet: not done (no one can reach an agent).
+  assert.deepEqual(messengerState(all({ WhatsApp: { linked: true, allowed: 0, connected: true } })), { ok: false });
+  // Two ready, one offline right now.
+  assert.deepEqual(messengerState(all({ WhatsApp: { linked: true, allowed: 2, connected: false }, Email: { linked: true, allowed: 1, connected: true } })), { ok: true, detail: 'WhatsApp (offline now), Email' });
+  // Every messenger off on this server: not applicable; one still on keeps the item.
+  assert.equal(messengerState(all({}).map((m) => ({ ...m, available: false }))).na, 'Turned off on this server');
+  assert.deepEqual(messengerState(all({}).map((m) => ({ ...m, available: m.label === 'Slack' }))), { ok: false });
+});
+
+test('the messenger item keeps the id whatsapp, so a saved Later or No stays after the upgrade', () => {
+  const item = SETUP_ITEMS.find((i) => i.id === 'whatsapp')!;
+  assert.equal(item.title, 'Messenger apps');
+  assert.equal(item.manual.open, 'chats');
+  for (const m of ['WhatsApp', 'Telegram', 'Slack', 'Discord', 'Email']) assert.ok(item.agent.how.includes(m), m);
+  assert.equal(resolveOne('whatsapp', { ok: false }, applyAction(empty, 'whatsapp', 'skip', 'person', undefined, 3)).state, 'skipped');
+  assert.equal(resolveOne('whatsapp', { ok: false }, applyAction(empty, 'whatsapp', 'decline', 'person', undefined, 3)).state, 'declined');
+});
 
 test('the phone item: only with the Dreamshift network (the phone app needs a Dreamshift server)', () => {
   assert.deepEqual(phoneState({ mesh: false, phones: [], seen: false }), { ok: false, na: 'The phone app needs a Dreamshift server' });

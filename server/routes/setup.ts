@@ -35,6 +35,7 @@ import { macGuardShown, macStatus } from '../macchannel.ts';
 import { computerLabel } from '../../web/device.ts';
 import { phoneSeen, phonesOf } from '../push.ts';
 import { summary, whatsappAvailable } from '../whatsapp.ts';
+import { channelStates } from './channels.ts';
 import { vaultsOf } from '../sitelogins.ts';
 import { accountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
@@ -57,17 +58,19 @@ import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppProblem, githubLoginSettled, githubLogout, setGithubApp } from '../github.ts';
 import { openTerminal, terminalOutput } from '../terminal.ts';
-import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, localCuaState, loginsState, openItems, phoneState, resolve, saveStored, serverCuaState, serverAwakeState, localAwakeState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
+import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, localCuaState, loginsState, openItems, phoneState, resolve, saveStored, serverCuaState, serverAwakeState, localAwakeState, messengerState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
 import { kitLink } from '../kitcmd.ts';
 
-/** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
-function whatsappState(person: string | null): Detected {
-  if (!whatsappAvailable()) return { ok: false, na: 'Turned off on this server' };
-  const s = summary(person);
-  if (!s.linked) return { ok: false };
-  const bits = [s.number ?? 'Linked', s.state !== 'connected' ? 'offline now' : '', !s.allowed ? 'no number allowed yet' : ''].filter(Boolean);
-  return { ok: true, detail: bits.join(', ') };
+/** The messenger item (id 'whatsapp'): WhatsApp's cheap summary of `GET /api/whatsapp` and every other messenger's
+ *  `GET /api/channels/<id>`; done once any of them is linked with someone allowed. */
+const MESSENGER_LABELS: Record<string, string> = { telegram: 'Telegram', slack: 'Slack', discord: 'Discord', email: 'Email' };
+function messengersState(person: string | null): Detected {
+  const wa = whatsappAvailable() ? summary(person) : null;
+  return messengerState([
+    { label: 'WhatsApp', available: !!wa, linked: !!wa?.linked, allowed: wa?.allowed ?? 0, connected: wa?.state === 'connected' },
+    ...channelStates(person).map((c) => ({ ...c, label: MESSENGER_LABELS[c.id] ?? c.id })),
+  ]);
 }
 
 const platform: Platform = MODE === 'server' ? 'server' : 'mac';
@@ -104,7 +107,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     : { ok: false };
   const places = listPlaces(person).filter((p) => p.id !== 'mac');
   const conns = s.connections.filter((c) => !/^taskdesk$/i.test(c));
-  const wa = whatsappState(person);
+  const wa = messengersState(person);
   const phones = phonesOf(person);
   const ui = s.caps;
   const stored = loadStored(person);

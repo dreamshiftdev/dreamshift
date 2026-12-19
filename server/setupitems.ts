@@ -361,15 +361,17 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
   },
   {
+    // Every messenger of the assistant chat (channels.ts), not only WhatsApp. The id stays 'whatsapp', so saved marks
+    // (Later, No, done) and the order lists keep working after an upgrade.
     id: 'whatsapp',
-    title: 'WhatsApp agent',
-    about: 'Talk to an agent on WhatsApp, through a second WhatsApp with a number of its own.',
+    title: 'Messenger apps',
+    about: 'Talk to your agents from WhatsApp, Telegram, Slack, Discord or email.',
     optional: true,
-    manual: { open: 'whatsapp', label: 'Open WhatsApp', steps: ['Type your own WhatsApp number, the one you write from.', 'Set up a second WhatsApp (e.g. WhatsApp Business) with a second number.', 'Link that second WhatsApp as a linked device (QR code), never your own.'] },
+    manual: { open: 'chats', label: 'Open Messenger apps', steps: ['Pick a messenger in Settings › Messenger apps.', 'Follow its steps there, then add yourself as the one who may write.'] },
     agent: {
-      how: 'First the person types their own WhatsApp number in the app (the allowlist, their own step: tell them where, never set it yourself). Then make sure they have a second WhatsApp account with another number (e.g. WhatsApp Business as a second app with a second SIM, eSIM or prepaid number): their own WhatsApp can never be the linked one (a WhatsApp account cannot chat with itself; Dreamshift refuses it). Only then start the link (`POST /api/whatsapp/link`; the QR code also in `GET /api/whatsapp/status`) and show the QR code on a card (the `qrFile` as media), to scan with the second WhatsApp.',
-      you: 'Add your own number; set up WhatsApp Business with a second number; scan the QR code with that second WhatsApp',
-      check: '`GET /api/whatsapp`: linked, state connected, allowed ≥ 1',
+      how: 'First one card (`ask_user`): "Which messenger do you want to talk to your agents from?" with the options WhatsApp / Telegram / Slack / Discord / Email / Later (Later: skip this item). Then that messenger\'s own setup. WhatsApp: first the person types their own WhatsApp number in the app (Settings › Messenger apps › WhatsApp, the allowlist, their own step: tell them where, never set it yourself). Then make sure they have a second WhatsApp account with another number (e.g. WhatsApp Business as a second app with a second SIM, eSIM or prepaid number): their own WhatsApp can never be the linked one (a WhatsApp account cannot chat with itself; Dreamshift refuses it). Only then start the link (`POST /api/whatsapp/link`; the QR code also in `GET /api/whatsapp/status`) and show the QR code on a card (the `qrFile` as media), to scan with the second WhatsApp. Telegram, Slack, Discord or Email: open its page beside the chat (`ui` open_local_browser with url "#/settings/telegram", "#/settings/slack", "#/settings/discord" or "#/settings/email"); the page walks through it (Telegram: a bot of their own from @BotFather and its token; Slack: an app of their own from the manifest on the page and its tokens; Discord: a bot of their own and its token; Email: a mailbox of its own with an app password). The keys and who may write are the person\'s own steps on that page (`POST /api/channels/<id>/setup|link|allow` refuse agents): never ask for a token or password in the chat. Last, they send the one-time code the page shows once from their own account, which adds them as the one who may write. Say on the card that the page is open beside the chat; do not repeat its steps.',
+      you: 'Pick a messenger. WhatsApp: add your own number, set up a second WhatsApp with a second number and scan the QR code with it. Telegram, Slack, Discord or Email: create its bot, app or mailbox on its page, then send the code once',
+      check: 'Any messenger linked with someone allowed: `GET /api/whatsapp` (linked, allowed ≥ 1) or `GET /api/channels/<telegram|slack|discord|email>` (linked, `allow` not empty)',
     },
   },
   {
@@ -493,6 +495,19 @@ export function phoneState(p: { mesh: boolean; phones: string[]; seen: boolean }
   if (!p.mesh) return { ok: false, na: 'The phone app needs a Dreamshift server' };
   if (p.phones.length) return { ok: true, detail: p.phones.filter(Boolean).join(', ') || `${p.phones.length} phone${p.phones.length === 1 ? '' : 's'}` };
   return p.seen ? { ok: true, detail: 'Phone paired' } : { ok: false };
+}
+
+/** One messenger as the checklist sees it: WhatsApp's `GET /api/whatsapp` summary, the others' `GET /api/channels/<id>`. */
+export type MessengerSeen = { label: string; available: boolean; linked: boolean; allowed: number; connected: boolean };
+
+/** The messenger item (id 'whatsapp'): done once any messenger is linked and someone may write to it; not applicable
+ *  when every messenger is turned off on this server. */
+export function messengerState(all: MessengerSeen[]): Detected {
+  const here = all.filter((m) => m.available);
+  if (!here.length) return { ok: false, na: 'Turned off on this server' };
+  const ready = here.filter((m) => m.linked && m.allowed > 0);
+  if (!ready.length) return { ok: false };
+  return { ok: true, detail: ready.map((m) => (m.connected ? m.label : `${m.label} (offline now)`)).join(', ') };
 }
 
 /**
