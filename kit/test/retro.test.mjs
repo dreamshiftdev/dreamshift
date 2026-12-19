@@ -104,3 +104,18 @@ test('ledger: counts patterns over days, a fixed pattern that comes back is regr
   assert.equal(led.patterns['merge-ok'].status, 'regressed')
   assert.ok(led.days['2026-11-21'])
 })
+
+test('extract: empty page events preserve a pending question and editor replies retain the request', () => {
+  const d = data()
+  const page = '<external_codex_apps_open_page>{"page_id":null}</external_codex_apps_open_page>'
+  const snapshot = '<external_codex_apps_selected_page_part_1_of_1>Companion Page snapshot part 1 of 1: {"page_id":null,"document_view":null}</external_codex_apps_selected_page_part_1_of_1>'
+  const header = '# Open LaTeX document\nThe user has this source file open in the document editor: ' + 'x'.repeat(700)
+  const replies = [page, snapshot, header + '\n## My request:\nRevise the proof', page + ' keep this', 'Explain ## My request: here']
+  fs.appendFileSync(path.join(d, 'events', 'a.jsonl'), replies.map((text, i) =>
+    JSON.stringify({ id: String(10 + i), at: at(71 + i), kind: 'user', by: 'person', text })).join('\n') + '\n')
+  const { eps, m } = extract(d)
+  assert.equal(m.personMsgs, 6)
+  assert.equal(eps[3].type, 'ask')
+  assert.equal(eps[3].waitMin, 3)
+  assert.deepEqual(eps.slice(3).map(e => e.reply), ['Revise the proof', ...replies.slice(3)])
+})
