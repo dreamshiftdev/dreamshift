@@ -368,8 +368,6 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 0; border-radius: var(--radius-full); background: none; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; min-width: 0; }
 .pill svg { flex: none; }
 .pill-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-/* The button base is shrink-0: in the composer bar the picker pills shrink together (label cut with …, icon and caret stay) instead of running into each other. */
-.bar-left > button.pill, .bar-right > button.pill { flex-shrink: 1; min-width: 56px; }
 button.pill:hover, button.pill.on { background: var(--surface-hover); color: var(--ink); }
 .pill.flat { color: var(--ink-faint); padding: 0 4px; }
 .pill.bad { color: var(--danger); }
