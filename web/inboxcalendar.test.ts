@@ -91,6 +91,9 @@ test('toEvent: timed and all-day events, cancelled left out, a location that is 
   assert.equal(t.join?.kind, 'meet');
   assert.equal(t.url, 'https://www.google.com/calendar/event?eid=x');
   assert.equal(t.tentative, true);
+  // The title is cut at 300: a whole emoji, never half of one.
+  const long = toEvent({ id: 'e3', summary: `${'s'.repeat(299)}📅tail`, start: { dateTime: '2026-12-11T09:00:00+01:00' }, end: { dateTime: '2026-12-11T09:15:00+01:00' } }, 's1', 'me@example.com', tz)!;
+  assert.equal(long.title, 's'.repeat(299));
   const d = toEvent({ id: 'e2', summary: 'Holiday', start: { date: '2026-12-11' }, end: { date: '2026-12-12' } }, 's1', 'me', tz)!;
   assert.equal(d.allDay, true);
   assert.deepEqual([d.start, d.end], dayRange('2026-12-11', tz));
