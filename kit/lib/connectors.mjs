@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { resolve } from './catalog.mjs'
-import { allManifests, builtinManifests, connectorFrom, isManifestRef, loadManifestRef, manifestOf } from './manifest.mjs'
+import { FOREIGN_KEY_PREFIX, allManifests, builtinManifests, connectorFrom, isManifestRef, loadManifestRef, manifestOf, up } from './manifest.mjs'
 import { providerOf } from './providers/index.mjs'
 import { ms365Paths } from './providers/microsoft.mjs'
 import { LOGIN_TEXT, loginMethod } from './probe.mjs'
@@ -157,6 +157,13 @@ function ensureSecrets(c, help = {}) {
 }
 
 /** What the kit calls a remote server's sign-in (probe.mjs loginMethod) as a manifest's auth.kind. */
+/** c and help with every key `${<from>…}` named `${<to>…}` instead (only foreign keys start with FOREIGN_KEY_PREFIX). */
+function renameKeys(c, help, from, to) {
+  const swap = n => (n.startsWith(from) ? `${to}${n.slice(from.length)}` : n)
+  const next = JSON.parse(JSON.stringify(c).replace(/\$\{([A-Za-z0-9_]+)\}/g, (all, n) => `\${${swap(n)}}`))
+  return { c: next, help: Object.fromEntries(Object.entries(help ?? {}).map(([n, v]) => [swap(n), v])) }
+}
+
 const KIND_OF_LOGIN = { login: 'oauth', 'own-app': 'oauth-app', cimd: 'cimd', open: 'none', unknown: 'oauth' }
 const bareUrl = u => (u ?? '').replace(/\/+$/, '')
 
@@ -215,6 +222,11 @@ export async function addConnector(input, { name: wanted, account, email, client
       const same = o => (!!c.recipe && o.recipe === c.recipe) || (!!c.manifest && o.source === 'team' && o.manifest === c.manifest) || (!!m.registryName && o.registryName === m.registryName) || (!!m.server.url && !!o.url && bareUrl(o.url) === bareUrl(c.url))
       for (let n = 2; saved[name] && !same(saved[name]); n++) name = `${m.id}-${n}`
     }
+    // A registry entry's keys carry the connector's own name (a second "Weather" saved as weather-2 reads
+    // MCP_WEATHER_2_TOKEN, not MCP_WEATHER_TOKEN): two servers whose titles give the same id never share a key name,
+    // and the second asks for its own. A label replaces the connector of that name, so its keys stay as connectorFrom
+    // names them.
+    if (!label && name !== m.id) ({ c, help } = renameKeys(c, help, `${FOREIGN_KEY_PREFIX}${up(m.id)}_`, `${FOREIGN_KEY_PREFIX}${up(name)}_`))
     provider?.planAdd?.(c, { name })
   } else if (Object.keys(vars).length) throw new Error('--var: only for a connector from the catalog (a server.json)')
   // A remote server whose sign-in the entry only guesses (the registry, a team entry, a pasted address): read it from

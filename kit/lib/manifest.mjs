@@ -448,7 +448,7 @@ export function categoryOf(text) {
 }
 
 /** UPPER_CASE for a key or var name: "api-host" → API_HOST. */
-const up = s => {
+export const up = s => {
   const x = String(s).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
   return /^[A-Z]/.test(x) ? x : `V_${x}`
 }
