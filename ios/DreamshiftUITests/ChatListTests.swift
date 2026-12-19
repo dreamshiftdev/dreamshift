@@ -154,7 +154,6 @@ final class ChatListTests: XCTestCase {
         let dragPt = w.frame.height * 0.25
         var shifts: [CGFloat] = []
         var spreads: [CGFloat] = []
-        var seen: [String] = []
         var trace: [String] = []
         let listView = app.collectionViews["chatList"]
         func state() -> String { listView.exists ? ((listView.value as? String) ?? "?") : "-" }
@@ -169,7 +168,6 @@ final class ChatListTests: XCTestCase {
             let deltas = pairs.map(\.1).sorted()
             trace.append("#\(i) [\(s0)] -> [\(state())] " + pairs.map { "\($0.0.prefix(18))=\(Int($0.1))" }.joined(separator: ","))
             guard !deltas.isEmpty else { continue }
-            seen.append(contentsOf: pairs.map { String($0.0.prefix(18)) })
             shifts.append(deltas[deltas.count / 2])
             spreads.append((deltas.last ?? 0) - (deltas.first ?? 0))
         }

@@ -50,6 +50,25 @@ if [ "${SHOTS_ONLY:-}" = chat-hold ]; then
   xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-hold"
   exit "$code"
 fi
+# SHOTS_ONLY=chat-scroll runs only the scroll tests of ChatListTests (T10 in both lists, T11): a quick check of how
+# the chat moves under the finger. The tests' printed lines (the drag trace) go to the log.
+if [ "${SHOTS_ONLY:-}" = chat-scroll ]; then
+  cd "$ROOT/ios"
+  code=0
+  result="$DATA/chat-scroll.xcresult"
+  rm -rf "$result"
+  xcodebuild test-without-building -project Dreamshift.xcodeproj -scheme Dreamshift \
+    -destination "id=$DEV" -derivedDataPath build \
+    -only-testing:DreamshiftUITests/ChatListTests/testT10ScrollUpMovesWithFinger \
+    -only-testing:DreamshiftUITests/ChatListTests/testT10bScrollUpBesideRows \
+    -only-testing:DreamshiftUITests/ChatListTests/testT10cScrollUpStack \
+    -only-testing:DreamshiftUITests/ChatListTests/testT11SlowDragLeavesBottom \
+    -testLanguage en -testRegion US -resultBundlePath "$result" > "$OUT/chat-scroll.log" 2>&1 || code=$?
+  grep -E "T10 |error:|' (passed|failed) " "$OUT/chat-scroll.log" || tail -60 "$OUT/chat-scroll.log"
+  [ "$code" = 0 ] || node "$ROOT/scripts/ios-test-failures.mjs" "$result" "ChatListTests (scroll)" || true
+  xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-scroll" || true
+  exit "$code"
+fi
 # SHOTS_ONLY=chat-list runs ChatHoldTests in both stack and lazy modes plus ChatListTests (lazy mode).
 if [ "${SHOTS_ONLY:-}" = chat-list ]; then
   cd "$ROOT/ios"
