@@ -4,7 +4,9 @@
 // fence) is parsed once each time a paragraph ends; only the paragraph being written is parsed on each frame. The
 // phones do the same (ios AgentText.swift, the `Markdown.blocks` cache).
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+// Any indentation: a fence under a list item (a sub-bullet) sits at 4 or more spaces, and missing it cut the text
+// inside the code block. An indented line that only looks like a fence just stops the split there (safe).
+const FENCE = /^\s*(`{3,}|~{3,})/;
 
 /** `done`: the text up to and including its last blank line outside a code fence; `tail`: the rest. `done + tail` is
  *  always `text`. */
