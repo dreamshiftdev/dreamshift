@@ -359,6 +359,12 @@ struct StackDockCard: View {
     /// A pick went through: the toast with its text and Undo (web Stack.tsx `record`).
     var picked: (String, @escaping () -> Void) -> Void = { _, _ in }
 
+    /// False in the virtualized chat list (TestFlight): there UIKit resizes the card's host or the row's cell in one
+    /// step, and a SwiftUI spring inside it fought that resize frame by frame (switching cards stuttered). True in the
+    /// plain chat, where the card lays itself out (`chatRowAnimatesLocally`, .claude/rules/mobile-smooth.md).
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+    private var motion: Animation? { animateLocally ? Motion.tap : nil }
+
     @State private var at: String?
     /// The card on screen stays there while the stack changes under it (an answer brings another card back to its
     /// place in the queue): the waiting card shown last, until the person moves on.
@@ -366,7 +372,6 @@ struct StackDockCard: View {
     /// Notice shown on the next card (e.g. after asking a question or a card being withdrawn).
     @State private var info: (card: String, text: String)?
     @State private var flushing = false
-    @State private var clock = Date().timeIntervalSince1970 * 1000
     @State private var leftOut: [Int] = []
     @State private var error: String?
     /// Optimistic local picks held while `stack-pick` is in flight so rapid sequential taps never bounce back.
@@ -380,7 +385,6 @@ struct StackDockCard: View {
     private var monitorMode: Bool { allDecided && at == nil }
     private var unsent: [StackCard] { Stacks.unsent(cards) }
     private var dueAt: Double? { Stacks.graceDueAt(cards) }
-    private var graceSec: Int { Stacks.graceCountdownSec(dueAt, now: clock) }
     private var pinned: String? { pin.flatMap { p in (cards.contains { $0.id == p && Stacks.waiting($0) }) ? p : nil } }
     private var card: StackCard? { Stacks.current(cards, skipped: [], at: at ?? pinned) }
     /// The card on screen (nil while every card is decided and none is opened).
@@ -425,15 +429,6 @@ struct StackDockCard: View {
         .onChange(of: keyPickSeq) { _, _ in
             guard !monitorMode, let idx = keyPickIndex, let c = card, Stacks.waiting(c), c.options.indices.contains(idx) else { return }
             choose(c, idx)
-        }
-        .task(id: dueAt) {
-            guard dueAt != nil else { return }
-            clock = Date().timeIntervalSince1970 * 1000
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                if Task.isCancelled { break }
-                clock = Date().timeIntervalSince1970 * 1000
-            }
         }
         .onAppear { pinShown() }
     }
@@ -617,7 +612,7 @@ struct StackDockCard: View {
         let edge: Color = isCur ? Palette.ink : blue ? Palette.info : Palette.line
         let word = phase == "saving" ? tr("Saving…") : phase == "sent" ? tr("Sent to the agent") : tr(Stacks.word(c.state))
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        return Button { withAnimation(Motion.tap) { go(c.id) } } label: {
+        return Button { withAnimation(motion) { go(c.id) } } label: {
             Text(mark).font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(fg)
                 .frame(width: 28, height: 28)
                 .background(fill, in: shape)
@@ -647,24 +642,11 @@ struct StackDockCard: View {
         return parts.joined(separator: " · ")
     }
 
-    /// The status line, and while decisions wait out their 5 s: when they go, with Send now.
+    /// The status line, and while decisions wait out their 5 s: when they go, with Send now. Its own view with its own
+    /// clock (`StackStatusRow`): ticking here redrew the whole card 4 times a second for the 5 s after each pick.
     private var statusRow: some View {
-        let busy = flushing || !inFlight.isEmpty
-        let sending = !unsent.isEmpty
-        return HStack(spacing: 6) {
-            Text(statusLine + (sending && !(flushing || graceSec <= 0) ? " · " + tr("Sends in {s} s", ["s": graceSec]) : ""))
-                .multilineTextAlignment(.center)
-            if sending && (flushing || graceSec <= 0) {
-                ShimmerText(tr("Sending to the agent…"), font: .caption)
-            }
-            if sending {
-                Button(tr("Send now")) { flushNow() }
-                    .buttonStyle(.bordered).controlSize(.small)
-                    .disabled(busy)
-            }
-        }
-        .font(.caption).foregroundStyle(Palette.inkMuted)
-        .accessibilityElement(children: .contain)
+        StackStatusRow(line: statusLine, dueAt: dueAt, sending: !unsent.isEmpty, flushing: flushing,
+                       busy: flushing || !inFlight.isEmpty, sendNow: { flushNow() })
     }
 
     private func flushNow() {
@@ -737,7 +719,7 @@ struct StackDockCard: View {
             let next = wasWaiting ? Stacks.next(cards, skipped: [], from: askedId) : nil
             if let next, next != askedId {
                 info = (askedId, tr("The agent’s reply will appear on the card."))
-                withAnimation(Motion.tap) { advanceTo(next) }
+                withAnimation(motion) { advanceTo(next) }
             } else {
                 info = nil
             }
@@ -759,7 +741,7 @@ struct StackDockCard: View {
         let from: Int
         if let id = shownId, let i = order.firstIndex(of: id) { from = i } else { from = direction == 1 ? -1 : 0 }
         let next = order[(from + direction + order.count) % order.count]
-        withAnimation(Motion.tap) { go(next) }
+        withAnimation(motion) { go(next) }
     }
 
     /// An option, or Stacks.skip: the card is done for the person without an option. Text that waits in the reply box
@@ -777,7 +759,7 @@ struct StackDockCard: View {
         let nextCards = Stacks.applyPendingPicks(rawCards, pending: nextPending)
         let next = Stacks.next(nextCards, skipped: [], from: c.id)
         Haptics.decide()
-        withAnimation(Motion.tap) {
+        withAnimation(motion) {
             pending = nextPending
             inFlight.insert(c.id)
             info = nil
@@ -829,13 +811,58 @@ struct StackDockCard: View {
             let kind = try await undo(c)
             pending.removeValue(forKey: c.id)
             if kind != "ask" {
-                withAnimation(Motion.tap) { advanceTo(c.id) }
+                withAnimation(motion) { advanceTo(c.id) }
             }
             return kind
         } catch {
             Haptics.error()
             self.error = error.localizedDescription
             return nil
+        }
+    }
+}
+
+/// A decision stack's status line with the grace countdown ("… · Sends in 4 s", Send now). Its own view with its own
+/// clock: the clock in the card ticked the whole card (its Markdown, options and tiles) 4 times a second for the 5 s
+/// after every pick, the moment the next card comes in. Here it ticks once a second, and only this line draws again.
+struct StackStatusRow: View {
+    let line: String
+    let dueAt: Double?
+    let sending: Bool
+    let flushing: Bool
+    let busy: Bool
+    let sendNow: () -> Void
+
+    @State private var now = Date().timeIntervalSince1970 * 1000
+
+    var body: some View {
+        let sec = Stacks.graceCountdownSec(dueAt, now: now)
+        HStack(spacing: 6) {
+            Text(line + (sending && !(flushing || sec <= 0) ? " · " + tr("Sends in {s} s", ["s": sec]) : ""))
+                .multilineTextAlignment(.center)
+            if sending && (flushing || sec <= 0) {
+                ShimmerText(tr("Sending to the agent…"), font: .caption)
+            }
+            if sending {
+                Button(tr("Send now")) { sendNow() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(busy)
+            }
+        }
+        .font(.caption).foregroundStyle(Palette.inkMuted)
+        .accessibilityElement(children: .contain)
+        .task(id: dueAt) {
+            guard let dueAt else { return }
+            now = Date().timeIntervalSince1970 * 1000
+            // Once at each whole second before dueAt.
+            while !Task.isCancelled {
+                let rem = dueAt - Date().timeIntervalSince1970 * 1000
+                if rem <= 0 { break }
+                let toNext = rem.truncatingRemainder(dividingBy: 1000)
+                try? await Task.sleep(for: .milliseconds(Int(max(toNext, 20)) + 5))
+                if Task.isCancelled { break }
+                now = Date().timeIntervalSince1970 * 1000
+            }
         }
     }
 }
@@ -901,6 +928,8 @@ private struct PastStackCard: View {
     let card: StackCard
     let onBack: () -> Void
     let onGo: (String) -> Void
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+    private var motion: Animation? { animateLocally ? Motion.tap : nil }
 
     private var index: Int { cards.firstIndex { $0.id == card.id } ?? 0 }
     private func step(_ dir: Int) {
@@ -913,7 +942,7 @@ private struct PastStackCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Divider()
             HStack(spacing: 8) {
-                Button { withAnimation(Motion.tap) { onBack() } } label: {
+                Button { withAnimation(motion) { onBack() } } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left").font(.caption2.weight(.semibold))
                         Text(tr("Overview")).font(.caption.weight(.semibold))
@@ -924,10 +953,10 @@ private struct PastStackCard: View {
                 Spacer(minLength: 4)
                 Text(tr("{n} of {of}", ["n": index + 1, "of": cards.count])).font(.caption).foregroundStyle(Palette.inkFaint)
                 if cards.count > 1 {
-                    Button { withAnimation(Motion.tap) { step(-1) } } label: {
+                    Button { withAnimation(motion) { step(-1) } } label: {
                         Image(systemName: "chevron.left").font(.caption.weight(.semibold)).frame(width: 28, height: 28)
                     }.buttonStyle(.plain).foregroundStyle(Palette.inkMuted).accessibilityLabel(tr("Previous card"))
-                    Button { withAnimation(Motion.tap) { step(1) } } label: {
+                    Button { withAnimation(motion) { step(1) } } label: {
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).frame(width: 28, height: 28)
                     }.buttonStyle(.plain).foregroundStyle(Palette.inkMuted).accessibilityLabel(tr("Next card"))
                 }
@@ -991,12 +1020,14 @@ struct StackRow: View {
     let event: ChatEvent
     @State private var open = false
     @State private var selectedId: String? = nil
+    @Environment(\.chatRowAnimatesLocally) private var animateLocally
+    private var motion: Animation? { animateLocally ? Motion.tap : nil }
     private var cards: [StackCard] { event.cards ?? [] }
     private var selected: StackCard? { selectedId.flatMap { id in cards.first { $0.id == id } } }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(Motion.tap) {
+                withAnimation(motion) {
                     if open { selectedId = nil }
                     open.toggle()
                 }
@@ -1014,7 +1045,7 @@ struct StackRow: View {
                 if let card = selected {
                     PastStackCard(cards: cards, card: card, onBack: { selectedId = nil }, onGo: { selectedId = $0 })
                 } else {
-                    StackOverview(cards: cards, onGo: { id in withAnimation(Motion.tap) { selectedId = id } }, allowWithdrawn: true)
+                    StackOverview(cards: cards, onGo: { id in withAnimation(motion) { selectedId = id } }, allowWithdrawn: true)
                 }
             }
         }

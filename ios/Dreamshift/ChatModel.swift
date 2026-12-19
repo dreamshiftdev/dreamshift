@@ -148,7 +148,9 @@ final class ChatModel: ObservableObject {
     @Published var closedStacks: [String: String] = [:] { didSet { if closedStacks != oldValue { derive() } } }
     /// Optimistic local stack picks in flight (`stackId -> cardId -> PendingPick`), overlaid onto `events` so rapid
     /// sequential taps and stale loads never bounce back to a card whose pick is already processing.
-    @Published var pendingPicks: [String: [String: Stacks.PendingPick]] = [:] { didSet { if pendingPicks != oldValue { derive() } } }
+    @Published var pendingPicks: [String: [String: Stacks.PendingPick]] = [:] { didSet { if pendingPicks != oldValue, !patching { derive() } } }
+    /// While `patchStack` changes the events and the pending picks together: one pass at its end, not one per change.
+    private var patching = false
     /// Optimistic emoji reactions in flight per event id, applied on top of server reactions until the next load settles.
     @Published var pendingReacts: [String: [Reactions.Pending]] = [:]
     /// Bumped by the person's own send: the chat scrolls to it wherever it was.
@@ -405,9 +407,21 @@ final class ChatModel: ObservableObject {
 
     /// Patches a decision stack event in place from an authoritative 200/409 server reply so the UI updates at once
     /// without waiting for a second GET or SSE push, and invalidates any stale in-flight load.
-    func patchStack(_ stackId: String, title: String? = nil, cards: [StackCard]? = nil, card: StackCard? = nil, closed: String?? = nil) {
-        guard cards != nil || card != nil || closed != nil else { return }
-        guard let i = events.firstIndex(where: { $0.id == stackId && $0.kind == "stack" }) else { return }
+    /// `settled`: the card whose pick this reply answers; its optimistic pick goes in the same pass (a pick's reply
+    /// worked the whole chat out three times on the main actor, right as the next card came in).
+    func patchStack(_ stackId: String, title: String? = nil, cards: [StackCard]? = nil, card: StackCard? = nil, closed: String?? = nil,
+                    settled: String? = nil) {
+        guard cards != nil || card != nil || closed != nil else {
+            if let settled { setPendingPick(stackId: stackId, cardId: settled, pick: nil) }
+            return
+        }
+        guard let i = events.firstIndex(where: { $0.id == stackId && $0.kind == "stack" }) else {
+            if let settled { setPendingPick(stackId: stackId, cardId: settled, pick: nil) }
+            return
+        }
+        patching = true
+        defer { patching = false }
+        if let settled { setPendingPick(stackId: stackId, cardId: settled, pick: nil) }
         etag = nil
         generation += 1
         revision += 1
