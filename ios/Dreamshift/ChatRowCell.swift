@@ -139,7 +139,10 @@ struct ChatRowContext {
 
     func slice(for row: ChatRow) -> Slice {
         let id = row.id
-        return Slice(row: row, last: id == lastRowId, findHit: id == activeFindId, turnFiles: derived.turnFiles[id],
+        // Only a tools row reads whether it is the last one (its live spinner): a new row keeps the others as they are.
+        var tools = false
+        if case .tools = row { tools = true }
+        return Slice(row: row, last: tools && id == lastRowId, findHit: id == activeFindId, turnFiles: derived.turnFiles[id],
                      answeredBy: derived.answeredBy[id], askAnswer: derived.askAnswers[id], doneAnswer: derived.doneAnswers[id],
                      voiceItem: derived.voiceItems[id], author: derived.authors[id], cite: derived.cites[id],
                      replies: derived.replies[id], quotable: derived.quotable.contains(id))
