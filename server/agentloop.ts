@@ -127,6 +127,12 @@ export function saveSession(file: string, s: Session) {
   fs.renameSync(tmp, file);
 }
 
+/** Whether the loop's session file holds `message` as its last message: the loop saved it before the model read it. */
+export function holdsMessage(file: string, message: string): boolean {
+  const last = loadSession(file, '').messages.at(-1);
+  return last?.role === 'user' && last.content === message;
+}
+
 /** Takes the turn's message back out of the saved session when no model answered it (it is still the last one): it
  *  waits for the next turn, which puts it in again. A session that held nothing else goes. */
 export function takeBackMessage(file: string, message: string) {

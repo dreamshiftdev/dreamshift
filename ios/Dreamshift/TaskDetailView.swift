@@ -40,7 +40,9 @@ struct TaskChat: View {
     /// Opens another task (Undo's or Next's task of the note after a decision).
     var openTask: (String) -> Void = { _ in }
     /// The chat's events, the poll and everything worked out from them, made once per open task (ChatModel.swift).
-    @StateObject private var model: ChatModel
+    /// Observed value by value (`@Observable`): the screen builds again only when something it reads changes.
+    @StateObject private var owned: OwnedModel<ChatModel>
+    private var model: ChatModel { owned.model }
     /// The topic bar shows the whole title (else two lines).
     // `-demoTopicOpen 1` (debug builds): the topic bar opens whole, for the screenshots.
     @State private var topicOpen = Self.demoTopicOpen
@@ -199,7 +201,7 @@ struct TaskChat: View {
         self.next = next
         self.openTask = openTask
         // Made once (the autoclosure runs only for a new task): the saved chat, the draft and the quote are read then.
-        _model = StateObject(wrappedValue: ChatModel(taskId: taskId, store: store))
+        _owned = StateObject(wrappedValue: OwnedModel(ChatModel(taskId: taskId, store: store)))
     }
 
     private typealias Outgoing = ChatOutgoing
@@ -257,6 +259,8 @@ struct TaskChat: View {
     private static let pageSize = 25
     @State private var shown = TaskChat.pageSize
     @State private var rowActions = ChatRowActions()
+    /// The rows' inputs of the last build: only changed rows get new ones (ChatRowInputsMemo).
+    @State private var inputsMemo = ChatRowInputsMemo()
     @State private var mediaPresentation: ChatMediaPresentation?
     @State private var lazyTopInset: CGFloat = 0
     @State private var lazyScrollRequest: ChatScrollRequest?
@@ -346,7 +350,8 @@ struct TaskChat: View {
             derived: d,
             canFork: { e in editable && task?.incognito != true && ChatHistory.message(e) },
             canRewind: { e in editable && ChatHistory.checkpoint(task, e) },
-            jobName: { jobId in jobName(for: jobId) }
+            jobName: { jobId in jobName(for: jobId) },
+            rules: .init(editable: editable, incognito: task?.incognito == true, provider: task?.provider, workflow: task?.workflow)
         )
     }
 
@@ -465,6 +470,9 @@ struct TaskChat: View {
         var loaded: Bool
     }
     var body: some View {
+        // The Store reaches this screen only through `model.seen` (it does not observe the Store): read here, so every
+        // change of it builds the screen again, also one that only `task` or `store.offline` below reads.
+        let _ = model.seen
         withLifecycle(withPreviews(withSheetsAndTasks(chatBody)))
     }
 
@@ -629,14 +637,16 @@ struct TaskChat: View {
         let activeFindId: String? = (showFind && findIndex >= 0 && findIndex < findMatches.count) ? findMatches[findIndex] : nil
         let _ = bindRowActions()
         let rowCtx = makeRowContext(last: allRows.last?.id, activeFindId: activeFindId)
+        // Made again only for the rows that changed (the plain VStack: only its page of rows).
+        let rowInputs = inputsMemo.inputs(for: model.useLazyList ? allRows : Array(allRows.suffix(pageLength)), in: rowCtx)
         // The reply box sits below the chat, not in its bottom safe area: as a safe area inset, every height change of
         // the box (each new line typed, the keyboard) laid out every shown message again, ~250 ms per keystroke in a
         // long chat with its earlier pages loaded (CI typing probe). Below it, only the scroll view's frame changes.
         VStack(spacing: 0) {
             if model.useLazyList {
-                lazyChatArea(allRows: allRows, findMatches: findMatches, rowCtx: rowCtx)
+                lazyChatArea(allRows: allRows, findMatches: findMatches, rowInputs: rowInputs)
             } else {
-                stackChatArea(allRows: allRows, findMatches: findMatches, rowCtx: rowCtx)
+                stackChatArea(allRows: allRows, findMatches: findMatches, rowCtx: rowCtx, rowInputs: rowInputs)
             }
             VStack(spacing: 6) {
                 if store.offline { OfflineNote().padding(.horizontal, 12).padding(.top, 6) }
@@ -663,6 +673,10 @@ struct TaskChat: View {
             }
             // The same width as the chat above it.
             .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
+            // With little room above the keyboard (an iPad in landscape, a phone turned sideways) the chat gives way,
+            // not the reply box: without a priority the stack split the room between the two, the reply box's pill
+            // shrank to one line and up to four typed lines ran out of it, over the model chip and behind the keyboard.
+            .layoutPriority(1)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.insetHeight = $0; updateCardInSight() }
             .animation(.snappy, value: cardInSight)
             .animation(.snappy, value: focused)
@@ -788,7 +802,7 @@ struct TaskChat: View {
     }
 
     @ViewBuilder
-    private func stackChatArea(allRows: [ChatRow], findMatches: [String], rowCtx: ChatRowContext) -> some View {
+    private func stackChatArea(allRows: [ChatRow], findMatches: [String], rowCtx: ChatRowContext, rowInputs: [String: ChatRowInputs]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 // A plain VStack: a LazyVStack with a bottom anchor drops rows and jumps while the keyboard or a card changes height.
@@ -808,7 +822,7 @@ struct TaskChat: View {
                             }
                     }
                     ForEach(allRows.suffix(pageLength)) { r in
-                        ChatRowCell(row: r, inputs: ChatRowInputs.make(for: r, in: rowCtx), actions: rowActions)
+                        ChatRowCell(row: r, inputs: rowInputs[r.id] ?? ChatRowInputs.make(for: r, in: rowCtx), actions: rowActions)
                             .id(r.id)
                     }
                     // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
@@ -974,7 +988,7 @@ struct TaskChat: View {
     }
 
     @ViewBuilder
-    private func lazyChatArea(allRows: [ChatRow], findMatches: [String], rowCtx: ChatRowContext) -> some View {
+    private func lazyChatArea(allRows: [ChatRow], findMatches: [String], rowInputs: [String: ChatRowInputs]) -> some View {
         let showWorking = isWorking && !hasPrioritizeNotice
         let showLimit = task.map { $0.pending == "limit" && $0.status == "input" } ?? false
         let showResume = task.map { !$0.busy && $0.status == "input" && ($0.pending == "error" || $0.pending == "stopped") } ?? false
@@ -991,7 +1005,6 @@ struct TaskChat: View {
             cardId: activeCardId
         )
         let rowDict = Dictionary(allRows.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        let inputDict = Dictionary(allRows.map { ($0.id, ChatRowInputs.make(for: $0, in: rowCtx)) }, uniquingKeysWith: { _, last in last })
         let cellEnv = ChatCellEnvironment(
             store: store,
             openURL: model.openURL { openLink($0) },
@@ -1019,7 +1032,7 @@ struct TaskChat: View {
         let listInput = ChatListInput(
             items: items,
             rows: rowDict,
-            inputs: inputDict,
+            inputs: rowInputs,
             actions: rowActions,
             live: model.live,
             tail: { item in lazyTailView(item) },
@@ -1676,7 +1689,11 @@ struct TaskChat: View {
                             guard card == nil || model.cardTarget?.card == card else { return }
                             withAnimation(.snappy) { model.cardTarget = nil }
                         },
-                        draft: { draft })
+                        draft: { draft },
+                        targetField: model.cardTarget?.field,
+                        pointTarget: { t in withAnimation(.snappy) { model.cardTarget = t } },
+                        setDraft: { text in draft = text },
+                        pickText: { text, note in HardwareKeyboard.shared.tapped("option"); if send(text, askId: a.id, note: note) { decided(tr("Sent")) } })
                 .id(a.id)
         } else if let st = d.dockStack {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },
@@ -1756,8 +1773,33 @@ struct TaskChat: View {
     /// card (CardTarget; the send empties the box, a failed one gives it back).
     private func pickOption(_ a: ChatEvent, _ i: Int, note picked: String? = nil) {
         guard let o = a.options?[safe: i] else { return }
+        if picked == nil, let fields = a.fields, !fields.isEmpty {
+            pickWithFields(a, fields, o.reply ?? o.label)
+            return
+        }
         let note = picked ?? noteText
         if send(o.reply ?? o.label, askId: a.id, note: note) { decided(tr("Sent")) }
+    }
+
+    /// A number key on a card with form fields: the same path as a tap there (DockAskCard.choose). The values (this
+    /// card's draft, else the agent's) go in front of the reply; while the reply box writes one of its fields, the box's
+    /// text is that field's value, else (the box aimed at the card) it goes along as a note.
+    private func pickWithFields(_ a: ChatEvent, _ fields: [CardFieldItem], _ reply: String) {
+        var all = fields.map { $0.value ?? "" }
+        if let kept = CardDrafts.load(a.id, "fields", as: [String].self), kept.count == fields.count { all = kept }
+        var note: String? = nil
+        let card = DockAskCard.key(a.id)
+        if let t = model.cardTarget, t.card == card {
+            let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let f = t.field, all.indices.contains(f) {
+                if !text.isEmpty { all[f] = text; CardDrafts.save(a.id, "fields", all) }
+                draft = ""
+            } else if !text.isEmpty {
+                note = text
+            }
+            withAnimation(.snappy) { model.cardTarget = nil }
+        }
+        if send(CardParts.replyWithFields(fields.map(\.label), all, reply), askId: a.id, note: note) { decided(tr("Sent")) }
     }
 
     /// A card of the decision stack (Stack.swift): applies an optimistic local pick on the model, reconciles the
@@ -2215,6 +2257,9 @@ struct TaskChat: View {
                         }
                         .padding(.trailing, 14).padding(.vertical, 12)
                         .frame(minHeight: Composer.row) // one line: the same height as the buttons' row, so all centers line up
+                        // Always as tall as its lines: a min-height frame takes a smaller offer and lets the text run out
+                        // of the pill (above and below it) instead of growing with it.
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: Composer.row / 2, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Composer.row / 2, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
@@ -2262,6 +2307,10 @@ struct TaskChat: View {
     }
 
     private var placeholder: String {
+        // A form's field: its own placeholder (or its label).
+        if let f = model.cardTarget?.field, let item = focusedAsk?.fields?[safe: f] {
+            return item.placeholder?.isEmpty == false ? item.placeholder! : item.label
+        }
         if model.cardTarget != nil { return tr("Your question or instructions for the card…") }
         if let a = focusedAsk {
             if answerMode { return a.input?.placeholder?.isEmpty == false ? a.input!.placeholder! : tr("Your answer…") }
@@ -2757,7 +2806,8 @@ struct TaskChat: View {
                 draft = ""
                 Haptics.send()
                 if await target.send(text) {
-                    if model.cardTarget?.card == target.card { withAnimation(.snappy) { model.cardTarget = nil } }
+                    // Only the target it sent to: a form's next field (a new target of the same card) stays.
+                    if model.cardTarget?.token == target.token { withAnimation(.snappy) { model.cardTarget = nil } }
                 } else {
                     restoreTargetDraft(text)
                 }

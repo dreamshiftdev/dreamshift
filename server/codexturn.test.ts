@@ -202,6 +202,15 @@ test('appServerThread: a process that dies in the turn fails it with its stderr'
   assert.match(String((error as Error)?.message), /^Codex Exec exited with code 3: fake: the turn broke/);
 });
 
+test('appServerThread: the stderr in its error is cut without half an emoji', async () => {
+  // The kept tail is 4,000 units and the error takes its last 500: the emoji sits at that second cut.
+  const script = `process.stderr.write('x'.repeat(3501) + '📅' + 'y'.repeat(499)); process.exit(2)`;
+  const thread = appServerThread(() => spawn(process.execPath, ['-e', script], { stdio: ['pipe', 'pipe', 'pipe'] }), opts);
+  const { error } = await collect((await thread.runStreamed('hi')).events);
+  assert.ok(error);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test((error as Error).message), 'no half of a surrogate pair');
+});
+
 test('appServerThread: a request from the app-server gets a refusal', async () => {
   const f = fake('plain', { FAKE_ASK: 'item/commandExecution/requestApproval' });
   const { error } = await collect((await appServerThread(f.spawnChild, opts).runStreamed('hi')).events);

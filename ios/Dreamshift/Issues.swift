@@ -649,6 +649,7 @@ struct IssuesView: View {
         .pinnedSearch($query, prompt: tr("Search to-dos"))
         .refreshable { await store.refresh() }
         .navigationTitle(tr("To-dos"))
+        .mainTabTitle()
         .onChange(of: [board ? "board" : "list", groupBy.rawValue], initial: true) { _, _ in
             showOlder = false
             folded = board ? [] : groupBy == .who ? ["done"] : groupBy == .status ? ["done", "canceled"] : []

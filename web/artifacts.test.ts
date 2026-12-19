@@ -44,6 +44,10 @@ test('the claude.ai sign-in hint shows only for claude.ai, not for another site\
   assert.ok(!isArtifact('https://intranet.example.com/'));
   // A claude.ai artifact that lands on claude.ai's login or on the Google page it sends one to.
   assert.ok(claudeSignInPage('Log in - Claude', art, 'https://claude.ai/login'));
+  // The sign-in page names itself in the UI's other languages too (the app is English, German, Spanish, French).
+  assert.ok(claudeSignInPage('Iniciar sesión: cuentas de Google', art, 'https://accounts.google.com/v3/signin/identifier'));
+  assert.ok(claudeSignInPage('Connexion - comptes Google', art, 'https://accounts.google.com/v3/signin/identifier'));
+  assert.ok(!claudeSignInPage('Se déconnecter - Claude', art, 'https://claude.ai/logout'), 'a sign-out title is not a sign-in');
   assert.ok(claudeSignInPage('Anmelden – Google Konten', art, 'https://accounts.google.com/v3/signin/identifier'));
   // A claude.ai page opened in the local browser.
   assert.ok(claudeSignInPage('Sign in - Claude', 'https://claude.ai/new', 'https://claude.ai/login'));

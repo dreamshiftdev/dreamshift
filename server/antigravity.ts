@@ -166,7 +166,7 @@ export function parseAgyWarning(text: string | undefined): AgyWarning | null {
 export const BRIDGE = `const http=require('node:http');const u=new URL(process.argv[1]);const t=process.env.TASKDESK_MCP_TOKEN||'';const k=process.env.TASKDESK_MCP_SOCKET;let b='',n=0,end=false;
 const out=(o)=>process.stdout.write((typeof o==='string'?o:JSON.stringify(o)).replace(/\\n/g,' ')+'\\n');
 const done=()=>{if(end&&!n)process.exit(0)};
-function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{let finished=false;const finish=(e)=>{if(finished)return;finished=true;n--;if(e)fail(s,e.message);done()};const r=http.request(u,{method:'POST',...(k?{socketPath:k}:{}),headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('error',finish);res.on('end',()=>{if(finished)return;const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go)){finished=true;return}if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));finish()})});r.on('error',(e)=>{if(finished)return;if(e.code==='ECONNREFUSED'&&again(go)){finished=true;return}finish(e)});r.end(s)};go()}
+function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{let finished=false;const finish=(e)=>{if(finished)return;finished=true;n--;if(e)fail(s,e.message);done()};const r=http.request(u,{method:'POST',...(k?{socketPath:k}:{}),headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('error',finish);res.on('end',()=>{if(finished)return;const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go)){finished=true;return}if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200).replace(/[\\uD800-\\uDBFF]$/,''));finish()})});r.on('error',(e)=>{if(finished)return;if(e.code==='ECONNREFUSED'&&again(go)){finished=true;return}finish(e)});r.end(s)};go()}
 function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Dreamshift: '+m}})}catch{}}
 process.stdin.setEncoding('utf8');process.stdin.on('data',(c)=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l)post(l)}});process.stdin.on('end',()=>{end=true;done()});`;
 
@@ -219,7 +219,8 @@ export class Acp {
     child.stdout!.setEncoding('utf8');
     child.stdout!.on('data', (d: string) => this.read(d));
     const err = (d: Buffer | string) => {
-      this.stderr = (this.stderr + d.toString()).slice(-4000);
+      // The last 4,000 units, never starting on the second half of an emoji.
+      this.stderr = (this.stderr + d.toString()).slice(-4000).replace(/^[\uDC00-\uDFFF]/, '');
     };
     child.stderr?.on('data', err);
     child.on('stderr', err);
@@ -463,7 +464,8 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   const failed = status === 'failed' || (typeof exit === 'number' && exit !== 0);
   const json = (v: unknown, max = 4000) => JSON.stringify(v, null, 2).slice(0, max);
   // A finished call: its result, whether it failed, and for the item its status and exit code.
-  const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: resultText(u).slice(-4000), isError: failed, status: failed ? 'failed' : 'completed', ...(typeof exit === 'number' ? { exitCode: exit } : {}) } : ev);
+  // The kept tail of a result never starts on the second half of an emoji.
+  const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: resultText(u).slice(-4000).replace(/^[\uDC00-\uDFFF]/, ''), isError: failed, status: failed ? 'failed' : 'completed', ...(typeof exit === 'number' ? { exitCode: exit } : {}) } : ev);
   if (/^mcp_taskdesk_/.test(name)) return null;
   const grok = str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { namespace?: unknown } | undefined)?.namespace) === 'grok_build';
   // Grok Build sends every todo_write again as an ACP plan update, which already is the step list.

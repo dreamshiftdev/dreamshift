@@ -714,6 +714,7 @@ struct TaskListView: View {
             .listRowSpacing(8)
             .refreshable { await store.refresh() }
             .navigationTitle(tr("To-dos"))
+            .mainTabTitle()
             // New to-do sits where New task sits on the Tasks page: top right in the bar (on the closed iPhone Duo
             // the system moves it into the side strip), not as a row in the list.
             .toolbar {
@@ -1308,7 +1309,7 @@ struct TaskListView: View {
             }
             .refreshable { store.projectsDue(); await store.refresh() }
             .navigationTitle(pageTitle(section))
-            .navigationBarTitleDisplayMode(onTilePage ? .inline : .large)
+            .mainTabTitle(inline: onTilePage)
             // A tile page swaps the list in place (no push), so iOS's own swipe from the left edge has nothing to pop.
             .edgeSwipeBack(enabled: onTilePage) { backToChats() }
             .toolbar {

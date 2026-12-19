@@ -789,5 +789,9 @@
  "Type it in the reply box below": "Schreib sie unten ins Eingabefeld",
  "Send all answers": "Alle Antworten senden",
  "Question {n} of {of}": "Frage {n} von {of}",
- "Question {n}": "Frage {n}"
+ "Question {n}": "Frage {n}",
+ "Field {n} of {of} · {label}": "Feld {n} von {of} · {label}",
+ "Field {n} of {of}": "Feld {n} von {of}",
+ "Type it in the reply box": "Schreib es ins Eingabefeld",
+ "Form": "Formular"
 }

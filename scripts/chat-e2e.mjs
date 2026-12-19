@@ -303,20 +303,16 @@ async function setInputValue(page, selector, value) {
 }
 
 async function uiFillFields(page, values, shotFile) {
+  // A form's fields are typed in the chat's reply box: the box points at one field at a time (its chip), Enter stores
+  // the value and moves on; after the last field a card without options sends by itself.
   await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.ask .card-fields')), 'card form fields');
   for (let i = 0; i < values.length; i++) {
-    await setInputValue(page, `.dock-card.ask #card-field-${i}`, values[i]);
+    await page.eval((idx) => document.querySelectorAll('.dock-card.ask .card-field-row > .dock-opt')[idx]?.click(), i);
+    await waitUntil(() => page.eval((idx) => !!document.querySelector('.dock-card.ask .card-field-row.on') && [...document.querySelectorAll('.dock-card.ask .card-field-row')].indexOf(document.querySelector('.dock-card.ask .card-field-row.on')) === idx && !!document.querySelector('.msg-quote.card-target'), i), `reply box on field ${i + 1}`);
+    await setInputValue(page, '.composer textarea', values[i]);
+    if (shotFile && i === values.length - 1) await page.screenshot(shotFile);
+    await page.eval(() => document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
   }
-  await waitUntil(
-    () =>
-      page.eval(() => {
-        const b = document.querySelector('.dock-card.ask .card-fields button[type="submit"]');
-        return !!b && !b.disabled;
-      }),
-    'enabled card form Send button',
-  );
-  if (shotFile) await page.screenshot(shotFile);
-  await page.eval(() => document.querySelector('.dock-card.ask .card-fields button[type="submit"]').click());
 }
 
 async function uiRunCommand(page, index, taskId, askId, shotFile) {
@@ -362,7 +358,7 @@ async function uiStackPick(page, picks, flush, taskId, shotFile) {
   if (flush) {
     await waitUntil(async () => {
       const clicked = await page.eval(() => {
-        const btns = [...document.querySelectorAll('.dock-card.stack-card .stack-status button')];
+        const btns = [...document.querySelectorAll('.dock-card.stack-card .stack-count button')];
         const sendNow = btns.find((b) => /send now/i.test(b.textContent ?? ''));
         if (!sendNow || sendNow.disabled) return false;
         sendNow.click();

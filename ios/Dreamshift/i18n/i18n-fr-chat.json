@@ -784,5 +784,9 @@
   "Type it in the reply box below": "Écris-la dans le champ de saisie ci-dessous",
   "Send all answers": "Envoyer toutes les réponses",
   "Question {n} of {of}": "Question {n} sur {of}",
-  "Question {n}": "Question {n}"
+  "Question {n}": "Question {n}",
+  "Field {n} of {of} · {label}": "Champ {n} sur {of} · {label}",
+  "Field {n} of {of}": "Champ {n} sur {of}",
+  "Type it in the reply box": "Écris-le dans le champ de saisie",
+  "Form": "Formulaire"
 }

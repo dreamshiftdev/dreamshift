@@ -16,8 +16,8 @@ struct TaskPatch {
     var setPriority = false, priority: TaskItem.Priority? = nil
     /// Pin or unpin (Store.setPin): the task's pins after the change, and whose pin it is.
     var setPins = false, pins: [String: Double]? = nil, pinWho = ""
-    /// Read or unread (Store.markSeen): the task's `seen` after the change.
-    var setSeen = false, seen: [String: Double]? = nil, seenWho = ""
+    /// Read or unread (Store.markSeen): the task's `seen` after the change, and the news time marked read.
+    var setSeen = false, seen: [String: Double]? = nil, seenWho = "", seenNews: Double? = nil
 
     static let archive = TaskPatch(status: "archived", setPending: true, pending: nil, setRemind: true, remindAt: nil)
     static let unarchive = TaskPatch(status: "input", setPending: true, pending: "reply", setRemind: true, remindAt: nil)
@@ -33,6 +33,12 @@ struct TaskPatch {
         mode == "wait"
             ? TaskPatch(status: "input", setPending: true, pending: "reply", setRemind: true, remindAt: nil)
             : TaskPatch(status: "working", setPending: true, pending: nil, setRemind: true, remindAt: nil)
+    }
+    static func seen(for t: TaskItem, who: String, unread: Bool, now: Double = Date().timeIntervalSince1970 * 1000) -> TaskPatch {
+        var map = t.seen ?? [:]
+        let news = t.viewAt ?? t.updatedAt
+        map[who] = unread ? -1 : max(now, news)
+        return TaskPatch(setSeen: true, seen: map, seenWho: who, seenNews: unread ? nil : news)
     }
 
     /// The local change of a task action, nil when it has none to show.
@@ -71,7 +77,13 @@ struct TaskPatch {
         if endWorkflow { t.workflow = nil }
         if setPriority { t.priority = priority }
         if setPins { t.pins = pins; t.pinned = nil }
-        if setSeen { t.seen = seen }
+        if setSeen {
+            var next = t.seen ?? seen ?? [:]
+            if let v = seen?[seenWho] {
+                next[seenWho] = v == -1 ? -1 : max(v, t.viewAt ?? t.updatedAt)
+            }
+            t.seen = next
+        }
     }
 
     /// The Mac shows the change. busy is not compared: the Mac sets it when the turn starts.
@@ -86,7 +98,19 @@ struct TaskPatch {
         // On: the server has a priority (its own times win); off: it has none.
         if setPriority, (priority == nil) != (t.priority == nil) { return false }
         if setPins, ((pins?[pinWho] ?? 0) > 0) != (Pins.at(t, pinWho) > 0) { return false }
-        if setSeen, (t.seen?[seenWho] ?? 0) != (seen?[seenWho] ?? 0), (seen?[seenWho] ?? 0) == -1 || (t.seen?[seenWho] ?? 0) == -1 { return false }
+        if setSeen {
+            let want = seen?[seenWho] ?? 0
+            let got = t.seen?[seenWho]
+            if want == -1 {
+                if got != -1 { return false }
+            } else {
+                // Marking read: keep the patch until the server shows the task read, or records a seen time covering
+                // the news marked read (so newer news arriving after the read call is not hidden by this patch).
+                let covered: Bool
+                if let g = got, g != -1, let n = seenNews { covered = g >= n } else { covered = false }
+                if !covered && Unread.isUnread(t, seenWho) { return false }
+            }
+        }
         return true
     }
 
@@ -103,7 +127,7 @@ struct TaskPatch {
         if p.setPriority { o.setPriority = true; o.priority = p.priority }
         // A pin or a read mark on top of an earlier change (archive, then pin) must not drop either one.
         if p.setPins { o.setPins = true; o.pins = p.pins; o.pinWho = p.pinWho }
-        if p.setSeen { o.setSeen = true; o.seen = p.seen; o.seenWho = p.seenWho }
+        if p.setSeen { o.setSeen = true; o.seen = p.seen; o.seenWho = p.seenWho; o.seenNews = p.seenNews }
         return o
     }
 }

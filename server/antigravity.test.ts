@@ -61,6 +61,9 @@ test('toolEvent maps shell, edits, the plan and MCP tools; the taskdesk tools ar
   // The summary is cut at 160: never through an emoji.
   const longShell = toolEvent({ name: 'run_command', kind: 'execute', rawInput: { CommandLine: `${'a'.repeat(159)}📅tail` } });
   assert.ok(!/[\uD800-\uDBFF]/.test(longShell?.summary ?? ''), 'no half of a surrogate pair');
+  // The result keeps its last 4,000 by character: it never starts on half an emoji.
+  const longResult = toolEvent({ name: 'run_command', kind: 'execute', status: 'completed', rawInput: { CommandLine: 'ls' }, rawOutput: { output: '📅' + 'y'.repeat(3999), exit_code: 0 } });
+  assert.ok(!/^[\uDC00-\uDFFF]/.test(longResult?.result ?? ''), 'the kept tail starts on a whole character');
   const failed = toolEvent({ name: 'run_command', kind: 'execute', status: 'completed', rawInput: { CommandLine: 'false' }, rawOutput: { output: '', exit_code: 1 } });
   assert.equal(failed?.isError, true);
   const running = toolEvent({ name: 'run_command', kind: 'execute', status: 'in_progress', rawInput: { CommandLine: 'sleep 1' } });
@@ -195,7 +198,7 @@ test('the bridge forwards MCP lines to the Dreamshift endpoint with the token, a
       seen.push({ headers: req.headers, body });
       const m = JSON.parse(body);
       if (m.id === undefined) return void res.writeHead(202).end();
-      if (m.method === 'fail') return void res.writeHead(403).end('{"error":"Forbidden"}');
+      if (m.method === 'fail') return void res.writeHead(403).end(`${'a'.repeat(199)}📅tail`);
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'ask_user' }], echo: m.method } }, null, 2));
     });
   });
@@ -230,6 +233,8 @@ test('the bridge forwards MCP lines to the Dreamshift endpoint with the token, a
   const byId = Object.fromEntries(lines.map((l) => [String(l.id), l]));
   assert.equal((byId['1'].result as { echo: string }).echo, 'tools/list');
   assert.match((byId['2'].error as { message: string }).message, /Dreamshift: HTTP 403/);
+  // The upstream answer is cut at 200 for the message: a whole emoji, never half of one.
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test((byId['2'].error as { message: string }).message), 'no half of a surrogate pair');
   assert.equal(lines.length, 2);
 });
 
@@ -300,6 +305,9 @@ test('Acp.adopt: a reattach waits for the answer to the prompt an earlier client
   assert.equal(JSON.parse(sent[0]).id, 7);
   child.emit('stderr', 'warn from the relay');
   assert.match(acp.stderr, /warn from the relay/);
+  // The stderr tail keeps its last 4,000 units: a cut must not start on half an emoji.
+  child.emit('stderr', 'a📅' + 'x'.repeat(3999));
+  assert.ok(!/^[\uDC00-\uDFFF]/.test(acp.stderr), 'the kept tail starts on a whole character');
   child.stdout.write('{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn","usage":{"totalTokens":42}}}\n');
   assert.deepEqual(await prompt, { stopReason: 'end_turn', usage: { totalTokens: 42 } });
   const u = new Updates({ text: () => {}, tool: () => {}, context: () => {} });

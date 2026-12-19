@@ -79,6 +79,14 @@ enum CardParts {
         }.joined(separator: "\n")
     }
 
+    /// An option's reply with the form's filled values in front (web/cardparts.ts `replyWithFields`): a pick on a card
+    /// with fields sends what was typed in them too.
+    static func replyWithFields(_ labels: [String], _ values: [String], _ reply: String) -> String {
+        let filled = labels.indices.filter { i in !(i < values.count ? values[i] : "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !filled.isEmpty else { return reply }
+        return fieldsReply(filled.map { labels[$0] }, filled.map { values[$0] }) + "\n" + reply
+    }
+
     private static let quotePrefix = try! NSRegularExpression(pattern: "^(?:>\\s*)+")
     private static let listPrefix = try! NSRegularExpression(pattern: "^(?:[-*+•]|\\d{1,3}[.)])\\s+")
 

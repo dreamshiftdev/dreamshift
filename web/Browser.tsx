@@ -177,7 +177,7 @@ export function ServerBrowser({
     setAgentCur((prev) => {
       const sx = typeof a.x === 'number' ? r.left - sr.left + (a.x / page.current.w) * r.width : prev?.sx ?? sr.width / 2;
       const sy = typeof a.y === 'number' ? r.top - sr.top + (a.y / page.current.h) * r.height : prev?.sy ?? sr.height / 2;
-      return { ...a, text: a.kind === 'text' ? (prev?.kind === 'text' && prev.text ? (prev.text + (a.text ?? '')).slice(-30) : a.text) : undefined, sx, sy, n: (prev?.n ?? 0) + (a.kind === 'press' ? 1 : 0) };
+      return { ...a, text: a.kind === 'text' ? (prev?.kind === 'text' && prev.text ? (prev.text + (a.text ?? '')).slice(-30).replace(/^[\uDC00-\uDFFF]/, '') : a.text) : undefined, sx, sy, n: (prev?.n ?? 0) + (a.kind === 'press' ? 1 : 0) };
     });
     if (agentTimer.current) clearTimeout(agentTimer.current);
     agentTimer.current = setTimeout(() => setAgentCur(null), 4000);

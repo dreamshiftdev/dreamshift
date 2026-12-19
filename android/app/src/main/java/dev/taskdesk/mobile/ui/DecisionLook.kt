@@ -75,9 +75,9 @@ fun CardTag(text: String, icon: ImageVector? = null, tone: TagTone = TagTone.pla
 
 /** One list of rows with hairlines between them (the stack's option list). */
 @Composable
-fun DecisionRows(content: @Composable ColumnScope.() -> Unit) {
+fun DecisionRows(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp)), content = content)
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp)), content = content)
 }
 
 /** The hairline between two rows. */

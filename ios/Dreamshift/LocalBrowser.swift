@@ -841,6 +841,9 @@ private struct PreviewLoadError: LocalizedError {
     private var generation = 0
     /// The page failed for a reason that passes once the node is back: it loads again then (`nodeMayBeBack`).
     private var reloadWhenBack = false
+    /// Tries left to bring a listener back by itself: the system closes a suspended app's listening sockets, and the
+    /// page then only says "could not connect" until the listeners are asked again (they start again on the same port).
+    private var connectRetries = 2
     /// A page's <video> or <audio> with sound holds the app's audio session while it plays, so it is heard also with
     /// the silent switch on (the web view plays through the app's session; MediaAudio, #1271).
     private let sound: VideoSound
@@ -894,6 +897,7 @@ private struct PreviewLoadError: LocalizedError {
     /// Opens `t` once (the view appears again after a push back), or again when asked (the start page button).
     func open(_ t: PreviewTarget, again: Bool = false) {
         if !again, opened == t, view.url != nil, !awayFrom(t) { return }
+        connectRetries = 2
         opened = t
         load(t)
     }
@@ -993,9 +997,19 @@ private struct PreviewLoadError: LocalizedError {
         guard opened != nil, let api, api.pairing.mesh != nil, !ports.isEmpty || reloadWhenBack else { return }
         Task { [weak self] in
             do { try await api.ready(within: 20) } catch { return }
-            guard let self, self.reloadWhenBack else { return }
-            self.reload()
+            guard let self else { return }
+            if self.reloadWhenBack { self.reload() } else { await self.reviveListeners() }
         }
+    }
+
+    /// The app is back in front: ask the listeners for their ports again (one the system closed starts again on the
+    /// same port, or on another one), so the page's later requests (a video's next range) do not hit a dead socket.
+    /// When a port or token is not the same any more, the start page loads anew.
+    private func reviveListeners() async {
+        guard let opened else { return }
+        let before = (ports, shareTokens)
+        guard let start = try? await resolve(opened) else { return }
+        if before.0 != ports || before.1 != shareTokens { view.load(URLRequest(url: start)) }
     }
 
     /// The person left the page the agent opened (another page, not only another #anchor).
@@ -1022,7 +1036,7 @@ private struct PreviewLoadError: LocalizedError {
 
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(e) }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { fail(e) }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { failed = nil; silence() } // a new page plays nothing yet
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { failed = nil; connectRetries = 2; silence() } // a new page plays nothing yet
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { silence() }
 
     /// Only the listeners' own ports load from the phone's loopback (another port, or another loopback name, is
@@ -1096,6 +1110,15 @@ private struct PreviewLoadError: LocalizedError {
         if ns.domain == NSURLErrorDomain, [NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
                                            NSURLErrorNotConnectedToInternet].contains(ns.code), opened != nil, !ports.isEmpty {
             reloadWhenBack = true
+            // The listener's socket may be gone (the app was suspended): ask for it again, which starts it again.
+            if connectRetries > 0 {
+                connectRetries -= 1
+                Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    self?.reload()
+                }
+                return
+            }
         }
         failed = e.localizedDescription
     }

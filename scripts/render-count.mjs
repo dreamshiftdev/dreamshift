@@ -256,11 +256,21 @@ async function main() {
     }
   } finally {
     await close().catch(() => {});
+    // The server still writes into its data folder while it shuts down: wait for it to exit (at most 5 s), and a
+    // cleanup that still races it only leaves the temp folder behind, it never fails the check (ENOTEMPTY in CI).
+    const exited = child.exitCode !== null ? Promise.resolve() : new Promise((r) => child.once('exit', r));
     child.kill();
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
     fake.close?.();
   }
   console.log(JSON.stringify(results));
-  if (!failed) fs.rmSync(data, { recursive: true, force: true });
+  if (!failed) {
+    try {
+      fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (e) {
+      console.error(`render-count: left ${data} behind (${e.code || e.message})`);
+    }
+  }
   process.exit(failed ? 1 : 0);
 }
 

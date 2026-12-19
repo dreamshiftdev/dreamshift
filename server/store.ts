@@ -1,6 +1,7 @@
 // Tasks and their chat events, kept as plain files in ~/.taskdesk.
 import type { CardQuestion } from './cardqa.ts';
 import type { Stack } from './stack.ts';
+import type { WakeRecord } from './wakeups.ts';
 import { stackWaits } from './stack.ts';
 import type { Traits } from '../web/modeloptions.ts';
 import { unpublishTask } from './publish.ts';
@@ -171,6 +172,10 @@ export type Task = {
   commands?: SessionCommand[];
   /** Set while the task waits for the usage limit (pending 'limit'). */
   limitResetsAt?: number | null;
+  /** When the chat goes on by itself after a failed or limited turn, and the tries in a row of each retry ladder
+   *  (wakeups.ts): the crash retry, the end of a provider's short pause or usage limit, the way back to the provider it
+   *  left. The service's own state, kept across a restart; the apps read the limit fields above. Only the service reads it. */
+  wakeups?: WakeRecord | null;
   /** Providers that failed a turn of this task, skipped by every automatic move: until a time after an error that can
    * pass, null (for good) after one that cannot or in the failed-turn wait, until a turn runs there again. */
   providerRetryAt?: Record<string, number | null> | null;

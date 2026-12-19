@@ -135,7 +135,10 @@ test('a local connector: one shared process; every client gets its own initializ
     const batch = await (await post(url, [{ jsonrpc: '2.0', id: 'l', method: 'tools/list' }, { jsonrpc: '2.0', method: 'notifications/x' }])).json()
     assert.equal(batch.length, 1)
     assert.equal(batch[0].result.tools[0].name, 'echo')
-    assert.equal((await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } })).status, 405, 'no server stream for local connectors')
+    const ac = new AbortController()
+    const stream = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}`, accept: 'text/event-stream' }, signal: ac.signal })
+    assert.equal(stream.status, 200, 'a server stream for its notifications (gateway-listchanged.test.mjs)')
+    ac.abort()
     assert.equal(fs.readFileSync(STARTS, 'utf8').trim().split('\n').length, 1, 'one process for all clients')
   } finally {
     await g.close()
@@ -726,11 +729,12 @@ test('gateway login: an OAuth app of your own (no registration; its secret from 
   await assert.rejects(gw.startLogin('own', { redirect: 'https://x.example.com/cb', f }), /secret is not stored: taskdesk secret set OWN_OAUTH_CLIENT_SECRET/)
   const store = path.join(process.env.TASKDESK_KIT_HOME, 'secrets.json')
   const before = fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, 'utf8')) : {}
-  fs.writeFileSync(store, JSON.stringify({ ...before, taskdesk: { ...(before.taskdesk ?? {}), OWN_OAUTH_CLIENT_SECRET: 'shh' } }))
+  fs.writeFileSync(store, JSON.stringify({ ...before, taskdesk: { ...(before.taskdesk ?? {}), OWN_OAUTH_CLIENT_SECRET: 'own.client.secret' } }))
   const st = await gw.startLogin('own', { redirect: 'https://x.example.com/cb', f })
   assert.equal(new URL(st.url).searchParams.get('client_id'), 'my-app')
   assert.ok(!calls.includes('/register'), 'no client registration')
-  assert.doesNotMatch(JSON.stringify(st), /shh/)
+  // Dots: no random PKCE value or state (base64url) can hold them, so a match always means the secret leaked.
+  assert.ok(!JSON.stringify(st).includes('own.client.secret'), 'the secret stays out of the login URL')
 })
 
 test('gateway login: a service that takes a client metadata document (CIMD) names it; the document address is the client id', async () => {

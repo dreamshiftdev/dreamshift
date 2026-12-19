@@ -102,9 +102,9 @@ enum MultiAsk {
 
 /// The pages of a several-questions card in the dock (web Dock.tsx DockPages): the question, its options as radio
 /// buttons or tick boxes and Other, then the decision stack's foot: Skip and Next / Submit, ← a tile per question →
-/// (answered ones filled, the shown one framed), and "Question 2 of 3". Other's text is typed in the chat's reply box
-/// (CardTarget "Your answer · …"): sending it writes it as that question's answer and moves on (or submits on the last
-/// one). Submit sends once.
+/// (answered ones filled, the shown one framed); "2 / 3" sits in the question's corner. Other's text is typed in the
+/// chat's reply box (CardTarget "Your answer · …"): sending it writes it as that question's answer and moves on (or
+/// submits on the last one). Submit sends once.
 struct DockPages: View {
     let event: ChatEvent
     let send: (String) -> Void
@@ -126,8 +126,15 @@ struct DockPages: View {
         let page = pages[idx]
         let st = states[safe: idx] ?? AskPageState()
         VStack(alignment: .leading, spacing: 10) {
-            Text(Markdown.inline(page.question)).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            // The question, and where the person is in the corner ("2 / 3").
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(Markdown.inline(page.question)).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(idx + 1) / \(pages.count)").font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                    .fixedSize()
+                    .accessibilityLabel(tr("Question {n} of {of}", ["n": idx + 1, "of": pages.count]))
+            }
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(page.options.enumerated()), id: \.offset) { k, o in
                     row(page, st, k, label: o.label, description: o.description)
@@ -213,7 +220,6 @@ struct DockPages: View {
                 tiles(idx)
                 navButton("chevron.right", label: tr("Next question"), off: last) { go(idx + 1) }
             }
-            Text(tr("Question {n} of {of}", ["n": idx + 1, "of": pages.count])).font(.caption).foregroundStyle(Palette.inkMuted)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 10)

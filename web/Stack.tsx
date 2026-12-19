@@ -464,6 +464,22 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
     <div ref={root} className="dock-card stack-card" aria-label={tr("Decision stack")}>
       <div className="stack-head">
         <span className="stack-title">{effectiveStack.title}</span>
+        {/* Where the person is, in the corner: "4 / 14" (the tiles show each card's state; the counts are its tooltip),
+            or the decisions that wait to go out. */}
+        <span className="stack-count" role="status" aria-live="polite" data-tip={status}>
+          {sending ? (
+            <>
+              <GraceCountdown dueAt={dueAt} flushing={flushing} />
+              <Button size="sm" variant="ghost" disabled={flushing || anyInFlight} onClick={() => void flushNow()} kbd="⇧↵" tip={tr("Send queued decisions to the agent right away")}>
+                {tr("Send now")}
+              </Button>
+            </>
+          ) : monitorMode ? (
+            tr("All decided")
+          ) : pos ? (
+            `${pos.n} / ${pos.of}`
+          ) : null}
+        </span>
         {!anyInFlight && (
           <CloseX className="stack-close" label={tr("Close decision stack")} tip={tr("Close without deciding the rest")} onClick={() => void closeStack()} />
         )}
@@ -587,20 +603,6 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
           <IconButton onClick={() => navigate(1)} label={tr("Next card")} tip={`${tr("Next card")} · →`} aria-keyshortcuts="ArrowRight">
             <I.chevron />
           </IconButton>
-        </div>
-        <div className="stack-status" role="status" aria-live="polite">
-          <span>{status}</span>
-          {sending && (
-            <>
-              <span>
-                {" · "}
-                <GraceCountdown dueAt={dueAt} flushing={flushing} />
-              </span>
-              <Button size="sm" variant="ghost" disabled={flushing || anyInFlight} onClick={() => void flushNow()} kbd="⇧↵" tip={tr("Send queued decisions to the agent right away")}>
-                {tr("Send now")}
-              </Button>
-            </>
-          )}
         </div>
       </div>
     </div>

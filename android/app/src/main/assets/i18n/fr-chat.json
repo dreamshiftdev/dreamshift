@@ -727,5 +727,9 @@
   "Start chat": "Démarrer la discussion",
   "Do it here": "Faire ici",
   "Start it as a chat of its own, in the same folder": "Le lancer comme un chat à part, dans le même dossier",
-  "Keep it in this chat: the agent does it here": "Le garder dans ce chat : l’agent le fait ici"
+  "Keep it in this chat: the agent does it here": "Le garder dans ce chat : l’agent le fait ici",
+  "Field {n} of {of} · {label}": "Champ {n} sur {of} · {label}",
+  "Field {n} of {of}": "Champ {n} sur {of}",
+  "Type it in the reply box": "Écris-le dans le champ de saisie",
+  "Form": "Formulaire"
 }

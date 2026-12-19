@@ -270,7 +270,7 @@ export function newCommands(run: Record<string, string[]>, skip: string[] = []):
   return Object.entries(run)
     .filter(([n, a]) => !skip.includes(n) && a.length > 0 && !!a[0] && !known.has(a.join('\u0000')))
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([n, a]) => `${n}: ${a.slice(0, 40).map((x) => shownArg(x.slice(0, 300))).join(' ')}`.slice(0, 300));
+    .map(([n, a]) => clip(`${n}: ${a.slice(0, 40).map((x) => shownArg(clip(x, 300))).join(' ')}`, 300));
 }
 
 /** The kit's names, or 'old' when that line is no JSON of ours (a command line from before `_export-bundle`). */
