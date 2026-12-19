@@ -141,7 +141,7 @@ import { LiveAccesses, endLive, useLiveAccesses } from "./LiveAccess.tsx";
 import { liveLine, liveName } from "./liveaccess.ts";
 import { clock as approvalClock } from "./approval.ts";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
-import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
+import { connectPrompt, type BriefEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
@@ -5763,6 +5763,24 @@ export function App() {
         run: () => setConnectors(true),
       },
       {
+        id: "connector-search",
+        label: tr("Connect a service…"),
+        group: "Dreamshift",
+        keys: "⇧ M, /",
+        hint: tr("Search the whole catalog: Dreamshift's setups, your team's and the MCP registries"),
+        // Opens Connectors and puts the focus into the catalog's search once it is there.
+        run: () => {
+          setConnectors(true);
+          let tries = 0;
+          const focus = () => {
+            const f = document.querySelector<HTMLInputElement>(".cc-bar input");
+            if (f) f.focus();
+            else if (++tries < 30) setTimeout(focus, 100);
+          };
+          setTimeout(focus, 0);
+        },
+      },
+      {
         id: "connector-github",
         label: tr("GitHub: sign-in and repositories…"),
         group: "Dreamshift",
@@ -7227,7 +7245,7 @@ export function App() {
   );
   // A task that connects one service for the person (a key, an own OAuth app, an account, a failed sign-in, or every
   // Connect on a computer on its own); it opens at once.
-  const connectByAgent = (e: CatalogEntry, failed?: string) => {
+  const connectByAgent = (e: BriefEntry, failed?: string) => {
     return api
       .create({ prompt: connectPrompt(e, { shared: mp, failed }), cwd: "~", model: "" })
       .then((t) => {
@@ -7246,7 +7264,7 @@ export function App() {
           server={server && !mp}
           onGithub={mp ? undefined : () => setSettings("connector-github")}
           onGithubSignIn={githubSignIn}
-          onConnect={mp ? undefined : (e) => connectByAgent(e)}
+          onConnect={mp ? undefined : (e, failed) => connectByAgent(e, failed)}
           onTerminal={(id, label) => {
             // The page closes for the terminal's sheet (it would cover it), like `startTermFromSettings` does;
             // this one is a terminal that already exists, so there is nothing to bring back.
