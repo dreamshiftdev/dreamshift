@@ -428,5 +428,9 @@
   "Your AI account": "Dein KI-Konto",
   "encrypted": "verschlüsselt",
   "prompts only": "nur Prompts",
-  "Only you own your data": "Nur dir gehören deine Daten"
+  "Only you own your data": "Nur dir gehören deine Daten",
+  "Server Security: a firewall that lets in only what Dreamshift needs, security updates (others after a safety delay), an hourly scan of what the internet reaches, and optionally a bot that fixes what matters. No guarantee: you stay responsible for your server.": "Server-Sicherheit: eine Firewall, die nur durchlässt, was Dreamshift braucht, Sicherheitsupdates (andere nach einer Sicherheitsfrist), stündlich ein Scan, was aus dem Internet erreichbar ist, und auf Wunsch ein Bot, der behebt, was wichtig ist. Keine Garantie: Du bleibst für deinen Server verantwortlich.",
+  "Agents on the server can run things on your computer (Mac, Windows or Linux). The desktop app sets this up by itself once it is connected to this server.": "Agenten auf dem Server können Dinge auf deinem Computer ausführen (Mac, Windows oder Linux). Die Desktop-App richtet das von selbst ein, sobald sie mit diesem Server verbunden ist.",
+  "Only if you want it: agents use apps on your computer in the background, without taking your mouse. Off in Settings › Your computer › Computer use. After your yes, the desktop app on your computer installs it and keeps it up to date.": "Nur wenn du es willst: Agents nutzen Apps auf deinem Computer im Hintergrund, ohne deine Maus zu nehmen. Aus unter Einstellungen › Dein Computer › Computersteuerung. Nach deinem Ja installiert die Desktop-App auf deinem Computer Cua Driver und hält ihn aktuell.",
+  "Speech to text": "Sprache zu Text"
 }

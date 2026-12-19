@@ -159,7 +159,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Show steps',
       steps: [
         `Download the desktop app for your computer: ${DESKTOP_DOWNLOADS}. It updates itself.`,
-        'With a server: on the first start paste your server\'s invite link (taskdesk://join?…; a new one: Settings › Environments › Add › Add computer, C; on a Mac the welcome tour\'s first screen, "I already have a server › Dreamshift is already on it", or File › Server › Add Server…).',
+        'With a server: on the first start paste your server\'s invite link (taskdesk://join?…; a new one: Settings › Environments › Add › Add computer, C; the app\'s first screen, "I already have a server › Dreamshift is already installed on my server", or File › Server › Add Server…).',
         'The item ticks itself the first time the app opens Dreamshift.',
       ],
     },
@@ -336,7 +336,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Open Your computer',
       steps: [
         `Install the desktop app on the computer: ${DESKTOP_DOWNLOADS}.`,
-        'Make an invite link here (Settings › Environments › Add › Add computer) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, "I already have a server › Dreamshift is already on it", or File › Server › Add Server…).',
+        'Make an invite link here (Settings › Environments › Add › Add computer) and paste it on the app\'s first screen ("I already have a server › Dreamshift is already installed on my server", or File › Server › Add Server…).',
         'Connecting is your OK: the app connects the computer as yours while it is open, Settings › Your computer (⇧D) shows it. On Windows and Linux the app also asks once per chat before an agent runs something there.',
       ],
     },

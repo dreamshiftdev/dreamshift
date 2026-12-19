@@ -450,5 +450,8 @@
   "Your AI account": "Votre compte d’IA",
   "encrypted": "chiffré",
   "prompts only": "prompts uniquement",
-  "Only you own your data": "Vous seul possédez vos données"
+  "Only you own your data": "Vous seul possédez vos données",
+  "Server Security: a firewall that lets in only what Dreamshift needs, security updates (others after a safety delay), an hourly scan of what the internet reaches, and optionally a bot that fixes what matters. No guarantee: you stay responsible for your server.": "Sécurité du serveur : un pare-feu qui ne laisse passer que ce dont Dreamshift a besoin, les mises à jour de sécurité (les autres après un délai de sécurité), une analyse toutes les heures de ce qui est accessible depuis Internet et, si vous le souhaitez, un bot qui corrige ce qui compte. Aucune garantie : vous restez responsable de votre serveur.",
+  "Agents on the server can run things on your computer (Mac, Windows or Linux). The desktop app sets this up by itself once it is connected to this server.": "Les agents du serveur peuvent exécuter des actions sur votre ordinateur (Mac, Windows ou Linux). L’application de bureau le configure d’elle-même dès qu’elle est connectée à ce serveur.",
+  "Only if you want it: agents use apps on your computer in the background, without taking your mouse. Off in Settings › Your computer › Computer use. After your yes, the desktop app on your computer installs it and keeps it up to date.": "Seulement si vous le souhaitez : les agents utilisent les applications de votre ordinateur en arrière-plan, sans prendre votre souris. Désactivable dans Paramètres › Votre ordinateur › Contrôle de l’ordinateur. Après votre accord, l’application de bureau sur votre ordinateur l’installe et le maintient à jour."
 }

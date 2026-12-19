@@ -351,3 +351,16 @@ test('keep awake on a local install is done only once this computer allows it (t
   assert.deepEqual(localAwakeState({ on: true, ready: false }), { ok: false, detail: 'Needs a one-time step on your computer' });
   assert.deepEqual(localAwakeState({ on: false, ready: true }), { ok: false });
 });
+
+test('every checklist title and text a server shows has German, Spanish and French (the web shows title, about and the manual steps, the phones title, about and `phone`)', async () => {
+  // @ts-ignore: plain .mjs script
+  const { dictOf } = await import('../scripts/i18n-phone-scan.mjs');
+  const web: Record<string, Record<string, string>> = { de: (await import('../web/i18n/de.ts')).DE, es: (await import('../web/i18n/es.ts')).ES, fr: (await import('../web/i18n/fr.ts')).FR };
+  const items = itemsFor('server');
+  // The web also shows each item's manual path (its button and steps) on both kinds of install; the phones do not.
+  const shown = (phone: boolean) => [...new Set([...items.flatMap((i) => [i.title, i.about, phone ? (i.phone ?? '') : '']), ...(phone ? [] : [...items, ...itemsFor('mac')].flatMap((i) => [i.manual.label, ...i.manual.steps]))].filter(Boolean))];
+  const missing = ['de', 'es', 'fr'].flatMap((code) =>
+    ([['web', web[code], shown(false)], ['ios', dictOf('ios', code), shown(true)], ['android', dictOf('android', code), shown(true)]] as [string, Record<string, string>, string[]][]).flatMap(([app, dict, texts]) => texts.filter((t) => !(t in dict)).map((t) => `${app} ${code}: ${t.slice(0, 60)}`)),
+  );
+  assert.deepEqual(missing, []);
+});
