@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent, KitConnector, Task } from './api.ts';
-import { answeredBy, authorOf, canDo, connectorState, filterTasks, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, showRowOwner, sortByRank, teammateNote } from './team.ts';
+import { answeredBy, authorOf, canDo, connectorState, filterTasks, initial, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, showRowOwner, sortByRank, teammateNote } from './team.ts';
 
 const people = [
   { id: 'ana', name: 'Ana', admin: true, color: '#3b82f6' },
@@ -15,6 +15,13 @@ const single = () => setMe({ person: null, multiplayer: false });
 const task = (id: string, owner?: string) => ({ id, owner, title: `Task ${id}` }) as Task;
 const ev = (e: Partial<ChatEvent> & { kind: ChatEvent['kind'] }, id: string): ChatEvent => ({ id, at: 0, ...e }) as ChatEvent;
 
+test('an avatar initial is one character, also one outside the basic plane', () => {
+  setMe({ person: 'ana', multiplayer: true, people: [...people, { id: 'emo', name: '🎉 Alex', admin: false }, { id: 'astral', name: '\u{10400}lex', admin: false }] });
+  assert.equal(initial('emo'), '🎉');
+  assert.equal(initial('astral'), '\u{10400}');
+  assert.equal(initial('ana'), 'A');
+  single();
+});
 test('single-user: everything is mine and allowed, the filter shows all', () => {
   single();
   const list = [task('a', 'ana'), task('b', 'ben'), task('c')];
