@@ -209,6 +209,7 @@ final class ChatScenarioUITests: XCTestCase {
         XCTAssertGreaterThan(box.frame.height, singleHeight * 2.2, "multi-line reply box expands instead of overflowing its 1-line capsule")
         let send = app.buttons["composer-send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), "Send button visible")
+        XCTAssertLessThanOrEqual(box.frame.maxY, send.frame.maxY + 1, "the typed lines stay inside the reply box's pill")
         send.tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-input") { events in
             let answered = events.contains { ($0["id"] as? String) == "ci2" && ($0["answered"] as? Bool) == true }
@@ -217,6 +218,32 @@ final class ChatScenarioUITests: XCTestCase {
         }
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertLessThan(box.frame.height, singleHeight * 1.4, "reply box shrinks back to one line after send")
+        app.terminate()
+    }
+
+    /// Little room above the keyboard (a phone turned sideways, an iPad in landscape with the keyboard up): four lines
+    /// typed into the reply box stay inside its pill. Before, the chat and the bottom bar split the room, the pill shrank
+    /// to one line and the four lines ran out of it above (over the model chip) and below (behind the keyboard).
+    func testComposerMultilineWithLittleRoom() throws {
+        let h = try harness()
+        let app = launch(task: "canary-ask-input", pair: h.pair)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(findText(app, containing: "Canary: type the code").waitForExistence(timeout: 20), "ask-input card visible")
+        waitUntilSettled(app)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 1)
+        let box = app.textFields["composer-input"]
+        XCTAssertTrue(box.waitForExistence(timeout: 10), "reply box visible")
+        let singleHeight = box.frame.height
+        typeInto(box, in: app, text: "Little room first line\nSecond line\nThird line\nFourth line")
+        Thread.sleep(forTimeInterval: 0.5)
+        attach(app, "scenario-composer-multiline-landscape")
+        let send = app.buttons["composer-send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "Send button visible")
+        XCTAssertGreaterThan(box.frame.height, singleHeight * 2.2, "the reply box shows several lines")
+        // The send button sits at the bottom of the reply row, level with the pill's bottom edge: the text inside the
+        // pill ends above it. Text that ran out of a one-line pill ended far below it.
+        XCTAssertLessThanOrEqual(box.frame.maxY, send.frame.maxY + 1, "the typed lines stay inside the reply box's pill")
         app.terminate()
     }
 
