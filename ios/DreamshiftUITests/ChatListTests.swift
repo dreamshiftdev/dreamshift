@@ -27,14 +27,17 @@ final class ChatListTests: XCTestCase {
         guard let root = try? app.snapshot() else { return [:] }
         let screen = root.frame
         var identified: XCUIElementSnapshot?
+        var scrolls: [XCUIElementSnapshot] = []
         func find(_ e: XCUIElementSnapshot) {
             if e.identifier == "chatList", (e.elementType == .collectionView || e.elementType == .scrollView) {
                 identified = e
             }
+            if e.elementType == .scrollView || e.elementType == .collectionView { scrolls.append(e) }
             e.children.forEach(find)
         }
         find(root)
-        guard let chat = identified else { return [:] }
+        // The stack list (`-chatListLazy 0`) has no `chatList` id: its chat is the tallest scroll view.
+        guard let chat = identified ?? scrolls.max(by: { $0.frame.height < $1.frame.height }) else { return [:] }
         var seen: [String: CGFloat] = [:]
         var twice = Set<String>()
         func walk(_ e: XCUIElementSnapshot) {
@@ -120,33 +123,44 @@ final class ChatListTests: XCTestCase {
         XCTAssertGreaterThan(same, 0)
     }
 
-    // T10: Scrolling up through rows not measured yet moves the text exactly with the finger. Rows that come into
-    // view at the top are measured then; their size change must go upward, never push the rows in view.
-    func testT10ScrollUpMovesWithFinger() {
-        let app = launchLazy(["-demoLong", "1", "-demoLongCount", "230", "-demoOpen", "t9"])
-        openLong(app)
+    // T10: Scrolling up through rows not measured yet moves the text exactly with the finger, every drag the same.
+    // Rows that come into view at the top are measured then; their size change must go upward, never push the rows
+    // in view. Run at the middle of the screen (on the messages) and at the left edge (beside them), and in the old
+    // stack list for comparison.
+    func testT10ScrollUpMovesWithFinger() { checkScrollUp(list: "1", x: 0.5, name: "lazy-middle") }
+    func testT10bScrollUpBesideRows() { checkScrollUp(list: "1", x: 0.02, name: "lazy-edge") }
+    func testT10cScrollUpStack() { checkScrollUp(list: "0", x: 0.5, name: "stack-middle") }
+
+    private func checkScrollUp(list: String, x: CGFloat, name: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoApp", "1", "-chatListLazy", list, "-demoLong", "1", "-demoLongCount", "230", "-demoOpen", "t9"]
+        app.launch()
+        let box = app.textFields["composer-input"]
+        XCTAssertTrue(box.waitForExistence(timeout: 30), "long chat opened")
         let w = app.windows.firstMatch
         let dragPt = w.frame.height * 0.25
         var shifts: [CGFloat] = []
+        var spreads: [CGFloat] = []
         for _ in 0 ..< 6 {
             let before = visibleTexts(app)
-            dragUp(app, amount: 0.25)
+            w.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.35))
+                .press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(1)
             let after = visibleTexts(app)
             let deltas = before.compactMap { label, y in after[label].map { $0 - y } }.sorted()
             guard !deltas.isEmpty else { continue }
-            let median = deltas[deltas.count / 2]
-            // Every row in view moved together (no row jumped against the others).
-            XCTAssertLessThan((deltas.last ?? 0) - (deltas.first ?? 0), 4, "rows in view moved apart: \(deltas)")
-            shifts.append(median)
+            shifts.append(deltas[deltas.count / 2])
+            spreads.append((deltas.last ?? 0) - (deltas.first ?? 0))
         }
-        XCTAssertGreaterThanOrEqual(shifts.count, 4, "enough drags with rows seen before and after")
-        let sorted = shifts.sorted()
-        let mid = sorted[sorted.count / 2]
-        // The same drag moves the text by the same distance each time, about the finger's way.
+        print("T10 \(name): drag \(Int(dragPt)) pt, shifts \(shifts.map { Int($0) }), spreads \(spreads.map { Int($0) })")
+        XCTAssertGreaterThanOrEqual(shifts.count, 4, "\(name): enough drags with rows seen before and after")
+        guard !shifts.isEmpty else { return }
+        for sp in spreads { XCTAssertLessThan(sp, 4, "\(name): rows in view moved apart: \(spreads.map { Int($0) })") }
+        let mid = shifts.sorted()[shifts.count / 2]
         for s in shifts {
-            XCTAssertLessThan(abs(s - mid), 24, "a drag moved the text by \(Int(s)) pt, the others by about \(Int(mid)) pt: \(shifts.map { Int($0) })")
+            XCTAssertLessThan(abs(s - mid), 24, "\(name): shifts \(shifts.map { Int($0) }) for \(Int(dragPt)) pt drags")
         }
-        XCTAssertLessThan(abs(mid - dragPt), 48, "text moved \(Int(mid)) pt for a \(Int(dragPt)) pt drag")
+        XCTAssertLessThan(abs(mid - dragPt), 48, "\(name): text moved \(Int(mid)) pt for a \(Int(dragPt)) pt drag")
     }
 
     // T11: A slow drag away from the bottom (less than 0.5 pt per frame) leaves the bottom: the streaming text that
@@ -155,10 +169,11 @@ final class ChatListTests: XCTestCase {
         let app = launchLazy(["-demoLong", "1", "-demoOpen", "t9", "-demoStreamGrow", "3"])
         openLong(app)
         let w = app.windows.firstMatch
-        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40))
+        // Beside the rows (left margin): a slow start on a message is a long press that opens its menu.
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.40))
             .press(
-                forDuration: 0.3,
-                thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52)),
+                forDuration: 0.05,
+                thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.52)),
                 withVelocity: XCUIGestureVelocity(20),
                 thenHoldForDuration: 0.5
             )
