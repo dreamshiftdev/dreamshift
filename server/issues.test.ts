@@ -604,3 +604,46 @@ test('failed writes roll back the in-memory cache and keep Undo retryable', (t) 
   assert.equal(issues.restoreIssue('ann', seed.id).id, seed.id);
   assert.ok(issues.findIssue('ann', seed.id));
 });
+
+test('Undo restores a shared group with a teammate’s issues that the remover can no longer see', async () => {
+  const { callApi } = await import('./tools.ts');
+  const ctx = { person: 'ann', actor: { kind: 'person' as const, person: 'ann' } };
+  const g = issues.addGroup('ann', { name: 'Launch team', shared: true });
+  const own = issues.addIssue(ann, { title: 'Checklist', group: g.id });
+  const other = issues.addIssue(bob, { title: 'Release notes', group: g.id });
+  const key = other.key;
+  const result = await callApi(ctx, 'DELETE', `/api/issues/groups/${g.id}`);
+  assert.equal(result.status, 200);
+  const { undo } = result.body as { undo: string };
+  assert.equal(issues.findIssue('ann', other.id), undefined);
+  assert.throws(() => issues.restoreGroup('bob', undo), /no longer/);
+  const restored = await callApi(ctx, 'POST', '/api/issues/groups/restore', { undo });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(restored.body, g);
+  assert.equal(issues.findIssue('ann', own.id)?.group, g.id);
+  assert.equal(issues.findIssue('ann', other.id)?.group, g.id);
+  assert.equal(issues.findIssue('bob', other.id)?.key, key);
+  assert.throws(() => issues.restoreGroup('ann', undo), /no longer/);
+});
+
+test('Undo does not move back a reassigned issue or share a teammate’s private changes', () => {
+  const g = issues.addGroup('ann', { name: 'Group to restore', shared: true });
+  const privateGroup = issues.addGroup('bob', { name: 'Personal work', shared: false });
+  const moved = issues.addIssue(bob, { title: 'Moved', group: g.id });
+  const edited = issues.addIssue(bob, { title: 'Edited', group: g.id });
+  const undo = issues.removeGroup('ann', g.id);
+  issues.updateIssue(bob, moved.id, { group: privateGroup.id });
+  issues.updateIssue(bob, edited.id, { notes: 'Personal notes' });
+  issues.restoreGroup('ann', undo);
+  assert.equal(issues.findIssue('bob', moved.id)?.group, privateGroup.id);
+  assert.equal(issues.findIssue('ann', edited.id), undefined);
+});
+
+test('Undo never merges a removed group with a new group of the same name', () => {
+  const g = issues.addGroup('ann', { name: 'Reused name', shared: false });
+  const item = issues.addIssue(ann, { title: 'Original', group: g.id });
+  const undo = issues.removeGroup('ann', g.id);
+  issues.addGroup('ann', { name: g.name, shared: true });
+  assert.throws(() => issues.restoreGroup('ann', undo), /already in use/);
+  assert.equal(issues.findIssue('ann', item.id)?.group, undefined);
+});

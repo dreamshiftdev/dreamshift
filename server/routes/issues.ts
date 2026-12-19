@@ -3,6 +3,7 @@
 //   POST   /api/issues                        { title, notes?, status?, priority?, labels?, group?, assignee?, due?, remind? } → the issue
 //   POST   /api/issues/restore                { issue } puts a removed one back (Undo)
 //   POST   /api/issues/groups                 { name, color?, shared?, key? } → the group
+//   POST   /api/issues/groups/restore         { undo } from the group removal
 //   POST   /api/issues/groups/:id             { name?, color?, shared?, key? }
 //   DELETE /api/issues/groups/:id             its issues stay, without a group
 //   POST   /api/issues/labels                 { name, color?, was? } adds, recolours or renames (was) a label, only on the issues the caller sees
@@ -18,7 +19,7 @@
 import type { Router } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { json, jsonCached, readBody, route } from './router.ts';
-import { addGroup, addIssue, agentTodoRefusal, findIssue, meOf, listIssues, removeGroup, removeIssue, removeLabel, removedIssue, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
+import { addGroup, addIssue, agentTodoRefusal, findIssue, meOf, listIssues, removeGroup, removeIssue, removeLabel, removedIssue, restoreGroup, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
 import { NO_LINEAR_KEY, githubRepos, importCsv, importGithub, importLinear, importStatus, linearKeyFor, linearTeams, previewCsv, recordRun } from '../issueimport.ts';
 import { getPerson, isMultiplayer } from '../people.ts';
 import { tidyLater } from '../issuetidy.ts';
@@ -70,10 +71,14 @@ export function register(router: Router) {
       }
       if (parts[2] === 'groups') {
         if (parts.length === 3 && method === 'POST') return json(res, 200, addGroup(person, await readBody(req)));
+        if (parts.length === 4 && parts[3] === 'restore' && method === 'POST') {
+          const { undo } = await readBody(req);
+          return json(res, 200, restoreGroup(person, String(undo ?? '')));
+        }
         if (parts.length === 4 && method === 'POST') return json(res, 200, updateGroup(person, parts[3], await readBody(req)));
         if (parts.length === 4 && method === 'DELETE') {
-          removeGroup(person, parts[3]);
-          return json(res, 200, { ok: true });
+          const undo = removeGroup(person, parts[3]);
+          return json(res, 200, { ok: true, undo });
         }
         return json(res, 404, { error: 'Not found' });
       }

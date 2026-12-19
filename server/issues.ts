@@ -10,7 +10,7 @@ import { applyDueFields } from './duefields.ts';
 // the phone apps) read and write the same issues: "my to-dos" are the issues a person does themselves.
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast, eventsLoaded, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { isMultiplayer, listPeople } from './people.ts';
@@ -600,6 +600,13 @@ export function updateGroup(person: string | null, id: string, body: Record<stri
   return g;
 }
 
+// Once ungrouped, a teammate's issue may no longer be visible to the person undoing the removal.
+// Keep the original membership on the server, with the same Undo window as a deleted issue.
+const removedGroups = new Map<string, { group: Group; members: Map<string, string>; by: string; at: number }>();
+
+// A label rename can change an issue without changing its updatedAt.
+const memberVersion = (i: Issue) => createHash('sha256').update(JSON.stringify(i)).digest('hex');
+
 /** Removes a group; its issues stay, without a group (their keys stay as they are). */
 export function removeGroup(person: string | null, id: string) {
   const f = load();
@@ -610,9 +617,39 @@ export function removeGroup(person: string | null, id: string) {
     const others = f.issues.some((i) => i.group === id && i.creator !== me);
     if (others) throw new Error('Others have issues in this group: only the person who made it can remove it.');
   }
+  const now = Date.now();
+  for (const [key, r] of removedGroups) if (now - r.at > UNDO_MS) removedGroups.delete(key);
+  const undo = randomUUID();
+  const members = new Map<string, string>();
   f.groups.splice(f.groups.indexOf(g), 1);
-  for (const i of f.issues) if (i.group === id) delete i.group;
+  for (const i of f.issues) {
+    if (i.group !== id) continue;
+    delete i.group;
+    members.set(i.id, memberVersion(i));
+  }
   save(f);
+  removedGroups.set(undo, { group: g, members, by: me, at: now });
+  return undo;
+}
+
+export function restoreGroup(person: string | null, undo: string): Group {
+  const me = meOf(person);
+  const kept = removedGroups.get(undo);
+  if (!kept || kept.by !== me || Date.now() - kept.at > UNDO_MS) throw new Error('This group can no longer be put back.');
+  const f = load();
+  const { group, members } = kept;
+  if (f.groups.length >= 60) throw new Error('At most 60 groups.');
+  if (f.groups.some((g) => g.id === group.id || g.key === group.key || (seesGroup(me, g) && g.name.toLowerCase() === group.name.toLowerCase()))) {
+    throw new Error('The group name or key is already in use.');
+  }
+  f.groups.push(group);
+  // Leave moved issues alone, and don't share edits made while a to-do was private.
+  for (const i of f.issues) {
+    if (!i.group && members.has(i.id) && members.get(i.id) === memberVersion(i)) i.group = group.id;
+  }
+  save(f);
+  removedGroups.delete(undo);
+  return group;
 }
 
 /** Labels are one list for the whole server, but a person changes them only on the issues they see: a rename or a

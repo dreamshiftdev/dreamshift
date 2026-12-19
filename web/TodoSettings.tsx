@@ -175,15 +175,10 @@ function GroupsBlock({ data, error, onReload, flash }: { data: IssueList | null;
     return undoable(f.name !== undefined && f.name !== g.name ? tr("Renamed the group “{name}”", { name: g.name }) : tr("Changed the group “{name}”", { name: g.name }), () => api.editIssueGroup(g.id, f), () => api.editIssueGroup(g.id, back).then(done)).then(done, (e: Error) => flash(e.message));
   };
   const remove = (g: IssueGroup) => {
-    const members = (data?.issues ?? []).filter((i) => i.group === g.id).map((i) => i.id);
     return undoable(
       tr("Removed the group “{name}”", { name: g.name }),
       () => api.deleteIssueGroup(g.id),
-      async () => {
-        const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: g.shared, key: g.key });
-        await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
-        done();
-      },
+      ({ undo }) => api.restoreIssueGroup(undo).then(done),
     ).then(() => (setOpen(null), done(), flash(tr("Removed the group “{name}”", { name: g.name }), { undo: true })), (e: Error) => flash(e.message));
   };
   const add = () => {

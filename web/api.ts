@@ -1113,7 +1113,8 @@ const rawApi = {
   restoreIssue: (issue: Pick<Issue, 'id'>) => call<Issue>('POST', '/api/issues/restore', { issue }),
   addIssueGroup: (fields: { name: string; color?: string; shared?: boolean; key?: string }) => call<IssueGroup>('POST', '/api/issues/groups', fields),
   editIssueGroup: (groupId: string, fields: { name?: string; color?: string; shared?: boolean; key?: string }) => call<IssueGroup>('POST', `/api/issues/groups/${groupId}`, fields),
-  deleteIssueGroup: (groupId: string) => call<{ ok: boolean }>('DELETE', `/api/issues/groups/${groupId}`),
+  restoreIssueGroup: (undo: string) => call<IssueGroup>('POST', '/api/issues/groups/restore', { undo }),
+  deleteIssueGroup: (groupId: string) => call<{ ok: boolean; undo: string }>('DELETE', `/api/issues/groups/${groupId}`),
   setIssueLabel: (fields: { name: string; color?: string; was?: string }) => call<IssueLabel>('POST', '/api/issues/labels', fields),
   deleteIssueLabel: (name: string) => call<{ ok: boolean }>('DELETE', `/api/issues/labels/${encodeURIComponent(name)}`),
   /** Every open Linear issue, once (again: only the new ones). The person only. */
