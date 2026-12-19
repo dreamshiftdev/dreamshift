@@ -190,7 +190,8 @@ final class ChatScenarioUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Scenario: ask-input — type "TYPED-9931" in reply box, tap Send, verify server receives answer.
+    /// Scenario: ask-input — type a multi-line reply with "TYPED-9931" in reply box, verify the box expands to fit
+    /// up to 4 lines (and shrinks back to 1 line after Send), and verify server receives answer.
     func testAskInputTypedAnswer() throws {
         let h = try harness()
         let app = launch(task: "canary-ask-input", pair: h.pair)
@@ -200,15 +201,22 @@ final class ChatScenarioUITests: XCTestCase {
         let box = app.textFields["composer-input"]
         XCTAssertTrue(box.waitForExistence(timeout: 10), "reply box visible")
         XCTAssertEqual(box.placeholderValue, "Code", "ask-input custom placeholder shown")
-        typeInto(box, in: app, text: "TYPED-9931")
+        let singleHeight = box.frame.height
+        let multiline = "TYPED-9931 first line in the reply box\nSecond line in the reply box\nThird line in the reply box\nFourth line in the reply box"
+        typeInto(box, in: app, text: multiline)
+        Thread.sleep(forTimeInterval: 0.3)
+        attach(app, "scenario-composer-multiline")
+        XCTAssertGreaterThan(box.frame.height, singleHeight * 2.2, "multi-line reply box expands instead of overflowing its 1-line capsule")
         let send = app.buttons["composer-send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), "Send button visible")
         send.tap()
         try waitForServerEvent(api: h.api, token: h.token, taskId: "canary-ask-input") { events in
             let answered = events.contains { ($0["id"] as? String) == "ci2" && ($0["answered"] as? Bool) == true }
-            let replied = events.contains { ($0["kind"] as? String) == "user" && (($0["text"] as? String) ?? "").contains("TYPED-9931") }
+            let replied = events.contains { ($0["kind"] as? String) == "user" && (($0["text"] as? String) ?? "").contains("TYPED-9931") && (($0["text"] as? String) ?? "").contains("Fourth line") }
             return answered && replied
         }
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertLessThan(box.frame.height, singleHeight * 1.4, "reply box shrinks back to one line after send")
         app.terminate()
     }
 

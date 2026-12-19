@@ -1875,29 +1875,27 @@ struct TaskChat: View {
                                      } : nil)
                         VStack(alignment: .leading, spacing: 2) {
                             ZStack(alignment: .topLeading) {
-                                if draft.isEmpty, !livePreview.isEmpty {
+                                if draftBox.look.empty, !livePreview.isEmpty {
                                     Text(livePreview)
                                         .font(.body).foregroundStyle(Palette.inkFaint)
                                         .lineLimit(1 ... 4).truncationMode(.head)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .allowsHitTesting(false)
                                 }
-                                TextField(livePreview.isEmpty ? placeholder : "", text: Binding(get: { draftBox.text }, set: { next in
-                                    let grew = next.count == draftBox.text.count + 1
-                                    draftBox.typed(next)
-                                    if grew && FolderRefRules.atTrigger(next) && store.api != nil && !store.offline && task?.incognito != true {
+                                ComposerTextField(
+                                    box: draftBox,
+                                    rev: draftBox.look.rev,
+                                    placeholder: livePreview.isEmpty ? placeholder : "",
+                                    canRefFolder: store.api != nil && !store.offline && task?.incognito != true,
+                                    onAtTrigger: {
                                         folderRefFromAt = true
                                         showFolderRef = true
                                     }
-                                }), axis: .vertical)
-                                    .lineLimit(1 ... 4)
-                                    // Up to 4 lines always show before the box scrolls: the full card above gives way, not the box.
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .focused($focused)
-                                    .pastesFiles(into: files, api: store.api, focused: focused)
-                                    .accessibilityIdentifier("composer-input")
+                                )
+                                .focused($focused)
+                                .pastesFiles(into: files, api: store.api, focused: focused)
                             }
-                            if !draft.isEmpty, !livePreview.isEmpty {
+                            if !draftBox.look.empty, !livePreview.isEmpty {
                                 Text(livePreview)
                                     .font(.body).foregroundStyle(Palette.inkFaint)
                                     .lineLimit(1 ... 4).truncationMode(.head)
@@ -3468,6 +3466,52 @@ struct DraftObserving<Content: View>: View {
     @ObservedObject var box: DraftBox
     @ViewBuilder var content: () -> Content
     var body: some View { content() }
+}
+
+/// The reply box's vertical TextField: keeps its own `@State` text so SwiftUI resizes the 1–4 line field on every edit
+/// (typing, Return, paste, third-party keyboard dictation) without rebuilding the surrounding composer or chat, and
+/// picks up changes from outside the field (`DraftBox.Look.rev`: send, attachment `#n` / `@folder` chips, dictation).
+private struct ComposerTextField: View {
+    let box: DraftBox
+    let rev: Int
+    let placeholder: String
+    let canRefFolder: Bool
+    let onAtTrigger: () -> Void
+    @State private var text: String
+
+    init(box: DraftBox, rev: Int, placeholder: String, canRefFolder: Bool, onAtTrigger: @escaping () -> Void) {
+        self.box = box
+        self.rev = rev
+        self.placeholder = placeholder
+        self.canRefFolder = canRefFolder
+        self.onAtTrigger = onAtTrigger
+        _text = State(initialValue: box.text)
+    }
+
+    var body: some View {
+        TextField(placeholder, text: $text, axis: .vertical)
+            .lineLimit(1 ... 4)
+            // Up to 4 lines always show before the box scrolls: the full card above gives way, not the box.
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("composer-input")
+            .onAppear {
+                if text != box.text { text = box.text }
+            }
+            .onChange(of: text) { old, next in
+                guard next != box.text else { return }
+                let grew = next.count == old.count + 1
+                box.typed(next)
+                if grew && FolderRefRules.atTrigger(next) && canRefFolder {
+                    onAtTrigger()
+                }
+            }
+            .onChange(of: rev) { _, _ in
+                if text != box.text { text = box.text }
+            }
+            .onDisappear {
+                if text != box.text { box.typed(text) }
+            }
+    }
 }
 
 enum Drafts {
