@@ -195,7 +195,7 @@ test('the bridge forwards MCP lines to the Dreamshift endpoint with the token, a
       seen.push({ headers: req.headers, body });
       const m = JSON.parse(body);
       if (m.id === undefined) return void res.writeHead(202).end();
-      if (m.method === 'fail') return void res.writeHead(403).end('{"error":"Forbidden"}');
+      if (m.method === 'fail') return void res.writeHead(403).end(`${'a'.repeat(199)}📅tail`);
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'ask_user' }], echo: m.method } }, null, 2));
     });
   });
@@ -230,6 +230,8 @@ test('the bridge forwards MCP lines to the Dreamshift endpoint with the token, a
   const byId = Object.fromEntries(lines.map((l) => [String(l.id), l]));
   assert.equal((byId['1'].result as { echo: string }).echo, 'tools/list');
   assert.match((byId['2'].error as { message: string }).message, /Dreamshift: HTTP 403/);
+  // The upstream answer is cut at 200 for the message: a whole emoji, never half of one.
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test((byId['2'].error as { message: string }).message), 'no half of a surrogate pair');
   assert.equal(lines.length, 2);
 });
 
