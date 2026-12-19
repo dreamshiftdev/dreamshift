@@ -160,6 +160,9 @@ import { resolveClaude } from './claudebin.ts';
 import { heavyEngineEnv, heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 import { flushPending, startNoteFor, takePending, topicNoteFor } from './overlap.ts';
 
+/** Where a task goes after a turn that answered the person's question (stateBefore). */
+type AnswerState = ReturnType<typeof stateBefore>;
+
 /** Claude Code for the sessions: the one shared resolver (claudebin.ts), else the name on the PATH. */
 export const claudeBin = () => resolveClaude() ?? 'claude';
 const MAX_AUTO_TURNS = 8;
@@ -6426,7 +6429,17 @@ async function settleTurn(taskId: string, run: Run) {
       if (ev?.kind === 'user' && !ev.explain) patchEvent(taskId, id, { asks: true });
     }
     const back = stateBefore(run.before);
-    updateTask(taskId, back.status !== 'input' || !back.pending || (back.pending === 'ask' && !openAsks(taskId).length) ? { status: 'input', pending: 'reply' } : back);
+    const to: AnswerState = back.status !== 'input' || !back.pending || (back.pending === 'ask' && !openAsks(taskId).length) ? { status: 'input', pending: 'reply' } : back;
+    // The question came in the middle of work (no card or done card was waiting: "How far are you?", "Why did you stop?
+    // Can you fix it?") and the agent worked on in this turn: an answer that ends on the next step ("I check X now")
+    // must not end the work. Seen 2026-12-19 with Grok, which ends its turn after every answer: each status question
+    // stopped the chat. The orchestrator looks at the stop as at any other; when the agent only answered, the task goes
+    // back quietly. A plain answer without any tool call still goes back at once, with no orchestrator.
+    if (run.before.pending !== 'ask' && run.before.pending !== 'done' && workedAfter(getEvents(taskId), run.askedIds ?? [])) {
+      await judgeStop(taskId, undefined, to);
+      return;
+    }
+    updateTask(taskId, to);
     return;
   }
   // The person is chatting ("reply and wait"): the answer stays with them.
@@ -6467,14 +6480,26 @@ async function settleTurn(taskId: string, run: Run) {
   await judgeStop(taskId);
 }
 
+/** The agent called a tool after the person's message (`askedIds`): it worked in the turn, not only answered. Plan
+ *  updates and thoughts are no work. */
+export function workedAfter(events: readonly ChatEvent[], askedIds: readonly string[]): boolean {
+  const from = events.findLastIndex((e) => askedIds.includes(e.id));
+  if (from < 0) return false;
+  return events.slice(from + 1).some((e) => {
+    if (e.kind !== 'tool' || e.hidden) return false;
+    const t = e as unknown as { name?: string; quiet?: boolean };
+    return !t.quiet && t.name !== 'Thinking' && t.name !== 'TodoWrite';
+  });
+}
+
 /** Runs the post-turn orchestrator check for a plain-text stop, keeping `Task.judgingStop` on disk so a restart in the
  *  middle repeats the check instead of leaving the chat waiting. */
-async function judgeStop(taskId: string, resumedAt?: number) {
+async function judgeStop(taskId: string, resumedAt?: number, quietBack?: AnswerState) {
   const judgeStarted = Date.now();
   updateTask(taskId, { judgingStop: resumedAt ?? judgeStarted });
   // Service is already shutting down: skip spawning a new judge now; recover() will run this check after the restart.
   if (draining) return;
-  const message = await orchestrate(taskId, 'stop').catch((err) => {
+  const message = await orchestrate(taskId, 'stop', !!quietBack).catch((err) => {
     console.error(`[${taskId}] orchestrate failed:`, err instanceof Error ? err.message : String(err));
     return null;
   });
@@ -6496,8 +6521,9 @@ async function judgeStop(taskId: string, resumedAt?: number) {
     return;
   }
   if (!message) {
-    // The agent's text is its reply; no question card from Dreamshift. An open card of the agent stays.
-    updateTask(taskId, { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'reply', judgingStop: null });
+    // The agent's text is its reply; no question card from Dreamshift. An open card of the agent stays. An answer to
+    // the person's question goes back where the task was (quietBack).
+    updateTask(taskId, { ...(quietBack ?? { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'reply' }), judgingStop: null });
     return;
   }
   updateTask(taskId, { judgingStop: null });
@@ -6506,11 +6532,14 @@ async function judgeStop(taskId: string, resumedAt?: number) {
 }
 
 /** Ask the orchestrator about a stop. Returns the text for the agent, or null when the person must act (logged either way). */
-export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 'stop'): Promise<string | null> {
+/** `quiet`: the stop answered the person's question (settleTurn's question path): only a `continue` shows; an escalation
+ *  leaves no row, the answer is the person's to read. */
+export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 'stop', quiet = false): Promise<string | null> {
   const task = getTask(taskId);
   if (!task) return null;
   if (task.lastMode === 'wait') return null;
   if (task.autoTurns >= MAX_AUTO_TURNS) {
+    if (quiet) return null;
     addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `The agent stopped ${MAX_AUTO_TURNS} times in a row without you. Please look.` });
     return null;
   }
@@ -6534,6 +6563,7 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
     // The person answered, rewound or stopped while the orchestrator thought: their action wins.
     if (intervened()) return null;
     if (decision.action === 'escalate' || !decision.message.trim()) {
+      if (quiet) return null;
       // A plain reply that waits for the person's decision gets a card: the agent puts the question on one (once in a
       // row; when it stops with plain text again, the task just waits). Not in the messenger chat: there the plain
       // question already is the message (whatsappNote) and the person answers by writing; a card would send it twice.
@@ -6553,7 +6583,7 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[${taskId}] orchestrate failed:`, msg);
     try {
-      if (!(draining && situation === 'stop') && !intervened()) addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `Orchestrator failed: ${msg}` });
+      if (!quiet && !(draining && situation === 'stop') && !intervened()) addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `Orchestrator failed: ${msg}` });
     } catch {
       // Secondary logging failure must not keep the turn stuck on Working.
     }
