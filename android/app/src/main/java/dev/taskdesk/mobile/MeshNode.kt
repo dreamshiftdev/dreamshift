@@ -59,6 +59,9 @@ object MeshNode {
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Network reports go to Go one at a time, in the order the phone gave them: on the IO pool a "lost" and the next
+     *  network could overtake each other and leave the node waiting for a network it already has. */
+    private val tells = Dispatchers.IO.limitedParallelism(1)
     /** The app's no-backup files folder (`init`). */
     private var root: File? = null
     var engine: Engine = GoEngine
@@ -299,11 +302,14 @@ object MeshNode {
         lastGateway = if (usable) gateway else ""
         if (before == null || before == network) return
         // No node now (the app is in the background): only tell Go the interface for the next start.
-        if (runningFor == null) { scope.launch { runCatching { engine.networkChanged(lastIf, lastGateway) } }; return }
+        val to = engine
+        val tellIf = lastIf
+        val tellGateway = lastGateway
+        if (runningFor == null) { scope.launch(tells) { runCatching { to.networkChanged(tellIf, tellGateway) } }; return }
         lastChange = now
         ErrorLog.add("Dreamshift network: the phone's network changed (${if (usable) ifName.ifEmpty { "usable" } else "none"})")
-        scope.launch {
-            runCatching { engine.networkChanged(if (usable) ifName else "", if (usable) gateway else "") }
+        scope.launch(tells) {
+            runCatching { to.networkChanged(tellIf, tellGateway) }
             if (usable) changes.tryEmit(Unit)
         }
     }

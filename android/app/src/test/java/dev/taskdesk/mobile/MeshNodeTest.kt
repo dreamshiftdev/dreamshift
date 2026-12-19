@@ -40,7 +40,12 @@ class MeshNodeTest {
         }
         override fun stop() { stops++ }
         val told = mutableListOf<Pair<String, String>>()
-        override fun networkChanged(ifName: String, gateway: String) { synchronized(told) { told += ifName to gateway } }
+        /** Telling Go of a lost network ("") takes this long (ms). */
+        @Volatile var slowLost = 0L
+        override fun networkChanged(ifName: String, gateway: String) {
+            if (ifName.isEmpty() && slowLost > 0) Thread.sleep(slowLost)
+            synchronized(told) { told += ifName to gateway }
+        }
     }
 
     private lateinit var dir: File
@@ -163,6 +168,20 @@ class MeshNodeTest {
         assertEquals(0, fake.stops)
         assertEquals(node.secret, MeshNode.secretFor(a))
         watch.cancel()
+    }
+
+    /** Go hears the phone's networks in the order the phone reported them, also when telling it of one takes a
+     *  while: a lost network that is told after the next one would leave the node waiting for a network it has. */
+    @Test
+    fun networkChangesReachTheNodeInOrder() = runBlocking {
+        MeshNode.ensure(a, "k")
+        fake.slowLost = 300
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", "192.168.1.1", now = 1_000_000)
+        MeshNode.networkChanged("none", false, now = 1_000_000)
+        MeshNode.networkChanged("101|rmnet_data0|10.20.30.40", true, "rmnet_data0", "10.20.30.1", now = 1_000_000)
+        var waited = 0
+        while (synchronized(fake.told) { fake.told.size } < 2 && waited < 3000) { kotlinx.coroutines.delay(20); waited += 20 }
+        assertEquals(listOf("" to "", "rmnet_data0" to "10.20.30.1"), synchronized(fake.told) { fake.told.toList() })
     }
 
     /** A change while no node runs (the app was in the background) is still told to Go, and the next start names
