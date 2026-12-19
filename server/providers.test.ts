@@ -169,7 +169,7 @@ test("keyCommand: a Windows terminal runs the kit through node (cmd.exe has no s
   const { keyCommand } = await import('./providers.ts');
   const cmd = keyCommand('OPENROUTER_API_KEY');
   assert.ok(cmd.startsWith(`"${process.execPath}" "`), cmd);
-  assert.match(cmd, /bin[\\/]taskdesk" secret set OPENROUTER_API_KEY$/);
+  assert.match(cmd, /bin[\\/]dreamshift" secret set OPENROUTER_API_KEY$/);
   assert.doesNotMatch(cmd, /'/);
 });
 
