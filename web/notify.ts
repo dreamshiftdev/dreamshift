@@ -27,6 +27,15 @@ export function newInNeedsInput(input: Task[]): Task[] {
   return fresh;
 }
 
+function showNotification(title: string, options: NotificationOptions): Notification | null {
+  try {
+    return new Notification(title, options);
+  } catch {
+    // Permission can be granted even when this browser requires a service worker to show notifications.
+    return null;
+  }
+}
+
 /** A system notification for a task that newly needs the person while the tab is in the background; a click brings
  *  the tab forward and opens that task (`open`). Returns the tasks that are new in Needs you (for the chime). */
 export function notifyNew(input: Task[], open?: (id: string) => void): Task[] {
@@ -34,7 +43,8 @@ export function notifyNew(input: Task[], open?: (id: string) => void): Task[] {
   if (!fresh.length || canNotify() !== 'on' || !document.hidden) return fresh;
   const t = fresh[0];
   const more = fresh.length > 1 ? tr(' (+{n} more)', { n: fresh.length - 1 }) : '';
-  const n = new Notification(`${t.title}${more}`, { body: tr('Needs you: {why}', { why: tr(WHY[t.pending ?? ''] ?? 'needs you') }), tag: `taskdesk-${t.id}` });
+  const n = showNotification(`${t.title}${more}`, { body: tr('Needs you: {why}', { why: tr(WHY[t.pending ?? ''] ?? 'needs you') }), tag: `taskdesk-${t.id}` });
+  if (!n) return fresh;
   n.onclick = () => {
     window.focus();
     open?.(t.id);
@@ -47,7 +57,8 @@ export function notifyNew(input: Task[], open?: (id: string) => void): Task[] {
  *  background (true); otherwise false, and the app shows it as a toast. */
 export function notifyTeammate(text: string, taskId: string): boolean {
   if (canNotify() !== 'on' || !document.hidden) return false;
-  const n = new Notification(text, { tag: `taskdesk-mate-${taskId}` });
+  const n = showNotification(text, { tag: `taskdesk-mate-${taskId}` });
+  if (!n) return false;
   n.onclick = () => {
     window.focus();
     n.close();
