@@ -72,7 +72,11 @@ struct ChatListGeometry<ID: Hashable> {
     }
 
     var top: CGFloat { topInset + verticalPadding }
-    var bottom: CGFloat { verticalPadding }
+    /// More room under the newest row than above the oldest (the app's list sets it to `spacing + 1`): the old stack
+    /// list has its row spacing and a 1 pt end marker there, so the newest row rests at the same height above the
+    /// reply box in both lists.
+    var bottomGap: CGFloat = 0
+    var bottom: CGFloat { verticalPadding + bottomGap }
     var columnWidth: CGFloat { min(boundsWidth, maxReadableWidth) }
     var itemX: CGFloat { (boundsWidth - columnWidth) / 2 + horizontalPadding }
     var itemWidth: CGFloat { max(0, columnWidth - 2 * horizontalPadding) }
@@ -443,7 +447,11 @@ enum ChatListEstimate {
 /// and holds the anchor row still in `.hold` across self-sizing, batch updates and bounds changes.
 @MainActor
 final class ChatListLayout: UICollectionViewLayout {
-    private(set) var geometry = ChatListGeometry<AnyHashable>()
+    private(set) var geometry: ChatListGeometry<AnyHashable> = {
+        var g = ChatListGeometry<AnyHashable>()
+        g.bottomGap = g.spacing + 1
+        return g
+    }()
     var anchorMode: ChatListAnchorMode<AnyHashable> = .follow
     private var capturedAnchor: ChatListCapturedAnchor<AnyHashable>?
     private var capturedMaxY: CGFloat?

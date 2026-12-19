@@ -525,7 +525,7 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
 
     private func applyInsets(topInset: CGFloat) {
         let top = topInset + layout.geometry.verticalPadding
-        let bottom = layout.geometry.verticalPadding
+        let bottom = layout.geometry.bottom
         let insetChanged = abs(collectionView.contentInset.top - top) > 0.5 || abs(collectionView.contentInset.bottom - bottom) > 0.5
         if insetChanged {
             let captured = didInitialBottomPin
