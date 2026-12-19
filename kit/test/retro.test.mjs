@@ -125,3 +125,14 @@ test('ledger: counts patterns over days, a fixed pattern that comes back is regr
   assert.equal(led.patterns['merge-ok'].status, 'regressed')
   assert.ok(led.days['2026-11-21'])
 })
+
+test('ledger: an example cut at 160 never ends in half an emoji', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'retro-led-'))
+  fs.writeFileSync(path.join(d, 'e.jsonl'), JSON.stringify({ type: 'ask', task: 'a', at: 0, question: `${'q'.repeat(159)}📅tail`, reply: 'r' }) + '\n')
+  fs.writeFileSync(path.join(d, 'l.jsonl'), JSON.stringify({ i: 0, category: 'approval-predictable', avoidable: 'yes', pattern: 'p1', remedy_layer: 'memory', remedy: 'x' }) + '\n')
+  const L = path.join(d, 'ledger.json')
+  const r = spawnSync('node', [path.join(DIR, 'ledger.mjs'), '--ledger', L, '--episodes', path.join(d, 'e.jsonl'), '--labels', path.join(d, 'l.jsonl'), '--day', '2026-11-20'], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  const led = JSON.parse(fs.readFileSync(L, 'utf8'))
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(led.patterns.p1.examples[0].q), 'no half of a surrogate pair')
+})
