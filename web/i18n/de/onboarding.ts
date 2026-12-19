@@ -839,7 +839,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Claude Code, Codex or another coding agent creates the server for you.": "Claude Code, Codex oder ein anderer Coding-Agent erstellt den Server für dich.",
   "Your data lives on your server. Your devices reach it encrypted; your AI account gets only what a chat sends. Dreamshift keeps no copy.": "Deine Daten liegen auf deinem Server. Deine Geräte erreichen ihn verschlüsselt; dein KI-Konto bekommt nur, was ein Chat schickt. Dreamshift behält keine Kopie.",
   "Helps a small open-source team. Your sign-in does it once.": "Hilft einem kleinen Open-Source-Team. Deine Anmeldung macht es einmal.",
-  "Agents reach only the repositories you pick, not your whole account.": "Agenten erreichen nur die Repositories, die du auswählst, nicht dein ganzes Konto.",
+  "Agents reach only the repositories you pick after signing in.": "Agenten erreichen nur die Repositories, die du nach der Anmeldung auswählst.",
   "Your devices": "Deine Geräte",
   "encrypted": "verschlüsselt",
   "all your data": "alle deine Daten",
