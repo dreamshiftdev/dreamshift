@@ -216,3 +216,24 @@ export const routeModeOption = (personMode: string) => ({
   role: 'reasoning' as const,
   options: (Object.keys(ROUTE_MODE_INFO) as (keyof typeof ROUTE_MODE_INFO)[]).map((m) => ({ id: m, label: ROUTE_MODE_INFO[m].label, description: ROUTE_MODE_INFO[m].tip, ...(m === personMode ? { isDefault: true } : {}) })),
 });
+
+/** What ⇧⌘M / ⇧⌘E should do (App.tsx): which chat owns the shortcut, whether its reply box must unfold first, and which
+ *  column opens; null when another screen, dialog or overlay owns the key. */
+export function modelShortcutTarget(s: {
+  code: string;
+  defaultPrevented: boolean;
+  blocked: boolean;
+  inOtherOverlay: boolean;
+  hasMain: boolean;
+  mainComposing: boolean;
+  hasSide: boolean;
+  sideComposing: boolean;
+  sideOwns: boolean;
+}): { chat: 'main' | 'side'; openComposer: boolean; column: 'models' | 'effort' } | null {
+  if (s.defaultPrevented || s.blocked || s.inOtherOverlay) return null;
+  if (s.code !== 'KeyM' && s.code !== 'KeyE') return null;
+  const column = s.code === 'KeyE' ? 'effort' : 'models';
+  if (s.sideOwns && s.hasSide) return { chat: 'side', openComposer: !s.sideComposing, column };
+  if (s.hasMain) return { chat: 'main', openComposer: !s.mainComposing, column };
+  return null;
+}

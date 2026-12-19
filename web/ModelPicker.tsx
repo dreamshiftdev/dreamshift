@@ -19,6 +19,7 @@ import { ModelPickerSkeleton } from './skeletons.tsx';
 import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
+import { useOwns } from './chatowner.ts';
 
 export const OPEN_MODEL_PICKER = 'taskdesk:model-picker';
 export const OPEN_MODEL_EFFORT = 'taskdesk:model-effort';
@@ -486,20 +487,21 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
 
   const triggerLabel = [shortName, visibleDetail, iconDetail].filter(Boolean).join(' ');
 
+  const mine = useOwns();
+
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (!mod(e) || !e.shiftKey || e.altKey) return;
-      if (e.code !== 'KeyM' && e.code !== 'KeyE') return;
-      e.preventDefault();
-      const want = e.code === 'KeyE' ? 'effort' : 'models';
-      setOpen((o) => (o && want === 'models' ? false : want));
+    const show = (e: Event) => {
+      if (!mine()) return;
+      const toggle = (e as CustomEvent<{ toggle?: boolean }>).detail?.toggle;
+      setOpen((o) => (o && toggle ? false : 'models'));
     };
-    const show = () => setOpen('models');
-    const effort = () => setOpen('effort');
-    window.addEventListener('keydown', key);
+    const effort = () => {
+      if (!mine()) return;
+      setOpen('effort');
+    };
     window.addEventListener(OPEN_MODEL_PICKER, show);
     window.addEventListener(OPEN_MODEL_EFFORT, effort);
-    return () => (window.removeEventListener('keydown', key), window.removeEventListener(OPEN_MODEL_PICKER, show), window.removeEventListener(OPEN_MODEL_EFFORT, effort));
+    return () => (window.removeEventListener(OPEN_MODEL_PICKER, show), window.removeEventListener(OPEN_MODEL_EFFORT, effort));
   }, []);
 
   return (

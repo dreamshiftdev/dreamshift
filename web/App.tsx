@@ -94,6 +94,7 @@ import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, in
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { triggerDetail } from "./modeloptions.ts";
 import { OPEN_MODEL_EFFORT, OPEN_MODEL_PICKER, optionsOf } from "./ModelPicker.tsx";
+import { modelShortcutTarget } from "./modelpicker.ts";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
@@ -1289,6 +1290,8 @@ export function App() {
   // task's chat with a back chevron. `phoneChat`: the chat (or New task) is the page on screen.
   const phone = useMedia(PHONE_QUERY);
   const [phoneChat, setPhoneChat] = useState(() => openedTaskUrl.current);
+  const phoneChatRef = useRef(phoneChat);
+  phoneChatRef.current = phoneChat;
   const [selectedPhoneTab, setPhoneTab] = useState<"tasks" | "todos" | "bots">("tasks");
   const phoneTab = selectedPhoneTab === "bots" && !srvCaps.bots ? "tasks" : selectedPhoneTab;
   const [sideMode, setSideModeState] = useState<"chats" | "bots">(() => {
@@ -1592,18 +1595,6 @@ export function App() {
     leftComposer.current = true;
     setComposing(false);
   }, []);
-  // ⌘⇧M / ⌘⇧E while the reply box is inactive: make it active, then open its model picker (ModelPicker.tsx handles them once open).
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (composingNow() || !selected || !(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || (e.code !== "KeyM" && e.code !== "KeyE")) return;
-      e.preventDefault();
-      openComposer();
-      const ev = e.code === "KeyE" ? OPEN_MODEL_EFFORT : OPEN_MODEL_PICKER;
-      setTimeout(() => window.dispatchEvent(new Event(ev)), 50);
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [selected, openComposer]);
   // A task just started from New task or a newly opened side chat opens with the reply box open and focused.
   useEffect(() => {
     if (selected && openOnSelect.current === selected) {
@@ -6883,12 +6874,56 @@ export function App() {
     if (task) b.task = "";
     else delete b.task;
   }, [route.page, settings, creating, task]);
+  const pageViewRef = useRef(false);
   // Keyboard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (tourRef.current) return;
       // The security switch (BindSwitch.tsx) is over everything and handles its own keys (↵, Esc).
       if (switchOpenRef.current) return;
+      // ⇧⌘M / ⇧⌘E: model and reasoning picker for the chat that owns the input (main or side chat).
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && (e.code === "KeyM" || e.code === "KeyE")) {
+        const inModelPop = (el: EventTarget | null) => el instanceof Element && !!el.closest(".mp-pop");
+        const hasModalScrim = [...document.querySelectorAll(".scrim")].some((d) => !d.closest(".settings"));
+        const target = modelShortcutTarget({
+          code: e.code,
+          defaultPrevented: e.defaultPrevented,
+          blocked:
+            creating ||
+            pageViewRef.current ||
+            (botsBoard && botsShown) ||
+            (phone && !phoneChatRef.current) ||
+            (!!settings && !keyAway()) ||
+            hasModalScrim ||
+            palette ||
+            taskModel ||
+            placesOpen ||
+            !!hire ||
+            !!botEdit ||
+            remind ||
+            !!report ||
+            serverPick ||
+            linkPicker ||
+            (!!browserOpen && !browserDockMode),
+          inOtherOverlay: inOverlay(e) && !inModelPop(e.target) && !inModelPop(document.activeElement),
+          hasMain: !!task,
+          mainComposing: composingNow() || phone,
+          hasSide: !!sideChatRef.current,
+          sideComposing: sideComposingRef.current,
+          sideOwns: sideOwns(),
+        });
+        if (target) {
+          e.preventDefault();
+          const ev = target.column === "effort" ? OPEN_MODEL_EFFORT : OPEN_MODEL_PICKER;
+          if (target.openComposer) {
+            (target.chat === "side" ? openSideComposer : openComposer)();
+            setTimeout(() => window.dispatchEvent(new Event(ev)), 50);
+          } else {
+            window.dispatchEvent(new CustomEvent(ev, { detail: { toggle: target.column === "models" } }));
+          }
+          return;
+        }
+      }
       // An open dropdown, menu or popover (a Radix part in a portal) owns its keys, Esc included (typing.ts).
       if (inOverlay(e)) return;
       if (e.key === "`" && e.ctrlKey && devOn) {
@@ -8290,6 +8325,7 @@ export function App() {
   ) : designPage ? (
     <DesignGallery onBack={() => closePage("design")} />
   ) : null;
+  pageViewRef.current = !!pageView;
   const stackOwnsArrows = !!(toast?.next && task && !creating && !pageView && !(botsBoard && botsShown) && (!phone || phoneChat) &&
     dockOf(events[task.id] ?? [], task.status !== "archived", myId()).stack);
   const sideHere = todosShown && !pageView;

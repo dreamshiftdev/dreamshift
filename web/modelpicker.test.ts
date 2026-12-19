@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FAV, SHOWN, foldAccounts, foldPicks, forPlace, initialTab, kindTags, rowsFor } from './modelpicker.ts';
+import { FAV, SHOWN, foldAccounts, foldPicks, forPlace, initialTab, kindTags, modelShortcutTarget, rowsFor } from './modelpicker.ts';
 
 const providers = [
   { id: 'claude', name: 'Claude', kind: 'claude' as const, ready: true },
@@ -148,4 +148,30 @@ test('forPlace: a provider whose agent is not on the task\'s computer shows as n
   const there = forPlace(ps, 'my-mac');
   assert.equal(there[0], ps[0]);
   assert.deepEqual(there[1], { ...ps[1], ready: false, status: 'Google Antigravity is not installed on anns-laptop: install it and sign in there.' });
+});
+
+test('modelShortcutTarget: routes ⇧⌘M / ⇧⌘E to the owning chat and blocks other screens or overlays', () => {
+  const baseState = {
+    code: 'KeyM',
+    defaultPrevented: false,
+    blocked: false,
+    inOtherOverlay: false,
+    hasMain: true,
+    mainComposing: false,
+    hasSide: true,
+    sideComposing: false,
+    sideOwns: false,
+  };
+  assert.deepEqual(modelShortcutTarget(baseState), { chat: 'main', openComposer: true, column: 'models' });
+  assert.deepEqual(modelShortcutTarget({ ...baseState, code: 'KeyE', mainComposing: true }), { chat: 'main', openComposer: false, column: 'effort' });
+  assert.deepEqual(modelShortcutTarget({ ...baseState, sideOwns: true, mainComposing: true, sideComposing: false }), { chat: 'side', openComposer: true, column: 'models' });
+  assert.deepEqual(modelShortcutTarget({ ...baseState, code: 'KeyE', sideOwns: true, sideComposing: true }), { chat: 'side', openComposer: false, column: 'effort' });
+  // When the side chat is unmounted, fall back to the main chat even if sideOwns was stale.
+  assert.deepEqual(modelShortcutTarget({ ...baseState, sideOwns: true, hasSide: false }), { chat: 'main', openComposer: true, column: 'models' });
+  // Already handled (e.g. NewSession), blocked (creating / settings / page / modal), another overlay, or no chat.
+  assert.equal(modelShortcutTarget({ ...baseState, defaultPrevented: true }), null);
+  assert.equal(modelShortcutTarget({ ...baseState, blocked: true }), null);
+  assert.equal(modelShortcutTarget({ ...baseState, inOtherOverlay: true }), null);
+  assert.equal(modelShortcutTarget({ ...baseState, hasMain: false, hasSide: false }), null);
+  assert.equal(modelShortcutTarget({ ...baseState, code: 'KeyK' }), null);
 });
