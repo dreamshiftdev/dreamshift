@@ -37,6 +37,7 @@ import path from 'node:path';
 import { cleanEnv } from './env.ts';
 import { connectorsFromClaude, sameAsScan } from '../kit/lib/wincomputer.mjs';
 import type { ComputerPlatform } from '../web/device.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type PartId = 'claude' | 'connectors' | 'memory' | 'claudeMd' | 'git' | 'github' | 'passwords';
 /** The order the list shows. */
@@ -494,7 +495,7 @@ export function resultsOf(parts: PartId[], report: unknown, missing: Partial<Rec
     .filter((p) => p !== 'passwords' && IMPORTABLE.includes(p))
     .map((id) => {
       const r = got[id];
-      if (r && (r.state === 'done' || r.state === 'skipped' || r.state === 'failed')) return { id, state: r.state, detail: String(r.detail ?? '').slice(0, 500) };
+      if (r && (r.state === 'done' || r.state === 'skipped' || r.state === 'failed')) return { id, state: r.state, detail: clip(String(r.detail ?? ''), 500) };
       if (skipped[id] !== undefined && missing[id] === undefined) return { id, state: 'skipped' as const, detail: skipped[id]! };
       return { id, state: 'failed' as const, detail: missing[id] ?? 'Not read from your computer' };
     });
