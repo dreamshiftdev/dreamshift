@@ -493,6 +493,7 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
         }
 
         updateGeometryCallbacks()
+        debugState()
     }
 
     private func applyInsets(topInset: CGFloat) {
@@ -730,6 +731,25 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
         lastOffsetY = newY
         updateGeometryCallbacks()
         updateAnchorFromScroll()
+        debugState()
+    }
+
+    /// DEBUG: the list's scroll state as the collection view's accessibility value, for the UI tests' logs.
+    private func debugState() {
+        #if DEBUG
+        let g = layout.geometry
+        let m: String
+        switch mode {
+        case .follow: m = "follow"
+        case .hold: m = "hold"
+        case .pinned: m = "pinned"
+        }
+        collectionView.accessibilityValue = String(
+            format: "y=%.0f min=%.0f max=%.0f h=%.0f n=%d meas=%d %@ end=%d drag=%d",
+            collectionView.contentOffset.y, g.minY, g.maxY, g.contentHeight, g.items.count,
+            g.measured.filter { $0 }.count, m, atEnd ? 1 : 0, collectionView.isDragging ? 1 : 0
+        )
+        #endif
     }
 
     /// A tap on the status bar scrolls to the oldest row: that leaves the bottom like a drag does (UIKit's own
