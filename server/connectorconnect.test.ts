@@ -166,8 +166,9 @@ test('catalog: the person’s kit entries and the registry index, read by the pe
   assert.match(String(entries[3].icon), /^\/connector-icons\/[0-9a-f]{64}\.png$/);
   assert.equal(r.json.indexing, false);
   assert.deepEqual((r.json.facets as { source: Record<string, number> }).source, { dreamshift: 2, team: 1, github: 1, registry: 1 });
-  // The kit reads the server's team manifests through this env name.
-  assert.match(argvLog(), new RegExp(`^td-alice .*--env TASKDESK_TEAM_CONNECTORS_DIR=${data.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/connectors\\.d -- catalog --json`, 'm'));
+  // The kit reads the server's team manifests through this env name: on a server a folder every person's Linux user can
+  // read (the data folder is not readable for them).
+  assert.match(argvLog(), /^td-alice .*--env TASKDESK_TEAM_CONNECTORS_DIR=\/etc\/taskdesk\/connectors\.d -- catalog --json/m);
   const q = await call('alice', 'GET', '/api/connectors/catalog?q=gossip');
   assert.deepEqual(
     (q.json.entries as { id: string }[]).map((e) => e.id),

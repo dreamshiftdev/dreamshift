@@ -13,8 +13,9 @@
 //        entry; a registry name a setup replaces is the setup) or a pick's id (GET /api/logins `catalog`). `name`: a
 //        connector of it that is there already (a retry after a failed sign-in, slack-2): the brief finishes that one.
 //        Read only, an agent may read it.
-// Team manifests of the server: <data>/connectors.d/*.json (TASKDESK_TEAM_CONNECTORS_DIR overrides), written by an
-// admin on the server's file system (no route writes there); the kit reads them through that env name.
+// Team manifests of the server: /etc/taskdesk/connectors.d/*.json on a server (readable by every person's Linux user;
+// the data folder is not), <data>/connectors.d/*.json on a computer for one person (TASKDESK_TEAM_CONNECTORS_DIR
+// overrides both), written by an admin on the file system (no route writes there); the kit reads them through that env name.
 // Single-user Dreamshift runs this install's kit as the service's own user (the person); there a connector that
 // signs in answers the kit command that signs it in (`command`), for a terminal of the app.
 import type http from 'node:http';
@@ -25,6 +26,7 @@ import { byAgent, type Ctx } from '../ctx.ts';
 import { actingPerson } from '../authz.ts';
 import { isMultiplayer, type Person } from '../people.ts';
 import { DATA_DIR } from '../store.ts';
+import { isServer } from '../mode.ts';
 import { GATEWAY_KEY, KEY_NAME, KitError, addInput, gatewayStatus, kitJson, kitText, type KitPerson } from '../kit.ts';
 import { connectorIndex, type Manifest } from '../connectorindex.ts';
 import { githubList, type GithubEntry } from '../connectorgithub.ts';
@@ -41,8 +43,10 @@ import { hasDevice } from '../pwstore.ts';
 import { NO_DEVICE, sealConnector } from '../connseal.ts';
 import { kitCommandLine } from '../kitcmd.ts';
 
-/** Where the server's own team manifests are (admins write them; every person's kit reads them). */
-export const teamDir = () => process.env.TASKDESK_TEAM_CONNECTORS_DIR?.trim() || path.join(DATA_DIR, 'connectors.d');
+/** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
+ *  the data folder, which a person's Linux user cannot read). */
+export const teamDir = () => process.env.TASKDESK_TEAM_CONNECTORS_DIR?.trim() || (isServer() ? SERVER_TEAM_DIR : path.join(DATA_DIR, 'connectors.d'));
+export const SERVER_TEAM_DIR = '/etc/taskdesk/connectors.d';
 const kitEnv = () => ({ TASKDESK_TEAM_CONNECTORS_DIR: teamDir() });
 const SLOW = 120_000;
 /** Sign-in kinds: after adding, the connector waits for the person's sign-in. */

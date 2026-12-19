@@ -101,8 +101,9 @@ MCP Registry", the page's own `url` (a pasted address) "Your address"; an unknow
 verified or checked, and no source gets a warning colour. Every detail sheet and connect form shows where the entry
 comes from and the same line: "No guarantee: Dreamshift does not check connectors. Connect only what you trust."
 
-**Team**: server.json files in `~/.config/taskdesk/connectors.d/` (the person's own), `<data>/connectors.d/` (the
-server's, admins only; every person sees them; `TASKDESK_TEAM_CONNECTORS_DIR` overrides) and a profile's `connectors/`
+**Team**: server.json files in `~/.config/taskdesk/connectors.d/` (the person's own), `/etc/taskdesk/connectors.d/` on a
+server (admins only; every person sees them; `<data>/connectors.d/` on a computer for one person;
+`TASKDESK_TEAM_CONNECTORS_DIR` overrides) and a profile's `connectors/`
 folder; and team registries, any MCP Registry (`/v0.1/servers`) a team runs: `taskdesk sources add <https-url>`, `list`,
 `remove` (`kit/lib/sources.mjs`, read as the person, cached an hour). `taskdesk add <file-or-https-url>` takes one file.
 A team file may not use the `dev.dreamshift` namespace, `thisMachine` or an `account` sign-in. A team file whose name is
