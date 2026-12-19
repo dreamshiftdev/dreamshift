@@ -751,15 +751,23 @@ const placing = new Map<string, Placement>();
 /** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
 export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
 
-/** Where this turn should run, or null when the placement does not apply (setting off, no computer, not on the server). */
-export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
+function placementComputer(task: Task) {
   if (!isServer() || task.place || task.incognito || task.macWait || scheduledRuns.has(task.id)) return null;
   const person = task.owner ?? null;
   const settings = getSettings(person);
   const mode = useMacOf(settings.useMac);
   if (mode === 'off') return null;
+  // Once the server has room, a memory-held "when busy" turn competes in the server queue at its own priority.
+  if (mode === 'busy' && task.placeWait?.reason === MEMORY_WAIT && !busyReason(placementDeps.load())) return null;
   const mac = macPlace(person);
-  if (!mac) return null;
+  return mac ? { person, settings, mode, mac } : null;
+}
+
+/** Where this turn should run, or null when the placement does not apply (setting off, no computer, not on the server). */
+export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
+  const computer = placementComputer(task);
+  if (!computer) return null;
+  const { person, settings, mode, mac } = computer;
   const busy = busyReason(placementDeps.load());
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
   const st = macStatusOf(person);
@@ -881,43 +889,68 @@ function serverMemoryWait(t: Task) {
   return isServer() && !t.systemFix && (!t.place || t.place === 'mac') && highMemoryPressure(placementDeps.load());
 }
 
-let retrying = false;
-/** Every 20 s (and when a computer connects): waiting turns start where there is room now, oldest first. */
+// Only serialize checks on the same computer. A clone there can take minutes.
+const retryingComputers = new Set<string | null>();
+// A late fallback must not start a second memory-held turn if another retry already started one.
+let memoryStarts = 0;
+
+/** Every 20 s (and when a computer connects), retry in priority order, oldest ready turn first. */
 export async function retryPlaceWaits() {
-  if (retrying) return;
-  retrying = true;
+  const now = Date.now();
+  const waiting = listTasks()
+    .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id) && !placing.has(t.id))
+    .sort((a, b) => (isPriority(a, now) ? 0 : 1) - (isPriority(b, now) ? 0 : 1) || a.placeWait!.since - b.placeWait!.since);
+  // undefined is the server-only queue. A null owner can still have a paired computer.
+  const queues = new Map<string | null | undefined, WaitingTurn[]>();
+  for (const t of waiting) {
+    const held = t.placeWait!;
+    const mayMove = (!held.by || held.by === 'person') && !held.redelivered && !held.explain;
+    const computer = mayMove ? placementComputer(t)?.person : undefined;
+    if (computer !== undefined && retryingComputers.has(computer)) continue;
+    const queue = queues.get(computer) ?? [];
+    queue.push({ id: t.id, since: held.since });
+    queues.set(computer, queue);
+  }
+
+  const starts = memoryStarts;
+  await Promise.all(Array.from(queues, ([computer, queue]) => retryQueue(computer, queue, starts)));
+}
+
+type WaitingTurn = { id: string; since: number };
+
+async function retryQueue(computer: string | null | undefined, queue: WaitingTurn[], starts: number) {
+  if (computer !== undefined) retryingComputers.add(computer);
   try {
-    const now = Date.now();
-    const waiting = listTasks()
-      .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id))
-      .sort((a, b) => (isPriority(a, now) ? 0 : 1) - (isPriority(b, now) ? 0 : 1) || a.placeWait!.since - b.placeWait!.since);
-    let resumedAfterPressure = false;
-    for (const t of waiting) {
-      if (!t.placeWait) continue;
-      const attempt: Placement = {};
-      placing.set(t.id, attempt);
-      const held = t.placeWait;
-      const mayMove = (!held.by || held.by === 'person') && !held.redelivered && !held.explain;
-      const d = mayMove ? await placeDecision(t, held.text).catch(() => null) : null;
-      if (placing.get(t.id) !== attempt) continue;
-      placing.delete(t.id);
-      if (!getTask(t.id)?.placeWait) continue;
-      if (d?.where !== 'mac' && serverMemoryWait(t)) {
-        if (held.reason !== MEMORY_WAIT) updateTask(t.id, { placeWait: { ...t.placeWait!, reason: MEMORY_WAIT } });
+    for (const { id, since } of queue) {
+      const t = getTask(id);
+      if (!t?.placeWait || t.placeWait.since !== since || t.status === 'archived' || running.has(id) || placing.has(id)) continue;
+      let d: PlaceDecision | null = null;
+      if (computer !== undefined) {
+        const attempt: Placement = {};
+        placing.set(id, attempt);
+        d = await placeDecision(t, t.placeWait.text).catch(() => null);
+        if (placing.get(id) !== attempt) continue; // Stop or Start now won.
+        placing.delete(id);
+      }
+      const current = getTask(id);
+      if (!current?.placeWait || current.placeWait.since !== since || current.status === 'archived' || running.has(id)) continue;
+      const held = current.placeWait;
+      if (d?.where !== 'mac' && serverMemoryWait(current)) {
+        if (held.reason !== MEMORY_WAIT) updateTask(id, { placeWait: { ...held, reason: MEMORY_WAIT } });
         continue;
       }
       if (held.reason === MEMORY_WAIT && (!d || d.where === 'server')) {
-        if (resumedAfterPressure) continue;
-        resumedAfterPressure = startHeld(t.id, null, 'Starting on this server now that memory pressure has dropped.');
+        if (starts !== memoryStarts) continue;
+        if (startHeld(id, null, 'Starting on this server now that memory pressure has dropped.')) memoryStarts++;
         continue;
       }
-      if (!d) startHeld(t.id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
-      else if (d.where === 'mac') startHeld(t.id, d.reason);
-      else if (d.where === 'server') startHeld(t.id, null, `Starting on this server: ${d.reason}.`);
-      else if (d.reason !== t.placeWait!.reason) updateTask(t.id, { placeWait: { ...t.placeWait!, reason: d.reason } });
+      if (!d) startHeld(id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
+      else if (d.where === 'mac') startHeld(id, d.reason);
+      else if (d.where === 'server') startHeld(id, null, `Starting on this server: ${d.reason}.`);
+      else if (d.reason !== held.reason) updateTask(id, { placeWait: { ...held, reason: d.reason } });
     }
   } finally {
-    retrying = false;
+    if (computer !== undefined) retryingComputers.delete(computer);
   }
 }
 

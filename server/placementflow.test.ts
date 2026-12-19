@@ -23,7 +23,10 @@ process.env.TASKDESK_MAC_FAILOVER = '0';
 process.env.SHELL = '/bin/sh';
 fs.writeFileSync(
   path.join(data, 'people.json'),
-  JSON.stringify({ people: [{ id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }),
+  JSON.stringify({ people: [
+    { id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' },
+    { id: 'bob', name: 'Bob', logins: ['bob@example.com'], linuxUser: 'td-bob', admin: false, git: { name: 'bob', email: 'bob@example.com' }, gateway: { port: 7401 }, accountOrder: [], allowAgentWake: 'no' },
+  ] }),
 );
 // An ACP agent whose command the computer does not have (agentready.ts): it never runs there.
 fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'muse', kind: 'acp', agent: 'muse-code', name: 'Muse Code', models: [''] }]));
@@ -215,6 +218,85 @@ test('a waiting turn reserves the Mac while preparing its folder and frees the s
     runner.stop(a.id);
     runner.stop(b.id);
     asPerson('ann', () => saveSettings({ macTasks: 3 }));
+  }
+});
+
+test('a slow computer does not stall server turns or let a late clone failure spend a second memory slot', async () => {
+  const { load, macFolder } = placement.placementDeps;
+  const a = newTask();
+  const other = path.join(dir, 'homes', 'td-bob', 'repo');
+  fs.mkdirSync(other, { recursive: true });
+  const b = store.createTask({ prompt: 'Check tests', cwd: other, model: 'claude-sonnet-4-5', owner: 'bob', createdBy: { kind: 'person', person: 'bob' } });
+  const c = newTask();
+  let pressure = true;
+  let calls = 0;
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  placement.placementDeps.load = () => ({ ...load(), psiFull60: pressure ? 68 : 0 });
+  placement.placementDeps.macFolder = async () => {
+    calls++;
+    await blocked;
+    throw new Error('clone failed');
+  };
+  let retry: Promise<void> | undefined;
+  try {
+    asPerson('ann', () => saveSettings({ useMac: 'off' }));
+    await say(a.id, a.prompt);
+    await asPerson('bob', () => runner.send(b.id, b.prompt, 'continue', 'person', undefined, { person: 'bob' }));
+    await asPerson('ann', () => runner.send(c.id, 'wake up', 'continue', 'system'));
+    const now = Date.now();
+    for (const [i, t] of [a, b, c].entries()) {
+      const held = store.getTask(t.id)!.placeWait!;
+      assert.equal(held.reason, placement.MEMORY_WAIT);
+      store.updateTask(t.id, { placeWait: { ...held, since: now - 3 + i } });
+    }
+    asPerson('ann', () => saveSettings({ useMac: 'prefer' }));
+    pressure = false;
+    retry = runner.retryPlaceWaits();
+    await until('clone started', () => calls > 0);
+    assert.equal(store.getTask(b.id)!.placeWait, null, 'another person starts before the clone finishes');
+    assert.ok(store.getTask(c.id)!.placeWait, 'one memory start per retry');
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(c.id)!.placeWait, null, 'even the same owner’s system turn can start while the clone is pending');
+    assert.equal(calls, 1);
+    release();
+    await retry;
+    assert.ok(store.getTask(a.id)!.placeWait, 'the late fallback waits its turn');
+    assert.ok(texts(a.id).some((x) => x.includes('clone failed')));
+    asPerson('ann', () => saveSettings({ useMac: 'off' }));
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(a.id)!.placeWait, null);
+  } finally {
+    release();
+    await retry;
+    placement.placementDeps.load = load;
+    placement.placementDeps.macFolder = macFolder;
+    asPerson('ann', () => saveSettings({ useMac: 'busy' }));
+    for (const t of [a, b, c]) runner.stop(t.id);
+  }
+});
+
+test('a priority turn with Use when busy keeps its place ahead of a system turn once the server has room', async () => {
+  const { load } = placement.placementDeps;
+  const urgent = newTask();
+  const normal = newTask();
+  let pressure = true;
+  placement.placementDeps.load = () => ({ ...load(), cpuPct5: 5, psiFull60: pressure ? 68 : 0 });
+  try {
+    asPerson('ann', () => saveSettings({ useMac: 'off' }));
+    await asPerson('ann', () => runner.send(normal.id, 'reminder', 'continue', 'system'));
+    await say(urgent.id, urgent.prompt);
+    store.updateTask(urgent.id, { priority: { at: Date.now(), until: null } });
+    asPerson('ann', () => saveSettings({ useMac: 'busy' }));
+    pressure = false;
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(urgent.id)!.placeWait, null, 'the paired computer is not needed');
+    assert.ok(store.getTask(normal.id)!.placeWait);
+  } finally {
+    placement.placementDeps.load = load;
+    asPerson('ann', () => saveSettings({ useMac: 'busy' }));
+    runner.stop(urgent.id);
+    runner.stop(normal.id);
   }
 });
 
