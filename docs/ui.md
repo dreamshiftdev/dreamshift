@@ -71,6 +71,15 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
      and `<Button busy>` while a click is answered (its label shimmers, its size stays). The working line shimmers
      while the agent writes; a running tool row keeps its known label calm with a live dot and shimmers `Running…`
      only inside its opened detail while waiting for output.
+   - **Connecting to a server is the one place with a picture.** Where the app joins a server (the setup wizard's
+     "Connecting to your server…", the phone's scan and invite screens, the desktop app's connect page) the
+     Eclipse Rising mark shows above the shimmering line: the Dreamshift icon in motion (an Obsidian sphere rises
+     through a round window, the solar corona opens and breathes). Same parts everywhere: web `EclipseMark`
+     (`web/EclipseMark.tsx`, `web/css/eclipse.css`), iPhone `EclipseMark` (`ios/Taskdesk/EclipseMark.swift`), Android
+     `EclipseMark` (`…/ui/EclipseMark.kt`), the desktop app's connect page `.eclipse` (`electron/connect.cjs`). It never
+     turns (no spinner) and never replaces the text: the line under it still shimmers. Offline, unreachable and
+     error: the sphere stays low, no corona. `prefers-reduced-motion` (Reduce Motion, no animations): the finished
+     picture. Short waits (a button, a row) stay `busy` / `ShimmerMark`.
    - Coming in: `td-enter` (fade and a 4 px rise) for what appears (toasts, banners, cards, new rows); `td-pop` (fade
      and scale from 95 %) for what opens over the page, the same as the shadcn overlays. Going: a short fade.
    - Hover and press change colour only. `prefers-reduced-motion` stops all of it. Determinate progress stays a

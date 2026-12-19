@@ -75,6 +75,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.TimeZone
 import dev.taskdesk.mobile.ui.busy
+import dev.taskdesk.mobile.ui.EclipseMark
 import dev.taskdesk.mobile.ui.ShimmerText
 
 /** S2: the hosting companies Dreamshift rents a server at (electron/cloudcreate.cjs), with one line each (web/ServerWizard.tsx HOSTS). */
@@ -629,7 +630,10 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
     fun connect(text: String) { bad = !onPair(text.trim()) }
     WizardTitle(tr(SetupFlow.screen("invite").title), tr("Paste the invite link from your server."))
     if (joining) {
-        ShimmerText(tr("Connecting to your server…"))
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            EclipseMark(size = 64.dp)
+            ShimmerText(tr("Connecting to your server…"))
+        }
     }
     joinError?.let { Text(it, color = p.danger) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

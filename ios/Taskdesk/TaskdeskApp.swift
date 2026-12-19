@@ -328,6 +328,7 @@ struct PairView: View {
 struct JoiningView: View {
     var body: some View {
         VStack(spacing: 14) {
+            EclipseMark(size: 64)
             Text(tr("Connecting to your server…")).font(.headline).foregroundStyle(Palette.ink).shimmer()
             Text(tr("This can take up to a minute.")).font(.footnote).foregroundStyle(Palette.inkMuted)
         }

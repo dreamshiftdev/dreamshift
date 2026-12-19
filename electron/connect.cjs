@@ -184,15 +184,17 @@ function offlinePage(state) {
      left an empty window whenever the next frames came late (#1284). It only settles into place. */
   .card { width:min(420px,86vw); text-align:center; animation:in .35s ease-out }
   @keyframes in { from { transform:translateY(6px) } to { transform:none } }
-  .orb { position:relative; width:84px; height:84px; margin:0 auto 22px; color:var(--accent) }
-  .orb .dot { position:absolute; inset:30px; border-radius:50%; background:currentColor; transition:background .3s }
-  .orb .ring { position:absolute; inset:30px; border-radius:50%; border:2px solid currentColor; opacity:0; animation:ring 2.4s cubic-bezier(.2,.6,.3,1) infinite }
-  .orb .ring:nth-child(2) { animation-delay:.8s } .orb .ring:nth-child(3) { animation-delay:1.6s }
-  @keyframes ring { 0% { inset:30px; opacity:.55 } 100% { inset:0; opacity:0 } }
-  .orb svg { position:absolute; inset:0; margin:auto; width:20px; height:20px; color:var(--bg) }
-  body[data-kind=offline] .orb, body[data-kind=unreachable] .orb { color:var(--muted) }
-  body[data-kind=error] .orb { color:var(--bad) }
-  body[data-kind=offline] .ring { animation-duration:3.6s }
+  /* Eclipse Rising, the Dreamshift icon in motion (same parts as web/css/eclipse.css): the sphere rises, the corona opens
+     and breathes. Offline, unreachable and error: the sphere stays low, no corona. */
+  .eclipse { position:relative; width:72px; height:72px; margin:0 auto 46px }
+  .eclipse .glow { position:absolute; inset:-30%; border-radius:50%; background:radial-gradient(circle, #FFF5C4 0%, #FFC24D 22%, #F56E1E 46%, #BA3410 60%, rgba(74,17,9,0) 74%); opacity:0; transform:scale(.35); animation:ec-open 2.4s cubic-bezier(.16,1,.3,1) forwards, ec-breathe 3.2s ease-in-out 2.4s infinite alternate }
+  .eclipse .win { position:absolute; inset:0; border-radius:50%; overflow:hidden }
+  .eclipse .sph { position:absolute; left:18%; top:18%; width:64%; height:64%; border-radius:50%; background:#090B12; transform:translate(-42%,120%); animation:ec-rise 2.4s cubic-bezier(.16,1,.3,1) forwards }
+  body[data-kind=offline] .eclipse .glow, body[data-kind=unreachable] .eclipse .glow, body[data-kind=error] .eclipse .glow { animation:none; opacity:.18; transform:scale(.7) }
+  body[data-kind=offline] .eclipse .sph, body[data-kind=unreachable] .eclipse .sph, body[data-kind=error] .eclipse .sph { animation:none; transform:translate(-42%,60%) }
+  @keyframes ec-rise { to { transform:translate(-14%,16%) } }
+  @keyframes ec-open { to { opacity:.95; transform:scale(1) } }
+  @keyframes ec-breathe { from { opacity:.95; transform:scale(1) } to { opacity:.78; transform:scale(1.07) } }
   h1 { font-size:17px; font-weight:600; margin:0 0 6px }
   p { margin:0; color:var(--muted) }
   .next { margin-top:18px; font-size:12.5px; color:var(--muted); min-height:19px; font-variant-numeric:tabular-nums }
@@ -216,11 +218,11 @@ function offlinePage(state) {
   body[data-kind=noservice] #r, body[data-kind=noservice] .next, body[data-kind=joining] #r { display:none }
   body[data-kind=connecting] form,
   body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { visibility:hidden }
-  @media (prefers-reduced-motion: reduce) { .ring, .shim { animation:none !important } .shim { -webkit-text-fill-color:currentColor; background:none } }
+  @media (prefers-reduced-motion: reduce) { .eclipse .glow, .eclipse .sph, .shim { animation:none !important } .eclipse .glow { opacity:.95; transform:scale(1) } .eclipse .sph { transform:translate(-14%,16%) } body[data-kind=offline] .eclipse .glow, body[data-kind=unreachable] .eclipse .glow, body[data-kind=error] .eclipse .glow { opacity:.18; transform:scale(.7) } body[data-kind=offline] .eclipse .sph, body[data-kind=unreachable] .eclipse .sph, body[data-kind=error] .eclipse .sph { transform:translate(-42%,60%) } .shim { -webkit-text-fill-color:currentColor; background:none } }
 </style></head><body>
 <div class="drag"></div>
 <div class="card" role="status" aria-live="polite">
-  <div class="orb" aria-hidden="true"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="dot"></div></div>
+  <div class="eclipse" aria-hidden="true"><div class="glow"></div><div class="win"><div class="sph"></div></div></div>
   <h1 id="t"></h1><p id="b"></p>
   <div class="checks" id="k" hidden></div>
   <div class="next" id="n"></div>
