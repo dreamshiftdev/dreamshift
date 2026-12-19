@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent, KitConnector, Task } from './api.ts';
-import { answeredBy, authorOf, canDo, connectorState, filterTasks, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, showRowOwner, sortByRank, teammateNote } from './team.ts';
+import { answeredBy, authorOf, canDo, connectorState, filterTasks, firstChar, isMine, nextWho, moveInOrder, onlyText, personColor, setMe, showRowOwner, sortByRank, teammateNote } from './team.ts';
 
 const people = [
   { id: 'ana', name: 'Ana', admin: true, color: '#3b82f6' },
@@ -198,4 +198,10 @@ test('showRowOwner: shows teammate avatar under Mine, omits own avatar under Min
   single();
   assert.equal(showRowOwner(theirs, 'mine'), false);
   assert.equal(showRowOwner(theirs, 'all'), false);
+});
+
+test('an avatar letter is one whole character, also an emoji or one outside the basic plane', () => {
+  assert.equal(firstChar('  🎉 Alex '), '🎉');
+  assert.equal(firstChar('\u{10400}lex'), '\u{10400}');
+  assert.equal(firstChar(null), '');
 });

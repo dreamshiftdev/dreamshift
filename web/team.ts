@@ -35,7 +35,9 @@ export function personColor(id: string | null | undefined): string {
   for (const ch of id ?? '') h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return PALETTE[h % PALETTE.length];
 }
-export const initial = (id: string | null | undefined) => (personName(id).trim()[0] ?? '?').toUpperCase();
+/** The first character of a name, whole: an emoji or an astral letter is one character, not half of one. */
+export const firstChar = (text: string | null | undefined) => [...String(text ?? '').trim()][0] ?? '';
+export const initial = (id: string | null | undefined) => (firstChar(personName(id)) || '?').toUpperCase();
 
 /** My task (or single-user, where everything is). A task without an owner is the admin's. */
 export function isMine(t: Pick<Task, 'owner'>): boolean {
