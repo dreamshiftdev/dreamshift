@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable } from 'node:stream';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-connfee-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -25,8 +24,7 @@ const accounts = await import('./accounts.ts');
 const store = await import('./tokenstore.ts');
 const reg = await import('./serveraccounts.ts');
 const fees = await import('./fees.ts');
-const { Router } = await import('./routes/router.ts');
-const usage = await import('./routes/usage.ts');
+const { callApi } = await import('./tools.ts');
 fees.resetPlanPrices(data);
 
 const FULL = `sk-ant-oat01-${'f'.repeat(30)}`;
@@ -36,15 +34,8 @@ globalThis.fetch = (async (_url: string | URL, init?: RequestInit) =>
     ? new Response(JSON.stringify({ organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_20x' } }))
     : new Response('{}', { status: 403 })) as typeof fetch;
 
-const router = new Router();
-usage.register(router);
-async function call(method: string, url: string, body?: unknown) {
-  const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method, headers: { host: '127.0.0.1', 'content-type': 'application/json' } });
-  let text = '';
-  const res = { writeHead: () => {}, setHeader: () => {}, end: (t: string) => void (text = String(t ?? '')) };
-  await router.handle({ person: 'sam', actor: { kind: 'person', person: 'sam' } } as any, req as any, res as any, new URL(`http://127.0.0.1${url}`));
-  return JSON.parse(text);
-}
+const call = async (method: 'GET' | 'POST', url: string, body?: Record<string, unknown>) =>
+  (await callApi({ person: 'sam', actor: { kind: 'person', person: 'sam' } }, method, url, body)).body as { total: { subscriptions: number } };
 
 test('a shared account and its -connectors login count one subscription', async () => {
   const r = reg.loadRegistry();

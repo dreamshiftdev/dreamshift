@@ -937,20 +937,22 @@ export function claudeSubscriptions(): { id: string; label: string }[] {
 }
 
 /** A token that may read an account's plan (fees.ts `detectPlan`): on a shared server the registry account's own, else
- *  the saved slot for an inactive account, Claude Code's current login for the active or only account ("claude"), or
- *  null for an account with only a setup-token. Stays in the service; never logged or returned. */
+ *  the saved slot's token for an inactive account (read only, never renewed here: listAccounts and the kit keep it
+ *  fresh), Claude Code's current login for the active or only account ("claude"), or null for an account with only a
+ *  setup-token. Stays in the service; never logged or returned. */
 export async function planTokenOf(id: string): Promise<string | null> {
   if (isMultiplayer()) {
     const a = loadRegistry().accounts.find((x) => x.id === id);
     return a ? tokenOf(a) : null;
   }
+  let inactive: string | null = null;
   if (id !== 'claude') {
     const idx = loadIndex();
     const saved = idx.accounts.find((a) => a.email.toLowerCase() === id);
-    if (saved && saved.email !== idx.active) return refreshSlot(saved.email);
     if (!saved && (isServer() || cliLogin()?.email.toLowerCase() !== id)) return null;
+    if (saved && saved.email !== idx.active) inactive = saved.email;
   }
-  const c = (await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined;
+  const c = (await (inactive ? readItem(SAVED, inactive) : readItem(LIVE, user())))?.claudeAiOauth as Creds | undefined;
   return c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? c.accessToken : null;
 }
 
