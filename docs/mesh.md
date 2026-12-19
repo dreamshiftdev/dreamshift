@@ -189,7 +189,10 @@ it names, behind the same login as Dreamshift itself, never public.
   - **Lifetime**: the listeners belong to the process, not to the node: a node that stops (the app in the background)
     and starts again keeps their ports, so an open page stays valid; meanwhile they answer 502 with
     `X-Taskdesk-Net-Error` and the app reloads the page once the node is back. Closing a share ends its listener
-    (`PreviewCloseShare`), leaving the server ends all (`PreviewClose`).
+    (`PreviewCloseShare`), leaving the server ends all (`PreviewClose`). The system closes a suspended app's listening
+    sockets (iOS; the web view then only says "could not connect"): asking again (`PreviewFiles`/`PreviewShare`, which
+    the apps do when they come back in front and after such an error, twice at most) checks the listener with a dial
+    and starts it again on the same port when that is free (a share keeps its token and cookie), else on a new one.
   - The address a person sees, copies or shares stays the app's own link form (`taskdesk://netshare/<id>`, the
     `/local-browser/…` path), never the 127.0.0.1 one. Tests: `mesh/meshclient/preview_test.go`.
 - **Links in cards and chat** follow one rule (`web/netlinks.ts` `routeLink`, cases `web/netlinks.cases.json`, run by

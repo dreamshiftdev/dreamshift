@@ -299,6 +299,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
     var failed by remember { mutableStateOf<String?>(null) }
     // The node was gone for the last main-frame answer: the page loads again by itself once it is back.
     var nodeDown by remember(preview.url) { mutableStateOf(false) }
+    var refusedRetries by remember(preview.url) { mutableIntStateOf(2) }
     var menu by remember { mutableStateOf(false) }
 
     var address by remember(preview.url) { mutableStateOf<String?>(null) }
@@ -352,13 +353,21 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                     failed = why; loading = false
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { loading = true; failed = null }
-                override fun onPageFinished(view: WebView, url: String?) { loading = false }
+                override fun onPageFinished(view: WebView, url: String?) { loading = false; if (failed == null) refusedRetries = 2 }
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     current = url?.let(session::toApp) ?: current
                     canBack = view.canGoBack()
                     canForward = view.canGoForward()
                 }
                 override fun onReceivedError(view: WebView, r: WebResourceRequest, error: WebResourceError) {
+                    // A listener's socket the system closed (the app was frozen): asking for it again starts it again,
+                    // on the same port when it is free. Twice at most, then the failure shows.
+                    if (r.isForMainFrame && refusedRetries > 0 && session.owns(r.url.toString()) &&
+                        error.errorCode in listOf(WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_IO)) {
+                        refusedRetries--
+                        startApp?.let { app -> scope.launch { runCatching { session.load(app, net) }.getOrNull()?.let(view::loadUrl) } }
+                        return
+                    }
                     if (r.isForMainFrame) { failed = error.description?.toString().orEmpty().ifBlank { "error ${error.errorCode}" }; loading = false }
                 }
             }

@@ -656,3 +656,50 @@ func rawGetCookie(t *testing.T, base, path string, ck *http.Cookie) (int, string
 	b, _ := io.ReadAll(res.Body)
 	return res.StatusCode, string(b)
 }
+
+// iOS closes a suspended app's listening sockets; the web view then only says "could not connect". Asking again must
+// bring the listener back, on the same port when it is free (the share keeps its token and cookie).
+func TestListenerRevivesWhenTheSystemClosedItsSocket(t *testing.T) {
+	var s seen
+	srv := fakeServer(t, &s)
+	p := previewFor(t, addrOf(srv))
+	id := "aaaaaaaaaaaa1111"
+
+	port, _ := p.Files("b")
+	sport, tok, _ := p.Share(id, "b")
+	_ = p.files.ln.Close() // the system closes the sockets under the running servers
+	_ = p.shares[id].ln.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	port2, err := p.Files("b")
+	if err != nil || port2 != port {
+		t.Fatalf("files after the close: port %d (was %d), %v", port2, port, err)
+	}
+	if res, body := get(t, "GET", "http://127.0.0.1:"+itoa(port2)+"/local-browser/tok/a", nil, ""); res.StatusCode != 200 || body != "ok:/local-browser/tok/a" {
+		t.Fatalf("files answer after the revive: %d %q", res.StatusCode, body)
+	}
+	sport2, tok2, err := p.Share(id, "b")
+	if err != nil || sport2 != sport || tok2 != tok {
+		t.Fatalf("share after the close: %d/%q (was %d/%q), %v", sport2, tok2, sport, tok, err)
+	}
+	res, _ := get(t, "GET", "http://127.0.0.1:"+itoa(sport2)+previewOpenPath+tok2+"?to=/", nil, "")
+	if res.StatusCode != 303 {
+		t.Fatalf("share open after the revive: %d", res.StatusCode)
+	}
+
+	// A taken port: a new one, and the answer says so (the app loads the new address).
+	_ = p.files.ln.Close()
+	time.Sleep(50 * time.Millisecond)
+	hog, err := net.Listen("tcp", "127.0.0.1:"+itoa(port))
+	if err != nil {
+		t.Skip("port was taken at once")
+	}
+	defer hog.Close()
+	port3, err := p.Files("b")
+	if err != nil || port3 == port {
+		t.Fatalf("files with the port taken: %d (old %d), %v", port3, port, err)
+	}
+	if res, _ := get(t, "GET", "http://127.0.0.1:"+itoa(port3)+"/local-browser/tok/a", nil, ""); res.StatusCode != 200 {
+		t.Fatalf("files on the new port: %d", res.StatusCode)
+	}
+}
