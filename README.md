@@ -97,7 +97,7 @@ That installs the newest stable release. To start on the beta instead:
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
 it sets itself up on first boot. Then connect with the invite link it gives you; the same welcome tour and setup chat follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
 
-From source on a Mac: `git clone https://github.com/dreamshiftdev/dreamshift.git && cd taskdesk && ./scripts/install.sh`
+From source on a Mac: `git clone https://github.com/dreamshiftdev/dreamshift.git && cd dreamshift && ./scripts/install.sh`
 (macOS, Node 22.18+, pnpm, Claude Code). Every step and option: [SETUP.md](SETUP.md).
 
 ### Apps
