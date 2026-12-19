@@ -20,6 +20,7 @@ private let skeletonFill = Color.primary.opacity(0.1)
 
 private struct Shimmer: ViewModifier {
     var on: Bool
+    var duration: Double = 1.3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var x: CGFloat = -1
 
@@ -28,8 +29,8 @@ private struct Shimmer: ViewModifier {
             content
                 .overlay {
                     GeometryReader { g in
-                        LinearGradient(colors: [.clear, Color(uiColor: .systemBackground).opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: max(g.size.width * 0.5, 40))
+                        LinearGradient(colors: [.clear, Color(uiColor: .systemBackground).opacity(0.65), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: max(g.size.width * 0.55, 44))
                             .offset(x: x * g.size.width)
                     }
                     .mask(content)
@@ -37,7 +38,7 @@ private struct Shimmer: ViewModifier {
                 }
                 .onAppear {
                     x = -1
-                    withAnimation(.linear(duration: 1.3).repeatForever(autoreverses: false)) { x = 1.5 }
+                    withAnimation(.easeInOut(duration: duration).repeatForever(autoreverses: false)) { x = 1.5 }
                 }
         } else if on {
             // Reduced motion: no light that moves, a softer tone says it waits.
@@ -50,7 +51,7 @@ private struct Shimmer: ViewModifier {
 
 extension View {
     /// The loading light over this view (the shapes or the text of what still loads).
-    func shimmer(_ on: Bool = true) -> some View { modifier(Shimmer(on: on)) }
+    func shimmer(_ on: Bool = true, duration: Double = 1.3) -> some View { modifier(Shimmer(on: on, duration: duration)) }
 
     /// Render a real SwiftUI view as a non-interactive redacted shimmering placeholder so layout edits carry over.
     @ViewBuilder func skeletonPlaceholder(_ active: Bool = true) -> some View {

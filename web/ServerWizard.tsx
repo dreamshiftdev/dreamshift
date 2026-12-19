@@ -1012,7 +1012,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
               </Button>
             </div>
           )}
-          {model?.joining && <div className="tour-connecting"><EclipseMark size={56} /><p className="tour-note"><Shimmer>{tr('Connecting… The desktop app asks once, then opens your server.')}</Shimmer></p></div>}
+          {model?.joining && <div className="tour-connecting"><EclipseMark size={56} /><p className="tour-note"><Shimmer>{tr('Connecting to Dreamshift')}</Shimmer></p></div>}
         </>
       ),
       keys: (e) => {
@@ -1074,7 +1074,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
               {phone?.state === 'asking' ? (
                 <p className="tour-note">{tr('Your phone sent an invite. Confirm it in the dialog.')}</p>
               ) : phone?.state === 'joining' ? (
-                <div className="tour-connecting"><EclipseMark size={56} /><p className="tour-note"><Shimmer>{tr('Connecting to your server…')}</Shimmer></p></div>
+                <div className="tour-connecting"><EclipseMark size={56} /><p className="tour-note"><Shimmer>{tr('Connecting to Dreamshift')}</Shimmer></p></div>
               ) : !expired ? (
                 <p className="tour-note"><Shimmer>{tr('Waiting for your phone…')}</Shimmer></p>
               ) : null}

@@ -72,7 +72,7 @@ function reasonOf({ url, online, status = null, mesh = false }) {
 
 
 const TEXT = {
-  connecting: { title: 'Connecting to Dreamshift…', body: '' },
+  connecting: { title: 'Connecting to Dreamshift', body: '' },
   starting: { title: 'Starting Dreamshift…', body: 'The Dreamshift service on this computer is not up yet. This is normal right after you log in or on the first start.' },
   // No service of its own on this computer (Windows, or an app without one): it runs on a server or a Mac; the app needs
   // the invite link the server's setup ended with (docs/deploy.md): the app joins only with a taskdesk://join code.
@@ -206,9 +206,9 @@ function offlinePage(state) {
   h1 { font-size:17px; font-weight:600; margin:0 0 6px }
   p { margin:0; color:var(--muted) }
   .next { margin-top:18px; font-size:12.5px; color:var(--muted); min-height:19px; font-variant-numeric:tabular-nums }
-  /* Waiting text shimmers, as everywhere in Dreamshift (docs/ui.md, "Loading and motion"): no spinner. */
-  .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 1.6s linear infinite }
-  @keyframes shim { from { background-position:100% 0 } to { background-position:-100% 0 } }
+  /* Waiting text shimmers in pace with the icon's 3.2 s wave pulse (docs/ui.md, "Loading and motion"): no spinner. */
+  .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 28%, color-mix(in srgb, currentColor 48%, transparent) 50%, currentColor 72%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 3.2s ease-in-out infinite }
+  @keyframes shim { from { background-position:120% 0 } to { background-position:-60% 0 } }
   button { -webkit-app-region:no-drag; margin-top:14px; font:inherit; font-weight:550; padding:7px 18px; border-radius:8px; border:0; background:var(--btn); color:var(--btnink); cursor:pointer }
   button:hover { opacity:.88 } button:active { transform:scale(.98) }
   button kbd { font:11px ui-monospace,Menlo,monospace; opacity:.6; margin-left:8px }
@@ -224,8 +224,8 @@ function offlinePage(state) {
   .alt { margin-top:18px; font-size:12.5px }
   button.alt-btn { margin-top:8px; background:transparent; color:var(--ink); border:1px solid var(--line) }
   body[data-kind=noservice] #r, body[data-kind=noservice] .next, body[data-kind=joining] #r { display:none }
-  body[data-kind=connecting] form,
-  body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { visibility:hidden }
+  body[data-kind=connecting] .next, body[data-kind=connecting] form,
+  body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { display:none }
   @media (prefers-reduced-motion: reduce) { .eclipse .pl, .eclipse .lt, .eclipse .rm, .eclipse .glow, .shim { animation:none !important } .eclipse .pl { transform:none } .eclipse .lt, .eclipse .rm, .eclipse .glow { opacity:1 } .eclipse .wave { display:none } .shim { -webkit-text-fill-color:currentColor; background:none } }
 </style></head><body>
 <div class="drag"></div>
@@ -252,7 +252,10 @@ function offlinePage(state) {
   function retry() { if (retrying) return; retrying = true; render(); location.href = ${JSON.stringify(RETRY_URL)}; }
   function render() {
     document.body.dataset.kind = s.kind;
-    $('t').textContent = s.title; $('b').textContent = s.body; $('b').hidden = !s.body;
+    if ($('t').textContent !== s.title) $('t').textContent = s.title;
+    $('t').classList.toggle('shim', s.kind === 'connecting');
+    if ($('b').textContent !== s.body) $('b').textContent = s.body;
+    $('b').hidden = !s.body;
     $('h').textContent = s.local ? '' : s.host;
     $('d').hidden = !(s.mac && s.local && s.attempt >= 4);
     $('f').hidden = !s.ask;
@@ -268,11 +271,20 @@ function offlinePage(state) {
     for (const c of s.checks || []) { const e = document.createElement('span'); e.className = c.state; e.textContent = c.label; e.title = c.label + ': ' + (c.state === 'ok' ? W.works : c.state === 'fail' ? W.fails : W.skip); $('k').append(e); }
     const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
     $('r').hidden = !!s.calm;
-    $('n').innerHTML = '';
-    if (s.calm || retrying || s.kind === 'connecting' || !s.nextAt || left === 0) {
-      const sp = document.createElement('span'); sp.className = 'shim'; sp.textContent = s.calm ? W.starting : W.connecting;
-      $('n').append(sp);
-    } else $('n').textContent = W.again.replace('{n}', left) + (s.attempt > 1 ? ' · ' + W.attempt.replace('{n}', s.attempt) : '');
+    $('n').hidden = s.kind === 'connecting';
+    if (s.kind === 'connecting') {
+      if ($('n').firstChild) $('n').innerHTML = '';
+    } else if (s.calm || retrying || !s.nextAt || left === 0) {
+      const label = s.calm ? W.starting : W.connecting;
+      if (!$('n').firstElementChild || $('n').firstElementChild.textContent !== label) {
+        $('n').innerHTML = '';
+        const sp = document.createElement('span'); sp.className = 'shim'; sp.textContent = label;
+        $('n').append(sp);
+      }
+    } else {
+      const txt = W.again.replace('{n}', left) + (s.attempt > 1 ? ' · ' + W.attempt.replace('{n}', s.attempt) : '');
+      if ($('n').firstElementChild || $('n').textContent !== txt) $('n').textContent = txt;
+    }
   }
   window.tdState = (next) => { s = next; retrying = false; render(); };
   $('r').onclick = retry;

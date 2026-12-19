@@ -273,6 +273,7 @@ const DE = {
     'Die App zeigt, was auf dem Server läuft, also erscheinen neue Funktionen und Texte erst nach dem Update des Servers. Admins: Einstellungen › Wartung › Server-Updates › Jetzt aktualisieren (⇧U). Ein Server ohne diesen Bereich aktualisiert sich einmal mit diesem Befehl als root (er richtet auch automatische Updates ein):',
 
   // The start page (connect.cjs)
+  'Connecting to Dreamshift': 'Verbinde mit Dreamshift',
   'Connecting to Dreamshift…': 'Verbinde mit Dreamshift …',
   'Starting Dreamshift…': 'Dreamshift startet …',
   'The Dreamshift service on this computer is not up yet. This is normal right after you log in or on the first start.':
@@ -668,6 +669,7 @@ const ES = {
   "Its automatic update did not run. Dreamshift › Update Now (⇧U) fetches the newest version.": "Su actualización automática no se ejecutó. Dreamshift › Actualizar ahora (⇧U) descarga la versión más reciente.",
   "This server runs an older Dreamshift than this app.": "Este servidor ejecuta una versión de Dreamshift anterior a la de esta app.",
   "The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Maintenance › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):": "La app muestra lo que ejecuta el servidor, así que las nuevas funciones y textos solo aparecen cuando se actualiza el servidor. Administradores: Ajustes › Mantenimiento › Actualizaciones del servidor › Actualizar ahora (⇧U). Un servidor sin esa sección se actualiza una vez con este comando como root (también configura las actualizaciones automáticas):",
+  "Connecting to Dreamshift": "Conectando con Dreamshift",
   "Connecting to Dreamshift…": "Conectando con Dreamshift…",
   "Starting Dreamshift…": "Iniciando Dreamshift…",
   "The Dreamshift service on this computer is not up yet. This is normal right after you log in or on the first start.": "El servicio de Dreamshift en este ordenador aún no está activo. Esto es normal justo después de iniciar sesión o en el primer arranque.",
@@ -1050,6 +1052,7 @@ const FR = {
   "Its automatic update did not run. Dreamshift › Update Now (⇧U) fetches the newest version.": "Sa mise à jour automatique ne s’est pas exécutée. Dreamshift › Mettre à jour maintenant (⇧U) télécharge la dernière version.",
   "This server runs an older Dreamshift than this app.": "Ce serveur exécute une version de Dreamshift plus ancienne que cette application.",
   "The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Maintenance › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):": "L’application affiche ce que le serveur exécute ; les nouvelles fonctionnalités et les nouveaux textes n’apparaissent donc qu’après la mise à jour du serveur. Administrateurs : Paramètres › Maintenance › Mises à jour du serveur › Mettre à jour maintenant (⇧U). Un serveur sans cette section se met à jour une fois avec cette commande en root (cela configure aussi les mises à jour automatiques) :",
+  "Connecting to Dreamshift": "Connexion à Dreamshift",
   "Connecting to Dreamshift…": "Connexion à Dreamshift…",
   "Starting Dreamshift…": "Démarrage de Dreamshift…",
   "The Dreamshift service on this computer is not up yet. This is normal right after you log in or on the first start.": "Le service Dreamshift sur cet ordinateur n’est pas encore démarré. C’est normal juste après votre connexion ou au premier démarrage.",

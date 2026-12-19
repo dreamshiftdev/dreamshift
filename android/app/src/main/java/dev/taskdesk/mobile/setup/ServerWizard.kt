@@ -632,7 +632,7 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
     if (joining) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EclipseMark(Modifier.padding(bottom = 54.dp), size = 64.dp)
-            ShimmerText(tr("Connecting to your server…"))
+            ShimmerText(tr("Connecting to Dreamshift"), durationMillis = 3200)
         }
     }
     joinError?.let { Text(it, color = p.danger) }

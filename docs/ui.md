@@ -72,8 +72,8 @@ Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Wher
      while the agent writes; a running tool row keeps its known label calm with a live dot and shimmers `Running…`
      only inside its opened detail while waiting for output.
    - **Connecting to a server is the one place with a picture.** Where the app joins a server (the setup wizard's
-     "Connecting to your server…", the phone's scan and invite screens, the desktop app's connect page) Eclipse
-     Rising shows above the shimmering line: the real Dreamshift icon wakes up (on web and desktop the planet rises
+     "Connecting to Dreamshift", the phone's scan and invite screens, the desktop app's connect page) Eclipse
+     Rising shows above the single shimmering line, paced to the icon's 3.2 s wave pulse: the real Dreamshift icon wakes up (on web and desktop the planet rises
      into it from the bottom left, the sun light and the rim open; the phones fade and scale the brand image in),
      then four squircle waves, the icon's own shape, leave it one after the other and fade. Same parts everywhere:
      web `EclipseMark` (`web/EclipseMark.tsx`, the icon is `DreamshiftMark animate`, `web/css/eclipse.css`), iPhone

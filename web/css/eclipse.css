@@ -67,7 +67,8 @@
   .eclipse-wave { animation: none; display: none; }
 }
 
-/* The mark above the shimmering line of a wizard step ("Connecting to your server…"). */
+/* The mark above the shimmering line ("Connecting to Dreamshift"), paced to the icon's 3.2 s wave pulse. */
 .tour-connecting { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); margin: var(--space-6) 0; }
 .tour-connecting .eclipse { margin-bottom: calc(var(--ec-size) * 0.85); }
 .tour-connecting .tour-note { margin: 0; }
+.tour-connecting .td-shimmer-text { animation-duration: 3.2s; animation-timing-function: ease-in-out; }

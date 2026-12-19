@@ -1092,6 +1092,7 @@ export const ES_ONBOARDING: Record<string, string> = {
   "Go to {path}.": "Ve a {path}.",
   "Settings › Environments › Add › Add computer": "Ajustes › Entornos › Añadir › Añadir ordenador",
   "Your phone sent an invite. Confirm it in the dialog.": "Tu teléfono envió una invitación. Confírmala en el diálogo.",
+  "Connecting to Dreamshift": "Conectando con Dreamshift",
   "Connecting to your server…": "Conectando con tu servidor…",
   "Waiting for your phone…": "Esperando a tu teléfono…",
   "This code ran out.": "Este código ha caducado.",

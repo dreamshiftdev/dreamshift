@@ -244,6 +244,7 @@
   "Hostinger does not offer plain Ubuntu 24.04 for this VPS right now. Set it up in hPanel instead, with the user data from the setup page.": "Hostinger ne propose pas d’image Ubuntu 24.04 standard pour ce VPS en ce moment. Configurez-le plutôt dans hPanel avec les données utilisateur de la page de configuration.",
   "Cannot connect": "Connexion impossible",
   "Cannot connect: {error}": "Connexion impossible : {error}",
+  "Connecting to Dreamshift": "Connexion à Dreamshift",
   "Connecting to your server…": "Connexion à votre serveur…",
   "Pick the hosting company again, then paste the key.": "Sélectionnez de nouveau l’hébergeur, puis collez la clé.",
   "your hosting company": "votre hébergeur",
