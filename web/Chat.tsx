@@ -40,6 +40,7 @@ import { ChatSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
+import { HeadMenu } from "./HeadMenu.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -3804,36 +3805,6 @@ function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void
         <Button variant="primary" busy={busy} disabled={!to || !people.length} onClick={() => void offer()}>{tr("Offer handover")}</Button>
       </div>
     </Dialog>
-  );
-}
-
-/** The task header's ⋯ menu: the rare actions (terminal, Claude Code, server browser, tiling, rename), each with its key. */
-function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; keys?: string; hint?: string; off?: boolean; run: () => void }[] }) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <span className="rowmenu head-menu">
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger asChild>
-          <IconButton className={open ? "on" : undefined} label={tr("More actions")} tip={open ? "" : tr("More")}>
-            <I.more />
-          </IconButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="head-menu-list">
-          {items.map((it) => (
-            <DropdownMenuItem key={it.label} disabled={it.off} title={it.hint} onSelect={() => it.run()} aria-keyshortcuts={ariaKeys(it.keys)}>
-              {it.icon && (
-                <span className="head-menu-ico" aria-hidden>
-                  <it.icon />
-                </span>
-              )}
-              <span className="head-menu-label">{it.label}</span>
-              {it.keys && <Kbd hint>{it.keys}</Kbd>}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </span>
   );
 }
 
