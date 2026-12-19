@@ -98,7 +98,9 @@ final class ChatHostedCell: UICollectionViewCell {
             withHorizontalFittingPriority: .required,
             verticalFittingPriority: .fittingSizeLevel
         )
-        attrs.frame.size = CGSize(width: targetWidth, height: ceil(fitted.height))
+        // Any safe area that still reaches the cell is not part of the row (see viewSafeAreaInsetsDidChange).
+        let safe = contentView.safeAreaInsets.top + contentView.safeAreaInsets.bottom
+        attrs.frame.size = CGSize(width: targetWidth, height: ceil(max(0, fitted.height - safe)))
         return attrs
     }
 }
@@ -137,7 +139,8 @@ final class ChatCardHostCell: UICollectionViewCell {
             verticalFittingPriority: .fittingSizeLevel
         )
         if fitted.height > 1 {
-            attrs.frame.size = CGSize(width: targetWidth, height: ceil(fitted.height))
+            let safe = contentView.safeAreaInsets.top + contentView.safeAreaInsets.bottom
+            attrs.frame.size = CGSize(width: targetWidth, height: ceil(max(1, fitted.height - safe)))
         }
         return attrs
     }
@@ -200,6 +203,21 @@ final class ChatListController: UIViewController, UICollectionViewDelegate {
     private var widthResizeAnchor: ChatListCapturedAnchor<AnyHashable>?
     private var ignoringScroll = false
     private var inSwiftUIUpdate = false
+
+    /// The list runs under the status bar and the top bar (its own `topInset` keeps the rows clear of them). Without
+    /// this a cell there gets the part of it under the bars as safe area, and the SwiftUI cell host counts it in the
+    /// row's height: a row grew by up to the bars' height at the top of the screen and shrank step by step while it
+    /// slid down, moving every row under the finger. So nothing inside the list has a safe area.
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        let a = additionalSafeAreaInsets
+        let inherited = UIEdgeInsets(
+            top: view.safeAreaInsets.top - a.top, left: view.safeAreaInsets.left - a.left,
+            bottom: view.safeAreaInsets.bottom - a.bottom, right: view.safeAreaInsets.right - a.right
+        )
+        let cancel = UIEdgeInsets(top: -inherited.top, left: -inherited.left, bottom: -inherited.bottom, right: -inherited.right)
+        if cancel != a { additionalSafeAreaInsets = cancel }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
