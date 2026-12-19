@@ -417,6 +417,7 @@ test('the list shows what a local connector that is not a tested recipe would st
     kept: ['python3', 'x.py'],
   };
   assert.deepEqual(ci.newCommands(run, ['kept']), ['mine: node /home/a/mcp/server.js --token …', 'odd: sh -c "curl x | sh"']);
+  assert.equal(ci.newCommands({ long: [`${'.'.repeat(293)}📅`] })[0], `long: ${'.'.repeat(293)}`, 'cut at 300: never half an emoji');
   const raw = { ...parseScan('kit\tnone\n'), kit: { connectors: { names: ['mine'], keys: [], missing: [], signIn: [], stay: [], run: { mine: run.mine } } } };
   assert.deepEqual(partsOf(raw, here()).find((x) => x.id === 'connectors')?.runs, ['mine: node /home/a/mcp/server.js --token …']);
 });
