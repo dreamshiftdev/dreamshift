@@ -43,9 +43,9 @@ final class ChatScenarioUITests: XCTestCase {
         return (pair, api, token)
     }
 
-    private func launch(task id: String, pair: String) -> XCUIApplication {
+    private func launch(task id: String, pair: String, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-demoPair", pair, "-demoOpen", id]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-demoPair", pair, "-demoOpen", id] + extra
         app.launch()
         return app
     }
@@ -221,23 +221,22 @@ final class ChatScenarioUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Little room above the keyboard (a phone turned sideways, an iPad in landscape with the keyboard up): four lines
-    /// typed into the reply box stay inside its pill. Before, the chat and the bottom bar split the room, the pill shrank
-    /// to one line and the four lines ran out of it above (over the model chip) and below (behind the keyboard).
+    /// Little room above the keyboard (an iPad in landscape with the keyboard up, large text): four lines typed into the
+    /// reply box stay inside its pill. Before, the chat and the bottom bar split the room, the pill shrank to one line
+    /// and the four lines ran out of it above (over the model chip) and below (behind the keyboard). The phone app stays
+    /// upright, so the largest text size makes the room small here.
     func testComposerMultilineWithLittleRoom() throws {
         let h = try harness()
-        let app = launch(task: "canary-ask-input", pair: h.pair)
-        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch(task: "canary-ask-input", pair: h.pair,
+                         extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(findText(app, containing: "Canary: type the code").waitForExistence(timeout: 20), "ask-input card visible")
         waitUntilSettled(app)
-        XCUIDevice.shared.orientation = .landscapeLeft
-        Thread.sleep(forTimeInterval: 1)
         let box = app.textFields["composer-input"]
         XCTAssertTrue(box.waitForExistence(timeout: 10), "reply box visible")
         let singleHeight = box.frame.height
-        typeInto(box, in: app, text: "Little room first line\nSecond line\nThird line\nFourth line")
+        typeInto(box, in: app, text: "One\nTwo\nThree\nFour")
         Thread.sleep(forTimeInterval: 0.5)
-        attach(app, "scenario-composer-multiline-landscape")
+        attach(app, "scenario-composer-multiline-large-text")
         let send = app.buttons["composer-send"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), "Send button visible")
         XCTAssertGreaterThan(box.frame.height, singleHeight * 2.2, "the reply box shows several lines")
