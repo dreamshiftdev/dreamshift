@@ -18,7 +18,7 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { readKeyFor } from '../providers.ts';
 import { userName } from '../settings.ts';
 import { personZone } from '../cronzone.ts';
-import { categoryFor, classifyMissing, costSplit, loadLedgerRows, summarize, titleOf, unsortedTasks } from '../usagelog.ts';
+import { categoryFor, classifyMissing, costSplitOf, loadCalls, loadLedgerRows, summarize, titleOf, unsortedTasks, warmLedger } from '../usagelog.ts';
 
 const KEY = 'OPENROUTER_API_KEY';
 
@@ -102,21 +102,29 @@ function engineSubs(ctx: Ctx, all: boolean): Partial<Record<'openai' | 'google',
 }
 
 type PlanVendor = (typeof VENDORS)[number];
-/** Each vendor finishes independently. A previous price must not stand in for a lookup still in progress. */
-type PlanSnapshot = { busy: Set<PlanVendor>; detected: Record<string, string | null>; engines: Sub[]; pending?: Promise<void>; checked: number };
+/** Each vendor finishes independently. `ready`: the vendors whose lookup finished at least once; their last plans
+ *  stand while a refresh runs (stale-while-revalidate), so only a scope's first lookup keeps the page waiting. */
+type PlanSnapshot = { busy: Set<PlanVendor>; ready: Set<PlanVendor>; detected: Record<string, string | null>; engines: Sub[]; pending?: Promise<void>; checked: number };
 const planSnapshots = new Map<string, PlanSnapshot>();
+/** How often a scope's plans are looked up again (in the background). The lookups themselves are cached for hours. */
+const PLANS_REFRESH_MS = 10 * 60_000;
+/** A scope nobody asked for that long starts over (and waits for its lookup again). */
+const PLANS_FORGET_MS = 24 * 3_600_000;
 
 /** One refresh per visibility scope. Ledger reads never need to wait for a cold provider lookup. */
 function subscriptionSnapshot(ctx: Ctx, all: boolean, accounts: ReturnType<typeof feeAccounts>): PlanSnapshot {
   const key = JSON.stringify([all, all ? null : ctx.person, accounts.map((a) => [a.id, a.owner])]);
   let snapshot = planSnapshots.get(key);
   if (!snapshot) {
-    snapshot = { busy: new Set(), detected: {}, engines: [], checked: 0 };
+    snapshot = { busy: new Set(), ready: new Set(), detected: {}, engines: [], checked: 0 };
     planSnapshots.set(key, snapshot);
   }
-  if (snapshot.pending || Date.now() - snapshot.checked < 60_000) return snapshot;
+  if (snapshot.pending || Date.now() - snapshot.checked < PLANS_REFRESH_MS) return snapshot;
   const entry = snapshot;
-  const done = (v: PlanVendor) => { entry.busy.delete(v); };
+  const done = (v: PlanVendor) => {
+    entry.busy.delete(v);
+    entry.ready.add(v);
+  };
   const engines = engineSubs(ctx, all);
   const lookups: Promise<void>[] = [
     Promise.allSettled(accounts.map(async (a) => [a.id, await detectPlan(a.id, await planTokenOf(a.id))] as const)).then((claude) => {
@@ -142,14 +150,15 @@ function subscriptionSnapshot(ctx: Ctx, all: boolean, accounts: ReturnType<typeo
   }).finally(() => {
     entry.checked = Date.now();
     entry.pending = undefined;
-    for (const [k, cached] of planSnapshots) if (!cached.pending && entry.checked - cached.checked > 600_000) planSnapshots.delete(k);
+    for (const [k, cached] of planSnapshots) if (!cached.pending && entry.checked - cached.checked > PLANS_FORGET_MS) planSnapshots.delete(k);
   });
   return entry;
 }
 
-/** Even a recent snapshot can change during a refresh. Otherwise clients skip the follow-up read entirely. */
-export function plansLoading(s: Pick<PlanSnapshot, 'busy'>): PlanVendor[] {
-  return VENDORS.filter((v) => s.busy.has(v));
+/** The vendors still being looked up with nothing to show yet. A refresh of plans already known is not loading: the
+ *  page shows the last ones and the clients skip the follow-up read (`waitPlans=1`). */
+export function plansLoading(s: Pick<PlanSnapshot, 'busy' | 'ready'>): PlanVendor[] {
+  return VENDORS.filter((v) => s.busy.has(v) && !s.ready.has(v));
 }
 
 /** The ACP agents (Kiro, Cursor, …) tasks ran on in the period: they report no usage, so their cost is not counted. */
@@ -193,7 +202,7 @@ export function register(router: Router) {
     const compact = url.searchParams.get('report') === '1';
     const accounts = feeAccounts(ctx, all);
     const snapshot = subscriptionSnapshot(ctx, all, accounts);
-    if (snapshot.pending && (!compact || url.searchParams.get('waitPlans') === '1')) {
+    if (snapshot.pending && plansLoading(snapshot).length && (!compact || url.searchParams.get('waitPlans') === '1')) {
       const deadline = new AbortController();
       try {
         await Promise.race([snapshot.pending, setTimeout(compact ? 50_000 : 15_000, undefined, { signal: deadline.signal, ref: false })]);
@@ -201,10 +210,12 @@ export function register(router: Router) {
         deadline.abort();
       }
     }
-    const ledger = loadLedgerRows(from, to).filter((r) => all || (!!ctx.person && r.p === ctx.person));
-    const rows = ledger.filter((r) => 'm' in r);
+    // The calls in groups (usagelog.ts loadCalls): a cold start reads one day at a time and lets other requests through.
+    const mine = (p?: string) => all || (!!ctx.person && p === ctx.person);
+    const loaded = await loadCalls(from, to);
+    const calls = loaded.groups.filter((g) => mine(g.p));
+    const agTurns = loaded.antigravity.filter((r) => mine(r.p));
     const antigravity = { turns: 0, tokens: 0 };
-    const agTurns = ledger.filter((r): r is Extract<typeof r, { antigravityTokens: number }> => 'antigravityTokens' in r);
     for (const r of agTurns) {
       antigravity.turns++;
       antigravity.tokens += r.antigravityTokens;
@@ -215,7 +226,7 @@ export function register(router: Router) {
     const prices = Object.fromEntries(VENDORS.map((v) => [v, planPrices(v)])) as Record<(typeof VENDORS)[number], ReturnType<typeof planPrices>>;
     const picks = loadPicks(DATA_DIR);
     const fees: FeeRow[] = feeRows([...perSubscription(accounts, detected, picks), ...engines], detected, picks, Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), span);
-    const split = costSplit(rows, fees, { from, to, antigravity: agTurns, label: (k) => KINDS[k as Kind]?.label ?? k, names, title: titleOf });
+    const split = costSplitOf(calls, fees, { from, to, antigravity: agTurns, label: (k) => KINDS[k as Kind]?.label ?? k, names, title: titleOf });
     const report = {
       ...split,
       from,
@@ -233,12 +244,15 @@ export function register(router: Router) {
       const perUse = split.providers.reduce((sum, p) => sum + p.perUse, 0);
       return jsonGz(req, res, 200, {
         ...report,
-        total: { cost: split.work, perUse, subscriptions, paid: subscriptions + perUse, calls: rows.length },
+        total: { cost: split.work, perUse, subscriptions, paid: subscriptions + perUse, calls: calls.reduce((n, g) => n + g.n, 0) },
         // Old apps: wait for the plans and say "Updating subscription costs…". plansLoading: the vendors not known yet.
         plansPending: loading.length > 0,
         plansLoading: loading,
       });
     }
+    // The full report (old clients) still reads every row.
+    await warmLedger(from, to);
+    const rows = loadLedgerRows(from, to).filter((r): r is Extract<typeof r, { m: string }> => 'm' in r && mine(r.p));
     void classifyMissing(unsortedTasks(rows), classifierKey(ctx.person));
     const zones = new Map<string, string | null>();
     const categories = new Map<string, ReturnType<typeof categoryFor>>();
