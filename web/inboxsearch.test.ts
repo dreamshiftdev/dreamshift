@@ -146,6 +146,11 @@ test("highlight and snippetOf: the found words marked, accents too", () => {
   assert.equal(snippetOf(t, ["nothing"]), null);
 });
 
+test("snippetOf: the found word shows in the snippet after a long URL", () => {
+  const t = th("a", { messages: [{ id: "1", from: "J", at: 1, text: `Hi, see https://links.example.com/track?u=${"8f3a".repeat(50)} and the invoice is attached` }] });
+  assert.match(snippetOf(t, ["invoice"])!, /invoice/);
+});
+
 test("gmailQuery and slackQuery: what the channels' own search gets", () => {
   assert.equal(gmailQuery('from:jane "next week" is:unread after:2026/01/01'), 'from:jane "next week" is:unread after:2026/01/01');
   assert.equal(gmailQuery("price in:done"), "price -in:inbox");

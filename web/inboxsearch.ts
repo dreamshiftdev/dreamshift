@@ -181,7 +181,10 @@ export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], wid
     const found = Math.min(...words.map((w) => map.text.indexOf(w)).filter((i) => i >= 0));
     const at = map.from[found];
     if (at === undefined) continue;
-    const start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
+    let start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
+    // A long unbroken string before the word, such as a tracking URL, puts the nearest space too far back
+    // for the window to reach the word: start at the word instead.
+    if (at >= start + width) start = text.lastIndexOf(" ", at) + 1;
     return (start > 0 ? "…" : "") + text.slice(start, start + width);
   }
   return null;
