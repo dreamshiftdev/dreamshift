@@ -7570,7 +7570,7 @@ export function App() {
             <SetTitle title={tr("Profile settings")} />
             <SetGroup>
               {(mp || amAdmin()) && <NameField onSaved={flash} />}
-              <ProfilePictureField onSaved={flash} />
+              <ProfilePictureField onSaved={flash} name={me?.name} />
               {mp && me && (
                 <SetRow label={tr("Signed in as")}>
                   <Avatar person={me.person} size={16} /> {me.name}

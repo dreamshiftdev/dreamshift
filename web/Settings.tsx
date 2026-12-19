@@ -8,7 +8,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { t as tt, useT } from "./i18n.ts";
 import { api, type ProfilePicture } from "./api.ts";
 import { Avatar } from "./Team.tsx";
-import { isMultiplayer, myId } from "./team.ts";
+import { isMultiplayer, myId, personColor } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
@@ -884,7 +884,7 @@ function pictureSource(pic: ProfilePicture, tr: ReturnType<typeof useT>): string
 
 /** Shared server: the person's profile picture (server/avatars.ts): one of their own, or the initial. Everyone sees it
  *  next to the person's chats and messages. */
-export function ProfilePictureField({ onSaved }: { onSaved: (m: string) => void }) {
+export function ProfilePictureField({ onSaved, name }: { onSaved: (m: string) => void; name?: string }) {
   const tr = useT();
   const [pic, setPic] = useState<ProfilePicture | null>(null);
   const [busy, setBusy] = useState(false);
@@ -914,7 +914,7 @@ export function ProfilePictureField({ onSaved }: { onSaved: (m: string) => void 
   return (
     <SetRow label={tr("Profile picture")} status={pic ? pictureSource(pic, tr) : undefined} tip={tr("Everyone on this server sees it next to your chats and messages. Without a picture they see your initial.")}>
       <span className="pp-now">
-        {myId() ? <Avatar person={myId()} size={28} /> : <span className={`avatar ${pic?.url ? "pic" : ""}`} style={{ width: 28, height: 28 }} aria-hidden>{pic?.url ? <img src={pic.url} alt="" width={28} height={28} /> : "·"}</span>}
+        {myId() ? <Avatar person={myId()} size={28} /> : <span className={`avatar ${pic?.url ? "pic" : ""}`} style={{ width: 28, height: 28, fontSize: 15, ...(pic?.url ? {} : { background: personColor(name ?? null) }) }} aria-hidden>{pic?.url ? <img src={pic.url} alt="" width={28} height={28} /> : (name?.trim()[0] ?? "?").toUpperCase()}</span>}
       </span>
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
       <Button size="sm" variant="outline" disabled={busy || !pic} onClick={() => fileRef.current?.click()} tip={tr("Choose a picture from this device")}>
