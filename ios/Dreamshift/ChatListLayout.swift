@@ -414,7 +414,6 @@ final class ChatListLayout: UICollectionViewLayout {
     private(set) var geometry = ChatListGeometry<AnyHashable>()
     var anchorMode: ChatListAnchorMode<AnyHashable> = .follow
     private var capturedAnchor: ChatListCapturedAnchor<AnyHashable>?
-    private var cachedAttributes: [UICollectionViewLayoutAttributes] = []
     private var lastBoundsSize: CGSize = .zero
 
     /// Called whenever a cell reports a new self-sized height, so the controller updates its height cache.
@@ -452,7 +451,8 @@ final class ChatListLayout: UICollectionViewLayout {
 
     /// Visible + nearby index paths (plus `index`) that must be repositioned when an item's height changes.
     private func affectedIndexPaths(in cv: UICollectionView, changed index: Int, shortPadChanged: Bool) -> [IndexPath] {
-        var set = Set<IndexPath>(cv.indexPathsForVisibleItems)
+        let count = geometry.items.count
+        var set = Set<IndexPath>(cv.indexPathsForVisibleItems.filter { $0.section == 0 && $0.item >= 0 && $0.item < count })
         let expanded = cv.bounds.insetBy(dx: 0, dy: -max(cv.bounds.height, 400))
         let range = geometry.indices(in: expanded)
         let start = shortPadChanged ? range.lowerBound : max(range.lowerBound, index)
@@ -461,7 +461,9 @@ final class ChatListLayout: UICollectionViewLayout {
                 set.insert(IndexPath(item: i, section: 0))
             }
         }
-        set.insert(IndexPath(item: index, section: 0))
+        if index >= 0 && index < count {
+            set.insert(IndexPath(item: index, section: 0))
+        }
         return Array(set)
     }
 
@@ -486,15 +488,6 @@ final class ChatListLayout: UICollectionViewLayout {
             geometry.boundsHeight = cv.bounds.height
             lastBoundsSize = cv.bounds.size
         }
-        let count = geometry.items.count
-        var attrs: [UICollectionViewLayoutAttributes] = []
-        attrs.reserveCapacity(count)
-        for i in 0 ..< count {
-            let a = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: i, section: 0))
-            a.frame = geometry.frame(at: i)
-            attrs.append(a)
-        }
-        cachedAttributes = attrs
     }
 
     override var collectionViewContentSize: CGSize {
@@ -503,13 +496,22 @@ final class ChatListLayout: UICollectionViewLayout {
 
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         let range = geometry.indices(in: rect)
-        guard !range.isEmpty, range.upperBound <= cachedAttributes.count else { return [] }
-        return Array(cachedAttributes[range])
+        guard !range.isEmpty else { return [] }
+        var out: [UICollectionViewLayoutAttributes] = []
+        out.reserveCapacity(range.count)
+        for i in range {
+            let a = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: i, section: 0))
+            a.frame = geometry.frame(at: i)
+            out.append(a)
+        }
+        return out
     }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-        guard indexPath.section == 0, indexPath.item >= 0, indexPath.item < cachedAttributes.count else { return nil }
-        return cachedAttributes[indexPath.item]
+        guard indexPath.section == 0, indexPath.item >= 0, indexPath.item < geometry.items.count else { return nil }
+        let a = UICollectionViewLayoutAttributes(forCellWith: indexPath)
+        a.frame = geometry.frame(at: indexPath.item)
+        return a
     }
 
     override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
@@ -521,7 +523,10 @@ final class ChatListLayout: UICollectionViewLayout {
         forPreferredLayoutAttributes preferredAttributes: UICollectionViewLayoutAttributes,
         withOriginalAttributes originalAttributes: UICollectionViewLayoutAttributes
     ) -> Bool {
-        abs(preferredAttributes.size.height - originalAttributes.size.height) > 0.5
+        let i = preferredAttributes.indexPath.item
+        guard preferredAttributes.indexPath.section == 0, i >= 0, i < geometry.heights.count else { return false }
+        let newHeight = max(0, preferredAttributes.size.height)
+        return abs(newHeight - geometry.height(at: i)) > 0.5
     }
 
     override func invalidationContext(

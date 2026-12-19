@@ -172,4 +172,29 @@ final class ChatListGeometryTests: XCTestCase {
         cache.markStale(["r1"])
         XCTAssertEqual(cache.lookup("r1", width: 358, sizeCategory: .large, localeId: "en"), .init(height: 100, exact: false))
     }
+
+    @MainActor
+    func testPreferredAttributesImmediatelyUpdateLayoutFramesWithoutPrepare() {
+        let layout = ChatListLayout()
+        let cv = UICollectionView(frame: CGRect(x: 0, y: 0, width: 390, height: 800), collectionViewLayout: layout)
+        layout.updateContainer(boundsSize: cv.bounds.size, topInset: 0)
+        layout.setItems([AnyHashable("a"), AnyHashable("b"), AnyHashable("c")], heights: [48, 48, 48])
+        layout.prepare()
+
+        let ip1 = IndexPath(item: 1, section: 0)
+        let orig = layout.layoutAttributesForItem(at: ip1)!
+        let pref = orig.copy() as! UICollectionViewLayoutAttributes
+        pref.size.height = 120
+
+        XCTAssertTrue(layout.shouldInvalidateLayout(forPreferredLayoutAttributes: pref, withOriginalAttributes: orig))
+        _ = layout.invalidationContext(forPreferredLayoutAttributes: pref, withOriginalAttributes: orig)
+
+        // Immediately (without prepare()), item 1 has its new height and item 2 is shifted below it with no overlap,
+        // and a second check with the same preferred height converges (returns false).
+        let updated1 = layout.layoutAttributesForItem(at: ip1)!
+        let updated2 = layout.layoutAttributesForItem(at: IndexPath(item: 2, section: 0))!
+        XCTAssertEqual(updated1.frame.height, 120, accuracy: 0.5)
+        XCTAssertEqual(updated2.frame.minY, updated1.frame.maxY + layout.geometry.spacing, accuracy: 0.5)
+        XCTAssertFalse(layout.shouldInvalidateLayout(forPreferredLayoutAttributes: pref, withOriginalAttributes: updated1))
+    }
 }
