@@ -204,10 +204,13 @@ export const answerFirst = (who: string) =>
 export { asksSomething } from '../web/dock.ts';
 
 // A question word at the start of a sentence or as the last word ("I don't see the command, why"): people often skip
-// the "?". English and German, the languages of the app.
-const QUESTION_WORD = String.raw`(?:why|how|what|where|when|which|who|can you|could you|is it|are you|do you|does it|did you|warum|wieso|weshalb|wie|was|wo|wann|welche[rsmn]?|wer|kannst du|könntest du|gibt es|ist das|hast du|geht das)`;
-const STARTS = new RegExp(String.raw`(?:^|[.!\n]\s*)${QUESTION_WORD}\b`, 'i');
-const ENDS = new RegExp(String.raw`[\s,]${QUESTION_WORD}\s*[.!]*\s*$`, 'i');
+// the "?". English, German, Spanish and French, the app's languages.
+const QUESTION_WORD = String.raw`(?:why|how|what|where|when|which|who|can you|could you|is it|are you|do you|does it|did you|warum|wieso|weshalb|wie|was|wo|wann|welche[rsmn]?|wer|kannst du|könntest du|gibt es|ist das|hast du|geht das|por qu[eé]|qué|cómo|dónde|cuándo|quién|puedes|podrías|pourquoi|comment|quand|où|qui|peux[- ]tu|pourrais[- ]tu|est[- ]ce)`;
+// Not \b: it is ASCII's, and "qué" ends with a letter it does not know.
+const WORD_END = String.raw`(?![\p{L}\p{N}])`;
+// ¿ and ¡ open a Spanish question or exclamation.
+const STARTS = new RegExp(String.raw`(?:^|[.!\n¿¡]\s*)${QUESTION_WORD}${WORD_END}`, 'iu');
+const ENDS = new RegExp(String.raw`[\s,]${QUESTION_WORD}\s*[.!]*\s*$`, 'iu');
 
 /** The server's reading of "this message asks something": a "?" (asksSomething, shared with the phone apps) or a
  *  question word without one. Seen 2026-12-10: "Ich sehe den Befehl nicht, warum" closed a card as an answer and the
