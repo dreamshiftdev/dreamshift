@@ -79,8 +79,24 @@ test('an agent opens only web pages: file:, chrome:, devtools:, view-source: and
   for (const url of bad) assert.ok(!reached.includes(url), `${url} reached Chrome`);
   assert.equal(answers.filter((a) => a.error).length, bad.length * 3, 'each refused call is answered with an error');
   assert.equal(reached.length, good.length * 2 + 1, 'web pages and blank tabs still go through');
-  // Taskdesk's own clients are not checked here (the address bar has navUrl).
+  // Dreamshift's own clients are not checked here (the address bar has navUrl).
   own.sessions.add('s-2');
   mux.fromClient(own, JSON.stringify({ id: 99, method: 'Page.navigate', params: { url: 'file:///x' }, sessionId: 's-2' }));
-  await until("Taskdesk's own call reached Chrome", () => chrome.sent.some((s) => s.params?.url === 'file:///x'));
+  await until("Dreamshift's own call reached Chrome", () => chrome.sent.some((s) => s.params?.url === 'file:///x'));
+});
+
+test('the agent text shown in the live view is cut without half an emoji', async () => {
+  const { CdpMux } = await import('./cdpmux.ts');
+  const chrome = new FakeChrome();
+  const mux = new CdpMux(chrome as unknown as ConstructorParameters<typeof CdpMux>[0]);
+  const agent = await mux.addClient('agent', () => {});
+  agent.sessions.add('s-1');
+  mux.targets.set('s-1', 'tab-1');
+  const got: string[] = [];
+  mux.on('agentInput', (e: { kind: string; text?: string }) => {
+    if (e.kind === 'text' && e.text !== undefined) got.push(e.text);
+  });
+  mux.fromClient(agent, JSON.stringify({ id: 1, method: 'Input.insertText', params: { text: `${'a'.repeat(39)}📅tail` }, sessionId: 's-1' }));
+  await until('the text went through', () => got.length === 1);
+  assert.equal(got[0], 'a'.repeat(39));
 });

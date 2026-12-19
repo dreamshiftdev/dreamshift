@@ -1,4 +1,4 @@
-// File previews: Taskdesk serves a task's files itself (HTML, SVG, PDF, images, Markdown, text, a folder's index.html)
+// File previews: Dreamshift serves a task's files itself (HTML, SVG, PDF, images, Markdown, text, a folder's index.html)
 // for the preview next to the chat, so an agent needs no port, no dev server and no tunnel to show a page it wrote.
 //
 // `ui` open_artifact with `path` makes a token for the file's folder (or the folder itself) and opens
@@ -6,8 +6,8 @@
 // folder. Everything under the folder is served, except hidden files and files that look like secrets.
 //
 // The pages run in a sandbox: HTML and SVG come with `Content-Security-Policy: sandbox …` without allow-same-origin,
-// so their scripts run in an opaque origin and cannot reach Taskdesk's API, cookies or storage, though they are
-// served from Taskdesk's own address. A small script goes in first (`shimOf`): it gives the page a localStorage in
+// so their scripts run in an opaque origin and cannot reach Dreamshift's API, cookies or storage, though they are
+// served from Dreamshift's own address. A small script goes in first (`shimOf`): it gives the page a localStorage in
 // memory (the sandbox has none, and many apps stop without it), tells the pane the page's title and address, and runs
 // the element picker when the pane asks (web/picker.ts, the same function the desktop app runs in its webview).
 // Markdown and plain text are turned into a page here, with no scripts at all. PDF, Word, Excel, PowerPoint and CSV
@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
-import { Marked } from 'marked';
+import { Marked, type Tokens } from 'marked';
 import { headingCss } from '../shared/contracts/headings.gen.ts';
 import { pickInPage } from '../web/picker.ts';
 import { quietInPage } from '../web/quiet.ts';
@@ -33,6 +33,7 @@ import { can, personHome } from './authz.ts';
 import type { Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { DATA_DIR, getEvents, getTask } from './store.ts';
+import { dataDirNames } from './datahome.ts';
 import { WIDGET_CSP, widgetDoc, type WidgetTheme } from '../web/widget.ts';
 
 export const LOCAL_BROWSER_PREFIX = '/local-browser/';
@@ -42,7 +43,7 @@ const FILE = () => path.join(DATA_DIR, 'local-browser.json');
 const LEGACY_FILE = () => path.join(DATA_DIR, 'previews.json');
 
 /** The file or folder an open_local_browser call names: `path`, a `file://` url, or a bare absolute path given as the url
- *  ("/home/me/x.html"; agents often pass that). An address of Taskdesk's own (`/local-browser/…` or legacy `/preview/…`), `//host` or a web url is no file. */
+ *  ("/home/me/x.html"; agents often pass that). An address of Dreamshift's own (`/local-browser/…` or legacy `/preview/…`), `//host` or a web url is no file. */
 export function fileTarget(url?: string, p?: string): string | undefined {
   if (p) return p;
   if (!url) return undefined;
@@ -79,6 +80,14 @@ const MIME: Record<string, string> = {
 /** Shown as a page of their own (Markdown rendered, the rest as text). */
 const MARKDOWN = new Set(['.md', '.markdown', '.mdx']);
 const TEXT = new Set(['.txt', '.log', '.csv', '.tsv', '.diff', '.patch', '.yaml', '.yml', '.toml', '.ts', '.tsx', '.jsx', '.py', '.go', '.rs', '.rb', '.sh', '.swift', '.kt', '.java', '.c', '.h', '.cpp', '.sql']);
+/** A text or Markdown file's bytes as text: UTF-16 when its byte order mark says so (what Windows PowerShell writes for
+ *  `>` and Out-File, Notepad's "UTF-16 LE"), as the CSV page reads them, else UTF-8. The mark is dropped in both: a
+ *  UTF-8 one (Notepad's "UTF-8 with BOM", Visual Studio, PowerShell 5's `Out-File -Encoding utf8`) left in front of
+ *  `# Title` made Markdown show the heading as a paragraph with its `#`. */
+function fileText(buf: Buffer): string {
+  const utf16 = buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le' : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : null;
+  return new TextDecoder(utf16 ?? 'utf-8').decode(buf);
+}
 /** Pages that can run scripts: served in the sandbox, with the shim. */
 const ACTIVE = new Set(['text/html', 'image/svg+xml', 'application/xml', 'application/xhtml+xml']);
 
@@ -99,7 +108,7 @@ export function refuseSecret(name: string) {
 /** Folders too wide to share as a root: /, a home, the data folder. Their files are shown from their own folder. */
 export function tooWide(dir: string, homes: string[]): boolean {
   const d = path.resolve(dir);
-  return d === path.parse(d).root || homes.some((h) => path.resolve(h) === d) || d === path.resolve(DATA_DIR) || d.startsWith(path.resolve(DATA_DIR) + path.sep);
+  return d === path.parse(d).root || homes.some((h) => path.resolve(h) === d) || dataDirNames(DATA_DIR).some((r) => d === r || d.startsWith(r + path.sep));
 }
 
 let cache: LocalBrowserRoot[] | null = null;
@@ -288,7 +297,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 /**
  * The first script of every served page: storage in memory (the sandbox has none), the page's title and address
  * for the pane, the element picker on the pane's request, and quiet while the pane is hidden (web/quiet.ts: its
- * sound pauses). It talks only to its parent window. (Anyone who
+ * sound pauses), and says it again when the pane asks (`hello`: the pane's proof that the page arrived, web/framecheck.ts).
+ * It talks only to its parent window. (Anyone who
  * frames the page needs its token; what it hears is the page's own title, address and the elements picked in it.)
  */
 export function shimOf(): string {
@@ -312,6 +322,7 @@ addEventListener("message",function(e){
   else if(d.kind==="stop"){try{P({stop:true})}catch(_){}}
   else if(d.kind==="focus"){try{window.focus()}catch(_){}}
   else if(d.kind==="quiet"){try{Q(!!d.on)}catch(_){}}
+  else if(d.kind==="hello"){last="";info()}
 });
 })();</script>`;
 }
@@ -344,8 +355,11 @@ const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: str
 
 /** A Markdown file as a page. Raw HTML in it is shown as text, so the page stays without scripts of its own. */
 export function markdownPage(name: string, md: string, shim: string): string {
-  const html = md2html.parse(md, { async: false }) as string;
-  const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() || name;
+  const tokens = md2html.lexer(md);
+  const html = md2html.parser(tokens);
+  // The title is the page's first h1, read from the same tokens: a `# comment` in a code block is code, not a heading.
+  const h1 = tokens.find((t): t is Tokens.Heading => t.type === 'heading' && t.depth === 1);
+  const title = h1?.text.trim() || name;
   return page(title, html, shim);
 }
 
@@ -403,7 +417,8 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   }
   const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
   // The document viewers' own files (pdf.js, docx-preview), under the local browser's token so every client loads them its own way.
-  const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_taskdesk\/(.+)$/.exec(url.pathname);
+  // _taskdesk: the segment before the rename, still served until 2027-06-30 (a viewer opened before an update loads its files there).
+  const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_(?:dreamshift|taskdesk)\/(.+)$/.exec(url.pathname);
   if (lib) {
     const root = load().find((x) => x.token === lib[1]);
     const file = root && allow(root) ? libFile(lib[2]!) : null;
@@ -509,7 +524,7 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   if (url.searchParams.get('raw') !== '1' && (MARKDOWN.has(ext) || TEXT.has(ext)) && r.size <= MAX_RENDER && (!dest || dest === 'iframe' || dest === 'document')) {
     let text: string;
     try {
-      text = fs.readFileSync(r.fd, 'utf8');
+      text = fileText(fs.readFileSync(r.fd));
     } finally {
       fs.closeSync(r.fd);
     }

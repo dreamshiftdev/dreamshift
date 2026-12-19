@@ -7,6 +7,8 @@
 // Multiplayer (server mode with people.json): the accounts are in a registry with owners (serveraccounts.ts), their
 // tokens in the token store (tokenstore.ts); loginFor(person, task) picks one per turn. See the end of this file.
 import { getSettings, saveSettings } from './settings.ts';
+import { clip } from '../web/imagerefs.ts';
+import { recordAuthEvent } from './authevents.ts';
 import { actingPerson, can } from './authz.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,10 +22,13 @@ import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
 import { claudeInstalled } from './claudebin.ts';
 import { claudeLoginWorks } from './modelready.ts';
-import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
-import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, openLocalClaudeCallback, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
+import { type SetupView, cancelSetupFlow, deleteFullLogin, readFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { refreshService } from './auth/refresh.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import { renewSaved } from '../kit/lib/accounts.mjs';
+import { kitLink } from './kitcmd.ts';
+import { homeConfig, homeData } from './datahome.ts';
 import {
   activeOf,
   autoSwitchOn,
@@ -74,9 +79,9 @@ import {
 
 const LIVE = 'Claude Code-credentials';
 const SAVED = 'taskdesk-accounts';
-const INDEX = path.join(os.homedir(), '.config/taskdesk/accounts.json');
+const INDEX = path.join(homeConfig(), 'accounts.json');
 /** Last known usage per account, in this instance's data folder (a test instance never shares the real one). */
-const usageFile = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'usage.json');
+const usageFile = () => path.join(process.env.TASKDESK_DATA ?? homeData(), 'usage.json');
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
 const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
@@ -99,9 +104,28 @@ export type Account = {
   source: 'live' | 'cached' | 'none';
   /** Server mode: the account hit its usage limit; new sessions skip it until then (ms). */
   limitedUntil?: number | null;
-  /** Single computer: an account added with setup-token in the app (Taskdesk's tasks use it; the terminal keeps its own login). */
+  /** Single computer: an account added with setup-token in the app (Dreamshift's tasks use it; the terminal keeps its own login). */
   token?: boolean;
+  /** When the refresh token expires (ms), if reported by the provider; null when unknown. */
+  refreshTokenExpiresAt?: number | null;
+  /** True when the refresh token expires within EXPIRING_SOON_MS so the UI can warn before sign-out. */
+  expiringSoon?: boolean;
+  /** Set when RefreshService recorded a terminal refusal for this account's refresh token. */
+  refreshRefused?: string | null;
 };
+
+/** Warn this long before a refresh token expires so the person can sign in again in one click before disruption. */
+export const EXPIRING_SOON_MS = 7 * 86_400_000;
+
+/** Computes proactive expiry warning metadata from a refresh token's expiry timestamp (never a token value). Pure. */
+export function expiryWarning(refreshTokenExpiresAt: number | null | undefined, now = Date.now()): { refreshTokenExpiresAt: number | null; expiringSoon: boolean } {
+  const exp = typeof refreshTokenExpiresAt === 'number' && Number.isFinite(refreshTokenExpiresAt) && refreshTokenExpiresAt > 0 ? refreshTokenExpiresAt : null;
+  return {
+    refreshTokenExpiresAt: exp,
+    // Keep warning true even once refreshTokenExpiresAt passes while the access token is still alive.
+    expiringSoon: exp !== null && exp - now <= EXPIRING_SOON_MS,
+  };
+}
 
 type Creds = { accessToken?: string; refreshToken?: string; expiresAt?: number; refreshTokenExpiresAt?: string | number; subscriptionType?: string };
 type Index = { active: string | null; accounts: { email: string; org?: string; plan?: string }[] };
@@ -245,7 +269,7 @@ export const SERVER_SWITCH_MESSAGE =
  * On the Mac the CLI reads the Keychain: no env, account null (the active taskdesk account). */
 export function claudeLogin(): { env: Record<string, string>; account: string | null } {
   if (!isServer()) {
-    // A setup-token account picked in the app: Taskdesk's sessions get its token, the terminal keeps its own login.
+    // A setup-token account picked in the app: Dreamshift's sessions get its token, the terminal keeps its own login.
     const t = localActive();
     return t ? { env: { CLAUDE_CODE_OAUTH_TOKEN: t.token }, account: t.email } : { env: {}, account: null };
   }
@@ -283,6 +307,7 @@ export function serverTokenRejected(account: string | null, person: string | nul
   if (state.rejected[account]) return null;
   const next = markRejected(accounts, state, account, autoSwitchOn());
   srvSave();
+  recordAuthEvent({ provider: 'claude', account, person, kind: 'rejected', reason: 'token refused' });
   console.error(`taskdesk: Claude rejected the token of account ${account} (run claude setup-token again)${next ? `; new sessions use ${srvName(next)}` : ''}`);
   return next ? { email: next.email } : null;
 }
@@ -386,14 +411,17 @@ async function load(): Promise<Account[]> {
     const active = a.email === idx.active;
     let usage: Usage | null = null;
     let expired = false;
+    let refreshExp: number | null = null;
     if (active) {
       // The active account of the kit is Claude Code's live login: when the CLI reports it logged out, it is expired
       // here too (as in loadLiveOnly and providerStatus), not only when no saved logins exist.
       expired = await activeCliExpired();
       const c = expired ? undefined : ((await readItem(LIVE, user()))?.claudeAiOauth as Creds | undefined);
+      refreshExp = toMs(c?.refreshTokenExpiresAt);
       if (c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000) usage = await fetchUsage(c.accessToken);
     } else {
       const c = (await readItem(SAVED, a.email))?.claudeAiOauth as Creds | undefined;
+      refreshExp = toMs(c?.refreshTokenExpiresAt);
       expired = expiredLogin(c);
       const old = cache[a.email];
       if (!expired && (!old || Date.now() - old.at > REFRESH_EVERY)) {
@@ -410,6 +438,7 @@ async function load(): Promise<Account[]> {
       plan: a.plan ?? '',
       active,
       expired,
+      ...expiryWarning(refreshExp),
       usage: shown ? resetPassed(shown) : null,
       source: usage ? 'live' : shown ? 'cached' : 'none',
     });
@@ -432,7 +461,7 @@ async function loadLiveOnly(): Promise<Account[]> {
   const usage = c?.accessToken && (c.expiresAt ?? 0) > Date.now() + 60_000 ? await fetchUsage(c.accessToken) : null;
   if (usage) saveUsage(me.email, usage);
   const shown = usage ?? loadCache()[me.email] ?? null;
-  return [{ n: 1, ...me, active: true, expired, usage: shown ? resetPassed(shown) : null, source: usage ? 'live' : shown ? 'cached' : 'none' }];
+  return [{ n: 1, ...me, active: true, expired, ...expiryWarning(toMs(c?.refreshTokenExpiresAt)), usage: shown ? resetPassed(shown) : null, source: usage ? 'live' : shown ? 'cached' : 'none' }];
 }
 
 /** A window whose reset time has passed is back at 0%. */
@@ -463,7 +492,7 @@ export function connections(): string[] {
   return servers && typeof servers === 'object' ? Object.keys(servers).sort((a, b) => a.localeCompare(b)) : [];
 }
 
-/** taskdesk (saved logins per account) is on this Mac: only then can Taskdesk switch accounts. */
+/** taskdesk (saved logins per account) is on this Mac: only then can Dreamshift switch accounts. */
 export const hasKit = () => (isServer() ? srvAccounts().length > 1 : localIndex().accounts.length > 0 || (caps.keychain && fs.existsSync(KIT) && loadIndex().accounts.length > 0));
 
 /** The account the CLI uses now (no usage, no Keychain read: cheap enough for every page load). */
@@ -501,7 +530,7 @@ export function chromeProfiles(): { dir: string; name: string; email: string; ex
   }));
 }
 
-/** Claude in Chrome has its own login per Chrome profile. Taskdesk shows the one of the profile Chrome used last:
+/** Claude in Chrome has its own login per Chrome profile. Dreamshift shows the one of the profile Chrome used last:
  * the Claude login from taskdesk when it has one, else the Google account of that Chrome profile. */
 let chromeCache: { at: number; value: { email: string; profile: string; extension: boolean } | null } | null = null;
 export async function chromeAccount(): Promise<{ email: string; profile: string; extension: boolean } | null> {
@@ -559,8 +588,7 @@ export function noteRateLimit(info: LimitInfo, account: string | null = null) {
   saveUsage(email, { ...prev, [key]: { pct, resetsAt: toMs(info.resetsAt) ?? prev[key]?.resetsAt ?? null }, at: prev.at });
 }
 
-const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
-const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : 'taskdesk';
+const KIT = kitLink() ?? 'dreamshift';
 
 function kit(args: string[]): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
@@ -617,7 +645,7 @@ export async function switchAccount(email: string, chrome: boolean): Promise<{ o
 }
 
 // ---- The Mac's login for another place (places.ts) ----
-// Another place runs Claude Code with this Mac's active account: Taskdesk hands it the current access token for
+// Another place runs Claude Code with this Mac's active account: Dreamshift hands it the current access token for
 // one session (through stdin, never on disk or in a command line). The refresh token stays in this Keychain.
 
 /** Refresh the live login when less than this is left, so a session on another place does not outlive its token. */
@@ -720,12 +748,12 @@ export function placeGhToken(): string | null {
 // shared server does: `claude setup-token` runs for it (tokenstore.ts), the person opens the link and pastes the code.
 // The long-lived token goes into the Keychain (service LOCAL_TOKENS, one item per email; the kit's file store where
 // there is no Keychain), never into the terminal's login: the kit's saved logins stay as they are. When the person
-// picks such an account (switchAccount), Taskdesk's sessions get its token as CLAUDE_CODE_OAUTH_TOKEN (claudeLogin);
+// picks such an account (switchAccount), Dreamshift's sessions get its token as CLAUDE_CODE_OAUTH_TOKEN (claudeLogin);
 // picking a saved login of the kit again ends that. The list (no tokens) is <data>/claude-tokens.json.
 
 const LOCAL_TOKENS = 'taskdesk-claude-tokens';
 type LocalIndex = { active: string | null; accounts: { email: string; plan: string; addedAt: number }[] };
-const localFile = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'claude-tokens.json');
+const localFile = () => path.join(process.env.TASKDESK_DATA ?? homeData(), 'claude-tokens.json');
 function localIndex(): LocalIndex {
   if (isServer()) return { active: null, accounts: [] };
   const raw = readJson<Partial<LocalIndex>>(localFile(), {});
@@ -746,7 +774,7 @@ function readLocalToken(email: string): string | null {
     return null;
   }
 }
-/** The setup-token account Taskdesk's sessions use now (null: the computer's own Claude login). */
+/** The setup-token account Dreamshift's sessions use now (null: the computer's own Claude login). */
 function localActive(): { email: string; plan: string; token: string } | null {
   if (isServer()) return null;
   const idx = localIndex();
@@ -964,7 +992,7 @@ async function fullLoginFor(a: RegAccount, person: string): Promise<{ accountId:
 }
 
 /**
- * The login for Taskdesk's own small calls that belong to no task (a title, a place). Single-user: the login of today.
+ * The login for Dreamshift's own small calls that belong to no task (a title, a place). Single-user: the login of today.
  * Multiplayer: the first usable account the company owns or shares with everyone; no person's own account.
  */
 export function sharedLogin(): { accountId: string; secrets: Record<string, string> } | null {
@@ -1107,6 +1135,7 @@ function mpTokenRejected(account: string, person: string | null, confirmed = fal
   regMarkRejected(r, account);
   regSave();
   rejected(a, person);
+  recordAuthEvent({ provider: 'claude', account, person, kind: 'rejected', reason: confirmed ? 'renewal refused' : 'token refused', detail: { full: !!a.full, owner: a.owner ?? null } });
   console.error(`taskdesk: Claude rejected the token of account ${account} (sign it in again in the app)`);
   return null;
 }
@@ -1130,7 +1159,10 @@ export function accountProblemHit(account: string, problem: { reason: string; au
   if (!a) return null;
   if (problem.auth) regMarkRejected(r, account);
   regSave();
-  if (problem.auth && !wasRejected) rejected(a, person);
+  if (problem.auth && !wasRejected) {
+    rejected(a, person);
+    recordAuthEvent({ provider: 'claude', account, person, kind: 'rejected', reason: problem.reason, detail: { full: !!a.full } });
+  }
   const next = accountFor(person);
   console.warn(`taskdesk: account ${account} cannot be used (${problem.reason}); ${next ? `its people's next turns use their next account` : 'no other account'}`);
   return { from: accountName(a), next: next ? accountName(next) : null };
@@ -1318,6 +1350,8 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
   const hasTok = r.accounts.map((a) => !!tokenOf(a));
   return r.accounts.map((a, i) => {
     const shown = a.usage ?? null;
+    const full = a.full ? readFullLogin(a.id) : null;
+    const refused = a.full ? refreshService.refusedNow({ provider: 'claude', account: a.id, person: null }) : null;
     return {
       n: i + 1,
       id: a.id,
@@ -1328,6 +1362,8 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
       plan: a.plan,
       active: a.id === active?.id,
       expired: !!a.rejected,
+      ...expiryWarning(full?.refreshTokenExpiresAt ?? null),
+      refreshRefused: refused?.message ?? null,
       usage: shown ? shownUsage(resetPassed(shown), a.plan) : null,
       source: checked.has(a.id) ? 'live' : shown ? 'cached' : 'none',
       usageFrom: shown?.from ?? null,
@@ -1479,13 +1515,13 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
  * shows the email address, and the id and env label are derived from it. A new account belongs to the company and
  * everyone may use it (an admin may give it to someone and share it differently).
  */
-/** `own` (Taskdesk's own callers only, never from a request body): the account becomes the person's own, shared with
+/** `own` (Dreamshift's own callers only, never from a request body): the account becomes the person's own, shared with
  *  nobody (the sign-in after the move from their computer: their private subscription, movedsignin.ts). */
-export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown; connectors?: unknown }, opts: { own?: boolean } = {}): Promise<SetupView> {
+export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown; connectors?: unknown; redirect?: unknown }, opts: { own?: boolean; localLoopback?: boolean } = {}): Promise<SetupView> {
   const p = me(ctx);
   if (!mp()) throw new Error('Adding accounts here works on a shared server only.');
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  if (body.connectors === true || (body.account !== undefined && accountByKey(String(body.account)).full)) return startConnectorsLogin(p, body);
+  if (body.connectors === true || (body.account !== undefined && accountByKey(String(body.account)).full)) return startConnectorsLogin(p, body, opts);
   if (body.account !== undefined) {
     const a = accountByKey(String(body.account));
     if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can sign this account in again.');
@@ -1552,7 +1588,7 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
  * or a shared one stays as it is and the full login is an account of its own next to it (`<id>-connectors`), so the
  * others keep theirs. Either way it goes first in the person's order. Signing a full account in again runs it too.
  */
-function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unknown; plan?: unknown }): SetupView {
+async function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unknown; plan?: unknown; redirect?: unknown }, opts: { localLoopback?: boolean } = {}): Promise<SetupView> {
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   let id: string;
   let email: string;
@@ -1578,33 +1614,43 @@ function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unkn
       make = { id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: str(body.plan), org: '', owner: p.id, sharedWith: [], full: true };
     }
   }
-  return startFullLogin({
-    startedBy: p.id,
-    email,
-    onLogin: (access, login) => {
-      const r = registry();
-      let a = r.accounts.find((x) => x.id === id);
-      // Things may have changed during the sign-in: never take over an account that is no longer this person's own.
-      if (make && a) throw new Error(`${email} was added meanwhile. Start again.`);
-      if (a && !(a.owner === p.id && (a.full || !a.sharedWith.length))) throw new Error('This account is no longer yours alone. Start again.');
-      if (!a) {
-        if (!make) throw new Error('The account is gone. Start again.');
-        r.accounts.push(make);
-        a = make;
-      }
-      if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
-      writeFullLogin(id, access, login);
-      a.full = true;
-      a.owner = p.id;
-      a.sharedWith = [];
-      a.rejected = null;
-      a.problem = null;
-      a.limited = null;
-      regSave();
-      writePersonOrder(p.id, [id, ...accountOrderOf(p.id).filter((x) => x !== id)]);
-      return id;
-    },
-  });
+  const reqRedirect = str(body.redirect);
+  const local = reqRedirect === 'local' && opts.localLoopback ? await openLocalClaudeCallback().catch(() => null) : null;
+  try {
+    const flow = startFullLogin({
+      startedBy: p.id,
+      email,
+      redirect: local ? local.redirect : reqRedirect || null,
+      onLogin: (access, login) => {
+        const r = registry();
+        let a = r.accounts.find((x) => x.id === id);
+        // Things may have changed during the sign-in: never take over an account that is no longer this person's own.
+        if (make && a) throw new Error(`${email} was added meanwhile. Start again.`);
+        if (a && !(a.owner === p.id && (a.full || !a.sharedWith.length))) throw new Error('This account is no longer yours alone. Start again.');
+        if (!a) {
+          if (!make) throw new Error('The account is gone. Start again.');
+          r.accounts.push(make);
+          a = make;
+        }
+        if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
+        writeFullLogin(id, access, login);
+        a.full = true;
+        a.owner = p.id;
+        a.sharedWith = [];
+        a.rejected = null;
+        a.problem = null;
+        a.limited = null;
+        regSave();
+        writePersonOrder(p.id, [id, ...accountOrderOf(p.id).filter((x) => x !== id)]);
+        return id;
+      },
+    });
+    local?.bind(flow.id);
+    return flow;
+  } catch (e) {
+    local?.close();
+    throw e;
+  }
 }
 
 /**
@@ -1645,7 +1691,8 @@ export async function adoptMovedAccount(personId: string, a: { email: string; pl
   const r = registry();
   if (r.accounts.some((x) => x.id === id || x.email.toLowerCase() === email || tokenOf(x)?.trim() === a.token.trim())) return 'known';
   writeToken(id, a.token.trim());
-  r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: String(a.plan ?? '').slice(0, 40), org: '', owner: personId, sharedWith: [] });
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: clip(String(a.plan ?? ''), 40), org: '', owner: personId, sharedWith: [] });
   if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
   regSave();
   return 'added';
@@ -1706,16 +1753,13 @@ export function accountByKeyMp(key: string): RegAccount | null {
   return mp() ? (findAccount(registry(), key) ?? null) : null;
 }
 
-/** Owner or admin: sign an account in again by itself now (relogin.ts), also when a run started a short while ago. */
+/** Legacy endpoint (older mobile clients): automatic agent-driven re-login was replaced by one-click browser sign-in. */
 export function reloginNow(ctx: Ctx, key: string): string {
   const p = me(ctx);
   const a = accountByKey(key);
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can sign this account in again.');
-  const id = reloginStarter?.({ id: a.id, email: a.email, owner: a.owner }, p.id, true) ?? null;
-  if (!id) throw new Error('Automatic re-login is off here (TASKDESK_RELOGIN=off, or not a shared server).');
-  return id;
+  throw new Error('Sign in again directly from Settings › AI providers.');
 }
-let reloginStarter: ((a: { id: string; email: string; owner: string }, person: string | null, force: boolean) => string | null) | null = null;
 /** Index of the active cached subscription weekly % (fallback 5h %) for a person's Claude subscription accounts; null when none cached. */
 export function cachedClaudeSubPct(person?: string | null, now = Date.now()): number | null {
   const pcts: number[] = [];
@@ -1744,7 +1788,4 @@ export function cachedClaudeSubPct(person?: string | null, now = Date.now()): nu
   }
   return pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
 }
-
-/** index.ts: how to start a re-login run (relogin.ts), kept out of this module's imports. */
-export const setReloginStarter = (fn: typeof reloginStarter) => void (reloginStarter = fn);
 

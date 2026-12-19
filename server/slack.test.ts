@@ -148,6 +148,18 @@ test('a slash command from another direct message answers in the direct message 
   assert.ok(posted().every((c) => c.body.channel === 'D0002'), 'never into the colleague chat');
 });
 
+test('/dreamshift (the new name) and /taskdesk are both in the manifest and do the same', async () => {
+  const cmds = sl.SLACK_MANIFEST.features.slash_commands.map((c) => c.command);
+  assert.deepEqual(cmds, ['/dreamshift', '/taskdesk']);
+  assert.match(decodeURIComponent(sl.manifestLink()), /"\/dreamshift".*"\/taskdesk"/);
+  for (const command of cmds) {
+    calls.length = 0;
+    sock!.send(JSON.stringify({ type: 'slash_commands', envelope_id: `sc-${command}`, payload: { command, user_id: 'UADA00001', channel_id: 'D0000009', text: 'help' } }));
+    await until(`${command} help answered`, () => posted().some((c) => /new/.test(c.body.text ?? '')), 3000);
+    assert.ok(posted().every((c) => c.body.channel === 'D0002'), command);
+  }
+});
+
 test('the allowlist takes member ids only', () => {
   assert.throws(() => sl.setSlackAllow(null, ['@ada']), /U012AB3CD/);
   assert.deepEqual(sl.setSlackAllow(null, ['uada00001', 'UADA00001']).allow, ['UADA00001']);
@@ -180,6 +192,16 @@ test('mrkdwn: a link whose address has brackets links the whole address', () => 
   assert.equal(sl.toSlack('[Foo](https://en.wikipedia.org/wiki/Foo_(bar))'), '<https://en.wikipedia.org/wiki/Foo_(bar)|Foo>');
   assert.equal(sl.toSlack('see [docs](https://example.com/a_(b)_c) (old)'), 'see <https://example.com/a_(b)_c|docs> (old)');
   assert.equal(sl.toSlack('([site](https://example.com))'), '(<https://example.com|site>)');
+});
+
+test('mrkdwn: no mark rule runs inside an address, a link\'s or a bare one', () => {
+  assert.equal(sl.toSlack('Fixed in [__init__.py](https://example.com/pkg/__init__.py), **done**'), 'Fixed in <https://example.com/pkg/__init__.py|*init*.py>, *done*');
+  assert.equal(sl.toSlack('Open https://example.com/pkg/__init__.py now'), 'Open https://example.com/pkg/__init__.py now');
+  assert.equal(sl.toSlack('**https://example.com/a_b_c**'), '*https://example.com/a_b_c*');
+});
+
+test('mrkdwn: a star with a space next to it stays a star (a glob, a product); *word* is still italic', () => {
+  assert.equal(sl.toSlack('Add *.log and *.tmp, wait 5 * 60 * 1000 ms, *done*'), 'Add *.log and *.tmp, wait 5 * 60 * 1000 ms, _done_');
 });
 
 test('mrkdwn: a command keeps its first word, on a card and in a one-line ``` span', async () => {

@@ -1,4 +1,4 @@
-// Taskdesk's Inbox reads Gmail and Slack itself, in code, with no agent and no model call (docs/inbox.md, "Sync").
+// Dreamshift's Inbox reads Gmail and Slack itself, in code, with no agent and no model call (docs/inbox.md, "Sync").
 // `taskdesk inbox-sync --json` reads {sources: [{id, channel, connector, account, cursor}]} on stdin and prints
 // {results: [{id, ok, cursor, threads, error?, unsupported?}]}. It runs as the person (their own kit, their own sign-ins):
 //   - Gmail (a connector of recipe google): the connector's token file (refresh token + its OAuth client) gives an
@@ -49,6 +49,14 @@ async function getJson(fetcher, url, token, init = {}) {
 
 /** Plain text for the Inbox: entities decoded, at most MAX_TEXT characters. */
 const clip = s => String(s ?? '').replace(/\r/g, '').trim().slice(0, MAX_TEXT)
+
+/** `s` cut to `n` UTF-16 units, never between the two halves of an emoji: the half is invalid UTF-8 and the mail shows
+ *  a broken character (web/imagerefs.ts `clip` is the same rule on the app's side). */
+const cutText = (s, n) => {
+  if (s.length <= n) return s
+  const c = s.charCodeAt(n - 1)
+  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
+}
 
 // ---- Gmail ----
 
@@ -384,10 +392,12 @@ export function gmailThread(th, me, { any = false } = {}) {
       fromMe: mine(m),
       at: Number(m.internalDate) || Date.now(),
       text: clip(stripQuoted(bodyOf(m.payload)) || tidyText(decodeEntities(m.snippet ?? ''))),
-      to: header(m.payload, 'To').slice(0, 400) || undefined,
+      to: cutText(header(m.payload, 'To'), 400) || undefined,
+      // Who else the mail went to: the Inbox's cc: search and New mail's suggestions read it next to To.
+      cc: cutText(header(m.payload, 'Cc'), 400) || undefined,
       // Attachment names (the Inbox's search: has:attachment), only when there are some.
       ...(() => {
-        const files = mailParts(m.payload).files.map(f => String(f.name).slice(0, 200)).slice(0, 20)
+        const files = mailParts(m.payload).files.map(f => cutText(String(f.name), 200)).slice(0, 20)
         return files.length ? { files } : {}
       })(),
     }
@@ -895,7 +905,7 @@ export function slackThread(cv, msgs, me, names, teamUrl = '') {
   const ch = cv.channel
   const root = cv.thread ? msgs.find(m => m.ts === cv.thread) : null
   const where = ch.is_im ? `${people[0] ?? 'DM'} (DM)` : ch.is_mpim ? 'Group DM' : `#${ch.name ?? ch.id}`
-  const subject = root ? `${where}: ${slackPlain(slackText(root.text, names).split('\n')[0]).slice(0, 80)}` : where
+  const subject = root ? `${where}: ${cutText(slackPlain(slackText(root.text, names).split('\n')[0]), 80)}` : where
   // Only apps wrote (Linear, Sentry, a CI bot): FYI, no session, like automatic mail.
   const others = msgs.filter(m => m.user !== me)
   const auto = others.length > 0 && others.every(m => (m.user ? names[`bot:${m.user}`] : m.bot_id || m.subtype === 'bot_message')) // a person's message sent through an app has bot_id too
@@ -1155,7 +1165,7 @@ export function gmailNew(m) {
   const bcc = recipients(m?.bcc, seen)
   if (!to.length) throw new Error('name who it goes to')
   if (to.length + cc.length + bcc.length > MAX_RECIPIENTS) throw new Error(`at most ${MAX_RECIPIENTS} recipients`)
-  const subject = noBreaks(m?.subject).slice(0, 500)
+  const subject = cutText(noBreaks(m?.subject), 500)
   const body = String(m?.text ?? '')
   const lines = [
     `To: ${to.join(', ')}`,
@@ -1266,7 +1276,7 @@ export async function gmailAction(a, { fetcher = fetch, dir = CONFIG_DIR } = {})
     const token = await googleToken(c, fetcher, dir)
     if (a.op === 'list') {
       const j = await getJson(fetcher, `${GMAIL}/labels`, token)
-      const labels = (j.labels ?? []).filter(l => l.type === 'user' && LABEL_ID.test(String(l.id))).map(l => ({ id: l.id, name: String(l.name ?? '').slice(0, 200), ...(l.color?.backgroundColor ? { color: l.color.backgroundColor } : {}) }))
+      const labels = (j.labels ?? []).filter(l => l.type === 'user' && LABEL_ID.test(String(l.id))).map(l => ({ id: l.id, name: cutText(String(l.name ?? ''), 200), ...(l.color?.backgroundColor ? { color: l.color.backgroundColor } : {}) }))
       return { ok: true, labels: labels.sort((x, y) => x.name.localeCompare(y.name)) }
     }
     if (!a.ext) return { ok: false, error: 'no mail thread' }
@@ -1354,11 +1364,11 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
         id: m.id,
         html: html ?? undefined,
         text: html ? undefined : clip(tidyText(parts.text ?? '')) || undefined,
-        from: header(m.payload, 'From').slice(0, 400),
+        from: cutText(header(m.payload, 'From'), 400),
         // Where a reply goes (gmailReply answers Reply-To before From): the compose shows it in To.
-        replyTo: header(m.payload, 'Reply-To').slice(0, 400) || undefined,
-        to: header(m.payload, 'To').slice(0, 2000) || undefined,
-        cc: header(m.payload, 'Cc').slice(0, 2000) || undefined,
+        replyTo: cutText(header(m.payload, 'Reply-To'), 400) || undefined,
+        to: cutText(header(m.payload, 'To'), 2000) || undefined,
+        cc: cutText(header(m.payload, 'Cc'), 2000) || undefined,
         files: parts.files.slice(0, 30).map(f => ({ name: f.name, size: f.size, mime: f.mime })),
       })
     }
@@ -1386,10 +1396,22 @@ export async function readAgenda(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) 
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 8 * DAY) return { ok: false, error: 'bad time range' }
   try {
     const token = await googleToken(c, fetcher, dir)
-    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(AGENDA_MAX), fields: 'items(id,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus))' })
-    const j = await getJson(fetcher, `${CALENDAR}?${q}`, token)
-    const events = (j?.items ?? []).filter(e => e && typeof e.id === 'string').map(e => ({
+    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', fields: 'items(id,iCalUID,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus)),nextPageToken' })
+    // Every page: Google may return a short page (or an empty one) with a nextPageToken, so the first page is not
+    // the whole agenda. Bounded by AGENDA_MAX events and 10 pages: each page asks only for what is still left.
+    const items = []
+    let pageToken
+    for (let page = 0; page < 10 && items.length < AGENDA_MAX; page++) {
+      if (pageToken) q.set('pageToken', pageToken)
+      q.set('maxResults', String(AGENDA_MAX - items.length))
+      const j = await getJson(fetcher, `${CALENDAR}?${q}`, token)
+      if (Array.isArray(j?.items)) items.push(...j.items.slice(0, AGENDA_MAX - items.length))
+      pageToken = typeof j?.nextPageToken === 'string' && j.nextPageToken ? j.nextPageToken : undefined
+      if (!pageToken) break
+    }
+    const events = items.filter(e => e && typeof e.id === 'string').map(e => ({
       id: e.id,
+      iCalUID: typeof e.iCalUID === 'string' ? e.iCalUID : undefined,
       status: e.status,
       summary: typeof e.summary === 'string' ? e.summary.slice(0, 300) : undefined,
       start: e.start ? { dateTime: e.start.dateTime, date: e.start.date } : undefined,
@@ -1473,15 +1495,18 @@ export async function searchMail(a, { fetcher = fetch, dir = CONFIG_DIR, clock =
       const l = await get(`/threads?maxResults=${SEARCH_MAX}&q=${encodeURIComponent(q)}`, GMAIL_COST.list)
       const ids = (l.threads ?? []).map(t => t.id).filter(Boolean).slice(0, SEARCH_MAX)
       const meta = '&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date'
+      let error
       const hits = await inBatches(ids, 5, async id => {
         try {
           return gmailHit(await get(`/threads/${encodeURIComponent(id)}?format=metadata${meta}`, GMAIL_COST.thread), me)
         } catch (e) {
-          if (e.status === 404 || e.limited) return null
-          throw e
+          if (e.status === 404) return null
+          if (!e.limited) throw e
+          error ??= e.message.slice(0, 300)
+          return null
         }
       })
-      return { ok: true, hits: hits.filter(Boolean) }
+      return { ok: !error, hits: hits.filter(Boolean), ...(error ? { error } : {}) }
     }
     const token = slackToken(c)
     const r = await slackCall(fetcher, token, 'search.messages', { query: q, sort: 'timestamp', sort_dir: 'desc', count: SEARCH_MAX })

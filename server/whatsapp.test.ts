@@ -97,10 +97,10 @@ test('a typed number answers the open card or picks next steps; other text is a 
 });
 
 test('a GitHub card in the messenger says to answer 1 to send it', () => {
-  const card = ev({ id: 'g1', kind: 'ask', question: 'Send this bug report to the Taskdesk team on GitHub?', context: '**Title**\n\nBody', report: 'br_1', options: [{ label: 'Send', reply: 'report-send' }, { label: 'Not now', reply: 'report-no' }], links: [], commands: [] });
+  const card = ev({ id: 'g1', kind: 'ask', question: 'Send this bug report to the Dreamshift team on GitHub?', context: '**Title**\n\nBody', report: 'br_1', options: [{ label: 'Send', reply: 'report-send' }, { label: 'Not now', reply: 'report-no' }], links: [], commands: [] });
   assert.deepEqual(wa.routeReply([card], '1'), { action: 'reply', body: { text: 'report-send', askId: 'g1' } });
   assert.match(wa.outgoing(card)!.text, /Answer 1 to send it, 2 to drop it/);
-  const both = ev({ id: 'g2', kind: 'ask', question: 'Report this bug report to the Taskdesk team?', context: '**Title**\n\nBody', report: 'br_2', options: [{ label: 'Report it (via GitHub)', reply: 'report-send' }, { label: 'Report it (via Email)', reply: 'report-email' }, { label: 'Not now', reply: 'report-no' }], links: [], commands: [] });
+  const both = ev({ id: 'g2', kind: 'ask', question: 'Report this bug report to the Dreamshift team?', context: '**Title**\n\nBody', report: 'br_2', options: [{ label: 'Report it (via GitHub)', reply: 'report-send' }, { label: 'Report it (via Email)', reply: 'report-email' }, { label: 'Not now', reply: 'report-no' }], links: [], commands: [] });
   assert.deepEqual(wa.routeReply([both], '2'), { action: 'reply', body: { text: 'report-email', askId: 'g2' } });
   assert.match(wa.outgoing(both)!.text, /Answer 1 for GitHub, 2 for email, 3 to drop it/);
 });
@@ -314,7 +314,7 @@ test('the own WhatsApp number is refused as the linked one', async () => {
   }
 });
 
-test('messages that waited while Taskdesk was away run in order before a live one; older than 24 hours: one line says so', async () => {
+test('messages that waited while Dreamshift was away run in order before a live one; older than 24 hours: one line says so', async () => {
   wa.setAllow({ person: 'hana', actor: { kind: 'person', person: 'hana' } }, ['+1 555 0100']);
   const fake = fakeBaileys('15550188');
   wa.setBaileysForTest(fake.mock as never);
@@ -331,7 +331,7 @@ test('messages that waited while Taskdesk was away run in order before a live on
     fake.handlers['connection.update']({ connection: 'open' });
     fake.handlers['messages.upsert']({ type: 'notify', messages: [msg('/help', 0)] });
     await until('the live message answered', () => fake.sent.some((t) => /Numbers answer/.test(t)));
-    assert.deepEqual(fake.sent.slice(0, -1), ['Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.', 'OK, the next message starts a fresh chat.']);
+    assert.deepEqual(fake.sent.slice(0, -1), ['Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.', 'OK, the next message starts a fresh chat.']);
     const chat = path.join(dir, 'data', 'whatsapp', 'hana', 'chat');
     const log = fs.readdirSync(chat).flatMap((f) => fs.readFileSync(path.join(chat, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { from: string; text: string }));
     assert.deepEqual(log.filter((l) => l.from === 'person').map((l) => l.text), ['/new', '/help']);

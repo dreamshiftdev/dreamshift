@@ -1,5 +1,5 @@
 // Sealed connector credentials (docs/security-model.md, kit/docs/connectors.md "Levels"). A connector at "Asks you"
-// keeps its credential on the server only sealed to the person's devices: Taskdesk (server/connseal.ts) seals what
+// keeps its credential on the server only sealed to the person's devices: Dreamshift (server/connseal.ts) seals what
 // this file exports into the person's vault "Connector sign-ins" (level "Never": the same ECIES as a Passwords vault),
 // and this file then deletes the clear copies. An approval of a task makes one of the person's devices open it,
 // refresh it at the provider and hand over only the access token (electron/connmint.cjs); the gateway runs the
@@ -13,12 +13,12 @@
 //           "Connector sign-ins: the device mints the access token"): the token endpoint, client id and secret, the
 //           refresh token, scopes, resource, account; or, for a sign-in without a refresh token, its access token
 //           (`kind: 'static'`). The device hands the server only the access token it gets (electron/connmint.cjs).
-// Its API keys are not in here: they are secrets in the person's vaults, and Taskdesk moves them to "Asks you" with
+// Its API keys are not in here: they are secrets in the person's vaults, and Dreamshift moves them to "Asks you" with
 // the connector (server/connseal.ts). The GitHub connector's sign-in is not sealed either: `gh` and git on the server
 // use the same GitHub App sign-in.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { createDecipheriv, createHash } from 'node:crypto'
 import { CONFIG_DIR, HOME, fill, readJson, writeJson } from './util.mjs'
 import { ms365EmailOf, tokenFile } from './signin.mjs'
 
@@ -184,7 +184,7 @@ export function exportCred(name, c, { dir = CONFIG_DIR, connectors } = {}) {
 /** A short hash of a bundle (the same bundle, the same hash): `drop` deletes only what was sealed. */
 export const credHash = bundle => createHash('sha256').update(JSON.stringify(bundle ?? null)).digest('hex').slice(0, 32)
 
-/** Deletes the clear copies once Taskdesk sealed them; only while they are still what was sealed (`hash`), so a new
+/** Deletes the clear copies once Dreamshift sealed them; only while they are still what was sealed (`hash`), so a new
  *  sign-in in between is never lost. Returns whether it deleted them. */
 export function dropCred(name, c, { dir = CONFIG_DIR, hash, connectors } = {}) {
   const now = exportCred(name, c, { dir, connectors })
@@ -223,7 +223,7 @@ export function dropCred(name, c, { dir = CONFIG_DIR, hash, connectors } = {}) {
 }
 
 /** Writes a bundle back in the clear (the person took the connector to "Fills at once" again). Throws, writing nothing,
- *  when a file of it has no place in the connector any more (it changed since): Taskdesk then keeps it sealed. */
+ *  when a file of it has no place in the connector any more (it changed since): Dreamshift then keeps it sealed. */
 export function importCred(name, c, bundle, { dir = CONFIG_DIR, connectors } = {}) {
   if (!bundle || bundle.v !== CRED_V) throw new Error('Not a connector credential.')
   const files = credFiles(c, dir)
@@ -254,12 +254,27 @@ export function importCred(name, c, bundle, { dir = CONFIG_DIR, connectors } = {
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 
+function openMs365(raw, c, purpose, dir) {
+  const j = JSON.parse(raw)
+  const cachePath = c?.env?.MS365_MCP_TOKEN_CACHE_PATH
+  if (j?._cacheEnvelope !== true || typeof cachePath !== 'string' || !cachePath) return j
+  try {
+    const key = Buffer.from(fs.readFileSync(path.join(path.dirname(expand(cachePath, dir)), '.cache-key'), 'utf8').trim(), 'base64')
+    const d = createDecipheriv('aes-256-gcm', key, Buffer.from(j.iv, 'base64'))
+    d.setAAD(Buffer.from(`ms365:v${j.v}:${j.alg}:${purpose}`, 'utf8'))
+    d.setAuthTag(Buffer.from(j.tag, 'base64'))
+    return JSON.parse(Buffer.concat([d.update(Buffer.from(j.data, 'base64')), d.final()]).toString('utf8'))
+  } catch {
+    return j
+  }
+}
+
 /**
  * The mint part of a bundle (see the top): from the OAuth entry of a remote connector, a Google token file or a
  * Microsoft token cache. `secret` reads a key of the person (an own OAuth app's secret, never kept in the entry).
  * null when the sign-in has nothing a device could refresh with or hand over.
  */
-export function mintOf(c, bundle, { secret = () => null } = {}) {
+export function mintOf(c, bundle, { secret = () => null, dir = CONFIG_DIR } = {}) {
   const l = bundle?.logins
   if (l && typeof l === 'object') {
     const own = c?.oauthClient?.id && c.oauthClient.secret ? fill(c.oauthClient.secret, n => secret(n) ?? '') || undefined : undefined
@@ -274,13 +289,13 @@ export function mintOf(c, bundle, { secret = () => null } = {}) {
   const selFile = (bundle?.files ?? []).find(f => f.env === 'MS365_MCP_SELECTED_ACCOUNT_PATH')
   if (selFile) {
     try {
-      selected = JSON.parse(selFile.content)
+      selected = openMs365(selFile.content, c, 'selected-account', dir)
     } catch {}
   }
   for (const f of bundle?.files ?? []) {
     let j
     try {
-      j = JSON.parse(f.content)
+      j = f.env === 'MS365_MCP_TOKEN_CACHE_PATH' ? openMs365(f.content, c, 'token-cache', dir) : JSON.parse(f.content)
     } catch {
       continue
     }
@@ -325,7 +340,7 @@ export function mintOf(c, bundle, { secret = () => null } = {}) {
   return null
 }
 
-/** The bundle with its mint part (for Taskdesk's seal: `taskdesk cred export`). */
+/** The bundle with its mint part (for Dreamshift's seal: `taskdesk cred export`). */
 export const withMint = (c, bundle, opts) => {
   if (!bundle) return bundle
   const mint = mintOf(c, bundle, opts)

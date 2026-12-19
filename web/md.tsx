@@ -12,7 +12,7 @@ import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from './filetree.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-  // A link to a Taskdesk page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
+  // A link to a Dreamshift page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
   // An SVG link too: its tagName is "a", lower case, and without a target it would replace the app's page.
   if (node.nodeName.toUpperCase() === 'A' && !appPage(node.getAttribute('href'))) {
     node.setAttribute('target', '_blank');
@@ -294,4 +294,5 @@ export const folderName = (p: string) => p.split('/').filter(Boolean).slice(-1)[
 export { tildify } from './toolitem.ts';
 
 /** Token counts (the panel's Context row, a compaction row): 412k, 1.0M. */
-export const kTok = (x: number) => (x >= 1_000_000 ? `${(x / 1_000_000).toFixed(1)}M` : `${Math.round(x / 1000)}k`);
+export { tokens as kTok } from './stepnote.ts';
+

@@ -3,11 +3,11 @@
 // and gated behind an explicit opt-in setting in Settings › App › Advanced (web/features.ts).
 //
 // The Inbox (docs/inbox.md): every message other people send the person, from every channel they connect, in one list,
-// worked with an agent per conversation. Taskdesk reads the channels itself, in code (server/inboxsync.ts with the kit's
+// worked with an agent per conversation. Dreamshift reads the channels itself, in code (server/inboxsync.ts with the kit's
 // lib/inboxsync.mjs: Gmail and Slack through the person's own connectors, every 2 minutes, no agent, no model call) and
 // writes the threads here (`upsertThread`): the whole history as far as it reads it, a state (Needs you, Draft ready,
 // Handled, FYI). Each conversation then has its own agent session that researches it and writes the reply draft. The
-// person reads a thread in the Inbox page, edits the draft and presses Send; Taskdesk then tells that session to send
+// person reads a thread in the Inbox page, edits the draft and presses Send; Dreamshift then tells that session to send
 // exactly that text (`requestSend`), and it reports back (`markSent`).
 //
 // Writing style per channel: people write differently in mail and in Slack. When a channel is added (`addSource`),
@@ -23,6 +23,7 @@ import { DATA_DIR, broadcast, getTask, updateTask } from './store.ts';
 import { setAside } from './setaside.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -33,6 +34,7 @@ const key = (person: string | null) => person ?? '';
 /** For tests: forget what was read. */
 export function resetInboxCache() {
   cache.clear();
+  roundIds.clear();
 }
 
 export function readInbox(person: string | null): InboxData {
@@ -69,7 +71,7 @@ function save(person: string | null, data: InboxData) {
 
 const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
 /** A subject or a name: one line. An encoded mail header can carry a line break, and agents read these inside
- *  Taskdesk's own messages (roundLine, inboxThreadNote), where a second line would read as Taskdesk's. */
+ *  Dreamshift's own messages (roundLine, inboxThreadNote), where a second line would read as Dreamshift's. */
 const line = (v: unknown, max: number) => str(typeof v === 'string' ? v.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ') : v, max);
 const num = (v: unknown): number | undefined => {
   if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v; // seconds (Slack, Telegram) or ms
@@ -82,7 +84,7 @@ const num = (v: unknown): number | undefined => {
   return undefined;
 };
 
-/** The Inbox agent of before (an agent that filled the Inbox, until Taskdesk read the channels itself): its task id,
+/** The Inbox agent of before (an agent that filled the Inbox, until Dreamshift read the channels itself): its task id,
  *  cleared here, once. */
 export function retireAgent(person: string | null): string | null {
   const data = readInbox(person);
@@ -169,10 +171,13 @@ export function markResearching(person: string | null, id: string, on: boolean) 
 
 // ---- The Inbox manager (server/inboxmanager.ts) ----
 
+/** In a manager round: each thread's newest message from someone else when the round started. */
+const roundIds = new Map<string, string>();
+
 /** An agent looked at it: the manager takes it again only when someone else writes a newer message. */
 function looked(t: InboxThread, now = Date.now()) {
   t.sortedAt = now;
-  t.sortedId = lastOther(t)?.id;
+  t.sortedId = roundIds.get(t.id) ?? lastOther(t)?.id;
 }
 
 export function managerTaskId(person: string | null): string | undefined {
@@ -195,6 +200,8 @@ export function startBatch(person: string | null, ids: string[], now = Date.now(
   const set = new Set(ids);
   for (const t of data.threads) if (set.has(t.id)) {
     t.researching = now;
+    const other = lastOther(t)?.id;
+    if (other) roundIds.set(t.id, other);
     t.waits = undefined;
   }
   data.managerBatch = [...new Set([...(data.managerBatch ?? []), ...ids])];
@@ -211,6 +218,7 @@ export function endBatch(person: string | null, now = Date.now()): string[] {
     t.researching = undefined;
     looked(t, now);
   }
+  for (const id of ids) roundIds.delete(id);
   data.managerBatch = undefined;
   save(person, data);
   return ids;
@@ -257,7 +265,8 @@ export function removeSource(person: string | null, id: string) {
 }
 
 function applyStyle(s: InboxSource, text: unknown, samples: unknown, by: 'agent' | 'person') {
-  const t = typeof text === 'string' ? text.trim().slice(0, 8000) : '';
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const t = typeof text === 'string' ? clip(text.trim(), 8000) : '';
   if (!t) throw new Error('style is empty');
   s.style = { text: t, samples: typeof samples === 'number' && samples >= 0 ? Math.round(samples) : s.style?.samples ?? 0, at: Date.now(), by };
   s.styleState = 'ready';
@@ -299,7 +308,8 @@ export function setSourceSync(person: string | null, id: string, sync: SourceSyn
 // ---- Threads ----
 
 function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | null {
-  const text = typeof m.text === 'string' ? m.text.slice(0, 20000) : '';
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const text = typeof m.text === 'string' ? clip(m.text, 20000) : '';
   const at = num(m.at) ?? Date.now();
   if (!text.trim() && !Array.isArray(m.files)) return null;
   return {
@@ -309,6 +319,7 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
     at,
     text,
     to: str(m.to, 400),
+    cc: str(m.cc, 400),
     addr: typeof m.addr === 'string' && m.addr.includes('@') ? str(m.addr, 200) : undefined,
     reply: str(m.reply, 200),
     url: str(m.url, 1000),
@@ -317,7 +328,7 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
 }
 
 const plain = (x: string) => x.toLowerCase().replace(/&amp;/g, '&').replace(/[^\p{L}\p{N}]+/gu, '');
-/** A message Taskdesk recorded when it was sent (`sent-…` id, /sent) that the sync now reads with its real id. Pure. */
+/** A message Dreamshift recorded when it was sent (`sent-…` id, /sent) that the sync now reads with its real id. Pure. */
 export function isSentCopy(local: InboxMessage, read: InboxMessage): boolean {
   return !!local.fromMe && local.id.startsWith('sent-') && Math.abs(read.at - local.at) < 15 * 60_000 && !!plain(read.text) && plain(local.text) === plain(read.text);
 }
@@ -361,6 +372,10 @@ export function upsertThread(person: string | null, body: Record<string, unknown
   // New by id, not by count: a thread at MAX_MESSAGES keeps its length when a message comes in.
   const newOthers = t.messages.some((m) => !known.has(m.id) && !m.fromMe);
   if (newOthers) t.unread = true;
+  if (newOthers && t.snoozeUntil) {
+    t.snoozeUntil = undefined;
+    snoozeSession(t);
+  }
   if (body.state !== undefined) t.state = cleanState(body.state);
   else if (newOthers && (t.state === 'done' || t.state === 'handled')) t.state = 'needs'; // a new message opens it again
   if (body.draft !== undefined) {
@@ -409,7 +424,8 @@ function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
     return;
   }
   const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
-  const text = (d.text as string).slice(0, 20000);
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const text = clip(d.text as string, 20000);
   // A draft the person edited is never overwritten by the agent's next sync, unless the agent says `replace`.
   if (by === 'agent' && t.draft?.by === 'person' && t.draft.state === 'ready' && d.replace !== true) return;
   t.draft = { text, at: Date.now(), by, state: 'ready', note: str(d.note, 300), to: str(d.to, 400) ?? t.draft?.to };
@@ -434,7 +450,10 @@ export function updateThread(person: string | null, id: string, body: Record<str
   if (!t) throw new Error('No such thread');
   checkDraft(t, body.draft);
   const wasDone = t.state === 'done';
-  if (body.state !== undefined) t.state = cleanState(body.state);
+  // An agent closes only what it read: a message from someone else that came in during its round keeps it open.
+  const seen = roundIds.get(t.id);
+  const unseen = by === 'agent' && !!seen && lastOther(t)?.id !== seen;
+  if (body.state !== undefined && !(unseen && (body.state === 'done' || body.state === 'handled'))) t.state = cleanState(body.state);
   if (by === 'person' && wasDone && t.state !== 'done') t.backAt = Date.now();
   if (body.summary !== undefined) t.summary = str(body.summary, 300);
   if (body.unread !== undefined) t.unread = body.unread === true;
@@ -517,7 +536,7 @@ export function markSent(person: string | null, id: string, body: Record<string,
   if (!t.draft) {
     // A message the thread's agent sent itself (the person told it to, or the channel's level lets it): it shows at once;
     // the sync later reads the channel's own copy and keeps one of them (isSentCopy, or the same id).
-    const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
+    const text = typeof body.text === 'string' ? clip(body.text, 20000) : '';
     if (!text.trim()) throw new Error('This thread has no draft: give the sent message as "text"');
     const at = Date.now();
     const id = str(body.messageId, 200) ?? `sent-${at}`;
@@ -553,7 +572,7 @@ export function recordSent(person: string | null, id: string, body: { messageId?
   if (!t) throw new Error('No such thread');
   const at = Date.now();
   const mid = str(body.messageId, 200) ?? `sent-${at}`;
-  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: body.text.slice(0, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: clip(body.text, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
   t.lastAt = at;
   t.updatedAt = at;
   save(person, data);
@@ -600,7 +619,7 @@ export function isAnswered(t: Pick<InboxThread, 'messages' | 'draft'>): boolean 
   return msgs.every((o) => o.fromMe || mine.some((m) => m.at > o.at && (line(m) === line(o) || m.reply === o.id)));
 }
 
-/** When Taskdesk last changed this thread in the real mailbox (the sync leaves it alone for a moment, `MIRROR_QUIET`). */
+/** When Dreamshift last changed this thread in the real mailbox (the sync leaves it alone for a moment, `MIRROR_QUIET`). */
 export const MIRROR_QUIET = 3 * 60_000;
 /** Answered: a conversation whose newest message is the person's own leaves the Inbox (Done; archived in Gmail by the
  *  caller), like Superhuman; a new message from someone else brings it back. Returns the threads it closed. */
@@ -643,7 +662,7 @@ export function snoozeSession(t: Pick<InboxThread, 'task' | 'snoozeUntil' | 'sta
 
 /**
  * The Gmail inbox, mirrored: a conversation archived in Gmail is Done here, one moved back into the Gmail inbox opens
- * here again (a snooze ends with it), and read / unread follow Gmail. Not for a thread Taskdesk changed in Gmail a moment
+ * here again (a snooze ends with it), and read / unread follow Gmail. Not for a thread Dreamshift changed in Gmail a moment
  * ago (`MIRROR_QUIET`: the list may be older than that change). `complete`: the whole inbox was listed (else nothing is
  * taken as archived). Returns how many threads changed, the threads archived in Gmail just now (`done`: their sessions go to the
  * archive too, like after the person's Done here) and those moved back into the Gmail inbox (`back`: their sessions come

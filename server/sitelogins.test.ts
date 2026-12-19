@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createECDH } from 'node:crypto';
+import { until } from './testuntil.ts';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-logins-'));
 process.env.TASKDESK_SECRETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-logins-secrets-'));
@@ -13,6 +14,7 @@ const sl = await import('./sitelogins.ts');
 const sealed = await import('./sealed.ts');
 const op = await import('./onepass.ts');
 const flow = await import('./loginflow.ts');
+const pw = await import('./pwstore.ts');
 const { FILL_FN, sameSiteFrame } = await import('./loginfill.ts');
 const { _personOf, _openRequests, _phoneOnly, _macGuards, _failedApprovals } = await import('./routes/sitelogins.ts');
 
@@ -541,6 +543,21 @@ test('the free token lives only in the service-only secret store, 0600', async (
   assert.throws(() => sl.putVault('alice', { name: 'Privat (auf Anfrage)', account: 'x', tier: 'request', token: PRIV_TOKEN, sealed: sealed.seal(phone.pub, PRIV_TOKEN, sealed.aadFor('release', 'alice', 'privat-auf-anfrage')) }));
 });
 
+test("a password changed in Passwords is never typed from the approval's old copy: the next fill asks again", async () => {
+  await setup();
+  const v = pw.createVault('alice', { name: 'Bank', level: 'approval' });
+  const it = pw.putItem('alice', v.slug, { title: 'Bank', urls: ['https://bank.example.com'], username: 'alice', password: 'old-pw' });
+  const b = browser('https://bank.example.com/login');
+  const first = flow.loginFill(ctx, { reason: 'Download the statement' }, 'login', b.deps);
+  const grant = await until('login approval request', () => sl.loginGrantsOf('alice')[0]);
+  await phoneApprove(grant.id);
+  assert.ok(!(await first).isError);
+  pw.putItem('alice', v.slug, { id: it.id, password: 'new-pw' });
+  const again = await flow.loginFill(ctx, { reason: 'Try again' }, 'login', { ...b.deps, waitMs: 10 });
+  assert.ok(again.waiting, again.text);
+  assert.deepEqual(b.state.fills.map((f) => f.password), ['old-pw']);
+});
+
 test('grant expiry: an approval ends after its minutes and its secrets are gone', async () => {
   await setup();
   const b = browser('https://admin.example.com/');
@@ -649,7 +666,7 @@ test('review fixes: the approval is the one the phone showed, a deny during the 
   sl.requestLogin({ person: 'alice', taskId: 't20', taskTitle: 'x', reason: 'bank too', site: 'mybank.de', host: 'banking.mybank.de', vaults: ['privat-auf-anfrage'], item: { vault: 'privat-auf-anfrage', id: ids.bank, title: 'Bank' } });
   await assert.rejects(sl.approveLogin('alice', q.grant.id, { 'server-prod-freigabe': PROD_TOKEN, 'privat-auf-anfrage': PRIV_TOKEN }, shown, fakeOp), /changed/);
   assert.equal(sl.getLoginGrant(q.grant.id)!.state, 'pending');
-  // Deny while Taskdesk fetches: no secrets stay.
+  // Deny while Dreamshift fetches: no secrets stay.
   const slow: import('./onepass.ts').OpRunner = async (t, a) => (sl.denyLogin('alice', q.grant.id), fakeOp(t, a));
   const g = await sl.approveLogin('alice', q.grant.id, { 'server-prod-freigabe': PROD_TOKEN, 'privat-auf-anfrage': PRIV_TOKEN }, sl.getLoginGrant(q.grant.id)!.rev, slow);
   assert.equal(g.state, 'denied');
@@ -720,8 +737,8 @@ test('the browser scrubs a filled password from everything agents get (evaluate,
   internal.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: {} }));
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(got.length && got.every((x) => !x.includes(PASSWORD)), 'the agent never gets it');
-  assert.ok(got.some((x) => x.includes('[filled by Taskdesk]')));
-  assert.ok(own.some((x) => x.includes(PASSWORD)), 'Taskdesk itself is not scrubbed');
+  assert.ok(got.some((x) => x.includes('[filled by Dreamshift]')));
+  assert.ok(own.some((x) => x.includes(PASSWORD)), 'Dreamshift itself is not scrubbed');
   // The sent form: URL-encoded body text and its bytes.
   const form = `user=bot&password=${encodeURIComponent(PASSWORD)}`;
   t.emit('message', JSON.stringify({ method: 'Network.requestWillBeSent', sessionId: agent.browserSession, params: { request: { postData: form, postDataEntries: [{ bytes: Buffer.from(form).toString('base64') }] } } }));
@@ -955,7 +972,7 @@ test('a site that locks server sign-ins (Meta): a warning card first, the fill o
   assert.equal(riskyOf('paypal.com'), 'PayPal');
   assert.equal(riskyOf('whatsapp.com'), null);
 
-  // A server with a residential IP (here its own settings name the careful exit, like Taskdesk Cloud) never warns again.
+  // A server with a residential IP (here its own settings name the careful exit, like Dreamshift Cloud) never warns again.
   process.env.TASKDESK_BROWSER_EXITS = 'careful=http://127.0.0.1:9';
   try {
     const later = store.createTask({ prompt: 'x', cwd: os.tmpdir(), model: 'sonnet' });

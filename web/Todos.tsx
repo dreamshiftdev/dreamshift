@@ -13,7 +13,7 @@ import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
 import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
-import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cleanGrouping, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
+import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cleanGrouping, cleanTodoFilter, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
 import { PriorityIcon } from "./PriorityIcon.tsx";
 import { CloseButton, Surface } from "./surface.tsx";
 import { Button, Chip, Count, Dot, Empty, IconButton, Segmented, Select, SidebarRow, SkeletonRows } from "./ui.tsx";
@@ -120,6 +120,11 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
       .then((r) => {
         setOwn(r.todos);
         setGroups(r.groups);
+        setFilter((f) => {
+          const next = cleanTodoFilter(f, r.groups);
+          if (next !== f) store.set("todos:group", next);
+          return next;
+        });
         setFlipped(new Map());
         setRead("ok");
       })
@@ -482,9 +487,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
     if (!row?.own) return;
     try {
       const own = row.own;
-      await undoable(tr("Deleted “{text}”", { text: own.text.slice(0, 40) }), () => api.deleteTodo(own.id), () =>
-        api.addTodo({ text: own.text, notes: own.notes, group: own.group ?? null, due: own.due ?? null, remind: own.remind ?? [], done: own.done }).then(reload),
-      );
+      await undoable(tr("Deleted “{text}”", { text: own.text.slice(0, 40) }), () => api.deleteTodo(own.id), () => api.restoreIssue(own).then(reload));
       onSaved();
     } catch (e) {
       onError((e as Error).message);
@@ -613,8 +616,22 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
       .catch((e: Error) => onError(e.message));
   };
   const remove = (g: TodoGroup) => {
-    // No confirm: Z (and the toast's Undo) makes the group again.
-    undoable(tr("Removed the group “{name}”", { name: g.name }), () => api.deleteTodoGroup(g.id), () => api.addTodoGroup(g.name).then((n) => api.editTodoGroup(n.id, { color: g.color })).then(reload))
+    // No confirm: Z (and the toast's Undo) makes the group again (a new id) and puts its to-dos back in it.
+    api
+      .issues()
+      .then((data) => {
+        const full = data.groups.find((x) => x.id === g.id);
+        const members = data.issues.filter((i) => i.group === g.id).map((i) => i.id);
+        return undoable(
+          tr("Removed the group “{name}”", { name: g.name }),
+          () => api.deleteTodoGroup(g.id),
+          async () => {
+            const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: full?.shared, key: full?.key });
+            await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
+            reload();
+          },
+        );
+      })
       .then(() => setList((l) => l.filter((x) => x.id !== g.id)))
       .catch((e: Error) => onError(e.message));
   };

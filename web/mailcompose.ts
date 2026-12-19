@@ -36,7 +36,7 @@ export function contactsOf(threads: Pick<InboxThread, "messages">[], mine: strin
   for (const t of threads)
     for (const m of t.messages) {
       if (m.addr && !m.fromMe) add(m.from, m.addr, 1, m.at);
-      for (const a of parseAddrs(m.to)) add(a.name, a.email, m.fromMe ? 3 : 1, m.at);
+      for (const a of [...parseAddrs(m.to), ...parseAddrs(m.cc)]) add(a.name, a.email, m.fromMe ? 3 : 1, m.at);
     }
   return [...by.values()].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, max);
 }

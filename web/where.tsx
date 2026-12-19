@@ -1,11 +1,12 @@
 // The desktop app's own page for the setup wizard's server phase (web/ServerWizard.tsx, the flow in web/setupflow.ts):
-// the Windows app's first screen while it has no server (it has no Taskdesk service of its own, so there is no "only
+// the Windows app's first screen while it has no server (it has no Dreamshift service of its own, so there is no "only
 // this computer"), and the wizard File › Set Up a New Server… and the setup agent open (main.cjs openWizard). The app
 // ships this page in resources/web (scripts/build-desktop.mjs) and loads it from taskdesk-app://local/where.html, or the
 // server's /where.html without its own copy. The query says where to start: `at` = host (the hosting companies),
 // progress (a setup being watched) or create (a rent under way); `provider` and `size` preset the rent; `cancel=1`
 // shows Back on the first screen, which returns to the server the app was on (leaveSetup). Connecting leaves this
 // page: the app opens the server, whose own page goes on at P1 with the server phase ticked.
+import './desktopbridge.ts';
 import { useCallback, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/geist/400.css';

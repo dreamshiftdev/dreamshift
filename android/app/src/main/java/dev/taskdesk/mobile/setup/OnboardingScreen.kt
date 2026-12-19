@@ -1,10 +1,19 @@
 package dev.taskdesk.mobile.setup
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,15 +23,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -39,18 +46,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.ApiException
+import dev.taskdesk.mobile.BotRules
 import dev.taskdesk.mobile.tr
+import dev.taskdesk.mobile.ui.BotAvatarState
+import dev.taskdesk.mobile.ui.BotFace
 import dev.taskdesk.mobile.ui.LocalPalette
+import dev.taskdesk.mobile.ui.providerColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -86,12 +102,12 @@ object Onboarding {
 }
 
 /** P2's four choices (web/TourModel.tsx CHOICES). OpenRouter's "a model on this computer" is the server's here. */
-private class ModelChoice(val id: String, val label: String, val note: String)
+private class ModelChoice(val id: String, val label: String, val note: String?)
 
 private val CHOICES = listOf(
     ModelChoice("claude", "Claude", "Pro or Max plan."), // i18n-ignore: names; the notes are translated where they show
     ModelChoice("codex", "ChatGPT", "Plus or Pro plan."), // i18n-ignore: names; the notes are translated where they show
-    ModelChoice("antigravity", "Google Gemini", "A Google account."), // i18n-ignore: names; the notes are translated where they show
+    ModelChoice("antigravity", "Google Gemini", null), // i18n-ignore: names; the notes are translated where they show
     ModelChoice("openrouter", "OpenRouter", "Pay per use, or free with Ollama or LM Studio."), // i18n-ignore: names; the notes are translated where they show
 )
 
@@ -176,7 +192,7 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, replay: Boolean =
 
     if (adding) {
         BackHandler { adding = false }
-        dev.taskdesk.mobile.ui.AddAccountScreen(api, shared = shared, adds = adds, onChanged = {}, onBack = { adding = false })
+        dev.taskdesk.mobile.ui.AddAccountScreen(api, shared = shared, adds = adds, connectorsByDefault = true, onChanged = {}, onBack = { adding = false })
         return
     }
     val canBack = SetupFlow.canBack(flow)
@@ -185,17 +201,39 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, replay: Boolean =
     BackHandler(enabled = replay && !canBack) { onFinish(null) }
     val first = name?.trim()?.takeIf { it.isNotEmpty() }
         ?: view?.objs("steps")?.firstOrNull { it.str("id") == "hello" }?.let { (it["value"] as? JsonPrimitive)?.content }?.trim()?.takeIf { it.isNotEmpty() }
+        ?: view?.str("firstName")?.takeIf { it.isNotEmpty() }
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (canBack) IconButton(onClick = { set(SetupFlow.back(flow)) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
-            else Box(Modifier.size(48.dp))
-            PhaseBar(SetupFlow.phaseStates(flow, ctx), Modifier.weight(1f))
-            if (replay) IconButton(onClick = { onFinish(null) }) { Icon(Icons.Filled.Close, tr("Close")) }
-        }
+    if (!replay && view?.bool("cloudWelcome") == true) {
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            BotFace(face = BotRules.DEFAULT_FACE, state = BotAvatarState.WORKING, size = 104.dp)
+            Text(tr("Welcome to Dreamshift Cloud"), style = MaterialTheme.typography.headlineSmall, color = p.ink, textAlign = TextAlign.Center)
+            Text(tr("Give your AI agents a task and they’ll keep working on your private server, even when you close the app."), color = p.inkMuted, textAlign = TextAlign.Center)
+            Primary(tr("Continue"), busy = busy) {
+                busy = true
+                error = null
+                scope.launch {
+                    runCatching { send(mapOf("action" to "welcome")) }.onFailure { error = it.message }
+                    busy = false
+                }
+            }
+            error?.let { Text(it, color = p.danger) }
+        }
+        return
+    }
+
+    Column(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding()) {
+        WizardHeaderBar(
+            states = SetupFlow.phaseStates(flow, ctx),
+            onBack = if (canBack) ({ set(SetupFlow.back(flow)) }) else null,
+            onClose = if (replay) ({ onFinish(null) }) else null,
+        )
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (view == null && !started) {
                 if (error == null) SkeletonRows(3)
@@ -208,6 +246,13 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, replay: Boolean =
                 }
                 return@Column
             }
+            val mascotSay = when (flow.at) {
+                "hello" -> tr("Now a bit about you.")
+                "model" -> tr("Now the brain your agents think with.")
+                "github" -> tr("Optional: GitHub lets agents file issues and code for you.")
+                else -> null
+            }
+            mascotSay?.let { WizardMascot(it) }
             when (flow.at) {
                 "hello" -> HelloScreen(first.orEmpty(), everydayAt = replay, devAt = devNow) { typed, everyday, dev ->
                     name = typed.trim()
@@ -230,7 +275,7 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, replay: Boolean =
     }
 }
 
-/** P1: the first name and what Taskdesk is for (neither ticked at first, as on the desktop). */
+/** P1: the first name and what Dreamshift is for (neither ticked at first, as on the desktop). */
 @Composable
 private fun HelloScreen(known: String, everydayAt: Boolean = false, devAt: Boolean = false, onNext: (String, Boolean, Boolean) -> Unit) {
     val p = LocalPalette.current
@@ -238,31 +283,73 @@ private fun HelloScreen(known: String, everydayAt: Boolean = false, devAt: Boole
     var everyday by rememberSaveable { mutableStateOf(everydayAt) }
     var dev by rememberSaveable(devAt) { mutableStateOf(devAt) }
     WizardTitle(tr(SetupFlow.screen("hello").title))
-    OutlinedTextField(value = typed, onValueChange = { typed = it.take(40) }, singleLine = true, label = { Text(tr("First name")) }, modifier = Modifier.fillMaxWidth())
-    Text(tr("What will you use Taskdesk for? Pick one or both."), color = p.inkMuted)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tick(everyday, tr("Everyday work"), tr("Email, documents, research, websites.")) { everyday = it }
-        Tick(dev, tr("Also for code"), tr("Agents work in your GitHub repositories. Turns on the developer view; Settings › App can change it.")) { dev = it }
+    OutlinedTextField(
+        value = typed,
+        onValueChange = { typed = it.take(40) },
+        singleLine = true,
+        label = { Text(tr("First name")) },
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Text(tr("What will you use Dreamshift for? Pick one or both."), color = p.ink, fontWeight = FontWeight.SemiBold)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Tick(everyday, tr("Everyday work"), tr("Email, documents, research, websites."), monogram = "Aa") { everyday = it } // i18n-ignore: monogram
+        Tick(dev, tr("Also for code"), tr("Agents work in your GitHub repositories. Turns on the developer view; Settings › App can change it."), monogram = "</>") { dev = it } // i18n-ignore: symbol
     }
     Primary(tr("Continue")) { onNext(typed, everyday, dev) }
 }
 
 @Composable
-private fun Tick(on: Boolean, title: String, about: String, onChange: (Boolean) -> Unit) {
+private fun Tick(on: Boolean, title: String, about: String, monogram: String? = null, onChange: (Boolean) -> Unit) {
     val p = LocalPalette.current
     Surface(
-        shape = RoundedCornerShape(12.dp), color = p.surface,
-        border = BorderStroke(if (on) 2.dp else 1.dp, if (on) p.ink else p.line),
+        shape = RoundedCornerShape(12.dp),
+        color = p.surface,
+        border = BorderStroke(if (on) 1.5.dp else 1.dp, if (on) p.ink else p.line),
         modifier = Modifier.fillMaxWidth().toggleable(value = on, role = Role.Checkbox, onValueChange = onChange),
     ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = on, onCheckedChange = null)
-            Column(Modifier.padding(start = 8.dp).weight(1f)) {
-                Text(title, color = p.ink, fontWeight = FontWeight.Medium)
-                Text(about, color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
+        Row(
+            Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (monogram != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (on) p.ink.copy(alpha = 0.08f) else p.bubble),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(monogram, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = p.ink)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, color = p.ink, fontWeight = FontWeight.SemiBold)
+                Text(about, color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            Box(
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(5.5.dp))
+                    .background(if (on) p.ink else Color.Transparent)
+                    .border(1.5.dp, if (on) p.ink else p.line, RoundedCornerShape(5.5.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (on) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = p.onInk, modifier = Modifier.size(dev.taskdesk.mobile.ui.IconSize.inline))
+                }
             }
         }
     }
+}
+
+private fun modelMonogram(id: String): String = when (id) {
+    "claude" -> "C" // i18n-ignore: brand monogram
+    "codex" -> "AI" // i18n-ignore: brand monogram
+    "antigravity" -> "G" // i18n-ignore: brand monogram
+    else -> "OR" // i18n-ignore: brand monogram
 }
 
 /**
@@ -285,13 +372,17 @@ private fun ModelScreen(api: Api, onAdd: () -> Unit, onContinue: ((String?) -> U
             delay(3_000)
         }
     }
-    WizardTitle(
-        if (ready) tr("Your AI account is connected") else tr(SetupFlow.screen("model").title),
-        if (ready) tr("That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.")
-        else tr("Your agents think with an AI subscription you already have. Sign in once; Taskdesk uses it for every chat."),
-    )
-    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        CHOICES.forEach { c -> Choice(pick == c.id, c.label, tr(c.note)) { pick = c.id } }
+    WizardTitle(if (ready) tr("Your AI account is connected") else tr(SetupFlow.screen("model").title))
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CHOICES.forEach { c ->
+            Choice(
+                on = pick == c.id,
+                title = c.label,
+                sub = c.note?.let { tr(it) },
+                monogram = modelMonogram(c.id),
+                tint = providerColor(c.id),
+            ) { pick = c.id }
+        }
     }
     when (pick) {
         "claude" -> OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text(tr("Sign in with Claude")) }
@@ -364,7 +455,7 @@ private fun GithubScreen(api: Api, onDone: () -> Unit, onSkip: () -> Unit) {
                     OutlinedButton(onClick = { clip.setText(AnnotatedString(code)) }) { Text(tr("Copy")) }
                     Button(onClick = { openUrl(ctx, url.ifEmpty { "https://github.com/login/device" }) }) { Text(tr("Open github.com/login/device")) }
                 }
-                Text(tr("Finish signing in on GitHub. Taskdesk continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Text(tr("Finish signing in on GitHub. Dreamshift continues automatically."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
             TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) { Text(tr("Skip for now")) }
         }
@@ -384,15 +475,76 @@ private fun GithubScreen(api: Api, onDone: () -> Unit, onSkip: () -> Unit) {
     }
 }
 
-/** P7: the launch screen. Start setup with my agent opens the setup chat; Look around first closes the tour. */
+private val SETUP_TOPICS = listOf("GitHub", "Your apps", "Where agents run", "Phone app", "Your preferences") // i18n-ignore: translated where it shows
+
+/** P7: the launch screen (matches Desktop's Ready in web/Onboarding.tsx). Start setup with my agent opens the setup chat; Look around first closes the tour. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IntroScreen(first: String?, busy: Boolean, onStart: () -> Unit, onLater: () -> Unit) {
     val p = LocalPalette.current
-    Text(tr("You’re ready"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
+    // design-lint: allow official Dreamshift corona pulse ring (#F56E1E)
+    val corona = Color(0xFFF56E1E)
+    var said by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(900)
+        said = true
+    }
+    val transition = rememberInfiniteTransition(label = "readyRing") // i18n-ignore: animation label
+    val ringProgress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2200), RepeatMode.Restart),
+        label = "ring", // i18n-ignore: animation label
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(74.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .graphicsLayer {
+                        val s = 0.9f + ringProgress * 0.65f
+                        scaleX = s
+                        scaleY = s
+                        alpha = (1f - ringProgress) * 0.44f
+                    }
+                    .clip(CircleShape)
+                    .border(1.5.dp, corona, CircleShape),
+            )
+            BotFace(face = BotRules.DEFAULT_FACE, state = BotAvatarState.WORKING, size = 64.dp)
+        }
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = p.surface,
+            border = BorderStroke(1.dp, p.line),
+        ) {
+            if (said) {
+                val greeting = if (first != null) tr("Hi {name}, I’ll set up the rest with you.", "name" to first) else tr("Hi, I’ll set up the rest with you.")
+                Text(greeting, style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
+            } else {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    repeat(3) { Box(Modifier.size(6.dp).clip(CircleShape).background(p.inkFaint)) }
+                }
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SETUP_TOPICS.forEach { topic ->
+                Surface(shape = CircleShape, color = p.bubble) {
+                    Text(tr(topic), style = MaterialTheme.typography.labelSmall, color = p.inkMuted, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+            }
+        }
+    }
+    Text(
+        text = tr("You’re ready").uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.06.em,
+        color = p.inkFaint,
+    )
     WizardTitle(
-        if (first != null) tr("Nice work, {name}. Now let’s make Taskdesk yours.", "name" to first) else tr("Nice work. Now let’s make Taskdesk yours."),
-        tr("Finish setting up and customizing Taskdesk with your agent, in a chat: it asks what you work on and walks you through each step. Every step can be skipped."),
+        if (first != null) tr("Nice work, {name}. Now let’s make Dreamshift yours.", "name" to first) else tr("Nice work. Now let’s make Dreamshift yours."),
+        tr("Finish setting up and customizing Dreamshift with your agent, in a chat: it asks what you work on and walks you through each step. Every step can be skipped."),
     )
     Primary(tr(SetupFlow.screen("intro").primary), busy = busy, onClick = onStart)
-    TextButton(onClick = onLater, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(tr("Look around first")) }
+    SecondaryButton(tr("Look around first"), enabled = !busy, onClick = onLater)
 }

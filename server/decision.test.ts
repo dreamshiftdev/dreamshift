@@ -58,3 +58,9 @@ test('parseDecision: invalid JSON, non-object JSON or unknown action escalates',
     });
   }
 });
+
+test('parseDecision: a brace in prose around the JSON still reads the decision', () => {
+  const answer = JSON.stringify({ action: 'answer', message: 'Use option A.', reason: 'matches config' });
+  assert.equal(parseDecision(`The agent asks about {env}.\n${answer}`).action, 'answer', 'brace before the JSON');
+  assert.equal(parseDecision(`${answer}\n(see {config})`).action, 'answer', 'brace after the JSON');
+});

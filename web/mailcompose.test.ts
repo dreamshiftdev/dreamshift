@@ -18,6 +18,11 @@ test("contactsOf: whom the person wrote to counts most, senders and co-recipient
   assert.equal(c[1].name, "Jane Doe");
 });
 
+test("contactsOf: the people in Cc are suggested too, mine count like the ones in To", () => {
+  const threads = [{ messages: [msg({ from: "Ann", addr: "ann@example.com", at: 5, to: "me@example.com", cc: "Bob <bob@example.com>" }), msg({ fromMe: true, at: 6, to: "ann@example.com", cc: "Cleo <cleo@example.com>, me@example.com" })] }];
+  assert.deepEqual(contactsOf(threads, ["me@example.com"]).map((x) => [x.email, x.name, x.n]), [["ann@example.com", "Ann", 4], ["cleo@example.com", "Cleo", 3], ["bob@example.com", "Bob", 1]]);
+});
+
 test("matchContacts and pickInto: start of an address or a name word first, none already in the mail", () => {
   const all = [
     { name: "Jane Doe", email: "jane@example.com", n: 2, at: 1 },

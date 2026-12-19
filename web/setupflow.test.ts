@@ -11,6 +11,19 @@ const browserServer: Ctx = { app: false, onServer: true, canLocal: false, comput
 
 const all = allContexts().flatMap((c) => walk(c).map((w) => ({ c, ...w })));
 
+test('hosted setup configures the person and their accounts before the app tour', () => {
+  const c = { ...browserServer, hosted: true };
+  let f = begin(c);
+  assert.equal(f.at, 'hello');
+  for (const [at, patch] of [['model', { dev: true }], ['github', {}], ['bring', {}], ['practice', {}], ['intro', {}]] as const) {
+    f = forward(f, c, patch).flow;
+    assert.equal(f.at, at);
+  }
+  assert.equal(back(f).at, 'practice');
+  const phone = { ...PHONE, onServer: true, hosted: true };
+  assert.equal(forward(begin(phone, 'model'), phone).flow.at, 'intro');
+});
+
 test('every screen is reachable in some context', () => {
   const seen = new Set(all.flatMap((w) => w.path));
   for (const s of SCREENS) assert.ok(seen.has(s.id), `${s.code} ${s.id} is never reached`);
@@ -237,11 +250,21 @@ test('S2 recommends Hetzner in Europe and DigitalOcean elsewhere', () => {
   assert.equal(recommendedHost(undefined), 'digitalocean');
 });
 
-test('Welcome tour from the menu asks for Mac permissions only on a local Mac service', () => {
+test('Welcome tour from the menu asks for Mac permissions in the Mac app, also on a server', () => {
+  // `mac`: the Mac app that reads Cua Driver on the Mac itself (canAllowMac); on a server an older one passes false.
   for (const onServer of [true, false]) {
     const ctx = menuTourContext(true, onServer);
     const question = begin(ctx, 'computer');
-    assert.equal(forward(question, ctx, { computerUse: true }).flow.at, onServer ? 'intro' : 'access');
+    assert.equal(forward(question, ctx, { computerUse: true }).flow.at, 'access');
     assert.equal(forward(question, ctx, { computerUse: false }).flow.at, 'intro');
   }
+  // The Windows or Linux app on a server (no macOS permissions): the yes goes on to the launch screen.
+  const pc: Ctx = { app: false, onServer: true, canLocal: false, computer: true, mac: false, bring: true, keys: true };
+  assert.equal(forward(begin(pc, 'computer'), pc, { computerUse: true }).flow.at, 'intro');
+  // ⌘K › Welcome tour in the Windows or Linux app on a server asks the computer-use question too.
+  const menuPc = menuTourContext(false, true, true);
+  assert.equal(isShown('computer', menuPc, {}), true);
+  assert.equal(forward(begin(menuPc, 'computer'), menuPc, { computerUse: true }).flow.at, 'intro');
+  // A browser on a server (no desktop app): never.
+  assert.equal(isShown('computer', menuTourContext(false, true, false), {}), false);
 });

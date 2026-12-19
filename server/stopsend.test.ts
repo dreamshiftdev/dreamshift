@@ -188,8 +188,8 @@ const SAM = { person: 'sam' };
 function reads(engine: Engine, unit: string, k: number): string[] {
   if (engine === 'codex') {
     const f = path.join(log, `${unit}.codex.${k}.prompt`);
-    // Without the step list's rule Taskdesk puts in front of a message for engines without a prompt hook (runner.ts).
-    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8').replace(/^\[Taskdesk: Step list:[\s\S]*?\]\n\n/, '')] : [];
+    // Without the step list's rule Dreamshift puts in front of a message for engines without a prompt hook (runner.ts).
+    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8').replace(/^\[Dreamshift: Step list:[\s\S]*?\]\n\n/, '')] : [];
   }
   const f = path.join(log, `${unit}.${k}.events`);
   if (!fs.existsSync(f)) return [];
@@ -395,9 +395,9 @@ describe('a message after Stop', { concurrency: true }, () => {
     });
 
     test(`${engine}: a slash command sent after Stop goes alone into the next turn`, async () => {
-      // Given: the task works; the session has a /review command and Taskdesk kept a note for the next turn.
+      // Given: the task works; the session has a /review command and Dreamshift kept a note for the next turn.
       const { id, unit } = await working(engine);
-      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], notes: ['[Taskdesk: a kept note]'] });
+      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], notes: ['[Dreamshift: a kept note]'] });
       // When
       stop(id);
       await send(id, '/review', 'continue', 'person', undefined, SAM);
@@ -517,7 +517,7 @@ test('codex: the answer to an older card waits for the scheduled run at work, al
   await until('the run works', () => reads('codex', unit, 0).length > 0);
   await send(id, 'Archive, please', 'continue', 'person', card.id, SAM);
   assert.equal(userEv(id, 'Archive, please')?.queued, true, 'the run goes on');
-  // The run fails, and Taskdesk starts it again (its own retry says this after 30 s).
+  // The run fails, and Dreamshift starts it again (its own retry says this after 30 s).
   fs.writeFileSync(path.join(log, `${unit}.codex.0.fail`), '');
   await until('the run failed', () => !isRunning(id));
   void send(id, 'Continue where you stopped.', 'continue', 'system');
@@ -544,8 +544,8 @@ test('Codex keeps replies sent during Send now shutdown behind the selected mess
   }
 });
 
-// #3911: Stop while Taskdesk looks for another subscription after a failed turn or usage limit.
-describe('Stop while Taskdesk looks for another subscription', () => {
+// #3911: Stop while Dreamshift looks for another subscription after a failed turn or usage limit.
+describe('Stop while Dreamshift looks for another subscription', () => {
   for (const [name, file, text] of [['a failed turn', 'fail', 'some engine failure'], ['a usage limit', 'limit', '']] as const)
     test(`after ${name}: the task stays Stopped, no turn starts`, async () => {
       const prevSecrets = process.env.TASKDESK_SECRETS_DIR;

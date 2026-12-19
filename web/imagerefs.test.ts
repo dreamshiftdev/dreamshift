@@ -40,6 +40,14 @@ test('a fork puts the message into the new chat\'s reply box: text as draft, fil
   assert.deepEqual(JSON.parse(store.get('files:f')!).map((f: { image: boolean; upload: { path: string } }) => [f.upload.path, f.image]), [['/up/plan.png', true], ['/up/notes.pdf', false]]);
 });
 
+test('Undo of a sent message puts its text into the box and its files back as tiles', () => {
+  const store = new Map<string, string>([['draft:u', 'typed since']]);
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+  R.takeBackSent('u', `what color is this? [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/red.png', 1)}`);
+  assert.equal(store.get('draft:u'), 'what color is this? [image\u00A0#1]\n\ntyped since');
+  assert.deepEqual(JSON.parse(store.get('files:u')!).map((f: { upload: { path: string } }) => f.upload.path), ['/up/red.png']);
+});
+
 test('refParts splits text around labels', () => {
   assert.deepEqual(refParts('see [image #1] and [image #12].'), ['see ', { n: 1 }, ' and ', { n: 12 }, '.']);
   assert.deepEqual(refParts('plain'), ['plain']);

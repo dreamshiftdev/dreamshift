@@ -14,7 +14,7 @@ private typealias Obj = MutableMap<String, Any?>
 
 /**
  * The demo: "Try the demo" on the pairing screen. A phone listener inside the app with sample tasks, so the app can be
- * tried (and reviewed in the store) without a Taskdesk of one's own. `Api` answers every call of a demo pairing from
+ * tried (and reviewed in the store) without a Dreamshift of one's own. `Api` answers every call of a demo pairing from
  * here; nothing leaves the phone. A reply or a picked next step sets the task to work and, a few seconds later, it
  * comes back with a done card, like an agent would.
  */
@@ -297,7 +297,7 @@ object Demo {
                 }))
                 // The server browser: a profile, so the Chats screen's globe shows; the live view itself is DemoLive.
                 url == "/api/browser" -> encode(mapOf("enabled" to true, "profiles" to listOf(mapOf("name" to "demo", "state" to "running"))))
-                url == "/api/bug-reports" -> encode(mapOf("sending" to false, "offers" to s.bugOffers, "reports" to s.reports, "repo" to "taskdeskdev/taskdesk", "github" to null))
+                url == "/api/bug-reports" -> encode(mapOf("sending" to false, "offers" to s.bugOffers, "reports" to s.reports, "repo" to "dreamshiftdev/dreamshift", "github" to null))
                 url == "/api/accounts" -> encode(listOf(
                     mapOf("id" to "a1", "email" to "alice@example.com", "plan" to "Max", "active" to (s.active == "a1"), "rank" to 0, "checkedAt" to now - 4 * 60_000, "tasks" to listOf(mapOf("id" to "t1", "title" to "Demo")),
                         "usage" to mapOf("fiveHour" to mapOf("pct" to 42, "resetsAt" to now + 2 * 3_600_000), "sevenDay" to mapOf("pct" to 71, "resetsAt" to now + 3 * 86_400_000))),
@@ -348,11 +348,12 @@ object Demo {
             url == "/api/settings/favorites" -> { s.me["favorites"] = b["favorites"] ?: emptyList<Any>(); return encode(mapOf("favorites" to s.me["favorites"])) }
             url == "/api/settings/name" -> { s.me["name"] = (b["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: s.me["name"]; return encode(mapOf("name" to s.me["name"])) }
             url == "/api/settings/names-in-app-language" -> { s.me["namesInAppLanguage"] = b["on"] == true; return encode(mapOf("on" to s.me["namesInAppLanguage"])) }
+            url == "/api/settings/brand-revealed" -> { s.me["brandRevealed"] = b["revealed"] == true; return encode(mapOf("brandRevealed" to s.me["brandRevealed"])) }
             url == "/api/settings/language" -> { s.me["language"] = I18n.langOf(b["language"] as? String).code; return encode(mapOf("language" to s.me["language"])) }
-            // Accounts and connectors: the switch and a key change work here; a sign-in page needs a real Taskdesk.
+            // Accounts and connectors: the switch and a key change work here; a sign-in page needs a real Dreamshift.
             url == "/api/accounts/switch" -> { s.active = if (b["account"] == "a2") "a2" else "a1"; return OK }
             url.startsWith("/api/accounts/") && url.endsWith("/relogin") -> return OK
-            url == "/api/logins/login" -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Signing in again needs a real Taskdesk, not the demo."))
+            url == "/api/logins/login" -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Signing in again needs a real Dreamshift, not the demo."))
             url == "/api/logins/secret" -> {
                 if (b["name"] == "STRIPE_API_KEY") s.stripeKeyOk = true
                 return logins(s, now).dropLast(1) + ",\"result\":{\"ok\":true}}"
@@ -362,10 +363,10 @@ object Demo {
             url == "/api/bug-reports/preview" -> {
                 val text = b["text"] as? String ?: ""
                 val title = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "Bug" // i18n-ignore: demo data
-                val issueUrl = "https://github.com/taskdeskdev/taskdesk/issues/new?title=" + java.net.URLEncoder.encode(title, "UTF-8").replace("+", "%20")
+                val issueUrl = "https://github.com/dreamshiftdev/dreamshift/issues/new?title=" + java.net.URLEncoder.encode(title, "UTF-8").replace("+", "%20")
                 return encode(mapOf("report" to (b - "screenshot" + mapOf("schema" to "taskdesk.bug-report/1")), "sending" to false, "issue" to mapOf("title" to title, "body" to text, "url" to issueUrl)))
             }
-            // Take it to GitHub: a new task as on a real Taskdesk (the demo's agent posts nothing).
+            // Take it to GitHub: a new task as on a real Dreamshift (the demo's agent posts nothing).
             url == "/api/bug-reports/github" -> {
                 val text = (b["text"] as? String).orEmpty()
                 val t = githubTask(s, now, text)
@@ -582,7 +583,7 @@ object Demo {
                     // An option's "?": the shared sample answer (web/demo.json `explain`); a question of one's own: Android's card answer.
                     val option = (q["option"] as? Number)?.toInt()
                     val a = s.explain?.takeIf { option != null }?.replace("{n}", "${option!! + 1}")
-                        ?: "In the demo nothing runs, so this is a sample answer. On your own Taskdesk the agent answers your question right here in the card, with a screenshot when that shows it better, and the card stays open until you decide." // i18n-ignore: demo data, English like the shared samples
+                        ?: "In the demo nothing runs, so this is a sample answer. On your own Dreamshift the agent answers your question right here in the card, with a screenshot when that shows it better, and the card stays open until you decide." // i18n-ignore: demo data, English like the shared samples
                     q.toMutableMap().apply { put("a", a); put("aAt", now.toDouble()) }
                 }
             }

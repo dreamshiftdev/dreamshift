@@ -1,6 +1,6 @@
-// Email: the person talks to their Taskdesk agent by email (channels.ts is the chat). The agent gets a mailbox of its
+// Email: the person talks to their Dreamshift agent by email (channels.ts is the chat). The agent gets a mailbox of its
 // own (any provider with IMAP and SMTP and an app password: Gmail, iCloud, Fastmail, GMX, …), set up in Settings ›
-// Email. Taskdesk watches its inbox over IMAP (IDLE), so nothing needs a public address, and answers over SMTP in the
+// Email. Dreamshift watches its inbox over IMAP (IDLE), so nothing needs a public address, and answers over SMTP in the
 // same thread. Only addresses on the allowlist reach the agent, and only when the receiving provider confirmed the
 // sender (DMARC, or DKIM/SPF of the From domain, in its Authentication-Results header): a From line alone is easy to
 // fake. A new address joins by sending a one-time code. Every other mail stays unread and unanswered; auto-replies,
@@ -10,6 +10,7 @@
 // mail seen) and secret.json (the password and the servers), 0600 in a 0700 folder. Routes: routes/channels.ts.
 import path from 'node:path';
 import dns from 'node:dns/promises';
+import { getDomain, getPublicSuffix } from 'tldts';
 import { internalAddress } from './netaddr.ts';
 import { quoteHeadAt } from '../kit/lib/quotehead.mjs';
 import { ImapFlow } from 'imapflow';
@@ -51,8 +52,18 @@ const ADDRESS = /^[^\s@<>"]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 export const isAddress = (a: unknown): a is string => typeof a === 'string' && ADDRESS.test(a.trim());
 const lower = (a: string) => a.trim().toLowerCase();
 const domainOf = (a: string) => lower(a).split('@')[1] ?? '';
-/** The last two labels of a host name (imap.example.org → example.org). */
-const baseDomain = (h: string) => h.toLowerCase().split('.').slice(-2).join('.');
+/** The registrable domain of a host name (imap.example.org → example.org, imap.example.co.uk → example.co.uk), never a
+ *  public suffix: the last two labels of imap.example.co.uk are co.uk, and every server under co.uk would then count as
+ *  the provider's own. A host with none (an IP address, a suffix itself) stays whole. */
+const baseDomain = (h: string) => getDomain(h.toLowerCase(), { allowPrivateDomains: true }) ?? h.toLowerCase();
+/** A public suffix itself (co.uk, com.au, github.io): no one provider's domain. */
+const isSuffix = (d: string) => getPublicSuffix(d, { allowPrivateDomains: true }) === d;
+/** The saved domains whose headers count, without a public suffix: a setup before this check saved co.uk for an IMAP
+ *  server under it; that one is its server's own domain again. */
+function trustedOf(sec: Secret): string[] {
+  const own = (sec.authserv ?? []).filter((d) => !isSuffix(d));
+  return own.length || !sec.authserv?.length ? own : [baseDomain(sec.imap.host)].filter((d) => !isSuffix(d));
+}
 
 /** The servers of the common providers, so the person types only the address and the app password. */
 const PRESETS: { domains: RegExp; imap: string; smtp: Server; authserv: string[] }[] = [
@@ -79,14 +90,15 @@ export function serversFor(address: string, body: Record<string, unknown> = {}):
     const sp = num(body.smtpPort, 465);
     // Another provider: its own Authentication-Results headers carry its domain (as given, a known provider's
     // when the IMAP server is one of theirs, e.g. a Google Workspace domain on imap.gmail.com, else the IMAP server's).
-    const given = typeof body.authserv === 'string' && /^[a-z0-9.-]{3,253}$/i.test(body.authserv.trim()) ? body.authserv.trim().toLowerCase() : '';
+    const typed = typeof body.authserv === 'string' && /^[a-z0-9.-]{3,253}$/i.test(body.authserv.trim()) ? body.authserv.trim().toLowerCase() : '';
+    const given = typed && !isSuffix(typed) ? typed : '';
     const known = PRESETS.find((x) => x.imap === host(body.imapHost).toLowerCase());
     const authserv = given ? [given] : known ? known.authserv : [baseDomain(host(body.imapHost))];
     return { imap: { host: host(body.imapHost), port: num(body.imapPort, 993), secure: num(body.imapPort, 993) !== 143 }, smtp: { host: host(body.smtpHost), port: sp, secure: sp === 465 }, authserv };
   }
   if (NO_PASSWORDS.test(d)) throw new Error('Outlook and Hotmail no longer allow app passwords for mail programs. Use a mailbox at another provider (Gmail, iCloud, Fastmail, GMX, …).');
   const p = PRESETS.find((x) => x.domains.test(d));
-  if (!p) throw new Error(`Taskdesk does not know the mail servers of ${d}. Add the IMAP and SMTP server (your provider's help pages name them).`);
+  if (!p) throw new Error(`Dreamshift does not know the mail servers of ${d}. Add the IMAP and SMTP server (your provider's help pages name them).`);
   return { imap: { host: p.imap, port: 993, secure: true }, smtp: p.smtp, authserv: p.authserv };
 }
 
@@ -108,9 +120,9 @@ export function toEmail(md: string): string {
 // own words alone.
 
 /**
- * "On Mon, 7 Dec 2026 at 22:01, Taskdesk <…> wrote:" (may wrap onto the next line), German "Am … schrieb …:": how many lines.
- * Other languages by the header's shape, right above the quote: "El lun, 7 dic 2026 a las 22:01, Taskdesk (<…>) escribió:",
- * "Le lun. 7 déc. 2026 à 22:01, Taskdesk <…> a écrit :", "În lun., 7 dec. 2026 la 22:01, Taskdesk <…> a" / "scris:".
+ * "On Mon, 7 Dec 2026 at 22:01, Dreamshift <…> wrote:" (may wrap onto the next line), German "Am … schrieb …:": how many lines.
+ * Other languages by the header's shape, right above the quote: "El lun, 7 dic 2026 a las 22:01, Dreamshift (<…>) escribió:",
+ * "Le lun. 7 déc. 2026 à 22:01, Dreamshift <…> a écrit :", "În lun., 7 dec. 2026 la 22:01, Dreamshift <…> a" / "scris:".
  */
 function attribAt(lines: string[], i: number): number {
   const l = lines[i] ?? '';
@@ -268,7 +280,7 @@ export function senderVerified(headers: string[], from: string, trusted: string[
   for (const raw of headers) {
     const [id, ...clauses] = noComments(raw).split(';').map((c) => c.trim());
     const authserv = id.split(' ')[0];
-    if (!trusted.some((t) => under(authserv, t))) continue;
+    if (!trusted.some((t) => !isSuffix(t) && under(authserv, t))) continue;
     if (!clauses.some((c) => /^(dmarc|dkim|spf)\b/.test(c))) continue;
     for (const c of clauses) {
       // The whole value up to the next space (a quoted one without its quotes), its domain after the last "@": a value
@@ -313,7 +325,7 @@ export function emailStatus(person: string | null): EmailStatus {
 
 const live = (person: string | null) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).to;
 
-/** An address on this machine, a private network, link-local or the CGNAT range of the Taskdesk network (100.64.0.0/10): never a mail server. */
+/** An address on this machine, a private network, link-local or the CGNAT range of the Dreamshift network (100.64.0.0/10): never a mail server. */
 export { internalAddress };
 
 /** The server's address, looked up once and checked, so the connection goes where the check looked. */
@@ -341,7 +353,7 @@ const smtpClient = async (sec: Secret) => {
 function why(e: unknown, what: 'IMAP' | 'SMTP'): Error {
   const err = e as Error & { authenticationFailed?: boolean; responseCode?: number; code?: string };
   if (err.authenticationFailed || err.responseCode === 535 || err.code === 'EAUTH') return new Error(`The mailbox refused the password (${what}). Use an app password: your provider makes one in its security settings.`);
-  if (err.code === 'ENOTFOUND' || err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ESOCKET') return new Error(`Taskdesk cannot reach the ${what} server (${err.code}). Check its name and port.`);
+  if (err.code === 'ENOTFOUND' || err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ESOCKET') return new Error(`Dreamshift cannot reach the ${what} server (${err.code}). Check its name and port.`);
   if (err.code === 'EINTERNAL') return new Error(`The ${what} server is on this server's own network. Use your provider's mail server.`);
   if (/tls|ssl|certificate|starttls/i.test(err.message)) return new Error(`The ${what} server offers no safe connection (TLS). Check the server name and port.`);
   // Never the server's own words: they could tell about other services.
@@ -521,7 +533,7 @@ function allowed(person: string | null, mail: ParsedMail, from: string, text: st
   if (from === cfg.address) return 'no';
   const results = ([] as unknown[]).concat(mail.headers.get('authentication-results') ?? []).filter((x): x is string => typeof x === 'string');
   const sec = files.secret(person);
-  if (!senderVerified(results, from, sec?.authserv ?? (sec ? serversFor(cfg.address ?? '', {}).authserv : []))) return 'no';
+  if (!senderVerified(results, from, sec?.authserv ? trustedOf(sec) : sec ? serversFor(cfg.address ?? '', {}).authserv : [])) return 'no';
   const name = mail.from?.value[0]?.name ?? '';
   if (cfg.allow.includes(from)) {
     if (name && cfg.names?.[from] !== name) files.write(person, { names: { ...cfg.names, [from]: name } });
@@ -553,8 +565,8 @@ async function onMail(person: string | null, mail: ParsedMail) {
   }
   const id = mail.messageId ?? '';
   const refs = [...([] as string[]).concat(mail.references ?? []), ...(id ? [id] : [])].slice(-20);
-  files.write(person, { to: from, thread: id ? { id, refs, subject: subject.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '') || 'Taskdesk' } : files.read(person).thread });
-  if (who === 'joined') return say(person, ownWords(person, 'Linked. This mail thread is your Taskdesk agent now: write or reply to start. "help" lists the commands.'), [], { via: emailChannel });
+  files.write(person, { to: from, thread: id ? { id, refs, subject: subject.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '') || 'Dreamshift' } : files.read(person).thread });
+  if (who === 'joined') return say(person, ownWords(person, 'Linked. This mail thread is your Dreamshift agent now: write or reply to start. "help" lists the commands.'), [], { via: emailChannel });
   // A new thread's subject is part of what the person says; a reply's "Re: …" is not.
   const fresh = !mail.inReplyTo && subject && !/^TD-[0-9A-F]{8}$/i.test(subject);
   const command = commandOf(parts.own) ?? (fresh && !parts.own ? commandOf(subject) : null);
@@ -601,7 +613,7 @@ export const emailChannel: Channel = {
     const info = await (await smtpClient(sec)).sendMail({
       from: cfg.address,
       to: cfg.to,
-      subject: t ? `Re: ${t.subject}` : 'Your Taskdesk agent',
+      subject: t ? `Re: ${t.subject}` : 'Your Dreamshift agent',
       text,
       attachments,
       // Answers stay in one thread; and they are marked as sent by a program, so the person's auto-reply stays quiet.

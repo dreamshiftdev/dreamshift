@@ -91,6 +91,9 @@ test('new tasks, archive, later, to-dos and issues change the demo; unknown call
   const made = post(s, '/api/tasks', { prompt: 'Write the changelog\nmore', cwd: '/home/alice/Source/docs' }).body as { id: string; title: string; busy: boolean };
   assert.equal(made.title, 'Write the changelog');
   assert.equal(made.busy, true);
+  // The title is cut at 48: a whole emoji, never half of one.
+  const long = post(s, '/api/tasks', { prompt: `${'d'.repeat(47)}📅tail`, cwd: '/home/alice/Source/docs' }).body as { title: string };
+  assert.equal(long.title, 'd'.repeat(47));
   post(s, `/api/tasks/${made.id}/archive`, {});
   assert.ok(!(get(s, '/api/tasks?archived=none', NOW + 2 * 86_400_000) as { id: string }[]).some((t) => t.id === made.id));
   assert.equal((get(s, '/api/tasks/archive') as { tasks: { id: string }[] }).tasks[0].id, made.id);
@@ -114,4 +117,12 @@ test('the demo’s ways in and out: D, ⇧⌘L (Ctrl on Windows and Linux), and 
   assert.ok(!leaveKey({ key: 'l', metaKey: true }) && !leaveKey({ key: 'l', shiftKey: true }));
   assert.ok(demoHere('taskdesk-app:'));
   assert.ok(!demoHere('https:') && !demoHere('http:'));
+});
+
+test('the demo and practice start directly as Dreamshift without showing the rebrand reveal (#5180)', () => {
+  const s = seed(NOW);
+  const settings = get(s, '/api/settings') as { onboardedAt?: number | null; brandRevealed?: boolean };
+  const me = get(s, '/api/me') as { brandRevealed?: boolean };
+  assert.equal(settings.brandRevealed, true);
+  assert.equal(me.brandRevealed, true);
 });

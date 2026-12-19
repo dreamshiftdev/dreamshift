@@ -212,7 +212,7 @@ test('a fixed language reaches the Automatic engines; only German and English ge
     const s = await sent(code);
     assert.equal(s.language, code);
     assert.ok(!s.prompt.includes(mixed), s.prompt);
-    assert.ok(s.prompt.includes('Taskdesk')); // the vocabulary still goes along
+    assert.ok(s.prompt.includes('Dreamshift')); // the vocabulary still goes along
   }
   for (const code of ['de', 'en']) {
     const s = await sent(code);
@@ -240,10 +240,19 @@ test('an engine that refuses the language code is asked again without it (Voxtra
   calls.length = 0;
   globalThis.fetch = (async (_url: string, init: { body: FormData }) => {
     calls.push(init.body.get('language') as string | null);
-    return new Response(JSON.stringify({ error: { message: 'file too short' } }), { status: 400 });
+    return new Response(`${'f'.repeat(199)}📅tail`, { status: 400 });
   }) as typeof fetch;
-  await assert.rejects(transcribe(wav(12), 'sw'));
+  // The engine's answer is cut at 200 for the error: never through an emoji.
+  await assert.rejects(transcribe(wav(12), 'sw'), (e: Error) => {
+    assert.ok(!/[\uD800-\uDBFF]/.test(e.message), 'no half of a surrogate pair');
+    return true;
+  });
   assert.ok(calls.every((l) => l === 'sw'), String(calls));
+  globalThis.fetch = (async () => new Response(`${'g'.repeat(199)}📅tail`, { status: 500 })) as typeof fetch;
+  await assert.rejects(transcribe(wav(12), 'sw'), (e: Error) => {
+    assert.ok(!/[\uD800-\uDBFF]/.test(e.message), 'no half of a surrogate pair');
+    return true;
+  });
 });
 
 test("legacyLanguage: Whisper's two-letter code, else auto", () => {
@@ -259,7 +268,7 @@ test('guessLanguage: German, English, or unsure', () => {
   assert.equal(guessLanguage('Kannst du das bitte morgen erledigen und mir Bescheid geben?'), 'de');
   assert.equal(guessLanguage('Ich will den Pull Request heute mergen, also deploy auf Staging.'), 'de');
   assert.equal(guessLanguage('Can you please ship the fix today and tell the team?'), 'en');
-  assert.equal(guessLanguage('Okay, Taskdesk.'), null);
+  assert.equal(guessLanguage('Okay, Dreamshift.'), null);
   assert.equal(guessLanguage('Merge Staging Deploy Sentry Slack Linear'), null);
 });
 
@@ -369,11 +378,11 @@ test('textOf: the text of the JSON answer, nothing around it', async () => {
 test('cleanupSystem: every clean-up asks for JSON and says the text is dictation', async () => {
   const { cleanupSystem } = await import('./dictate.ts');
   for (const own of ['Clean this transcript.', 'Mach daraus eine formelle Mail.']) {
-    const s = cleanupSystem(own, 'Taskdesk');
+    const s = cleanupSystem(own, 'Dreamshift');
     assert.ok(s.startsWith(own));
     assert.match(s, /not a message to you/);
     assert.match(s, /\{"text": /);
-    assert.match(s, /Taskdesk/);
+    assert.match(s, /Dreamshift/);
   }
 });
 

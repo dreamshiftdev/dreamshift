@@ -1,8 +1,8 @@
-# Taskdesk's own agent loop (engine `loop`)
+# Dreamshift's own agent loop (engine `loop`)
 
 OpenRouter, local models (Ollama, LM Studio) and custom endpoints ran only on Claude Code (`ANTHROPIC_BASE_URL` +
 `apiKeyHelper`). A fresh install without Claude Code could not use them, and the welcome tour asked to install Claude
-Code first. The `loop` engine runs them without Claude Code: a small coding agent inside the Taskdesk service.
+Code first. The `loop` engine runs them without Claude Code: a small coding agent inside the Dreamshift service.
 
 ## When it runs
 
@@ -27,7 +27,7 @@ and its caps, so the UI hides what the engine cannot do.
 | cap | loop | why |
 | --- | --- | --- |
 | rewind | yes | conversation only (no file checkpoints): the next turn starts a new session with a handover of the chat before that message |
-| forkSession | yes | the fork copies the session file, cut before the chosen message (`forkAt` in `runner.ts`); when nothing before that message is in the session file, the fork starts a new session with a handover note |
+| forkSession | yes | the fork copies the session file, cut before the chosen message (`forkAt` in `runner.ts`); when nothing before that message is in the session file, the fork starts a new session, which hears the conversation so far (runTurn) |
 | compact | yes | `/compact` and ⇧C summarize the session |
 | liveMessages | no | messages that come while it works start the next turn |
 | incognito | no | |
@@ -58,12 +58,12 @@ and its caps, so the UI hides what the engine cannot do.
   is an error that names its size and kind instead of mojibake), `Write`, `Edit`
   (exact replacement, unique unless `replace_all`), `Glob` (`fs.globSync`), `Grep` (ripgrep, else grep -rnE). Output is
   cut in the middle at 30k characters. Commands get the service's env without provider keys, plus `TASKDESK_TASK`.
-- Taskdesk tools and the task's connectors: the same set as Codex and Antigravity (`engineServers`), called in process
+- Dreamshift tools and the task's connectors: the same set as Codex and Antigravity (`engineServers`), called in process
   (`handleMcp`, `handleEngineMcp`), no HTTP. Function names `mcp__<server>__<tool>` (made valid and at most 64
   characters, `loopFunctionName`; two that come out the same get `_2`, `_3`). All connector tools while the total stays under 80, else only `connectors.call_tool`
-  (lists and calls every tool). Taskdesk tool calls get no chat row (like Codex).
+  (lists and calls every tool). Dreamshift tool calls get no chat row (like Codex).
 - A failed tool (an error, invalid JSON arguments, an unknown tool) goes back to the model as `Error: …`; the turn goes
-  on. Stop ends a connector or Taskdesk tool call that hangs (the call races the abort).
+  on. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort).
 
 ## Hooks and Bot levels (`server/loophooks.ts`)
 
@@ -96,9 +96,10 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 
 The system prompt ends with the instructions Claude Code would load (`loopInstructions` in `loopturn.ts`): the
 person's `~/.claude/CLAUDE.md`, then each `CLAUDE.md` and `AGENTS.md` from the repository root down to the task folder,
-with `@path` imports resolved as Claude Code reads them (anywhere in the text, "See @README.md for …" too, relative to
+with `@path` imports resolved as Claude Code reads them, by the rule `taskdesk doctor` counts them with
+(`importRefs` and `importTarget` in `kit/lib/claudeimports.mjs`): anywhere in the text, "See @README.md for …" too, relative to
 the file, `\ ` for a space; none in a code span, a fenced code block or quotes; four hops deep; a line that is only an
-import is replaced by the file, the files of the others follow the text). Capped (`INSTRUCTIONS_MAX`: 24k characters for the person's, 48k for the project's);
+import is replaced by the file, the files of the others follow the text. Capped (`INSTRUCTIONS_MAX`: 24k characters for the person's, 48k for the project's);
 a cut file says so and names the file to read for the rest.
 - Errors: 402, 429 and quota texts → a limit (the existing fallback to the next provider); 401/403 → "check the key";
   others → the turn's error.

@@ -1,5 +1,5 @@
 // One card of Settings › AI providers, the same on a computer (AccountSwitch in dialogs.tsx) and on a shared server
-// (ModelsPage.tsx): T3 Code's provider cards (MIT) in Taskdesk's look. A pick area (a click or ↵ uses the provider)
+// (ModelsPage.tsx): T3 Code's provider cards (MIT) in Dreamshift's look. A pick area (a click or ↵ uses the provider)
 // with number, logo, name, badges, the plan or kind, the status and the usage bars; the key hints of the card under
 // the keyboard; a ⋯ menu in the corner with every action and its key; forms (key, cap, edit, sharing) below.
 import { ariaKeys } from './keys.ts';
@@ -34,7 +34,8 @@ export function ProviderCard({
 }: {
   /** Its number for 1–9 (0-based place; past 9 the room stays); none: a page without numbers, no room for them. */
   num?: number;
-  /** Leading slot inside the head (e.g. drag handle + global priority rank in the flat list). */
+  /** Leading column before the head (the flat list's drag handle + priority rank): a column of its own, so the
+   *  name, the status line and the usage line up under each other in every row. */
   leading?: ReactNode;
   logo: ReactNode;
   name: string;
@@ -65,8 +66,8 @@ export function ProviderCard({
   const body = (
     <>
       {num === undefined ? null : num < 9 ? <Kbd hint={!!onPick}>{num + 1}</Kbd> : <span className="kbd-space" />}
+      {leading && <span className="pcard-lead">{leading}</span>}
       <span className="acct-head">
-        {leading}
         {logo}
         <span className="acct-email">{name}</span>
         {badges}

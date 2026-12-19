@@ -73,7 +73,7 @@ import dev.taskdesk.mobile.setup.PhoneSetup
 import dev.taskdesk.mobile.setup.SetupChecklistButton
 import dev.taskdesk.mobile.setup.ServerWizard
 import dev.taskdesk.mobile.ui.TaskListScreen
-import dev.taskdesk.mobile.ui.TaskdeskTheme
+import dev.taskdesk.mobile.ui.DreamshiftTheme
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -85,6 +85,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SID = "sid"
         /** A notification button of a server the app must switch to first (NotificationActions' action name). */
         const val EXTRA_ACTION = "notifyAction"
+        /** Optional debug/preview override for the v0.6.0 rebrand reveal ("reveal" | "taskdesk" | "dreamshift"). */
+        const val EXTRA_BRAND = "brand"
     }
 
     private val store: Store by viewModels()
@@ -99,7 +101,9 @@ class MainActivity : ComponentActivity() {
     private val netHook: (String) -> Boolean = { url -> openNet(url) }
     /** A pairing or invite link opened from outside, waiting for the person's Connect (handle). */
     private val linkOffer = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    /** Android's "may Taskdesk read this one SMS?" screen (SMS User Consent). */
+    /** Debug/preview override for the v0.6.0 rebrand reveal (EXTRA_BRAND). */
+    private val brandOverride = kotlinx.coroutines.flow.MutableStateFlow<BrandOverride?>(null)
+    /** Android's "may Dreamshift read this one SMS?" screen (SMS User Consent). */
     private val smsConsent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         dev.taskdesk.mobile.vault.SmsConsent.result(r.resultCode, r.data)
     }
@@ -119,14 +123,14 @@ class MainActivity : ComponentActivity() {
         // A server setup this phone started goes on (setup/PhoneSetupEngine.kt).
         PhoneSetup.resume()
         setContent {
-            TaskdeskTheme {
+            DreamshiftTheme {
                 val serverKey by store.currentServer.collectAsState()
                 // Another server is current: every screen starts fresh, nothing remembered of the last server shows.
                 androidx.compose.runtime.key(serverKey) {
                 val pairing by store.pairing.collectAsState()
                 val servers by store.servers.collectAsState()
                 val addingServer by store.addingServer.collectAsState()
-                // Notifications are asked once the phone is paired with a real Taskdesk, never before it or in the demo
+                // Notifications are asked once the phone is paired with a real Dreamshift, never before it or in the demo
                 // (it sends none): the same moment as on the iPhone (Store.swift start).
                 LaunchedEffect(pairing) { if (pairing?.isDemo == false) askForNotifications() }
                 // A computer waits to be linked again after its security switch: Your computer opens by itself.
@@ -153,8 +157,35 @@ class MainActivity : ComponentActivity() {
                 val offline by store.offline.collectAsState()
                 val me by store.me.collectAsState()
                 val savedMe by store.savedMe.collectAsState()
+                // v0.6.0 rebrand reveal: fresh installs switch silently to Dreamshift; existing users keep Taskdesk until the reveal finishes.
+                val brandOv by brandOverride.collectAsState()
+                var brandRevealedLocal by remember { mutableStateOf(BrandPrefs.isRevealed(this@MainActivity)) }
+                LaunchedEffect(pairing, brandRevealedLocal) {
+                    if (pairing == null && !brandRevealedLocal) {
+                        BrandPrefs.setFreshInstall(this@MainActivity, true)
+                        BrandPrefs.setRevealed(this@MainActivity, true)
+                        brandRevealedLocal = true
+                        BrandIcon.apply(this@MainActivity, Brand.DREAMSHIFT)
+                    }
+                }
+                val brandDecision = remember(pairing, me?.brandRevealed, brandRevealedLocal, brandOv) {
+                    val isDemo = pairing?.isDemo == true
+                    val existing = pairing != null && !isDemo && !BrandPrefs.isFreshInstall(this@MainActivity)
+                    BrandRules.decide(
+                        existingUser = existing,
+                        revealed = brandRevealedLocal || me?.brandRevealed == true,
+                        override = brandOv,
+                    )
+                }
+                LaunchedEffect(me?.brandRevealed) {
+                    if (me?.brandRevealed == true && !brandRevealedLocal && brandOv == null) {
+                        BrandPrefs.setRevealed(this@MainActivity, true)
+                        brandRevealedLocal = true
+                        BrandIcon.apply(this@MainActivity, Brand.DREAMSHIFT)
+                    }
+                }
                 // The person's language from the server: the same setting the web uses.
-                LaunchedEffect(me?.language) { me?.language?.let { I18n.set(this@MainActivity, it); TaskdeskApp.createChannels(this@MainActivity) } }
+                LaunchedEffect(me?.language) { me?.language?.let { I18n.set(this@MainActivity, it); DreamshiftApp.createChannels(this@MainActivity) } }
                 val whoPick by store.who.collectAsState()
                 // The person's own list settings (PersonalPrefs.kt): Only my tasks keeps the list on Mine.
                 val personal by store.personal.collectAsState()
@@ -243,11 +274,14 @@ class MainActivity : ComponentActivity() {
                 val projectsInfo by store.projects.collectAsState()
                 val systemStatus by store.system.collectAsState()
                 val systemHiddenDay by store.systemHiddenDay.collectAsState()
+                val meshNoticeClosed by store.meshNoticeClosed.collectAsState()
                 val fixingSystem by store.fixingSystem.collectAsState()
                 val foldedProjects by store.foldedProjects.collectAsState()
                 val archiveSearchResults by store.archiveSearchResults.collectAsState()
                 val archiveSearchMore by store.archiveSearchMore.collectAsState()
                 val archiveSearchLoading by store.archiveSearchLoading.collectAsState()
+                val archiveSearchQuery by store.archiveSearchQuery.collectAsState()
+                val archiveSearchFailed by store.archiveSearchFailed.collectAsState()
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a
                 // tablet: ui/Beside.kt), else full screen over the chat.
                 // Kept across folding and unfolding (the activity starts again), so the page stays open.
@@ -321,7 +355,7 @@ class MainActivity : ComponentActivity() {
                     catch (_: Exception) { dev.taskdesk.mobile.api.ArchiveCounts() }
                 }
                 val needs = TeamRule.needsMe(listTasks, Viewer.of(listMe)).size
-                // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
+                // To-dos: the board (IssuesScreen) when this Dreamshift has it for the phone (GET /api/issues answers), else the plain list.
                 val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
                 // Bots for the person (Show Bots and the server's flag): the Bots tab shows unless hidden on this device.
                 val botsOn = personal.botsOn(me?.caps?.bots)
@@ -340,9 +374,9 @@ class MainActivity : ComponentActivity() {
                 // Chats · Bots · To-dos · Settings (the desktop sidebar's). The server browser is no tab: the Chats
                 // screen's globe, a card's sign-in button and Settings open its live view over everything (`liveUrl`).
                 val navTabs = listOfNotNull(
-                    NavTab(tr("Chats"), dev.taskdesk.mobile.ui.Glyphs.ChatTab, tab == Store.Tab.TASKS, needs, size = IconSize.chat) { store.setTab(Store.Tab.TASKS) },
+                    NavTab(tr("Chats"), dev.taskdesk.mobile.ui.Glyphs.ChatTab, tab == Store.Tab.TASKS, needs) { store.setTab(Store.Tab.TASKS) },
                     if (showBotsTab) NavTab(tr("Bots"), dev.taskdesk.mobile.ui.Glyphs.BotTab, tab == Store.Tab.BOTS,
-                        bots.count { it.needsYou && it.channel == null }, size = IconSize.chat) { store.setTab(Store.Tab.BOTS) } else null,
+                        bots.count { it.needsYou && it.channel == null }) { store.setTab(Store.Tab.BOTS) } else null,
                     // The plain list counts its open to-dos (the iPhone's badge); the board has none.
                     if (showTodosTab) NavTab(tr("To-dos"), dev.taskdesk.mobile.ui.Glyphs.TodosTab, tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES,
                         if (issues != null) 0 else TodoRules.entries(todos.todos, tasks, me?.person).size) { store.setTab(todosTab) } else null,
@@ -418,6 +452,7 @@ class MainActivity : ComponentActivity() {
                         archiveMine = if (pairing?.isDemo == true) archiveKey.size else counts?.mine,
                         onArchiveMore = store::loadArchive,
                         archiveSearchResults = archiveSearchResults, archiveSearchMore = archiveSearchMore, archiveSearchLoading = archiveSearchLoading,
+                        archiveSearchQuery = archiveSearchQuery, archiveSearchFailed = archiveSearchFailed,
                         onArchiveSearch = store::searchArchive,
                         onRename = store::renameRow,
                         onMoveProject = { t, pid -> store.moveTaskToProject(t.id, pid) },
@@ -427,6 +462,8 @@ class MainActivity : ComponentActivity() {
                         fixingSystem = fixingSystem,
                         onFixSystem = if (!Viewer.of(listMe).shared || me?.admin == true) store::fixSystem else null,
                         onHideSystem = store::hideSystemNotice,
+                        meshNotice = if (meshNoticeClosed) null else ServerInfo.meshNotice(me?.meshSwitch),
+                        onCloseMesh = store::closeMeshNotice,
                         // Two servers or more: the current one's name in the top bar, with the others to switch to.
                         servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
                         projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,
@@ -460,6 +497,9 @@ class MainActivity : ComponentActivity() {
                     // "Share to…" is the list itself: on a wide window it takes the whole width, not a second list beside it.
                     showList = tab == Store.Tab.TASKS && !(sharePick != null && pairing != null) && !(listHidden && (open != null || newTask)) && !(split != null && preview != null && open != null),
                     list = { CompositionLocalProvider(dev.taskdesk.mobile.ui.LocalOpenTask provides open) { taskList() } },
+                    bottomBar = if (pairing?.isDemo == true && !addingServer && intent?.getBooleanExtra("noDemoBar", false) != true) ({
+                        dev.taskdesk.mobile.ui.LeaveDemoBar(onLeave = store::unpair)
+                    }) else null,
                 ) {
                     when {
                         pairing == null || addingServer -> {
@@ -478,6 +518,20 @@ class MainActivity : ComponentActivity() {
                                     onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
                                     onDemo = store::tryDemo,
                                 )
+                            }
+                        }
+                        // One-time v0.6.0 rebrand reveal for existing users updating from Taskdesk.
+                        brandDecision.showReveal && !tour -> dev.taskdesk.mobile.ui.BrandRevealOverlay {
+                            if (brandOv == BrandOverride.REVEAL) {
+                                brandOverride.value = BrandOverride.DREAMSHIFT
+                            } else {
+                                BrandPrefs.setRevealed(this@MainActivity, true)
+                                brandRevealedLocal = true
+                                BrandIcon.apply(this@MainActivity, Brand.DREAMSHIFT)
+                                val pNow = pairing
+                                if (pNow != null && !pNow.isDemo) {
+                                    lifecycleScope.launch { runCatching { Api(pNow).setBrandRevealed(true) } }
+                                }
                             }
                         }
                         // The server's welcome tour after the pairing (once per launch while it is not finished).
@@ -620,6 +674,7 @@ class MainActivity : ComponentActivity() {
                                         tasks.firstOrNull { it.id == id }?.let { t ->
                                             dev.taskdesk.mobile.ui.BotSheet(t, bots.firstOrNull { it.id == id }, offline,
                                                 run = { name, body, done -> store.botAction(id, name, body, done) }, onDismiss = close,
+                                                previewTracking = { goalId, done -> store.previewGoalTracking(id, goalId, done) },
                                                 // The demo has people for its Bots (Demo.kt), so their sheets show the shared rows too.
                                                 bots = bots, shared = me?.multiplayer == true || (pairing?.isDemo == true && people.isNotEmpty()), me = me?.person, people = people,
                                                 flash = { text -> store.toast.value = Store.Toast(text) })
@@ -769,6 +824,10 @@ class MainActivity : ComponentActivity() {
                                                 handing = handingTodo,
                                                 doneMs = personal.doneWindowMs,
                                             )
+                                        } else {
+                                            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+                                                dev.taskdesk.mobile.ui.TodoListSkeleton()
+                                            }
                                         }
                                     }
                                     Store.Tab.BOTS -> dev.taskdesk.mobile.ui.BotsScreen(
@@ -778,6 +837,16 @@ class MainActivity : ComponentActivity() {
                                         loaded = loaded, offline = offline, refreshing = refreshing,
                                         onRefresh = { store.pullRefresh(); store.loadBots() },
                                         onOpen = { tid -> store.open(tid) },
+                                        botSheet = { id, close ->
+                                            androidx.compose.runtime.LaunchedEffect(id) { store.loadBots() }
+                                            tasks.firstOrNull { it.id == id }?.let { t ->
+                                                dev.taskdesk.mobile.ui.BotSheet(t, bots.firstOrNull { it.id == id }, offline,
+                                                    run = { name, body, done -> store.botAction(id, name, body, done) }, onDismiss = close,
+                                                    previewTracking = { goalId, done -> store.previewGoalTracking(id, goalId, done) },
+                                                    bots = bots, shared = me?.multiplayer == true || (pairing?.isDemo == true && people.isNotEmpty()), me = me?.person, people = people,
+                                                    flash = { text -> store.toast.value = Store.Toast(text) })
+                                            }
+                                        },
                                     )
                                     Store.Tab.SETTINGS -> SettingsScreen(
                                         me, autoNext, accounts, providers, pairing!!.baseUrl, offline, usageRefreshing,
@@ -819,7 +888,7 @@ class MainActivity : ComponentActivity() {
                                             loadSpeech = { Api(pairing!!).speech() },
                                             saveSpeech = { b -> Api(pairing!!).saveSpeech(b) },
                                             // The web's test (POST /api/speech/test); a server before it: the same path as the mic in the
-                                            // reply box, speech to text, then Taskdesk's clean-up, timed here.
+                                            // reply box, speech to text, then Dreamshift's clean-up, timed here.
                                             testDictation = { wav ->
                                                 val api = Api(pairing!!)
                                                 try {
@@ -968,6 +1037,7 @@ class MainActivity : ComponentActivity() {
         stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
         stackFlush = { st, done -> store.stackFlush(id, st, done) },
         stackClose = { st -> store.stackClose(id, st) },
+        stackToast = { text, undo -> store.toast.value = Store.Toast(text, undo = undo) },
         tick = { card, on -> store.cardTick(id, card, on) },
     )
 
@@ -995,7 +1065,7 @@ class MainActivity : ComponentActivity() {
         val keys = PhoneKeys.all.flatMap { k ->
             k.keys.mapNotNull { press -> PhoneKeys.helperKey(press)?.let { (code, mods) -> android.view.KeyboardShortcutInfo(if (k.id == "cards.pick") tr(k.label) + " " + press else tr(k.label), code, mods) } }
         }
-        data.add(android.view.KeyboardShortcutGroup("Taskdesk", keys + Shortcuts.listed.map { (label, key, mods) -> android.view.KeyboardShortcutInfo(label, key, mods) }))
+        data.add(android.view.KeyboardShortcutGroup("Dreamshift", keys + Shortcuts.listed.map { (label, key, mods) -> android.view.KeyboardShortcutInfo(label, key, mods) }))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1050,19 +1120,20 @@ class MainActivity : ComponentActivity() {
                     // The files' names now, while the share's read grant is surely there ("Share to…", chips, upload).
                     FileNames.remember(this, uris)
                     store.share(Store.Shared(text, uris))
-                    if (store.pairing.value == null) Toast.makeText(this, tr("Connect this phone to your Taskdesk first."), Toast.LENGTH_LONG).show()
+                    if (store.pairing.value == null) Toast.makeText(this, tr("Connect this phone to your Dreamshift first."), Toast.LENGTH_LONG).show()
                 }
                 return
             }
         }
-        val data = intent?.dataString
+        // `dreamshift://` (the new name) is the same link as `taskdesk://`: every check below sees that form (DeepLink).
+        val data = intent?.dataString?.let(DeepLink::canonical)
         // An old pairing link (taskdesk://pair, a pairing over Tailscale): says how to get a phone code instead.
         if (data != null && Pairing.isOldCode(data)) {
             if (store.pairing.value == null) store.joinError.value = Pairing.OLD_CODE
             else store.toast.value = Store.Toast(Pairing.OLD_CODE)
         } else if (data != null && data.startsWith("taskdesk://join")) {
             // An invite link from outside (a web page, another app, a preview) never pairs by itself: "Connect to
-            // this Taskdesk?" names the server first (like the iPhone), so a link cannot switch the phone to another server.
+            // this Dreamshift?" names the server first (like the iPhone), so a link cannot switch the phone to another server.
             if (Pairing.offer(data) != null) linkOffer.value = data
             else {
                 // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
@@ -1080,7 +1151,7 @@ class MainActivity : ComponentActivity() {
         // A share link (`taskdesk://netshare/<id>`, the older `taskdesk://share/<id>`): the page in the preview.
         // `taskdesk://share?id=…` (no id in the path) is the iPhone share extension's and not a share link.
         if (data != null && NetLinks.routeLink(data, NetLinks.NO_CTX) is NetLinks.Link.Share && !openNet(data)) {
-            Toast.makeText(this, tr("Connect this phone to your Taskdesk first."), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Connect this phone to your Dreamshift first."), Toast.LENGTH_LONG).show()
         }
         if (data != null && data.startsWith("taskdesk://logins")) {
             val u = Uri.parse(data)
@@ -1089,6 +1160,7 @@ class MainActivity : ComponentActivity() {
             store.loadTeam()
         }
         val task = intent?.getStringExtra(EXTRA_TASK)?.takeIf { it.isNotBlank() }
+        intent?.getStringExtra(EXTRA_BRAND)?.let { raw -> brandOverride.value = BrandRules.parseOverride(raw) }
         val page = intent?.getStringExtra(EXTRA_OPEN)
         val sid = intent?.getStringExtra(EXTRA_SID)
         if (sid != null && store.servers.value.none { it.id == sid }) return
@@ -1124,7 +1196,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * A link of the server (NetLinks.kt) opens in the app: a share link or a task's files in the preview, a page on
-     * another port of the server (Taskdesk network) in the preview, which shares the port first; any other page of the
+     * another port of the server (Dreamshift network) in the preview, which shares the port first; any other page of the
      * server says where it opens. False for any other link (it opens as before) and without a real pairing.
      */
     private fun openNet(url: String): Boolean {
@@ -1141,7 +1213,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askForNotifications() {
-        if (!TaskdeskApp.pushBuilt || Build.VERSION.SDK_INT < 33) return
+        if (!DreamshiftApp.pushBuilt || Build.VERSION.SDK_INT < 33) return
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
@@ -1149,8 +1221,8 @@ class MainActivity : ComponentActivity() {
 }
 
 /** A tab of the bottom bar (narrow) or the rail (wide); `badge`: the count of tasks that need me. */
-private class NavTab(val label: String, val icon: ImageVector, val selected: Boolean, val badge: Int = 0, val alert: Boolean = false, val size: androidx.compose.ui.unit.Dp = IconSize.bar, val go: () -> Unit) {
-    @Composable fun Icon() = BadgedBox(badge = { if (alert) Badge { Text("!") } else if (badge > 0) Badge { Text("$badge") } }) { Icon(icon, null, modifier = Modifier.size(size)) }
+private class NavTab(val label: String, val icon: ImageVector, val selected: Boolean, val badge: Int = 0, val alert: Boolean = false, val go: () -> Unit) {
+    @Composable fun Icon() = BadgedBox(badge = { if (alert) Badge { Text("!") } else if (badge > 0) Badge { Text("$badge") } }) { Icon(icon, null, modifier = Modifier.size(IconSize.bar)) }
 }
 
 /** Keep the editor in place while the person decides. Only a successful visit can dismiss it. */
@@ -1199,8 +1271,8 @@ private fun PairOfferDialog(link: String?, onDismiss: () -> Unit, onConnect: (St
     if (link == null) return
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr("Connect to this Taskdesk?")) },
-        text = { Text(tr("Taskdesk at {address}. Connect only to your own Taskdesk or your team's server.", "address" to (Pairing.offer(link) ?: ""))) },
+        title = { Text(tr("Connect to this Dreamshift?")) },
+        text = { Text(tr("Dreamshift at {address}. Connect only to your own Dreamshift or your team's server.", "address" to (Pairing.offer(link) ?: ""))) },
         confirmButton = { TextButton(onClick = { onConnect(link) }) { Text(tr("Connect")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )

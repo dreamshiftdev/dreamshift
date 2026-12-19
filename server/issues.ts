@@ -3,7 +3,7 @@ import { applyDueFields } from './duefields.ts';
 // One file for the whole server, <data>/issues.json: every issue, the groups and the labels. Before it each person had
 // their own to-do file (<data>/todos.json, <data>/people/<id>/todos.json); `migrate` moves them in once and keeps the old
 // files. An issue has a status (backlog → done), a priority, labels, a due date with reminders (todos.ts sends them),
-// a group and who does it: nobody yet, a person, or an agent (then `agentTask` is its Taskdesk task). Groups are the
+// a group and who does it: nobody yet, a person, or an agent (then `agentTask` is its Dreamshift task). Groups are the
 // projects: one key each (TD, LIN), shared with everyone of the server or private to one person; a Bot's company is a
 // group too (`ensureGroup`). A task a person starts gets its own issue, owned by its agent (`issueForTask`), and the
 // issue follows its task: title, Done with report_done or Archive (`syncFromTask`). The old to-do calls (/api/todos,
@@ -49,11 +49,11 @@ export type Issue = {
   taskId?: string | null;
   /** The task an agent does it in. */
   agentTask?: string | null;
-  /** Made for a task by Taskdesk: its title follows the task's until someone renames it. */
+  /** Made for a task by Dreamshift: its title follows the task's until someone renames it. */
   auto?: boolean;
   /** Its place in a board column (smaller first); new ones go on top. */
   order: number;
-  /** Where it came from outside Taskdesk (the imports, server/issueimport.ts): one id per source, its link, and the
+  /** Where it came from outside Dreamshift (the imports, server/issueimport.ts): one id per source, its link, and the
    *  status it had there at the last import (`state`), so a run again follows only what changed there. */
   ext?: IssueExt;
   /** A to-do of a done card (report_done's `open_todos`): its task, the card (event id) and its place on it. Ticking
@@ -66,7 +66,7 @@ export type Issue = {
 export type Group = { id: string; name: string; color: string; key: string; /** who made it; a private group only shows to them */ owner: string; shared: boolean };
 export type Label = { name: string; color: string };
 /** An imported issue's origin: Linear's issue id, GitHub's "owner/repo#12", or a CSV row's id. */
-export type IssueExt = { linear?: string; github?: string; csv?: string; url?: string; state?: IssueStatus };
+export type IssueExt = { linear?: string; linearTeam?: string; github?: string; csv?: string; url?: string; state?: IssueStatus };
 // A tag saved through Manage tags stays in that person's picker even before its first use.
 type StoredLabel = Label & { savedFor?: string[] };
 const publicLabel = ({ name, color }: StoredLabel): Label => ({ name, color });
@@ -376,10 +376,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     const g = f.groups.find((x) => x.id === i.group);
     log(i, by, g ? `moved it to ${g.name}` : 'took it out of its group');
   }
-  if (set.text !== undefined && set.text !== i.text) {
-    i.text = set.text;
-    if (by !== 'taskdesk') delete i.auto;
-  }
+  if (set.text !== undefined && set.text !== i.text) i.text = set.text;
   if ('status' in set && set.status && set.status !== i.status) {
     log(i, by, `set the status to ${STATUS_NAME[set.status]}`);
     i.status = set.status;
@@ -563,14 +560,9 @@ export function ensureGroup(person: string | null, name: string, o: { shared?: b
   if (!n) return null;
   const f = load();
   const me = meOf(person);
+  // A private group stays private: only the person makes it shared (Settings), never a match by name.
   const same = f.groups.find((g) => seesGroup(me, g) && g.name.toLowerCase() === n.toLowerCase());
-  if (same) {
-    if (o.shared && !same.shared && same.owner === me) {
-      same.shared = true;
-      save(f);
-    }
-    return same;
-  }
+  if (same) return same;
   const g = addGroupTo(f, me, n, { shared: o.shared ?? true, key: o.key });
   save(f);
   return g;
@@ -729,7 +721,7 @@ export function issuesDone(taskId: string) {
   for (const i of done) pushToCard(i);
 }
 
-/** Keeps the issues in step with their task: the title of an issue Taskdesk made, Done on Archive, the folder's group,
+/** Keeps the issues in step with their task: the title of an issue Dreamshift made, Done on Archive, the folder's group,
  *  and what happens when the task goes away. */
 export function syncFromTask(task: Task) {
   const f = load();
@@ -767,7 +759,7 @@ export function syncFromTask(task: Task) {
   for (const i of pushed) pushToCard(i);
 }
 
-/** The task is gone: an issue Taskdesk made for it goes too; one handed to it goes back to the list, undone. */
+/** The task is gone: an issue Dreamshift made for it goes too; one handed to it goes back to the list, undone. */
 export function taskGone(taskId: string) {
   const f = load();
   let changed = false;
@@ -1017,14 +1009,14 @@ export type ImportedIssue = {
   labels: string[];
   /** The labels' colors there, by name. */
   labelColors?: Record<string, string>;
-  group: { name: string; key: string };
+  group: { name: string; key: string; generatedKey?: boolean };
   assignee: string | null;
   due?: string;
   at: number;
 };
 
 /** One key per outside issue, whatever the source. */
-export const extKey = (e: IssueExt | undefined): string | null => (e?.linear ? `linear:${e.linear}` : e?.github ? `github:${e.github}` : e?.csv ? `csv:${e.csv}` : null);
+export const extKey = (e: IssueExt | undefined): string | null => (e?.linear ? `linear:${e.linear}` : e?.github ? `github:${e.github.toLowerCase()}` : e?.csv ? `csv:${e.csv}` : null);
 const sourceName = (e: IssueExt) => (e.linear ? 'Linear' : e.github ? 'GitHub' : 'a CSV file');
 
 /** Should a run again move an imported issue to the status it has outside now? Only when it changed there since the
@@ -1035,7 +1027,8 @@ export function followsOutside(seen: IssueStatus | undefined, outside: IssueStat
 }
 
 /** Adds issues from outside (the Linear, GitHub and CSV imports) with their own keys, in shared groups (a Linear
- *  team, a GitHub repository, the CSV file's project). One already imported (the same outside id) is not added again:
+ *  team, a GitHub repository, the CSV file's project); a private group of the person with that name stays private.
+ *  One already imported (the same outside id) is not added again:
  *  its status follows the outside one when that changed there (`followsOutside`). One closed outside and not here
  *  yet is not added. */
 export function importIssues(person: string | null, list: ImportedIssue[]): { added: number; updated: number; skipped: number; groups: string[] } {
@@ -1058,7 +1051,8 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     if (!k) continue;
     const old = here.get(k);
     if (old) {
-      const follow = sees(f, me, old) && followsOutside(old.ext?.state, x.status, old.status);
+      const visible = sees(f, me, old);
+      const follow = visible && followsOutside(old.ext?.state, x.status, old.status);
       if (follow) {
         log(old, me, `set the status to ${STATUS_NAME[x.status]} (as in ${sourceName(x.ext)})`);
         old.status = x.status;
@@ -1067,14 +1061,14 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
         old.updatedAt = now;
         updated++;
       } else skipped++;
-      old.ext = { ...old.ext, state: x.status };
+      old.ext = { ...old.ext, ...(visible && x.ext.linearTeam ? { linearTeam: x.ext.linearTeam } : {}), state: x.status };
       continue;
     }
     if (closed(x.status)) {
       skipped++;
       continue;
     }
-    const g = ensureGroupWithKey(f, me, x.group.name, x.group.key);
+    const g = ensureGroupWithKey(f, me, x.group);
     groups.add(g.name);
     const num = x.num ?? Number(x.key.split('-').pop());
     // Its own number when the group has that key and the number is free; else the group's next one.
@@ -1116,11 +1110,12 @@ export function importedCount(person: string | null, source: 'linear' | 'github'
   return { all: mine.length, open: mine.filter((i) => !closed(i.status)).length };
 }
 
-/** The person's group of this name, shared (the team's), with this key when it is free. */
-function ensureGroupWithKey(f: File, me: string, name: string, key: string): Group {
-  const same = f.groups.find((g) => seesGroup(me, g) && (g.name.toLowerCase() === name.toLowerCase() || g.key === key));
+/** The group of this name (or key) the person sees, else a new shared one (the team's) with this key when it is free.
+ *  A private group it matches stays private: an import never shares the issues already in it. */
+function ensureGroupWithKey(f: File, me: string, { name, key, generatedKey }: ImportedIssue['group']): Group {
+  // A short key guessed from the name can be taken by an unrelated project.
+  const same = f.groups.find((g) => seesGroup(me, g) && (g.name.toLowerCase() === name.toLowerCase() || (!generatedKey && g.key === key)));
   if (same) {
-    if (!same.shared && same.owner === me) same.shared = true;
     if (same.key !== key && !f.groups.some((g) => g.key === key) && !f.issues.some((i) => i.group === same.id)) same.key = key;
     return same;
   }

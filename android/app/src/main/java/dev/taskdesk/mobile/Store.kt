@@ -39,7 +39,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * The app's state, like ios/Taskdesk/Store.swift: the pairing, the task list and the open task's chat, read every 4 s
+ * The app's state, like ios/Dreamshift/Store.swift: the pairing, the task list and the open task's chat, read every 4 s
  * while the app is in front (the phone listener has no live channel).
  */
 class Store(app: Application) : AndroidViewModel(app) {
@@ -60,6 +60,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     val tasks = MutableStateFlow(if (Pairing.load(app) != null) cache.tasks() else emptyList())
     /** The ETag of the list read this run (server/tasklist.ts): the 4-second poll sends it and mostly gets a 304. */
     private var listEtag: String? = null
+    /** The list as the server last sent it (the one `listEtag` names): the next poll asks only for what changed since. */
+    private var listed: List<TaskItem>? = null
     /** The archive comes in pages as the person scrolls (GET /api/tasks/archive); the list leaves it out. */
     val archiveMore = MutableStateFlow(true)
     private var archiveCursor: String? = null
@@ -80,7 +82,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val toast = MutableStateFlow<Toast?>(null)
     val folders = MutableStateFlow<List<Folder>>(emptyList())
     val places = MutableStateFlow<List<Place>>(emptyList())
-    /** The Taskdesk did not answer the last read: the app shows what it has and sends nothing (view only, like the iPhone). */
+    /** The Dreamshift did not answer the last read: the app shows what it has and sends nothing (view only, like the iPhone). */
     val offline = MutableStateFlow(false)
     val tab = MutableStateFlow(Tab.TASKS)
     val me = MutableStateFlow<Me?>(null)
@@ -91,7 +93,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var browserChecked = false
     val models = MutableStateFlow<List<Model>>(emptyList())
     val todos = MutableStateFlow(TodosPage())
-    /** The issue tracker (GET /api/issues); null: this Taskdesk has none for the phone (404/403), so no Issues tab. */
+    /** The issue tracker (GET /api/issues); null: this Dreamshift has none for the phone (404/403), so no Issues tab. */
     val issues = MutableStateFlow<IssueList?>(null)
     private var issuesChecked = false
     /** The To-dos tab's choices, kept on this phone: Mine · Everyone (an old saved Agents reads as Mine), Ordering and
@@ -120,13 +122,13 @@ class Store(app: Application) : AndroidViewModel(app) {
     val favorites = MutableStateFlow<List<ModelRows.Pick>>(emptyList())
     /** What New task opens with: a share sent to New task ("Share to…"), or a new task that did not start. */
     val shared = MutableStateFlow<Shared?>(null)
-    /** What another app shared to Taskdesk (the share sheet), while "Share to…" (ui/SharePickerScreen.kt) asks where it goes. */
+    /** What another app shared to Dreamshift (the share sheet), while "Share to…" (ui/SharePickerScreen.kt) asks where it goes. */
     val sharePick = MutableStateFlow<Shared?>(null)
     /** A share sent into one of my tasks: that task's chat puts it into its reply box (ChatScreen `sharedIn`). */
     val sharedInto = MutableStateFlow<Pair<String, Shared>?>(null)
     /** Settings › Sessions: open the next task in Needs you after Archive or a reminder (this device, off by default). */
     val autoNext = MutableStateFlow(prefs.getBoolean("autoNext", false))
-    /** Settings › Bug reports: the sent reports and whether Taskdesk offers reports on errors. */
+    /** Settings › Bug reports: the sent reports and whether Dreamshift offers reports on errors. */
     val bugReports = MutableStateFlow<BugReportsPage?>(null)
     /** "Report a bug" was asked for: the activity takes the screenshot, then opens the sheet (`openBugReport`). */
     val bugAsk = MutableStateFlow<BugAsk?>(null)
@@ -156,6 +158,17 @@ class Store(app: Application) : AndroidViewModel(app) {
         val day = localDay()
         systemHiddenDay.value = day
         prefs.edit().putString(sysHideKey(), day).apply()
+    }
+
+    /** The admins' Dreamshift network notice closed (ServerInfo.meshNotice): the missing-network one until the app
+     *  starts again, the "switched" one for good, on every app (POST /api/mesh/switch-seen). */
+    val meshNoticeClosed = MutableStateFlow(false)
+
+    fun closeMeshNotice() {
+        meshNoticeClosed.value = true
+        val p = pairing.value ?: return
+        if (me.value?.meshSwitch?.state != "switched") return
+        viewModelScope.launch { runCatching { Api(p).meshSwitchSeen() }; loadMe() }
     }
 
     fun fixSystem() {
@@ -419,11 +432,11 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun setAutoNext(on: Boolean) { autoNext.value = on; prefs.edit().putBoolean("autoNext", on).apply() }
 
-    /** An invite link is being used (the node joins the Taskdesk network); its error when it failed. */
+    /** An invite link is being used (the node joins the Dreamshift network); its error when it failed. */
     val joining = MutableStateFlow(false)
     val joinError = MutableStateFlow(if (SavedServers.hasOld(app)) Pairing.OLD_CODE else null)
 
-    /** A Taskdesk network invite link (the camera app, or pasted): true when it was one. A new server is added to the
+    /** A Dreamshift network invite link (the camera app, or pasted): true when it was one. A new server is added to the
      *  saved ones and becomes the current one; the others stay. `done`: an invite link's result once it is known (true:
      *  paired), for the server setup's Connect (setup/). An old pairing link (`Pairing.isOldCode`) shows `OLD_CODE`
      *  where the join's errors show and counts as read (the scanner does not say "not a code"). */
@@ -531,11 +544,11 @@ class Store(app: Application) : AndroidViewModel(app) {
      * Takes a server off this phone (web/servers.ts removeServer): the current one hands over to the next (or the one
      * before); the last one is a full disconnect (the pairing screen), and only then does the push seal key go.
      */
-    fun removeServer(id: String): Boolean {
+    fun removeServer(id: String, tellServer: Boolean = !offline.value): Boolean {
         val r = Servers.remove(servers.value, currentServer.value, id) { it.id }
         val p = SavedServers.pairing(ctx, id)
         if (r.list.isEmpty()) {
-            disconnectAll(p)
+            disconnectAll(p, tellServer = tellServer)
             return true
         }
         if (id == currentServer.value) {
@@ -546,7 +559,10 @@ class Store(app: Application) : AndroidViewModel(app) {
             moveTo(nextId, next)
         } else SavedServers.remove(ctx, id)
         // Only this server stops pushing; its notifications and its own seal key go.
-        if (p != null) viewModelScope.launch { Push.stop(ctx, p); p.mesh?.let { m -> MeshNode.forget(m) } }
+        if (p != null) viewModelScope.launch {
+            if (tellServer) Push.stop(ctx, p)
+            p.mesh?.let { m -> MeshNode.forget(m) }
+        }
         Push.clearShown(ctx, id)
         ServerFiles.drop(ctx, id)
         servers.value = SavedServers.list(ctx)
@@ -554,7 +570,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A notification's button of a server the app had to switch to first (TaskdeskMessaging: a Taskdesk-network server
+     * A notification's button of a server the app had to switch to first (DreamshiftMessaging: a Dreamshift-network server
      * that was not the current one): done here, after the switch. A reply that did not go out waits in the reply box.
      */
     fun notificationAction(action: String, taskId: String, askId: String?, answer: String?, typed: String?, sid: String?) {
@@ -571,15 +587,34 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /** Disconnect: the current server is removed (the next saved one takes over); the demo is left. */
-    fun unpair() {
+    fun unpair(tellServer: Boolean = !offline.value) {
         val id = currentServer.value
         if (id == null || id == SavedServers.DEMO) { moveTo(null, null, keepOld = false); return }
-        removeServer(id)
+        removeServer(id, tellServer = tellServer)
+    }
+
+    /** The server's Dreamshift network says this phone was removed: disconnect right away (without waiting on
+     *  Push.unregister over the dead node) and tell the person why they are back on the connect screen. */
+    private fun handleDeviceRemoved(link: MeshLink) {
+        val list = servers.value
+        val idx = list.indexOfFirst { it.mesh == link }.takeIf { it >= 0 }
+            ?: currentServer.value?.takeIf { pairing.value?.mesh == link }?.let { cur -> list.indexOfFirst { it.id == cur } }
+            ?: -1
+        val id = if (idx >= 0) list[idx].id else currentServer.value?.takeIf { pairing.value?.mesh == link } ?: return
+        val label = if (idx >= 0) Servers.labels(list.map { it.saved }).getOrNull(idx) ?: list[idx].name.ifEmpty { list[idx].host }
+        else pairing.value?.host ?: tr("the server")
+        val wasLast = list.size <= 1
+        removeServer(id, tellServer = false)
+        if (wasLast || pairing.value == null) {
+            joinError.value = tr("This device was removed from the Dreamshift network. Connect it again to continue.")
+        } else {
+            toast.value = Toast(tr("This device was removed from {name}.", "name" to label))
+        }
     }
 
     /** The last server goes: nothing of it stays on the phone. */
-    private fun disconnectAll(p: Pairing?) {
-        if (p != null && !p.isDemo) viewModelScope.launch { Push.unregister(ctx, p) }
+    private fun disconnectAll(p: Pairing?, tellServer: Boolean = true) {
+        if (tellServer && p != null && !p.isDemo) viewModelScope.launch { Push.unregister(ctx, p) }
         runCatching { androidx.core.app.NotificationManagerCompat.from(ctx).cancelAll() }
         p?.mesh?.let { m -> viewModelScope.launch { MeshNode.forget(m) } }
         vault.forgetAll()
@@ -698,7 +733,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun refresh() { viewModelScope.launch { refreshNow() } }
 
-    /** A notification's Copy (TaskdeskMessaging, `open: clipboard`): that clip into the clipboard. */
+    /** A notification's Copy (DreamshiftMessaging, `open: clipboard`): that clip into the clipboard. */
     fun copyClip(id: String) {
         val p = pairing.value ?: return
         viewModelScope.launch { runCatching { val api = Api(p); api.clipboard(id)?.let { putClip(api, it, again = true) } } }
@@ -754,12 +789,15 @@ class Store(app: Application) : AndroidViewModel(app) {
         val api = Api(p)
         try {
             loadViewer(p, api)
-            val (got, etag) = api.tasks(listEtag)
+            val (got, etag) = api.tasks(listEtag, since = listed)
             // Another server became current meanwhile: this answer is not for it.
             if (pairing.value != p) return
             reportTimeZone(p, api)
-            listEtag = etag
             if (got != null) {
+                // The ETag and the list it names, together and only from a 200: a 304 that comes after a newer answer
+                // (loads overlap here) must not pair an old ETag with the newer list, or a later delta misses a task.
+                listEtag = etag
+                listed = got
                 // Once the server lists a task this phone started, it is no longer starting.
                 got.forEach { starting.remove(it.id) }
                 // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
@@ -840,15 +878,15 @@ class Store(app: Application) : AndroidViewModel(app) {
                 runCatching { bots.value = api.bots() }
             }
         } catch (e: ApiException) {
-            if (pairing.value != p) return
-            // Code 0: no answer at all (Api.sendRaw); else the Taskdesk answered with an error.
+            if (e.removed || pairing.value != p) return
+            // Code 0: no answer at all (Api.sendRaw); else the Dreamshift answered with an error.
             if (e.code == 0) { offline.value = true; loaded.value = true } else { error.value = e.message; readError = e.message }
             failChatLoad(gen, e)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             if (pairing.value != p) return
             ErrorLog.add("Reading chats failed", e)
-            // Out of reach (no network, the Taskdesk is down): view only with what the cache has.
+            // Out of reach (no network, the Dreamshift is down): view only with what the cache has.
             offline.value = true
             loaded.value = true
             failChatLoad(gen, e)
@@ -870,20 +908,20 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /** A reply from the box. It answers the open question card (`askId`), as on the web. `files`: attachments, saved
-     *  first and named in the message. `voice`: a recording (WAV), sent as a voice message. `failed` gets the text back. */
-    fun reply(text: String, askId: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, failed: (String) -> Unit = {}) {
+     *  first and named in the message. `voice`: a recording (WAV), sent as a voice message. `failed` returns the draft and files. */
+    fun reply(text: String, askId: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, failed: (String, List<Uri>) -> Unit = { _, _ -> }) {
         val p = pairing.value ?: return
         val id = openTask.value ?: return
         val serverId = currentServer.value
         if (text.isBlank() && files.isEmpty() && voice == null) return
-        // A voice message goes through the outbox: kept until Taskdesk has it, also while offline or across a restart.
+        // A voice message goes through the outbox: kept until Dreamshift has it, also while offline or across a restart.
         if (voice != null && files.isEmpty()) { VoiceOutbox.send(ctx, id, voice, text, askId); return }
-        if (offline.value) { failed(text); return }
+        if (offline.value) { failed(text, files); return }
         sending.value = true
         viewModelScope.launch {
             try {
                 // In the task's send order (like WhatsApp): a text sent while a voice message or files still upload
-                // reaches Taskdesk after them (web/optimistic.ts afterPrevious, iPhone SendOrder).
+                // reaches Dreamshift after them (web/optimistic.ts afterPrevious, iPhone SendOrder).
                 inOrder(id) {
                     val api = Api(p)
                     val paths = files.map { upload(api, it) }
@@ -892,10 +930,11 @@ class Store(app: Application) : AndroidViewModel(app) {
                 }
                 refreshNow()
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 if (e !is ApiException) ErrorLog.add("Reply failed", e)
                 if (currentServer.value == serverId) {
                     error.value = e.message
-                    failed(text)
+                    failed(text, files)
                 } else if (serverId != null) {
                     // The old composer's callback writes live preferences, which now belong to another server.
                     runCatching { ServerFiles.restoreReply(ctx, serverId, id, text) }
@@ -910,7 +949,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** One task's sends, one after the other (a fair Mutex: in the order they were sent), voice messages too (VoiceOutbox). */
     private suspend fun <T> inOrder(taskId: String, block: suspend () -> T): T = SendOrder.run(taskId, block)
 
-    /** Saves one shared or picked file on the Taskdesk; its path goes into the message. */
+    /** Saves one shared or picked file on the Dreamshift; its path goes into the message. */
     private suspend fun upload(api: Api, uri: Uri): String {
         FileNames.serverPath(uri)?.let { return it }
         val cr = ctx.contentResolver
@@ -918,7 +957,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
             ?: throw IllegalStateException(tr("Could not read {name}.", "name" to name))
         if (bytes.size > MAX_UPLOAD) throw IllegalStateException(tr("{name} is larger than 50 MB.", "name" to name))
-        return api.upload(bytes, name).path
+        return UploadRetry.run(name) { api.upload(bytes, name) }.path
     }
 
     /** Dictation: the recording as text for the reply box. */
@@ -928,7 +967,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val api = Api(p)
                 val raw = api.dictate(wav)
-                // Then Taskdesk's AI clean-up, like the iPhone's Dictation.swift; the raw text wins when it fails.
+                // Then Dreamshift's AI clean-up, like the iPhone's Dictation.swift; the raw text wins when it fails.
                 done(if (raw.isBlank()) raw else runCatching { api.cleanup(raw) }.getOrNull()?.ifBlank { null } ?: raw)
             } catch (e: Exception) { error.value = e.message }
         }
@@ -1345,6 +1384,13 @@ class Store(app: Application) : AndroidViewModel(app) {
         } catch (e: ApiException) {
             error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else e.message
             false
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The caller's scope ended while the call was under way: no failure for the list's error line. A timeout
+            // inside a still running scope is a real failure and shows like any other.
+            if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw e
+            ErrorLog.add("Call failed", e)
+            error.value = e.message
+            false
         } catch (e: Exception) {
             ErrorLog.add("Call failed", e)
             error.value = e.message
@@ -1354,6 +1400,14 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun action(id: String, name: String, body: Map<String, Any?> = emptyMap(), then: (() -> Unit)? = null) {
         viewModelScope.launch { if (call { it.action(id, name, body) }) then?.invoke() }
+    }
+
+    fun previewGoalTracking(id: String, goalId: String, done: (dev.taskdesk.mobile.api.BotTrackingPreview?) -> Unit) {
+        viewModelScope.launch {
+            var preview: dev.taskdesk.mobile.api.BotTrackingPreview? = null
+            call { preview = it.previewGoalTracking(id, goalId) }
+            done(preview)
+        }
     }
 
     /** A Bot's sheet: one task action (`bot`, `rename`, `run-job`, `pause-job`, `resume-job`); `done` says whether it
@@ -1711,11 +1765,11 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Send: the toast says whether it reached the Taskdesk team or waits on this Taskdesk. */
+    /** Send: the toast says whether it reached the Dreamshift team or waits on this Dreamshift. */
     fun sendBug(form: BugReports.Form) {
         val p = pairing.value ?: return
         val sheet = bugSheet.value ?: return
-        if (offline.value) { error.value = tr("Offline: try again when your Taskdesk answers."); return }
+        if (offline.value) { error.value = tr("Offline: try again when your Dreamshift answers."); return }
         sending.value = true
         viewModelScope.launch {
             try {
@@ -1738,7 +1792,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun bugToGithub(form: BugReports.Form) {
         val p = pairing.value ?: return
         val sheet = bugSheet.value ?: return
-        if (offline.value) { error.value = tr("Offline: try again when your Taskdesk answers."); return }
+        if (offline.value) { error.value = tr("Offline: try again when your Dreamshift answers."); return }
         sending.value = true
         viewModelScope.launch {
             try {
@@ -1920,7 +1974,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val notStarted = MutableStateFlow<NotStarted?>(null)
     /** New tasks that did not start: each New task that opens empty takes the first back (`loadNewTask`). */
     val waitingDrafts = MutableStateFlow<List<Shared>>(emptyList())
-    /** Tasks shown before Taskdesk has them (New task opens at once): they stay in the list until it answers. */
+    /** Tasks shown before Dreamshift has them (New task opens at once): they stay in the list until it answers. */
     private val starting = mutableMapOf<String, TaskItem>()
     /** When this phone started each of its new tasks (ms): a 404 for one of them is "not there yet" for a while
      *  (NewTaskRules.notYet). */
@@ -1932,7 +1986,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     val archiveSearchResults = MutableStateFlow<List<TaskItem>>(emptyList())
     val archiveSearchMore = MutableStateFlow(false)
     val archiveSearchLoading = MutableStateFlow(false)
-    private var archiveSearchQuery = ""
+    val archiveSearchQuery = MutableStateFlow("")
+    val archiveSearchFailed = MutableStateFlow(false)
     private var archiveSearchCursor: String? = null
     private var archiveSearchGen = 0
 
@@ -1940,21 +1995,23 @@ class Store(app: Application) : AndroidViewModel(app) {
         val q = query.trim()
         if (q.isEmpty()) {
             archiveSearchGen++
-            archiveSearchQuery = ""
+            archiveSearchQuery.value = ""
             archiveSearchCursor = null
             archiveSearchResults.value = emptyList()
             archiveSearchMore.value = false
             archiveSearchLoading.value = false
+            archiveSearchFailed.value = false
             return
         }
         val p = pairing.value ?: return
-        if (!first && (archiveSearchLoading.value || !archiveSearchMore.value || archiveSearchQuery != q)) return
+        if (!first && (archiveSearchLoading.value || !archiveSearchMore.value || archiveSearchQuery.value != q)) return
         if (first) {
             archiveSearchGen++
-            archiveSearchQuery = q
+            archiveSearchQuery.value = q
             archiveSearchCursor = null
             archiveSearchResults.value = emptyList()
             archiveSearchMore.value = false
+            archiveSearchFailed.value = false
         }
         val gen = archiveSearchGen
         archiveSearchLoading.value = true
@@ -1968,6 +2025,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 tasks.value = TaskListMerge.some(tasks.value, page.tasks)
             } catch (e: Exception) {
                 ErrorLog.add("Searching the archive failed", e)
+                if (archiveSearchGen == gen) archiveSearchFailed.value = true
             } finally {
                 if (archiveSearchGen == gen) archiveSearchLoading.value = false
             }
@@ -2000,7 +2058,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Another Taskdesk (paired, the demo, or none): nothing of the last one stays, like the iPhone's pair/unpair
+    /** Another Dreamshift (paired, the demo, or none): nothing of the last one stays, like the iPhone's pair/unpair
      *  (`me = nil`). The demo's person, error line and chat must not follow the phone to a real server (#1106). */
     private fun resetList() {
         viewerLoad?.cancel(); viewerLoad = null
@@ -2015,15 +2073,17 @@ class Store(app: Application) : AndroidViewModel(app) {
         chatLoadGen++; chatLoaded.value = false; chatLoadError.value = null; chatLoggedError = null
         starting.clear(); startedAt.clear(); keptIds.clear()
         listEtag = null
+        listed = null
         archiveCursor = null
         archiveStarted = false
         archiveMore.value = true
         archiveSearchGen++
-        archiveSearchQuery = ""
+        archiveSearchQuery.value = ""
         archiveSearchCursor = null
         archiveSearchResults.value = emptyList()
         archiveSearchMore.value = false
         archiveSearchLoading.value = false
+        archiveSearchFailed.value = false
     }
 
     /** The ids of new tasks that did not start, by their text (`newTask`). */
@@ -2089,6 +2149,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     init {
         VoiceOutbox.init(app)
         VoiceOutbox.onSent = { refresh() }
+        viewModelScope.launch { MeshNode.deviceRemoved.collect { handleDeviceRemoved(it) } }
     }
 
     fun pullRefresh() {
@@ -2148,7 +2209,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     private val seenSent = java.util.concurrent.ConcurrentHashMap<String, Double>()
 
     /** Mark a task read (looked at) or unread for me (POST /api/tasks/<id>/seen {unread}); the title turns bold or plain at once. */
-    /** A card's tickbox (Report to Taskdesk on a blocked-site card): the person's own tap, sent at once. */
+    /** A card's tickbox (Report to Dreamshift on a blocked-site card): the person's own tap, sent at once. */
     fun cardTick(taskId: String, card: ChatEvent, on: Boolean) {
         act(taskId, "card-tick", mapOf("askId" to card.id, "on" to on)) { ok -> if (!ok) refresh() }
     }

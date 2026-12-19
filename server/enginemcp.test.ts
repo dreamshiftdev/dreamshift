@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { CALLER, setTaskdeskHandler, dropEngineServers, engineSafeAnswer, engineSafeSchema, engineServerNames, handleEngineMcp, re2SafePattern, registerEngineServers, splitMcpTool, type SdkServer } from './enginemcp.ts';
+import { CALLER, setDreamshiftHandler, dropEngineServers, engineSafeAnswer, engineSafeSchema, engineServerNames, handleEngineMcp, re2SafePattern, registerEngineServers, splitMcpTool, type SdkServer } from './enginemcp.ts';
 
 /** A fake SDK server like proxyServer's: answers tools/list and tools/call, out of order. */
 function fake(name: string): SdkServer & { calls: string[] } {
@@ -125,7 +125,7 @@ test('connectors: call_tool sends only a text name and an object as arguments, w
 });
 
 test('connectors: call_tool reaches the taskdesk tools too', async () => {
-  setTaskdeskHandler(async (taskId, m) => ({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `${taskId}:${(m.params as { name: string }).name}` }] } }));
+  setDreamshiftHandler(async (taskId, m) => ({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `${taskId}:${(m.params as { name: string }).name}` }] } }));
   const r = await handleEngineMcp('t4', CALLER, { id: 9, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'taskdesk', tool: 'report_done', arguments: { summary: 'x' } } } });
   assert.equal(r!.id, 9);
   assert.equal((r!.result as { content: { text: string }[] }).content[0].text, 't4:report_done');
@@ -226,7 +226,7 @@ test('re2SafePattern and engineSafeSchema drop Perl-only regexes (Canva lookahea
   assert.equal(re2SafePattern('a++'), false);
   assert.equal(re2SafePattern('a*+'), false);
   // Other Perl/ECMA forms Go's RE2 parser rejects must also drop the pattern from tool schemas.
-  for (const bad of ['(?P=name)', '(?#comment)a', '(?|a|b)', '\\Z', '\\G', '\\k<name>', '\\K', '\\C', '\\R', '\\X', '[a', 'a\\']) assert.equal(re2SafePattern(bad), false, bad);
+  for (const bad of ['(?P=name)', '(?#comment)a', '(?|a|b)', '\\Z', '\\G', '\\k<name>', '\\K', '\\C', '\\R', '\\X', '[a', 'a\\', '\\u0041', '\\u{1F600}', '\\e', '\\cA', '\\g', '\\o{17}']) assert.equal(re2SafePattern(bad), false, bad);
   assert.equal(re2SafePattern('(?P<word>[a-z]+)'), true);
   assert.equal(re2SafePattern('(?i:abc)'), true);
   // Resend's RFC-style email pattern has `+` and `?` inside `[...]`: valid RE2 and must stay.

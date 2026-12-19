@@ -42,19 +42,32 @@ object RemindTimes {
     }
 
     /** "15:30", "tomorrow 9:00", "Mon 9:00" (within a week), else "12 Dec 9:00"; in the app's language. */
-    fun text(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    fun text(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), lang: Lang = I18n.lang): String {
         val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone)
         val n = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
         val days = ChronoUnit.DAYS.between(n.toLocalDate(), t.toLocalDate())
-        val loc = if (I18n.lang == Lang.EN) Locale.ENGLISH else I18n.locale
+        val loc = when (lang) {
+            Lang.DE -> Locale.GERMANY
+            Lang.ES -> Locale.forLanguageTag("es-ES")
+            Lang.FR -> Locale.FRANCE
+            Lang.EN -> Locale.ENGLISH
+        }
         val time = t.format(DateTimeFormatter.ofPattern("H:mm", loc))
         return when {
             days == 0L -> time
             days == 1L -> tr("tomorrow {time}", "time" to time)
             days in 2..6 -> t.format(DateTimeFormatter.ofPattern("EEE", loc)) + " $time"
-            else -> t.format(DateTimeFormatter.ofPattern(if (loc == Locale.GERMAN) "d. MMM" else "d MMM", loc)) + " $time"
+            // The app's German locale is Locale.GERMANY (de-DE), never equal to Locale.GERMAN (de): ask the language.
+            // Another year's day names its year: a yearly job's next run is "17 Dec 2027", never "17 Dec" (yesterday).
+            t.year != n.year -> t.format(DateTimeFormatter.ofPattern(if (lang == Lang.DE) "d. MMM yyyy" else "d MMM yyyy", loc)) + " $time"
+            else -> t.format(DateTimeFormatter.ofPattern(if (lang == Lang.DE) "d. MMM" else "d MMM", loc)) + " $time"
         }
     }
+
+    /** Whether `at` falls on the same local calendar day as `now`. */
+    fun isToday(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Boolean =
+        ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone).toLocalDate() ==
+            ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone).toLocalDate()
 
     /** "At…": the date picker's day (UTC midnight, as Material's DatePicker gives it) at `hour`:`minute` in this phone's
      *  time zone. Pure, tested. */

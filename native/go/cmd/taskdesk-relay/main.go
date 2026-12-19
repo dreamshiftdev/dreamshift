@@ -1,4 +1,4 @@
-// taskdesk-relay: keeps a Claude Code session's stdin and stdout alive while the Taskdesk service restarts.
+// taskdesk-relay: keeps a Claude Code session's stdin and stdout alive while the Dreamshift service restarts.
 // The same program as deploy/taskdesk-relay.mjs (its header is the spec of the protocol), in Go: two Node processes
 // per working session were about 100 MB, this one is a few MB. Both speak the same frames, so a Node relay serves a
 // Go attach and the other way round (a deploy changes the attach while older sessions keep their relay).
@@ -332,9 +332,9 @@ func serve(sockPath string, argv []string) {
 	}()
 
 	os.Remove(sockPath)
-	old := syscall.Umask(0o177) // the socket is made 0600 from the start
+	restoreUmask := privateUmask() // the socket is made 0600 from the start
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: sockPath, Net: "unix"})
-	syscall.Umask(old)
+	restoreUmask()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "taskdesk-relay: %v\n", err)
 		os.Exit(1)

@@ -38,8 +38,15 @@ test('addQuestion / answerQuestion: ids, option, cap, a second answer replaces t
   assert.equal(a[0].aAt, 9);
   assert.ok(!hasOpenQuestion(a));
   assert.equal(answerQuestion(a, question.id, { text: 'Better.' })![0].a, 'Better.');
+  // A long answer cut at 6,000 keeps a whole emoji: half a surrogate is invalid text for the apps.
+  assert.equal(answerQuestion(a, question.id, { text: `${'x'.repeat(5999)}📅tail` })![0].a, 'x'.repeat(5999));
   assert.equal(answerQuestion(a, 'nope', { text: 'x' }), null);
   assert.equal(addQuestion(undefined, { q: 'whole card', option: -1 }).question.option, undefined);
+  // A long question is cut at 2,000 keeping a whole emoji (the dedupe key is cut the same way).
+  const longQ = `${'a'.repeat(1999)}📅tail`;
+  const long = addQuestion(undefined, { q: longQ }, 5).question;
+  assert.equal(long.q, 'a'.repeat(1999));
+  assert.equal(addQuestion([long], { q: longQ }, 6).existing, true, 'the same long question is still one');
   assert.equal(answerFromChat(['Not logged in · Please run /login']), null, 'an engine error line is never an answer');
   assert.equal(answerFromChat(['API Error: 500', ' Yes. ']), 'Yes.');
   let many = list;
@@ -218,8 +225,8 @@ test('deduplication: an identical open question on the same card and option is r
 });
 
 test('the tools and the prompt: card_answer, stack media, before and after', async () => {
-  const { taskdeskTools } = await import('./tools.ts');
-  const tools = taskdeskTools('t1', () => ({ ask: null, done: null }));
+  const { dreamshiftTools } = await import('./tools.ts');
+  const tools = dreamshiftTools('t1', () => ({ ask: null, done: null }));
   const ca = tools.find((x) => x.name === 'card_answer');
   assert.ok(ca, 'card_answer is a tool');
   assert.match(ca!.description, /shows inside the card/);
@@ -228,4 +235,18 @@ test('the tools and the prompt: card_answer, stack media, before and after', asy
   const p = agentAppend('Ann');
   assert.match(p, /before and an after screenshot/);
   assert.match(p, /card_answer/);
+});
+
+test('askOnCard and answerOnCard keep emoji whole at done title and open question preview limits', () => {
+  const t = task();
+  const d = store.addEvent(t.id, { kind: 'done', summary: `${'s'.repeat(119)}😀rest`, links: [], nextSteps: [] });
+  const asked = askOnCard(t.id, { cardId: d.id }, `${'q'.repeat(79)}😀more`, 'Ann')!;
+  assert.ok(asked.note.includes(`"${'s'.repeat(119)}"`));
+  assert.ok(!asked.note.includes('\ud83d'));
+  const miss = answerOnCard(t.id, 'q-missing', 'ok');
+  assert.equal(miss.ok, false);
+  if (!miss.ok) {
+    assert.ok(miss.error.includes(`(${'q'.repeat(79)})`));
+    assert.ok(!miss.error.includes('\ud83d'));
+  }
 });

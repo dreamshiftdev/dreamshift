@@ -1,11 +1,11 @@
-// Dev servers (docs/devservers.md): Taskdesk itself starts, stops and restarts the dev servers a project names in
+// Dev servers (docs/devservers.md): Dreamshift itself starts, stops and restarts the dev servers a project names in
 // `.taskdesk/launch.json` (falling back to `.claude/launch.json` when present), so the preview pane's Start server
 // and Restart work in one click, without an agent turn, and the server does not end with the agent's work.
 // On a shared server each one runs as the task's owner in a unit of its own (the wrapper's mode dev, td-dev-*), which
 // outlives a restart of the service; on a computer or a single-person server it is a detached process group with a log
 // file. They stop when their task is archived or deleted. Tasks on another place (SSH, the person's computer through
 // the channel) are not supported yet: the call says so and the agent starts the server itself as before.
-// On a server with the Taskdesk network (docs/mesh.md) a dev server shows through a network-only share link
+// On a server with the Dreamshift network (docs/mesh.md) a dev server shows through a network-only share link
 // (meshshare.ts, `taskdesk://netshare/<id>`), which every app opens.
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -20,7 +20,7 @@ import { devLogs, runAs, stopRunAs, tmpKeyForTask, unitActive, wrapperHasDev } f
 import { getPlace, isMacPlace, isRemote } from './places.ts';
 import { previewCommand, previewStopCommand } from './prompts.ts';
 import { meshConfig } from './mesh.ts';
-import { createShare, deleteShare, listShares, shareDeepLink } from './meshshare.ts';
+import { createShare, deleteShare, devShareId, listShares, pauseShare, shareDeepLink } from './meshshare.ts';
 
 export type DevConfig = {
   name: string;
@@ -53,7 +53,8 @@ const validHttpUrl = (u: string): boolean => {
 export function parseLaunch(text: string): { configs: DevConfig[]; errors: string[] } {
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    // A byte order mark (Windows editors save one) is not part of the JSON: JSON.parse refuses it.
+    raw = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch (e) {
     return { configs: [], errors: [`launch.json is not valid JSON: ${(e as Error).message}`] };
   }
@@ -134,18 +135,20 @@ export function devUrl(c: DevConfig, port: number | undefined): string | null {
   return `http://localhost:${port}`;
 }
 
-/** Taskdesk network: the share link of a task's dev server on `port` (made once, the same id across restarts, so the
- *  preview keeps its page); null without the network. */
+/** Dreamshift network: the share link of a task's dev server on `port` (deterministic ID per owner + task + name,
+ *  kept across restarts, port changes, and archive/reopen so the preview keeps its page); null without the network. */
 export function devShare(task: Pick<Task, 'id' | 'owner'>, name: string, port: number | undefined, opts: { create?: boolean; env?: NodeJS.ProcessEnv } = {}): string | null {
   if (!port || !meshConfig(opts.env ?? process.env)) return null;
   const owner = task.owner ?? '';
   const multi = isMultiplayer();
+  const id = devShareId(owner, task.id, name);
   if (!opts.create) {
-    const s = listShares(owner, multi).find((x) => x.owner === owner && x.port === port && x.task === task.id);
+    const shares = listShares(owner, multi);
+    const s = shares.find((x) => x.id === id && x.owner === owner) ?? shares.find((x) => x.owner === owner && x.port === port && x.task === task.id);
     return s ? shareDeepLink(s.id) : null;
   }
   const blocked = [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((p) => Number.isInteger(p) && p > 0);
-  const share = createShare({ port, label: name, owner, task: task.id, blockedPorts: blocked, multi });
+  const share = createShare({ id, port, label: name, owner, task: task.id, devServer: name, blockedPorts: blocked, multi });
   return shareDeepLink(share.id);
 }
 
@@ -190,11 +193,11 @@ function ownerOf(task: Task) {
   return p;
 }
 
-/** Throws when Taskdesk cannot run this task's dev servers (another place, incognito). */
+/** Throws when Dreamshift cannot run this task's dev servers (another place, incognito). */
 function checkPlace(task: Task) {
   if (task.incognito) throw new DevError(409, 'unsupported: an incognito chat has no folder on this server.');
   const place = getPlace(task.place, task.owner ?? null);
-  if (isRemote(place) || isMacPlace(place)) throw new DevError(409, 'unsupported: this chat runs on another computer; dev servers run only where Taskdesk runs. Start the server yourself.');
+  if (isRemote(place) || isMacPlace(place)) throw new DevError(409, 'unsupported: this chat runs on another computer; dev servers run only where Dreamshift runs. Start the server yourself.');
 }
 
 const READ_MARK = '@@taskdesk-launch-root ';
@@ -403,7 +406,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       const fd = fs.openSync(path.join(LOGS(), `${unit}.log`), 'w');
       const env = cleanEnv();
       delete env.TASKDESK_TASK_KEY;
-      delete env.TASKDESK_TASK; // not ended with the task's session (cleanup.ts); Taskdesk stops it with the task
+      delete env.TASKDESK_TASK; // not ended with the task's session (cleanup.ts); Dreamshift stops it with the task
       let child: ReturnType<typeof spawn>;
       try {
         child = spawn('/bin/bash', ['-lc', script], { cwd: launch.root, env, detached: true, stdio: ['ignore', fd, fd] });
@@ -436,6 +439,7 @@ export async function stopDevServer(task: Task, name: string): Promise<{ ok: boo
   return withUnitLock(unit, async () => {
     const e = load().find((x) => x.taskId === task.id && x.name === name);
     if (e) await stopEntry(e);
+    pauseShare(devShareId(task.owner ?? '', task.id, name));
     return { ok: true };
   });
 }
@@ -445,12 +449,17 @@ export async function devServerLogs(task: Task, name: string, lines = 200): Prom
   return e ? logsOf(e, lines) : '';
 }
 
-/** Stops every dev server of a task (archived or deleted); how many. */
-export async function stopTaskDevServers(taskId: string): Promise<number> {
+/** Stops every dev server of a task (archived or deleted); how many.
+ *  When `keepShares` is true (archive), shares are paused rather than deleted so reopening the chat keeps the same URL
+ *  and shows Start server instead of "Share link not found." without ever proxying to another process on the port. */
+export async function stopTaskDevServers(taskId: string, opts: { keepShares?: boolean } = {}): Promise<number> {
   const list = load().filter((e) => e.taskId === taskId);
   for (const e of list) await stopEntry(e);
-  // Their share links end with them (a restart keeps the link: only archive and delete come here).
-  for (const sh of listShares(null, false).filter((x) => x.task === taskId && list.some((e) => e.port === x.port))) deleteShare(sh.id, null, false, true);
+  const matched = listShares(null, false).filter((x) => x.task === taskId && (x.devServer !== undefined || list.some((e) => e.port === x.port)));
+  for (const sh of matched) {
+    if (opts.keepShares) pauseShare(sh.id);
+    else deleteShare(sh.id, null, false, true);
+  }
   return list.length;
 }
 
@@ -469,7 +478,7 @@ export function watchDevServers() {
     if (m.type === 'task' && m.task) {
       const was = status.get(m.task.id);
       status.set(m.task.id, m.task.status);
-      if (m.task.status === 'archived' && was !== undefined && was !== 'archived') stopTaskDevServers(m.task.id).catch(() => {});
+      if (m.task.status === 'archived' && was !== undefined && was !== 'archived') stopTaskDevServers(m.task.id, { keepShares: true }).catch(() => {});
     } else if (m.type === 'task-deleted' && m.id) {
       status.delete(m.id);
       stopTaskDevServers(m.id).catch(() => {});

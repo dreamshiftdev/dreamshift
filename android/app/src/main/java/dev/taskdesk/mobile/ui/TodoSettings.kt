@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.CsvText
 import dev.taskdesk.mobile.FileNames
 import dev.taskdesk.mobile.IssueRules
 import dev.taskdesk.mobile.SettingsTree
@@ -83,7 +84,7 @@ import kotlinx.coroutines.withContext
 // To-dos tab looks (its style, how long done ones stay), the groups, and the row into Import to-dos. Import to-dos lists
 // Linear, GitHub Issues and a CSV file, each opening its own page with what to pick, a preview and its last runs. A run
 // brings the open issues into shared groups; run again, it adds the new ones and follows what was closed or moved there
-// (server/issueimport.ts). ios/Taskdesk/TodoSettings.swift is the iPhone's.
+// (server/issueimport.ts). ios/Dreamshift/TodoSettings.swift is the iPhone's.
 
 /** The colours a group can take (web/todos.ts GROUP_COLORS). */
 private val GROUP_COLORS = listOf("#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d")
@@ -577,7 +578,7 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
                 runCatching {
                     val size = ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
                     if (size > 8L * 1024 * 1024) null
-                    else ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= 8 * 1024 * 1024 }?.toString(Charsets.UTF_8)
+                    else ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= 8 * 1024 * 1024 }?.let(CsvText::decode) // Excel on Windows saves Windows-1252
                 }.getOrNull()
             }
             if (text == null) { onNote(Note(false, tr("The file is larger than 8 MB."))); return@launch }
@@ -603,7 +604,7 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
     ) {
         OutlinedButton(onClick = { pick.launch(types) }, enabled = !offline && !busy) { Text(if (f != null) tr("Other file") else tr("Choose a CSV file")) }
     }
-    Hint(tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Taskdesk finds the columns itself and shows them first."))
+    Hint(tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Dreamshift finds the columns itself and shows them first."))
     if (pv == null || f == null) return
     if (pv.columns["title"].isNullOrEmpty()) {
         Hint(tr("No title column found: the first row needs a header like Summary, Title, Name, Task name or Card name."))

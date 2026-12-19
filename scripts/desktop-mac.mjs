@@ -1,5 +1,5 @@
 // The macOS desktop app, made by scripts/build-desktop.mjs --mac on a Mac: a Taskdesk.app for one architecture (arm64
-// or x64: about half the size of a universal one) that carries the Taskdesk service (scripts/desktop-service.mjs),
+// or x64: about half the size of a universal one) that carries the Dreamshift service (scripts/desktop-service.mjs),
 // unsigned (ad hoc, so it starts on the Mac that built it). `universal` (both in one app) is only the bridge for
 // installed apps of the earlier universal releases (docs/RELEASING.md, "One build per architecture").
 // scripts/mac-sign.mjs signs it with Developer ID (hardened runtime, electron/entitlements.mac.plist), notarizes it and
@@ -49,6 +49,13 @@ export const MIN_MACOS = '12.0';
  * arm64 image went from about 224 MB to about 140 MB. Mounting takes a few seconds longer.
  */
 export const DMG_FORMAT = 'ULMO';
+/**
+ * The disk image's volume: its name (the desktop icon, Finder's sidebar and its window title) and icon are what a
+ * person reads while installing, so they say Dreamshift (#5181). The app inside stays Taskdesk.app; nothing finds the
+ * image by its volume name (electron/install.cjs knows it by the .dmg file's name).
+ */
+export const DMG_VOLUME = 'Dreamshift';
+export const DMG_VOLUME_ICON = 'assets/Dreamshift.icns';
 
 /** Mach-O (thin or fat, either byte order) by its first four bytes. Pure. */
 export function isMachO(head) {
@@ -104,27 +111,48 @@ export function helperId(helperApp, appId = APP_ID) {
  * local network (#1283), and the minimum macOS. Pure.
  */
 /** The local network alert's reason (Info.plist NSLocalNetworkUsageDescription). */
-export const LOCAL_NETWORK_TEXT = 'Taskdesk connects this computer to your Taskdesk server. Allow it when that server is on your local network (at home or in the office); a server on the internet works without it.';
+export const LOCAL_NETWORK_TEXT = 'Dreamshift connects this computer to your Dreamshift server. Allow it when that server is on your local network (at home or in the office); a server on the internet works without it.';
+
+/**
+ * The name a person reads (Dock, Finder, the menu bar, the permission lists): "Dreamshift" (formerly Taskdesk). The
+ * bundle keeps the name Taskdesk inside: the file Taskdesk.app (Squirrel.Mac replaces it in place), CFBundleExecutable
+ * and CFBundleName, which Electron reads unlocalized to find its helpers ("Taskdesk Helper (Renderer).app"; another
+ * name stops the app at start). So CFBundleDisplayName says Dreamshift, and each .lproj's InfoPlist.strings
+ * (localizedNames) gives CFBundleName and CFBundleDisplayName the shown name; LSHasLocalizedDisplayName makes Finder
+ * and the Dock use it.
+ */
+export const SHOWN_NAME = 'Dreamshift';
 
 export function infoPlistEdits(version) {
   return [
     ['CFBundleExecutable', 'string', 'Taskdesk'],
     ['CFBundleName', 'string', 'Taskdesk'],
-    ['CFBundleDisplayName', 'string', 'Taskdesk'],
+    ['CFBundleDisplayName', 'string', SHOWN_NAME],
+    ['LSHasLocalizedDisplayName', 'bool', 'YES'],
     ['CFBundleIdentifier', 'string', APP_ID],
     ['CFBundleShortVersionString', 'string', version],
     ['CFBundleVersion', 'string', version],
     ['CFBundleIconFile', 'string', 'Taskdesk.icns'],
     ['LSMinimumSystemVersion', 'string', MIN_MACOS],
     ['LSApplicationCategoryType', 'string', 'public.app-category.productivity'],
-    ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk'] }])],
-    ['NSMicrophoneUsageDescription', 'string', 'Taskdesk turns what you say into text when you hold fn (dictation).'],
-    ['NSAppleEventsUsageDescription', 'string', 'Taskdesk opens links in Google Chrome and puts its window next to Chrome.'],
-    // macOS 15+ asks "Allow Taskdesk to find devices on local networks?" (#1283); without this text the alert gives no
-    // reason. Taskdesk itself only needs the local network for a server on it (the rest goes to loopback or out).
+    ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk', 'dreamshift'] }])], // both names (electron/deeplink.cjs)
+    ['NSMicrophoneUsageDescription', 'string', 'Dreamshift turns what you say into text when you hold fn (dictation).'],
+    ['NSAppleEventsUsageDescription', 'string', 'Dreamshift opens links in Google Chrome and puts its window next to Chrome.'],
+    // macOS 15+ asks "Allow Dreamshift to find devices on local networks?" (#1283); without this text the alert gives no
+    // reason. Dreamshift itself only needs the local network for a server on it (the rest goes to loopback or out).
     ['NSLocalNetworkUsageDescription', 'string', LOCAL_NETWORK_TEXT],
-    ['NSHumanReadableCopyright', 'string', 'MIT License, Taskdesk contributors'],
+    ['NSHumanReadableCopyright', 'string', 'MIT License, Dreamshift contributors (formerly Taskdesk)'],
   ];
+}
+
+/** InfoPlist.strings for every .lproj of the app (SHOWN_NAME): the names macOS shows in each language. Pure. */
+export function localizedNames(name = SHOWN_NAME) {
+  return `"CFBundleName" = "${name}";\n"CFBundleDisplayName" = "${name}";\n`;
+}
+
+/** Writes localizedNames into each `<Resources>/*.lproj` (Electron ships one per language) before signing. */
+function writeLocalizedNames(resources) {
+  for (const d of fs.readdirSync(resources)) if (d.endsWith('.lproj')) fs.writeFileSync(path.join(resources, d, 'InfoPlist.strings'), localizedNames());
 }
 
 /** The same edits for a helper app's Info.plist. Pure. */
@@ -291,11 +319,12 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
       plist(path.join(fw, to, 'Contents', 'Info.plist'), helperPlistEdits(to, version));
     }
     plist(path.join(C, 'Info.plist'), infoPlistEdits(version));
+    writeLocalizedNames(path.join(C, 'Resources'));
     fs.rmSync(path.join(C, 'Resources', 'electron.icns'), { force: true });
     fs.copyFileSync(path.join(root, 'assets', 'Taskdesk.icns'), path.join(C, 'Resources', 'Taskdesk.icns'));
     fs.rmSync(path.join(C, 'Resources', 'default_app.asar'), { force: true });
 
-    // 3. Our app files, the Taskdesk network's helper, the fn key helper (dictation) and the permissions' drag helper.
+    // 3. Our app files, the Dreamshift network's helper, the fn key helper (dictation) and the permissions' drag helper.
     const appDir = path.join(C, 'Resources', 'app');
     copyApp(appDir);
     const net = path.join(appDir, 'electron', 'taskdesk-net');
@@ -303,9 +332,9 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
     for (const c of cpus) fs.mkdirSync(path.join(netTmp, c), { recursive: true });
     if (cpus.map((c) => buildNet(path.join(netTmp, c), c)).every(Boolean)) {
       lipoJoin(cpus.map((c) => path.join(netTmp, c, 'taskdesk-net')), net);
-      log(`Built the Taskdesk network helper (taskdesk-net, ${arch}).`);
-    } else if (requireNet) throw new Error('No Go here: the Taskdesk network helper needs it (--require-net).');
-    else log('No Go here: this build has no Taskdesk network helper (invite links do not work).');
+      log(`Built the Dreamshift network helper (taskdesk-net, ${arch}).`);
+    } else if (requireNet) throw new Error('No Go here: the Dreamshift network helper needs it (--require-net).');
+    else log('No Go here: this build has no Dreamshift network helper (invite links do not work).');
     swiftBuild(path.join(root, 'native', 'fnkey.swift'), path.join(appDir, 'electron', 'taskdesk-fn'), cpus, log);
     // The drag helper next to System Settings (permissions; electron/allowpanel.cjs).
     swiftBuild(path.join(root, 'native', 'allowpanel.swift'), path.join(appDir, 'electron', 'taskdesk-allow'), cpus, log);
@@ -351,7 +380,7 @@ export function dmg(app, file) {
     run('ditto', [app, path.join(stage, 'Taskdesk.app')]);
     fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
     fs.rmSync(file, { force: true });
-    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-ov', '-format', DMG_FORMAT, file]);
+    run('hdiutil', ['create', '-volname', DMG_VOLUME, '-srcfolder', stage, '-ov', '-format', DMG_FORMAT, file]);
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
   }

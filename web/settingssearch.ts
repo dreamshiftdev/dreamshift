@@ -73,7 +73,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "notifications", label: "Notifications", words: "browser notifications desktop alerts allow push" }, // i18n-ignore
   { section: "notifications", label: "This browser", words: "browser notifications desktop alerts allow", find: "This browser" }, // i18n-ignore
   { section: "notifications", label: "With no tab open", words: "web push notifications background closed tab phone android service worker test", find: "With no tab open" }, // i18n-ignore
-  { section: "notifications", label: "Bring Taskdesk to the front when a chat needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
+  { section: "notifications", label: "Bring Dreamshift to the front when a chat needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
   { section: "notifications", label: "Sound when a chat needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
   { section: "notifications", label: "What reaches this device", words: "kinds types which notifications push filter mute some only questions done errors this browser web push" }, // i18n-ignore
   { section: "notifications", label: "Questions", group: "What reaches this device", words: "notification push question ask reply waits" }, // i18n-ignore
@@ -168,6 +168,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Channel", group: "Server updates", words: "update channel stable beta edge trunk release", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Desktop app follows server channel", group: "Server updates", words: "one track track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Server security", words: "security firewall vulnerabilities cve scan trivy kev hardening bot updates delay", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Who takes care of it", group: "Server security", words: "server security mode off base layer bot recommended", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Last scan", group: "Server security", words: "scan vulnerabilities findings cve", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Safety delay", group: "Server security", words: "updates wait supply chain", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Safety delay for updates", group: "Server security", words: "delay days updates supply chain cooldown", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Act at once on known exploited vulnerabilities the internet reaches", group: "Server security", words: "emergency kev exploited", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Reboot window", group: "Server security", words: "reboot restart night kernel", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "Open the Server Security bot", group: "Server security", words: "bot security agent", only: ["server"] }, // i18n-ignore
   { section: "care", label: "This computer", group: "Update settings", words: "this computer updates automatic channel", only: ["mac"] }, // i18n-ignore
   { section: "care", label: "Channel", group: "This computer", words: "update channel stable beta edge trunk release", only: ["mac"] }, // i18n-ignore
   { section: "care", label: "Your computers", group: "Update settings", words: "computer computers mac windows linux pc desktop app update channel stable beta edge switch", only: ["server"] }, // i18n-ignore
@@ -183,8 +191,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Failures, last 7 days", words: "failed runs gates paused jobs stuck bots errors open fixed" }, // i18n-ignore
   { section: "care", label: "Show all failures", group: "Failures, last 7 days", words: "failed runs gates paused jobs stuck bots errors open fixed list" }, // i18n-ignore
   { section: "care", label: "Repair failures at once", group: "Advanced", words: "repair fix failed run gate paused stuck bot" }, // i18n-ignore
-  { section: "care", label: "Send problems to the Taskdesk team", group: "Advanced", words: "report problems in taskdesk report upstream github issue pull request pr bug automatic" }, // i18n-ignore
-  { section: "care", label: "Offer a report when Taskdesk hits an error", group: "Advanced", words: "error crash automatic report" }, // i18n-ignore
+  { section: "care", label: "Send problems to the Dreamshift team", group: "Advanced", words: "report problems in taskdesk report upstream github issue pull request pr bug automatic" }, // i18n-ignore
+  { section: "care", label: "Offer a report when Dreamshift hits an error", group: "Advanced", words: "error crash automatic report" }, // i18n-ignore
   // Models (accounts)
   { section: "accounts", label: "AI providers", words: "models providers accounts page", find: "AI providers" }, // i18n-ignore
   { section: "accounts", label: "Add provider", words: "add provider model api key agent acp coding agent sign in login wizard add a provider", find: "Add provider" }, // i18n-ignore
@@ -213,7 +221,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "places", label: "Use my computer for chats", group: "Where new chats run", words: "placement server busy prefer my computer offload", find: "for chats", only: ["server"] }, // i18n-ignore
   { section: "places", label: "Chats on my computer at once", group: "Where new chats run", words: "limit max maximum unlimited no limit how many tasks parallel computer placement", find: "at once", only: ["server"] }, // i18n-ignore
   { section: "places", label: "Shared links", words: "share links port local browser preview network" }, // i18n-ignore
-  { section: "places", label: "SSH over the Taskdesk network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
+  { section: "places", label: "SSH over the Dreamshift network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
   // Network
   // Memory
   { section: "memory", label: "Memory", words: "remember notes facts what agents know about me" }, // i18n-ignore
@@ -254,7 +262,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "connector-github", label: "Your own GitHub App", group: "Use your own GitHub App", words: "how to set up own app docs" }, // i18n-ignore
   { section: "connector-github", label: "App slug", group: "Use your own GitHub App", words: "github app slug name" }, // i18n-ignore
   { section: "connector-github", label: "Client ID", group: "Use your own GitHub App", words: "github app client id iv23 oauth" }, // i18n-ignore
-  { section: "connector-github", label: "Back to Taskdesk Agents", group: "Use your own GitHub App", words: "default reset github app" }, // i18n-ignore
+  { section: "connector-github", label: "Back to Dreamshift Agents", group: "Use your own GitHub App", words: "default reset github app" }, // i18n-ignore
   // Passwords (server)
   { section: "passwords", label: "Passwords", words: "vaults logins passkeys password manager autofill", only: ["server"] }, // i18n-ignore
   // Keys is a page inside Passwords and keys on every app: its row right under the Passwords switch.
@@ -288,10 +296,10 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Computer use", words: "cua driver apps mac computer click type accessibility screen recording permissions" }, // i18n-ignore
   { section: "mac", label: "Import from your computer", words: "import move bring setup connectors keys memory claude.md rules git export-to migrate copy", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Closing your computer? Move its chats here first", words: "closing lid move tasks to server leave", find: "Closing your", only: ["server"] }, // i18n-ignore
-  { section: "mac", label: "This computer", words: "this computer power sleep awake private" }, // i18n-ignore
-  { section: "mac", label: "Keep the computer awake while chats work", group: "This computer", words: "sleep awake caffeinate lid closed battery", only: ["mac"] }, // i18n-ignore
-  { section: "mac", label: "Also while the server runs chats here", group: "This computer", words: "keep awake sleep server sessions commands lid", only: ["mac"] }, // i18n-ignore
-  { section: "mac", label: "Also while an agent uses this computer", group: "This computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] }, // i18n-ignore
+  { section: "mac", label: "Keep awake", words: "this computer power sleep awake private" }, // i18n-ignore
+  { section: "mac", label: "Keep the computer awake while chats work", group: "Keep awake", words: "sleep awake caffeinate lid closed battery" }, // i18n-ignore
+  { section: "mac", label: "Also while the server runs chats here", group: "Keep awake", words: "keep awake sleep server sessions commands lid", only: ["mac"] }, // i18n-ignore
+  { section: "mac", label: "Also while an agent uses this computer", group: "Keep awake", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] }, // i18n-ignore
   { section: "mac", label: "Security", words: "security guard permissions approve without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Run on my computer without asking", group: "Security", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Approve commands first", group: "Security", words: "computer guard guard touch id approval face id security mac guard", only: ["server"] }, // i18n-ignore
@@ -306,7 +314,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "phone", label: "Connect the phone app", words: "iphone android qr code pair connect scan app store testflight install", find: "Phone app" }, // i18n-ignore
   // People (People.tsx, admins of a shared server)
   // Add person is the button next to the title: its row opens at the top of this list.
-  { section: "people", label: "People on this server", words: "people team members users admins list add person new user invite invite link join code teammate colleague taskdesk network role member remove", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "People on this server", words: "people team members users admins list add person new user invite invite link join code teammate colleague taskdesk network role member remove team server several people ssh", only: ["server"] }, // i18n-ignore
   // Telegram (Messenger.tsx)
   { section: "telegram", label: "Connect a bot", words: "telegram bot token botfather connect", find: "Connect a bot" }, // i18n-ignore
   { section: "telegram", label: "Bot token", group: "Connect a bot", words: "token key botfather" }, // i18n-ignore
@@ -352,7 +360,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // WhatsApp
   { section: "whatsapp", label: "Step 1: Your own WhatsApp number", words: "own personal number my whatsapp", find: "Step 1: Your own WhatsApp number" }, // i18n-ignore
   { section: "whatsapp", label: "Your WhatsApp number", group: "Step 1: Your own WhatsApp number", words: "own personal phone number" }, // i18n-ignore
-  { section: "whatsapp", label: "Step 2: A second WhatsApp for Taskdesk", words: "second number whatsapp business esim sim prepaid", find: "Step 2: A second WhatsApp for Taskdesk" }, // i18n-ignore
+  { section: "whatsapp", label: "Step 2: A second WhatsApp for Dreamshift", words: "second number whatsapp business esim sim prepaid", find: "Step 2: A second WhatsApp for Dreamshift" }, // i18n-ignore
   { section: "whatsapp", label: "Step 3: Link the second WhatsApp", words: "link a number whatsapp qr code pairing code", find: "Step 3: Link the second WhatsApp" }, // i18n-ignore
   { section: "whatsapp", label: "Privacy", group: "WhatsApp", words: "data privacy log stored off" }, // i18n-ignore
   { section: "whatsapp", label: "Your chat", words: "chat assistant" }, // i18n-ignore

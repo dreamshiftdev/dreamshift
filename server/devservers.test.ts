@@ -23,6 +23,12 @@ test('parseLaunch reads the configurations', () => {
   assert.equal(r.configs[1].autoPort, true);
 });
 
+test('parseLaunch reads a launch.json saved with a byte order mark', () => {
+  const r = parseLaunch('\uFEFF' + JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev'], port: 5774 }] }));
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.configs[0]?.name, 'web');
+});
+
 test('parseLaunch skips bad entries with a reason', () => {
   const r = parseLaunch(JSON.stringify({
     configurations: [
@@ -161,24 +167,26 @@ test('a detached dev-server spawn failure is reported without crashing the calle
   }
 });
 
-test('devShare: on the Taskdesk network a dev server gets one share link (the same across restarts)', async () => {
+test('devShare: on the Dreamshift network a dev server gets one share link (the same across restarts)', async () => {
   const { devShare } = await import('./devservers.ts');
   const { getShare, deleteShare, listShares } = await import('./meshshare.ts');
   const mesh = { TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal' } as NodeJS.ProcessEnv;
   const task = { id: 'devshare-test', owner: undefined };
-  assert.equal(devShare(task, 'web', 5199, { create: true, env: {} }), null, 'no Taskdesk network: no share');
+  assert.equal(devShare(task, 'web', 5199, { create: true, env: {} }), null, 'no Dreamshift network: no share');
   assert.equal(devShare(task, 'web', undefined, { create: true, env: mesh }), null, 'no port: no share');
   const a = devShare(task, 'web', 5199, { create: true, env: mesh });
   assert.match(a ?? '', /^taskdesk:\/\/netshare\/[a-f0-9]{16}$/);
   const b = devShare(task, 'web', 5199, { create: true, env: mesh });
   assert.equal(b, a, 'a restart keeps the link');
-  assert.equal(devShare(task, 'web', 5199, { env: mesh }), a, 'the list finds it without making one');
+  const c = devShare(task, 'web', 5201, { create: true, env: mesh });
+  assert.equal(c, a, 'an autoPort port change keeps the same deterministic link');
+  assert.equal(devShare(task, 'web', 5201, { env: mesh }), a, 'the list finds it without making one');
   const id = a!.split('/').pop()!;
-  assert.equal(getShare(id)?.port, 5199);
+  assert.equal(getShare(id)?.port, 5201);
   for (const s of listShares(null, false)) if (s.task === task.id) deleteShare(s.id, null, false, true);
 });
 
-test('agent texts: share links on the Taskdesk network, never a tailnet address or tailscale serve', async () => {
+test('agent texts: share links on the Dreamshift network, never a tailnet address or tailscale serve', async () => {
   const { pagesByUrl, serverPagesNote, previewCommand, previewStopCommand } = await import('./prompts.ts');
   const mesh = { TASKDESK_MESH_CONTROL: 'https://mesh.example.com', TASKDESK_MESH_NAME: 'taskdesk.mesh.internal' } as NodeJS.ProcessEnv;
   assert.match(serverPagesNote(), /share_port/);

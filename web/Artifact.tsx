@@ -1,12 +1,12 @@
 // claude.ai artifacts: a card in the chat and a preview pane next to the chat.
 // The pane is an Electron <webview> with its own persistent claude.ai session. The person signs in there once,
-// or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.taskdeskApp;
+// or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.dreamshiftApp;
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
 // claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, Dot, Empty, IconButton, Select, Shimmer, Kbd } from "./ui.tsx";
+import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
 import { Omnibox } from "./Omnibox.tsx";
 import { addressOrSearch, looksLikeUrl, matches, recordVisit, searchUrl, type HistEntry } from "./omnibox.ts";
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -14,7 +14,11 @@ import { Textarea } from "./components/ui/textarea.tsx";
 import { isServerMode, linkTarget } from "./mode.ts";
 import { openExternal, openLink, PREVIEW_OK, previewNavKey, safeHref } from "./links.ts";
 import { previewUrlHere } from "./netlinks.ts";
+import { canonicalLink } from "./deeplink.ts";
+import { trimLinkEnd, URL_RE } from "./panellinks.ts";
 import { readWidgetMsg } from "./widget.ts";
+import { frameVerdict, HELLO_WAIT_MS, isRawPreviewUrl, LOAD_WAIT_MS, probeFrame, retriable, retryDelay } from "./framecheck.ts";
+import { PreviewPageSkeleton } from "./skeletons.tsx";
 import { canCapture, FrameHost, framePlace, frameShot, frameSrc, frameViewShot, isFilePreview, isWidgetPreview, shownAddress } from "./framehost.ts";
 import { attachShot, flashNote, shotName } from "./shot.ts";
 import { AreaSelect, type Rect } from "./AreaSelect.tsx";
@@ -48,7 +52,7 @@ type ChromeImport = {
   useChromeSignIn: (dir: string) => Promise<{ ok: boolean; count?: number; error?: string }>;
 };
 // Only the desktop app on macOS has these two calls (electron/preload.cjs ONLY_ON): elsewhere the pane shows no Chrome row.
-const app = (window as Window & { taskdeskApp?: Partial<ChromeImport> }).taskdeskApp;
+const app = (window as Window & { dreamshiftApp?: Partial<ChromeImport> }).dreamshiftApp;
 const desktop: ChromeImport | undefined = app?.chromeProfiles && app.useChromeSignIn ? (app as ChromeImport) : undefined;
 
 /** Copy the claude.ai sign-in of a Chrome profile into the preview session. */
@@ -102,8 +106,6 @@ function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {
 
 const ARTIFACT_RE =
   /^https:\/\/(?:claude\.ai\/(?:artifact|artifacts|public\/artifacts)\/|(?:[\w-]+\.)?claude\.site\/artifacts?\/)[\w-]+/i;
-const URL_RE =
-  /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 
 export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
 
@@ -117,8 +119,8 @@ const SHARE_LOCAL = /^http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?(\/|$)/;
 const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && SHARE_LOCAL.test(url));
 /** The desktop app shows any http(s) site in a session of its own (electron/main.cjs WEB_PARTITION); an older app
  *  refuses them, so only one that says it can. */
-const webInApp = inElectron && typeof window !== "undefined" && (typeof (window as Window & { taskdeskApp?: { localBrowser?: unknown; webPreview?: unknown } }).taskdeskApp?.localBrowser === "function" || typeof (window as Window & { taskdeskApp?: { webPreview?: unknown } }).taskdeskApp?.webPreview === "function");
-/** Another site (not one of the pages above, not Taskdesk's own). */
+const webInApp = inElectron && typeof window !== "undefined" && (typeof (window as Window & { dreamshiftApp?: { localBrowser?: unknown; webPreview?: unknown } }).dreamshiftApp?.localBrowser === "function" || typeof (window as Window & { dreamshiftApp?: { webPreview?: unknown } }).dreamshiftApp?.webPreview === "function");
+/** Another site (not one of the pages above, not Dreamshift's own). */
 const outsideSite = (url: string) => {
   if (!/^https?:\/\//i.test(url) || PREVIEW_OK.test(url) || inFrame(url)) return false;
   try {
@@ -143,7 +145,7 @@ export function artifactsIn(links: Link[], ...texts: (string | undefined)[]): Li
   for (const l of links) if (isArtifact(l.url) && !out.has(l.url)) out.set(l.url, l);
   for (const text of texts) {
     for (const m of (text ?? "").matchAll(URL_RE)) {
-      const url = (m[2] ?? m[3]).replace(/[.,;:]+$/, "");
+      const url = trimLinkEnd(m[2] ?? m[3]);
       if (isArtifact(url) && !out.has(url))
         out.set(url, { label: m[1] ?? "", url });
     }
@@ -223,6 +225,7 @@ type WebviewEl = HTMLElement & {
   capturePage: (rect?: { x: number; y: number; width: number; height: number }) => Promise<{ toDataURL: () => string; isEmpty: () => boolean }>;
   focus: () => void;
   setAudioMuted: (muted: boolean) => void;
+  isLoading?: () => boolean;
 };
 
 /** A hidden pane's webview makes no sound: muted (also Web Audio), its playing media paused, and back on when shown. */
@@ -258,7 +261,7 @@ async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null>
 
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
-export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, onList, onWhere }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string; /** Shows the task's list of pages and dev servers (PreviewList.tsx). */ onList?: () => void; /** The address the desktop app's webview moved to (a link, the address bar), so the tab is named by it. */ onWhere?: (url: string) => void }) {
+export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoading, taskId, onList, onWhere }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; /** Whether the pane is currently loading its page, so the tab strip can show a shimmer instead of a static icon. */ onLoading?: (loading: boolean) => void; taskId: string; /** Shows the task's list of pages and dev servers (PreviewList.tsx). */ onList?: () => void; /** The address the desktop app's webview moved to (a link, the address bar), so the tab is named by it. */ onWhere?: (url: string) => void }) {
   // A share link (taskdesk://netshare/<id>, web/netlinks.ts) shows at this client's own address for it.
   const preview = useMemo(() => ({ ...given, url: previewUrlHere(given.url, location.origin) }), [given]);
   const tr = useT();
@@ -295,9 +298,33 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   // Back and Forward stand in it. `jump` is the page a Back or Forward is loading, so its arrival is no new step.
   const hist = useRef<{ list: string[]; at: number; jump: string | null }>({ list: [], at: -1, jump: null });
   const host = useRef<FrameHost | null>(null);
-  // The page has Taskdesk's script (an HTML page; not a PDF or an image): only then can it pick.
+  // The page has Dreamshift's script (an HTML page; not a PDF or an image): only then can it pick.
   const [talks, setTalks] = useState(false);
   const [loading, setLoading] = useState(shown);
+  // Did the page arrive (web/framecheck.ts)? `talked`: the page's script answered since the frame's last load event;
+  // `gotLoad`: the frame's load event came for the current load; `retried`: the one quiet retry of this load is used.
+  // `loadSeq` counts the loads the pane started, so the wait for a load event starts again with each.
+  const talkedRef = useRef(false);
+  const gotLoadRef = useRef(false);
+  const retriedRef = useRef(false);
+  const checkTimer = useRef(0);
+  const checkSeqRef = useRef(0);
+  const retryAttemptRef = useRef(0);
+  const [loadSeq, setLoadSeq] = useState(0);
+  // Remounting key for <webview> when Reload is triggered before dom-ready (stuck initial load or crashed guest).
+  const [wvKey, setWvKey] = useState(0);
+  const startFrameLoad = () => {
+    window.clearTimeout(checkTimer.current);
+    checkSeqRef.current += 1;
+    gotLoadRef.current = false;
+    talkedRef.current = false;
+    setTalks(false);
+    setLoading(true);
+    setLoadSeq((n) => n + 1);
+  };
+  // The webview showed a page since its address was set: a later navigation keeps that page on screen with a thin
+  // shimmer on top; before it, the whole page area shimmers.
+  const [painted, setPainted] = useState(false);
   const [signIn, setSignIn] = useState(false);
   const [account, setAccount] = useState(false);
   const [done, setDone] = useState("");
@@ -322,23 +349,69 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   // Hidden (another task is open): its page makes no sound (web/quiet.ts). A ref, so a page that loads later hears it.
   const hiddenRef = useRef(!!hidden);
   hiddenRef.current = !!hidden;
+  const checkable = () => framed && isFilePreview(preview.url);
+  const frameTargetUrl = () => frameUrl || (frameLoad.source === preview.url && frameLoad.src ? frameLoad.src : frameSrc(preview.url));
+  const checkFrame = async () => {
+    if (!checkable() || talkedRef.current) {
+      setLoading(false);
+      return;
+    }
+    const seq = checkSeqRef.current;
+    const url = frameTargetUrl();
+    const probe = await probeFrame(url);
+    if (checkSeqRef.current !== seq || talkedRef.current) return;
+    const v = frameVerdict(talkedRef.current, probe, retriedRef.current);
+    if (v.act === "ok") {
+      retryAttemptRef.current = 0;
+      setLoading(false);
+      return;
+    }
+    if (v.act === "retry") {
+      retriedRef.current = true;
+      startFrameLoad();
+      setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: url }));
+      return;
+    }
+    failedRef.current = v.error;
+    setFailed(v.error);
+    setFailedDetail("");
+    setLoading(false);
+  };
+  const checkFrameRef = useRef(checkFrame);
+  checkFrameRef.current = checkFrame;
   const reload = () => {
     if (framed) {
-      setLoading(true);
+      failedRef.current = "";
+      setFailed("");
+      setFailedDetail("");
+      retriedRef.current = false;
+      retryAttemptRef.current = 0;
+      startFrameLoad();
       // Mount a new frame at the current address. Setting its src to the same URL with a fragment can skip loading.
       setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: frameUrl || frameSrc(preview.url) }));
       return;
     }
+    failedRef.current = "";
+    setFailed("");
+    setFailedDetail("");
+    retryAttemptRef.current = 0;
     const wv = ref.current;
-    if (!wv) return;
-    if (!ready) {
-      pending.current = true;
+    if (!wv || !ready) {
+      pending.current = false;
+      setPainted(false);
+      setLoading(true);
+      setLoadSeq((n) => n + 1);
+      setWvKey((k) => k + 1);
       return;
     }
     try {
       wv.reload();
     } catch {
-      pending.current = true;
+      pending.current = false;
+      setPainted(false);
+      setLoading(true);
+      setLoadSeq((n) => n + 1);
+      setWvKey((k) => k + 1);
     }
   };
 
@@ -353,7 +426,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     seenRev.current = { url: given.url, rev: given.rev };
     if (was.url !== given.url || given.rev <= was.rev) return;
     if (framed) {
-      setLoading(true);
+      retriedRef.current = false;
+      startFrameLoad();
       setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: frameSrc(preview.url) }));
     } else reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -448,7 +522,17 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         // address under this preview's own token counts.
         const u = framePlace(preview.url, said);
         if (!u) return;
+        talkedRef.current = true;
+        window.clearTimeout(checkTimer.current);
+        retryAttemptRef.current = 0;
+        // The page itself arrived (also before the frame's load event: its DOM is ready): show it.
+        setLoading(false);
         setTalks(true);
+        if (failedRef.current && failedRef.current !== "HTTP_404_SHARE") {
+          failedRef.current = "";
+          setFailed("");
+          setFailedDetail("");
+        }
         if (hiddenRef.current) h.quiet(true);
         rememberPreview(u, t);
         if (t) setTitle(t.slice(0, 200));
@@ -481,7 +565,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     if (!framed) return;
     const on = (e: MessageEvent) => {
       if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
-      const id = (e.data as { taskdeskWidget?: unknown } | null)?.taskdeskWidget;
+      const id = (e.data as { dreamshiftWidget?: unknown } | null)?.dreamshiftWidget;
       const m = typeof id === "string" ? readWidgetMsg(e.data, id) : null;
       if (m && "prompt" in m) window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: m.prompt } }));
     };
@@ -544,7 +628,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const pickRef = useRef({ startPick, stopPick });
   pickRef.current = { startPick, stopPick };
   const togglePick = () => (setMarking(false), run.current ? pickRef.current.stopPick() : void pickRef.current.startPick());
-  // P (App) toggles it on the shown preview; Esc in Taskdesk's own page stops it too (in the page the picker has its own).
+  // P (App) toggles it on the shown preview; Esc in Dreamshift's own page stops it too (in the page the picker has its own).
   useEffect(() => {
     if (hidden || !shown) return;
     const onToggle = () => (run.current ? pickRef.current.stopPick() : void pickRef.current.startPick());
@@ -582,15 +666,27 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   // A new page starts with its label; the same page with a new label keeps the title its page told (a file preview).
   const lastUrl = useRef("");
   useEffect(() => {
+    const first = lastUrl.current === "";
     const same = lastUrl.current === preview.url;
     lastUrl.current = preview.url;
     if (same && framed && talks) return;
     setTitle(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Local browser"));
-    if (!same) setLoading(canPreview(preview.url));
+    // Not on the first run: the pane starts loading already, and a page that loaded before this effect ran (a fast
+    // answer) would be put back into loading for good.
+    if (!same && !first) {
+      gotLoadRef.current = false;
+      retriedRef.current = false;
+      setPainted(false);
+      setLoading(canPreview(preview.url));
+      setLoadSeq((n) => n + 1);
+    }
   }, [preview.url, preview.label]);
 
   useEffect(() => {
-    setReady(false);
+    window.clearTimeout(checkTimer.current);
+    checkSeqRef.current += 1;
+    retryAttemptRef.current = 0;
+    if (!framed || !gotLoadRef.current) setReady(false);
     failedRef.current = "";
     setFailed("");
     setFailedDetail("");
@@ -601,37 +697,13 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       setFrameUrl("");
       setFrameLoad((load) => load.src ? { key: load.key } : load);
       hist.current = { list: [], at: -1, jump: null };
-      return;
+      return () => {
+        window.clearTimeout(checkTimer.current);
+        checkSeqRef.current += 1;
+      };
     }
     const wv = ref.current;
     if (!wv) return;
-    const onReady = () => {
-      setReady(true);
-      if (hiddenRef.current) quietWebview(wv, true);
-      if (!pending.current) return;
-      pending.current = false;
-      try {
-        wv.reload();
-      } catch {
-        // detached again
-      }
-    };
-    const onTitle = (e: Event) => {
-      const t = String((e as Event & { title?: string }).title ?? "");
-      const login = /anmeld|log ?in|sign ?in/i.test(t);
-      setSignIn(login);
-      if (t && !login && !/^claude( artifact)?$/i.test(t.trim())) setTitle(t.replace(/\s*[|–-]\s*Claude$/, ""));
-    };
-    // A load keeps the "not running" screen of a failed one until a page arrives (did-navigate below): a retry (back
-    // on the tab, online again, Reload) that fails again must not flash the loading state between two dead screens.
-    const onStart = () => {
-      setLoading(true);
-      // A new page: a running pick is gone with the old one.
-      if (run.current) {
-        run.current = 0;
-        setPicking(false);
-      }
-    };
     const sync = () => {
       try {
         const url = wv.getURL();
@@ -644,14 +716,71 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         // not attached yet
       }
     };
+    const onReady = () => {
+      setReady(true);
+      if (hiddenRef.current) quietWebview(wv, true);
+      if (pending.current) {
+        pending.current = false;
+        try {
+          wv.reload();
+        } catch {
+          // detached again
+        }
+        return;
+      }
+      try {
+        if (wv.isLoading && !wv.isLoading()) {
+          setLoading(false);
+          setPainted(true);
+          sync();
+        }
+      } catch {
+        // not attached yet
+      }
+    };
+    const onTitle = (e: Event) => {
+      const t = String((e as Event & { title?: string }).title ?? "");
+      const login = /anmeld|log ?in|sign ?in/i.test(t);
+      setSignIn(login);
+      if (t && !login && !/^claude( artifact)?$/i.test(t.trim())) setTitle(t.replace(/\s*[|–-]\s*Claude$/, ""));
+    };
+    // A load keeps the "not running" screen of a failed one until a page arrives (did-navigate below): a retry (back
+    // on the tab, online again, Reload) that fails again must not flash the loading state between two dead screens.
+    const onStart = () => {
+      setLoading(true);
+      setLoadSeq((n) => n + 1);
+      // A new page: a running pick is gone with the old one.
+      if (run.current) {
+        run.current = 0;
+        setPicking(false);
+      }
+    };
+    const isSharePreview = canonicalLink(given.url).startsWith("taskdesk://netshare/") || preview.url.includes(".share.");
+    let notFoundCandidate = false;
     const onStop = () => {
       setLoading(false);
+      setPainted(true);
+      if (!failedRef.current) retryAttemptRef.current = 0;
       sync();
       if (/^HTTP_50[234]$/.test(failedRef.current)) {
         void wv
           .executeJavaScript("document.contentType?.startsWith('text/plain') ? (document.body?.innerText || '').slice(0, 500) : ''")
           .then((txt) => {
             if (typeof txt === "string" && failedRef.current) setFailedDetail(shareErrorDetail(txt));
+          })
+          .catch(() => {});
+      } else if (notFoundCandidate) {
+        notFoundCandidate = false;
+        void wv
+          .executeJavaScript(
+            "Boolean(document.querySelector('[data-dreamshift-share-error=\"not_found\"]')) || (document.contentType?.startsWith('text/plain') && (document.body?.innerText || '').trim() === 'Share link not found.')",
+          )
+          .then((gone) => {
+            if (gone === true) {
+              failedRef.current = "HTTP_404_SHARE";
+              setFailed("HTTP_404_SHARE");
+              setFailedDetail("");
+            }
           })
           .catch(() => {});
       }
@@ -664,12 +793,21 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       failedRef.current = next;
       setFailed(next);
       setFailedDetail("");
+      setLoading(false);
     };
-    // Taskdesk's share proxy returns HTTP 502/503/504 on upstream failures: Electron does not
-    // emit did-fail-load for HTTP errors, only did-navigate with httpResponseCode. Show the dead-server state instead
-    // of a blank white pane.
+    const onGone = () => {
+      setLoading(false);
+      setReady(false);
+      failedRef.current = "ERR_CRASHED";
+      setFailed("ERR_CRASHED");
+      setFailedDetail("");
+    };
+    // Dreamshift's share proxy returns HTTP 502/503/504 on upstream failures and 404 on missing shares: Electron does
+    // not emit did-fail-load for HTTP errors, only did-navigate with httpResponseCode. Show the dead-server state
+    // instead of a blank white pane or raw plain-text error.
     const onNavigate = (e: Event) => {
       const code = (e as Event & { httpResponseCode?: number }).httpResponseCode;
+      notFoundCandidate = isSharePreview && code === 404;
       const next = code === 502 || code === 503 || code === 504 ? `HTTP_${code}` : "";
       failedRef.current = next;
       setFailed(next);
@@ -687,6 +825,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     wv.addEventListener("did-fail-load", onFail);
     wv.addEventListener("did-navigate", onNavigate);
     wv.addEventListener("did-navigate-in-page", sync);
+    wv.addEventListener("render-process-gone", onGone);
+    wv.addEventListener("destroyed", onGone);
     return () => {
       wv.removeEventListener("dom-ready", onReady);
       wv.removeEventListener("did-navigate", onNavigate);
@@ -695,24 +835,25 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       wv.removeEventListener("did-start-loading", onStart);
       wv.removeEventListener("did-stop-loading", onStop);
       wv.removeEventListener("did-fail-load", onFail);
+      wv.removeEventListener("render-process-gone", onGone);
+      wv.removeEventListener("destroyed", onGone);
     };
-  }, [preview.url]);
+  }, [preview.url, wvKey]);
 
   const go = (to: "back" | "forward" | "start") => {
     if (framed) {
       if (to === "start") {
-        setLoading(true);
+        startFrameLoad();
         setFrameLoad(({ key }) => ({ key: key + 1 }));
         return;
       }
       const hs = hist.current;
       const at = hs.at + (to === "back" ? -1 : 1);
-      const f = frameRef.current;
-      if (!f || at < 0 || at >= hs.list.length) return;
+      if (at < 0 || at >= hs.list.length) return;
       hs.at = at;
       hs.jump = hs.list[at];
-      setLoading(true);
-      f.src = hs.list[at];
+      startFrameLoad();
+      setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: hs.list[at] }));
       return;
     }
     const wv = ref.current;
@@ -730,18 +871,49 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
 
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
-  // The dev server this page belongs to (the task's .taskdesk/launch.json, server/devservers.ts): Taskdesk starts and
+  // The dev server this page belongs to (the task's .taskdesk/launch.json, server/devservers.ts): Dreamshift starts and
   // restarts it in one click. Looked up again when the page fails or when entering the chat, so a running server counts.
   const [dev, setDev] = useState<DevServer | null>(null);
+  const [devList, setDevList] = useState<DevServer[]>([]);
   const [devBusy, setDevBusy] = useState<"" | "start" | "restart">("");
   const [devErr, setDevErr] = useState<{ error: string; log: string } | null>(null);
   useEffect(() => {
     setDevErr(null);
   }, [taskId, preview.url]);
   useEffect(() => {
-    if (framed || !shown || !taskId || !/^https?:\/\//.test(preview.url)) return setDev(null);
+    if (!framed) return;
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== frameRef.current?.contentWindow) return;
+      if ((e.data as { type?: string } | null)?.type === "dreamshift:share-not-found") {
+        failedRef.current = "HTTP_404_SHARE";
+        setFailed("HTTP_404_SHARE");
+        setFailedDetail("");
+        setLoading(false);
+      }
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, [framed]);
+  useEffect(() => {
+    const isShare = canonicalLink(given.url).startsWith("taskdesk://netshare/") || preview.url.includes(".share.");
+    if ((framed && !isShare) || !shown || !taskId || (!/^https?:\/\//.test(preview.url) && !isShare)) {
+      setDev(null);
+      setDevList([]);
+      return;
+    }
     let gone = false;
-    api.devServers(taskId).then((l) => !gone && setDev(devServerFor(preview.url, l.servers)), () => !gone && setDev(null));
+    api.devServers(taskId).then(
+      (l) => {
+        if (gone) return;
+        setDevList(l.servers);
+        setDev(devServerFor(preview.url, l.servers));
+      },
+      () => {
+        if (gone) return;
+        setDevList([]);
+        setDev(null);
+      },
+    );
     return () => {
       gone = true;
     };
@@ -766,21 +938,26 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       gone = true;
     };
   }, [taskId, dev?.name, dev?.running, failed, failedDetail, devBusy, tr]);
-  const runDev = async (kind: "start" | "restart") => {
-    if (!dev || devBusy) return;
+  const runDev = async (kind: "start" | "restart", target?: DevServer) => {
+    const picked = target ?? dev;
+    if (!picked || devBusy) return;
     setDevBusy(kind);
     setDevErr(null);
     setFailedDetail("");
     try {
-      const r = kind === "start" ? await api.devServerStart(taskId, dev.name) : await api.devServerRestart(taskId, dev.name);
+      const r = kind === "start" ? await api.devServerStart(taskId, picked.name) : await api.devServerRestart(taskId, picked.name);
       if (r.ok) {
         afterStartRef.current = true;
         failedRef.current = "";
         setFailed("");
-        setDev((d) => (d ? { ...d, running: true, url: r.url ?? d.url, port: r.port ?? d.port } : d));
+        setDev({ ...picked, running: true, url: r.url ?? picked.url, port: r.port ?? picked.port });
         const movedTo = devStartTarget(r.url, preview.url, location.origin);
-        if (movedTo) void ref.current?.loadURL(movedTo).catch(() => {});
-        else reload();
+        if (movedTo) {
+          if (framed) {
+            startFrameLoad();
+            setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: movedTo }));
+          } else void ref.current?.loadURL(movedTo).catch(() => {});
+        } else reload();
       } else setDevErr({ error: r.error ?? tr("The server did not start."), log: logTail(r.log) });
     } catch (e) {
       setDevErr({ error: (e as Error).message, log: "" });
@@ -789,16 +966,84 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     }
   };
   const dead = Boolean(failed || (dev && !dev.running));
+  const onLoadingRef = useRef(onLoading);
+  onLoadingRef.current = onLoading;
+  const busyLoading = shown && loading && !dead;
+  useEffect(() => {
+    onLoadingRef.current?.(busyLoading);
+  }, [busyLoading]);
+  useEffect(() => () => onLoadingRef.current?.(false), []);
   useEffect(() => {
     onFail?.(dead);
   }, [dead, onFail]);
-  // Returning to a chat whose preview failed to load (e.g. brief offline/reconnect): try reloading once automatically.
+  // Bound how long any preview can stay in its loading state: if the load event never fires (dropped proxy connection,
+  // stalled guest, aborted navigation), probe task files or release the loading overlay instead of hanging forever.
+  useEffect(() => {
+    if (!shown || !loading || dead) return;
+    if (outside && frameOk !== true) return;
+    const timer = window.setTimeout(() => {
+      if (framed) {
+        if (isFilePreview(preview.url)) void checkFrameRef.current();
+        else setLoading(false);
+      } else {
+        const wv = ref.current;
+        try {
+          if (wv?.isLoading && !wv.isLoading()) {
+            setLoading(false);
+            setPainted(true);
+            return;
+          }
+        } catch {
+          // not attached yet
+        }
+        setLoading(false);
+      }
+    }, LOAD_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [shown, loading, dead, framed, outside, frameOk, loadSeq, preview.url]);
+  // A task's file preview that failed for a transient reason (502 while the network or service reconnects): retry on
+  // its own with backoff while visible, so a brief blip heals without a click.
+  useEffect(() => {
+    if (hidden || !shown || !framed || !isFilePreview(preview.url) || !failed || !retriable(failed)) return;
+    const delay = retryDelay(retryAttemptRef.current);
+    const timer = window.setTimeout(() => {
+      retryAttemptRef.current += 1;
+      failedRef.current = "";
+      setFailed("");
+      setFailedDetail("");
+      retriedRef.current = false;
+      startFrameLoad();
+      setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: frameUrl || frameSrc(preview.url) }));
+    }, delay);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hidden, shown, framed, preview.url, failed]);
+  // Returning to a chat whose preview failed or stayed loading while hidden: retry dead panes, and re-check loading ones
+  // so an event missed while display:none never leaves a tab stuck.
   const wasHidden = useRef(!!hidden);
   useEffect(() => {
     const entered = wasHidden.current && !hidden;
     wasHidden.current = !!hidden;
-    if (entered && shown && dead) reloadRef.current();
-  }, [hidden, shown, dead]);
+    if (!entered || !shown) return;
+    if (dead) {
+      reloadRef.current();
+      return;
+    }
+    if (!loading) return;
+    if (framed) {
+      if (isFilePreview(preview.url) && gotLoadRef.current && !talkedRef.current) host.current?.hello();
+      return;
+    }
+    const wv = ref.current;
+    try {
+      if (wv && ready && wv.isLoading && !wv.isLoading()) {
+        setLoading(false);
+        setPainted(true);
+      }
+    } catch {
+      // not attached yet
+    }
+  }, [hidden, shown, dead, loading, framed, preview.url, ready]);
   useEffect(() => {
     if (hidden || !shown || !dead) return;
     const onOnline = () => reloadRef.current();
@@ -857,13 +1102,15 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     }
     if (framed) {
       const start = new URL(frameSrc(preview.url), location.href);
-      const scope = /^\/preview\/[\w-]+\//.exec(start.pathname)?.[0] ?? "/";
+      const scope = /^\/(?:local-browser|preview)\/[\w-]+\//.exec(start.pathname)?.[0] ?? "/";
       const inside = /^[a-z]+:\/\//i.test(want) ? want : new URL(want.replace(/^\/+/, ""), new URL(scope, start)).href;
       const u = framePlace(preview.url, inside);
       if (u && frameRef.current) {
         const current = frameUrl || start.href;
-        if (u.split("#")[0] !== current.split("#")[0]) setLoading(true);
-        frameRef.current.src = u;
+        if (u.split("#")[0] !== current.split("#")[0]) {
+          startFrameLoad();
+          setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: u }));
+        } else frameRef.current.src = u;
         return;
       }
       if (/^https?:\/\//i.test(want)) openExternal(want);
@@ -888,7 +1135,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const copyPreviewLink = async () => {
     try {
       // Share the portable link rather than the address of this client's mesh proxy.
-      await navigator.clipboard.writeText(given.url.startsWith("taskdesk://netshare/") ? given.url : current());
+      await navigator.clipboard.writeText(canonicalLink(given.url).startsWith("taskdesk://netshare/") ? given.url : current());
       flashNote(tr("Link copied"));
     } catch {
       flashNote(tr("Could not copy the link."));
@@ -918,7 +1165,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             placeholder={tr("Search Google or type an address")}
             history={(q) => {
               // A task's files: only pages under this preview's folder; else only pages that are no task's files.
-              const scope = framed ? new URL(/^\/preview\/[\w-]+\//.exec(new URL(frameSrc(preview.url), location.href).pathname)?.[0] ?? "/", location.href).href : null;
+              const scope = framed ? new URL(/^\/(?:local-browser|preview)\/[\w-]+\//.exec(new URL(frameSrc(preview.url), location.href).pathname)?.[0] ?? "/", location.href).href : null;
               return matches(previewHistory().filter((e) => (scope ? e.url.startsWith(scope) : !isFilePreview(e.url))), q, Date.now());
             }}
             searchLabel={(q) => tr("Search Google for “{q}”", { q })}
@@ -988,7 +1235,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         <IconButton tip={tr("Copy link")} label={tr("Copy link")} onClick={() => void copyPreviewLink()}>
           <I.copy />
         </IconButton>
-        <IconButton disabled={!ready} onClick={() => reload()} tip={tr("Reload")} label={tr("Reload")}>
+        <IconButton disabled={!shown} onClick={() => reload()} tip={tr("Reload")} label={tr("Reload")}>
           <I.reload />
         </IconButton>
         <IconButton
@@ -1016,7 +1263,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       )}
       {(signIn || account) && (
         <div className="preview-note">
-          {signIn && !desktop && tr("Sign in to claude.ai once here. Taskdesk keeps this sign-in for all artifacts.")}
+          {signIn && !desktop && tr("Sign in to claude.ai once here. Dreamshift keeps this sign-in for all artifacts.")}
           {signIn && desktop && `${tr("This artifact needs a claude.ai sign-in.")} `}
           {account && !signIn && `${tr("Show the artifact with another claude.ai account.")} `}
           <ChromeSignIn
@@ -1041,14 +1288,25 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         const runningFail = Boolean(dev?.running && failed);
         const why = failed ? localBrowserFailure(preview.url, failed, runningFail || Boolean(upstreamErr)) : "stopped";
         const where = localBrowserAddress(preview.url);
-        const askUrl = given.url.startsWith("taskdesk://netshare/") ? given.url : preview.url;
+        const askUrl = canonicalLink(given.url).startsWith("taskdesk://netshare/") ? given.url : preview.url;
         const shownErr = dev ? devErr : upstreamErr ? { error: upstreamErr, log: "" } : null;
+        const runningDevs = why === "gone" && !dev ? devList.filter((s) => s.running && s.url) : [];
+        const activeFallback = runningDevs.length === 1 ? runningDevs[0] : null;
+        const startFallback = why === "gone" && !dev && !activeFallback && devList.length === 1 ? devList[0] : null;
         return (
           <Empty
             page
             className="preview-dead"
             icon={<I.unplugged />}
-            title={why === "stopped" ? tr("This page's server is not running") : why === "local" ? tr("This page on your computer does not answer") : tr("This page did not load")}
+            title={
+              why === "gone"
+                ? tr("This preview link is no longer active")
+                : why === "stopped"
+                  ? tr("This page's server is not running")
+                  : why === "local"
+                    ? tr("This page on your computer does not answer")
+                    : tr("This page did not load")
+            }
             actions={
               <>
                 {shownErr && (
@@ -1103,6 +1361,46 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
                       </Button>
                     </div>
                   )
+                ) : activeFallback ? (
+                  <div className="preview-dead-row">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<I.play />}
+                      onClick={() => {
+                        const target = devStartTarget(activeFallback.url, preview.url, location.origin);
+                        if (target) {
+                          failedRef.current = "";
+                          setFailed("");
+                          setDev(activeFallback);
+                          if (framed) {
+                            startFrameLoad();
+                            setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: target }));
+                          } else void ref.current?.loadURL(target).catch(() => {});
+                        }
+                      }}
+                    >
+                      {tr("Open active preview")}
+                    </Button>
+                    <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: askUrl, label: preview.label ?? "" }) } }))}>
+                      {tr("Ask the agent to start it")}
+                    </Button>
+                  </div>
+                ) : startFallback ? (
+                  <div className="preview-dead-row">
+                    <Button variant="primary" size="sm" icon={<I.play />} busy={devBusy === "start"} disabled={!!devBusy} onClick={() => void runDev("start", startFallback)}>
+                      {devBusy ? tr("Starting…") : tr("Start server")}
+                    </Button>
+                    <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: askUrl, label: preview.label ?? "" }) } }))}>
+                      {tr("Ask the agent to start it")}
+                    </Button>
+                  </div>
+                ) : isFilePreview(preview.url) ? (
+                  <div className="preview-dead-row">
+                    <Button variant="primary" size="sm" icon={<I.reload />} onClick={() => reload()}>
+                      {tr("Reload")}
+                    </Button>
+                  </div>
                 ) : (
                   <div className="preview-dead-row">
                     <Button
@@ -1165,33 +1463,51 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           ref={frameRef}
           key={`${preview.url}#${frameLoad.key}`}
           src={frameLoad.source === preview.url ? frameLoad.src : frameSrc(preview.url)}
-          className={`preview-view preview-frame${loading ? " is-loading" : ""}`}
+          className={`preview-view preview-frame${loading ? " is-loading" : ""}${dead ? " is-dead" : ""}`}
           title={title}
           sandbox={outside ? "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" : undefined}
           allow="clipboard-write; fullscreen"
           onLoad={() => {
-            // A page with the script says so right after this (its own load); anything else stays without picking.
+            const seq = checkSeqRef.current;
+            // A page with the script answers the hello right after this; anything else stays without picking. Its own
+            // first word may have come before this event, so the pane asks again instead of trusting the order.
             setTalks(false);
-            setLoading(false);
+            talkedRef.current = false;
+            gotLoadRef.current = true;
             setReady(true);
-            setFailed("");
+            if (failedRef.current !== "HTTP_404_SHARE") {
+              failedRef.current = "";
+              setFailed("");
+            }
+            if (checkable()) {
+              // A task's file: shown once its page answered (or the check found what else is there), never a blank
+              // frame that only claims to be loaded (web/framecheck.ts). Raw images/SVGs have no shim, so probe now.
+              host.current?.hello();
+              window.clearTimeout(checkTimer.current);
+              const wait = isRawPreviewUrl(frameTargetUrl()) ? 0 : HELLO_WAIT_MS;
+              checkTimer.current = window.setTimeout(() => {
+                if (checkSeqRef.current === seq) void checkFrameRef.current();
+              }, wait);
+            } else setLoading(false);
           }}
         />
       )}
       {ask && <PickComment pick={ask.pick} view={(framed ? frameRef.current : ref.current) as HTMLElement | null} onDone={ask.done} />}
       {shown && !framed && createElement("webview", {
         ref,
-        key: preview.url,
+        key: `${preview.url}#${wvKey}`,
         src: preview.url,
         partition: PREVIEW_OK.test(preview.url) ? "persist:claude" : "persist:web",
         allowpopups: "true",
         className: dead ? "preview-view is-dead" : "preview-view",
       })}
-      {shown && loading && !dead && (
+      {shown && loading && !dead && (framed || !painted ? (
         <div className="preview-loading">
-          <div className="preview-loading-label"><Shimmer aria-label={tr("Loading")}>{tr("Loading…")}</Shimmer></div>
+          <PreviewPageSkeleton label={tr("Loading…")} />
         </div>
-      )}
+      ) : (
+        <div className="preview-loading-bar td-shimmer" role="status" aria-label={tr("Loading…")} />
+      ))}
       {flashKey > 0 && <div key={flashKey} className="shot-flash" onAnimationEnd={() => setFlashKey(0)} />}
       {marking && <AreaSelect target={(framed ? frameRef.current : ref.current) as HTMLElement | null} onDone={(r) => void takeShot(r)} onCancel={() => setMarking(false)} />}
     </aside>

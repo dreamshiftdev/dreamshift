@@ -1,4 +1,4 @@
-// Taskdesk's own agent loop (engine `loop`, engines.ts): a coding agent in this process, without Claude Code. It talks
+// Dreamshift's own agent loop (engine `loop`, engines.ts): a coding agent in this process, without Claude Code. It talks
 // to any OpenAI-compatible chat completions API with tools (OpenRouter, Ollama, LM Studio, a gateway), streamed, and
 // runs the tools itself: the built-in ones below (Bash, Read, Write, Edit, Glob, Grep) and the ones the runner hands in
 // (the taskdesk tools and the task's connectors, the same MCP servers Codex and Antigravity reach at /mcp/<task>).
@@ -6,12 +6,14 @@
 // One turn = model call, tool calls, model call, … until the model answers without a tool call. The conversation is a
 // JSON file per session (`sessionFile`), saved after every step: a turn a restart cut off goes on from the last step
 // (tool calls without a result get one that says so). Near the model's context window the older part is summarized
-// (compaction). Pure of Taskdesk's state: the runner (runLoopTurn in runner.ts) maps the callbacks to chat rows, usage
+// (compaction). Pure of Dreamshift's state: the runner (runLoopTurn in runner.ts) maps the callbacks to chat rows, usage
 // rows and the task. Design: docs/maintainers/agent-loop.md. Tests: agentloop.test.ts.
 import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { clip } from '../web/imagerefs.ts';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
@@ -84,7 +86,8 @@ export type LoopResult = { lastText: string; steps: number; stopped: 'end' | 'ma
 export class LoopHttpError extends Error {
   status: number;
   constructor(status: number, body: string) {
-    super(`HTTP ${status}: ${body.slice(0, 500)}`);
+    // clip, not slice: a body cut at 500 never ends in half a surrogate pair.
+    super(`HTTP ${status}: ${clip(body, 500)}`);
     this.status = status;
   }
 }
@@ -143,7 +146,7 @@ export function repair(messages: Msg[]): Msg[] {
     let j = i + 1;
     for (; j < messages.length && messages[j].role === 'tool'; j++) answered.add((messages[j] as { tool_call_id: string }).tool_call_id);
     for (; i + 1 < j; i++) out.push(messages[i + 1]);
-    for (const c of m.tool_calls) if (!answered.has(c.id)) out.push({ role: 'tool', tool_call_id: c.id, content: 'No result: the turn was interrupted (Taskdesk restarted or the chat was stopped). Run it again if it is still needed.' });
+    for (const c of m.tool_calls) if (!answered.has(c.id)) out.push({ role: 'tool', tool_call_id: c.id, content: 'No result: the turn was interrupted (Dreamshift restarted or the chat was stopped). Run it again if it is still needed.' });
   }
   return out;
 }
@@ -468,7 +471,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
   const abs = (p: unknown) => {
     const s = str(p);
     if (!s) throw new Error('file_path is missing.');
-    return path.resolve(o.cwd, s.replace(/^~(?=\/|$)/, process.env.HOME ?? '~'));
+    return path.resolve(o.cwd, s.replace(/^~(?=\/|$)/, os.homedir()));
   };
   switch (name) {
     case 'TodoWrite': {
@@ -498,7 +501,8 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       // Past the end is no empty file: a model told so may write over the file.
       if (from > lines.length) return { text: `offset ${from} is past the end of ${file}: it has ${lines.length} line${lines.length === 1 ? '' : 's'}.`, isError: true };
       const n = Math.max(1, Number(a.limit) || 2000);
-      const shown = lines.slice(from - 1, from - 1 + n).map((l, i) => `${String(from + i).padStart(6)}\t${l.length > 2000 ? `${l.slice(0, 2000)}…` : l}`);
+      // clip, not slice: a very long line never reaches the model with half an emoji at the cut.
+      const shown = lines.slice(from - 1, from - 1 + n).map((l, i) => `${String(from + i).padStart(6)}\t${l.length > 2000 ? `${clip(l, 2000)}…` : l}`);
       const more = from - 1 + n < lines.length ? `\n[${lines.length - (from - 1 + n)} more lines: read on with offset ${from + n}]` : '';
       return { text: cut(shown.join('\n') + more) };
     }
@@ -599,7 +603,7 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   if (ans.usage) o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:compact:${Date.now().toString(36)}`));
   const summary = ans.content.trim();
   if (!summary) return null;
-  const note: Msg = { role: 'user', content: `[Taskdesk: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${keepTail ? '' : '\n\nGo on with the task from where the summary ends.'}` };
+  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${keepTail ? '' : '\n\nGo on with the task from where the summary ends.'}` };
   s.messages = keepTail ? [note, { role: 'assistant', content: 'Understood.' }, ...tail] : [note];
   const after = estimate(s.messages) + fixed;
   o.onCompact?.(before, after, summary);
@@ -626,9 +630,9 @@ function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T):
   });
 }
 
-const CUT_NOTE = '\n\n[Taskdesk: this answer was cut: the model reached its output limit.]';
+const CUT_NOTE = '\n\n[Dreamshift: this answer was cut: the model reached its output limit.]';
 
-/** One turn: `message` from the person (or Taskdesk), then model and tools until the model answers without tools. */
+/** One turn: `message` from the person (or Dreamshift), then model and tools until the model answers without tools. */
 export async function runLoop(o: LoopOptions, message: string, sessionId: string): Promise<LoopResult> {
   const s = loadSession(o.sessionFile, sessionId);
   const window = o.contextWindow ?? DEFAULT_WINDOW;

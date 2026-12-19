@@ -217,6 +217,8 @@ fun TaskListScreen(
     archiveSearchResults: List<TaskItem> = emptyList(),
     archiveSearchMore: Boolean = false,
     archiveSearchLoading: Boolean = false,
+    archiveSearchQuery: String = "",
+    archiveSearchFailed: Boolean = false,
     onArchiveSearch: (String, Boolean) -> Unit = { _, _ -> },
     /** Rename a chat from its row menu. */
     onRename: ((TaskItem, String) -> Unit)? = null,
@@ -232,6 +234,9 @@ fun TaskListScreen(
     fixingSystem: Boolean = false,
     onFixSystem: (() -> Unit)? = null,
     onHideSystem: (() -> Unit)? = null,
+    /** Admins: the Dreamshift network notice (ServerInfo.meshNotice, the web's banner); null: none or closed. */
+    meshNotice: dev.taskdesk.mobile.ServerInfo.MeshNotice? = null,
+    onCloseMesh: () -> Unit = {},
     /** Two saved servers or more: the current one's name under the title, a tap lists them to switch (or add one). */
     servers: ServerChoice? = null,
     /** The person's projects (Projects.kt): while they sort by projects, the rows go under a heading per project. */
@@ -405,6 +410,7 @@ fun TaskListScreen(
                     onHide = if (systemNotice.canHide) onHideSystem else null,
                 )
             }
+            if (pick == null && meshNotice != null) MeshNoticeBanner(meshNotice, onCloseMesh)
             // The first read after coming to the front (the iPhone's "Updating…"), else offline or the last error.
             if (updating && !offline && tasks.isNotEmpty()) ShimmerText(tr("Updating…"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
             else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -412,7 +418,7 @@ fun TaskListScreen(
             val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(t.title, t.cwd), terms) }
             val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
-            val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
+            val sections = sectionsWithPins(rows, tasks.filter { it.id !in hidden && found(it) }, segment, pinWho)
             // Sorted by projects (web/projects.ts): Pinned stays on top, the other rows go under their project's heading.
             val byProject = pick == null && dev.taskdesk.mobile.Projects.showsProjects(projects)
             // Handovers offered to me and Pinned stay on top; the other rows go under their projects.
@@ -451,7 +457,9 @@ fun TaskListScreen(
                     }
                     if (archiveSearching) {
                         val searchRows = TeamRule.filter(archiveSearchResults, who, viewer).filter { it.id !in hidden }.map { View.ARCHIVED to it }
-                        if (searchRows.isEmpty() && archiveSearchLoading) {
+                        val qTrim = query.trim()
+                        val searchPending = archiveSearchLoading || (archiveSearchQuery != qTrim && !archiveSearchFailed && !offline)
+                        if (searchPending && (searchRows.isEmpty() || archiveSearchQuery != qTrim)) {
                             items(4, key = { "arch-search-skel-$it" }) { i ->
                                 TaskRowSkeleton(i)
                                 HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
@@ -463,12 +471,12 @@ fun TaskListScreen(
                         } else {
                             rowItems(searchRows)
                             if (archiveSearchMore) item(key = "arch-search-more-${archiveSearchResults.size}") {
-                                LaunchedEffect(archiveSearchResults.size, query) { onArchiveSearch(query.trim(), false) }
+                                LaunchedEffect(archiveSearchResults.size, query) { onArchiveSearch(qTrim, false) }
                                 SkeletonRows(2)
                             }
                         }
                     } else {
-                    // First load (no list from Taskdesk yet): shadow rows in the shape of task rows.
+                    // First load (no list from Dreamshift yet): shadow rows in the shape of task rows.
                     if (!loaded && rows.isEmpty()) items(6, key = { "skeleton-$it" }) { i ->
                         TaskRowSkeleton(i)
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
@@ -923,6 +931,32 @@ private fun SystemNoticeBanner(
     }
 }
 
+/** The admins' Dreamshift network notice above the task list (ServerInfo.meshNotice, the web's banner and the iPhone's
+ *  MeshNoticeBanner): why the server has no network yet, with the command as a copy line, or once that it switched. */
+@Composable
+private fun MeshNoticeBanner(note: dev.taskdesk.mobile.ServerInfo.MeshNotice, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(p.surfaceStrong)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(note.title, color = if (note.command != null) p.warn else p.info, style = MaterialTheme.typography.labelLarge)
+            Text(note.text, color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
+            note.command?.let { Markdown("`$it`") }
+        }
+        IconButton(onClick = onClose) {
+            Icon(Icons.Filled.Close, contentDescription = if (note.command != null) tr("Not now") else tr("Close"), tint = p.inkMuted, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
 /** The task list as "Share to…" (SharePickerScreen.kt): what was shared on top, New task (`onNew`), Close. */
 class ListPick(val header: @Composable () -> Unit, val onCancel: () -> Unit)
 
@@ -970,7 +1004,7 @@ private fun SwipeRow(
             SwipeToDismissBoxValue.Settled -> null
         }
         if (a != null) act(t, a.first)
-        // The row snaps back; the Store takes it out of the list at once (hidden) until Taskdesk's list has the change.
+        // The row snaps back; the Store takes it out of the list at once (hidden) until Dreamshift's list has the change.
         false
     })
     Box {
@@ -1047,7 +1081,7 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A handover offered to me: the handover mark instead of the status mark (web/takeover.ts offeredToMe).
-        // Bots draw their round Taskdesk avatar with on-Bot status in the same slot so titles start at the same point.
+        // Bots draw their round Dreamshift avatar with on-Bot status in the same slot so titles start at the same point.
         if (offerFrom != null) {
             StatusMark(StatusKind.HANDOVER, size = IconSize.chat)
         } else if (t.bot != null) {

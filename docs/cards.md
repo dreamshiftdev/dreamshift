@@ -21,7 +21,7 @@ used 2, 1 and 2 times; only 21 % of to-dos get ticked while open to-dos blocked 
 | The agent's done card | **Done** (never "Finished") |
 | The agent's answers to the person's questions | plain chat messages (no panel, no sheet) |
 | Open to-dos of done cards, across chats | **Your to-dos** |
-| Split / merge / move / computer cards | **Taskdesk suggests** |
+| Split / merge / move / computer cards | **Dreamshift suggests** |
 
 ## Web and desktop app: one stream
 
@@ -42,7 +42,7 @@ happened. There is no pinned dock and no Questions column: the open card is the 
 - **Questions and answers** show in the chat like every message: the person's question (tagged "question only"), what
   the agent looked at, then its answer as plain text. An Explain click shows as a short message ("Explain “EU”").
 - **The open card folds once the person sends something while it stays open** (an Explain click, a question the agent only answered on a done card): it becomes one line at the end of the stream ("Done · <first
-  line>", the question, "Taskdesk suggests · …"), and the person's message and the agent's answer show right above it,
+  line>", the question, "Dreamshift suggests · …"), and the person's message and the agent's answer show right above it,
   so the person sees at once that it went out and then the answer. A click on the line (or a number key) shows the card
   whole again, until the next such message folds it again; a new card comes in open. An Explain folds it at once, before
   the service has the click. `sentAfterCard`/`cardFolded` in `web/dock.ts`, `FoldedOpenCard` in `web/Dock.tsx`; the
@@ -66,7 +66,7 @@ happened. There is no pinned dock and no Questions column: the open card is the 
 A chat has at most **one open card of its agent** (a decision stack is not such a card, see "Decision stack"). A new `ask_user` card replaces the earlier open one: the server
 closes it ("Replaced by a newer card.", `tools.ts`) and tells the agent, whose instructions say to put everything that
 still needs the person on the one new card. A done card closes open questions too. No client has tabs for several
-questions. "Taskdesk suggests" cards (merge, split, move,
+questions. "Dreamshift suggests" cards (merge, split, move,
 computer) are the app's own and wait behind an open question.
 
 A card also closes when the person answers it: an option, its field, or any message from the reply box while it is
@@ -87,8 +87,8 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
 `server/stackflow.ts`; tests `stack.test.ts`, `stackflow.test.ts`).
 
 - **One event** `stack` in the chat: `{title, cards[], closed?}`. Each card: `id` (the agent's, e.g. "pr-2059"),
-  question, context, links, options (the recommendation first, at most 9), `explain` and `risks` (plain words the agent
-  writes beforehand, shown on "?" without an agent turn), `after` (ids it waits for: it shows "waits for …" and can still
+  question, context (plain words from the start, with the risks: there is no separate explanation), links, options (the
+  recommendation first, at most 9), `after` (ids it waits for: it shows "waits for …" and can still
   be decided), `items` (a group card: several things decided together, the person may leave some out), `rev`, `state`,
   `decision`, `note`, `link`, `changed`.
 - **States:** open → decided (the person's pick) → running → done | failed (the agent's status). `back`: the agent
@@ -103,10 +103,16 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
   agent; also on the phone listener) is checked against `rev`: a card the agent changed since the person saw it answers
   409 with the new card. A card someone else decided first answers 409 with who and what. The next card shows at once.
 - **Skip** (S, `option: -1`): the card is done for the person without an option ("Skipped"); Undo (Z) opens it again.
-  Instructions written on a waiting card are sent the same way, as the whole answer ("Instructions only", the note
+  Text the person typed for the card in the reply box goes with Skip as the whole answer ("Instructions only", the note
   says what to do), so a card handed to its own chat never comes back. ← and → only move between the cards.
+- **Typing for a card:** a card has no text field of its own. "Question or instructions" (⌘I, Ctrl+I) and an option's
+  "?" point the chat's reply box at the card (a chip above the text says where it goes, × or esc writes a normal message
+  again, `web/cardtarget.ts`). ↵ sends the text as a question on the card (`stack-ask`): the next card shows, this one
+  comes back with the agent's answer. An option or Skip picked while text waits takes it along as the note. Once every
+  card is decided, "Question on the stack" does the same for the stack. Older cards with `explain` and `risks` show them
+  under the context.
 - **To the agent:** picks go out 5 s after the newest one (`GRACE_MS`), at most 15 s after the oldest waiting one
-  (`BUNDLE_MAX_MS`), several in one message (`decisionsText`), as Taskdesk's own message: live into a running turn
+  (`BUNDLE_MAX_MS`), several in one message (`decisionsText`), as Dreamshift's own message: live into a running turn
   (Claude Code), else it starts the next turn (Codex and Antigravity get it at the turn's end). The chat shows its first
   line, "Decisions: pr-2059 Merge · …". Each card's block names the picked option and, word for word, its description
   and reply when they say more than the label (bots put the approved text there, e.g. a Slack draft; the pick keeps
@@ -132,7 +138,8 @@ the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
   aAt?, media?, fromChat?}`. `option` is the index of the option or next step; none means the whole card. No `a` yet:
   the agent has not answered.
 - **Asking:** "?" next to an option or a next step opens a small field under it (⌥1–9 on the web); ↵ sends, an empty ↵
-  sends the default "Explain … before I decide." A stack card also has Custom Instructions (⌘I on the web; Ask on the phone apps) for the whole card: ↵ on a waiting card sends them as its answer (a Skip with the note, see "Decision stack"), on a decided card as a question; with an option picked they go along as its note. Calls:
+  sends the default "Explain … before I decide." On a decision stack card the "?" and "Question or instructions" use the
+  chat's reply box instead (see "Typing for a card" under "Decision stack"). Calls:
   `explain {cardId, index, text?}` (ask and done cards; an old client without `text` gets the default question) and
   `stack-ask {stack, card, text, index?}`; both are person-only, also on the phone listener.
 - **To the agent:** the person's text as a message with `explain` (it answers no card, the chat stays where it is, a
@@ -153,14 +160,14 @@ the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
 On the iPhone, the one place in a chat that needs the person: pinned between the chat and the reply box (on the web the open card is the last thing in the chat instead, see above). It shows, in this order:
 
 1. the open question cards of the agent (`ask`, not answered, not closed, not `deciding`, no `proposal`);
-2. else an open proposal (`ask` with `proposal`) as a compact "Taskdesk suggests" card;
+2. else an open proposal (`ask` with `proposal`) as a compact "Dreamshift suggests" card;
 3. else the open done card: the newest `done` event that no person message (other than a question only, mode `wait`, or
    an Explain) came after, and whose next step was not chosen;
 4. else nothing (no card is open).
 
 - Only one question card is open (see "One open card"): no tabs. Old data with several open questions shows the
   newest, then the next after an answer.
-- **iPhone: the dock sits between the chat and the reply box** (`ios/Taskdesk/Dock.swift`). It is as tall as its card, up to right below the navigation bar, and scrolls inside when the card is longer. The ↓ in the card's head folds the dock to one line ("Needs you · <question>", "Done · <summary>"); the ↑ on that line opens it again. A new card comes in open. The question's context and the Done summary always show whole.
+- **iPhone: the dock sits between the chat and the reply box** (`ios/Dreamshift/Dock.swift`). It is as tall as its card, up to right below the navigation bar, and scrolls inside when the card is longer. The ↓ in the card's head folds the dock to one line ("Needs you · <question>", "Done · <summary>"); the ↑ on that line opens it again. A new card comes in open. The question's context and the Done summary always show whole.
 - Answered and closed cards leave the dock. In the chat they stay where they were, folded to the question and the
   pick with the note (or "You replied below", or "No longer needed · reason"); a tap unfolds them.
 - **The reply box answers the open card** (send its `askId`), also with a side question (see "One open card").
@@ -189,20 +196,20 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
   Next / Submit), without the keys.
 - **Next-step box** (`offer` on ask_user; web for now): one optional follow-up as a small box like Claude's: the
   recap (`context`, muted), the question, the action as the primary button (⌘↵, 1) and "Not now" (2, and the ×),
-  which Taskdesk adds and which tells the agent no. The orchestrator never answers it. Phones show it as a normal card.
+  which Dreamshift adds and which tells the agent no. The orchestrator never answers it. Phones show it as a normal card.
 
 ### Cards that close by themselves (sign-ins)
 
-A card that waits for a step Taskdesk can check answers itself once the step worked, so the person does not have to
+A card that waits for a step Dreamshift can check answers itself once the step worked, so the person does not have to
 come back and click "Signed in" or "Done" (`server/cardwatch.ts`). The card's own button stays as the fallback.
 
 - `watch` (ask_user): a shell command that exits 0 once the step worked (`gh auth status`, a curl with the new key, a
-  token file). Taskdesk runs it as the person in the chat's folder every 10 s for 3 h while the card is open (20 s per
+  token file). Dreamshift runs it as the person in the chat's folder every 10 s for 3 h while the card is open (20 s per
   run; only for chats on this machine, other places are refused at the call).
-- `browser` (ask_user, server): Taskdesk watches the chat's server-browser tab. Once it showed the card's page or a
+- `browser` (ask_user, server): Dreamshift watches the chat's server-browser tab. Once it showed the card's page or a
   sign-in page (identity providers, login, consent and 2FA pages) and then stays off them for two checks in a row (a
   callback or "success" page counts as off), the sign-in is through.
-- Neither given: Taskdesk derives a watch from the card itself for steps it can check, and only fires on a positive
+- Neither given: Dreamshift derives a watch from the card itself for steps it can check, and only fires on a positive
   check. Never for a card that asks for a choice or values: one with options, a form (`fields`), several pages
   (`more`), a request for a written answer (`input`), a next-step offer, tick boxes (`multi`) or an approval.
   - `taskdesk secret set [--service S] NAME` as every command on the card: the key is stored or replaced after the
@@ -212,18 +219,18 @@ come back and click "Signed in" or "Done" (`server/cardwatch.ts`). The card's ow
     missing (or failing two reads in a row) while the card was open and works now with all its keys stored, or its key
     was stored since and none is missing;
   - an AI provider sign-in (its own sign-in command on the card, or a link to Settings › AI providers and its name):
-    the provider was seen not signed in while the card was open and is now, read from Taskdesk's account and key
-    lists only (no key value, no network). Sign-ins Taskdesk cannot see that way (Codex with ChatGPT, Antigravity
+    the provider was seen not signed in while the card was open and is now, read from Dreamshift's account and key
+    lists only (no key value, no network). Sign-ins Dreamshift cannot see that way (Codex with ChatGPT, Antigravity
     with Google, ACP agents) need the agent's own `watch`;
   - a sign-in link on the card (server): the chat's server-browser tab was on that site's sign-in page and then left
     the sign-in pages, as with `browser`.
-- Either way the card is answered and the agent gets a message that says what Taskdesk saw; it checks the result and
+- Either way the card is answered and the agent gets a message that says what Dreamshift saw; it checks the result and
   goes on, or puts the card up again.
 
 ### Approval cards (passkey)
 
 A card with `approval` ({url, label, check, expires | minutes}, ask_user; `server/approval.ts`) waits for the person's passkey on a page of
-another site: a production guard, a release OK, a shell window. The passkey belongs to that page's origin, so Taskdesk
+another site: a production guard, a release OK, a shell window. The passkey belongs to that page's origin, so Dreamshift
 cannot sign itself; the page opens in a window of its own on the device the person uses.
 
 - Head "Needs your passkey" with a lock. A box: "<label> waits for your passkey", one button **Approve with passkey**
@@ -231,16 +238,16 @@ cannot sign itself; the page opens in a window of its own on the device the pers
   the recommendation): the fallback when there is no `check` or it is slow.
 - Where the page opens: web in a browser: a popup window (`web/approval.ts`); desktop app: a small Chrome app window
   (`electron/approval.cjs`: Electron has no iCloud Keychain passkeys for other sites, Chrome has; Apple's sign-in sheet,
-  ASWebAuthenticationSession, hands the page to the default browser too). Chrome opens it behind the Taskdesk window,
+  ASWebAuthenticationSession, hands the page to the default browser too). Chrome opens it behind the Dreamshift window,
   so the app raises it (`frontScript`) and first closes a window of the same request from an earlier click; iPhone: Safari's
   in-app view as a sheet (`ApprovalButton` in `Dock.swift`, SFSafariViewController: Safari's passkeys for that origin).
   The card shows on every device, so the person approves where they are.
-- Closes by itself: while the card is open Taskdesk asks `check` (every 5 s for 3 h, then every minute); a 2xx answers the card
+- Closes by itself: while the card is open Dreamshift asks `check` (every 5 s for 3 h, then every minute); a 2xx answers the card
   (`approval.done`), the agent gets a message and goes on, and the window this device opened closes again (desktop app: the
   Chrome window on that page; iPhone: the sheet). The folded card reads "✓ Approved with your passkey".
 - The site's request has a life of its own (a production guard's shell request lasts an hour), and a card tapped later
   would open a page with nothing to approve. The agent gives `expires` (ISO time) or `minutes` when the site says how long
-  a request lasts, and a `check` that answers **410 Gone** says the request ended. Taskdesk then marks the card
+  a request lasts, and a `check` that answers **410 Gone** says the request ended. Dreamshift then marks the card
   `approval.expired` (an activity row, no message to the agent: a new request now would run out too while nobody looks).
   The card stays open; every client turns the passkey button off and says "The request expired at 09:00", and the
   window this device opened closes. Every approval card has a second option **New request** (also without `expires` or
@@ -268,9 +275,9 @@ cannot sign itself; the page opens in a window of its own on the device the pers
   question or an Explain does **not** close it: it stays open, folded to its line below the answer (see "The open card
   folds" above).
 
-### Taskdesk suggests (proposals)
+### Dreamshift suggests (proposals)
 
-A compact card in the dock: icon, "Taskdesk suggests", the question (up to 3 lines), for a bug offer the first line of
+A compact card in the dock: icon, "Dreamshift suggests", the question (up to 3 lines), for a bug offer the first line of
 its context (2 lines), then the buttons: the first option as the main button, the last one (Not now, Keep separate,
 Stay here) quiet on the right, options marked `more` in a ⋯ menu (`proposalButtons` in `web/dock.ts`). Every option keeps
 its key 1–9 on the web, also the ones in the menu. No Explain, no note. After a choice the client shows what happened ("Split into its own chat", "Merged").
@@ -293,9 +300,10 @@ Answer cards are gone):
   card does not hold (often nothing). A question the person asked is answered in the chat first; the card then holds
   only what comes next;
 - a plain-text turn after a message that asked something (a `?`, or an Explain click) waits under Needs you at once,
-  with no orchestrator: its open question or done card stays, else as a reply (`runner.ts`);
+  with no orchestrator: its open question or done card stays, else as a reply (`runner.ts`). An order sent while the
+  agent answers a question ends the way back, and the turn is judged like any other;
 - any other plain-text stop still goes to the orchestrator, which is told that plain text is a normal reply: it sends
-  the agent on only when it clearly stopped in the middle of work. When it escalates, Taskdesk puts up no card of its
+  the agent on only when it clearly stopped in the middle of work. When it escalates, Dreamshift puts up no card of its
   own: the text waits as a reply;
 - the reply box sends `continue`;
 - whenever the agent is idle (the chat waits for the person, whatever its last turn was: a reply, also one that asks
@@ -374,10 +382,10 @@ A chat that waits for a usage limit, an expired Claude login, a failed turn or a
 with `limitLogin`, `limitFailed` or `limitRemoved`) shows one row at the end of the chat, on the web and in the phone
 apps: "The Claude account hit its usage limit. Switch the account and the chat goes on." with **Switch account**, or
 "The Claude login expired. Sign in again (or switch the account), then reply to go on." with **Sign in again**. After a
-failed turn it says "{provider} could not finish the turn. Taskdesk goes on when another subscription has room." and
-the chat list row shows "!" and "Turn failed"; for a removed provider (only when no close replacement is ready: `replaceRemoved` in `runner.ts` first moves the chat to another provider of the same kind, then of the same engine where Taskdesk may switch by itself, keeping model and effort) "{provider} was removed. Pick another model to go
+failed turn it says "{provider} could not finish the turn. Dreamshift goes on when another subscription has room." and
+the chat list row shows "!" and "Turn failed"; for a removed provider (only when no close replacement is ready: `replaceRemoved` in `runner.ts` first moves the chat to another provider of the same kind, then of the same engine where Dreamshift may switch by itself, keeping model and effort) "{provider} was removed. Pick another model to go
 on." and the row keeps the gauge with "No model". The web opens ⇧A; the phone apps open their account list: "Use this account" puts it first
-(`POST /api/accounts/switch`), "Sign in again" on a rejected login starts Taskdesk's automatic re-login
+(`POST /api/accounts/switch`), "Sign in again" on a rejected login starts Dreamshift's automatic re-login
 (`POST /api/accounts/:id/relogin`, shared server). These two are the only account changes the phone may make
 (`allowed` in `server/mobile.ts`).
 
@@ -395,4 +403,4 @@ on." and the row keeps the gauge with "No model". The web opens ⇧A; the phone 
 
 ### Decision stack on the web
 
-`web/Stack.tsx` draws the stack's waiting card as the last thing in the chat (`OpenCards` in `Dock.tsx`, when no question card is open; `dockOf` in `web/dock.ts` picks it with `openStackOf`), with a compact footer (`Explain` W, `Custom Instructions` ⌘I (Ctrl+I), `Undo` Z once a card of the stack is decided, and `Overview` B on the left, `Back` ← and `Skip` → on the right) and the card state squares below it. Keys: 1–9 pick (the server checks `rev`), W the prepared plain words and risks, ⌘I (Ctrl+I) custom instructions (↵ sends them to the agent, or picking an option attaches them as a note; ⌘I again closes the field and empties it, so no hidden text goes with a pick; the options say "+ instructions" while the open field has text). The iPhone and Android apps have the same `Custom Instructions` button in the card's foot, with the same field, Send and attach rules, → the next card and ← the previous card (including decided cards, wrapping at both ends), B the overview of every card with its state, Z undoes the last pick (`record` in `web/undo.ts`). Skip moves a waiting card to the end of the queue used after a pick. The focused side-panel tabs keep their arrow navigation. While the stack is open, Next chat in a toast remains a button. Where the stack was put up, the chat shows one line with the counts (`StackRow`), a click shows the overview. The order rules are `web/stack.ts`, with the cases in `web/stack.cases.json` that the phone apps run too.
+`web/Stack.tsx` draws the stack's waiting card as the last thing in the chat (`OpenCards` in `Dock.tsx`, when no question card is open; `dockOf` in `web/dock.ts` picks it with `openStackOf`). Under the options, centred and the same on the web, the iPhone and Android: the two fixed actions "Question or instructions" (⌘I) and Skip (S) in the app's normal buttons (a decided card shows "Change answer" instead of Skip; once every card is decided only "Question on the stack"); then ← (36 px), one 28 px tile per card and → (the tiles: the number while it waits, grey once decided, yellow "…" while it runs, green ✓ done, red ! failed, a blue frame when it came back or waits for an answer, a black frame for the card on screen; a click shows that card, many tiles scroll sideways); then one status line ("Card 2 of 5 · 3 wait · 1 running"), with "Sends in 4 s" and Send now (⇧↵) while picks wait out their 5 s. Keys: 1–9 pick (the server checks `rev`), ⌘↵ the first option, ⌥1–9 a question on an option, → the next card and ← the previous one (including decided cards, wrapping at both ends), Z undoes the last pick (`record` in `web/undo.ts`), esc on a decided card goes back to the next open one. There is no Explain, no overview and no text field on the card: every text goes into the reply box. Skip moves a waiting card to the end of the queue used after a pick. The focused side-panel tabs keep their arrow navigation. Where the stack was put up, the chat shows one line with the counts (`StackRow`), a click shows every card with its answer and opens each in full. The order rules are `web/stack.ts`, with the cases in `web/stack.cases.json` that the phone apps run too.

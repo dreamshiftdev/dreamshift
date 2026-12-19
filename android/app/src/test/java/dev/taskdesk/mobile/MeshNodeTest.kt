@@ -281,4 +281,72 @@ class MeshNodeTest {
         withTimeout(2_000) { while (MeshNode.secretFor(a) != null) delay(10) }
         assertEquals(1, fake.stops)
     }
+
+    /** When Headscale says this device was removed, StartException sets both left and removed so requests stop at once. */
+    @Test
+    fun removedNodeErrorMarksStartExceptionRemoved() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.stop()
+        fake.failWith = "meshclient: device removed from the network"
+        try {
+            MeshNode.ensure(a, null)
+            fail("expected removed StartException")
+        } catch (e: MeshNode.StartException) {
+            assertTrue(e.left)
+            assertTrue(e.removed)
+        }
+    }
+
+    /** `api.mesh()` appends `?self=<node IP>` and a 502 `X-Taskdesk-Net-Error: removed` fails once without retrying. */
+    @Test
+    fun apiMeshSendsSelfIPAndHandlesRemoved502() = runBlocking {
+        val srv = java.net.ServerSocket(0, 0, java.net.InetAddress.getByName("127.0.0.1"))
+        val p = srv.localPort
+        val seenPaths = mutableListOf<String>()
+        var mode = "mesh"
+        val worker = Thread {
+            try {
+                while (!srv.isClosed) {
+                    val s = srv.accept()
+                    val first = s.getInputStream().bufferedReader().readLine().orEmpty()
+                    val reqPath = first.split(" ").getOrNull(1).orEmpty()
+                    synchronized(seenPaths) { seenPaths += reqPath }
+                    val resp = if (mode == "mesh") {
+                        val body = """{"on":true,"devices":[]}"""
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+                    } else {
+                        "HTTP/1.1 502 Bad Gateway\r\nX-Taskdesk-Net-Error: removed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    }
+                    s.getOutputStream().write(resp.toByteArray())
+                    s.close()
+                }
+            } catch (_: Exception) {}
+        }.apply { isDaemon = true; start() }
+        try {
+            fake.port = p - 1
+            MeshNode.ensure(a, "k")
+            val api = dev.taskdesk.mobile.api.Api(Pairing("taskdesk", 5272, "t".repeat(48), a))
+            api.mesh()
+            assertEquals("/api/mesh?self=100.64.0.9", synchronized(seenPaths) { seenPaths.last() })
+
+            val gotRemoved = kotlinx.coroutines.CompletableDeferred<MeshLink>()
+            val collector = launch(Dispatchers.IO) {
+                MeshNode.deviceRemoved.collect { if (!gotRemoved.isCompleted) gotRemoved.complete(it) }
+            }
+            mode = "removed"
+            val before = synchronized(seenPaths) { seenPaths.size }
+            try {
+                api.mesh()
+                fail("expected removed ApiException")
+            } catch (e: dev.taskdesk.mobile.api.ApiException) {
+                assertTrue(e.removed)
+            }
+            assertEquals("must not retry after removed", before + 1, synchronized(seenPaths) { seenPaths.size })
+            assertEquals(a, withTimeout(2_000) { gotRemoved.await() })
+            collector.cancel()
+        } finally {
+            srv.close()
+            worker.join(500)
+        }
+    }
 }

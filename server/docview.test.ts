@@ -214,6 +214,11 @@ test('the note over a cut table counts the columns of the file, not the empty on
   assert.match(delimitedPage('w.csv', wide, ',', ''), / and 200 columns of 1 × 250\./);
 });
 
+test('CSV preview keeps a final quoted empty field without adding a row after a line break', () => {
+  assert.deepEqual(parseDelimited('ok\n""', ','), [['ok'], ['']]);
+  assert.deepEqual(parseDelimited('ok\n', ','), [['ok']]);
+});
+
 test('CSV and TSV previews read the UTF-16 byte order mark before splitting rows and columns', async () => {
   const csv = Buffer.from('\uFEFFCity;Note\r\nLondon;"£1,200, paid, shipped"\r\n', 'utf16le');
   const tsv = Buffer.from('\uFEFFCity\tNote\r\nLondon\t£1,200, paid, shipped\r\n', 'utf16le').swap16();
@@ -222,12 +227,28 @@ test('CSV and TSV previews read the UTF-16 byte order mark before splitting rows
   assert.deepEqual(populatedPreviewRows(await documentPage('tsv', 'cities.tsv', tsv, '')), rows);
 });
 
+test('a CSV that is not UTF-8 reads as Windows-1252, as Excel on Windows saves it (#4719)', async () => {
+  const csv = Buffer.from('Name;Ort;Betrag\r\nMüller;Köln;12,50 \x80\r\n', 'latin1');
+  assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'kunden.csv', csv, '')), [['Name', 'Ort', 'Betrag'], ['Müller', 'Köln', '12,50 €']]);
+});
+
 test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
   const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';
   assert.equal(guessSep(csv), ';');
   const rows = populatedPreviewRows(await documentPage('csv', 'prices.csv', Buffer.from(csv), ''));
   assert.deepEqual(rows[0], ['Price', 'Tax', 'Total']);
   assert.deepEqual(rows[1], ['10,00', '1,10', '11,10']);
+});
+
+test('CSV preview ignores a partial final record when guessing the separator', async () => {
+  const longAmount = `30,${'0'.repeat(4100)}`;
+  const csv = `Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n${longAmount};3,30;33,30`;
+  assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'prices.csv', Buffer.from(csv), '')), [
+    ['Price', 'Tax', 'Total'],
+    ['10,00', '1,10', '11,10'],
+    ['20,00', '2,20', '22,20'],
+    [longAmount, '3,30', '33,30'],
+  ]);
 });
 
 test('CSV preview ignores quoted separators when the sample ends inside a cell', async () => {
@@ -387,9 +408,9 @@ test('pptx: slides in order, placeholders placed by the layout, text sizes, pict
 });
 
 test('docx: a viewer page that lays the document out in the page, from the libraries under the token', () => {
-  const html = docxPage('r<x>.docx', '/preview/T/_taskdesk/', '');
-  assert.ok(html.includes('src="/preview/T/_taskdesk/docx/dist/docx-preview.min.js"'));
-  assert.ok(html.includes('src="/preview/T/_taskdesk/jszip/dist/jszip.min.js"'));
+  const html = docxPage('r<x>.docx', '/preview/T/_dreamshift/', '');
+  assert.ok(html.includes('src="/preview/T/_dreamshift/docx/dist/docx-preview.min.js"'));
+  assert.ok(html.includes('src="/preview/T/_dreamshift/jszip/dist/jszip.min.js"'));
   assert.ok(html.includes('r&lt;x&gt;.docx') && !html.includes('r<x>.docx'));
   assert.ok(html.includes('id="zoom"') && html.includes('wireZoom('));
 });

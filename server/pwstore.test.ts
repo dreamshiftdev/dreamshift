@@ -1,4 +1,4 @@
-// Taskdesk's own password manager (pwstore.ts): vault levels, sealed fields, the website-login wiring, agent changes.
+// Dreamshift's own password manager (pwstore.ts): vault levels, sealed fields, the website-login wiring, agent changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -125,7 +125,7 @@ test('a name a connected vault uses already is refused', () => {
   assert.throws(() => pw.createVault(P, { name: 'Work', level: 'free' }), /connected vault/);
 });
 
-test("another manager's vault never takes a Taskdesk vault's name, and the Taskdesk vault keeps working", () => {
+test("another manager's vault never takes a Dreamshift vault's name, and the Dreamshift vault keeps working", () => {
   const v = pw.createVault(P, { name: 'Shared', level: 'free' });
   assert.throws(() => sl.putVault(P, { name: 'Shared', account: 'x', tier: 'free', token: `ops_${'S'.repeat(60)}` }), /already set up/);
   assert.equal(sl.vaultsOf(P).find((x) => x.slug === v.slug)?.manager, 'taskdesk');
@@ -167,7 +167,7 @@ test("an agent's import only adds: an item already there stays as it is", () => 
   assert.equal(pw.revealItem(P, v.slug, pw.itemsOf(P, v.slug)[0].id).password, 'one');
 });
 
-test("the Mac's item-vault sync never takes a Taskdesk vault's name", () => {
+test("the Mac's item-vault sync never takes a Dreamshift vault's name", () => {
   pw.createVault(P, { name: 'Family', level: 'never' });
   assert.ok(!sl.vaultsOf(P).some((x) => x.slug === 'family'), 'a never vault is not a website-login vault');
   sl.syncItemVaults(P, [{ name: 'Family', account: 'x', index: [] }]);
@@ -219,7 +219,7 @@ test('the phone reads and changes a vault itself: its keep copy opens the key, i
   assert.throws(() => pw.setLevel(P, v.slug, 'free'), /Only your phone/);
   assert.equal(pw.setLevel(P, v.slug, 'free', token).level, 'free');
   assert.equal(pw.revealItem(P, v.slug, it.id).password, NEW);
-  // The cases the iPhone's own tests open with CryptoKit (ios/TaskdeskTests/PasswordVaultTests.swift).
+  // The cases the iPhone's own tests open with CryptoKit (ios/DreamshiftTests/PasswordVaultTests.swift).
 });
 
 test('pwfield.cases.json (opened by the iPhone tests): the keep box gives the token, its key opens the field', () => {
@@ -298,7 +298,7 @@ test('re-import and move keep fields the source lacks, while manual clear remove
   assert.equal(pw.revealItem(P, v.slug, id).notes, undefined);
 });
 
-test('keep in sync: a password changed in Taskdesk stays until that field changes in the connected vault', async () => {
+test('keep in sync: a password changed in Dreamshift stays until that field changes in the connected vault', async () => {
   const { _setManager } = await import('./pwmanagers.ts');
   const meta = { id: 'a'.repeat(26), title: 'Shop', hosts: ['shop.example.com'] };
   const secrets: Record<string, string> = { username: 'ann', password: 'old' };

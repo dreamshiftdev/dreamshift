@@ -14,7 +14,7 @@ import {
 } from './release-lib.mjs'
 import { parseInfo } from './desktop-files.mjs'
 
-export const REPO = process.env.GITHUB_REPOSITORY || 'taskdeskdev/taskdesk'
+export const REPO = process.env.GITHUB_REPOSITORY || 'dreamshiftdev/dreamshift'
 export const BRANCH = process.env.RELEASE_BRANCH || 'master'
 
 /** Validates a branch passed to planBeta/planStable: default BRANCH (master) or a hotfix release/X.Y branch. */
@@ -226,10 +226,17 @@ export function canaryStatus({ branch = BRANCH, commitSha = null, reportPath, ma
   }
   let commitStatus = commitSha ? canaryCommitStatus(commitSha) : null
   if (!commitStatus) {
-    for (const c of branchCommits(15, branch)) {
-      if (c.sha === commitSha) continue
-      commitStatus = canaryCommitStatus(c.sha)
-      if (commitStatus) break
+    // Look back by time, not by count: the merge queue can land dozens of commits a day.
+    // A run inside the window tested the branch head of its moment: a commit from inside the window,
+    // or the newest one from before it (nothing merged since), so the walk stops after that one.
+    const since = Date.now() - maxAgeHours * 3600_000
+    for (const c of branchCommits(100, branch)) {
+      const older = c.date && Date.parse(c.date) < since
+      if (c.sha !== commitSha) {
+        commitStatus = canaryCommitStatus(c.sha)
+        if (commitStatus) break
+      }
+      if (older) break
     }
   }
   const issues = openIssues('chat-canary')
@@ -240,19 +247,19 @@ export function canaryStatus({ branch = BRANCH, commitSha = null, reportPath, ma
 export const CHROME_DIR = 'chrome-extension/extension/'
 
 /** The beta store item's id (CHROME_BETA_ID in server/chromestore.ts at the commit): '' while it does not exist. */
-const chromeBetaId = (sha) => /CHROME_BETA_ID = '([a-p]{32})'/.exec(fileAt('server/chromestore.ts', sha) ?? '')?.[1] ?? ''
+const chromeBetaId = (sha) => /CHROME_BETA_ID(?:\s*:\s*string)?\s*=\s*'([a-p]{32})'/.exec(fileAt('server/chromestore.ts', sha) ?? '')?.[1] ?? ''
 
 /**
  * The Chrome extension of a promotion (release-lib chromeItems): { items: [{ item, version, since }], zip }, items
  * empty when no store item gets a new package (the release still carries the file).
  */
-export function chromeOn(sha, tags, to, taskdeskVersion) {
+export function chromeOn(sha, tags, to, dreamshiftVersion) {
   if (!fileAt(`${CHROME_DIR}manifest.json`, sha)) return null
   const items = chromeItems({
-    to, taskdeskVersion, tags, betaItem: !!chromeBetaId(sha),
+    to, dreamshiftVersion, tags, betaItem: !!chromeBetaId(sha),
     changedSince: (from) => filesBetween(from, sha).some((f) => f.startsWith(CHROME_DIR)),
   })
-  return { items, zip: `chrome-extension-${taskdeskVersion.replace(/^v/, '')}.zip` }
+  return { items, zip: `chrome-extension-${dreamshiftVersion.replace(/^v/, '')}.zip` }
 }
 
 /** The changed file names between two commits (GitHub lists up to 300; enough to tell whether a folder changed). */
@@ -455,7 +462,7 @@ export function planText(p, dryRun) {
     : 'Android: channel stays on its current build.')
   out.push(p.desktop ? `Desktop app: ${p.desktop.tag} → its files on ${p.tag ?? 'the release'} (the ${p.to} channel)${p.to === 'stable' ? ', the download links and the apt/dnf repositories' : ''}`
     : 'Desktop app: no build on this commit, skipped.')
-  const chromeItemsText = (p.chrome?.items ?? []).map((i) => `${i.item === 'beta' ? 'Taskdesk Beta' : 'Taskdesk'} ${i.version}`).join(' and ')
+  const chromeItemsText = (p.chrome?.items ?? []).map((i) => `${i.item === 'beta' ? 'Dreamshift Beta' : 'Dreamshift'} ${i.version}`).join(' and ')
   out.push(chromeItemsText ? `Chrome extension: ${chromeItemsText} → the Chrome Web Store (live once approved); the file ${p.chrome.zip} on the release`
     : 'Chrome extension: unchanged, the store items keep their versions; its package goes on the release too.')
   if (p.to === 'stable' && p.ios) out.push('Check first: the selected iPhone build passed Public Beta review.')

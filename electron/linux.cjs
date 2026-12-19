@@ -10,6 +10,7 @@
 //     who turned it off in their desktop's settings (Hidden=true or X-GNOME-Autostart-enabled=false) keeps it off.
 'use strict';
 
+const { SCHEMES, canonicalLink, isAppLink } = require('./deeplink.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -42,7 +43,7 @@ function desktopEntry({ exec, icon = 'taskdesk', autostart = false }) {
   const lines = [
     '[Desktop Entry]',
     'Type=Application',
-    'Name=Taskdesk',
+    'Name=Dreamshift',
     'GenericName=Background agents',
     'Comment=Background Claude Code agents that work until they are done or need you',
     `Exec=${execQuote(exec)}${autostart ? '' : ' %U'}`,
@@ -52,7 +53,8 @@ function desktopEntry({ exec, icon = 'taskdesk', autostart = false }) {
     'StartupWMClass=taskdesk',
   ];
   if (autostart) lines.push('X-GNOME-Autostart-enabled=true');
-  else lines.push('MimeType=x-scheme-handler/taskdesk;', 'StartupNotify=true');
+  // Both names of the scheme (deeplink.cjs).
+  else lines.push(`MimeType=${SCHEMES.map((s) => `x-scheme-handler/${s};`).join('')}`, 'StartupNotify=true');
   return `${lines.join('\n')}\n`;
 }
 
@@ -70,7 +72,8 @@ function autostartPlan(existing, exec) {
 
 /** The taskdesk:// address the app was started with (the desktop opens a link with it), else null. */
 function protocolUrl(argv) {
-  for (const a of argv || []) if (/^taskdesk:\/\//i.test(String(a))) return String(a);
+  // Either name of the scheme (deeplink.cjs); the handlers read its taskdesk:// form.
+  for (const a of argv || []) if (isAppLink(a)) return canonicalLink(a);
   return null;
 }
 
@@ -137,12 +140,16 @@ function integrate({ kind, icon, env = process.env, home = os.homedir(), log = (
       if (!same) {
         fs.mkdirSync(path.dirname(iconFile), { recursive: true });
         fs.writeFileSync(iconFile, png);
+        log('icon', iconFile);
+        // A new picture under the same name (the Taskdesk ring before, #5174): the dock and the app grid read the
+        // theme's cache, so they show it only once that is made again. No gtk-update-icon-cache: harmless.
+        run('gtk-update-icon-cache', ['-q', '-t', '-f', path.join(dirs.data, 'icons', 'hicolor')], () => {});
       }
     }
     if (writeIfChanged(path.join(apps, DESKTOP_ID), desktopEntry({ exec, icon: 'taskdesk' }))) {
       log('menu entry', path.join(apps, DESKTOP_ID));
       run('update-desktop-database', [apps], () => {});
-      run('xdg-mime', ['default', DESKTOP_ID, 'x-scheme-handler/taskdesk'], () => {});
+      for (const s of SCHEMES) run('xdg-mime', ['default', DESKTOP_ID, `x-scheme-handler/${s}`], () => {});
     }
   } catch (err) {
     log('menu entry failed', err?.message || err);

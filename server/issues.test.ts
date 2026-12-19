@@ -243,6 +243,7 @@ test('a task a person starts gets its issue; it follows the task: title, folder 
 
   const t3 = store.createTask({ prompt: 'Quick question', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   const i3 = issues.issueForTask('ann', t3)!;
+  issues.updateIssue({ person: 'ann', agent: true }, i3.id, { title: 'Answer a quick question' });
   store.deleteTask(t3.id);
   assert.equal(issues.findIssue('ann', i3.id), undefined, 'an issue Taskdesk made goes with its task');
 
@@ -447,6 +448,15 @@ test('the Linear import: statuses, keys, labels, people by email; again only the
   assert.equal(issues.importIssues('ann', [a]).skipped, 1, 'again: skipped');
   const next = issues.addIssue(bob, { title: 'After the import', group: 'Linedesk' });
   assert.equal(next.key, 'LIN-389', 'new ones go on after the highest imported number');
+});
+
+test('an import never shares a private group it matches by key or name', () => {
+  const own = issues.addGroup('ann', { name: 'Phoenix', shared: false, key: 'PHX' });
+  const secret = issues.addIssue(ann, { title: 'Private plan', group: own.id });
+  const imp = (id: string, team: { key: string; name: string }) => ({ ext: { linear: id }, key: `${team.key}-1`, text: 'Imported', status: 'todo' as const, priority: 0, labels: [], group: team, assignee: null, at: 1 });
+  issues.importIssues('ann', [imp('lin-phx-1', { key: 'PHX', name: 'Platform' }), imp('lin-phx-2', { key: 'OTH', name: 'phoenix' })]);
+  assert.equal(issues.listIssues('ann').groups.find((g) => g.id === own.id)?.shared, false);
+  assert.equal(issues.findIssue('bob', secret.id), undefined, 'Bob still does not see it');
 });
 
 test('agentTodos: an agent cannot restore a removed personal to-do by sending assignee: agent', async () => {

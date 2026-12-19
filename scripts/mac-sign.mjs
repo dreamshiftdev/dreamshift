@@ -13,7 +13,7 @@
 // 3. Notarization of the app (zip, `xcrun notarytool submit --wait` with the App Store Connect API key: ASC_KEY_P8_B64,
 //    ASC_KEY_ID, ASC_ISSUER_ID), then `xcrun stapler staple` on it.
 // 4. Taskdesk-<arch>.dmg (the stapled app and a link to /Applications), signed, notarized and stapled too. Its Finder
-//    window is laid out (DMG_LAYOUT: "Drag Taskdesk into Applications" on assets/dmg/background.png and @2x, the app
+//    window is laid out (DMG_LAYOUT: "Drag Dreamshift into Applications" on assets/dmg/background.png and @2x, the app
 //    left, the folder right, a fixed window) by dmgbuild (makeDmg). Not for `universal`: that app only exists as the
 //    bridge for installed apps of the earlier universal releases.
 // 5. Taskdesk-darwin-<arch>.zip (the stapled app, `ditto`) and its feed RELEASES-darwin-<arch>.json: the update of the
@@ -32,7 +32,7 @@
 //    other program can use it. Without the profile it is signed like the rest (no group: its key stays in the key
 //    file, and approvals on that computer need the Computer guard). Arm64 and x64 also publish the signed helper on its
 //    own, TaskdeskLogins-<stamp>-darwin-<arch>.zip (stamp: the first 12 hex of native/loginskey.swift's SHA-1, what
-//    install.sh compares), so a computer that runs Taskdesk from a checkout uses the same signed helper.
+//    install.sh compares), so a computer that runs Dreamshift from a checkout uses the same signed helper.
 //
 // The pure parts (argument lists, parsers, the order, the feed) are exported and tested in scripts/mac-sign.test.mjs.
 import { spawnSync } from 'node:child_process';
@@ -41,7 +41,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DMG_FORMAT } from './desktop-mac.mjs';
+import { DMG_FORMAT, DMG_VOLUME, DMG_VOLUME_ICON } from './desktop-mac.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -198,7 +198,7 @@ export const DMG_LAYOUT = {
 export function dmgSpec({ app, background, icon, layout = DMG_LAYOUT }) {
   const name = path.basename(app);
   return {
-    title: 'Taskdesk',
+    title: DMG_VOLUME,
     icon,
     background,
     'icon-size': layout.iconSize,
@@ -326,7 +326,7 @@ function makeDmg(app, dmg, tmp, root) {
     run(py, ['-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'], { quiet: true });
     run(py, ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--require-hashes', '--only-binary', ':all:', '--no-deps', '-r', path.join(root, 'scripts', 'dmg-requirements.txt')], { quiet: true });
     const settings = path.join(tmp, 'dmg.json');
-    const spec = dmgSpec({ app, background: path.join(root, 'assets', 'dmg', 'background.png'), icon: path.join(root, 'assets', 'Taskdesk.icns') });
+    const spec = dmgSpec({ app, background: path.join(root, 'assets', 'dmg', 'background.png'), icon: path.join(root, DMG_VOLUME_ICON) });
     fs.writeFileSync(settings, JSON.stringify(spec, null, 2));
     run(py, ['-m', 'dmgbuild', '-s', settings, spec.title, dmg]);
     return { laidOut: true };
@@ -338,7 +338,7 @@ function makeDmg(app, dmg, tmp, root) {
     run('ditto', [app, path.join(stage, path.basename(app))]);
     fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
     fs.rmSync(dmg, { force: true });
-    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', DMG_FORMAT, '-ov', dmg]);
+    run('hdiutil', ['create', '-volname', DMG_VOLUME, '-srcfolder', stage, '-fs', 'HFS+', '-format', DMG_FORMAT, '-ov', dmg]);
     return { laidOut: false };
   }
 }

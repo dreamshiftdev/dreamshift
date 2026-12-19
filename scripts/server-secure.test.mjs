@@ -21,7 +21,7 @@ const UFW = `Status: active
 To                         Action      From
 --                         ------      ----
 22/tcp                     ALLOW       Anywhere                   # ssh
-443/tcp                    ALLOW       Anywhere                   # Taskdesk network (Headscale)
+443/tcp                    ALLOW       Anywhere                   # Dreamshift network (Headscale)
 3478/udp                   ALLOW       Anywhere
 60000:61000/udp            ALLOW       Anywhere
 Anywhere on tailscale0     ALLOW       Anywhere                   # tailnet
@@ -58,7 +58,7 @@ test('audit: open, blocked and private, one row per port, open first', () => {
   assert.equal(by['22/tcp'], 'open');
   assert.equal(by['443/tcp'], 'open');
   assert.equal(by['3478/udp'], 'open');
-  assert.equal(by['6379/tcp'], 'private'); // a system Tailscale's tailscale0 rule (Taskdesk leaves it as it is) is the only one that matches: private network only
+  assert.equal(by['6379/tcp'], 'private'); // a system Tailscale's tailscale0 rule (Dreamshift leaves it as it is) is the only one that matches: private network only
   assert.equal(by['5270/tcp'], 'private');
   assert.equal(by['44123/tcp'], 'private');
   assert.equal(by['53/udp'], 'private');
@@ -68,6 +68,14 @@ test('audit: open, blocked and private, one row per port, open first', () => {
   const noTail = parseUfw(UFW.replace(/^Anywhere on tailscale0.*$/m, ''));
   assert.equal(audit(parseSs(SS), noTail).find((r) => r.port === 6379).exposure, 'blocked');
   assert.equal(audit(parseSs(SS), { active: false, allow: [] }).find((r) => r.port === 6379).exposure, 'open');
+});
+
+test('audit: the tailnet rule listed first does not hide a public rule (ufw lists it first on Tailscale servers)', () => {
+  const first = parseUfw(`Status: active\n\nAnywhere on tailscale0     ALLOW       Anywhere                   # tailnet\n443/tcp                    ALLOW       Anywhere\n`);
+  const rows = audit(parseSs(SS), first);
+  assert.equal(rows.find((r) => r.port === 443).exposure, 'open');
+  assert.equal(rows.find((r) => r.port === 6379).exposure, 'private');
+  assert.equal(audit([{ proto: 'tcp', addr: '::ffff:127.0.0.1', port: 9 }], first)[0].exposure, 'private');
 });
 
 test('status file: what secure.sh writes is what the service reads', () => {
@@ -88,7 +96,7 @@ test('status file: what secure.sh writes is what the service reads', () => {
   assert.equal(updatesOn('APT::Periodic::Unattended-Upgrade "0";'), false);
 });
 
-test('secure.sh: only the known words, never follows a link, closes SSH only over the Taskdesk network after the check, with a timer back', () => {
+test('secure.sh: only the known words, never follows a link, closes SSH only over the Dreamshift network after the check, with a timer back', () => {
   const sh = fs.readFileSync(new URL('./server/secure.sh', import.meta.url), 'utf8');
   assert.match(sh, /ACTIONS="check apply apply-close-ssh undo confirm"/);
   assert.match(sh, /INTERNAL="revert"/);
@@ -104,7 +112,7 @@ test('secure.sh: only the known words, never follows a link, closes SSH only ove
   assert.match(sh, /on-active=10min/);
   assert.match(sh, /reset-failed "\$REVERT_UNIT\.timer"/);
   assert.match(sh, /secure\.sh" revert/);
-  // revert: a Taskdesk network login keeps it closed, else public SSH and the firewall backup come back.
+  // revert: a Dreamshift network login keeps it closed, else public SSH and the firewall backup come back.
   const revert = sh.slice(sh.indexOf('  revert)'), sh.indexOf('  apply | apply-close-ssh)'));
   assert.match(revert, /if private_login; then/);
   assert.match(revert, /open_again/);
@@ -117,7 +125,7 @@ test('secure.sh: only the known words, never follows a link, closes SSH only ove
   assert.ok(!meshLogin.test('Accepted publickey for root from 203.0.113.9 port 41234 ssh2'));
   // harden.sh supports --lockdown in mesh mode and checks TCP 22 serve + sshd + authorized_keys first.
   const harden = fs.readFileSync(new URL('./server/harden.sh', import.meta.url), 'utf8');
-  assert.match(harden, /Lockdown: SSH only over the Taskdesk network/);
+  assert.match(harden, /Lockdown: SSH only over the Dreamshift network/);
   assert.match(harden, /mesh_ssh_served/);
   assert.match(harden, /ufw allow 22\/tcp/);
   // ufw rules for a system Tailscale are never added nor deleted (they stay as someone made them).
@@ -130,9 +138,9 @@ test('secure.sh: only the known words, never follows a link, closes SSH only ove
 });
 
 // The functions that pick the private way in, run for real in bash with /etc/taskdesk swapped for a temp folder and a
-// fake `tailscale` that answers as a running system Tailscale: only the Taskdesk network counts, a system tailscaled
+// fake `tailscale` that answers as a running system Tailscale: only the Dreamshift network counts, a system tailscaled
 // (one the machine uses for anything else) changes nothing (TAS-298).
-test('harden.sh and secure.sh: the Taskdesk network is the only way in, a running system Tailscale changes nothing', async () => {
+test('harden.sh and secure.sh: the Dreamshift network is the only way in, a running system Tailscale changes nothing', async () => {
   const { execFileSync } = await import('node:child_process');
   const os = await import('node:os');
   const path = await import('node:path');
@@ -165,14 +173,14 @@ test('harden.sh and secure.sh: the Taskdesk network is the only way in, a runnin
   const meshEnv = 'TASKDESK_MESH_CONTROL=https://mesh.example.com\n';
   assert.deepEqual(run({ network: 'mesh', env: '', tsUp: true }), ['harden=mesh', 'secure=mesh']);
   assert.deepEqual(run({ network: '', env: meshEnv, tsUp: false }), ['harden=mesh', 'secure=mesh']);
-  // The Taskdesk network set up and a system Tailscale up: still the Taskdesk network.
+  // The Dreamshift network set up and a system Tailscale up: still the Dreamshift network.
   assert.deepEqual(run({ network: '', env: meshEnv, tsUp: true }), ['harden=mesh', 'secure=mesh']);
-  // An old server set up with Tailscale and no Taskdesk network: no private way in, SSH stays public.
+  // An old server set up with Tailscale and no Dreamshift network: no private way in, SSH stays public.
   assert.deepEqual(run({ network: 'tailscale', env: '', tsUp: true }), ['harden=none', 'secure=none']);
   assert.deepEqual(run({ network: '', env: '', tsUp: false }), ['harden=none', 'secure=none']);
 });
 
-// Without any SSH key harden.sh leaves passwords on (Taskdesk network). The real secure.sh and secure.mjs in a temp
+// Without any SSH key harden.sh leaves passwords on (Dreamshift network). The real secure.sh and secure.mjs in a temp
 // folder; harden.sh and the system's commands are stand-ins.
 test('secure.sh apply: with SSH passwords still on, the app is not told "keys only"', async () => {
   const { execFileSync } = await import('node:child_process');
@@ -190,4 +198,104 @@ test('secure.sh apply: with SSH passwords still on, the app is not told "keys on
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('secure.sh: reports private SSH when locked-down exists without undefined command, and passes -C lport=22 to sshd -T', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-secure-locked-'));
+  try {
+    for (const f of ['secure.sh', 'secure.mjs', 'lib.sh']) fs.copyFileSync(new URL(`./server/${f}`, import.meta.url), path.join(dir, f));
+    const lockedFile = path.join(dir, 'locked-down');
+    fs.writeFileSync(lockedFile, '');
+    // Real OpenSSH exits 255 when sshd_config.d has `Match LocalPort` unless `-C ...lport=22` is passed.
+    const sshdScript = [
+      'case " $* " in',
+      '  *" -T -C "*lport=22*) echo "passwordauthentication no"; exit 0 ;;',
+      '  *) echo "\'Match LocalPort\' in configuration but \'lport\' not in connection test specification." >&2; exit 255 ;;',
+      'esac',
+    ].join('\n');
+    const fakes = {
+      'harden.sh': 'exit 0',
+      id: 'echo 0',
+      sshd: sshdScript,
+      ss: 'tcp LISTEN 0 4096 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=10,fd=3))\necho "tcp LISTEN 0 4096 0.0.0.0:22 0.0.0.0:* users:((\\"sshd\\",pid=10,fd=3))"',
+      ufw: 'echo "Status: active"',
+      tailscale: 'exit 1',
+    };
+    fakes.ss = 'echo \'tcp LISTEN 0 4096 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=10,fd=3))\'';
+    for (const [name, body] of Object.entries(fakes)) fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const res = spawnSync('bash', [path.join(dir, 'secure.sh'), 'apply'], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TASKDESK_SECURITY_DIR: dir, TASKDESK_LOCKED_FILE: lockedFile },
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.doesNotMatch(res.stderr, /command not found/);
+    const st = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8'));
+    assert.equal(st.ssh, 'private');
+    assert.match(st.message, /SSH keys only/);
+    assert.doesNotMatch(st.message, /SSH still takes passwords/);
+    assert.match(st.message, /SSH only over the Dreamshift network|public SSH closed/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('harden.sh ssh_already_locked_down: keeps public 22/tcp closed only when ufw already denies incoming, 22 is closed publicly and a private SSH way in works', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const fsMod = await import('node:fs');
+  const harden = fsMod.readFileSync(new URL('./server/harden.sh', import.meta.url), 'utf8');
+  const fn = (src, name) => {
+    const m = new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}$|^${name}\\(\\) \\{.*\\}$`, 'm').exec(src);
+    assert.ok(m, name);
+    return m[0];
+  };
+  const extracted = fn(harden, 'ssh_already_locked_down');
+  const check = ({ ufwOut, pubIf = 'ens3', sshd = true, keys = true, meshReady = false }) => {
+    const script = [
+      'have() { return 0; }',
+      `sshd_listening() { return ${sshd ? 0 : 1}; }`,
+      `has_ssh_keys() { return ${keys ? 0 : 1}; }`,
+      `mesh_way_in() { return ${meshReady ? 0 : 1}; }`,
+      `mesh_node_ip4() { ${meshReady ? 'echo 100.64.0.2' : 'return 1'}; }`,
+      `mesh_ssh_served() { return ${meshReady ? 0 : 1}; }`,
+      `ip() { echo "default via 192.0.2.1 dev ${pubIf} proto static"; }`,
+      'ufw() { cat <<\'UFW_EOF\'',
+      ufwOut,
+      'UFW_EOF',
+      '}',
+      extracted,
+      'if ssh_already_locked_down; then echo yes; else echo no; fi',
+    ].join('\n');
+    return execFileSync('bash', ['--norc', '-c', script], { encoding: 'utf8' }).trim();
+  };
+
+  const closedMeshOnly = [
+    'Status: active',
+    'Default: deny (incoming), allow (outgoing), deny (routed)',
+    '',
+    'To                         Action      From',
+    '--                         ------      ----',
+    '443/tcp                    ALLOW IN    Anywhere                   # Dreamshift network',
+    '3478/udp                   ALLOW IN    Anywhere',
+    '41642/udp                  ALLOW IN    Anywhere',
+  ].join('\n');
+  // Closed in ufw + Dreamshift network SSH forward up -> keep closed.
+  assert.equal(check({ ufwOut: closedMeshOnly, meshReady: true }), 'yes');
+  // Closed in ufw + NO Dreamshift network SSH and NO private ufw rule -> do not lock out (reopen 22/tcp).
+  assert.equal(check({ ufwOut: closedMeshOnly, meshReady: false }), 'no');
+  // Closed in ufw + private interface rule (e.g. wg0 or tailscale0) -> keep closed even before mesh is checked.
+  assert.equal(check({ ufwOut: `${closedMeshOnly}\nAnywhere on wg0            ALLOW IN    Anywhere`, meshReady: false }), 'yes');
+  // Closed in ufw + fixed source address rule for 22/tcp -> keep closed.
+  assert.equal(check({ ufwOut: `${closedMeshOnly}\n22/tcp                     ALLOW IN    192.0.2.10`, meshReady: false }), 'yes');
+  // Public 22/tcp open from Anywhere -> not locked down.
+  assert.equal(check({ ufwOut: `${closedMeshOnly}\n22/tcp                     ALLOW IN    Anywhere`, meshReady: true }), 'no');
+  // Public 22/tcp open on the public default-route interface -> still public, not locked down.
+  assert.equal(check({ ufwOut: `${closedMeshOnly}\n22/tcp on ens3             ALLOW IN    Anywhere`, pubIf: 'ens3', meshReady: true }), 'no');
+  // ufw inactive -> not locked down.
+  assert.equal(check({ ufwOut: 'Status: inactive', meshReady: true }), 'no');
+  // sshd not listening or no authorized_keys -> not locked down.
+  assert.equal(check({ ufwOut: closedMeshOnly, meshReady: true, sshd: false }), 'no');
+  assert.equal(check({ ufwOut: closedMeshOnly, meshReady: true, keys: false }), 'no');
 });

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { caps, isServer } from './mode.ts';
 import { getSettings } from './settings.ts';
+import { clip } from '../web/imagerefs.ts';
 import { listProviders, readKeyFor } from './providers.ts';
 import { isMultiplayer } from './people.ts';
 import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechModel } from './speech/catalog.ts';
@@ -18,8 +19,9 @@ import { download, ensureSilero, installedPath, isReady, sileroPath } from './sp
 import { openaiUrl } from './speech/openaibase.ts';
 import { makeSpeechTextCorrector, removeSpeechFillerWords } from './speech/words.ts';
 import { AMBIGUOUS_MARKS, applySnippets, spokenMarks } from './dictformat.ts';
+import { homeData } from './datahome.ts';
 
-const MODELS = path.join(os.homedir(), '.taskdesk', 'models');
+const MODELS = path.join(homeData(), 'models');
 const MODEL = path.join(MODELS, 'ggml-large-v3-turbo-q5_0.bin');
 const VAD = path.join(MODELS, 'ggml-silero-v5.1.2.bin');
 const PORT = Number(process.env.TASKDESK_WHISPER_PORT) || 5279;
@@ -39,10 +41,10 @@ export function whisperThreads(cores = os.availableParallelism()): number {
 // Words Whisper gets wrong without a hint. The prompt also sets the style: punctuation, German and English mixed.
 // Add your own names and terms as "words": ["…"] in ~/.taskdesk/dictation.json (read at each service start).
 const BASE_VOCAB =
-  'Taskdesk, Linear, Claude, Claude Code, Opus, Sonnet, Haiku, OpenAI, Whisper, PR, Pull Request, Merge, Staging, Deploy, Sentry, Slack, Electron, TypeScript, API, MCP, CLI, Repo, Branch, Commit, Preview, Bug, Default';
+  'Dreamshift, Linear, Claude, Claude Code, Opus, Sonnet, Haiku, OpenAI, Whisper, PR, Pull Request, Merge, Staging, Deploy, Sentry, Slack, Electron, TypeScript, API, MCP, CLI, Repo, Branch, Commit, Preview, Bug, Default';
 function ownWords(): string[] {
   try {
-    const w = (JSON.parse(fs.readFileSync(path.join(os.homedir(), '.taskdesk', 'dictation.json'), 'utf8')) as { words?: unknown }).words;
+    const w = (JSON.parse(fs.readFileSync(path.join(homeData(), 'dictation.json'), 'utf8')) as { words?: unknown }).words;
     return Array.isArray(w) ? w.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()) : [];
   } catch {
     return [];
@@ -289,10 +291,11 @@ async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: Abor
   // 422. The same engine then detects the language, as before the code was sent.
   if ((res.status === 400 || res.status === 422) && language !== 'auto') {
     const why = await res.text();
-    if (!/language/i.test(why)) throw new Error(`${e.name} ${res.status}: ${why.slice(0, 200)}`);
+    if (!/language/i.test(why)) throw new Error(`${e.name} ${res.status}: ${clip(why, 200)}`);
     res = await send(false);
   }
-  if (!res.ok) throw new Error(`${e.name} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  // clip, not slice: the engine's words never end in half an emoji.
+  if (!res.ok) throw new Error(`${e.name} ${res.status}: ${clip(await res.text(), 200)}`);
   const text = (((await res.json()) as { text?: string }).text ?? '').replace(/\s+/g, ' ').trim();
   return HALLUCINATIONS.test(text) || text.startsWith('Deutsch und Englisch, oft gemischt') ? '' : text;
 }

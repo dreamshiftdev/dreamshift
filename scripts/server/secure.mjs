@@ -58,8 +58,8 @@ export function parseUfw(text) {
   return { active, allow };
 }
 
-const isLoopback = (a) => /^127\./.test(a) || a === '::1' || a === 'localhost';
-/** The Taskdesk network's addresses (its Headscale hands out 100.64.0.0/10 and fd7a:115c:a1e0::/48): never from the internet. */
+const isLoopback = (a) => /^(::ffff:)?127\./.test(a) || a === '::1' || a === 'localhost';
+/** The Dreamshift network's addresses (its Headscale hands out 100.64.0.0/10 and fd7a:115c:a1e0::/48): never from the internet. */
 const isPrivateNet = (a) => {
   const m = /^100\.(\d+)\./.exec(a);
   if (m && Number(m[1]) >= 64 && Number(m[1]) <= 127) return true;
@@ -75,8 +75,10 @@ export function audit(sockets, ufw) {
     if (isLoopback(s.addr) || isPrivateNet(s.addr)) exposure = 'private';
     else if (!ufw.active) exposure = 'open';
     else {
-      const rule = ufw.allow.find((r) => (r.proto === null || r.proto === s.proto) && s.port >= r.from && s.port <= r.to);
-      exposure = rule ? (rule.iface ? 'private' : 'open') : 'blocked';
+      // A rule for every interface wins over one for a single interface ("Anywhere on tailscale0", which every
+      // Tailscale server has and which would else make every port look private).
+      const fits = ufw.allow.filter((r) => (r.proto === null || r.proto === s.proto) && s.port >= r.from && s.port <= r.to);
+      exposure = fits.some((r) => !r.iface) ? 'open' : fits.length ? 'private' : 'blocked';
     }
     const key = `${s.proto}/${s.port}/${exposure}/${s.what ?? ''}`;
     if (seen.has(key)) continue; // the same port on 0.0.0.0 and [::]
@@ -149,4 +151,4 @@ function main() {
   console.log(`firewall ${status.firewall ? 'on' : 'off'}, updates ${status.updates ? 'on' : 'off'}, fail2ban ${status.fail2ban ? 'on' : 'off'}; open to the internet: ${open.map((p) => `${p.port}/${p.proto}${p.what ? ` (${p.what})` : ''}`).join(', ') || 'nothing'}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) main();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();

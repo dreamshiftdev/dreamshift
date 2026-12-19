@@ -299,7 +299,7 @@ test("the server browser: an agent can attach to no extension's worker or page, 
   const { LIVE_VIDEO_DIR } = await import('./livevideo.ts');
   const own = await m.caller();
   const { id } = await own.cdp.call<{ id: string }>('Extensions.loadUnpacked', { path: LIVE_VIDEO_DIR });
-  // One of its pages open as a tab too (only Taskdesk may open it).
+  // One of its pages open as a tab too (only Dreamshift may open it).
   const { targetId: extTab } = await own.cdp.call<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${id}/offscreen.html`, background: true });
   const ep = await startEndpoint('default', () => browser!.mux, TMP, null);
   const agent = await cdpClient(`ws://127.0.0.1:${ep.port}/devtools/browser/${ep.token}`);
@@ -979,9 +979,11 @@ test('isolated context: the task\'s tab there shows by its address, as pictures 
   assert.ok(await until(() => v.got.slice(before).some((x) => x.t === 'rtc-end')), `no rtc-end for a tab that cannot be video: ${JSON.stringify(v.got.slice(before).filter((x) => x.t !== 'frame'))}`);
   assert.ok(!v.got.slice(before).some((x) => x.t === 'rtc' && x.sdp), 'a video offer for another tab');
   // The pictures are of the red tab (the old code captured the active default-context tab: blue).
+  // Decoded with createImageBitmap, not Image.decode(): blue is a background tab here, and Chrome answers decode() only
+  // with the page's next drawn frame, which a background tab may never draw (Runtime.evaluate then timed out).
   const pixel = async (jpeg: string) => {
     const r = await probe.cdp.call<{ result: { value: number[] } }>('Runtime.evaluate', {
-      expression: `(async () => { const i = new Image(); i.src = 'data:image/jpeg;base64,${jpeg}'; await i.decode(); const c = new OffscreenCanvas(i.width, i.height); const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [...x.getImageData(i.width >> 1, i.height >> 1, 1, 1).data]; })()`,
+      expression: `(async () => { const i = await createImageBitmap(await (await fetch('data:image/jpeg;base64,${jpeg}')).blob()); const c = new OffscreenCanvas(i.width, i.height); const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [...x.getImageData(i.width >> 1, i.height >> 1, 1, 1).data]; })()`,
       awaitPromise: true,
       returnByValue: true,
     }, sess);
@@ -1130,7 +1132,7 @@ test('live view touch drag: a screenshot clearing inputK mid-drag does not re-pr
         }
         return {};
       }
-      if (method === 'Runtime.evaluate' && typeof params?.expression === 'string' && params.expression.includes('window.__taskdeskT;')) {
+      if (method === 'Runtime.evaluate' && typeof params?.expression === 'string' && params.expression.includes('window.__dreamshiftT;')) {
         return { result: { value: lastProbe } };
       }
       return {};

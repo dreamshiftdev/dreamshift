@@ -73,7 +73,7 @@ test('the agent text goes out; the person typing in the app is mirrored; nothing
   await settle();
   assert.deepEqual(
     sent.map((m) => m.parts.join('')),
-    ['Done **now**.', '💻 In Taskdesk: from the app'],
+    ['Done **now**.', '💻 In Dreamshift: from the app'],
   );
 });
 
@@ -130,8 +130,17 @@ test('messengerLink: share links become the app deep link, server pages (also an
 test('a card link the phone cannot open from a messenger says where to open it', async () => {
   const { cardDone } = await import('./channels.ts');
   const text = cardDone({ summary: 'Done', links: [{ label: 'Preview', url: 'https://box.tailxxxx.ts.net:5173/' }, { label: 'PR', url: 'https://github.com/example/repo/pull/1' }] } as never);
-  assert.match(text, /🔗 Preview \(open it in the Taskdesk app\)/);
+  assert.match(text, /🔗 Preview \(open it in the Dreamshift app\)/);
   assert.match(text, /🔗 PR: https:\/\/github.com\/example\/repo\/pull\/1/);
+});
+
+test('cardDone: a summary that starts with a heading keeps it at the line start, so messengers show a heading, not "✅ ##"', () => {
+  const done = (summary: string) => ch.cardDone({ id: 'd', at: 1, kind: 'done', summary, links: [] } as never);
+  const md = done('## Shipped the login fix\n\nThe form now keeps the email.');
+  assert.match(md, /^## ✅ Shipped the login fix\n/);
+  assert.equal(ch.toChatText(md).split('\n')[0], '*✅ Shipped the login fix*');
+  assert.equal(done('Booked.'), '✅ Booked.');
+  assert.equal(done('#3 is fixed.'), '✅ #3 is fixed.');
 });
 
 test('cards: the hints follow the person’s language, the agent’s words stay as they are', () => {
@@ -147,9 +156,9 @@ test('cards: the hints follow the person’s language, the agent’s words stay 
   assert.match(ask({ input: true }, true), /_Tippe auf eine Auswahl oder antworte in eigenen Worten\._$/);
   const fields = ask({ options: [], fields: [{ label: 'USt-IdNr.', placeholder: 'DE123456789' }] });
   assert.match(fields, /✏️ Antworte mit je einer Zeile:\nUSt-IdNr\.: \(z\. B\. DE123456789\)/);
-  assert.match(ask({ approval: { label: 'Die Zahlung' } }), /🔑 Die Zahlung wartet in der Taskdesk-App\./);
-  assert.match(ask({ approval: {} }), /🔑 Eine Passkey-Freigabe wartet in der Taskdesk-App\./);
-  assert.match(ask({ links: [{ label: 'Vorschau', url: 'http://localhost:5173/' }] }), /🔗 Vorschau \(in der Taskdesk-App öffnen\)/);
+  assert.match(ask({ approval: { label: 'Die Zahlung' } }), /🔑 Die Zahlung wartet in der Dreamshift-App\./);
+  assert.match(ask({ approval: {} }), /🔑 Eine Passkey-Freigabe wartet in der Dreamshift-App\./);
+  assert.match(ask({ links: [{ label: 'Vorschau', url: 'http://localhost:5173/' }] }), /🔗 Vorschau \(in der Dreamshift-App öffnen\)/);
   const done = ch.cardDone({ id: 'd', at: 1, kind: 'done', summary: 'Gebucht.', links: [], nextSteps: [{ label: 'Alice Bescheid geben' }] } as never, false, 'de');
   assert.match(done, /\*\*Weiter:\*\*\n1\. Alice Bescheid geben\n\n_Antworte mit einer Zahl \(oder mehreren\), um weiterzumachen\._/);
   // English (the default) stays word for word as before.
@@ -184,7 +193,7 @@ test('repeatsAsk: the question or every choice in the text; the repeat hint in t
   assert.equal(ch.cardAsk({ ...ev, multi: true }, false, 'de', true), '_Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib._');
 });
 
-test('Taskdesk’s own replies in the chat follow the person’s language: a command, a closed question, a login notice', async () => {
+test('Dreamshift’s own replies in the chat follow the person’s language: a command, a closed question, a login notice', async () => {
   const { saveSettings } = await import('./settings.ts');
   const { chatText } = await import('./logins.ts');
   const closed = store.addEvent(task.id, { kind: 'ask', question: 'Done?', options: [{ label: 'Yes' }] } as never);
@@ -209,6 +218,16 @@ test('Taskdesk’s own replies in the chat follow the person’s language: a com
   );
 });
 
+test('a long quoted message keeps a whole emoji in its quote line', async () => {
+  const quoted = `${'q'.repeat(298)}📅tail`;
+  await ch.inbound(null, 'email', { text: 'Answer', quoted });
+  await settle();
+  const ev = store.getEvents(task.id).findLast((e): e is Extract<typeof e, { kind: 'user' }> => e.kind === 'user' && e.text.includes('Replying to:'));
+  assert.ok(ev);
+  assert.equal(ev.text.split('\n')[0].replace(/^\[#\d+\] /, ''), `(Replying to: "${'q'.repeat(298)}…")`);
+  assert.ok(!/[\uD800-\uDBFF]/.test(ev.text), 'no half an emoji');
+});
+
 test('a command sent as a reply to a message still works', async () => {
   sent.length = 0;
   await ch.inbound(null, 'email', { text: '/help', quoted: 'Done. What next?' });
@@ -229,4 +248,30 @@ test('POST /api/chat/send: a message the messenger refused is an error, not { ok
 test('toPlainText: code keeps its tags and its # lines', () => {
   assert.equal(ch.toPlainText('```bash\n# install deps\necho "<b>hi</b>"\n```'), '# install deps\necho "<b>hi</b>"\n');
   assert.equal(ch.toPlainText('Use `List<String>` and **bold** here'), 'Use List<String> and bold here');
+});
+
+test('toChatText: no mark rule runs inside an address, a link\'s or a bare one', () => {
+  assert.equal(ch.toChatText('Fixed in [__init__.py](https://example.com/pkg/__init__.py), **done**'), 'Fixed in *init*.py (https://example.com/pkg/__init__.py), *done*');
+  assert.equal(ch.toChatText('Open https://example.com/pkg/__init__.py now'), 'Open https://example.com/pkg/__init__.py now');
+  assert.equal(ch.toChatText('**https://example.com/a_b_c**.'), '*https://example.com/a_b_c*.');
+  assert.equal(ch.toChatText('[https://example.com/__a__](https://example.com/__a__)'), 'https://example.com/__a__');
+});
+
+test('asideUrls: the address ends before the punctuation that ends a sentence', () => {
+  const set = (s: string) => ch.asideUrls(s, (u) => `[${u}]`);
+  assert.equal(set('see https://example.com/a.'), 'see [https://example.com/a].');
+  assert.equal(set('(see https://example.com/a)'), '(see [https://example.com/a])');
+  assert.equal(set('https://en.wikipedia.org/wiki/Foo_(bar)'), '[https://en.wikipedia.org/wiki/Foo_(bar)]');
+  assert.equal(set('**https://example.com/x**, then'), '**[https://example.com/x]**, then');
+  assert.equal(set('&lt;https://example.com/x&gt;'), '&lt;[https://example.com/x]&gt;');
+  assert.equal(set('just https:// alone'), 'just https:// alone');
+});
+
+test('toChatText: an autolink keeps its address, a type in angle brackets stays, HTML tags go', () => {
+  assert.equal(ch.toChatText('Docs: <https://example.com/setup>'), 'Docs: https://example.com/setup');
+  assert.equal(ch.toChatText('Write to Ada <ada@example.com>'), 'Write to Ada ada@example.com');
+  assert.equal(ch.toChatText('<https://example.com/pkg/__init__.py>, **done**'), 'https://example.com/pkg/__init__.py, *done*');
+  assert.equal(ch.toChatText('It returns Promise<void> and a Map<string, number> now'), 'It returns Promise<void> and a Map<string, number> now');
+  assert.equal(ch.toChatText('<details><summary>Log</summary>a<br/>b</details> <a href="https://example.com">x</a>'), 'Loga\nb x');
+  assert.equal(ch.toChatText('After <b>this</b> and <EM>that</EM>'), 'After this and that');
 });

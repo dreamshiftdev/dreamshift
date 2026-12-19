@@ -4,14 +4,14 @@
 //
 // The Inbox page (docs/inbox.md), like Superhuman: one list of every conversation from every channel (#/inbox, G I);
 // a row opens the whole thread in the middle, with its draft under it, next to that conversation's own session (App.tsx
-// puts its chat on the right). Taskdesk reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E archive, H later, / search (inboxsearch.ts), Esc back; in a thread ↵ sends the draft,
+// puts its chat on the right). Dreamshift reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E archive, H later, / search (inboxsearch.ts), Esc back; in a thread ↵ sends the draft,
 // R replies to the sender, ↵ replies to all, F forwards (like Superhuman), U marks it unread, A asks the agent about
 // the thread, J/K the next and previous thread. Mail shows as it looks (MailBody.tsx). The rules are in inbox-rules.ts.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { api, type InboxAuto, type InboxRemoteHit, type InboxSearchResult, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
 import { ROW_MARK_TEXT, type RowMark as RowMarkKind } from "./rowstatus.ts";
-import { Badge as UiBadge, Button, Chip, CloseX, Empty, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, Shimmer, StatusMark, Switch, Kbd, Count, Dot, type BadgeTone } from "./ui.tsx";
+import { Badge as UiBadge, Button, Chip, CloseX, Empty, IconButton, Notice, SearchEmpty, SearchField, Segmented, Select, Shimmer, Skeleton, StatusMark, Switch, Kbd, Count, Dot, type BadgeTone } from "./ui.tsx";
 import { InboxListSkeleton } from "./skeletons.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -20,6 +20,7 @@ import { ChatComposer } from "./ChatComposer.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { ago, Md } from "./md.tsx";
+import { dayMonth } from "./ago.ts";
 import {
   answeredMessage,
   avatarHue,
@@ -51,6 +52,7 @@ import {
 } from "./inbox-rules.ts";
 import { isTyping, inOverlay } from "./typing.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
+import { inboxLoaded } from "./inbox.ts";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
 import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
@@ -73,7 +75,7 @@ import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } fro
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
 import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
-import { INBOX_RESTORE, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox, type Snapshot } from "./SendTiming.tsx";
+import { INBOX_RESTORE, outboxPending, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox, type Snapshot } from "./SendTiming.tsx";
 import { givenBackText, noReplyFirst, noReplyIds, type OutBody, type Remind } from "./sendlater.ts";
 
 /** A part that opens and closes (shadcn's Collapsible, instead of <details>): a quiet button with a chevron, and its
@@ -162,7 +164,8 @@ const time = (ts: number, now: number) => {
   const n = new Date(now);
   if (d.toDateString() === n.toDateString()) return d.toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" });
   if (now - ts < 6 * 86400e3) return d.toLocaleDateString(loc(), { weekday: "short" });
-  return d.toLocaleDateString(loc(), { day: "numeric", month: "short" });
+  // A mail from another year names its year: last December's "20 Dec" would read as this December's.
+  return dayMonth(ts, now, loc());
 };
 
 /** Inside a thread: the day and always the clock time. */
@@ -885,7 +888,8 @@ export function InboxList(props: {
               ))}
             </div>
           )}
-          {!data ? (
+          {/* The Inbox view also waits for the outbox: its "No reply yet" rows go on top, and would jump there later. */}
+          {!data || (view === "inbox" && !outbox && outboxPending()) ? (
             <InboxListSkeleton label={tr("Loading…")} />
           ) : !sources.length ? (
             <SetupCard flash={flash} />
@@ -947,7 +951,7 @@ function useOffers(): [Offer[] | null, () => void] {
   return [offers, load];
 }
 
-/** One click adds a connector as a channel: Taskdesk reads it at once and every 2 minutes after. */
+/** One click adds a connector as a channel: Dreamshift reads it at once and every 2 minutes after. */
 function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () => void; flash: Flash }) {
   const tr = useT();
   const tn = useTN();
@@ -989,21 +993,21 @@ function SetupCard({ flash }: { flash: Flash }) {
     <div className="ib-setup">
       <h2>{tr("Set up your Inbox")}</h2>
       <p className="muted">
-        {tr("Add your mail and Slack. Taskdesk reads them every 2 minutes and keeps each conversation here with its whole thread. Every new message gets its own agent, which writes a reply draft in your style for that channel. You read, edit and press Send.")}
+        {tr("Add your mail and Slack. Dreamshift reads them every 2 minutes and keeps each conversation here with its whole thread. Every new message gets its own agent, which writes a reply draft in your style for that channel. You read, edit and press Send.")}
       </p>
       <Offers offers={offers} reload={reload} flash={flash} />
     </div>
   );
 }
 
-/** When Taskdesk last read a channel, or why it could not. */
+/** When Dreamshift last read a channel, or why it could not. */
 function SyncLine({ s }: { s: InboxSource }) {
   const tr = useT();
   const y = s.sync;
-  if (!s.connector || !["email", "slack"].includes(s.channel)) return <span className="muted">{tr("Not read by Taskdesk (no Gmail or Slack connector)")}</span>;
+  if (!s.connector || !["email", "slack"].includes(s.channel)) return <span className="muted">{tr("Not read by Dreamshift (no Gmail or Slack connector)")}</span>;
   if (!y?.at) return <span className="muted">{tr("Not read yet")}</span>;
   if (y.ok) return <span className="muted">{tr("Read {t} ago", { t: ago(y.at) })}</span>;
-  return <span className="ib-sync-err">{y.unsupported ? tr("Taskdesk cannot read this connector") : tr("Could not read: {error}", { error: y.error ?? tr("failed") })} · {tr("{t} ago", { t: ago(y.at) })}</span>;
+  return <span className="ib-sync-err">{y.unsupported ? tr("Dreamshift cannot read this connector") : tr("Could not read: {error}", { error: y.error ?? tr("failed") })} · {tr("{t} ago", { t: ago(y.at) })}</span>;
 }
 
 // ---------------- Channels and their writing style ----------------
@@ -1011,14 +1015,15 @@ function SyncLine({ s }: { s: InboxSource }) {
 /** The Inbox manager: on or off, and the model it runs on (default: the cheaper model of your provider). */
 function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
   const tr = useT();
-  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  // null: not read yet; the two pickers shimmer meanwhile (else they offer only the defaults and lose a saved pick).
+  const [providers, setProviders] = useState<ProviderStatus[] | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (open && !providers.length) api.providers().then((r) => setProviders(r.providers), () => {});
-  }, [open, providers.length]);
+    if (open && providers === null) api.providers().then((r) => setProviders(r.providers), () => setProviders([]));
+  }, [open, providers]);
   const on = auto?.on === true;
   const r = auto?.resolved;
-  const prov = providers.find((p) => p.id === (auto?.provider ?? r?.provider));
+  const prov = providers?.find((p) => p.id === (auto?.provider ?? r?.provider));
   const set = (f: { on?: boolean; provider?: string; model?: string }) => {
     const before = { on, provider: auto?.provider ?? "", model: auto?.model ?? "" };
     const what = f.on !== undefined ? (f.on ? tr("Turned the Inbox manager on") : tr("Turned the Inbox manager off")) : tr("Changed the Inbox manager's model");
@@ -1044,7 +1049,13 @@ function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
         </Button>
         <Switch checked={on} onCheckedChange={(v) => set({ on: v })} aria-label={tr("Inbox manager")} />
       </div>
-      {open && (
+      {open && providers === null && (
+        <div className="row ib-auto-model" role="status" aria-busy="true" aria-label={tr("Loading…")}>
+          <Skeleton shape="block" className="sk-btn" />
+          <Skeleton shape="block" className="sk-btn" />
+        </div>
+      )}
+      {open && providers !== null && (
         <div className="row ib-auto-model">
           <Select value={auto?.provider ?? ""} onChange={(v) => set({ provider: v })} ariaLabel={tr("Provider")} options={[{ value: "", label: tr("Your default provider") }, ...providers.map((p) => ({ value: p.id, label: p.name }))]} />
           <Select value={auto?.model ?? ""} onChange={(v) => set({ model: v })} ariaLabel={tr("Model")} options={[{ value: "", label: r ? tr("Cheaper model ({model})", { model: r.model }) : tr("Cheaper model") }, ...(prov?.models ?? []).map((m) => ({ value: m, label: m }))]} />
@@ -1152,7 +1163,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
       <DraftSettings auto={auto} flash={flash} />
       <SortRules rules={rules} flash={flash} />
       <div className="row ib-sync-row">
-        <span className="muted">{tr("Taskdesk reads your mail and Slack every 2 minutes, with each connector's own sign-in.")}</span>
+        <span className="muted">{tr("Dreamshift reads your mail and Slack every 2 minutes, with each connector's own sign-in.")}</span>
         <span className="ib-sp" />
         <Button busy={syncing} size="sm" disabled={syncing} onClick={syncNow} title={tr("Read every channel now")}>
           <I.refresh /> {syncing ? tr("Reading…") : tr("Sync now")}
@@ -1276,7 +1287,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
             {tr("Add")}
           </Button>
         </div>
-        <p className="muted">{tr("Taskdesk reads only Gmail and Slack by itself; a channel added here gets its threads from an agent or your own script through POST /api/inbox/threads.")}</p>
+        <p className="muted">{tr("Dreamshift reads only Gmail and Slack by itself; a channel added here gets its threads from an agent or your own script through POST /api/inbox/threads.")}</p>
         </Disclosure>
       </section>
     </div>
@@ -1398,10 +1409,14 @@ export function InboxThreadPane(props: {
   }, [id]);
   const isMail = source?.channel === "email" && !!source.connector;
   const msgCount = full?.messages.length ?? 0;
+  // The conversation whose Gmail read has answered (or failed): until then the thread shows plain text, so the
+  // "Loading the whole conversation…" line stays up while it turns into the mail itself (HTML, attachments, labels).
+  const [mailRead, setMailRead] = useState<string | null>(null);
+  const mailWaiting = isMail && msgCount > 0 && mailRead !== id;
   useEffect(() => {
     if (!isMail || !msgCount) return;
     let live = true;
-    api.inboxMail(id).then(
+    api.inboxMail(id).finally(() => live && setMailRead(id)).then(
       (r) => {
         if (!live || !r.ok) return;
         setMail(new Map((r.messages ?? []).map((m) => [m.id, m])));
@@ -2056,7 +2071,7 @@ export function InboxThreadPane(props: {
           </div>
         )}
         {slack && <SlackPlace view={slack} thread={t.ext.includes(":")} />}
-        {!full && <Shimmer className="ib-known">{tr("Loading the whole conversation…")}</Shimmer>}
+        {(!full || mailWaiting) && <Shimmer className="ib-known">{tr("Loading the whole conversation…")}</Shimmer>}
         {isSlack && slackWait && !slack ? (
           <div className="sl-wait" role="status" aria-label={tr("Loading the conversation from Slack…")}>
             {[0, 1, 2].map((i) => (
@@ -2374,7 +2389,7 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
 export function useInbox(on: boolean): [InboxState | null, () => void] {
   const [data, setData] = useState<InboxState | null>(null);
   const load = useCallback(() => {
-    api.inbox().then(setData, () => {});
+    api.inbox().then((d) => inboxLoaded(d) && setData(d), () => {});
   }, []);
   useEffect(() => {
     if (!on) return;

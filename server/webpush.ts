@@ -1,5 +1,5 @@
 // Web Push (RFC 8030) for the web UI in a browser: a system notification when a task needs the person, also while
-// no Taskdesk tab is open. For people who use Taskdesk only in the browser (a server over the Taskdesk network, an Android phone
+// no Dreamshift tab is open. For people who use Dreamshift only in the browser (a server over the Dreamshift network, an Android phone
 // without the app, a desktop browser). The phone apps keep APNs and FCM (push.ts); this is a third kind of device next
 // to them, with the same triggers.
 //
@@ -40,7 +40,7 @@ const unb64 = (s: string) => Buffer.from(s, 'base64url');
 // ---------- where a push may go ----------
 
 /** The push services of the browsers. Only these: the server POSTs to the endpoint a browser gave it, so an endpoint
- *  anywhere else (a host in the Taskdesk network, the cloud metadata address) is refused. */
+ *  anywhere else (a host in the Dreamshift network, the cloud metadata address) is refused. */
 const PUSH_HOSTS = ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'push.services.mozilla.com', 'web.push.apple.com'];
 // Chrome's newer endpoints are on jmt<n>.google.com.
 const PUSH_SUFFIXES = ['.google.com', '.push.apple.com', '.notify.windows.com'];
@@ -123,7 +123,7 @@ type Vapid = { key: KeyObject; publicKey: string; subject: string };
 let cachedVapid: Vapid | null | undefined;
 
 /** The P-256 key from its 32-byte private part (base64url): the public point comes from it. */
-export function vapidFrom(d: string, subject = 'https://github.com/taskdeskdev/taskdesk'): Vapid {
+export function vapidFrom(d: string, subject = 'https://github.com/dreamshiftdev/dreamshift'): Vapid {
   // Node's getPrivateKey() drops leading zero bytes (about 1 key in 256 is 31 bytes): put them back.
   const raw = unb64(d.trim());
   if (raw.length < 1 || raw.length > 32) throw new Error('the VAPID private key must be 32 bytes, base64url');

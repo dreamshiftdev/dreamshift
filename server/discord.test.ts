@@ -155,6 +155,13 @@ test('buttons carry their card, five to a row; no mentions ever ping', async () 
   assert.deepEqual(body.components[0].components[0], { type: 2, style: 2, custom_id: 'abc123:1', label: '1. Option 1' });
 });
 
+test('button labels keep emoji whole at the 80-character limit', async () => {
+  calls.length = 0;
+  await dc.discordChannel.send(null, { parts: ['Pick one'], media: [], choices: [{ label: `${'a'.repeat(76)}😀` }], card: 'abc123' } as never);
+  const body = posted().at(-1)!.body as { components: { components: { label: string }[] }[] };
+  assert.equal(body.components[0].components[0].label, `1. ${'a'.repeat(76)}`);
+});
+
 test('a server message to the bot (a mention, or in a small private server) gets one DM pointer; others get nothing', async () => {
   calls.length = 0;
   const G = { guild_id: '800000000000000001', channel_id: '810000000000000001' };
@@ -193,7 +200,7 @@ test('a slash command from the owner shows as their line and runs', async () => 
   await until('new task reply posted', () => posted().some((c) => /new/.test((c.body as { content: string }).content)), 3000);
 });
 
-test('direct messages sent while Taskdesk was away run on the next session, in order and once', async () => {
+test('direct messages sent while Dreamshift was away run on the next session, in order and once', async () => {
   calls.length = 0;
   sock!.terminate();
   const HOUR = 3_600_000;
@@ -207,13 +214,13 @@ test('direct messages sent while Taskdesk was away run on the next session, in o
   missed(ADA, 'stop', HOUR);
   const last = missed(ADA, 'new', 0);
   await dc.setToken(null, TOKEN);
-  // The last one also comes live, while Taskdesk fetches the missed ones.
+  // The last one also comes live, while Dreamshift fetches the missed ones.
   event('MESSAGE_CREATE', last);
   const texts = () => posted().map((c) => (c.body as { content: string }).content);
   await until('the last message answered', () => texts().some((t) => /fresh chat/.test(t)), 10_000);
   dm(ADA, 'help', { id: '900000000000000000' });
   await until('the next live message answered', () => texts().some((t) => /Numbers answer/.test(t)), 3000);
-  assert.deepEqual(texts().slice(0, -1), ['Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.', 'Stopped.', 'OK, the next message starts a fresh chat.']);
+  assert.deepEqual(texts().slice(0, -1), ['Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.', 'Stopped.', 'OK, the next message starts a fresh chat.']);
 });
 
 test('the allowlist takes user ids only', () => {

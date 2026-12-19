@@ -31,7 +31,7 @@ export function publicKeyOf(x963b64: string): KeyObject {
  * (commit, then reveal) makes a short code safe: the phone first sends only `pairCommit(key, nonce)`; the Mac keeps it
  * and answers with its logins key and its own nonce; only then the phone reveals its key and nonce, which must fit the
  * commitment. So a server in between fixes everything it shows either side before it can know the other side's code:
- * one try in 2^64, no grinding. Format as keyCode (XXXX-XXXX-XXXX-XXXX); ios/Taskdesk/MacGuard.swift is the same.
+ * one try in 2^64, no grinding. Format as keyCode (XXXX-XXXX-XXXX-XXXX); ios/Dreamshift/MacGuard.swift is the same.
  */
 export function pairCode(phoneKey: string, loginsKey: string | null, nonce: string, macNonce: string): string {
   const h = createHash('sha256').update(`taskdesk-pair/v2\n${phoneKey}\n${loginsKey ?? ''}\n${nonce}\n${macNonce}`, 'utf8').digest('hex').toUpperCase();
@@ -104,7 +104,7 @@ export const readUnpair = (keyB64: string, mac: string, text: string, signatureB
  *  (Cua Driver, an MCP server) → tools. A few kit actions that only read the kit's state need nothing. */
 export const FREE_ACTIONS = new Set(['account.list', 'kit.doctor']);
 export function scopeOf(m: { t?: string; name?: unknown; argv?: unknown; script?: unknown; op?: unknown; on?: unknown }): GuardScope | null {
-  // The Taskdesk Chrome from the phone app (macagent.ts macBrowserOp): sending a site's login out of it and sharing it
+  // The Dreamshift Chrome from the phone app (macagent.ts macBrowserOp): sending a site's login out of it and sharing it
   // with the server's agents are the person's data leaving this computer, so they need an approval like a command;
   // its state, its site list and opening it need none.
   if (m.t === 'macbrowser') return m.op === 'send' || (m.op === 'share' && m.on === true) ? 'shell' : null;

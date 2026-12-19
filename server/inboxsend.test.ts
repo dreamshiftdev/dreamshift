@@ -265,6 +265,15 @@ test('new mail with the undo window goes out as a new thread; the same key never
   assert.equal(sent.length, before + 1);
 });
 
+test('a compose subject cut at 500 keeps a whole emoji', async () => {
+  const subject = `${'s'.repeat(499)}📅tail`;
+  const r = await api('POST', '/api/inbox/outbox', { key: 'compose-long-1', kind: 'compose', source: src.id, body: { to: 'jane@example.com', subject, text: 'x' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.item.body.subject.length, 499);
+  // Taken out again, so no later tick sends it.
+  await api('POST', '/api/inbox/outbox/compose-long-1/cancel');
+});
+
 test('undo window off: Send returns at once and sends in the background; only the person changes the window (agents 403)', async () => {
   assert.equal((await api('POST', '/api/inbox/outbox/settings', { undoSeconds: 7 })).status, 400);
   const byAgent = await api('POST', '/api/inbox/outbox/settings', { undoSeconds: 0 }, agentCtx);

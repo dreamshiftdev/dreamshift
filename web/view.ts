@@ -1,6 +1,6 @@
 /**
  * The list a task shows in: one rule for the web and Mac app (App.tsx), the server's push and badge logic (push.ts),
- * and, written again, the iPhone app (`TaskItem.view` in ios/Taskdesk/API.swift) and the Android app (`ViewRule.kt`).
+ * and, written again, the iPhone app (`TaskItem.view` in ios/Dreamshift/API.swift) and the Android app (`ViewRule.kt`).
  * Change all of them together; the cases are in view.cases.json, run by view.test.ts, the iOS ViewTests and Android's
  * ViewRuleTest.
  */
@@ -45,7 +45,7 @@ export function viewOf(t: ViewTask, now = Date.now()): View {
 
 /**
  * A Bot between its runs is not listed: it lives in the Bots section and leaves Workflows (the web, the Mac app and the
- * iPhone, `TaskItem.botAway` in ios/Taskdesk/API.swift). Whenever it works or needs the person it shows in Working or
+ * iPhone, `TaskItem.botAway` in ios/Dreamshift/API.swift). Whenever it works or needs the person it shows in Working or
  * Needs you like every task. `botsOn`: Bots are on for the person (`caps.bots`). The web lists it again while a search
  * runs. Cases: view.cases.json (`bot: true`, view "bots").
  */
@@ -53,7 +53,7 @@ export const botAway = (t: ViewTask & { bot?: unknown }, view: View, botsOn: boo
   botsOn && !!t.bot && view === 'workflows' && !needsYou(t);
 
 /**
- * Taskdesk's fixed Bots (the Personal Assistant's chat and the Inbox manager) have no row in the lists between their
+ * Dreamshift's fixed Bots (the Personal Assistant's chat and the Inbox manager) have no row in the lists between their
  * turns; they live in Bots. Like every Bot they show in Working while they work and in Needs you when they need the
  * person (a card, a stop). A reply to read is not enough: the assistant answers in its messenger and the manager in the
  * Inbox, where the person reads it. One rule for the web and the phones' list (server/fixedbots.ts).

@@ -3,17 +3,12 @@
 // a group or labels given stay. Off with TASKDESK_ISSUE_TIDY=off.
 import { findIssue, listIssues, updateIssue, type Issue } from './issues.ts';
 import { clip } from '../web/imagerefs.ts';
+import { firstJsonObject } from './modeljson.ts';
 
 /** What the model answered, checked against what exists: a known group, labels (at most two new ones). */
 export function readTidy(raw: string, groups: { id: string; name: string }[], labels: string[]): { title?: string; group?: string; labels?: string[] } {
-  const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) return {};
-  let j: { title?: unknown; group?: unknown; labels?: unknown };
-  try {
-    j = JSON.parse(m[0]);
-  } catch {
-    return {};
-  }
+  const j = firstJsonObject(raw, (o) => 'title' in o || 'group' in o || 'labels' in o) as { title?: unknown; group?: unknown; labels?: unknown } | null;
+  if (!j) return {};
   const out: { title?: string; group?: string; labels?: string[] } = {};
   if (typeof j.title === 'string' && j.title.trim()) out.title = j.title.replace(/\s+/g, ' ').trim().slice(0, 120);
   if (typeof j.group === 'string') {

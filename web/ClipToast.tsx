@@ -1,7 +1,7 @@
 // clipboard_set in the window (server/clipboard.ts, web/clipboard.ts): tells the server when this window is used, writes
 // an agent's text into the clipboard in the desktop app (Electron's clipboard, Mac, Windows and Linux alike) and offers a
 // one-tap Copy in a browser (⌥⇧C), which writes the clipboard only inside a click or a key. A clip that waited while
-// nobody used Taskdesk is offered (never written) by the next window that opens.
+// nobody used Dreamshift is offered (never written) by the next window that opens.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Clip } from "./api.ts";
 import { CLIP_EVENT, type ClipMsg, clipAction, clipLine, hereDue, windowClient } from "./clipboard.ts";
@@ -11,7 +11,7 @@ import { Kbd } from "./ui.tsx";
 import { I } from "./icons.tsx";
 
 type DesktopClipboard = { clipboardWrite?: (text: string) => Promise<boolean> };
-const desktop = () => (window as Window & { taskdeskApp?: DesktopClipboard }).taskdeskApp?.clipboardWrite;
+const desktop = () => (window as Window & { dreamshiftApp?: DesktopClipboard }).dreamshiftApp?.clipboardWrite;
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export function ClipToast({ flash }: { flash: (text: string) => void }) {
@@ -47,7 +47,7 @@ export function ClipToast({ flash }: { flash: (text: string) => void }) {
     setOffer(c);
   }, []);
 
-  // A clip that waited (nobody used Taskdesk): offered when this window opens or comes back.
+  // A clip that waited (nobody used Dreamshift): offered when this window opens or comes back.
   useEffect(() => {
     const look = () => {
       if (document.visibilityState === "hidden") return;

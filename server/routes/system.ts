@@ -20,6 +20,7 @@ import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '..
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { avatarState, avatarUrl, setUpload, withAvatars } from '../avatars.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
+import { readAuthEvents, summarizeAuthEvents } from '../authevents.ts';
 import { boxDraftOf, cleanup, dictationStatus, finishText, guessLanguage, transcribe } from '../dictate.ts';
 import { applySnippets, spokenMarks } from '../dictformat.ts';
 import { languagesOf, speechPrefs } from '../speech/prefs.ts';
@@ -32,6 +33,7 @@ import { lidHeld } from '../awakehold.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
 import { computerDir, loadHistory } from '../loadhistory.ts';
 import { macStatusOf } from '../macchannel.ts';
+import { meshSwitchFor, readMeshSwitch } from '../meshswitch.ts';
 import { MODE, caps, cloudAccountUrl, isServer } from '../mode.ts';
 import { serverLabel } from '../servername.ts';
 import { linkedServer } from '../linkedserver.ts';
@@ -125,7 +127,7 @@ const gbText = (b: number) => `${(b / GB).toFixed(1)} GB`;
 /** What is near its limit, in words for the fix prompt. */
 function systemProblems(s: SystemStatus): string[] {
   const out: string[] = [];
-  if (s.saveError) out.push(`the disk is full and Taskdesk cannot save (${s.saveError})`);
+  if (s.saveError) out.push(`the disk is full and Dreamshift cannot save (${s.saveError})`);
   else if (s.low) out.push(`the disk is almost full (${gbText(s.free)} free of ${gbText(s.total)})`);
   if (s.memLow) out.push(`memory is almost full (${gbText(s.memUsed)} of ${gbText(s.memTotal)} used)`);
   if (s.cpuHigh) out.push(`the CPU is at ${s.cpuAvg}% on average over the last minute`);
@@ -186,6 +188,7 @@ export function setupBase(ctx: Ctx) {
     root: ROOT,
     /** 'mac' or 'server' (TASKDESK_MODE): the app hides what only works on a Mac. */
     mode: MODE,
+    ...(cloudAccountUrl() ? { hosted: true } : {}),
     /** The machine's name: "This computer", or the server's "<name>'s server" in the person's language (servername.ts). */
     hub: serverLabel(getSettings().language),
     /** This server can run incognito tasks (incognito.ts): New task shows the switch. */
@@ -304,7 +307,7 @@ export function register(router: Router) {
         if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'The recording is too long.' });
         chunks.push(chunk as Buffer);
       }
-      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
+      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Dreamshift.' });
       if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
       try {
         // `before`/`after`: the box's text around the cursor (dictation into a box), for the clean-up.
@@ -353,10 +356,14 @@ export function register(router: Router) {
       // computer, or a shared server); a single-user server takes them in its env file.
       const cloud = cloudAccountUrl();
       const cloudField = cloud ? { cloudUrl: cloud } : {};
-      if (!p) return json(res, 200, { ...cloudField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
-      return json(res, 200, { ...cloudField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, ...chatStepsMe(), caps: capsFor(ctx) });
+      // The admins' notice about the Dreamshift network's automatic switch (meshswitch.ts, scripts/server/mesh-auto.sh).
+      const uc = capsFor(ctx);
+      const meshSwitch = isServer() && uc.admin ? meshSwitchFor(readMeshSwitch(), uc.mesh, getSettings().meshSwitchSeen) : null;
+      const meshField = meshSwitch ? { meshSwitch } : {};
+      if (!p) return json(res, 200, { ...cloudField, ...meshField, person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
+      return json(res, 200, { ...cloudField, ...meshField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
     }
-    // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
+    // Multiplayer: who is on this Dreamshift (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
       return json(res, 200, isMultiplayer() ? withAvatars(listPeople().map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}) }))) : []);
     }
@@ -450,6 +457,15 @@ export function register(router: Router) {
       const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 864e5;
       const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
       return json(res, 200, retroEpisodes(ctx.person, since, until));
+    }
+    if (parts[1] === 'auth-events' && method === 'GET') {
+      // The sign-in log (authevents.ts): renewals, refusals and sign-outs of AI provider logins. A person sees their own
+      // rows; an admin's `?all=1` sees everyone's (server diagnosis). Never a secret in a row.
+      const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 7 * 864e5;
+      const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
+      const all = url.searchParams.get('all') === '1' && isAdmin(ctx);
+      const rows = readAuthEvents(since, until, all ? null : ctx.person);
+      return json(res, 200, { summary: summarizeAuthEvents(rows), events: rows });
     }
     if (parts[1] === 'retro' && parts[2] === 'routes' && method === 'GET') {
       // The nightly retro's router calibration: Automatic's picks and moves up of the caller's own tasks (routelog.ts).

@@ -1,6 +1,6 @@
-// Slack: the person talks to their Taskdesk agent in a direct message with a Slack app of their own (channels.ts is
+// Slack: the person talks to their Dreamshift agent in a direct message with a Slack app of their own (channels.ts is
 // the chat). The person makes the app from our manifest (Settings › Messenger apps › Slack has the link), adds an app-level token
-// (Socket Mode) and installs it to their workspace; Taskdesk keeps a WebSocket to Slack, so nothing needs a public
+// (Socket Mode) and installs it to their workspace; Dreamshift keeps a WebSocket to Slack, so nothing needs a public
 // address. Only Slack users on the person's allowlist reach the agent: a new user joins by sending the bot a one-time
 // code (TD-…) in a direct message. Channels, group DMs, other users and other bots are ignored without an answer.
 //
@@ -15,7 +15,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, clip, dropCodes, unbold, inOrder, inbound, keyOf, linkCode, ownWords, pairSafe, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { asideUrls, botTaken, claimCode, clip, dropCodes, unbold, inOrder, inbound, keyOf, linkCode, ownWords, pairSafe, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */
 type DmCursor = { channel: string; lastTs?: string };
@@ -33,13 +33,18 @@ const conns = new Map<string, Conn>();
 export const isBotToken = (t: unknown): t is string => typeof t === 'string' && /^xoxb-[\w-]{20,}$/.test(t.trim());
 export const isAppToken = (t: unknown): t is string => typeof t === 'string' && /^xapp-[\w-]{20,}$/.test(t.trim());
 
+/** The app's slash commands: the new name first, the old one stays forever (no cost, and existing apps have it). */
+export const SLASH_COMMANDS = ['/dreamshift', '/taskdesk'];
+
 /** The app as Slack creates it from this manifest: a bot that reads and writes direct messages over Socket Mode. */
 export const SLACK_MANIFEST = {
-  display_information: { name: 'Taskdesk', description: 'Your Taskdesk agent in a direct message', background_color: '#1f2328' },
+  display_information: { name: 'Dreamshift', description: 'Your Dreamshift agent in a direct message', background_color: '#1f2328' },
   features: {
     app_home: { home_tab_enabled: false, messages_tab_enabled: true, messages_tab_read_only_enabled: false },
-    bot_user: { display_name: 'Taskdesk', always_online: true },
-    slash_commands: [{ command: '/taskdesk', description: 'new: a fresh chat · stop: stop the agent · help', usage_hint: 'new | stop | help', should_escape: false }],
+    bot_user: { display_name: 'Dreamshift', always_online: true },
+    // /dreamshift, the product's new name, next to /taskdesk (kept for apps made before; `handle` takes any command of
+    // this app the same way). A Slack app made from an older manifest gets /dreamshift once its manifest is updated.
+    slash_commands: SLASH_COMMANDS.map((command) => ({ command, description: 'new: a fresh chat · stop: stop the agent · help', usage_hint: 'new | stop | help', should_escape: false })),
   },
   oauth_config: { scopes: { bot: ['chat:write', 'im:history', 'im:read', 'im:write', 'reactions:write', 'files:read', 'files:write', 'users:read', 'commands'] } },
   settings: { event_subscriptions: { bot_events: ['message.im'] }, interactivity: { is_enabled: true }, org_deploy_enabled: false, socket_mode_enabled: true, token_rotation_enabled: false },
@@ -67,19 +72,23 @@ async function call<T = Record<string, unknown>>(token: string, method: string, 
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** Markdown as Slack mrkdwn: *bold*, _italic_, ~strike~, code, code blocks, <url|label> links; the rest escaped. */
+/** Markdown as Slack mrkdwn: *bold*, _italic_, ~strike~, code, code blocks, <url|label> links; the rest escaped. A
+ *  link's address and a bare one are set aside as code is, so no mark rule runs inside them (`asideUrls`). */
 export function toSlack(md: string): string {
   const blocks: string[] = [];
   let s = md.replace(/\r/g, '').replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push('```' + esc(code.replace(/\n$/, '')) + '```') - 1}\u0000`);
   s = s.replace(/`([^`\n]+)`/g, (_m, code: string) => `\u0000${blocks.push('`' + esc(code) + '`') - 1}\u0000`);
+  const aside = (m: string) => `\u0000${blocks.push(m) - 1}\u0000`;
   s = esc(s)
     .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `\u0001${unbold(h)}\u0001`)
-    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, '$1')
-    .replace(/\[([^\]]+)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => `<${url.replace(/\|/g, '%7C')}|${label}>`)
+    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_m, url: string) => aside(url))
+    .replace(/\[([^\]]+)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => `<${aside(url.replace(/\|/g, '%7C'))}|${label}>`);
+  s = asideUrls(s, aside)
     .replace(/\*\*(.+?)\*\*/g, '\u0001$1\u0001')
     .replace(/__(.+?)__/g, '\u0001$1\u0001')
     .replace(/~~(.+?)~~/g, '~$1~')
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,:;!?]|$)/g, '$1_$2_')
+    // A single star marks emphasis only with no space inside next to it, as in Markdown: `*.log and *.tmp` and `5 * 60 * 1000` keep their stars.
+    .replace(/(^|[\s(])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=[\s).,:;!?]|$)/g, '$1_$2_')
     .replace(/\u0001/g, '*')
     .replace(/\n{3,}/g, '\n\n');
   return s.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => blocks[Number(i)]).trim();
@@ -471,7 +480,7 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
   if (ev.user) recordDmCursor(person, ev.user, ev.channel, ev.ts);
   if (who === 'joined') {
     void rememberName(person, token, ev.user!);
-    return say(person, ownWords(person, 'Linked. This chat is your Taskdesk agent now. Write to start. /taskdesk help shows the commands.'), [], { via: slackChannel });
+    return say(person, ownWords(person, 'Linked. This chat is your Dreamshift agent now. Write to start. /taskdesk help shows the commands.'), [], { via: slackChannel });
   }
   let audio: Buffer | undefined;
   const got: string[] = [];

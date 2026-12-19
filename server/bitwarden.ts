@@ -7,7 +7,7 @@
 // read, and the folder is wiped; nothing stays logged in, nothing is cached on disk. The secrets go to `bw` only in
 // its environment (never argv), stdin is closed and `--nointeraction` keeps it from ever asking.
 //
-// An API key reads the whole account, so the "vault" (the scope) is a filter Taskdesk applies, not a limit Bitwarden
+// An API key reads the whole account, so the "vault" (the scope) is a filter Dreamshift applies, not a limit Bitwarden
 // enforces: a folder, collection or organization of that name ("*" = every item). Give agents an account of their own
 // (or an organization member that only sees one collection) when that matters; the setup says so.
 //
@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf } from './onepass.ts';
 import { type Manager, decodeToken, findBin, firstErrorLine, runCli, scratchDir } from './pwmanagers.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const DEFAULT_SERVER = 'https://vault.bitwarden.com';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -60,7 +61,8 @@ export function inScope(it: BwItem, scope: string, n: BwNames): boolean {
 }
 
 const hostsOf = (it: BwItem) => [...new Set(((it.login?.uris ?? []) as { uri?: unknown }[]).map((u) => hostOf(u?.uri)).filter((h): h is string => !!h))];
-const title = (it: BwItem) => String(it.name ?? '').slice(0, 120) || String(it.id);
+// clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+const title = (it: BwItem) => clip(String(it.name ?? ''), 120) || String(it.id);
 const isLive = (it: BwItem) => it && typeof it.id === 'string' && UUID.test(it.id) && !it.deletedDate;
 
 /** `bw list items` → login items in the scope, without secrets (no website, no item). */

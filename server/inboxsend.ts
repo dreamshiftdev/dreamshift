@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 import { setAside } from './setaside.ts';
 import { findThread, markSent, readInbox, updateThread, type InboxThread } from './inbox.ts';
 import { isMultiplayer, listPeople } from './people.ts';
@@ -88,7 +89,8 @@ export function setUndoSeconds(person: string | null, v: unknown): UndoSeconds {
   return data.undoSeconds;
 }
 
-const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+// clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+const str = (v: unknown, max: number) => (typeof v === 'string' ? clip(v, max) : undefined);
 /** The person's send, only its known fields (exactly as typed: no trimming, Undo puts it back as it was). */
 function cleanBody(kind: 'reply' | 'compose', b: Record<string, unknown>): OutBody {
   const out: OutBody = {};
@@ -302,7 +304,7 @@ export async function fire(person: string | null, id: string): Promise<OutItem |
   const now = clock();
   if (tooLate(item, now)) {
     item.state = 'failed';
-    item.error = 'Not sent: Taskdesk was off at that time. Send it again if it still fits.';
+    item.error = 'Not sent: Dreamshift was off at that time. Send it again if it still fits.';
     item.sentAt = now;
     save(person, data);
     await giveBack(person, item, item.error);
@@ -431,7 +433,7 @@ export function settleInterrupted(person: string | null): number {
     if (i.state === 'sending') {
       i.state = 'failed';
       i.unsure = true;
-      i.error = 'Not sure it went out (Taskdesk restarted while it was sending). Check the conversation before you send again.';
+      i.error = 'Not sure it went out (Dreamshift restarted while it was sending). Check the conversation before you send again.';
       i.sentAt = clock();
       n++;
     }

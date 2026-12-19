@@ -38,7 +38,7 @@ test('offer with text: a card with the exact, masked text and Send; it replaces 
   assert.doesNotMatch(card.context ?? '', /alice@example\.com/, 'masked as it will be posted');
   assert.deepEqual(card.options.map((o) => o.reply), ['report-send', 'report-email', 'report-no']);
   assert.deepEqual(card.options.map((o) => o.label), ['Report it (via GitHub)', 'Report it (via Email)', 'Not now']);
-  assert.match(card.context ?? '', /support@taskdesk\.dev/);
+  assert.match(card.context ?? '', /support@dreamshift\.dev/);
   const older = store.getEvents(t.id).find((e): e is Ask => e.kind === 'ask' && e.question === 'Older question?')!;
   assert.ok(older.closed, 'one open card at a time');
   assert.equal(store.getTask(t.id)?.pending, 'ask');
@@ -120,7 +120,7 @@ test('sending off (TASKDESK_REPORT_URL=off): the cards offer GitHub only', async
 });
 
 test('the posting task gets exactly the approved text, and no second card', () => {
-  const p = githubReportPrompt({ n: 'Alice', repo: 'taskdeskdev/taskdesk', kind: 'idea', note: 'Also on the phone', report: '{}', approved: { title: 'Sort by due date', body: 'Problem: long lists.' } });
+  const p = githubReportPrompt({ n: 'Alice', repo: 'dreamshiftdev/dreamshift', kind: 'idea', note: 'Also on the phone', report: '{}', approved: { title: 'Sort by due date', body: 'Problem: long lists.' } });
   assert.match(p, /exactly this title and text/);
   assert.match(p, /Title: Sort by due date/);
   assert.match(p, /Problem: long lists\./);

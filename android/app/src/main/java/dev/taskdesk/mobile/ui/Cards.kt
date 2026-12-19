@@ -89,9 +89,11 @@ class CardActions(
     val stackFlush: (stack: ChatEvent, done: (Boolean, String?) -> Unit) -> Unit = { _, _ -> },
     /** Close a decision stack without deciding the rest (optimistic, rolls back on refusal). */
     val stackClose: (stack: ChatEvent) -> Unit = {},
-    /** A card's tickbox (Report to Taskdesk on a blocked-site card): the person's tap. */
+    /** A card's tickbox (Report to Dreamshift on a blocked-site card): the person's tap. */
     val tick: (ChatEvent, Boolean) -> Unit = { _, _ -> },
     val openApproval: (ChatEvent) -> Unit = { card -> card.approval?.let { openUrl(it.url) } },
+    /** The app's toast with an Undo action (a stack pick: "Decided D-3: Merge", like the web's toast). */
+    val stackToast: (text: String, undo: () -> Unit) -> Unit = { _, _ -> },
 )
 
 /** The open card folded to one line (Cards.cardFolded): the person sent something while it stays open, so their
@@ -131,7 +133,7 @@ fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, ic
     }
 }
 
-/** The open question card (or a "Taskdesk suggests" proposal): one tap on an option sends it; a `multi` card ticks
+/** The open question card (or a "Dreamshift suggests" proposal): one tap on an option sends it; a `multi` card ticks
  *  boxes and sends them together; "?" opens a field for a question on an option, answered inside the card under it
  *  (CardQA.kt); reminders are bell chips. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -145,7 +147,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = n
     var asking by rememberSaveable(card.id) { mutableStateOf<Int?>(null) }
     val opts = card.options.orEmpty()
     val paged = MultiAsk.paged(card)
-    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked") tr("Taskdesk warns") else if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind),
+    RaisedCard(if (card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked") tr("Dreamshift warns") else if (proposal) tr("Dreamshift suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind),
         trailing = if (card.canDismissOffer) {
             { IconButton(onClick = { a.pick(card, listOf(1)) }) { Icon(Icons.Filled.Close, tr("Not now")) } }
         } else null,
@@ -234,18 +236,32 @@ fun OpenAskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)? = n
             }
         }
         card.approval?.takeIf { it.done == null }?.let { ap ->
-            val clock = { ms: Double -> java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ms.toLong())) }
-            if (ap.gone()) Text(tr("The request expired at {time}. Pick New request below for a fresh one.", "time" to clock(ap.expires ?: ap.expired ?: 0.0)), style = MaterialTheme.typography.bodySmall, color = p.warn)
-            else {
+            // "9:00" today, else with its day ("tomorrow 9:00", "Wed 9:00", "8 Dec 9:00"): a request may stay valid for days,
+            // and "Valid until 9:00" for tomorrow morning read as already over (web/approval.ts clock).
+            val now = System.currentTimeMillis()
+            val clock = { ms: Double -> RemindTimes.text(ms.toLong(), now) }
+            if (ap.gone()) {
+                val at = ap.expires ?: ap.expired ?: 0.0
+                val msg = if (RemindTimes.isToday(at.toLong(), now)) {
+                    tr("The request expired at {time}. Pick New request below for a fresh one.", "time" to clock(at))
+                } else {
+                    tr("The request expired ({when}). Pick New request below for a fresh one.", "when" to clock(at))
+                }
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = p.warn)
+            } else {
                 Button(onClick = { a.openApproval(card) }) { Text(ap.label?.let { tr("Approve: {label}", "label" to it) } ?: tr("Open the approval page")) }
-                ap.expires?.let { Text(tr("Valid until {time}.", "time" to clock(it)), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+                ap.expires?.let {
+                    val msg = if (RemindTimes.isToday(it.toLong(), now)) tr("Valid until {time}.", "time" to clock(it))
+                    else tr("Valid until {when}.", "when" to clock(it))
+                    Text(msg, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                }
             }
         }
         card.tick?.let { t ->
             var on by rememberSaveable(card.id + ":tick") { mutableStateOf(t.on) }
             Row(Modifier.fillMaxWidth().clickable { on = !on; a.tick(card, on) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Checkbox(checked = on, onCheckedChange = { on = it; a.tick(card, it) })
-                Text(if (t.label == "Report to Taskdesk") tr("Report to Taskdesk") else t.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Text(if (t.label == "Report to Dreamshift") tr("Report to Dreamshift") else t.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
             t.hint?.let { Text(tr(it), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
         }
@@ -332,10 +348,11 @@ private fun PagedQuestions(card: ChatEvent, send: (String) -> Unit) {
     }
 }
 
-/** The icon in a "Taskdesk suggests" card's head: a Bot takeover shows the Bot; the other kinds none yet. */
+/** The icon in a "Dreamshift suggests" card's head: a Bot takeover shows the Bot; the other kinds none yet. */
 private fun proposalIcon(kind: String?): androidx.compose.ui.graphics.vector.ImageVector? = when (kind) {
     "takeover" -> Glyphs.SmartToy
     "risky-login", "hard-site", "site-blocked" -> Glyphs.ErrorCircle
+    "security-mode" -> Glyphs.Shield
     else -> null
 }
 
@@ -453,7 +470,7 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?, openUrl: (String) -> Unit =
     val opts = e.options.orEmpty()
     val how = when {
         e.closed != null -> tr("Closed: {reason}", "reason" to e.closed)
-        e.byOrchestrator == true -> tr("Answered by Taskdesk")
+        e.byOrchestrator == true -> tr("Answered by Dreamshift")
         answer == null && e.answered != true -> tr("Not answered")
         answer == null -> tr("Answered")
         answer.picked.isNotEmpty() -> answer.picked.joinToString(", ") { opts[it].label }
@@ -463,7 +480,7 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?, openUrl: (String) -> Unit =
         Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = !open }.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (open) Markdown(e.question.orEmpty()) else Text(e.question.orEmpty().replace(Regex("[*_`#]"), ""), color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (open) Markdown(e.question.orEmpty()) else Text(Cards.noMarks(e.question.orEmpty()), color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (open) {
             e.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
             QuestionThread(e.qa, null)

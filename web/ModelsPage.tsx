@@ -1,5 +1,6 @@
 import { ProviderEmailForm } from './ProviderEmail.tsx';
 import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
+import { useCodexSignIn } from './CodexSignIn.tsx';
 // ⇧A on a shared server: Models. The head (Refresh, Add provider · A), then one short card with the general options:
 // the preferred model, how Automatic leans, and the priority of usage of the subscriptions (Your order or Most room
 // left, with the subscriptions as logo chips in that order, dragged to change it, SubChips.tsx). Below, every vendor in
@@ -12,7 +13,7 @@ import { I } from './icons.tsx';
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { ROUTE_MODE_INFO } from './modelpicker.ts';
-import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type SwitchMode, type TeamAccount, type Use } from './api.ts';
+import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type SessionSource, type SwitchMode, type TeamAccount, type Use } from './api.ts';
 import { Skeleton } from './components/ui/skeleton.tsx';
 import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
 import { FlatProviderList } from './FlatProviderList.tsx';
@@ -31,11 +32,14 @@ import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, personName, sortByRank } from './team.ts';
-import { CloseButton, Embedded, Surface } from './surface.tsx';
+import { CloseButton, Embedded, keyAway, Surface } from './surface.tsx';
+import { inOverlay } from './typing.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerRank, providerWins } from './vendors.ts';
-import { Badge, Button, Kbd, Notice, Segmented, Shimmer } from "./ui.tsx";
+import { Badge, Button, Dialog, Kbd, Notice, Segmented, Shimmer } from "./ui.tsx";
+import { ImportSessions } from './ImportSessions.tsx';
+import { rowsOf } from './sessionpick.ts';
 import { SetTitle } from './Settings.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
@@ -101,6 +105,22 @@ function NotReady({ status, onSignIn }: { status: string; onSignIn?: () => void 
   );
 }
 
+/** A row's second line in the priority list: its state (limited, at its cap, skipped) first, in its colour, then the
+ *  plan and the cap. A long state never sits next to the name: there it squeezed the name to one letter. */
+function SubLine({ state, parts }: { state?: { text: string; tone?: string }[]; parts: (string | null | undefined | false)[] }) {
+  const shown = parts.filter((x): x is string => !!x);
+  if (!state?.length && !shown.length) return null;
+  const all = [...(state ?? []).map((s) => s.text), ...shown].join(' · ');
+  return (
+    <span className="acct-line" title={all}>
+      {[
+        ...(state ?? []).map((s, i) => <span key={i} className={`acct-state ${s.tone ?? ''}`}>{s.text}</span>),
+        ...shown.map((x, i) => <span key={`p${i}`}>{x}</span>),
+      ].map((el, i) => (i ? [<span key={`d${i}`} className="acct-dot" aria-hidden="true"> · </span>, el] : el))}
+    </span>
+  );
+}
+
 /** Shimmer placeholder matching a ProviderCard inside `.mcards` while its subsection loads. */
 function ProviderCardSkeleton({ count = 1, bar = true }: { count?: number; bar?: boolean }) {
   return (
@@ -119,6 +139,31 @@ function ProviderCardSkeleton({ count = 1, bar = true }: { count?: number; bar?:
         </div>
       ))}
     </>
+  );
+}
+
+/** A row of the priority list whose provider is still loading: the same columns as a real row (FlatProviderList's
+ *  `pending`), shimmer in place of the name, the plan and the bars. */
+function FlatRowSkeleton({ i }: { i: number }) {
+  return (
+    <div className="pcard pcard-skel-row" aria-hidden="true">
+      <span className="pcard-pick static">
+        <span className="pcard-lead">
+          <span className="mflat-lead" />
+        </span>
+        <span className="acct-head">
+          <Skeleton shape="circle" className="pcard-skel-logo" />
+          <Skeleton className={i % 2 ? 'pcard-skel-name short' : 'pcard-skel-name'} />
+        </span>
+        <span className="acct-sub">
+          <Skeleton className={i % 2 ? 'pcard-skel-sub wide' : 'pcard-skel-sub'} />
+        </span>
+        <span className="acct-bars">
+          <Skeleton className="pcard-skel-bar" />
+          <Skeleton className="pcard-skel-bar" />
+        </span>
+      </span>
+    </div>
   );
 }
 
@@ -172,6 +217,49 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [capFor, setCapFor] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ again?: TeamAccount; upgrade?: TeamAccount } | null>(null);
   const [addKind, setAddKind] = useState<ProviderKind | 'any' | null>(null);
+  const [offerImport, setOfferImport] = useState<SessionSource[] | null>(null);
+  const importOfferedRef = useRef(false);
+  const importKeyRef = useRef<((e: KeyboardEvent) => boolean) | null>(null);
+  const importDialogRef = useRef<HTMLDivElement | null>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const anyDialogOpenRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const maybeOfferImport = (wasFirstClaude: boolean) => {
+    if (!wasFirstClaude || importOfferedRef.current) return;
+    void api.sessionSources().then((r) => {
+      if (!mountedRef.current || importOfferedRef.current || anyDialogOpenRef.current) return;
+      const ownScrim = surfaceRef.current?.closest('.scrim') ?? null;
+      if (typeof document !== 'undefined' && [...document.querySelectorAll('.scrim')].some((el) => el !== ownScrim)) return;
+      if (rowsOf(r.sources).length > 0) {
+        importOfferedRef.current = true;
+        setOfferImport(r.sources);
+      }
+    }, () => {});
+  };
+  useEffect(() => {
+    if (!offerImport) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || keyAway(importDialogRef.current) || inOverlay(e)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!importKeyRef.current?.(e)) setOfferImport(null);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if ((e.key === 'Enter' || e.key === ' ') && target?.closest('button, a, [role="button"], [role="radio"]')) return;
+      if (importKeyRef.current?.(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [offerImport]);
   // The preferred model's picker: a Popover under its button (Radix keeps it on screen, closes it on Esc or a click outside).
   const [picker, setPicker] = useState(false);
   const uid = useId();
@@ -417,6 +505,13 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   };
   const subsPending = !metaLoaded || claudeLoading || (providersLoading && otherStubs.some((s) => !loadedIds.has(s.id)));
   const ordered = !subsPending && orderedFlat.length > 1;
+  // Rows still to come while the page loads: each provider (or each account of a multi-account agent) whose status is
+  // not in yet, and the Claude accounts before their list arrives. They show as shimmer rows at the end of the list, so
+  // the list never looks complete while more will still appear.
+  const pendingRows = !providersLoading && !claudeLoading
+    ? 0
+    : (accounts === null && (stubs ?? []).some((s) => s.id === 'claude') ? 1 : 0) +
+      (providersLoading ? otherStubs.filter((s) => !providerById.has(s.id)).reduce((n, s) => n + Math.max(1, s.accountIds?.length ?? 1), 0) : 0);
   const showOrderSkeleton = subsPending && ((fastSubs ?? []).length > 1 || otherStubs.length > 0);
   const current = use ?? cached.use;
   const providersChanged = () => (loadProviders(), void refreshModels());
@@ -487,8 +582,18 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     onSaved(tr('{name} connected.', { name: provider.email ?? provider.name }));
     providersChanged();
   });
+  const codexLogin = useCodexSignIn(
+    (provider) => {
+      onSaved(tr('{name} connected.', { name: provider.email ?? provider.name }));
+      providersChanged();
+    },
+    onSignIn
+      ? (p) => onSignIn(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id, 'device'))
+      : undefined,
+  );
+  anyDialogOpenRef.current = !!(adding || addKind || emailFor || offerImport || googleLogin.dialog || codexLogin.dialog);
   useKeys((e) => {
-    if (adding || addKind || emailFor || googleLogin.dialog) return false;
+    if (adding || addKind || emailFor || offerImport || googleLogin.dialog || codexLogin.dialog) return false;
     // An open ⋯ menu takes its own Esc (RowMenu); the page stays.
     if (e.key === 'Escape' && rowMenuOpen()) return false;
     if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
@@ -534,7 +639,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         variant={ask ? 'outline' : 'ghost'}
         className={`mflat-mode ${ask ? 'ask' : 'auto'}`}
         aria-pressed={ask}
-        tip={ask ? tr('Asks first before it is used. Click to let Taskdesk switch to it automatically.') : tr('Taskdesk switches to it automatically. Click to ask first instead.')}
+        tip={ask ? tr('Asks first before it is used. Click to let Dreamshift switch to it automatically.') : tr('Dreamshift switches to it automatically. Click to ask first instead.')}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => (e.stopPropagation(), order.setMode(id, ask ? 'auto' : 'ask'))}
       >
@@ -579,7 +684,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(pos >= 0 && !inUseRow && a.hasToken && !a.expired && !a.capped && !a.limitedUntil && !a.problem ? [{ label: tr('Use for new chats'), run: () => useClaudeAccount(a) }] : []),
       ...(canManage && a.problem ? [{ label: tr('Check again'), run: () => api.accountCheck(a.id).then(() => load(), fail) }] : []),
       // A full login (claude.ai connectors) is signed in again only by its owner.
-      ...(canManage && (a.expired || !a.hasToken) && (!a.connectors || a.owner === me) ? [{ label: tr('Sign in again'), run: () => setAdding({ again: a }) }] : []),
+      ...(canManage && (!a.connectors || a.owner === me) ? [{ label: tr('Sign in again'), run: () => setAdding({ again: a }) }] : []),
       // An account here without the connectors: a full sign-in brings the person's claude.ai connectors (claudelogin.ts).
       ...(!a.connectors && a.mayUse && a.email && !mineWithConnectors.has(a.email.toLowerCase()) ? [{ label: tr('Bring my claude.ai connectors'), run: () => setAdding({ upgrade: a }) }] : []),
       ...(canManage ? [{ label: a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : tr('Usage cap'), run: () => setCapFor((s) => (s === a.id ? null : a.id)) }] : []),
@@ -588,30 +693,43 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(canManage && a.hasToken ? [{ label: extra ? tr('Get more usage… ({extra})', { extra }) : tr('Get more usage…'), run: openClaudeUsage }] : []),
       ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => removeAccount(a) }] : []),
     ];
+    const canPickClaude = pos >= 0 && !inUseRow && a.hasToken && !a.expired && !a.capped && !a.limitedUntil && !a.problem;
+    const canReSignIn = canManage && (!a.connectors || a.owner === me);
+    const needsReSignIn = a.expired || !a.hasToken || !!a.refreshRefused || !!a.expiringSoon;
+    const reSignTip = a.refreshRefused || (a.expiringSoon ? tr('Sign-in expires soon') : a.problem ?? undefined);
+    const reSignBtn = canReSignIn && needsReSignIn ? (
+      <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={() => setAdding({ again: a })} tip={reSignTip}>
+        {a.expiringSoon && !a.expired && a.hasToken && !a.refreshRefused ? tr('Sign-in expires soon') : tr('Sign in again')}
+      </Button>
+    ) : null;
+    // Keep interactive buttons outside `<button className="pcard-pick">` whenever the card itself is clickable, and keep `a.problem` visible.
+    const reSignInChildren = canPickClaude || !!a.problem;
+    const claudeNote = !reSignInChildren && reSignBtn ? reSignBtn : a.problem ?? (a.mayUse && !a.usage && a.hasToken ? tr('not checked yet') : undefined);
     return (
       <ProviderCard
         key={a.id}
         off={!a.mayUse}
         current={inUseRow}
-        onPick={pos >= 0 && !inUseRow && a.hasToken && !a.expired && !a.capped && !a.limitedUntil && !a.problem ? () => useClaudeAccount(a) : undefined}
+        onPick={canPickClaude ? () => useClaudeAccount(a) : undefined}
         leading={pos >= 0 ? rowLead(pos, onHandleDown) : undefined}
         logo={<Logo kind="claude" size={16} />}
         name={displayName}
-        badges={st ? <Badge tone={st.tone || undefined}>{st.text}</Badge> : undefined}
-        sub={[a.plan, a.org, a.connectors ? tr('claude.ai connectors') : '', a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : ''].filter(Boolean).join(' · ')}
-        note={a.problem ?? (a.mayUse && !a.usage && a.hasToken ? tr('not checked yet') : undefined)}
-        noteBad={!!a.problem}
+        badges={st?.tone === 'now' ? <Badge tone="now">{st.text}</Badge> : undefined}
+        sub={<SubLine state={st && st.tone !== 'now' ? [st] : undefined} parts={[a.plan, a.org, a.connectors && tr('claude.ai connectors'), a.cap && tr('Usage cap ({cap})', { cap: capText(a.cap) })]} />}
+        note={claudeNote}
+        noteBad={!!a.problem || (!reSignInChildren && !!reSignBtn)}
         bars={a.mayUse && !a.problem && a.usage ? <LimitBars checkedAt={a.usage.at} wins={claudeWins(a.usage)} noFiveHour={a.usage.noFiveHour} /> : undefined}
         trailing={pos >= 0 ? modeToggle(flatId, 'claude') : undefined}
         items={items}
       >
+        {reSignInChildren && reSignBtn}
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveCap(a, cap)} />}
         {admin && sharing === a.id && <Sharing a={a} onClose={() => setSharing(null)} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
       </ProviderCard>
     );
   };
 
-  const signIn = (p: ProviderStatus) => p.kind === 'antigravity' ? googleLogin.start(p) : onSignIn?.(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id));
+  const signIn = (p: ProviderStatus) => p.kind === 'antigravity' ? googleLogin.start(p) : p.kind === 'codex' ? codexLogin.start(p) : onSignIn?.(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id));
 
   const eligible = (g: ProviderAccountGrant) => g.owner === me || g.sharedWith.includes('*') || g.sharedWith.includes(me ?? '');
   const preferAccount = (p: ProviderStatus, grant: ProviderAccountGrant) => {
@@ -697,7 +815,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
       ...(admin ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => (isMulti ? removeAccountOf(p, a) : removeProvider(p)) }] : []),
     ];
-    const agentForms = isFirstInParent ? (
+    // Only while a form is open: an empty fragment still made the card draw its (padded) form area, a taller row.
+    const agentForms = isFirstInParent && (keyFor === p.id || editing) ? (
       <>
         {keyFor === p.id && (
           <div className="mrow-form team-keyform">
@@ -766,33 +885,49 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     const subParts = [
       a.plan || (!isSubKind && a.key ? tr('API key') : null),
       a.cap && capText(a.cap) ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : null,
-    ].filter(Boolean);
+    ];
+    // Limited, at its cap: on the second line (SubLine); "In use" stays a badge next to the name.
+    const rowStates = [
+      ...(showStatusBadge && st.tone !== 'now' ? [st] : []),
+      ...(groups.length > 1 ? groups.filter((g) => g.limited).map((g) => ({ text: `${g.group} · ${g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}`, tone: 'bad' })) : []),
+    ];
+    const canPickProvider = a.ready && !limit && !capped && !inUseCard;
+    const refusedBtn = a.ready && a.refreshRefused && canSignIn && !a.sharedFrom ? (
+      <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={() => signIn(a)} tip={a.refreshRefused}>
+        {tr('Sign in again')}
+      </Button>
+    ) : null;
     return (
       <ProviderCard
         key={a.id}
         current={inUseCard}
-        onPick={a.ready && !limit && !capped && !inUseCard ? () => useAgentAccount(p, a) : undefined}
+        onPick={canPickProvider ? () => useAgentAccount(p, a) : undefined}
         leading={rowLead(pos, onHandleDown)}
         logo={<Logo kind={logoKey(a)} size={16} />}
         name={displayName}
         badges={
           checking ? (
             <Badge><Shimmer>{tr('Checking…')}</Shimmer></Badge>
-          ) : (
-            <>
-              {showStatusBadge && <Badge tone={st.tone}>{st.text}</Badge>}
-              {inUseCard && !(a.ready && !limit && !capped) && <Badge tone="now">{tr('In use')}</Badge>}
-              {groups.length > 1 && groups.filter((g) => g.limited).map((g) => <Badge key={g.group} tone="bad">{g.group} · {g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>)}
-            </>
-          )
+          ) : inUseCard ? (
+            <Badge tone="now">{tr('In use')}</Badge>
+          ) : undefined
         }
-        sub={subParts.length ? subParts.join(' · ') : undefined}
-        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !a.ready ? <NotReady status={a.status} onSignIn={canSignIn ? () => signIn(a) : undefined} /> : undefined}
-        noteBad={!a.ready && !checking}
+        sub={<SubLine state={checking ? undefined : rowStates} parts={subParts} />}
+        note={
+          checking ? (
+            <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer>
+          ) : !a.ready ? (
+            <NotReady status={a.status} onSignIn={canSignIn ? () => signIn(a) : undefined} />
+          ) : !canPickProvider && refusedBtn ? (
+            refusedBtn
+          ) : undefined
+        }
+        noteBad={(!a.ready || (!canPickProvider && !!refusedBtn)) && !checking}
         bars={a.ready ? <LimitBars checkedAt={a.checkedAt} wins={providerWins(a.usage)} /> : undefined}
         trailing={modeToggle(a.id, baseFallback)}
         items={items}
       >
+        {canPickProvider && refusedBtn}
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveProviderCap(a, cap)} />}
         {grantForms(a)}
         {emailFor === a.id && <ProviderEmailForm provider={a} onClose={() => setEmailFor(null)} onSaved={providersChanged} />}
@@ -802,7 +937,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   };
 
   return (
-    <Surface onClose={onClose} className="acct-dialog models-page pcards-page">
+    <Surface ref={surfaceRef} onClose={onClose} className="acct-dialog models-page pcards-page">
       {/* The head like T3 Code's provider settings: title and what the page does on the left, Refresh and the one
           primary action, Add provider (A), on the right; it wraps under the text on a narrow window. */}
       <SetTitle title={tr('AI providers')}>
@@ -835,7 +970,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                 </Button>
                 </PopoverTrigger>
                 <PopoverContent className="mpicker" collisionPadding={8}>
-                  <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
+                  <ModelPicker className="pick" auto loading={providersLoading} models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
                 </PopoverContent>
               </Popover>
             )}
@@ -889,6 +1024,9 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                   auto={order.auto}
                   label={tr('Your providers')}
                   onOrder={saveFlatOrder}
+                  pending={pendingRows}
+                  pendingLabel={tr('Loading…')}
+                  renderPending={(i) => <FlatRowSkeleton i={i} />}
                   renderRow={({ id, index, onHandleDown }) => {
                     const item = flatById.get(id);
                     if (!item) return null;
@@ -925,9 +1063,11 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           upgrade={adding.upgrade}
           onCancel={() => setAdding(null)}
           onDone={(m) => {
+            const wasFirst = !adding.again && !adding.upgrade && accounts !== null && !accounts.some((a) => a.mayUse);
             setAdding(null);
             onSaved(m);
             load();
+            maybeOfferImport(wasFirst);
           }}
         />
       )}
@@ -935,12 +1075,31 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       {/* The wizard opens as its own dialog over the page, also inside Settings (not at the page's end). */}
       {googleLogin.dialog}
+      {codexLogin.dialog}
+      {offerImport && (
+        <Embedded.Provider value={false}>
+          <Dialog ref={importDialogRef} className="acct-dialog" onClose={() => setOfferImport(null)}>
+            <h2>{tr('Bring in chats')}</h2>
+            <ImportSessions
+              initialSources={offerImport}
+              bindKeys={(fn) => (importKeyRef.current = fn)}
+            />
+            <div className="dialog-bar">
+              <Button variant="ghost" size="sm" onClick={() => setOfferImport(null)}>
+                {tr('Close')}
+              </Button>
+            </div>
+          </Dialog>
+        </Embedded.Provider>
+      )}
       {addKind && (
         <Embedded.Provider value={false}>
           <ProviderWizard
             initialKind={addKind === 'any' ? undefined : addKind}
             existing={providers.flatMap((p) => p.accounts ?? [p])}
             onClose={(result) => {
+              const connectedClaude = !!(result?.connected && result.provider?.kind === 'claude');
+              const wasFirstClaude = connectedClaude && accounts !== null && !accounts.some((a) => a.mayUse);
               setAddKind(null);
               if (result?.provider) {
                 const updated = result.provider;
@@ -950,7 +1109,11 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                   setCheckingIds((ids) => (ids.includes(updated.id) ? ids : [...ids, updated.id]));
                 }
               }
-              providersChanged();
+              if (connectedClaude) {
+                load();
+                void refreshModels();
+              } else providersChanged();
+              maybeOfferImport(wasFirstClaude);
             }}
           />
         </Embedded.Provider>

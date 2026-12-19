@@ -42,7 +42,8 @@ export function sidebarOf(value: unknown): Sidebar {
 
 function cleanProject({ id, name, cwd, instructions, icon, color }: SidebarProject): SidebarProject {
   const folder = typeof cwd === 'string' && !/[\x00-\x1f\x7f]/.test(cwd) ? cwd.trim().slice(0, 1024) : '';
-  const note = typeof instructions === 'string' ? instructions.trim().slice(0, 8000) : '';
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const note = typeof instructions === 'string' ? clip(instructions.trim(), 8000) : '';
   return { id, name, ...(folder ? { cwd: folder } : {}), ...(note ? { instructions: note } : {}),
     ...(icon === 'star' || icon === 'code' ? { icon } : {}),
     ...(color === 'green' || color === 'amber' ? { color } : {}) };
@@ -142,7 +143,8 @@ export function withGroupProjects<T extends { id: string }>(sidebar: Sidebar, gr
   const projects = [...sidebar.projects];
   const idOf = new Map(projects.map((p) => [p.name.toLowerCase(), p.id]));
   const add = (name: string) => {
-    const n = name.trim().slice(0, 40);
+    // clip like sidebarOf and addFolder above: half an emoji is invalid text for the phone apps.
+    const n = clip(name.trim(), 40);
     const k = n.toLowerCase();
     if (!n || k === NO_FOLDER.toLowerCase() || idOf.has(k)) return;
     const id = `group-${Array.from(n, (c) => c.codePointAt(0)!.toString(16)).join('-')}`;

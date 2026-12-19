@@ -1,12 +1,12 @@
-// Taskdesk Chrome Bridge: emulates a browser-level CDP endpoint on top of chrome.debugger.
-// Protocol with the Taskdesk server (/chromebridge, through the desktop app's relay or on this computer):
+// Dreamshift Chrome Bridge: emulates a browser-level CDP endpoint on top of chrome.debugger.
+// Protocol with the Dreamshift server (/chromebridge, through the desktop app's relay or on this computer):
 //   in:  {cid, label?, id, method, params, sessionId} | {cid, helloClient:{label}} | {cid, clientGone:true} | {reload:true} | {pong:1}
 //        | {ctl:n, listTabs:true} | {ctl:n, cid, shareTab:tabId} | {ctl:n, cid, unshareTab:tabId} | {ctl:n, wakeTab:tabId}
 //   out: {cid, id, result|error} | {cid, method, params, sessionId} | {hello:...} | {tabs:n} | {claims:[...]} | {ping:1}
 //        | {ctlReply:n, result|error}
 // Several clients (agents) can connect at once; per-tab claims keep two agents from driving the same tab simultaneously.
 // A client sees only the tabs it opened (and their popups). The person's other tabs stay invisible to it until the
-// server shares one with it (shareTab, asked for by the agent through Taskdesk's API); unshareTab takes it back.
+// server shares one with it (shareTab, asked for by the agent through Dreamshift's API); unshareTab takes it back.
 import { CONFIG } from './config.js'
 import { bridgeProof, closeReason, isRelay, validServer } from './shared.js'
 
@@ -47,15 +47,16 @@ let cfg = { server: '', token: '' }
 let cfgLoaded = false
 async function loadCfg() {
   const s = await chrome.storage.local.get(['server', 'token', 'off'])
-  if (s.server && s.token) cfg = { server: s.server, token: s.token }
-  else if (!s.off && CONFIG.server && CONFIG.token) cfg = { server: CONFIG.server, token: CONFIG.token }
+  if (s.off) cfg = { server: '', token: '' }
+  else if (s.server && s.token) cfg = { server: s.server, token: s.token }
+  else if (CONFIG.server && CONFIG.token) cfg = { server: CONFIG.server, token: CONFIG.token }
   else cfg = { server: '', token: '' }
   cfgLoaded = true
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !('server' in changes || 'token' in changes || 'off' in changes)) return
   void loadCfg().then(() => {
-    if (ws) { try { ws.close(4003, 'config changed') } catch {} ws = null }
+    closeBridge(4003, 'config changed')
     lastError = ''
     connect()
   })
@@ -63,9 +64,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 function wsUrl() {
   const base = String(cfg.server || '').replace(/\/+$/, '')
-  // The desktop app's relay (Taskdesk network): no token in the address; the server asks a challenge (onAuth).
+  // The desktop app's relay (Dreamshift network): no token in the address; the server asks a challenge (onAuth).
   if (isRelay(base)) return base
-  // The Taskdesk service on this computer (loopback only, validServer): the token in the address never leaves it.
+  // The Dreamshift service on this computer (loopback only, validServer): the token in the address never leaves it.
   return `${base}?token=${encodeURIComponent(cfg.token || '')}`
 }
 function configured() {
@@ -73,17 +74,29 @@ function configured() {
 }
 
 // --- connection ---------------------------------------------------------------
+function resetBridge() {
+  wsReady = false
+  tabCount = 0
+  for (const cid of [...clients.keys()]) dropClient(cid)
+  claims.clear()
+  for (const tabId of [...attached]) maybeDetach(tabId)
+}
+function closeBridge(code, reason) {
+  const cur = ws
+  ws = null
+  resetBridge()
+  if (cur) { try { cur.close(code, reason) } catch {} }
+}
 function connect() {
   clearTimeout(reconnectTimer)
   if (!cfgLoaded) { void loadCfg().then(connect); return }
   if (!configured()) {
-    if (ws) { try { ws.close(4003, 'not configured') } catch {} ws = null }
+    closeBridge(4003, 'not configured')
     return
   }
   if (ws) {
     if (ws.readyState === 1 && Date.now() - lastRx > STALE_WS_MS) {
-      try { ws.close(4002, 'stale') } catch {}
-      ws = null
+      closeBridge(4002, 'stale')
     } else if (ws.readyState <= 1) {
       return
     }
@@ -138,10 +151,7 @@ function connect() {
     if (ws !== me) return // replaced by a newer connection (config changed)
     lastError = closeReason(e?.code)
     ws = null
-    wsReady = false
-    tabCount = 0
-    for (const cid of [...clients.keys()]) dropClient(cid)
-    claims.clear()
+    resetBridge()
     retry()
   }
   ws.onerror = () => {}
@@ -172,7 +182,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return
   if (m?.type === 'reconnect') {
     void loadCfg().then(() => {
-      if (ws && !wsReady) { try { ws.close(4003, 'reconnect') } catch {} ws = null }
+      if (ws && !wsReady) closeBridge(4003, 'reconnect')
       lastError = ''
       connect()
       reply({ ok: true })

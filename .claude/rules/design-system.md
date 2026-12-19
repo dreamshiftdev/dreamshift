@@ -1,10 +1,10 @@
 ---
 paths:
-  - "ios/Taskdesk/Parts.swift"
+  - "ios/Dreamshift/Parts.swift"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/Parts.kt"
   - "design/tokens.json"
   - "scripts/tokens.mjs"
-  - "ios/Taskdesk/Theme.swift"
+  - "ios/Dreamshift/Theme.swift"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/Theme.kt"
   - "web/ui.tsx"
   - "web/components/ui/**"
@@ -14,7 +14,7 @@ paths:
   - "web/typing.ts"
   - "web/ui/**"
   - "web/ui/classes.ts"
-  - "ios/Taskdesk/OrchestratorRow.swift"
+  - "ios/Dreamshift/OrchestratorRow.swift"
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/OrchestratorRow.kt"
   - "web/DesignGallery.tsx"
   - "scripts/design-lint.mjs"
@@ -40,4 +40,4 @@ Design system (docs/design-system.md): `design/tokens.json` is the one source of
 
 See docs/ui.md “Small elements” for the shared StatusMark, Dot, Badge, Count, Chip, icon sizes and first-line alignment. The phone implementations are in Parts.swift and ui/Parts.kt. Keep native navigation badges in the system style.
 
-Phone chat status icons and Bot avatars share a 32 px / pt / dp square in the Chats and Bots lists, the open chat header and the two bottom tabs. Use `--phone-chat-icon` on web, `ChatIcon.size` on iOS and `IconSize.chat` on Android. Keep inline marks and unrelated controls at their usual sizes.
+Phone chat status icons and Bot avatars share a 32 px / pt / dp square in the Chats and Bots lists and the open chat header (status symbols add a small inset to match the Bot face's margin). Use `--phone-chat-icon` on web, `ChatIcon.size` on iOS and `IconSize.chat` on Android. Navigation bars, tab bars, toolbars and Settings lists keep all icons in the same bar at one uniform optical size. Keep inline marks and unrelated controls at their usual sizes.

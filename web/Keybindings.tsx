@@ -54,7 +54,7 @@ async function saveMap(next: CustomKeys, was: CustomKeys) {
   if (Object.keys(changes).length) await api.changeKeybindings(changes);
 }
 
-type Pending = { action: KeyAction; keys: string; taken: KeyAction[] };
+type Pending = { action: KeyAction; keys: string; reset: boolean; taken: KeyAction[] };
 
 export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction) => boolean; flash: (text: string) => void; hints?: ReactNode }) {
   const tr = useT();
@@ -179,7 +179,7 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
 
   return (
     <>
-      <SetTitle title={tr("Keybindings")} info={tr("Click a key to change it. Your keys apply on every computer and browser you use Taskdesk on. Agents can change them for you too: ask in any chat.")}>
+      <SetTitle title={tr("Keybindings")} info={tr("Click a key to change it. Your keys apply on every computer and browser you use Dreamshift on. Agents can change them for you too: ask in any chat.")}>
         {changed > 0 && (
           <Button size="sm" variant="outline" onClick={() => void resetAll()}>
             {tr("Reset all")}
@@ -209,8 +209,8 @@ export function KeybindingsPage({ shown, flash, hints }: { shown: (a: KeyAction)
                 {ask?.action.id === a.id && (
                   <div className="kb-ask" role="alert">
                     <I.warn aria-hidden />
-                    <span>{tr("{keys} is used by {names}.", { keys: keyText(ask.keys), names: ask.taken.map(label).join(", ") })}</span>
-                    <Button size="sm" variant="primary" onClick={() => (setAsk(null), void apply(ask.action, ask.keys, ask.taken))}>
+                    <span>{tr("{keys} is used by {names}.", { keys: ask.reset ? ask.keys : keyText(ask.keys), names: ask.taken.map(label).join(", ") })}</span>
+                    <Button size="sm" variant="primary" onClick={() => (setAsk(null), void apply(ask.action, ask.reset ? null : ask.keys, ask.taken))}>
                       {tr("Use it here")}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => setAsk(null)}>
