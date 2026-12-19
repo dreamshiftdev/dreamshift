@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DATA_DIR } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 import { cleanEnv } from './env.ts';
 import { STATUS_OUT_CAP, capOutput } from './capout.ts';
 import { isServer } from './mode.ts';
@@ -160,12 +161,12 @@ export function acpRun(spec: AcpAgentSpec, person: string | null | undefined, ar
     const timer = setTimeout(() => {
       timedOut = true;
       stopAgent(child);
-      cap = setTimeout(() => resolve({ ok: false, out: out.text.trim().slice(0, 2000), code: null, signal: null, over: out.over, timedOut }), 5000);
+      cap = setTimeout(() => resolve({ ok: false, out: clip(out.text.trim(), 2000), code: null, signal: null, over: out.over, timedOut }), 5000);
     }, timeout);
     const done = () => (clearTimeout(timer), clearTimeout(cap));
     child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
       done();
-      resolve({ ok: code === 0 && !out.over, out: out.text.trim().slice(0, 2000), code, signal, over: out.over, timedOut });
+      resolve({ ok: code === 0 && !out.over, out: clip(out.text.trim(), 2000), code, signal, over: out.over, timedOut });
     });
     child.on('error', (e: Error) => {
       done();
