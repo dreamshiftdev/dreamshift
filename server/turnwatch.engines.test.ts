@@ -188,16 +188,18 @@ type Engine = 'claude' | 'codex';
 const SAM = { person: 'sam' };
 
 for (const engine of ['claude', 'codex'] as Engine[]) {
-  test(`${engine}: a turn that sends nothing more and never ends is ended by the watchdog as an error`, { timeout: 30_000 }, async () => {
+  // The waits are longer than `until`'s 10 s default: on a loaded CI runner (several test files at once, each spawning
+  // fake engines) the first Codex session sometimes took more than 10 s to start, and the test failed as a flake.
+  test(`${engine}: a turn that sends nothing more and never ends is ended by the watchdog as an error`, { timeout: 60_000 }, async () => {
     const t = store.createTask({ prompt: 'p', cwd: work, model: engine === 'codex' ? '' : 'opus', ...(engine === 'codex' ? { provider: 'codex-test' } : {}), owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
     const unit = unitForTask(t.id);
     void send(t.id, 'start the long job', 'continue', 'person', undefined, SAM);
     const first = engine === 'codex' ? `${unit}.codex.0.start` : `${unit}.0.events`;
-    await until('the first session started', () => fs.existsSync(path.join(log, first)));
+    await until('the first session started', () => fs.existsSync(path.join(log, first)), 30_000);
     // The turn ended by itself: a retry note naming the stall, or a move to another subscription after a failed turn.
-    await until('the watchdog ended the turn', () => store.getEvents(t.id).some((e) => (e.kind === 'status' && /stopped answering/.test(e.text)) || (e.kind === 'activity' && /after a failed turn/.test(e.text))));
+    await until('the watchdog ended the turn', () => store.getEvents(t.id).some((e) => (e.kind === 'status' && /stopped answering/.test(e.text)) || (e.kind === 'activity' && /after a failed turn/.test(e.text))), 20_000);
     assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length, 0, 'no Stop');
     stop(t.id);
-    await until('no turn runs', () => !isRunning(t.id));
+    await until('no turn runs', () => !isRunning(t.id), 20_000);
   });
 }
