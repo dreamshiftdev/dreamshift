@@ -48,8 +48,6 @@ enum SetupFlow {
         var app: Bool
         /// The app is on a Dreamshift server: the server phase is done.
         var onServer: Bool
-        /// "Only on this computer" exists (never on a phone).
-        var canLocal: Bool
         /// The computer-use question shows (never on a phone).
         var computer: Bool
         /// The macOS permissions screen can follow (never on a phone).
@@ -62,7 +60,7 @@ enum SetupFlow {
 
     /// The person's answers. Each screen's forward sets its own answer.
     struct Answers: Codable, Equatable {
-        /// S1: "rent", "existing" or "local".
+        /// S1: "rent" or "existing".
         var `where`: String?
         /// S2b: "install" or "invite".
         var ownServer: String?
@@ -126,7 +124,6 @@ enum SetupFlow {
         ScreenDef(id: .whereTo, code: "S1", phase: .server, title: "Your agents need a computer that never sleeps", primary: "Continue", shown: serverShown, next: [ // i18n-ignore: a key of tr
             Edge(to: .host, when: { _, a in (a.`where` ?? "rent") == "rent" }),
             Edge(to: .ownServer, when: { _, a in a.`where` == "existing" }),
-            Edge(to: .practice, when: { c, a in a.`where` == "local" && c.canLocal }),
         ]),
         ScreenDef(id: .ownServer, code: "S2b", phase: .server, title: "Is Dreamshift already on your server?", primary: "Continue", shown: serverShown, next: [ // i18n-ignore: a key of tr
             Edge(to: .command, when: { _, a in (a.ownServer ?? "install") == "install" }),
@@ -204,9 +201,9 @@ enum SetupFlow {
     ]
 
     /// The phone apps before they have a server: the server phase as in the desktop app, nothing of a computer.
-    static let phone = Ctx(app: true, onServer: false, canLocal: false, computer: false, mac: false, bring: false, keys: false)
+    static let phone = Ctx(app: true, onServer: false, computer: false, mac: false, bring: false, keys: false)
     /// The phone apps after they joined their server (the tour P1…P7).
-    static let phoneOnServer = Ctx(app: true, onServer: true, canLocal: false, computer: false, mac: false, bring: false, keys: false)
+    static let phoneOnServer = Ctx(app: true, onServer: true, computer: false, mac: false, bring: false, keys: false)
 
     /// The hosting companies Dreamshift rents a server at with the person's API key (electron/cloudcreate.cjs), S2's list.
     static let rent = ["hetzner", "digitalocean", "vultr", "linode"]
@@ -319,7 +316,6 @@ enum SetupFlow {
     /// The phases the bar shows, in order: the server phase where the app sets a server up, Extras only when one of
     /// its screens applies.
     static func phasesOf(_ c: Ctx, _ a: Answers) -> [Phase] {
-        let onlyHere = !c.onServer && a.`where` == "local"
         var probe = a
         probe.computerUse = a.computerUse ?? true
         return phases.filter { p in
@@ -328,7 +324,7 @@ enum SetupFlow {
             case .extras: return screens.contains { $0.phase == .extras && isShown($0.id, c, probe) }
             default: return true
             }
-        }.map { p in p.id == .server && onlyHere ? Phase(id: p.id, label: "This computer") : p } // i18n-ignore: a key of tr
+        }
     }
 
     enum PhaseState: String { case done, now, todo }

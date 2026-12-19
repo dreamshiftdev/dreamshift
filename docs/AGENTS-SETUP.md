@@ -97,9 +97,10 @@ The app opens on its welcome tour, the AI setup only. Tell the person what comes
    Dreamshift rents and sets up the server; "Another hosting company" shows a few steps with a setup text to paste, or a
    prompt for a coding agent. A server the person already has gets one command to run as root. Then the install runs
    live and **Connect to my server** connects to it. The steps of the whole flow: `docs/setup-flow.md`.
-   Only this computer is the small link below, behind a warning ("Use this computer anyway"). Pick it only when
-   the person wants no server now: the setup chat offers one later. It goes straight on to the name and "How will
-   you use Dreamshift?"; nothing is installed up front.
+   There is no "only this computer": the agents need a server. When the person wants none now, **Finish later**
+   (top right, Esc) pauses the setup: the window closes, and the next start opens this screen again (or the live
+   install while a server is still being set up). Nothing is lost. A computer that already runs Dreamshift on its own
+   (chats, no server) opens as before and never comes back here.
 2. **Connect your AI account.** Claude is recommended; ChatGPT, Google Gemini, OpenRouter and a model on this
    computer work too. Pick one; its sign-in button (↵) starts the sign-in. Claude needs Claude Code on this computer:
    when it is missing, picking Claude installs it right there (Anthropic's installer, no admin rights; a list with a

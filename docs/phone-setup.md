@@ -19,7 +19,6 @@ What a phone leaves out, and why (`PHONE_WHY` in `web/setupflow.ts`):
 
 - **P0, the keyboard demo**: it teaches the desktop app's keys; a phone has no keyboard. After the join the phone starts at
   P1, the name.
-- **Only on this computer** on S1: agents cannot run on a phone.
 - **P4 Bring your work, P5 computer use, P6 the macOS permissions**: they are about a computer. The setup checklist
   shows their reason and a join code for the desktop app.
 - **ChatGPT and Google Gemini on P2**: their sign-in runs in a terminal on the server, which the phone has not. The

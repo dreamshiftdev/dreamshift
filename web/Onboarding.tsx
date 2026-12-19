@@ -1,9 +1,9 @@
 // The welcome tour: the setup wizard of web/setupflow.ts in one shell (web/SetupShell.tsx: phase bar, the same footer on
 // every screen). In the desktop app before it has a server the server phase comes first (web/ServerWizard.tsx: rent a
 // server, the steps at another hosting company, one command for a server the person has, a coding agent's prompt, an
-// invite link; behind a warning only this computer). Nothing is installed up front: the AI account step installs Claude
-// Code when Claude is picked, the GitHub step the GitHub CLI. Then for everyone, on a server
-// too (where the server phase shows ticked): the name and use, the AI account, the extras (GitHub for code, bringing
+// invite link; no "only this computer": the agents need a server, and Finish later there pauses the setup). Nothing is
+// installed up front: the AI account step installs Claude Code when Claude is picked, the GitHub step the GitHub CLI.
+// Then for everyone, on a server too (where the server phase shows ticked): the name and use, the AI account, the extras (GitHub for code, bringing
 // sessions and this computer's setup along, computer use and its macOS permissions), then the launch screen (`Ready`):
 // the setup chat starts with an animation, an agent sets up the rest with the person, its checklist on the right
 // (SetupRail). First of all, before the name, the practice: the real app in demo mode with a coach card
@@ -108,7 +108,7 @@ export function Onboarding({
     if (!firstRun) return menuTourContext(mac, server, server ? inElectron : mac);
     if (!setup) return null;
     const app = !!setupApp()?.joinServer && !server;
-    return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true, hosted: setup.hosted };
+    return { app, onServer: server, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true, hosted: setup.hosted };
   }, [setup, firstRun, server, mac, hasSessions]);
 
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -157,8 +157,8 @@ export function Onboarding({
     modelFootRef.current = f;
     setModelFoot((was) => (was && was.picked === f.picked && was.label === f.label ? was : { picked: f.picked, label: f.label }));
   }, []);
-  // The "Only on this computer?" warning (S1's small link, Finish later in the server phase).
-  const [warn, setWarn] = useState(false);
+  // Finish later in the server phase: the setup is paused (the window closes; this shows only where it cannot).
+  const [paused, setPaused] = useState(false);
   const [ghLogin, setGhLogin] = useState<string | null>(null);
   const [ghKeys, setGhKeys] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -276,14 +276,17 @@ export function Onboarding({
   );
   const goBack = useCallback(() => setFlow((f) => (f ? flowBack(f) : f)), []);
   const jumpTo = useCallback((to: ScreenId, commit = false) => setFlow((f) => (f ? flowJump(f, to, { commit }) : f)), []);
-  const toLocal = useCallback(() => {
-    setWarn(false);
-    setFlow((f) => {
-      if (!f || !ctx) return f;
-      if (f.at === 'where') return forward(f, ctx, { where: 'local' }).flow;
-      const answers = { ...f.answers, where: 'local' as const };
-      return { at: 'hello', history: [...f.history, f.at as ScreenId], answers };
-    });
+  // Finish later in the server phase pauses the setup: nothing runs on this computer alone, nothing is lost. The saved
+  // place is forgotten, so the next start opens S1 again, and S1 goes on to S5 by itself while a server is still being
+  // set up (ServerWizard). The window closes (the Mac app stays in the Dock; Windows and Linux quit, lifecycle.cjs).
+  const pause = useCallback(() => {
+    forgetFlow(store);
+    setPaused(true);
+    window.close();
+  }, []);
+  const resume = useCallback(() => {
+    setPaused(false);
+    if (ctx) setFlow(begin(ctx));
   }, [ctx]);
   const backFn = flow && flow.history.length ? goBack : undefined;
 
@@ -421,9 +424,9 @@ export function Onboarding({
   // No sessions to bring: the computer's setup gets the main button at once ("Read my computer").
   const sessionsFirst = !bringBoth || (!sessionsDone && hasSessions !== false);
 
-  // "Finish later" (top right, Esc): the warning in the server phase, else setup closes and no agent starts.
+  // "Finish later" (top right, Esc): a pause in the server phase, else setup closes and no agent starts.
   const laterDoes = at && ctx ? finishLater(at, ctx) : undefined;
-  const later = !laterDoes ? undefined : laterDoes === 'warn' ? () => setWarn(true) : () => finish(laterDoes);
+  const later = !laterDoes || paused ? undefined : laterDoes === 'pause' ? pause : () => finish(laterDoes);
 
   // ---- the footer of the screen shown
   const first = suggestedName;
@@ -447,14 +450,15 @@ export function Onboarding({
   // Every key belongs to the tour while it is open: nothing reaches the app behind it. The server screens have their
   // own handler (web/ServerWizard.tsx); here only Esc (Finish later) for them.
   const welcomeShown = firstRun && cloudWelcome === true;
-  const keys = useRef({ at, foot, later, welcomeShown });
-  keys.current = { at, foot: welcomeShown ? { primary: { label: tr('Continue'), onClick: continueWelcome, busy: welcomeBusy } } : foot, later, welcomeShown };
+  const pausedFoot: Foot = { primary: { label: tr('Continue setup'), onClick: resume } };
+  const keys = useRef({ at, foot, later, welcomeShown, paused });
+  keys.current = { at, foot: welcomeShown ? { primary: { label: tr('Continue'), onClick: continueWelcome, busy: welcomeBusy } } : paused ? pausedFoot : foot, later, welcomeShown, paused };
   const launchRef = useRef(launch);
   launchRef.current = launch;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const { at: cur, foot: f, later: lt, welcomeShown } = keys.current;
-      if (welcomeShown) {
+      const { at: cur, foot: f, later: lt, welcomeShown, paused: isPaused } = keys.current;
+      if (welcomeShown || isPaused) {
         e.stopPropagation();
         footKey(e, f);
         return;
@@ -472,7 +476,7 @@ export function Onboarding({
         else finish('none');
         return;
       }
-      if (e.key === 'Escape' && !isTyping(e) && !warn) {
+      if (e.key === 'Escape' && !isTyping(e)) {
         if (lt) {
           e.preventDefault();
           lt();
@@ -506,10 +510,10 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [connecting, ready, warn, sessionsFirst, ghKeys, finish]);
+  }, [connecting, ready, sessionsFirst, ghKeys, finish]);
 
   const phases = firstRun && flow && ctx ? phaseStates(flow, ctx) : [];
-  const laterProp = later ? { onClick: later } : undefined;
+  const laterProp = later ? { onClick: later, tip: laterDoes === 'pause' ? tr('Pause the setup: it goes on here when you open Dreamshift again (esc)') : undefined } : undefined;
   if (welcomeShown) {
     return (
       <SetupFrame phases={[]}>
@@ -541,10 +545,23 @@ export function Onboarding({
       </SetupFrame>
     );
   }
+  if (paused) {
+    return (
+      <SetupFrame phases={phases}>
+        <WizardScreen
+          id="paused"
+          mascot={tr('See you soon!')}
+          title={tr('Setup paused')}
+          lede={tr('Nothing is lost. When you open Dreamshift again, the setup goes on here.')}
+          foot={pausedFoot}
+        />
+      </SetupFrame>
+    );
+  }
   if (serverPhase) {
     return (
       <SetupFrame phases={phases} later={laterProp}>
-        <ServerWizard flow={flow} ctx={ctx} go={go} jump={jumpTo} back={goBack} warn={warn} setWarn={setWarn} onLocal={toLocal} />
+        <ServerWizard flow={flow} ctx={ctx} go={go} jump={jumpTo} back={goBack} />
       </SetupFrame>
     );
   }

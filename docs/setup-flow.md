@@ -43,7 +43,6 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
       - I ran the command → **S5** Setting up your server (see above)
     - Dreamshift is already on it → **J1** Connect to your server
       - Connect → **P0** Try the keys in the demo (optional) ⛔ ↗ (see above)
-  - Only on this computer → **P0** Try the keys in the demo (optional) (see above)
 
 ## Screens
 
@@ -53,7 +52,6 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 - Shown only: in the desktop app before it has a server.
 - Set up a server for me (recommended) → S2 `host`
 - I already have a server → S2b `own-server`
-- Only on this computer → P0 `practice` (dialog: W1 Only on this computer? (Use this computer anyway))
 
 ### S2b `own-server`: Is Dreamshift already on your server?
 
@@ -172,4 +170,5 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 - On a server (the desktop app after Connect, or a browser): P0 (the practice). The browser has no server phase.
 - In the desktop app without a server: S1 (File › Set Up a New Server… opens S2 or, while a setup runs, S5; Back on the first screen then returns to the server the app was on).
 - In a browser on a computer’s own service: P0 (no server phase).
-- “Only on this computer” (W1’s “Use this computer anyway”) goes on at P0; Back there returns to S1. Nothing is installed before the AI account: P2 installs Claude Code when Claude is picked, P3 the GitHub CLI (and on a Mac, optionally, Apple’s Command Line Tools).
+- The desktop app’s first start has no “only this computer”: its agents run on a server. Finish later in the server phase (S1 too) pauses the setup: the window closes, and the next start opens S1 again, or S5 while a server is still being set up. A computer that already runs Dreamshift on its own (chats, no server) opens as before and never comes back here.
+- Nothing is installed before the AI account: P2 installs Claude Code when Claude is picked, P3 the GitHub CLI (and on a Mac, optionally, Apple’s Command Line Tools).

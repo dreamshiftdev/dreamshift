@@ -1,4 +1,4 @@
-// The setup wizard's server phase (web/setupflow.ts S1…S9, J1 and the dialog W1): where the agents work, renting a
+// The setup wizard's server phase (web/setupflow.ts S1…S9 and J1): where the agents work, renting a
 // server with the person's API key (electron/createflow.cjs through the desktop app's create:* calls), the manual steps
 // at a hosting company, the one install command for a server the person has, the prompt for a coding agent, the
 // setup's live progress (electron/setupwatch.cjs through setup:*) and connecting with an invite link. web/Onboarding.tsx
@@ -6,7 +6,7 @@
 // the server screens, does their desktop calls and handles their keys. Every desktop call is feature-detected.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EclipseMark } from './EclipseMark.tsx';
-import { Badge, Button, Dialog, InfoTip, Segmented, Select, Shimmer, Skeleton, StatusMark, Switch } from './ui.tsx';
+import { Badge, Button, InfoTip, Segmented, Select, Shimmer, Skeleton, StatusMark, Switch } from './ui.tsx';
 import { I } from './icons.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
@@ -76,16 +76,11 @@ export type ServerWizardProps = {
   back: () => void;
   /** Back on the first screen (a wizard opened from File › Set Up a New Server…: to the server the app was on). */
   leave?: () => void;
-  /** The "Only on this computer?" dialog (S1's small link, and Finish later in the server phase). */
-  warn: boolean;
-  setWarn: (on: boolean) => void;
-  /** "Use this computer anyway": on to P1 (from S1, or from any server screen through Finish later). */
-  onLocal: () => void;
   /** A preset from the desktop app (where.html ?provider=&size=). */
   preset?: { provider?: string; size?: string };
 };
 
-export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, onLocal, preset }: ServerWizardProps) {
+export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: ServerWizardProps) {
   const tr = useT();
   const tn = useTN();
   const app = setupApp();
@@ -457,11 +452,6 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
               {tr('Dreamshift Cloud (hosted)')}
             </Button>
           )}
-          {ctx.canLocal && (
-            <Button variant="ghost" size="sm" className="tw-local" onClick={() => setWarn(true)} tip={tr('Agents run only while this computer is on (H)')}>
-              {tr('Only on this computer (not recommended)')}
-            </Button>
-          )}
           {demoOn && (
             <Button variant="ghost" size="sm" className="tw-local" onClick={openDemo} tip={tr('Try Dreamshift with sample chats first. Nothing leaves this computer (D)')}>
               {tr('Try the demo')}
@@ -481,11 +471,6 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
         if (cloudOn && k === 'c') {
           e.preventDefault();
           openCloud();
-          return true;
-        }
-        if (ctx.canLocal && k === 'h') {
-          e.preventDefault();
-          setWarn(true);
           return true;
         }
         if (demoOn && tryKey(e)) {
@@ -1139,22 +1124,14 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     };
   }
 
-  // The keys: the screen's own first, then the footer's (↵, ←, S). The warning dialog has its own.
-  const keysRef = useRef<{ screen: typeof screen; warn: boolean }>({ screen, warn });
-  keysRef.current = { screen, warn };
+  // The keys: the screen's own first, then the footer's (↵, ←, S).
+  const keysRef = useRef<{ screen: typeof screen }>({ screen });
+  keysRef.current = { screen };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const { screen: s, warn: w } = keysRef.current;
+      const { screen: s } = keysRef.current;
       if (!s) return;
       e.stopPropagation();
-      if (w) {
-        // The warning's default is the server: ↵ and esc both. "Use this computer anyway" needs a deliberate click.
-        if ((e.key === 'Enter' && !(document.activeElement as HTMLElement | null)?.dataset?.anyway) || e.key === 'Escape') {
-          e.preventDefault();
-          setWarn(false);
-        }
-        return;
-      }
       if (e.key === 'Escape' && isTyping(e)) {
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur();
@@ -1165,7 +1142,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [setWarn]);
+  }, []);
 
   // The slim line under the footer, the same place on every screen: hand the rest of the setup to an AI agent (on the
   // first screen also key 3). Not while a setup runs ('progress' has its own troubleshoot prompt) or on the prompt itself.
@@ -1207,32 +1184,6 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
           </p>
         )}
       </WizardScreen>
-      {warn && ctx.canLocal && (
-        <Dialog onClose={() => setWarn(false)} className="tw-warn" aria-label={tr('Only on this computer?')}>
-          <h2>{tr('Only on this computer?')}</h2>
-          <ul className="tw-warn-list">
-            <li>{tr('Agents stop when this computer sleeps, its lid closes or it loses Wi-Fi.')}</li>
-            <li>{tr('No phone app: you cannot answer your agents on the go.')}</li>
-            <li>{tr('Agents use this computer’s memory and battery.')}</li>
-            <li>{tr('No team, and no scheduled Bots while it is off.')}</li>
-          </ul>
-          <p className="dialog-lede">{tr('Your setup is not lost when you move later: once you connect to a server, Import from your computer brings its connectors, keys, memory and rules over.')}</p>
-          <div className="dialog-bar">
-            <Button
-              data-anyway="1"
-              onClick={() => {
-                setWarn(false);
-                onLocal();
-              }}
-            >
-              {tr('Use this computer anyway')}
-            </Button>
-            <Button variant="primary" kbd="↵" autoFocus onClick={() => setWarn(false)}>
-              {tr('Set up a server instead')}
-            </Button>
-          </div>
-        </Dialog>
-      )}
     </>
   );
 }

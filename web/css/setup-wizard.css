@@ -82,7 +82,6 @@
 .wz-card .tour-use:has(> .tour-use-icon) > .tour-use-icon { grid-row: 1 / span 2; }
 .wz-card .tour-use:has(> .tour-use-icon):not(:has(> span:not(.tour-use-icon):not(.tour-box))) > .tour-use-icon { grid-row: 1; }
 .wz-card .tour-use:has(> .tour-use-icon) > :not(.tour-use-icon) { grid-column: 2; min-width: 0; }
-.tw-warn .dialog-bar { flex-wrap: wrap; }
 
 /* S1: the one recommendation, then "I already have a server" folded below it. */
 .wz-rec { border: 1px solid var(--ink); border-radius: var(--radius-lg); padding: 14px 16px; background: var(--bg); }

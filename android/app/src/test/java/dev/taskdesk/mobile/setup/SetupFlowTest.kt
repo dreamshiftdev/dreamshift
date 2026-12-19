@@ -22,7 +22,7 @@ class SetupFlowTest {
     private val screens = spec["screens"]!!.jsonArray.map { it.jsonObject }
 
     private fun ctxOf(o: JsonObject) = SetupFlow.Ctx(
-        app = o["app"]!!.jsonPrimitive.boolean, onServer = o["onServer"]!!.jsonPrimitive.boolean, canLocal = o["canLocal"]!!.jsonPrimitive.boolean,
+        app = o["app"]!!.jsonPrimitive.boolean, onServer = o["onServer"]!!.jsonPrimitive.boolean,
         computer = o["computer"]!!.jsonPrimitive.boolean, mac = o["mac"]!!.jsonPrimitive.boolean, bring = o["bring"]!!.jsonPrimitive.boolean,
         keys = o["keys"]!!.jsonPrimitive.boolean,
     )

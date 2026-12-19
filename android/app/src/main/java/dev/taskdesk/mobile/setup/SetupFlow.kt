@@ -23,7 +23,6 @@ object SetupFlow {
     data class Ctx(
         val app: Boolean,
         val onServer: Boolean,
-        val canLocal: Boolean,
         val computer: Boolean,
         val mac: Boolean,
         val bring: Boolean,
@@ -31,7 +30,7 @@ object SetupFlow {
     )
 
     /** The phone apps before they have a server: the server phase as in the desktop app, nothing of this computer. */
-    val PHONE = Ctx(app = true, onServer = false, canLocal = false, computer = false, mac = false, bring = false, keys = false)
+    val PHONE = Ctx(app = true, onServer = false, computer = false, mac = false, bring = false, keys = false)
 
     /** The person's answers (web `Answers`); null: not answered. */
     data class Answers(
@@ -82,7 +81,6 @@ object SetupFlow {
         Screen("where", "S1", "server", "Your agents need a computer that never sleeps", "Continue", shown = noServer, next = listOf(
             Edge("host", { _, a -> (a.where ?: "rent") == "rent" }),
             Edge("own-server", { _, a -> a.where == "existing" }),
-            Edge("practice", { c, a -> a.where == "local" && c.canLocal }),
         )),
         Screen("own-server", "S2b", "server", "Is Dreamshift already on your server?", "Continue", shown = noServer, next = listOf(
             Edge("command", { _, a -> (a.ownServer ?: "install") == "install" }),
@@ -198,14 +196,13 @@ object SetupFlow {
 
     /** The phases the bar shows, in order (the server phase only in an app that sets servers up). */
     fun phasesOf(c: Ctx, a: Answers): List<Phase> {
-        val onlyHere = !c.onServer && a.where == "local"
         return PHASES.filter { p ->
             when (p.id) {
                 "server" -> c.app
                 "extras" -> SCREENS.any { it.phase == "extras" && isShown(it.id, c, a.copy(computerUse = a.computerUse ?: true)) }
                 else -> true
             }
-        }.map { if (it.id == "server" && onlyHere) it.copy(label = "This computer") else it } // i18n-ignore: translated where it shows
+        }
     }
 
     data class PhaseState(val id: String, val label: String, val state: String)
