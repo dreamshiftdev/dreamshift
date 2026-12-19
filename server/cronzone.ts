@@ -125,14 +125,14 @@ export function personZone(owner?: string | null): string | null {
 
 /** A zone name as TZ reads it. Node also takes an offset such as "+05:30" as a zone, which TZ reads otherwise. */
 const ZONE_NAME = /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/;
+const tzEnv = (tz: string | null): Record<string, string> => (tz && ZONE_NAME.test(tz) ? { TZ: tz } : {});
 
 /** The TZ of an agent turn of this task (#2864): the person's zone, so the engine's "today" and `date` in its shell are
  *  theirs, on every engine and place. Nothing without a known zone (the machine's own, as before) and nothing in an
  *  incognito task (it knows nothing of the person). */
 export function sessionZoneEnv(task: { owner?: string | null; incognito?: boolean }): Record<string, string> {
   if (task.incognito) return {};
-  const tz = personZone(task.owner);
-  return tz && ZONE_NAME.test(tz) ? { TZ: tz } : {};
+  return tzEnv(personZone(task.owner));
 }
 
 /** The time zone a job of this task runs in: its own (set when it was made or edited in the app), else the person's
@@ -140,6 +140,10 @@ export function sessionZoneEnv(task: { owner?: string | null; incognito?: boolea
 export function jobZone(task: { owner?: string | null }, job: { tz?: string | null }): string | null {
   return zoneOrNull(job.tz) ?? personZone(task.owner);
 }
+
+/** The TZ of a job's gate: the zone its cron runs in, so `date` in the gate reads the clock the job was planned on.
+ *  Nothing without a known zone (the machine's own). */
+export const jobZoneEnv = (task: { owner?: string | null }, job: { tz?: string | null }) => tzEnv(jobZone(task, job));
 
 /** A clock time for an activity row or a message to the agent: "09:00", in `tz`, else the server's zone. */
 export function clockLabel(at: number, tz?: unknown): string {

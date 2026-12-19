@@ -1,6 +1,7 @@
 // Gates of scheduled runs (schedgate.ts): what skips a run, what starts it, and that a skipped run leaves no trace.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,7 @@ fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
 
 const { gateDecision, runGate, gateFailure, isQuietEnd, workflowEnd, quietNote, doneBackToWorkflows, quietLineToHide } = await import('./schedgate.ts');
 const store = await import('./store.ts');
+const { saveSettings } = await import('./settings.ts');
 const { tick } = await import('./runner.ts');
 
 const r = (code: number | null, out = '', err = '', timedOut = false) => ({ code, out, err, timedOut });
@@ -255,6 +257,49 @@ test('runGate: a timed-out pipeline ends as a whole and does not keep the caller
   const r = await runGate('sleep 30 | cat', dir, null, 't1', 300);
   assert.equal(r.timedOut, true);
   assert.ok(Date.now() - t0 < 5_000);
+});
+
+test("a gate's `date` is on the clock of its job: the job's zone, else the person's, else the machine's", async () => {
+  const { gated } = await import('./runner.ts');
+  const { TZ: _, ...noTz } = process.env;
+  const machine = execFileSync('date', ['+%z'], { env: noTz, encoding: 'utf8' }).trim();
+  const offset = async (tz?: string) => {
+    const job = { id: 'z', cron: '0 9 * * *', prompt: 'check', gate: 'date +%z', nextRunAt: 1, ...(tz ? { tz } : {}) };
+    const task = store.createTask({ prompt: 'synthetic', cwd: dir, model: 'm' });
+    store.updateTask(task.id, { busy: false, pending: null, workflow: { jobs: [job] } });
+    let note = '';
+    await gated(task, job, undefined, (_id, _job, n) => { note = n ?? ''; });
+    store.deleteTask(task.id);
+    return note.split('\n').pop();
+  };
+  // Two zones without daylight saving time that no machine running the tests is in.
+  saveSettings({ timeZone: 'Pacific/Kiritimati' });
+  assert.equal(await offset('Pacific/Pago_Pago'), '-1100');
+  assert.equal(await offset(), '+1400');
+  saveSettings({ timeZone: null });
+  assert.equal(await offset(), machine);
+});
+
+test("on a shared server the gate's zone goes through the run-as wrapper", async () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-as-'));
+  // sudo -n <wrapper> start <person> <mode> <unit> --cwd DIR --env K=V… -- <argv…>; "valid_tz": a wrapper that takes TZ.
+  fs.writeFileSync(path.join(bin, 'sudo'), '#!/bin/bash\nshift\nexec "$@"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'taskdesk-as'), `#!/bin/bash
+# valid_tz
+shift 4
+while [ "$1" != -- ]; do [ "$1" = --env ] && export "$2"; shift; done
+shift
+exec /bin/bash "$@"
+`, { mode: 0o755 });
+  Object.assign(process.env, { TASKDESK_RUNAS_SUDO: path.join(bin, 'sudo'), TASKDESK_RUNAS_WRAPPER: path.join(bin, 'taskdesk-as') });
+  try {
+    const ran = await runGate('date +%z', dir, { linuxUser: 'td-kim' }, 't1', undefined, 'j1', { TZ: 'Pacific/Kiritimati' });
+    assert.deepEqual([ran.code, ran.out.trim()], [0, '+1400']);
+  } finally {
+    delete process.env.TASKDESK_RUNAS_SUDO;
+    delete process.env.TASKDESK_RUNAS_WRAPPER;
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
 });
 
 test('a pending gate cannot start a paused, deleted or reconfigured routine', async () => {
