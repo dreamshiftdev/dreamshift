@@ -121,7 +121,7 @@ import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, PairedMacRow, PwComputer, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
 import { promptFor, switchNotice, type SwitchComputer } from "./bindswitch.ts";
 import { BIND_SWITCH, BIND_SWITCH_CLOSED, BindSwitchDialog } from "./BindSwitch.tsx";
-import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, trackWarning, updateLine, type CareReports, type CareStatus } from "./care.ts";
+import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverBefore, serverFeed, updateView, type ServerBefore, type UpdateFeed } from "./updateprogress.ts";
 import { Toast, type ToastState } from "./Toast.tsx";
@@ -229,7 +229,7 @@ const srvBeforeOf = (): ServerBefore | undefined => {
 };
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
-import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, updateLabel } from "./serverinfo.ts";
+import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, updateBadge, updateLabel, updateNowLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerLabel, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
@@ -2348,19 +2348,6 @@ export function App() {
     setAllBugs(false);
     setAllFailures(false);
   }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Update settings › Your computers: the person picks a paired computer's channel; Versions shows it at once.
-  const pickComputerChannel = useCallback(
-    (m: PairedMacRow, c: UpdateChannel) =>
-      api
-        .setComputerChannel(c, m.id)
-        .then(() => {
-          void refreshMac();
-          api.devices().then((r) => setDevices(r.devices)).catch(() => {});
-          flash(tr("{computer} follows {channel} from its next update (never back to an older version)", { computer: computerLabel(m), channel: tr(channelName(c)) }));
-        })
-        .catch((e) => flash((e as Error).message)),
-    [flash],
-  );
   // Update now on a paired computer (Settings › Maintenance › Your computers): the answer says it started, there was
   // nothing to do, or the system's package manager updates it; the steps come with the computer's status (MAC_EVENT).
   const [computerUpdating, setComputerUpdating] = useState<string | null>(null);
@@ -7410,72 +7397,99 @@ export function App() {
       />
     );
   };
-  // Maintenance: one Updates row for every kind of install, its settings in a fold.
-  const updatesGroup = (
-            <SetGroup>
-              {(() => {
-                const v = server ? srvUpdate?.version : localVersion;
-                const running = serverVersionLabel(v?.version, v?.commit);
-                const app = desktopVersion ? appVersionLabel(desktopVersion.version, desktopVersion.build) : null;
-                const versions = [running && (server ? tr("Server {version}", { version: running }) : tr("Dreamshift {version}", { version: running })), app && tr("Desktop app {version}", { version: app })].filter(Boolean).join(" · ");
-                const srv = server && srvUpdate ? updateLabel(srvUpdate) : null;
-                const line = care ? updateLine(care.update) : null;
-                // A server whose update state isn't read yet (or can't be read) is not "Up to date": that is unknown.
-                // This computer's comes with the Maintenance status: "Checking…" until it is here, never "Up to date" first.
-                const unread = server ? (!srvUpdate && !line?.warn ? srvUpdateRead : null) : care === null && !careFailed ? ("loading" as const) : null;
-                const badge = updateReady ? { tone: "now" as const, text: tr("New version ready") } : updBusy ? { tone: "now" as const, text: tr("Updating…") } : appUpdate ? { tone: "now" as const, text: tr("Update ready") } : srv ? srv : line?.warn ? { tone: "warn" as const, text: line.text.split(/[;:]/)[0] } : unread ? null : { tone: "ok" as const, text: tr("Up to date") };
-                const canUpdate = updateReady || appUpdate || updBusy || macUpdater() || !!(server && srvUpdate?.installed);
-                const waiting = srvUpdate?.state === "waiting";
-                // Says in words that nobody has to update by hand (a new person saw "Update now" and thought they had
-                // to): only where an updater really runs by itself (the server's root timer with automatic updates on,
-                // the Mac's launchd job), with the last time a new version went live when the server knows it.
-                const selfUpdates = server ? !!srvUpdate?.installed && srvUpdate.auto !== false && srvUpdate.state !== "failed" : !!macUpdater();
-                const lastUpdate = server && srvUpdate?.updatedAt ? agoText(srvUpdate.updatedAt, Date.now()) : null;
-                const autoLine = selfUpdates ? (lastUpdate ? tr("Updates itself · last update {t}", { t: lastUpdate }) : tr("Updates itself")) : undefined;
-                return (
-                  <SetRow label={tr("Updates")} status={line?.warn && badge?.text === line.text.split(/[;:]/)[0] ? line.text.slice((badge?.text.length ?? 0) + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine} tip={[versions, server ? tr("This server updates itself every 5 minutes on its channel") : macUpdater() ? tr("This computer looks for a new version of its channel every 5 minutes") : tr("Dreamshift loads a new version by itself")].filter(Boolean).join("\n")}>
-                    {running && <code className="set-upd-ver">{running}</code>}
-                    {badge ? <Badge tone={badge.tone}>{badge.text}</Badge> : unread === "loading" ? <Shimmer>{tr("Checking…")}</Shimmer> : <Badge tone="neutral" tip={tr("The server's update state can't be read right now.")}>{tr("Unknown")}</Badge>}
-                    {canUpdate && (
-                      <Button size="sm" variant={updateReady || waiting || (appUpdate && !updBusy) ? "primary" : "outline"} onClick={server && srvUpdate?.installed && !updateReady && !appUpdate ? updateServerNow : updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : appUpdate && !updateReady ? tr("Restart the desktop app into the new version · ⇧U") : selfUpdates ? tr("Not needed: it updates itself. Update now skips the wait · ⇧U") : tr("Update now · ⇧U")}>
-                        {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : appUpdate ? tr("Restart to update") : tr("Update now")}
-                      </Button>
-                    )}
-                  </SetRow>
-                );
-              })()}
-            </SetGroup>
-  );
+  // Maintenance › Updates: one card for every kind of install. The state and the one button on top (the button only
+  // when there is something to install), then the one channel (on a server: the server and every paired computer
+  // follow it, server/channelfollow.ts), automatic updates, and each paired computer's version and state.
+  const updatesGroup = (() => {
+    const v = server ? srvUpdate?.version : localVersion;
+    const running = serverVersionLabel(v?.version, v?.commit);
+    const app = desktopVersion ? appVersionLabel(desktopVersion.version, desktopVersion.build) : null;
+    const versions = [running && (server ? tr("Server {version}", { version: running }) : tr("Dreamshift {version}", { version: running })), app && tr("Desktop app {version}", { version: app })].filter(Boolean).join(" · ");
+    const su = server && srvUpdate?.installed ? srvUpdate : null;
+    const srv = su ? updateBadge({ update: su, behind: su.version?.behind }) : server && srvUpdate ? updateLabel(srvUpdate) : null;
+    const line = care ? updateLine(care.update) : null;
+    const localBehind = !server && macUpdater() ? behindLabel(localVersion?.behind) : null;
+    // A server whose update state isn't read yet (or can't be read) is not "Up to date": that is unknown.
+    // This computer's comes with the Maintenance status: "Checking…" until it is here, never "Up to date" first.
+    const unread = server ? (!srvUpdate && !line?.warn ? srvUpdateRead : null) : care === null && !careFailed ? ("loading" as const) : null;
+    const badge = updateReady ? { tone: "now" as const, text: tr("New version ready") } : updBusy ? { tone: "now" as const, text: tr("Updating…") } : appUpdate ? { tone: "now" as const, text: tr("Update ready") } : srv ? srv : line?.warn ? { tone: "warn" as const, text: line.text.split(/[;:]/)[0] } : localBehind ? { tone: "now" as const, text: localBehind } : unread ? null : { tone: "ok" as const, text: tr("Up to date") };
+    // The one button, only when it has something to do: load or restart into a ready version, follow a running
+    // update, or install a newer version (web/serverinfo.ts updateNowLabel; on a computer: it is behind).
+    const srvNow = su ? updateNowLabel({ update: su, behind: su.version?.behind }) : null;
+    const button = updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : appUpdate ? tr("Restart to update") : srvNow ? srvNow : localBehind ? tr("Update now") : null;
+    const waiting = su?.state === "waiting";
+    // Says in words that nobody has to update by hand: only where an updater really runs by itself (the server's
+    // root timer with automatic updates on, the Mac's launchd job), with the last time a new version went live.
+    const selfUpdates = server ? !!su && su.auto !== false && su.state !== "failed" : !!macUpdater();
+    const lastUpdate = su?.updatedAt ? agoText(su.updatedAt, Date.now()) : null;
+    const autoLine = selfUpdates ? (lastUpdate ? tr("Updates itself · last update {t}", { t: lastUpdate }) : tr("Updates itself")) : undefined;
+    const waitLine = waiting
+      ? (su!.working ? tr(su!.working === 1 ? "{n} chat working: it updates when they are done" : "{n} chats working: it updates when they are done", { n: su!.working }) : tr("It updates when no chat works")) + (su!.waitUntil ? tr(", by {time} at the latest", { time: clockAt(su!.waitUntil) }) : "")
+      : undefined;
+    const status = waitLine ?? (su?.state === "failed" && su.message ? su.message : line?.warn && badge?.text === line.text.split(/[;:]/)[0] ? line.text.slice((badge?.text.length ?? 0) + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine);
+    const tip = [
+      versions,
+      su?.checkedAt ? tr("checked {t} ago", { t: ago(su.checkedAt) }) : "",
+      su?.version?.behind?.latest && su.version.behind.commits > 0 ? tr("Newest of its channel: {latest}", { latest: su.version.behind.latest }) : "",
+      server ? tr("This server updates itself every 5 minutes on its channel") : macUpdater() ? tr("This computer looks for a new version of its channel every 5 minutes") : tr("Dreamshift loads a new version by itself"),
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const pickServer = (c: UpdateChannel) => askSrvUpdate({ channel: c }, tr("Channel: {channel}. The server and all your computers follow it from the next check (never back to an older version)", { channel: tr(channelName(c)) }));
+    const pickLocal = (c: UpdateChannel) =>
+      api
+        .setUpdateChannel(c)
+        .then((nv) => {
+          setLocalVersion(nv);
+          void reportDesktopRef.current?.();
+          flash(tr("Channel: {channel}. This computer follows it from its next update, within 5 minutes (never back to an older version)", { channel: tr(channelName(c)) }));
+        })
+        .catch((e) => flash((e as Error).message));
+    const macs = server && macPage?.side === "server" ? (macPage.macs ?? []) : [];
+    return (
+      <SetGroup>
+        <SetRow label={tr("Updates")} status={status} tip={tip}>
+          {running && <code className="set-upd-ver">{running}</code>}
+          {badge ? <Badge tone={badge.tone}>{badge.text}</Badge> : unread === "loading" ? <Shimmer>{tr("Checking…")}</Shimmer> : <Badge tone="neutral" tip={tr("The server's update state can't be read right now.")}>{tr("Unknown")}</Badge>}
+          {button && (
+            <Button size="sm" variant={updateReady || waiting || (appUpdate && !updBusy) ? "primary" : "outline"} onClick={su && !updateReady && !appUpdate ? updateServerNow : updateNow} kbd="⇧U" tip={updBusy ? tr("Show the update's progress · ⇧U") : appUpdate && !updateReady ? tr("Restart the desktop app into the new version · ⇧U") : waiting ? tr("Updates at once instead of waiting: working chats stop for a moment and resume after the restart") + " · ⇧U" : tr("Update now · ⇧U")}>
+              {button}
+            </Button>
+          )}
+        </SetRow>
+        {server && srvUpdate && !srvUpdate.installed && (
+          <SetRow label={tr("Not set up yet")} tip={tr("Once as root sets up the update timer; after that every update goes through Dreamshift")}>
+            <code>{UPDATE_COMMAND}</code>
+          </SetRow>
+        )}
+        {su &&
+          (su.admin ? (
+            <>
+              <ChannelPicker value={su.channel} sub={tr("This server and all your computers")} onPick={pickServer} />
+              <SetSwitch label={tr("Update automatically")} tip={tr("Checks every 5 minutes and installs a new version by itself. While chats work, a restart waits: at most one every 15 minutes")} on={su.auto !== false} onChange={(on) => askSrvUpdate({ auto: on }, on ? tr("Automatic updates on") : tr("Automatic updates paused (Update now still works)"))} />
+            </>
+          ) : (
+            <SetRow label={tr("Channel")} sub={su.admins?.length ? tr("Set by {names} for this server and all computers", { names: su.admins.join(", ") }) : tr("An admin of this server sets it for this server and all computers")}>
+              <span className="muted">
+                {tr(channelName(su.channel))} · {su.auto === false ? tr("Paused") : tr("Automatic")}
+              </span>
+            </SetRow>
+          ))}
+        {!server && localVersion?.channel && <ChannelPicker value={localVersion.channel} sub={tr("This computer and its desktop app")} onPick={pickLocal} />}
+        {macs.length > 0 && (
+          <div className="set-upd-computers" role="group" aria-label={tr("Your computers")}>
+            <div className="set-upd-computers-title">{tr("Your computers")}</div>
+            {macs.map((m) => (
+              <ComputerUpdateRow key={m.id} m={m} channel={su?.channel} onUpdate={() => updateComputer(m)} busy={computerUpdating === m.id} />
+            ))}
+          </div>
+        )}
+      </SetGroup>
+    );
+  })();
   const updateSettings = (
             <div className="set-adv-groups" role="group" aria-label={tr("Update settings")}>
               {updatesGroup}
-            {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} desktop={desktopChannel} onMatch={matchDesktop} />}
-            {!server && localVersion?.channel && (
-              <SetGroup title={tr("This computer")}>
-                <ChannelPicker
-                  value={localVersion.channel}
-                  onPick={(c) =>
-                    api
-                      .setUpdateChannel(c)
-                      .then((v) => {
-                        setLocalVersion(v);
-                        void reportDesktopRef.current?.();
-                        flash(tr("Channel: {channel}. This computer follows it from its next update, within 5 minutes (never back to an older version)", { channel: tr(channelName(c)) }));
-                      })
-                      .catch((e) => flash((e as Error).message))
-                  }
-                />
-              </SetGroup>
-            )}
-            {server && macPage?.side === "server" && !!macPage.macs?.length && (
-              // Each paired computer's own install (a Mac's service, the desktop app on Windows and Linux) follows its own
-              // channel; the person picks it here, the computer writes it itself (POST /api/mac/update-channel).
-              <SetGroup title={tr("Your computers")} tip={tr("The update channel of Dreamshift on each of your computers; the computer switches it itself")}>
-                {macPage.macs.map((m) => (
-                  <ComputerChannelRow key={m.id} m={m} onPick={(c) => pickComputerChannel(m, c)} onUpdate={() => updateComputer(m)} busy={computerUpdating === m.id} />
-                ))}
-              </SetGroup>
-            )}
             {!!devices?.length && (
               // Which Dreamshift version runs where, and on which channel: one track for server, desktop app and phone
               // (docs/RELEASING.md, "One track"). Phones show the channels their build can be on.
@@ -10081,108 +10095,36 @@ function HostLine({ host }: { host: Place }) {
 const clockAt = (ms: number) => new Date(ms).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" });
 
 /** The update channel: Stable, Beta or Edge, the chosen one explained under the label, each in its tooltip. */
-function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: UpdateChannel) => void }) {
+function ChannelPicker({ value, sub, onPick }: { value?: UpdateChannel; /** what follows it, under the label */ sub?: string; onPick: (c: UpdateChannel) => void }) {
   const cur = CHANNEL_CHOICES.find((c) => c.id === (value ?? "stable")) ?? CHANNEL_CHOICES[0];
   return (
-    <SetRow label={tr("Channel")} sub={tr(cur.tip)}>
+    <SetRow label={tr("Channel")} status={sub} tip={tr(cur.tip)}>
       <Segmented as="span" label={tr("Channel")} value={cur.id} options={CHANNEL_CHOICES.map((c) => ({ value: c.id, label: c.label, tip: tr(c.tip) }))} onChange={(id) => id !== cur.id && onPick(id)} />
     </SetRow>
   );
 }
 
-/** One paired computer in Update settings › Your computers: its channel to pick, or why it cannot be picked now. */
-function ComputerChannelRow({ m, onPick, onUpdate, busy }: { m: PairedMacRow; onPick: (c: UpdateChannel) => void; onUpdate: () => void; busy: boolean }) {
+/** One paired computer in Settings › Maintenance › Updates: its version and state. It follows the server's channel by
+ *  itself (server/channelfollow.ts); an Update button only when a newer version of its channel is out. */
+function ComputerUpdateRow({ m, channel, onUpdate, busy }: { m: PairedMacRow; channel?: UpdateChannel; onUpdate: () => void; busy: boolean }) {
   const name = computerLabel(m);
-  if (!m.online) return <SetRow label={name} status={tr("Offline: open Dreamshift there to switch its channel")} />;
-  if (!m.info?.caps?.includes("update-channel")) return <SetRow label={name} status={tr("Dreamshift there is too old to switch its channel from here: update it there first")} />;
-  const cur = CHANNEL_CHOICES.find((c) => c.id === (m.info?.channel ?? "stable")) ?? CHANNEL_CHOICES[0];
-  // Update now on that computer (server/computerupdate.ts): its own install updates, its steps come back here.
+  const own = m.info?.channel ?? "edge";
   const feed = m.info?.update ?? null;
   const step = feed ? updateView(feed) : null;
   const running = !!feed && !ended(feed);
-  const upToDate = m.info?.available === false;
+  const behind = m.info?.available === true;
+  const drift = !!channel && own !== channel;
+  const sub = step ? [step.line, step.detail].filter(Boolean).join(" · ") : !m.online ? (channel ? tr("Offline: follows {channel} when it is back", { channel: tr(channelName(channel)) }) : undefined) : drift && !m.info?.caps?.includes("update-channel") ? tr("Too old to switch from here: update it there once") : drift ? tr("Moves to {channel}…", { channel: tr(channelName(channel)) }) : undefined;
   return (
-    <SetRow label={name} sub={step ? [step.line, step.detail].filter(Boolean).join(" · ") : tr(cur.tip)}>
-      <Segmented as="span" label={tr("Channel of {computer}", { computer: name })} value={cur.id} options={CHANNEL_CHOICES.map((c) => ({ value: c.id, label: tr(c.label), tip: tr(c.tip) }))} onChange={(id) => id !== cur.id && onPick(id)} />
-      {m.info?.caps?.includes("update-now") && (
-        <Button size="sm" variant="outline" disabled={busy || running || upToDate} onClick={onUpdate} tip={upToDate ? tr("Dreamshift there is up to date") : tr("Update Dreamshift on {computer} now, to the newest version of its channel", { computer: name })}>
-          {running ? tr("Updating…") : upToDate ? tr("Up to date") : tr("Update now")}
+    <SetRow label={name} status={sub}>
+      {m.version && <code>{m.version}</code>}
+      {running ? <Badge tone="now">{tr("Updating…")}</Badge> : !m.online ? <Badge tone="neutral">{tr("Offline")}</Badge> : drift ? <Badge tone="warn">{tr(channelName(own))}</Badge> : behind ? <Badge tone="now">{tr("Update ready")}</Badge> : m.info?.available === false ? <Badge tone="ok">{tr("Up to date")}</Badge> : null}
+      {behind && !running && m.info?.caps?.includes("update-now") && (
+        <Button size="sm" variant="outline" disabled={busy} onClick={onUpdate} tip={tr("Update Dreamshift on {computer} now, to the newest version of its channel", { computer: name })}>
+          {tr("Update")}
         </Button>
       )}
     </SetRow>
-  );
-}
-
-function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }, done: string) => void; onNow: () => void; busy: boolean; desktop?: UpdateChannel | null; onMatch?: (c: UpdateChannel) => void }) {
-  if (!s.installed) {
-    return (
-      <SetGroup title={tr("Server updates")}>
-        <SetRow label={tr("Not set up yet")} tip={tr("Once as root sets up the update timer; after that every update goes through Dreamshift")}>
-          <code>{UPDATE_COMMAND}</code>
-        </SetRow>
-      </SetGroup>
-    );
-  }
-  // The words of the phone apps' Server page (web/serverinfo.ts, the same cases on all three).
-  const state = updateLabel(s)!;
-  return (
-    <SetGroup title={tr("Server updates")}>
-      <SetRow label={tr("This server")} tip={s.message}>
-        <Badge tone={state.tone}>{state.text}</Badge>
-        {s.running && <code>{s.running.slice(0, 7)}</code>}
-        {s.checkedAt && <span className="muted">{tr("checked {t} ago", { t: ago(s.checkedAt) })}</span>}
-      </SetRow>
-      {s.state === "waiting" && (
-        <SetRow label={tr("Why it waits")} tip={tr("The new version restarts the service. While chats work, restarts are bundled: at most one every 15 minutes. The chats resume after the restart")}>
-          {s.working ? tr(s.working === 1 ? "{n} chat working: it updates when it is done" : "{n} chats working: it updates when they are done", { n: s.working }) : tr("It updates when no chat works")}
-          {s.waitUntil ? tr(", by {time} at the latest", { time: clockAt(s.waitUntil) }) : ""}
-        </SetRow>
-      )}
-      {s.state === "failed" && s.message && <SetRow label="Why">{s.message}</SetRow>}
-      <SetRow
-        label={tr("Update now")}
-        tip={s.state === "waiting" ? tr("Updates at once instead of waiting: working chats stop for a moment and resume after the restart") : tr("Optional: the server updates itself. This looks for a new version at once; working chats resume after a restart")}
-      >
-        <Button size="sm" variant={s.state === "waiting" ? "primary" : "outline"} onClick={onNow} tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")} kbd="⇧U">
-          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, chats resume") : tr("Update now")}
-        </Button>
-      </SetRow>
-      {s.version?.behind && s.version.behind.commits > 0 && (
-        <SetRow label={tr("Newest")} tip={tr("Compared with the newest Dreamshift on GitHub for this channel")}>
-          <Badge tone={s.version.behind.stale ? "warn" : "ok"}>
-            {behindLabel(s.version.behind)}
-          </Badge>
-          <code>{s.version.behind.latest}</code>
-        </SetRow>
-      )}
-      {s.admin ? (
-        <>
-          <SetSwitch
-            label={tr("Update automatically")}
-            tip={tr("Checks every 5 minutes and installs a new version by itself. While chats work, a restart waits: at most one every 15 minutes")}
-            on={s.auto !== false}
-            onChange={(on) => onAsk({ auto: on }, on ? tr("Automatic updates on") : tr("Automatic updates paused (Update now still works)"))}
-          />
-          <ChannelPicker value={s.channel} onPick={(c) => onAsk({ channel: c }, tr(desktop === undefined ? "Channel: {channel}. The server follows it from the next check (never back to an older version)" : "Channel: {channel}. The server and the desktop app follow it from the next check (never back to an older version)", { channel: tr(channelName(c)) }))} />
-        </>
-      ) : (
-        <SetRow label={tr("Updates")} tip={s.admins?.length ? tr("{names} can change the channel and automatic updates", { names: s.admins.join(", ") }) : tr("An admin of this server can change this")}>
-          {s.auto === false ? tr("Paused") : tr("Automatic")} · {tr(channelName(s.channel))}
-
-          {s.admins?.length ? <span className="muted">{tr("· set by {names}", { names: s.admins.join(", ") })}</span> : null}
-        </SetRow>
-      )}
-      {desktop && trackWarning(s.channel, desktop) && (
-        <SetRow label={tr("Desktop app follows server channel")} tip={tr("Server, desktop app and phone app belong on the same channel. Switching the channel here moves the server and this desktop app together; the phone app is switched in its store")}>
-          <Badge tone="warn">{trackWarning(s.channel, desktop)}</Badge>
-          {s.channel && onMatch && (
-            <Button size="sm" onClick={() => onMatch(s.channel!)}>
-              {tr("Match the server ({channel})", { channel: tr(channelName(s.channel)) })}
-            </Button>
-          )}
-        </SetRow>
-      )}
-    </SetGroup>
   );
 }
 
