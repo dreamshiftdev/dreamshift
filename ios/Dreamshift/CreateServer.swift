@@ -341,6 +341,24 @@ private func looseVars(_ v: Any?) -> [String: String] {
     ((v as? [String: Any]) ?? [:]).mapValues { looseString($0) }
 }
 
+/// The wizard's API key screen (S3): when it goes on to S4 and when it starts the company's key step. Both read only the
+/// engine's own model, never a flag of the screen, so a taken key never sits on S3 in silence (the app was closed, an
+/// earlier key's error was still on screen). The same rule as web/keystep.ts, the same cases: web/keystep.cases.json.
+enum KeyStep {
+    /// S3 → S4: the engine at its plan step, not busy, read the account with the key. `leftPlan`: Back was pressed on
+    /// S4 and the engine has not said it left its plan step yet.
+    static func taken(step: String?, busy: String?, creating: Bool, leftPlan: Bool) -> Bool {
+        step == "plan" && (busy ?? "").isEmpty && !creating && !leftPlan
+    }
+
+    /// S3 shown while the engine is not at this company's key step: start it there, so a pasted key is taken.
+    static func start(step: String?, provider: String?, creating: Bool, who: String?, known: Bool) -> Bool {
+        guard known, let who, !who.isEmpty, who != "other", !creating else { return false }
+        guard let step else { return true }
+        return step == "provider" || provider != who
+    }
+}
+
 /// An engine text in the app's language: its key with {marks} through `tr`, else (an older engine) the English as sent.
 private func engineText(_ text: String, _ key: String, _ vars: [String: String]) -> String {
     key.isEmpty ? tr(text) : tr(key, vars)

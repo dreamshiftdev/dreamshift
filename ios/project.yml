@@ -320,6 +320,8 @@ targets:
         buildPhase: resources
       - path: ../web/setupflow.cases.json  # one setup wizard for every app: SetupFlowTests replays its phone paths against SetupFlow.swift
         buildPhase: resources
+      - path: ../web/keystep.cases.json  # the API key screen (S3): KeyStepTests checks KeyStep in CreateServer.swift against it
+        buildPhase: resources
       - path: ../scripts/chat-canary.scenarios.json  # shared chat scenario catalog (ChatScenarioTests)
         buildPhase: resources
     dependencies:

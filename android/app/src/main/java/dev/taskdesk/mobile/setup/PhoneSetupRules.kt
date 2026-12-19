@@ -70,6 +70,23 @@ object PhoneSetupRules {
     }.trimEnd()
 }
 
+/**
+ * The wizard's API key screen (S3): when it goes on to S4 and when it starts the company's key step. Both read only the
+ * engine's own model, never a flag of the screen, so a taken key never sits on S3 in silence (the screen was drawn again,
+ * an earlier key's error was still on it). The same rule as web/keystep.ts, the same cases: web/keystep.cases.json.
+ */
+object KeyStep {
+    /** S3 → S4: the engine at its plan step, not busy. `leftPlan`: Back on S4, the engine has not left its plan step yet. */
+    fun taken(m: JsonObject?, leftPlan: Boolean): Boolean =
+        m != null && m.str("step") == "plan" && m.str("busy").isEmpty() && !m.bool("creating") && !leftPlan
+
+    /** S3 shown while the engine is not at this company's key step: start it there, so a pasted key is taken. */
+    fun start(m: JsonObject?, who: String?, known: Boolean): Boolean {
+        if (!known || who.isNullOrEmpty() || who == "other" || m?.bool("creating") == true) return false
+        return m == null || m.str("step") == "provider" || m.str("provider") != who
+    }
+}
+
 // Small readers for the models the web view sends (plain JSON objects).
 fun JsonObject.str(k: String): String = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content.orEmpty()
 fun JsonObject.bool(k: String): Boolean = (this[k] as? JsonPrimitive)?.booleanOrNull ?: false

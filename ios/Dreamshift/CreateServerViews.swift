@@ -25,6 +25,8 @@ struct SetupWizardView: View {
     // S3: the key field, sent once to the engine and emptied; never kept anywhere else.
     @State private var key = ""
     @State private var sentKey = false
+    // S4's Back until the engine says it left its plan step (KeyStep.taken), so S3 does not send the person back.
+    @State private var leftPlan = false
     // S4: Rent was pressed; on to the progress once the engine says it creates.
     @State private var renting = false
     // S7, S8, S9: on to the progress once, by themselves.
@@ -160,7 +162,10 @@ struct SetupWizardView: View {
             sentKey = false
             engine.act("cancel")
         }
-        if flow.at == .hostPlan { engine.act("back") }
+        if flow.at == .hostPlan {
+            leftPlan = true
+            engine.act("back")
+        }
         autoOn = false
         flash = nil
         withAnimation(.snappy) { flow = SetupFlow.back(flow) }
@@ -168,13 +173,15 @@ struct SetupWizardView: View {
 
     private func modelChanged(_ m: CreateModel?) {
         guard let m else { return }
-        // S3: once the engine read the account with the key (its plan step), on to S4.
-        if flow.at == .hostKey, sentKey, m.step == "plan", m.busy.isEmpty {
+        if leftPlan, m.step != "plan" { leftPlan = false }
+        // S3: once the engine read the account with the key (its plan step), on to S4. Only the engine's model counts
+        // (KeyStep): `sentKey` is gone after the app was closed, and a taken key must never sit on S3 in silence.
+        if flow.at == .hostKey, KeyStep.taken(step: m.step, busy: m.busy, creating: m.creating, leftPlan: leftPlan) {
             sentKey = false
             go(SetupFlow.Answers(byHand: false))
             return
         }
-        if sentKey, !m.error.isEmpty { sentKey = false }
+        if sentKey, !m.error.isEmpty, m.busy.isEmpty { sentKey = false }
         // S4: the Create started (it says `creating` at once): on to the progress, no way back into renting.
         if flow.at == .hostPlan, renting, m.creating || m.step == "creating" || m.step == "done" {
             renting = false
@@ -208,7 +215,7 @@ struct SetupWizardView: View {
         case .whereTo?: whereScreen
         case .ownServer?: ownServerScreen
         case .host?: hostScreen
-        case .hostKey?: keyScreen
+        case .hostKey?: keyScreen.onAppear(perform: keyAppeared)
         case .hostPlan?: planScreen
         case .hostOther?: otherScreen
         case .manual?: manualScreen
@@ -352,6 +359,18 @@ struct SetupWizardView: View {
                     .font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                     .frame(maxWidth: .infinity)
             }
+        }
+    }
+
+    /// S3 shown (also again, after the app was closed): the engine already took a key → S4; the engine not at this
+    /// company's key step → start it there, so the pasted key is taken (KeyStep, web/keystep.cases.json).
+    private func keyAppeared() {
+        let m = engine.model
+        if KeyStep.taken(step: m?.step, busy: m?.busy, creating: m?.creating ?? false, leftPlan: leftPlan) {
+            sentKey = false
+            go(SetupFlow.Answers(byHand: false))
+        } else if KeyStep.start(step: m?.step, provider: m?.provider, creating: m?.creating ?? false, who: who, known: true) {
+            engine.open(provider: who)
         }
     }
 

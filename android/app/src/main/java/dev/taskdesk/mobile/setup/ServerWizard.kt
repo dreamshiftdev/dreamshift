@@ -201,9 +201,12 @@ fun ServerWizard(joining: Boolean, joinError: String?, onPair: (String) -> Boole
     val companyName = HOSTS.firstOrNull { it.id == who }?.name ?: (if (who == "other") tr("your hosting company") else prov?.str("name"))
         ?: model?.str("providerName").orEmpty()
 
+    // S4's Back until the engine says it left its plan step (KeyStep.taken), so S3 does not send the person back.
+    var leftPlan by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(model) { if (leftPlan && model?.str("step") != "plan") leftPlan = false }
     fun goBack() {
         if (at == "host-key") PhoneSetup.act("cancel")
-        if (at == "host-plan") PhoneSetup.act("back")
+        if (at == "host-plan") { leftPlan = true; PhoneSetup.act("back") }
         set(SetupFlow.back(flow))
     }
     val canBack = SetupFlow.canBack(flow)
@@ -251,7 +254,7 @@ fun ServerWizard(joining: Boolean, joinError: String?, onPair: (String) -> Boole
                 "where" -> WhereScreen(flow, onGo = { go(SetupFlow.Answers(where = it)) }, onDemo = onDemo)
                 "own-server" -> OwnServerScreen(flow) { pick -> go(SetupFlow.Answers(ownServer = pick)) }
                 "host" -> HostScreen(flow) { pick -> go(SetupFlow.Answers(host = pick)) }
-                "host-key" -> HostKeyScreen(flow, who, companyName, model) { byHand -> go(SetupFlow.Answers(byHand = byHand)) }
+                "host-key" -> HostKeyScreen(flow, who, companyName, model, leftPlan) { byHand -> go(SetupFlow.Answers(byHand = byHand)) }
                 "host-plan" -> HostPlanScreen(companyName, model) { go() }
                 "host-other" -> HostOtherScreen(providers, texts != null, flow) { go(SetupFlow.Answers(other = it)) }
                 "manual" -> ManualScreen(flow, who, companyName, prov, texts != null) { useKey -> go(SetupFlow.Answers(useKey = useKey)) }
@@ -624,7 +627,7 @@ private fun HostScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit) {
 }
 
 @Composable
-private fun HostKeyScreen(flow: SetupFlow.Flow, who: String?, company: String, model: JsonObject?, onGo: (Boolean) -> Unit) {
+private fun HostKeyScreen(flow: SetupFlow.Flow, who: String?, company: String, model: JsonObject?, leftPlan: Boolean, onGo: (Boolean) -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
@@ -632,15 +635,13 @@ private fun HostKeyScreen(flow: SetupFlow.Flow, who: String?, company: String, m
     var sent by remember { mutableStateOf(false) }
     val fromSteps = flow.history.lastOrNull() == "manual"
     // The engine runs this company's flow: its token step (from S2, from Hostinger's steps, or after the app was closed).
-    LaunchedEffect(who) {
-        val m = PhoneSetup.model.value
-        if (who != null && who != "other" && (m == null || m.str("provider") != who || m.str("step") == "provider")) PhoneSetup.open(who)
-    }
-    // Once the engine read the account with the key (its plan step), on to S4.
-    LaunchedEffect(model) {
+    LaunchedEffect(who) { if (KeyStep.start(PhoneSetup.model.value, who, known = true)) PhoneSetup.open(who!!) }
+    // Once the engine read the account with the key (its plan step), on to S4. Only the engine's model counts (KeyStep):
+    // `sent` is gone when the screen is drawn again, and a taken key must never sit on S3 in silence.
+    LaunchedEffect(model, leftPlan) {
         val m = model ?: return@LaunchedEffect
-        if (sent && m.str("step") == "plan" && m.str("busy").isEmpty()) { sent = false; onGo(false) }
-        if (sent && m.str("error").isNotEmpty()) sent = false
+        if (KeyStep.taken(m, leftPlan)) { sent = false; onGo(false); return@LaunchedEffect }
+        if (sent && m.str("error").isNotEmpty() && m.str("busy").isEmpty()) sent = false
     }
     val busy = sent || model?.str("busy").orEmpty().isNotEmpty()
     WizardTitle(

@@ -22,6 +22,7 @@ import { RENT, KEY_SETUP, company, recommendedHost, inEurope, type Answers, type
 import { setupApp, type CreateView, type PhoneJoin, type SetupModel, type SetupProvider } from './setupapp.ts';
 import { QrCode } from './QrCode.tsx';
 import { DEMO_OPEN_URL, demoHere, tryKey } from './demolink.ts';
+import { keyStepStart, keyTaken } from './keystep.ts';
 
 /** S2: the hosting companies Dreamshift rents a server at (electron/cloudcreate.cjs), with one line each. */
 const HOSTS: { id: string; name: string; note: string }[] = [
@@ -93,6 +94,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const canRent = !!app?.createServerStart;
   const [model, setModel] = useState<SetupModel | null>(null);
   const [cv, setCv] = useState<CreateView | null>(null);
+  // The create flow's view has been read once (null before that is not "no flow"; keystep.ts keyStepStart).
+  const [cvRead, setCvRead] = useState(false);
   // S1's marked answer (kept in the flow's answers once the person goes on).
   const [where, setWhere] = useState<'rent' | 'existing'>(a.where === 'existing' ? 'existing' : 'rent');
   // S2b's marked answer ("I already have a server": install Dreamshift vs already installed).
@@ -124,6 +127,10 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   // The API key field: sent once to the desktop app, then emptied; never kept anywhere else.
   const [key, setKey] = useState('');
   const [sentKey, setSentKey] = useState(false);
+  // The key could not reach the desktop app (its call failed): said on S3 until the next try, never only for a moment.
+  const [keyErr, setKeyErr] = useState('');
+  // Back on S4 until the flow says it left its plan step (keystep.ts keyTaken), so S3 does not send the person back.
+  const [leftPlan, setLeftPlan] = useState(false);
   const [copied, setCopied] = useState('');
   const [flash, setFlash] = useState('');
   const [showLog, setShowLog] = useState(false);
@@ -155,7 +162,12 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     if (app?.onServerSetup) offs.push(app.onServerSetup((m) => setModel(m)));
     if (app?.onCreateServer) offs.push(app.onCreateServer((v) => setCv(v)));
     void app?.serverSetupState?.().then((m) => m && setModel(m)).catch(() => {});
-    void app?.createServerState?.().then((v) => v && setCv(v)).catch(() => {});
+    void app?.createServerState?.()
+      .then((v) => {
+        setCvRead(true);
+        if (v) setCv(v);
+      })
+      .catch(() => setCvRead(true));
     return () => offs.forEach((off) => off());
   }, [app]);
   const create = cv ?? model?.create ?? null;
@@ -187,14 +199,18 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
     else jump('progress');
   }, [at, reported, go, jump]);
 
-  // S3: once the desktop app read the account with the key (its plan step), on to S4.
+  // S3: once the desktop app read the account with the key (its plan step), on to S4. Only the flow's own view counts
+  // (web/keystep.ts): this screen's `sentKey` is gone after a reload or when an earlier error cleared it, and a taken
+  // key must never sit on S3 in silence.
   useEffect(() => {
-    if (at === 'host-key' && sentKey && create?.step === 'plan' && !create.busy) {
+    if (leftPlan && cv && cv.step !== 'plan') setLeftPlan(false);
+    if (at === 'host-key' && keyTaken(cv, leftPlan)) {
       setSentKey(false);
       go({ byHand: false });
+      return;
     }
-    if (sentKey && create?.error) setSentKey(false);
-  }, [at, sentKey, create?.step, create?.busy, create?.error, go]);
+    if (sentKey && cv?.error && !cv.busy) setSentKey(false);
+  }, [at, sentKey, cv, leftPlan, go]);
   // S4: the Create started (it answers at once with `creating`): on to the progress, no way back into renting.
   const [renting, setRenting] = useState(false);
   useEffect(() => {
@@ -213,23 +229,40 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const others = useMemo(() => providers.filter((p) => !(canRent && (RENT as readonly string[]).includes(p.id))), [providers, canRent]);
 
   // ---- actions
+  // The company whose key step this visit of S3 started (S2's Continue, or S3 itself below).
+  const keyStarted = useRef('');
   const startRent = useCallback(
     (id: string) => {
       setKey('');
       setSentKey(false);
+      setKeyErr('');
+      keyStarted.current = id;
       void app?.createServerStart?.({ provider: id, ...(preset?.size ? { size: preset.size } : {}) }).then(setCv).catch((e: unknown) => say(String((e as Error)?.message || e)));
     },
     [app, preset?.size],
   );
+  // S3 shown while the flow is not at this company's key step (the app restarted, the wizard came back to S3 from where
+  // it was saved): start it there once per visit, so the pasted key is taken (web/keystep.ts keyStepStart).
+  useEffect(() => {
+    if (at !== 'host-key') {
+      keyStarted.current = '';
+      return;
+    }
+    if (!canRent || !who || keyStarted.current === who || !keyStepStart(cv, who, cvRead)) return;
+    startRent(who);
+  }, [at, who, cv, cvRead, canRent, startRent]);
   const sendKey = useCallback(() => {
     const k = key.trim();
     if (!k || !app?.createServerToken) return;
-    // The key goes to the desktop app once and leaves this page's state at once.
+    // The key goes to the desktop app once and leaves this page's state at once. An earlier key's error goes with it:
+    // it belongs to that key, and it would end this check's "Checking the key…" before the flow answered.
     setKey('');
     setSentKey(true);
+    setKeyErr('');
+    setCv((v) => (v && v.error ? { ...v, error: '' } : v));
     void app.createServerToken(k).then(setCv).catch((e: unknown) => {
       setSentKey(false);
-      say(String((e as Error)?.message || e));
+      setKeyErr(String((e as Error)?.message || e));
     });
   }, [key, app]);
   const act = useCallback(
@@ -242,7 +275,10 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const goBack = useCallback(() => {
     // Leaving S3 for the list: the rent flow starts over (its key is dropped); leaving S4: back to the key step.
     if (at === 'host-key') act('cancel');
-    if (at === 'host-plan') act('back');
+    if (at === 'host-plan') {
+      setLeftPlan(true);
+      act('back');
+    }
     back();
   }, [at, act, back]);
   const rent = useCallback(() => {
@@ -583,7 +619,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
             <Label htmlFor="wz-key">{tr('API key')}</Label>
             <Input id="wz-key" type="password" autoFocus value={key} onChange={(e) => setKey(e.target.value)} placeholder={create?.tokenMasked || ''} spellCheck={false} autoComplete="off" disabled={busy} />
           </form>
-          {create?.error && <p className="tm-note err" role="alert">{serverText(create.error)}</p>}
+          {(keyErr || create?.error) && <p className="tm-note err" role="alert">{keyErr || serverText(create!.error!)}</p>}
           {busy && create?.busy && <p className="tour-note" role="status">{serverText(create.busy)}</p>}
           <p className="tour-note">{tr('The key stays on this computer and is deleted once your server runs.')}</p>
           {!fromSteps && who !== 'hostinger' && (
