@@ -16,7 +16,7 @@ import { NOTIFY_KINDS, withKind } from "./notifykinds.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, Switch, Kbd, shortNote, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
+import { Badge, Button, InfoTip, StatusMark, Segmented, Switch, Kbd, shortNote, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
 import { Input } from "./components/ui/input.tsx";
@@ -571,11 +571,12 @@ export function SetAdvanced({ title = "Advanced", groups, open: openAtFirst, chi
 
 /** One switch row: the label left, the switch right; the whole row toggles. `tip` says what it does: an ⓘ after the
  *  label shows it on hover or focus (a click on the ⓘ does not toggle the switch). */
-export function SetSwitch({ label, on, onChange, keys, disabled, tip, status }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string; /** a line under the label that always shows: a state or a problem ("not allowed yet") */ status?: ReactNode }) {
+export function SetSwitch({ label, on, onChange, keys, disabled, tip, status, icon }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string; /** a line under the label that always shows: a state or a problem ("not allowed yet") */ status?: ReactNode; /** the icon the same thing has in a list (a chat row's mark), before the label */ icon?: ReactNode }) {
   const tr = useT();
   const id = useId();
   const name = (
     <>
+      {icon && <span className="set-ico" aria-hidden>{icon}</span>}
       <span id={`${id}l`}>{tr(label)}</span>
       {tip && <RowInfo tip={tip} label={tr(label)} />}
       {keys && <Kbd hint>{keys}</Kbd>}
@@ -809,6 +810,16 @@ export function WebPushRow({ onEndpoint }: { /** this browser's subscription as 
 /** What reaches this browser (like the phones' Settings › Notifications): one switch per kind of notification
  *  (web/notifykinds.ts, server/push.ts `wants`), kept by the server with this browser's Web Push subscription, so each
  *  browser has its own. Shown only while this browser has a subscription. */
+/** Each kind of notification with the mark its chats carry in the list (rowstatus.ts RowMark): the same in the phone apps. */
+const KIND_MARK: Record<string, ReactNode> = {
+  question: <StatusMark state="question" />,
+  approval: <StatusMark state="passkey" />,
+  done: <StatusMark state="done" />,
+  problem: <StatusMark state="error" />,
+  reminder: <StatusMark state="later" />,
+  todo: <StatusMark state="todo" />,
+  account: <I.plug />,
+};
 export function WebPushKinds({ endpoint }: { endpoint: string }) {
   const tr = useT();
   const [off, setOff] = useState<string[] | null>(null);
@@ -840,7 +851,7 @@ export function WebPushKinds({ endpoint }: { endpoint: string }) {
   return (
     <SetGroup title={tr("What reaches this device")} foot={error ?? tr("What you turn off still waits in the app. This browser only.")}>
       {NOTIFY_KINDS.map((k) => (
-        <SetSwitch key={k.id} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
+        <SetSwitch key={k.id} icon={KIND_MARK[k.id]} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
       ))}
     </SetGroup>
   );

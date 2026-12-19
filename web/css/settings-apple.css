@@ -229,3 +229,6 @@
 /* A service's logo before its page title (SetTitle icon): the title's height, in the text colour */
 .settings .set-title-ico { display: inline-grid; place-items: center; }
 .settings .set-title-ico svg { width: 0.85em; height: 0.85em; }
+/* The icon a switch's thing has in a list (Settings.tsx SetSwitch `icon`): a chat row's mark before a notification kind. */
+.settings .set-ico { display: inline-flex; flex: none; vertical-align: middle; margin-right: 8px; color: var(--ink-muted); }
+.settings .set-ico > svg { width: 16px; height: 16px; }

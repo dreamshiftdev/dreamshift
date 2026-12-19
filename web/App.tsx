@@ -8733,6 +8733,7 @@ export function App() {
                 flash(un ? tr("Marked as unread") : tr("Marked as read"), { undo: true });
               }}
               onPin={!(t.bot ? isEndedBot(t) : t.status === "archived") && !t.channel ? () => void setPinned(t, !isPinned(t, pinWho())) : null}
+              priority={!t.bot && t.status !== "archived" ? { on: isPriority(t), choices: PRIORITY_CHOICES, onSet: (on, minutes) => void setPriority(t, on, minutes) } : null}
               onLater={
                 t.bot && !isEndedBot(t) && !t.channel
                   ? () => {

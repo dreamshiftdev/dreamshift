@@ -69,6 +69,7 @@ const DAY = 86_400_000;
 /** The service says the person's settings changed (web/App.tsx sends it). */
 const SETTINGS_EVENT = "taskdesk:settings";
 
+const PROP_ICON: Record<string, ReactNode> = { priority: <PriorityIcon p={2} />, status: <StatusIcon s="progress" />, labels: <I.tag />, due: <I.calendar />, group: <I.folder />, assignee: <I.user />, task: <I.message /> };
 export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) {
   const tr = useT();
   const c = { backlog: "var(--ink-faint)", todo: "var(--ink-muted)", progress: "var(--st-progress)", review: "var(--st-review)", done: "var(--st-done)", canceled: "var(--ink-faint)" }[s];
@@ -1398,7 +1399,7 @@ function DisplayPop(p: {
             const on = !p.hidden.includes(x.id);
             return (
               <Chip key={x.id} size="sm" on={on} className="is-disp-chip" onClick={() => p.setHidden(on ? [...p.hidden, x.id] : p.hidden.filter((h) => h !== x.id))}>
-                {tr(x.name)}
+                <span className="seg-ico">{PROP_ICON[x.id]}{tr(x.name)}</span>
               </Chip>
             );
           })}
