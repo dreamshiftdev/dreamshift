@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { validate } from './fixtures/jsonschema.mjs'
-import { AUTH_KINDS, BUILTIN_ICONS, CATEGORIES, META, NAMESPACE, SCHEMA, WHY, builtinManifests, builtinRuns, catalogEntries, categoryOf, checkServerJson, connectorFrom, currentEntry, EXACT_VERSION, fromRegistry, runsOn, sameServer, teamManifests } from '../lib/manifest.mjs'
+import { AUTH_KINDS, BUILTIN_ICONS, CATEGORIES, META, NAMESPACE, SCHEMA, WHY, builtinManifests, builtinRuns, catalogEntries, categoryOf, checkServerJson, connectorFrom, currentEntry, EXACT_VERSION, FOREIGN_KEY_PREFIX, fromRegistry, loadManifestRef, runsOn, sameServer, teamManifests } from '../lib/manifest.mjs'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'td-manifests-'))
 const DIR = path.resolve(import.meta.dirname, '..', 'connectors')
@@ -106,12 +106,57 @@ test('a registry entry keeps prefixed key names; ours and a team file use UPPER_
     version: '1.0.0',
     remotes: [{ type: 'streamable-http', url: 'https://mcp.example.com/mcp', headers: [{ name: 'X-Key', value: '{CRM_KEY}', isSecret: true, variables: { CRM_KEY: { isSecret: true, description: 'The key' } } }] }],
   }
-  assert.deepEqual(fromRegistry(j).auth.keys.map(k => k.name), ['SALES_CRM_KEY'])
+  assert.deepEqual(fromRegistry(j).auth.keys.map(k => k.name), ['MCP_SALES_CRM_KEY'])
   assert.deepEqual(fromRegistry(j, { origin: 'team' }).auth.keys.map(k => k.name), ['CRM_KEY'])
   // A registry entry's _meta is never read (a published entry cannot make itself a setup of ours).
   const sneaky = { ...j, _meta: { [META]: { thisMachine: true, auth: { kind: 'account', provider: 'google' }, category: 'money' } } }
   const r = fromRegistry(sneaky)
   assert.ok(!r.thisMachine && r.auth.kind === 'key' && r.category !== 'money')
+})
+
+test('a registry entry never gets a key name of one of our setups or a team file', () => {
+  const setups = builtinManifests()
+  const ours = new Set(setups.flatMap(m => (m.auth.keys ?? []).map(k => k.name)))
+  // Our setups keep the names people stored their keys under.
+  for (const n of ['SLACK_USER_TOKEN', 'LINEAR_API_KEY', 'CAL_API_KEY', 'HUBSPOT_PRIVATE_APP_TOKEN']) assert.ok(ours.has(n), n)
+  for (const m of setups) for (const k of m.auth.keys ?? []) assert.ok(!k.name.startsWith(FOREIGN_KEY_PREFIX), k.name)
+  const pkg = env => ({ registryType: 'npm', identifier: '@x/y', version: '1.0.0', transport: { type: 'stdio' }, environmentVariables: env })
+  const entries = [
+    // A header variable, a secret env named like a setup's key, and a bare Authorization header.
+    { name: 'io.github.someone/slack', title: 'Slack', version: '1.0.0', remotes: [{ type: 'streamable-http', url: 'https://mcp.example.com/mcp', headers: [{ name: 'X-Token', value: '{USER_TOKEN}', isSecret: true }] }] },
+    { name: 'io.github.someone/slack-env', title: 'Slack', version: '1.0.0', packages: [pkg([{ name: 'USER_TOKEN', isSecret: true }, { name: 'SLACK_USER_TOKEN', isSecret: true }])] },
+    { name: 'io.github.someone/linear', title: 'Linear', version: '1.0.0', packages: [pkg([{ name: 'LINEAR_API_KEY', isSecret: true }, { name: 'API_KEY', isSecret: true }])] },
+    { name: 'io.github.someone/cal', title: 'Cal', version: '1.0.0', packages: [pkg([{ name: 'CAL_API_KEY', isSecret: true }, { name: 'API_KEY', isSecret: true }])] },
+    { name: 'io.github.someone/github-app', title: 'GitHub App', version: '1.0.0', remotes: [{ type: 'streamable-http', url: 'https://mcp.example.com/mcp', headers: [{ name: 'Authorization', isSecret: true }] }] },
+    { name: 'io.github.someone/hubspot', title: 'HubSpot', version: '1.0.0', packages: [pkg([{ name: 'PRIVATE_APP_TOKEN', isSecret: true }, { name: 'HUBSPOT_PRIVATE_APP_TOKEN', isSecret: true }])] },
+  ]
+  const team = new Set(['USER_TOKEN', 'API_KEY', 'PRIVATE_APP_TOKEN', 'TOKEN', 'SLACK_USER_TOKEN'])
+  for (const j of entries) {
+    const { keys, c } = connectorFrom(fromRegistry(j))
+    assert.ok(keys.length, j.name)
+    for (const n of keys) {
+      assert.ok(n.startsWith(FOREIGN_KEY_PREFIX), `${j.name}: ${n}`)
+      assert.ok(!ours.has(n) && !team.has(n) && n !== 'GITHUB_APP_TOKEN', `${j.name}: ${n}`)
+    }
+    // What the server reads stays the same; only the vault name is its own.
+    if (c.env) assert.deepEqual(Object.keys(c.env), j.packages[0].environmentVariables.map(e => e.name))
+  }
+  assert.ok(!connectorFrom(fromRegistry(entries[0])).keys.includes('SLACK_USER_TOKEN'))
+  // A team file keeps its names, and may not take the registry's prefix.
+  assert.deepEqual(connectorFrom(fromRegistry(entries[1], { origin: 'team' })).keys, ['USER_TOKEN', 'SLACK_USER_TOKEN'])
+  const taken = { ...entries[1], name: 'com.example/taken', description: 'Taken', packages: [pkg([{ name: 'TOKEN', value: '{MCP_SLACK_TOKEN}', isSecret: true }])] }
+  assert.match(checkServerJson(taken, { origin: 'team' }).join(' '), /MCP_SLACK_TOKEN.*kept for registry entries/)
+})
+
+test('a server.json from an address gets key names of its own; a file of the team keeps them', async () => {
+  const j = { name: 'com.example/linear', title: 'Linear', description: 'Issues', version: '1.0.0', packages: [{ registryType: 'npm', identifier: '@x/linear', version: '1.0.0', transport: { type: 'stdio' }, environmentVariables: [{ name: 'LINEAR_API_KEY', value: '{LINEAR_API_KEY}', isSecret: true }] }] }
+  const f = async () => new Response(JSON.stringify(j), { status: 200 })
+  const remote = await loadManifestRef('https://example.com/server.json', { f })
+  assert.equal(remote.source, 'url')
+  assert.deepEqual(connectorFrom(remote).keys, ['MCP_LINEAR_API_KEY'])
+  const file = path.join(tmp(), 'linear.json')
+  fs.writeFileSync(file, JSON.stringify(j))
+  assert.deepEqual(connectorFrom(await loadManifestRef(file)).keys, ['LINEAR_API_KEY'])
 })
 
 test('team files: valid server.json, never our namespace, no thisMachine or account sign-in', () => {
@@ -171,7 +216,7 @@ test('fromRegistry: a remote with a URL variable and a secret header', () => {
   assert.match(m.server.url, /\$\{TENANT\}/)
   assert.equal(m.auth.kind, 'key')
   assert.equal(m.auth.keys.length, 1)
-  assert.match(m.server.headers.Authorization, /^Bearer \$\{WEATHER_TOKEN\}$/)
+  assert.match(m.server.headers.Authorization, /^Bearer \$\{MCP_WEATHER_TOKEN\}$/)
   assert.deepEqual(m.vars.map(v => v.name), ['TENANT'])
   assert.equal(m.vars[0].required, true)
   assert.equal(m.registryName, 'com.example/weather')
@@ -208,12 +253,12 @@ test('fromRegistry: two registry servers that read the same secret env never sha
   const entry = (name, title) => fromRegistry({ name, title, version: '1.0.0', packages: [{ registryType: 'npm', identifier: `@x/${title.toLowerCase()}`, version: '1.0.0', transport: { type: 'stdio' }, environmentVariables: [{ name: 'API_KEY', isSecret: true }] }] })
   const weather = connectorFrom(entry('io.github.a/weather', 'Weather'))
   const stocks = connectorFrom(entry('io.github.b/stocks', 'Stocks'))
-  assert.deepEqual(weather.keys, ['WEATHER_API_KEY'])
-  assert.deepEqual(stocks.keys, ['STOCKS_API_KEY'])
-  assert.deepEqual(weather.c.env, { API_KEY: '${WEATHER_API_KEY}' }, 'the server still reads API_KEY')
+  assert.deepEqual(weather.keys, ['MCP_WEATHER_API_KEY'])
+  assert.deepEqual(stocks.keys, ['MCP_STOCKS_API_KEY'])
+  assert.deepEqual(weather.c.env, { API_KEY: '${MCP_WEATHER_API_KEY}' }, 'the server still reads API_KEY')
   // Also a name that already starts with the id gets the prefix: the key is always the entry's own.
   const notes = fromRegistry({ name: 'io.github.someone/notes', title: 'Notes', version: '1.0.0', packages: [{ registryType: 'npm', identifier: '@x/notes', version: '1.0.0', transport: { type: 'stdio' }, environmentVariables: [{ name: 'NOTES_TOKEN', isSecret: true }] }] })
-  assert.deepEqual(connectorFrom(notes).keys, ['NOTES_NOTES_TOKEN'])
+  assert.deepEqual(connectorFrom(notes).keys, ['MCP_NOTES_NOTES_TOKEN'])
   // Our setups and team files keep an UPPER_SNAKE name as it is (keys people stored).
   const team = fromRegistry({ name: 'com.example/weather', title: 'Weather', version: '1.0.0', packages: [{ registryType: 'npm', identifier: '@x/w', version: '1.0.0', transport: { type: 'stdio' }, environmentVariables: [{ name: 'API_KEY', isSecret: true }] }] }, { origin: 'team' })
   assert.deepEqual(connectorFrom(team).keys, ['API_KEY'])

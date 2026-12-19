@@ -30,6 +30,12 @@ export const EXACT_VERSION = /^\d+\.\d+\.\d+([-+.][0-9A-Za-z.+-]*)?$/
 const NAME = /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/
 const ID = /^[a-z0-9][a-z0-9-]{0,79}$/
 const UPPER = /^[A-Z][A-Z0-9_]*$/
+/**
+ * Every key of a server.json from outside Dreamshift and the team (a registry entry, a manifest from an address)
+ * starts with this, and no setup or team file may name a key with it: such an entry never resolves to a key one of
+ * ours or the team's uses (or one the kit makes, like GITHUB_APP_TOKEN), so Connect asks for it instead.
+ */
+export const FOREIGN_KEY_PREFIX = 'MCP_'
 /** {NAME}s that are no key or value: filled in by the kit itself (lib/util.mjs fill). Only in our setups. */
 const BUILTIN_PLACEHOLDERS = ['HOME', 'TASKDESK_KIT_HOME']
 const META_FIELDS = ['category', 'auth', 'keys', 'accounts', 'thisMachine', 'platforms', 'requires', 'note', 'serviceDomain', 'why', 'reason', 'beats']
@@ -269,7 +275,8 @@ export async function loadManifestRef(input, { f = fetch } = {}) {
   }
   const errors = checkServerJson(j, { origin: 'team' })
   if (errors.length) throw new Error(`${input}: ${errors.join('; ')}`)
-  const m = fromRegistry(j, { origin: 'team' })
+  // An address is anyone's: its keys get names of their own, like a registry entry's (FOREIGN_KEY_PREFIX).
+  const m = fromRegistry(j, { origin: 'team', foreign: remote })
   return remote ? { ...m, source: 'url' } : { ...m, file: path.resolve(input) }
 }
 
@@ -451,14 +458,17 @@ const up = s => {
  * setups or a team file) as the entry the kit works with. A remote (streamable-http first, then sse) wins over a
  * package; npm and pypi packages run with npx/uvx at the published version. Template variables (`{name}` in a remote's
  * URL or headers, in package and runtime arguments, environment variables) become `vars` (a value the person gives)
- * or `auth.keys` (isSecret), instead of being dropped. A registry entry's key names carry its id (NOTION_TOKEN), so two
- * servers never share a key; in our setups and team files an UPPER_SNAKE variable is the key's name as it is
- * ({LINEAR_API_KEY}), so keys people already stored keep their names. An entry Dreamshift cannot start (only oci, mcpb,
+ * or `auth.keys` (isSecret), instead of being dropped. A registry entry's key names carry its id and FOREIGN_KEY_PREFIX
+ * (MCP_NOTION_TOKEN), so two servers never share a key and a registry entry never gets one of ours; in our setups
+ * and team files an UPPER_SNAKE variable is the key's name as it is ({LINEAR_API_KEY}), so keys people already stored
+ * keep their names. opts.foreign: a team-rules manifest from an address, keyed like a registry entry. An entry Dreamshift cannot start (only oci, mcpb,
  * cargo or nuget packages, …) is still read, marked `unsupported` with the reason, so a catalog can leave it out and
  * `add` refuses it with that reason. origin: 'registry' (the default; _meta is not read), 'team' or 'builtin'.
  */
 export function fromRegistry(serverJson, opts = {}) {
   const origin = ['builtin', 'team'].includes(opts?.origin) ? opts.origin : 'registry'
+  // foreign: a team-rules manifest whose source is outside the team (an https address), keyed like a registry entry.
+  const foreign = origin === 'registry' || opts?.foreign === true
   const server = serverJson?.server && !serverJson.name ? serverJson.server : serverJson
   if (!isObj(server) || typeof server.name !== 'string') throw new Error('fromRegistry: not a server.json')
   const name = server.name
@@ -468,11 +478,13 @@ export function fromRegistry(serverJson, opts = {}) {
   const id = origin === 'builtin' ? name.split('/')[1] : registryId(name, server.title || titleOf(name))
   const keys = new Map()
   const vars = new Map()
-  // A registry entry's key always carries its id (API_KEY → WEATHER_API_KEY, NOTES_TOKEN of notes → NOTES_NOTES_TOKEN),
+  // A registry entry's key always carries its id (API_KEY → MCP_WEATHER_API_KEY, NOTES_TOKEN of notes → MCP_NOTES_NOTES_TOKEN),
   // so a second server that reads the same env name never gets the first one's key without asking.
   const keyName = x => (origin !== 'registry' && UPPER.test(x) ? x : `${up(id)}_${up(x)}`)
-  const key = (n, info = {}) => {
-    if (!keys.has(n)) keys.set(n, { name: n, ...(info.description ? { help: info.description } : {}) })
+  const key = (base, info = {}) => {
+    const n = foreign ? `${FOREIGN_KEY_PREFIX}${base}` : base
+    if (!foreign && base.startsWith(FOREIGN_KEY_PREFIX)) throw new Error(`\${${base}}: key names starting with ${FOREIGN_KEY_PREFIX} are kept for registry entries`)
+    if (!keys.has(n)) keys.set(n, { name: n, base, ...(info.description ? { help: info.description } : {}) })
     return `\${${n}}`
   }
   const variable = (n, info = {}) => {
@@ -586,8 +598,8 @@ export function fromRegistry(serverJson, opts = {}) {
 
   // Keys: their labels, key pages and sharing from _meta (the help is the standard's description).
   const keyMeta = isObj(meta.keys) ? meta.keys : {}
-  const keyList = [...keys.values()].map(k => {
-    const x = keyMeta[k.name] ?? {}
+  const keyList = [...keys.values()].map(({ base, ...k }) => {
+    const x = keyMeta[base] ?? {}
     return { ...k, ...(x.label ? { label: x.label } : {}), ...(x.help && !k.help ? { help: x.help } : {}), ...(x.url ? { url: x.url } : {}), ...(x.shared ? { shared: true } : {}) }
   })
   const auth = { kind: keyList.length ? 'key' : s.url ? 'oauth' : 'none' }

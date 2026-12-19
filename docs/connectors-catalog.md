@@ -57,8 +57,11 @@ only: drives this computer, never moves to a gateway; the command and its argume
 the computers it runs on, `darwin`, `linux`, `win32`; without it every one), `requires`, `note`, and for
 `why: "more-power"` the registry entry it beats, `beats` (or `null`).
 
-An `{UPPER_SNAKE}` variable of our setups and team files is the key's name in the vault as it is (a registry entry's
-keys keep the prefix of their service, `NOTION_API_KEY`). Names never change once people stored keys under them.
+An `{UPPER_SNAKE}` variable of our setups and team files is the key's name in the vault as it is. A registry entry's
+keys, and those of a server.json from an address, get names of their own: `MCP_`, the entry's id, then the variable
+(`MCP_NOTION_API_KEY`); no setup or team file may name a key starting with `MCP_`, so an entry from outside never reads
+a key that one of ours or the team's uses and Connect asks for it. Names never change once people stored keys under
+them.
 Package versions are exact (`kit/test/pinned.test.mjs`).
 
 ### Sign-in kinds
