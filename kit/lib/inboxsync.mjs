@@ -390,6 +390,7 @@ export function gmailThread(th, me, { any = false } = {}) {
       // The sender's address: New mail's recipients come from the people the person mailed with.
       ...(f.email.includes('@') ? { addr: f.email.slice(0, 200) } : {}),
       fromMe: mine(m),
+      ...(mine(m) && /^(fwd?|wg)\s*:/i.test(header(m.payload, 'Subject').trim()) ? { forward: true } : {}),
       at: Number(m.internalDate) || Date.now(),
       text: clip(stripQuoted(bodyOf(m.payload)) || tidyText(decodeEntities(m.snippet ?? ''))),
       to: cutText(header(m.payload, 'To'), 400) || undefined,
