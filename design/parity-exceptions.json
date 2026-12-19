@@ -272,5 +272,20 @@
       "NeedsYouSoundRules.SYSTEM"
     ],
     "decision": "Parity closeout 2026-12-17, exc-system-sound"
+  },
+  "page.app//Start at sign-in": {
+    "on": [
+      "web"
+    ],
+    "why": "the phones have no start at sign-in",
+    "reviewWhen": "iOS or Android let an app start by itself at sign-in, or the desktop app drops its login item.",
+    "watch": [
+      "setLoginItemSettings",
+      "getLoginItemSettings",
+      "startAtLogin",
+      "Start at sign-in"
+    ],
+    "decision": "Approved by Janik on the maintainer decision card for #5703 (2026-12-19): Settings › App › Start at sign-in only in the desktop app on Mac, Windows and Linux",
+    "approved": true
   }
 }
