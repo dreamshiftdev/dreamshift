@@ -8,7 +8,7 @@ import { matches } from './search.ts';
 import { I } from './icons.tsx';
 import { LANGUAGES, useT, type Lang } from './i18n.ts';
 import { Avatar } from './Team.tsx';
-import { personColor } from './team.ts';
+import { firstChar, personColor } from './team.ts';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from './components/ui/dropdown-menu.tsx';
 
 export const DOCS_URL = 'https://dreamshift.dev/docs/';
@@ -59,7 +59,7 @@ export function AccountRow({ person, name, admin, connected, lang, cloudUrl, onL
                 <Avatar person={person} size={22} />
               ) : (
                 <span className="avatar" style={{ width: 22, height: 22, fontSize: 12, background: personColor(name) }} aria-hidden>
-                  {(name.trim()[0] ?? '?').toUpperCase()}
+                  {(firstChar(name) || '?').toUpperCase()}
                 </span>
               )}
               {!connected && <span className="acct-row-off" />}
