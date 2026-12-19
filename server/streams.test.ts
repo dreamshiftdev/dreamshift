@@ -329,6 +329,8 @@ test('Keep together: remembered for that part of that task', async () => {
   const card = cards(t.id)[0];
   assert.equal((await reply(t.id, 'together', card.id)).status, 200);
   assert.equal(cards(t.id)[0].answered, true);
+  // The pick stays on the card: its folded line shows "Keep together" on the right (#5734).
+  assert.equal((cards(t.id)[0] as { chosen?: number }).chosen, 1);
   assert.deepEqual(acts(t.id).map((e) => [e.act, e.text]), [['kept', 'Kept “Docs site” in this chat (no split)']]);
   s.resetStreams(); // also after a restart (the decision is on disk)
   const again = await split.handler({ title: 'docs site', brief: 'Write the docs site.', reason: 'Docs are another area.' });

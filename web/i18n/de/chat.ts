@@ -121,6 +121,7 @@ export const DE_CHAT: Record<string, string> = {
   'Approved with your passkey': 'Mit deinem Passkey freigegeben',
   'You replied below': 'Du hast unten geantwortet',
   'Answered by Dreamshift': 'Von Dreamshift beantwortet',
+  'Done by itself': 'Von selbst erledigt',
   'Show the whole card': 'Ganze Karte zeigen',
   'Answered by {name}': 'Beantwortet von {name}',
   'Fold the card': 'Karte einklappen',

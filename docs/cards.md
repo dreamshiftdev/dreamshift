@@ -34,8 +34,10 @@ happened. There is no pinned dock and no Questions column: the open card is the 
   and on the right, muted, what came of it. A click shows the whole card. What the line says is one rule for all apps
   (`foldLine` in `web/dock.ts`, the `"line"` cases of `web/cardfold.cases.json`, run by the web, the iPhone and Android):
   the picked option(s) or next step(s) with the person's note ("Frankfurt · Paris · both please"), "You replied below"
-  for a written answer, "No longer needed", "Approved", "Answered by Dreamshift", "n to-dos open" on a done card without
-  a picked step; a stack shows its counts; the open card folded at the end shows "Show card". The line is `FoldRow` in
+  for a written answer, "No longer needed", "Approved", "Answered by Dreamshift", "Done by itself" for a card its watch
+  answered (the step worked, so no "Command not run" either), the option picked on a proposal (the server keeps it as
+  `chosen` on the card, as the activity row after it says the same), "n to-dos open" on a done card without a picked
+  step; a stack shows its counts; the open card folded at the end shows "Show card". The line is `FoldRow` in
   `web/DecisionLook.tsx`. Past cards stay where they were in the chat; the message that only picked an option or a step
   is not shown again as a bubble (`cardAnswers`/`readAnswer`, `doneAnswers` in `web/dock.ts`); a written answer stays a
   message. Unfolded, a past question card shows its options with the pick ticked and the note below (`AskCard` in

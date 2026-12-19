@@ -1438,6 +1438,12 @@ export function register(router: Router) {
             if (card.answered) return json(res, 409, { error: 'This card was already answered.' });
             if (note && commandRefused(ctx, task, note)) return json(res, 403, { error: commandRefused(ctx, task, note) });
             const r = await answerProposal(ctx, task, card, picked, note, body.client);
+            // The pick stays on the card: its folded line shows it on the right (web/dock.ts foldLine, #5734).
+            if (r.status < 400) {
+              const now = found0(task.id, card.id);
+              const chosen = card.options.findIndex((o) => (o.reply ?? o.label) === picked);
+              if (now?.answered && !now.closed && chosen >= 0) patchEvent(task.id, card.id, { chosen });
+            }
             // A bug report's note goes into the report (answerProposal), not to the agent.
             if (note && r.status < 400 && card.proposal?.kind !== 'bug') void sendAs(ctx, task.id, note, mode);
             return json(res, r.status, r.body);

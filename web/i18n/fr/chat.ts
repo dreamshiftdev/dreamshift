@@ -84,6 +84,7 @@ export const FR_CHAT: Record<string, string> = {
   "Approved with your passkey": "Approuvé avec votre clé d’accès",
   "You replied below": "Vous avez répondu ci-dessous",
   "Answered by Dreamshift": "Répondu par Dreamshift",
+  "Done by itself": "Fait tout seul",
   "Show the whole card": "Afficher toute la carte",
   "Answered by {name}": "Répondu par {name}",
   "Fold the card": "Replier la carte",

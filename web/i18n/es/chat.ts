@@ -114,6 +114,7 @@ export const ES_CHAT: Record<string, string> = {
   "Approved with your passkey": "Aprobado con tu Passkey",
   "You replied below": "Has respondido abajo",
   "Answered by Dreamshift": "Respondido por Dreamshift",
+  "Done by itself": "Hecho por sí solo",
   "Show the whole card": "Mostrar toda la tarjeta",
   "Answered by {name}": "Respondido por {name}",
   "Fold the card": "Plegar la tarjeta",

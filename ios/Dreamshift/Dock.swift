@@ -1274,6 +1274,10 @@ enum CardFold {
         if !(card.closed ?? "").isEmpty { return base.with(key: "No longer needed") }
         if card.approval?.done != nil { return base.with(key: "Approved") }
         if card.byOrchestrator == true { return base.with(key: "Answered by Dreamshift") }
+        // Its watch saw the step work and answered it (server/cardwatch.ts, #5735).
+        if card.watch?.done != nil { return base.with(key: "Done by itself") }
+        // A proposal keeps the option the person picked (#5734).
+        if card.proposal != nil, let c = card.chosen, let label = card.options?[safe: c]?.label, !label.isEmpty { return base.with(answer: label) }
         guard let answer else { return base }
         let opts = card.options ?? []
         let labels = answer.picked.compactMap { opts[safe: $0]?.label }.filter { !$0.isEmpty }
@@ -1311,6 +1315,7 @@ struct FoldLine: Equatable, Decodable {
         case "No longer needed": return tr("No longer needed")
         case "Approved": return tr("Approved")
         case "Answered by Dreamshift": return tr("Answered by Dreamshift")
+        case "Done by itself": return tr("Done by itself")
         case "1 to-do open": return tr("1 to-do open")
         case "{n} to-dos open": return tr("{n} to-dos open", ["n": n ?? 0])
         default: return answerKey ?? ""

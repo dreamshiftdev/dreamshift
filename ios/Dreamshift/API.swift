@@ -547,6 +547,11 @@ struct CommandItem: Codable, Hashable { var label: String; var command: String; 
 
 /// An approval card's page: `done` is when Dreamshift saw its `check` answer OK (then the card closed by itself);
 /// `expires` when the site's request ends, `expired` when Dreamshift saw it end (the page has nothing to approve then).
+/// A card's watch (server/cardwatch.ts): when Dreamshift saw the step work and answered the card.
+struct CardWatchInfo: Codable, Equatable, Hashable {
+    var done: Double?
+}
+
 struct ApprovalInfo: Codable, Equatable, Hashable {
     var url: String
     var label: String?
@@ -618,7 +623,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var closed: String?
     var nextSteps: [NextStep]?
     var todos: [TodoItem]?
+    /// A done card's picked next step, or a proposal's picked option (its folded line shows it, web/dock.ts foldLine).
     var chosen: Int?
+    /// Dreamshift watches whether the card's step worked (server/cardwatch.ts): `done` once it saw it work.
+    var watch: CardWatchInfo?
     /// Several next steps picked at once (`chosen` is the first of them).
     var chosenMany: [Int]?
     @LossyString var action: String? = nil

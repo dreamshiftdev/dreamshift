@@ -172,6 +172,9 @@ data class TaskItem(
 /** "Dreamshift suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
 /** A card's tickbox: its label and whether it is ticked (the person's own tap, `card-tick`). */
+/** A card's watch (server/cardwatch.ts): when Dreamshift saw the step work and answered the card. */
+@Serializable data class CardWatch(val done: Double? = null)
+
 @Serializable data class CardTick(val label: String = "", val on: Boolean = true, val hint: String? = null)
 
 @Serializable data class Proposal(
@@ -244,7 +247,10 @@ data class ChatEvent(
     val tick: CardTick? = null,
     val nextSteps: List<NextStep>? = null,
     val todos: List<Todo>? = null,
+    /** A done card's picked next step, or a proposal's picked option (its folded line shows it, web/dock.ts foldLine). */
     val chosen: Int? = null,
+    /** Dreamshift watches whether the card's step worked (server/cardwatch.ts): `done` once it saw it work. */
+    val watch: CardWatch? = null,
     val chosenMany: List<Int>? = null,
     @Serializable(with = LossyStringSerializer::class)
     val action: String? = null,

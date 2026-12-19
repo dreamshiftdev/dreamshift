@@ -182,6 +182,11 @@ export function foldLine(card: AskEv | DoneEv, answer?: { picked?: number[]; not
   if (card.closed) return { ...base, answerKey: 'No longer needed' };
   if (card.approval?.done) return { ...base, answerKey: 'Approved' };
   if (card.byOrchestrator) return { ...base, answerKey: 'Answered by Dreamshift' };
+  // Its watch saw the step work and answered it (server/cardwatch.ts, #5735).
+  if (card.watch?.done) return { ...base, answerKey: 'Done by itself' };
+  // A proposal keeps the option the person picked (#5734).
+  const chosen = card.proposal && card.chosen !== undefined ? card.options[card.chosen]?.label : undefined;
+  if (chosen) return { ...base, answer: chosen };
   if (!answer) return base;
   const labels = (answer.picked ?? []).map((i) => card.options[i]?.label).filter((l): l is string => !!l);
   if (labels.length) return { ...base, answer: withNote(labels, answer.note) };

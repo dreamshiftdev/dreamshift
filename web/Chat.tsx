@@ -744,8 +744,9 @@ export function AskCard({
   const tr = useT();
   const [open, setOpen] = useState(false);
   const ran = runs.filter((r) => r?.exitCode === 0).length;
-  // Answered (a written answer, an option) while some of its commands never ran: say so, it is not done.
-  const notRun = ev.answered && !ev.closed ? ev.commands.filter((_, i) => !runs[i] && !ev.mac?.[i]).length : 0;
+  // Answered (a written answer, an option) while some of its commands never ran: say so, it is not done. A card its
+  // watch answered is done: the step worked, however it ran (#5735).
+  const notRun = ev.answered && !ev.closed && !ev.watch?.done ? ev.commands.filter((_, i) => !runs[i] && !ev.mac?.[i]).length : 0;
   if (!open) {
     const line = foldLine(ev, answer);
     const answered = foldAnswerText(line, tr);
