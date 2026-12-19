@@ -57,7 +57,10 @@ final class ChatCollectionView: UICollectionView {
         if sizeChanged, oldSize != .zero {
             onWillChangeBounds?(oldSize, newSize)
         }
+        let chatLayout = collectionViewLayout as? ChatListLayout
+        chatLayout?.beginLayoutPass()
         super.layoutSubviews()
+        chatLayout?.endLayoutPass()
         if sizeChanged {
             lastBoundsSize = newSize
             if oldSize != .zero {

@@ -197,4 +197,40 @@ final class ChatListGeometryTests: XCTestCase {
         XCTAssertEqual(updated2.frame.minY, updated1.frame.maxY + layout.geometry.spacing, accuracy: 0.5)
         XCTAssertFalse(layout.shouldInvalidateLayout(forPreferredLayoutAttributes: pref, withOriginalAttributes: updated1))
     }
+
+    @MainActor
+    func testBurstSelfSizingCapsSyncDepthAndFlushesInOneBatch() {
+        let layout = ChatListLayout()
+        let cv = UICollectionView(frame: CGRect(x: 0, y: 0, width: 390, height: 800), collectionViewLayout: layout)
+        layout.updateContainer(boundsSize: cv.bounds.size, topInset: 0)
+        let ids = (0 ..< 10).map { AnyHashable("r\($0)") }
+        layout.setItems(ids, heights: Array(repeating: 48, count: 10))
+        layout.prepare()
+
+        layout.beginLayoutPass()
+        var syncCount = 0
+        for i in 0 ..< 10 {
+            let ip = IndexPath(item: i, section: 0)
+            let orig = layout.layoutAttributesForItem(at: ip)!
+            let pref = orig.copy() as! UICollectionViewLayoutAttributes
+            pref.size.height = CGFloat(80 + i * 10)
+            if layout.shouldInvalidateLayout(forPreferredLayoutAttributes: pref, withOriginalAttributes: orig) {
+                syncCount += 1
+                _ = layout.invalidationContext(forPreferredLayoutAttributes: pref, withOriginalAttributes: orig)
+            }
+        }
+        layout.endLayoutPass()
+
+        XCTAssertEqual(syncCount, 2, "at most 2 synchronous self-sizing invalidations per layout pass")
+        layout.flushPendingHeights()
+
+        for i in 0 ..< 10 {
+            let attrs = layout.layoutAttributesForItem(at: IndexPath(item: i, section: 0))!
+            XCTAssertEqual(attrs.frame.height, CGFloat(80 + i * 10), accuracy: 0.5)
+            if i > 0 {
+                let prev = layout.layoutAttributesForItem(at: IndexPath(item: i - 1, section: 0))!
+                XCTAssertEqual(attrs.frame.minY, prev.frame.maxY + layout.geometry.spacing, accuracy: 0.5)
+            }
+        }
+    }
 }

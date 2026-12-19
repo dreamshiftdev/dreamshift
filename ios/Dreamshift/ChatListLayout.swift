@@ -416,10 +416,33 @@ final class ChatListLayout: UICollectionViewLayout {
     private var capturedAnchor: ChatListCapturedAnchor<AnyHashable>?
     private var lastBoundsSize: CGSize = .zero
 
+    /// Caps synchronous preferred-attribute invalidations per layout pass so iOS 26's `_updateVisibleCellsNow:`
+    /// recursion guard cannot trap during a fast fling across many unmeasured rows.
+    private static let maxSyncSelfSizingPerPass = 2
+    private var layoutPassDepth = 0
+    private var syncSelfSizingCount = 0
+    private var pendingHeights: [Int: CGFloat] = [:]
+    private var pendingFlushScheduled = false
+
     /// Called whenever a cell reports a new self-sized height, so the controller updates its height cache.
     var onMeasured: ((AnyHashable, CGFloat) -> Void)?
 
+    func beginLayoutPass() {
+        layoutPassDepth += 1
+        if layoutPassDepth == 1 {
+            syncSelfSizingCount = 0
+        }
+    }
+
+    func endLayoutPass() {
+        layoutPassDepth = max(0, layoutPassDepth - 1)
+        if layoutPassDepth == 0, !pendingHeights.isEmpty {
+            schedulePendingFlush()
+        }
+    }
+
     func setItems(_ ids: [AnyHashable], heights: [CGFloat]) {
+        pendingHeights.removeAll()
         geometry.setItems(ids, heights: heights)
         invalidateLayout()
     }
@@ -526,7 +549,59 @@ final class ChatListLayout: UICollectionViewLayout {
         let i = preferredAttributes.indexPath.item
         guard preferredAttributes.indexPath.section == 0, i >= 0, i < geometry.heights.count else { return false }
         let newHeight = max(0, preferredAttributes.size.height)
-        return abs(newHeight - geometry.height(at: i)) > 0.5
+        guard abs(newHeight - geometry.height(at: i)) > 0.5 else { return false }
+        if syncSelfSizingCount >= Self.maxSyncSelfSizingPerPass {
+            pendingHeights[i] = newHeight
+            schedulePendingFlush()
+            return false
+        }
+        syncSelfSizingCount += 1
+        return true
+    }
+
+    private func schedulePendingFlush() {
+        guard !pendingFlushScheduled else { return }
+        pendingFlushScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.flushPendingHeights()
+        }
+    }
+
+    /// Applies any self-sized heights deferred during a high-velocity fling in one batched layout invalidation.
+    func flushPendingHeights() {
+        pendingFlushScheduled = false
+        guard !pendingHeights.isEmpty, let cv = collectionView else {
+            pendingHeights.removeAll()
+            return
+        }
+        let batch = pendingHeights
+        pendingHeights.removeAll()
+
+        let oldShortPad = geometry.shortPad
+        let baseOffsetY = cv.contentOffset.y
+        var totalSizeDelta: CGFloat = 0
+        var totalOffsetDelta: CGFloat = 0
+        var minChanged = Int.max
+
+        for i in batch.keys.sorted() {
+            guard i >= 0, i < geometry.heights.count, let h = batch[i] else { continue }
+            guard abs(h - geometry.height(at: i)) > 0.5 else { continue }
+            let adj = geometry.updateHeight(at: i, to: h, mode: anchorMode, currentOffsetY: baseOffsetY + totalOffsetDelta)
+            totalSizeDelta += adj.contentSizeDelta
+            totalOffsetDelta += adj.offsetDelta
+            minChanged = min(minChanged, i)
+            onMeasured?(geometry.items[i], h)
+        }
+        guard minChanged != Int.max else { return }
+        let ctx = UICollectionViewLayoutInvalidationContext()
+        ctx.invalidateItems(at: affectedIndexPaths(
+            in: cv,
+            changed: minChanged,
+            shortPadChanged: abs(geometry.shortPad - oldShortPad) > 0.5
+        ))
+        ctx.contentSizeAdjustment = CGSize(width: 0, height: totalSizeDelta)
+        ctx.contentOffsetAdjustment = CGPoint(x: 0, y: totalOffsetDelta)
+        invalidateLayout(with: ctx)
     }
 
     override func invalidationContext(
