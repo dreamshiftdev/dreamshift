@@ -80,7 +80,7 @@ export function fromLinear(n: LinearNode, personOf: (email: string) => string | 
   const assignee = n.assignee?.email ? personOf(n.assignee.email) : null;
   const status = n.trashed ? 'canceled' : statusOf(n.state);
   return {
-    ext: { linear: n.id, url: n.url },
+    ext: { linear: n.id, linearTeam: n.team.key, url: n.url },
     key: n.identifier,
     text: n.title,
     ...(n.description ? { notes: n.description } : {}),
@@ -159,10 +159,22 @@ export async function importLinear(person: string | null, key: string, teams?: s
     // More to come, but from no new place: never ask for the same page forever.
     if (read.has(after)) throw new Error('Linear stopped sending the list of issues partway. Nothing was imported; try again.');
   }
-  // The missing ids also include every team left unchecked. Keep the team filter when asking about closed issues.
+  // Spend the lookup budget on picked teams first. Keep the provider's team filter: an issue may have moved
+  // since the last import, and an unchecked team's issues must not be changed.
   const open = new Set(nodes.map((n) => n.id));
-  const gone = openImported(person, 'linear').map((e) => e.linear!).filter((id) => !open.has(id));
-  for (let i = 0; i < gone.length && i < 1000; i += 100) {
+  const picked = new Set(selection?.teams.map((team) => team.toUpperCase()));
+  const matching: string[] = [], unknown: string[] = [], other: string[] = [];
+  for (const ext of openImported(person, 'linear')) {
+    const id = ext.linear!;
+    if (open.has(id)) continue;
+    // Older rows have no saved team. The original Linear URL is independent of the to-do's local key or group.
+    const team = selection && (ext.linearTeam ?? /^https:\/\/linear\.app\/[^/]+\/issue\/([a-z0-9][a-z0-9-]*)-\d+(?:[/?#]|$)/i.exec(ext.url ?? '')?.[1]);
+    if (!team) unknown.push(id);
+    else if (picked.has(team.toUpperCase())) matching.push(id);
+    else other.push(id);
+  }
+  const gone = matching.concat(unknown, other).slice(0, 1000);
+  for (let i = 0; i < gone.length; i += 100) {
     const d = await linear<{ issues: { nodes: LinearNode[] } }>(key, selection ? QUERY_IDS : QUERY_IDS_ALL, { ids: gone.slice(i, i + 100), ...selection });
     nodes.push(...d.issues.nodes.filter((n) => !selection || selection.teams.includes(n.team.key)));
   }

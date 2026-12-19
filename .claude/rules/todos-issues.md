@@ -25,6 +25,8 @@ The phone apps port these rules (iPhone `ios/Dreamshift/Issues.swift`, Android `
 
 If the store cannot read a chat's history, `syncCardTodos` keeps its linked issues until it can read the history again. Rewinding a card still reconciles its to-dos.
 
+Linear reimport: prioritize the selected teams before capping the missing-ID lookups, or other teams can fill the 1,000-ID budget and leave the selected team's closures forever open. Use the last team key from Linear (the original issue URL for older imports), not Dreamshift's editable group or key. Spare capacity can still find issues that moved; the provider's team filter and the response check decide what may change. Tests in `server/issueimport.test.ts`.
+
 GitHub import: GitHub ignores case in owner and repository names. Compare owner/repo#number without regard to case both when matching a to-do (`extKey` in `server/issues.ts`) and when checking for closures (`missingGithubIssues` in `server/issueimport.ts`). Keep the spelling stored on the to-do. Tests in `server/issueimport.test.ts`.
 
 CSV import, ClickUp's dates (#4696): its date columns are Unix times, and ClickUp keeps a day without a time at 4:00 in the zone of the person who set it. `csvDate` reads such a time as the day in `tz`, the person's zone (`personZone`, Settings `timeZone`), which `importCsv` and `previewCsv` pass (the route gives the preview the person); without a known zone the service's own, as before. Test in `server/issueimport.test.ts` (the file runs in UTC, the person in India).

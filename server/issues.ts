@@ -66,7 +66,7 @@ export type Issue = {
 export type Group = { id: string; name: string; color: string; key: string; /** who made it; a private group only shows to them */ owner: string; shared: boolean };
 export type Label = { name: string; color: string };
 /** An imported issue's origin: Linear's issue id, GitHub's "owner/repo#12", or a CSV row's id. */
-export type IssueExt = { linear?: string; github?: string; csv?: string; url?: string; state?: IssueStatus };
+export type IssueExt = { linear?: string; linearTeam?: string; github?: string; csv?: string; url?: string; state?: IssueStatus };
 // A tag saved through Manage tags stays in that person's picker even before its first use.
 type StoredLabel = Label & { savedFor?: string[] };
 const publicLabel = ({ name, color }: StoredLabel): Label => ({ name, color });
@@ -1051,7 +1051,8 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     if (!k) continue;
     const old = here.get(k);
     if (old) {
-      const follow = sees(f, me, old) && followsOutside(old.ext?.state, x.status, old.status);
+      const visible = sees(f, me, old);
+      const follow = visible && followsOutside(old.ext?.state, x.status, old.status);
       if (follow) {
         log(old, me, `set the status to ${STATUS_NAME[x.status]} (as in ${sourceName(x.ext)})`);
         old.status = x.status;
@@ -1060,7 +1061,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
         old.updatedAt = now;
         updated++;
       } else skipped++;
-      old.ext = { ...old.ext, state: x.status };
+      old.ext = { ...old.ext, ...(visible && x.ext.linearTeam ? { linearTeam: x.ext.linearTeam } : {}), state: x.status };
       continue;
     }
     if (closed(x.status)) {

@@ -103,18 +103,49 @@ test('Linear again: an issue deleted or archived there is asked with the archive
 
 test('a Linear refresh only closes issues from the teams picked for this run', async (t) => {
   const teamIssue = (key: string) => ({ ...node(1), id: `team-${key}`, identifier: `${key}-1`, team: { key, name: key } });
-  const rows = [teamIssue('ENG'), teamIssue('MKT')];
-  const { fromLinear } = await import('./issueimport.ts');
+  const moved = { ...teamIssue('MKT'), id: 'moved', identifier: 'MKT-2' };
+  const rows = [teamIssue('ENG'), teamIssue('MKT'), moved];
   issues.importIssues(null, rows.map((r) => fromLinear(r, () => null)));
   t.mock.method(globalThis, 'fetch', async (_url: string, init: { body: string }) => {
     const { variables } = JSON.parse(init.body);
     if (!variables.ids) return Response.json({ data: { issues: { nodes: [], pageInfo: { hasNextPage: false } } } });
     assert.deepEqual(variables.teams, ['ENG']);
+    assert.ok(variables.ids.includes(moved.id), 'spare lookup budget still checks for issues that might have moved');
     // Every requested id comes back done: only the picked team's may change here.
-    return Response.json({ data: { issues: { nodes: rows.map((r) => ({ ...r, state: { type: 'completed', name: 'Done' } })) } } });
+    const nodes = rows.map((r) => ({ ...r, team: r.id === moved.id ? rows[0].team : r.team, state: { type: 'completed', name: 'Done' } }));
+    return Response.json({ data: { issues: { nodes } } });
   });
-  assert.equal((await importLinear(null, 'k', ['ENG'])).updated, 1);
+  assert.equal((await importLinear(null, 'k', ['ENG'])).updated, 2);
   assert.equal(issues.findIssue(null, 'MKT-1')!.status, 'backlog');
+  assert.equal(issues.findIssue(null, 'MKT-2')!.status, 'done');
+  assert.equal(issues.findIssue(null, 'MKT-2')!.ext?.linearTeam, 'ENG');
+});
+
+test('a selected Linear team gets its closure lookups before the batch budget runs out', async (t) => {
+  const teamIssue = (key: string, n: number) => ({ ...node(n), id: `${key}-${n}-id`, identifier: `${key}-${n}`, url: `https://linear.app/acme/issue/${key}-${n}/test`, team: { key, name: key } });
+  const legacy = teamIssue('SHIP', 1), current = { ...teamIssue('SHIP', 2), url: 'https://linear.app/acme/issue/nonstandard-link' };
+  const other = Array.from({ length: 1_001 }, (_, i) => teamIssue('OTHER', i + 1));
+  const imported = fromLinear(legacy, () => null);
+  // Legacy rows do not have team metadata. Their Dreamshift group and local key may not match the Linear team.
+  issues.importIssues(null, [...other.map((r) => fromLinear(r, () => null)), { ...imported, ext: { linear: legacy.id, url: legacy.url }, group: { key: 'LOCAL', name: 'Local group' } }, fromLinear(current, () => null)]);
+
+  const lookups: string[][] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: { body: string }) => {
+    const { variables } = JSON.parse(init.body) as { variables: { ids?: string[]; teams: string[] } };
+    assert.deepEqual(variables.teams, ['SHIP']);
+    if (!variables.ids) return Response.json({ data: { issues: { nodes: [], pageInfo: { hasNextPage: false } } } });
+    const ids = variables.ids;
+    lookups.push(ids);
+    assert.ok(ids.length <= 100);
+    const nodes = [legacy, current].filter((r) => ids.includes(r.id)).map((r) => ({ ...r, state: { type: 'completed', name: 'Done' } }));
+    return Response.json({ data: { issues: { nodes } } });
+  });
+  assert.equal((await importLinear(null, 'lin_test', ['SHIP'])).updated, 2);
+  assert.deepEqual(lookups[0].slice(0, 2), [legacy.id, current.id]);
+  assert.ok(lookups.length <= 10);
+  assert.equal(issues.findIssue(null, 'LOCAL-1')?.status, 'done');
+  assert.equal(issues.findIssue(null, 'SHIP-2')?.status, 'done');
+  assert.equal(issues.findIssue(null, 'OTHER-1')?.status, 'backlog');
 });
 
 test('a run again follows only what changed there (followsOutside)', () => {
