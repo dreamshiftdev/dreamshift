@@ -9,8 +9,9 @@
 //   rename  one live `task` message of A (its title)
 //   turn    a whole agent turn in A (busy, events, the done card, busy off)
 //
-//   pnpm build && node scripts/render-count.mjs [--assert] [--chats 12] [--shot after.png]
-// `--assert` fails unless a rename of A draws at most A's row and nothing of chat B, and a turn in A draws nothing of B.
+//   pnpm build && node scripts/render-count.mjs [--assert] [--chats 12] [--shot after.png] [--owner]
+// `--assert` fails unless a rename of A draws at most A's row, nothing of chat B and at most RENAME_BUDGET components
+// in all (App's chrome is memo: web/SideChrome.tsx), and a turn in A draws nothing of B. `--owner` lists where they sit.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -29,6 +30,10 @@ const opt = (name, fallback) => {
 const ASSERT = args.includes('--assert');
 const CHATS = Math.max(2, Number(opt('chats', '12')));
 const SHOT = opt('shot', '');
+// --owner: also list where the drawn components sit below App (best with `vite build --minify false`, which keeps the names).
+const OWNER = args.includes('--owner');
+// --assert: at most this many components for a rename of A (App itself, A's row, what shows its counts).
+const RENAME_BUDGET = 80;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(`[render-count ${new Date().toISOString().slice(11, 19)}]`, ...a);
 
@@ -44,11 +49,13 @@ export const HOOK = `(() => {
   const COMPOSITE = new Set([0, 1, 11, 14, 15]);
   const PERFORMED_WORK = 1;
   const hostOf = (f) => { while (f && f.tag !== 5 && f.tag !== 6) f = f.child; return f ? f.stateNode : null; };
-  const visit = (next, prev) => {
+  const nameOf = (f) => f.type && (typeof f.type === 'string' ? f.type + '.' + String(f.memoizedProps && f.memoizedProps.className || '').split(' ')[0] : (f.type.displayName || f.type.name || (f.type.type && (f.type.type.displayName || f.type.type.name)) || (f.type.render && f.type.render.name))) || '?';
+  const visit = (next, prev, owner) => {
     if (COMPOSITE.has(next.tag) && (next.flags & PERFORMED_WORK)) {
       s.total++;
       let n = hostOf(next.child);
       if (n && n.nodeType === 3) n = n.parentElement;
+      if (s.owners) s.owners[owner || 'outside App'] = (s.owners[owner || 'outside App'] || 0) + 1;
       if (n && n.closest) {
         const row = n.closest('.srow');
         if (row) {
@@ -63,7 +70,11 @@ export const HOOK = `(() => {
     }
     // A subtree React did not work on keeps its children: nothing in it ran.
     if (prev && next.child === prev.child) return;
-    for (let c = next.child; c; c = c.sibling) visit(c, c.alternate);
+    for (let c = next.child; c; c = c.sibling) {
+      // --owner: the path below App (5 levels deep) a component belongs to ("App > … > aside.side > div.seg-row > SideViews").
+      const o = owner ? (owner.split(' > ').length < 6 ? owner + ' > ' + nameOf(c) : owner) : nameOf(next) === 'App' ? 'App > ' + nameOf(c) : undefined;
+      visit(c, c.alternate, o);
+    }
   };
   window.__renderCount = {
     // How long until a clock draws on its own: the app's 30 s clock (from its first commit) or the next minute (Chat's
@@ -73,8 +84,8 @@ export const HOOK = `(() => {
       const app = s.mountAt ? 30000 - ((now - s.mountAt) % 30000) : 30000;
       return Math.min(app, 60000 - (Date.now() % 60000));
     },
-    reset() { s.commits = 0; s.total = 0; s.rows = new Set(); s.chatList = 0; s.chat = 0; s.why = {}; },
-    read() { return { commits: s.commits, components: s.total, rows: s.rows.size, chatList: s.chatList, chat: s.chat, rowProps: s.why }; },
+    reset(owners) { s.owners = owners ? {} : null; s.commits = 0; s.total = 0; s.rows = new Set(); s.chatList = 0; s.chat = 0; s.why = {}; },
+    read() { return { ...(s.owners ? { owners: Object.fromEntries(Object.entries(s.owners).sort((a, b) => b[1] - a[1]).slice(0, 30)) } : {}), commits: s.commits, components: s.total, rows: s.rows.size, chatList: s.chatList, chat: s.chat, rowProps: s.why }; },
   };
   window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
     renderers: new Map(), supportsFiber: true, isDisabled: false,
@@ -207,7 +218,7 @@ async function main() {
         if (quiet > needMs) break;
         await sleep(quiet + 1500);
       }
-      await page.eval(() => window.__renderCount.reset());
+      await page.eval((o) => window.__renderCount.reset(o), OWNER);
       const before = await page.metrics();
       await act();
       await wait();
@@ -247,6 +258,7 @@ async function main() {
     if (ASSERT) {
       const why = [];
       if (rename.rows > 1) why.push(`rename of A drew ${rename.rows} sidebar rows (want 1)`);
+      if (rename.components > RENAME_BUDGET) why.push(`rename of A drew ${rename.components} components (want at most ${RENAME_BUDGET}: is a piece of App's chrome no longer memo? see --owner)`);
       if (rename.chatList > 0 || rename.chat > 0) why.push(`rename of A drew chat B (${rename.chatList} in its message list, ${rename.chat} around it)`);
       if (turn.chatList > 0 || turn.chat > 0) why.push(`a turn in A drew chat B (${turn.chatList} in its message list, ${turn.chat} around it)`);
       if (why.length) {

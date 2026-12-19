@@ -1,7 +1,7 @@
 // The app's one way to ask before a step that cannot be undone (remove, delete, disconnect, sign out): a small
 // shadcn AlertDialog with Cancel and the red action. Replaces the old "Click again to remove" two-click buttons.
 // Use: `const [confirmUi, ask] = useConfirm();` render `{confirmUi}`, then `if (await ask({...})) doIt()`.
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useRef, useState, type ReactNode } from "react";
 import { useT } from "./i18n.ts";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog.tsx";
 
@@ -16,7 +16,7 @@ export type Ask = {
   danger?: boolean;
 };
 
-export function ConfirmDialog({ ask, onAnswer }: { ask: Ask | null; onAnswer: (yes: boolean) => void }) {
+export const ConfirmDialog = memo(function ConfirmDialog({ ask, onAnswer }: { ask: Ask | null; onAnswer: (yes: boolean) => void }) {
   const tr = useT();
   return (
     <AlertDialog open={!!ask} onOpenChange={(o) => o || onAnswer(false)}>
@@ -41,7 +41,7 @@ export function ConfirmDialog({ ask, onAnswer }: { ask: Ask | null; onAnswer: (y
       )}
     </AlertDialog>
   );
-}
+});
 
 /** A confirm dialog of the component's own: render the element, call `ask` to open it; it resolves true on the action. */
 export function useConfirm(): [ReactNode, (a: Ask) => Promise<boolean>] {
@@ -56,11 +56,11 @@ export function useConfirm(): [ReactNode, (a: Ask) => Promise<boolean>] {
       }),
     [],
   );
-  const answer = (yes: boolean) => {
+  const answer = useCallback((yes: boolean) => {
     const d = done.current;
     done.current = null;
     setAsk(null);
     d?.(yes);
-  };
+  }, []);
   return [<ConfirmDialog key="confirm" ask={ask} onAnswer={answer} />, open];
 }

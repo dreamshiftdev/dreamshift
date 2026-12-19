@@ -2,7 +2,7 @@
 // chevron at the right. A click opens a menu above it: Settings (⌘,), AI providers (⇧A, the models and providers dialog),
 // Shortcuts (?), Language (English / Deutsch), Help (a side menu: docs, welcome tour, report a bug) and, in the desktop app connected to a server, Sign out.
 import { ariaKeys } from './keys.ts';
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { Kbd, SearchField } from './ui.tsx';
 import { matches } from './search.ts';
 import { I } from './icons.tsx';
@@ -13,7 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 
 export const DOCS_URL = 'https://dreamshift.dev/docs/';
 
-export function AccountRow({ person, name, admin, connected, lang, cloudUrl, onLanguage, onSettings, onModels, onShortcuts, onTour, onReport, onSignOut }: {
+export const AccountRow = memo(function AccountRow({ person, name, admin, connected, lang, cloudUrl, onLanguage, onSettings, onModels, onShortcuts, onTour, onReport, onSignOut }: {
   /** The person's id on a shared server; null for a single person (then the avatar shows the name's initial). */
   person: string | null;
   name: string;
@@ -135,4 +135,4 @@ export function AccountRow({ person, name, admin, connected, lang, cloudUrl, onL
       </DropdownMenu>
     </div>
   );
-}
+});
