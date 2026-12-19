@@ -38,10 +38,21 @@ final class IssueRulesTests: XCTestCase {
         XCTAssertTrue(IssueRules.othersShown([issue("a", "todo", "me"), issue("d", "todo", "bob")], me: "me"))
     }
 
+    // Also run with -AppleLocale th_TH@calendar=buddhist to exercise a non-Gregorian device.
+    func testDueDatesUseGregorianLocalTime() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let early = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 0, minute: 15)))
+        let morning = try XCTUnwrap(calendar.date(bySettingHour: 9, minute: 0, second: 0, of: early))
+        XCTAssertEqual(TodoRules.dueString(early, timed: true), "2026-12-18T00:15")
+        XCTAssertEqual(TodoRules.dueString(early, timed: false), "2026-12-18")
+        XCTAssertEqual(TodoRules.date("2026-12-18T00:15"), early)
+        XCTAssertEqual(TodoRules.date("2026-12-18"), morning)
+    }
+
     /// web/issues.test.ts "simple sections": open ones by due date, soonest first, empty sections left out.
     func testDueSections() {
         var c = DateComponents(); c.year = 2026; c.month = 12; c.day = 15; c.hour = 12
-        let now = Calendar.current.date(from: c)!
+        let now = Calendar(identifier: .gregorian).date(from: c)!
         let secs = IssueRules.dueSections([issue("late", "todo", "me", due: "2026-12-10"), issue("today", "todo", "me", due: "2026-12-15"),
                                            issue("fri", "todo", "me", due: "2026-12-18"), issue("wed", "todo", "me", due: "2026-12-16"),
                                            issue("jan", "todo", "me", due: "2027-01-20"), issue("none", "todo", "me"),

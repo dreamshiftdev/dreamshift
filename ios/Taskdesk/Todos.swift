@@ -24,7 +24,10 @@ enum TodoRules {
         return c
     }
     static func hasTime(_ due: String) -> Bool { due.contains("T") }
-    static func date(_ due: String) -> Date? { parts(due).flatMap { Calendar.current.date(from: $0) } }
+
+    // The server stores Gregorian dates in local time, even when the phone displays another calendar.
+    private static var dueCalendar: Calendar { Calendar(identifier: .gregorian) }
+    static func date(_ due: String) -> Date? { parts(due).flatMap { dueCalendar.date(from: $0) } }
 
     /// Date formatters by locale, time zone and format: making one is slow, and the to-do and issue lists ask for a
     /// label per row on every redraw. Only used on the main thread (the views).
@@ -48,7 +51,7 @@ enum TodoRules {
 
     /// The label of a due date already parsed (`d` = `date(due)`).
     static func label(_ due: String, at d: Date, now: Date = Date()) -> (text: String, tone: Tone) {
-        let cal = Calendar.current
+        let cal = dueCalendar
         let days = daysAway(d, now: now)
         // Day and month names in the app's language (English as before: en_US_POSIX, like the web and Android, TodoRules.kt).
         let german = L10n.shared.lang == .de
@@ -104,7 +107,7 @@ enum TodoRules {
         return dayString(date) + (timed ? String(format: "T%02d:%02d", c.hour ?? 0, c.minute ?? 0) : "")
     }
     static func dayString(_ d: Date) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        let c = dueCalendar.dateComponents([.year, .month, .day], from: d)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }
@@ -434,13 +437,7 @@ struct TodoEditor: View {
     private func save() async {
         busy = true
         var due: Any = NSNull()
-        if hasDue {
-            let day = TodoRules.dayString(date)
-            if withTime {
-                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-                due = String(format: "%@T%02d:%02d", day, c.hour ?? 0, c.minute ?? 0)
-            } else { due = day }
-        }
+        if hasDue { due = TodoRules.dueString(date, timed: withTime) }
         var fields: [String: Any] = [
             "text": text.trimmingCharacters(in: .whitespacesAndNewlines),
             "group": group.map { $0 as Any } ?? NSNull(),
