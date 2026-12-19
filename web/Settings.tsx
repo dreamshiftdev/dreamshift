@@ -911,10 +911,11 @@ export function ProfilePictureField({ onSaved, name }: { onSaved: (m: string) =>
       onSaved((e as Error).message || tr("Not a picture"));
     }
   };
+  const initialColor = { background: personColor(name ?? null) }; // the person's own colour is data, not a design value
   return (
     <SetRow label={tr("Profile picture")} status={pic ? pictureSource(pic, tr) : undefined} tip={tr("Everyone on this server sees it next to your chats and messages. Without a picture they see your initial.")}>
       <span className="pp-now">
-        {myId() ? <Avatar person={myId()} size={28} /> : <span className={`avatar ${pic?.url ? "pic" : ""}`} style={{ width: 28, height: 28, fontSize: 15, ...(pic?.url ? {} : { background: personColor(name ?? null) }) }} aria-hidden>{pic?.url ? <img src={pic.url} alt="" width={28} height={28} /> : (name?.trim()[0] ?? "?").toUpperCase()}</span>}
+        {myId() ? <Avatar person={myId()} size={28} /> : <span className={`avatar pp-me ${pic?.url ? "pic" : ""}`} style={pic?.url ? undefined : initialColor} aria-hidden>{pic?.url ? <img src={pic.url} alt="" width={28} height={28} /> : (name?.trim()[0] ?? "?").toUpperCase()}</span>}
       </span>
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
       <Button size="sm" variant="outline" disabled={busy || !pic} onClick={() => fileRef.current?.click()} tip={tr("Choose a picture from this device")}>
