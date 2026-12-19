@@ -62,6 +62,7 @@ import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { addJob, checkCron, normalizeCron } from '../addjob.ts';
 import { botDirOf } from '../../web/botdir.ts';
+import { botDataDirFor } from '../botdatadir.ts';
 import { aiLimitEqual, aiLimitText, botFrom, botTitle, DEFAULT_BOT_FACE, LEVELS, raisesBudget, type Bot, type Level } from '../bots.ts';
 import { isFixedBot } from '../fixedbots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
@@ -1165,7 +1166,7 @@ export function register(router: Router) {
         }
         const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' as const, ...(ROUTE_MODES.includes(body.routeMode as RouteMode) ? { mode: body.routeMode as RouteMode } : {}) } } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...(initialBot ? { title: botTitle(initialBot) } : {}), ...channel, ...taskOrigin });
         if (initialBot) {
-          const bot = { ...initialBot, dir: botDirOf(initialBot.name, task.id) };
+          const bot = { ...initialBot, dir: botDirOf(initialBot.name, task.id, botDataDirFor(task)) };
           const person = userName(task.owner ?? currentPerson());
           const starterMd = [
             `# ${bot.name}`,
@@ -1965,7 +1966,7 @@ export function register(router: Router) {
           const prevBot = task.bot ?? fixedPrev;
           const nextBody = byAgent && !prevBot ? { ...body, face: DEFAULT_BOT_FACE } : body;
           const bot = botFrom(nextBody, prevBot, task.id, Date.now(), prevBot ? [] :
-            listFor(ctx).flatMap(t => t.bot && t.status !== 'archived' ? [t.bot.face] : []));
+            listFor(ctx).flatMap(t => t.bot && t.status !== 'archived' ? [t.bot.face] : []), prevBot ? undefined : botDataDirFor(task));
           if ('error' in bot) return json(res, 400, { error: bot.error });
           // Who works with the Bot is the person's own click: an agent may take people off its team, but neither adds
           // anyone (they would see the Bot and its cards, and lend it their protected connectors) nor makes someone

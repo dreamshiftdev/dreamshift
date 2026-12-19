@@ -4,7 +4,7 @@
 // This module keeps the pure parts (validation, the run note, budget, stats) and the budget check before a wake-up.
 import type { ChatEvent, Task } from './store.ts';
 import { costOf, paidOf, paidPerUse, tokensOfRow, type LedgerRow, type UsageRow } from './usagelog.ts';
-import { botDirOf, slugOf } from '../web/botdir.ts';
+import { botDirOf, slugOf, type BotDataDir } from '../web/botdir.ts';
 import { instantOf, wallOf } from '../web/wallclock.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -212,7 +212,8 @@ export function raisesBudget(prev: Pick<Bot, 'budget'> | null | undefined, next:
  * A Bot from a request body: new (`prev` absent: name and job are needed) or changed (only the fields given). Returns
  * an error text for bad input. `metric` is the agent's status line; `off: true` is handled by the caller.
  */
-export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefined, taskId: string, now = Date.now(), existingFaces: string[] = []): Bot | { error: string } {
+/** `data`: the data folder a new Bot's folder goes under (`botDataDirFor`); a Bot that has a folder keeps it. */
+export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefined, taskId: string, now = Date.now(), existingFaces: string[] = [], data: BotDataDir = '.taskdesk'): Bot | { error: string } {
   // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
   const str = (v: unknown, max: number) => (typeof v === 'string' ? clip(v.trim(), max) : undefined);
   const name = str(body.name, 40) ?? prev?.name;
@@ -232,7 +233,7 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     level = l as Level;
   }
   const face = str(body.face, 40) || prev?.face || automaticFace(name + " " + job, existingFaces);
-  const dir = prev?.dir ?? botDirOf(name, taskId);
+  const dir = prev?.dir ?? botDirOf(name, taskId, data);
   const metricText = str(body.metric, 120);
   const metric = metricText !== undefined ? (metricText ? { text: metricText, at: now } : null) : (prev?.metric ?? null);
   let spends = prev?.spends ?? [];
