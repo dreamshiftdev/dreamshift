@@ -69,8 +69,9 @@ export function parseModels(out: string): { id: string; label: string }[] {
     .map((c) => ({ id: c[0].trim(), label: c[1].trim() }));
 }
 
-/** One usage window of a plan: `pct` used (0-100), when it starts again (ms; null when it has not started). */
-export type UsageWindow = { group: string; window: '5h' | 'day' | 'week' | 'month'; pct: number; resetsAt: number | null };
+/** One usage window of a plan: `pct` used (0-100), when it starts again (ms; null when it has not started); `oneModel`: a meter
+ *  of one model beside the plan's own, shown but no sign of the plan's room. */
+export type UsageWindow = { group: string; window: '5h' | 'day' | 'week' | 'month'; pct: number; resetsAt: number | null; oneModel?: boolean };
 
 /**
  * `agy -p /usage`: one line per model group and window, tab-separated, e.g.

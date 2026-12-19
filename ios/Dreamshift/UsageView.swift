@@ -190,6 +190,7 @@ struct ProviderUsage: Codable, Identifiable {
         var window: String
         var pct: Double
         var resetsAt: Double?
+        var oneModel: Bool? = nil
     }
 
     struct NamedWindow: Identifiable, Equatable {
@@ -273,6 +274,10 @@ struct ProviderUsage: Codable, Identifiable {
 
     /// The provider's usage grouped by model group (e.g. Antigravity's Gemini vs Claude and GPT), preserving order.
     func groups(now: Double = Date().timeIntervalSince1970 * 1000) -> [Group] {
+        Self.groups(of: usage, now: now)
+    }
+
+    private static func groups(of usage: [UsageWindow]?, now: Double) -> [Group] {
         guard let usage, !usage.isEmpty else { return [] }
         var order: [String] = []
         var byGroup: [String: [NamedWindow]] = [:]
@@ -291,10 +296,10 @@ struct ProviderUsage: Codable, Identifiable {
         }
     }
 
-    /// Provider-wide limit (runtime LimitBook, or every reported group at 100 %), and when it returns.
+    /// Provider-wide limit (runtime LimitBook, or every reported group at 100 %, without a meter of one model), and when it returns.
     func limit(now: Double = Date().timeIntervalSince1970 * 1000) -> LimitState? {
         if let until = limitedUntil, until > now { return LimitState(resetsAt: until) }
-        let g = groups(now: now)
+        let g = Self.groups(of: usage?.filter { $0.oneModel != true }, now: now)
         guard !g.isEmpty, g.allSatisfy(\.limited) else { return nil }
         let resets = g.compactMap(\.limitedUntil).filter { $0 > now }
         return LimitState(resetsAt: resets.count == g.count ? resets.min() : nil)
