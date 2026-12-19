@@ -1260,7 +1260,8 @@ export function antigravityErrorStatus(out: string): string {
   const lines = out.split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length || NOT_SIGNED_IN.test(out)) return 'Not signed in: sign in with your Google account';
   const meaningful = lines.find((l) => !/^fetching available models\b/i.test(l)) ?? lines[0];
-  return meaningful.slice(0, 160);
+  // clip, not slice: the status line never ends in half an emoji.
+  return clip(meaningful, 160);
 }
 
 /** Runs a short agy command as the person (multiplayer: through the run-as wrapper, mode agy; else this user). */

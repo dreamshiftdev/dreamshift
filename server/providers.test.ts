@@ -280,6 +280,10 @@ test('probeAntigravity runs models before /usage sequentially and skips /usage o
   assert.deepEqual(verify, { ok: false, out: challenge });
 });
 
+test('antigravityErrorStatus cuts a real error line at 160: a whole emoji, never half of one', () => {
+  const out = 'Fetching available models...' + String.fromCharCode(10) + 'x'.repeat(159) + '📅tail';
+  assert.equal(antigravityErrorStatus(out), 'x'.repeat(159));
+});
 test('antigravityErrorStatus only says Not signed in for auth errors or empty output', () => {
   assert.equal(antigravityErrorStatus(''), 'Not signed in: sign in with your Google account');
   assert.equal(antigravityErrorStatus('   \n  '), 'Not signed in: sign in with your Google account');
