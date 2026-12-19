@@ -10,10 +10,12 @@
 // Data per person: <data>/channels/telegram/<person>/config.json (allowlist, the chat id, the bot's name) and
 // secret.json (the bot token), 0600 in a 0700 folder. Routes: routes/channels.ts. Plain fetch, no library.
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { asideUrls, botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { asideUrls, botTaken, claimCode, dropCodes, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, wavOf, type Channel } from './channels.ts';
+import { saveVoice } from './voice.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 
 /** The bot's command menu (setMyCommands); German comes from web/i18n/de/server.ts. */
@@ -24,7 +26,18 @@ const TG_COMMANDS = [
 ];
 
 /** `names`: how each allowed account calls itself ("Ada (@ada)"), shown next to its id in Settings. */
-type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botId: string | null; offset: number };
+type Config = {
+  allow: string[];
+  names?: Record<string, string>;
+  chatId: string | null;
+  bot: string | null;
+  botId: string | null;
+  offset: number;
+  pending?: TgUpdate[];
+  /** Number of failed attempts for the head of pending. */
+  pendingFailures?: number;
+  failed?: TgUpdate[];
+};
 type Secret = { token: string };
 const files = store<Config, Secret>('telegram', () => ({ allow: [], chatId: null, bot: null, botId: null, offset: 0 }));
 
@@ -32,17 +45,19 @@ export const telegramAvailable = () => process.env.TASKDESK_TELEGRAM !== 'off' &
 const API = () => process.env.TASKDESK_TELEGRAM_API || 'https://api.telegram.org';
 
 type State = 'off' | 'connecting' | 'connected' | 'error';
-type Conn = { state: State; error?: string; stop: boolean; abort?: AbortController };
+type Attempt = { updateId: number; failures: number };
+type Conn = { state: State; error?: string; abort: AbortController; botId: string | null; done?: Promise<void>; attempt?: Attempt };
 const conns = new Map<string, Conn>();
 
 /** A bot token as BotFather gives it: "123456789:AA…". */
 export const isBotToken = (t: unknown): t is string => typeof t === 'string' && /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/.test(t.trim());
 
 async function call<T>(token: string, method: string, body?: Record<string, unknown> | FormData, signal?: AbortSignal): Promise<T> {
+  const upload = body instanceof FormData;
   const r = await fetch(`${API()}/bot${token}/${method}`, {
     method: 'POST',
-    ...(body instanceof FormData ? { body } : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) }),
-    signal,
+    ...(upload ? { body } : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) }),
+    signal: signal ?? (upload ? undefined : AbortSignal.timeout(15_000)),
   });
   const j = (await r.json().catch(() => ({}))) as { ok?: boolean; result?: T; description?: string; parameters?: { retry_after?: number } };
   if (!j.ok) {
@@ -91,7 +106,7 @@ const isLinked = (person: string | null) => !!files.secret(person) && files.read
 export function telegramStatus(person: string | null): TelegramStatus {
   const cfg = files.read(person);
   const c = conns.get(keyOf(person));
-  return { available: telegramAvailable(), state: c?.state ?? 'off', bot: cfg.bot, allow: cfg.allow, names: Object.fromEntries(cfg.allow.map((a) => [a, cfg.names?.[a] ?? ''])), linked: isLinked(person), ...(c?.error ? { error: c.error } : {}) };
+  return { available: telegramAvailable(), state: c?.state ?? 'off', bot: cfg.bot, allow: cfg.allow, names: Object.fromEntries(cfg.allow.map((a) => [a, cfg.names?.[a] ?? ''])), linked: isLinked(person), ...(c?.error ? { error: ownWords(person, c.error) } : {}) };
 }
 
 /** Up and able to reach the person: connected, someone may write, and the chat to write to is known. */
@@ -105,10 +120,11 @@ export async function setToken(person: string | null, token: unknown): Promise<T
   if (botTaken(files, person, (c) => c.botId === String(me.id))) {
     throw new Error('Someone else on this server connected this Telegram bot already. Make a bot of your own with @BotFather.');
   }
+  const sameBot = files.read(person).botId === String(me.id);
   stop(person);
   files.setSecret(person, { token: token.trim() });
-  files.write(person, { bot: me.username, botId: String(me.id), offset: 0 });
-  void connect(person);
+  files.write(person, { bot: me.username, botId: String(me.id), ...(!sameBot ? { offset: 0, pending: undefined, pendingFailures: undefined, failed: undefined } : {}) });
+  connect(person);
   await waitUp(person);
   return telegramStatus(person);
 }
@@ -133,8 +149,9 @@ export function setTelegramAllow(person: string | null, ids: unknown): TelegramS
 export function telegramUnlink(person: string | null): TelegramStatus {
   stop(person);
   files.setSecret(person, null);
-  files.write(person, { bot: null, botId: null, offset: 0, allow: [], names: {}, chatId: null });
-  conns.delete(keyOf(person));
+  files.write(person, { bot: null, botId: null, offset: 0, pending: undefined, pendingFailures: undefined, failed: undefined, allow: [], names: {}, chatId: null });
+  const old = conns.get(keyOf(person));
+  if (old) old.botId = null;
   dropCodes(person, 'telegram');
   return telegramStatus(person);
 }
@@ -142,8 +159,9 @@ export function telegramUnlink(person: string | null): TelegramStatus {
 function stop(person: string | null) {
   const c = conns.get(keyOf(person));
   if (!c) return;
-  c.stop = true;
-  c.abort?.abort();
+  c.state = 'off';
+  c.error = undefined;
+  c.abort.abort();
 }
 
 async function waitUp(person: string | null) {
@@ -173,35 +191,104 @@ type TgMsg = {
 };
 type TgUpdate = { update_id: number; message?: TgMsg; callback_query?: { id: string; from: TgUser; data?: string; message?: TgMsg } };
 
-async function connect(person: string | null) {
+const POLL_LIMIT = 20;
+const MAX_UPDATE_ATTEMPTS = 3;
+const MAX_FAILED_UPDATES = 20;
+
+/** A refresh waits for the old handler to leave before replaying the same bot's pending updates. */
+function connect(person: string | null) {
   const key = keyOf(person);
   const sec = files.secret(person);
-  if (!sec) return;
-  const conn: Conn = { state: 'connecting', stop: false };
+  if (!sec?.token) return;
+  const previous = conns.get(key);
+  if (previous && !previous.abort.signal.aborted && previous.state !== 'error') return;
+  const conn: Conn = { state: 'connecting', abort: new AbortController(), botId: files.read(person).botId };
   conns.set(key, conn);
+  conn.done = (async () => {
+    await previous?.done;
+    if (previous && previous.botId === conn.botId) conn.attempt = previous.attempt;
+    await poll(person, sec.token, conn);
+  })().catch((e) => console.error(`[telegram] ${key}: ${(e as Error).message}`)).finally(() => {
+    if (conn.abort.signal.aborted && conns.get(key) === conn) conns.delete(key);
+  });
+}
+
+async function poll(person: string | null, token: string, conn: Conn) {
+  const key = keyOf(person);
+  const signal = conn.abort.signal;
+  const requestSignal = () => AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
   let tries = 0;
-  while (!conn.stop) {
-    conn.abort = new AbortController();
+  let verifiedBot = false;
+  while (!signal.aborted) {
     try {
       const cfg = files.read(person);
+      if (!verifiedBot && cfg.pending?.length) {
+        // The token vault and the queue are stored separately. A restart during bot replacement can leave them out of step.
+        const me = await call<{ id: number }>(token, 'getMe', {}, requestSignal());
+        signal.throwIfAborted();
+        if (String(me.id) !== cfg.botId) {
+          conn.state = 'error';
+          conn.error = 'The saved token is for a different Telegram bot. Add the bot token again.';
+          console.error(`[telegram] ${key}: pending updates belong to a different bot`);
+          return;
+        }
+      }
+      verifiedBot = true;
       if (conn.state !== 'connected') {
         // Long polling and a webhook exclude each other: a webhook left from elsewhere would block getUpdates.
-        await call(sec.token, 'deleteWebhook', {});
-        await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS }).catch(() => {});
+        await call(token, 'deleteWebhook', {}, requestSignal());
+        await call(token, 'setMyCommands', { commands: TG_COMMANDS }, requestSignal()).catch(() => {});
         // Telegram shows the menu in the language of the person's Telegram app: German gets its own.
-        await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn('de', c.description) })), language_code: 'de' }).catch(() => {});
+        await call(token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn('de', c.description) })), language_code: 'de' }, requestSignal()).catch(() => {});
+        signal.throwIfAborted();
         conn.state = 'connected';
         conn.error = undefined;
         console.log(`[telegram] ${key}: connected as @${cfg.bot}`);
       }
-      const ups = await call<TgUpdate[]>(sec.token, 'getUpdates', { offset: cfg.offset, timeout: 50, allowed_updates: ['message', 'callback_query'] }, AbortSignal.any([conn.abort.signal, AbortSignal.timeout(65_000)]));
-      tries = 0;
-      for (const u of ups) {
-        files.write(person, { offset: u.update_id + 1 });
-        void inOrder(`telegram:${key}`, () => update(person, sec.token, u)).catch((e) => console.error(`[telegram] ${key}: ${(e as Error).message}`));
+      const pending = cfg.pending ?? [];
+      const u = pending[0];
+      if (u) {
+        if (conn.attempt?.updateId !== u.update_id) {
+          let failures = 0;
+          try {
+            await update(person, token, u, signal);
+          } catch (e) {
+            signal.throwIfAborted();
+            failures = (cfg.pendingFailures ?? 0) + 1;
+            const reason = e instanceof Error ? e.message : String(e);
+            console.error(`[telegram] ${key}: update ${u.update_id} failed (attempt ${failures}/${MAX_UPDATE_ATTEMPTS}): ${reason}`);
+          }
+          conn.attempt = { updateId: u.update_id, failures };
+        }
+        // Retry a failed checkpoint without rerunning the handler. Keep the failed update and advance the queue
+        // together when retries run out. Only the same bot's current batch may be changed during a token refresh.
+        const { failures } = conn.attempt;
+        const retry = failures > 0 && failures < MAX_UPDATE_ATTEMPTS;
+        const current = signal.aborted ? files.read(person) : cfg;
+        if (current.botId === cfg.botId && current.pending?.[0]?.update_id === u.update_id) {
+          if (retry) {
+            files.write(person, { pendingFailures: failures });
+          } else {
+            const failed = failures ? [...(current.failed ?? []), u].slice(-MAX_FAILED_UPDATES) : undefined;
+            files.write(person, {
+              pending: pending.length > 1 ? pending.slice(1) : undefined,
+              pendingFailures: undefined,
+              ...(failed ? { failed } : {}),
+            });
+            if (failed) console.error(`[telegram] ${key}: set aside update ${u.update_id}; continuing with the next update`);
+          }
+        }
+        conn.attempt = undefined;
+        if (retry) await delay(1000 * failures, undefined, { signal });
+      } else {
+        const ups = await call<TgUpdate[]>(token, 'getUpdates', { offset: cfg.offset, timeout: 50, limit: POLL_LIMIT, allowed_updates: ['message', 'callback_query'] }, AbortSignal.any([signal, AbortSignal.timeout(65_000)]));
+        signal.throwIfAborted();
+        // Telegram forgets earlier updates when the next poll sends this offset. Save both in one atomic write.
+        if (ups.length) files.write(person, { offset: ups.at(-1)!.update_id + 1, pending: ups });
       }
+      tries = 0;
     } catch (e) {
-      if (conn.stop) break;
+      if (signal.aborted) break;
       const err = e as Error & { status?: number; retry?: number };
       if (err.status === 401 || err.status === 404) {
         conn.state = 'error';
@@ -213,18 +300,20 @@ async function connect(person: string | null) {
       if (err.status === 409) conn.error = 'Another program reads this bot (a webhook or a second Dreamshift). Stop it, or make a new bot.';
       if (err.name !== 'TimeoutError' && err.name !== 'AbortError') {
         conn.state = 'connecting';
+        console.error(`[telegram] ${key}: ${err.message}`);
         tries++;
-        await new Promise((r) => setTimeout(r, err.retry ? err.retry * 1000 : Math.min(60_000, 1000 * 2 ** Math.min(tries, 6))));
+        await delay(err.retry ? err.retry * 1000 : Math.min(60_000, 1000 * 2 ** Math.min(tries, 6)), undefined, { signal }).catch(() => {});
       }
     }
   }
   conn.state = 'off';
 }
 
-async function download(token: string, f: TgFile): Promise<Buffer> {
+async function download(token: string, f: TgFile, signal: AbortSignal): Promise<Buffer> {
   if ((f.file_size ?? 0) > 20_000_000) throw new Error('file too big for a bot (20 MB)');
-  const info = await call<{ file_path: string }>(token, 'getFile', { file_id: f.file_id });
-  const r = await fetch(`${API()}/file/bot${token}/${info.file_path}`);
+  const request = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+  const info = await call<{ file_path: string }>(token, 'getFile', { file_id: f.file_id }, request);
+  const r = await fetch(`${API()}/file/bot${token}/${info.file_path}`, { signal: request });
   if (!r.ok) throw new Error(`Telegram file: ${r.status}`);
   return Buffer.from(await r.arrayBuffer());
 }
@@ -247,16 +336,19 @@ function allowed(person: string | null, from: TgUser | undefined, text: string):
   return 'no';
 }
 
-async function update(person: string | null, token: string, u: TgUpdate) {
+async function update(person: string | null, token: string, u: TgUpdate, signal: AbortSignal) {
   const key = keyOf(person);
   if (u.callback_query) {
     const q = u.callback_query;
-    await call(token, 'answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
+    const request = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+    await call(token, 'answerCallbackQuery', { callback_query_id: q.id }, request).catch(() => {});
+    signal.throwIfAborted();
     // "<card id>:<n>" (a button made before the card ids: only "<n>").
     const pick = /^(?:([\w-]{1,40}):)?(\d{1,2})$/.exec(q.data ?? '');
     if (allowed(person, q.from, '') !== 'yes' || !q.message || q.message.chat.type !== 'private' || !pick) return;
     // The buttons go once a choice is taken.
-    await call(token, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+    await call(token, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }, request).catch(() => {});
+    signal.throwIfAborted();
     return inbound(person, 'telegram', { text: pick[2], pick: true, ...(pick[1] ? { card: pick[1] } : {}) });
   }
   const m = u.message;
@@ -267,20 +359,28 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     console.log(`[telegram] ${key}: ignored a message from a user not on the allowlist`);
     return;
   }
-  files.write(person, { chatId: String(m.chat.id) });
+  const chatId = String(m.chat.id);
+  if (files.read(person).chatId !== chatId) files.write(person, { chatId });
   if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Dreamshift agent now. Write or send a voice note to start. /help shows the commands.'), [], { via: telegramChannel });
-  let audio: Buffer | undefined;
   const got: string[] = [];
   // A file that cannot be loaded (over 20 MB) never takes the message and its caption with it.
   let lost = false;
   const load = (file: TgFile) =>
-    download(token, file).catch((e) => {
+    download(token, file, signal).catch((e) => {
+      signal.throwIfAborted();
       console.error(`[telegram] ${key}: ${(e as Error).message}`);
       lost = true;
       return undefined;
     });
-  const voice = m.voice ?? m.audio;
-  if (voice) audio = await load(voice);
+  const voiceFile = m.voice ?? m.audio;
+  const audio = voiceFile && await load(voiceFile);
+  const wav = audio && await wavOf(audio, AbortSignal.any([signal, AbortSignal.timeout(30_000)])).catch((e) => {
+    signal.throwIfAborted();
+    console.error(`[telegram] ${key}: ${(e as Error).message}`);
+    lost = true;
+    return undefined;
+  });
+  signal.throwIfAborted();
   const photo = m.photo?.length ? m.photo[m.photo.length - 1] : undefined;
   for (const [f, name] of [
     [photo, `telegram-${m.message_id}.jpg`],
@@ -288,11 +388,13 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     [m.video, `telegram-${m.message_id}.mp4`],
   ] as const) {
     const data = f && (await load(f));
+    signal.throwIfAborted();
     if (data) got.push(saveFile(data, name, 'tg', person));
   }
   if (lost) void say(person, ownWords(person, '⚠️ Dreamshift could not load a file from your message (a bot gets files up to 20 MB).'), [], { via: telegramChannel });
   const quoted = m.reply_to_message ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? '') : undefined;
-  await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id } });
+  const voice = wav ? saveVoice(wav, person).id : undefined;
+  await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), voice, files: got, quoted, native: { chat: m.chat.id, id: m.message_id } });
 }
 
 // ---------- the adapter ----------
@@ -361,7 +463,7 @@ export function startTelegram() {
   // On a shared server only the people it still has (a person taken off keeps their files, not their bot).
   for (const k of files.people()) {
     const p = personOfKey(k);
-    if (p === null || !isMultiplayer() || getPerson(p)) void connect(p);
+    if (p === null || !isMultiplayer() || getPerson(p)) connect(p);
   }
 }
 

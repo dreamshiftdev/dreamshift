@@ -628,9 +628,9 @@ export function inOrder<T>(key: string, run: () => Promise<T>, waitMs = 120_000)
 }
 
 /** Any audio as the 16 kHz mono WAV the transcription takes (ffmpeg). */
-export function wavOf(audio: Buffer): Promise<Buffer> {
+export function wavOf(audio: Buffer, signal?: AbortSignal): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-ar', '16000', '-ac', '1', '-f', 'wav', 'pipe:1']);
+    const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-ar', '16000', '-ac', '1', '-f', 'wav', 'pipe:1'], { signal });
     const out: Buffer[] = [];
     let err = '';
     p.stdout.on('data', (d: Buffer) => out.push(d));
@@ -655,6 +655,8 @@ export type InMsg = {
   text: string;
   /** A voice note (any audio format). */
   audio?: Buffer;
+  /** A voice note the adapter already converted and saved. */
+  voice?: string;
   /** Files the person sent, saved already (saveFile). */
   files?: string[];
   /** The text of the message it replies to. */
@@ -682,7 +684,7 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
     text = `(Replying to: "${qt.length > 300 ? `${clip(qt, 299)}…` : qt}")\n${text}`;
   }
   if (m.files?.length) text = `${text}\n\nAttached files (open them with the Read tool):\n${m.files.map((f) => `- ${f}`).join('\n')}`.trim();
-  const voice = m.audio ? saveVoice(await wavOf(m.audio), person).id : undefined;
+  const voice = m.voice ?? (m.audio ? saveVoice(await wavOf(m.audio), person).id : undefined);
   if (!text && !voice) return;
   const ref = m.pick ? undefined : fileRef(person, ch, m.native);
   const at = Date.now();
