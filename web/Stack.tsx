@@ -467,7 +467,7 @@ export function StackDock({ task, stack, onClose }: { task: Task; stack: StackEv
           <div className="stack-empty">{tr("Every card is decided. The agent works on them; a tile shows each card with its answer.")}</div>
         </div>
       ) : (
-        <div className="dock-body">
+        <div className="dock-body" data-card={card.id}>
           {decidedView && (
             <div className="stack-kicker">
               <StateBadge c={card} />

@@ -344,9 +344,9 @@ async function uiStackPick(page, picks, flush, taskId, shotFile) {
     await waitUntil(
       () =>
         page.eval((cid) => {
-          const idEl = document.querySelector('.dock-card.stack-card .stack-id');
+          const idEl = document.querySelector('.dock-card.stack-card [data-card]');
           if (!idEl) return false;
-          return (idEl.textContent ?? '').trim().toLowerCase() === cid.toLowerCase();
+          return (idEl.getAttribute('data-card') ?? '').toLowerCase() === cid.toLowerCase();
         }, item.card),
       `stack card ${item.card}`,
     );
@@ -363,7 +363,7 @@ async function uiStackPick(page, picks, flush, taskId, shotFile) {
   if (flush) {
     await waitUntil(async () => {
       const clicked = await page.eval(() => {
-        const btns = [...document.querySelectorAll('.dock-card.stack-card .stack-grace button')];
+        const btns = [...document.querySelectorAll('.dock-card.stack-card .stack-status button')];
         const sendNow = btns.find((b) => /send now/i.test(b.textContent ?? ''));
         if (!sendNow || sendNow.disabled) return false;
         sendNow.click();

@@ -242,7 +242,7 @@ export function decideFakeReply(req) {
             {
               id: 'pr-1',
               question: 'Merge PR #1?',
-              explain: 'Small docs fix.',
+              context: 'Small docs fix.',
               options: [
                 { label: 'Merge', reply: 'MERGE-PR-1' },
                 { label: 'Hold', reply: 'HOLD-PR-1' },
@@ -251,7 +251,7 @@ export function decideFakeReply(req) {
             {
               id: 'pr-2',
               question: 'Merge PR #2?',
-              explain: 'Small test fix.',
+              context: 'Small test fix.',
               options: [
                 { label: 'Merge', reply: 'MERGE-PR-2' },
                 { label: 'Hold', reply: 'HOLD-PR-2' },
