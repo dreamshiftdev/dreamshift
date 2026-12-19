@@ -590,7 +590,7 @@ internal fun ConnectorIcon(api: Api, e: CatalogItem, size: Dp) {
         when {
             !done -> Box(Modifier.size(size).shimmer())
             bmp != null -> Image(bmp, e.title, Modifier.size(size * 0.72f))
-            else -> Text(CatalogRules.letter(e), color = Color(0xFF5C5C66), fontWeight = FontWeight.SemiBold, style = if (size >= 40.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge)
+            else -> Text(CatalogRules.letter(e), color = Color(0xFF5C5C66), fontWeight = FontWeight.SemiBold, style = if (size >= 40.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge) // design-lint: allow the letter sits on the icon tile, which stays white in dark mode too (logos need it)
         }
     }
 }
