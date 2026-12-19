@@ -2,7 +2,7 @@
 // reminders that end on a reply.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
+import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, failedList, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
 
 const item = (over: Partial<OutItem>): OutItem => ({ id: "k1234567", kind: "reply", thread: "t1", source: "s1", body: { text: "hi" }, createdAt: 0, sendAt: 10_000, undo: true, state: "waiting", ...over });
 
@@ -37,6 +37,15 @@ test("Scheduled: only send laters, soonest first; a conversation's next one", ()
   assert.deepEqual(scheduledList(items).map((i) => i.id), ["l1", "l2"]);
   assert.equal(scheduledOf(items, "t1")?.id, "l1");
   assert.equal(scheduledOf(items, "t2"), null);
+});
+
+test("a failed Send from the undo window is in the failed list with its text", () => {
+  const now = 30 * DAY;
+  const failed = { state: "failed", undo: true, sendAt: now - 10_000, sentAt: now - 9_000 } as const;
+  const mail = item({ ...failed, id: "m", kind: "compose", thread: undefined, body: { to: "ann@example.com", subject: "Offer", text: "Dear Ann" } });
+  const forward = item({ ...failed, id: "f", body: { mode: "forward", to: "bob@example.com", text: "FYI" } });
+  const reply = item({ ...failed, id: "r", body: { mode: "reply", text: "Sure" } });
+  assert.deepEqual(failedList([mail, forward, reply], now).map((i) => i.body.text), ["Dear Ann", "FYI", "Sure"]);
 });
 
 test("old sends leave the file after 7 days; waiting ones stay", () => {

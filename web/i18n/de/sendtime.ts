@@ -34,6 +34,7 @@ export const DE_SENDTIME: Record<string, string> = {
   'since your message {when}': 'seit deiner Nachricht {when}',
   'Reminds you {when} if nobody replies': 'Erinnert dich {when}, wenn niemand antwortet',
   'Nothing scheduled': 'Nichts geplant',
+  'Send or discard your draft first': 'Sende oder verwirf zuerst deinen Entwurf',
   '⌘⇧↵ in a reply or New mail picks a time to send it.': '⌘⇧↵ in einer Antwort oder Neuen Mail wählt eine Zeit zum Senden.',
   'Scheduled sends': 'Geplante Nachrichten',
   'Edit: the text goes back into the compose · ↵': 'Bearbeiten: der Text kommt zurück in den Entwurf · ↵',
