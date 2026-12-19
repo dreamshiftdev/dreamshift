@@ -249,7 +249,7 @@ async function probeNow(spec: AcpAgentSpec, person: string | null | undefined, k
     r = { ok: true, models: learnedModels(spec.id, person), ...(plan ? { plan } : {}) };
   } catch (e) {
     const text = `${(e as Error).message} ${acp.stderr.slice(-300)}`;
-    r = { ok: false, signedOut: ACP_SIGNED_OUT.test(text), error: (e as Error).message.slice(0, 200), models: learnedModels(spec.id, person) };
+    r = { ok: false, signedOut: ACP_SIGNED_OUT.test(text), error: clip((e as Error).message, 200), models: learnedModels(spec.id, person) };
   } finally {
     clearTimeout(timer);
     child.stdin?.end();
