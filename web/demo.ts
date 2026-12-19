@@ -385,7 +385,10 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       t.priority = b.on === true ? { at: now, until: typeof b.minutes === 'number' ? now + b.minutes * 60_000 : null } : null;
       break;
     case 'seen':
-      t.seen = { ...(t.seen ?? {}), [d.person.id]: b.unread === true ? -1 : now };
+      // The demo is one person (`/api/me` says multiplayer: false), so the mark goes under '' like the server's
+      // `ctx.person ?? ''` and the app's `myId() ?? ''`. Under d.person.id the open chat stayed unread for the app, which
+      // marked it seen again at once: an endless loop that crashed the practice (React #185).
+      t.seen = { ...(t.seen ?? {}), ['']: b.unread === true ? -1 : now };
       return ok();
     case 'model':
       Object.assign(t, { provider: b.provider, model: b.model });
