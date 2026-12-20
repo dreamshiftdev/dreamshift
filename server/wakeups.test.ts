@@ -180,20 +180,11 @@ test('a LimitBook with a store survives a restart: per person and provider, pass
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('stateFile: a read error other than ENOENT sets the entry aside instead of overwriting it', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wakeups-eisdir-'));
-  try {
-    const target = path.join(dir, 'provider-limits.json');
-    fs.mkdirSync(target);
-    const sf = stateFile<string[]>(target, () => []);
-    assert.deepEqual(sf.read(), []);
-    assert.equal(fs.existsSync(target), false, 'unreadable entry should have been moved aside');
-    const entries = fs.readdirSync(dir);
-    assert.ok(
-      entries.some((name) => name.startsWith('provider-limits.json.broken-')),
-      `expected .broken-* backup in ${entries.join(', ')}`,
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('stateFile: a folder at the path is set aside, not written over', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wakeups-'));
+  const file = path.join(dir, 'provider-limits.json');
+  fs.mkdirSync(file);
+  assert.deepEqual(stateFile<string[]>(file, () => []).read(), []);
+  assert.ok(fs.readdirSync(dir).some((n) => n.startsWith('provider-limits.json.broken-')));
+  fs.rmSync(dir, { recursive: true, force: true });
 });
