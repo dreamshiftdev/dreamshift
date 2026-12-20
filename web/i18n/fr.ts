@@ -189,7 +189,7 @@ export const FR_CORE: Record<string, string> = {
   'Sound when a chat needs you': 'Son quand une discussion vous attend',
   'Sound': 'Son',
   'Pick and play': 'Choisir et écouter',
-  'Remove': 'Retirer',
+  'Remove': 'Supprimer',
   'Remove this sound for everyone': 'Retirer ce son pour tout le monde',
   'Add a sound…': 'Ajouter un son…',
   'An MP3, WAV or M4A up to 1 MB; everyone on this Dreamshift can pick it': 'Un MP3, WAV ou M4A jusqu’à 1 Mo ; tout le monde sur ce Dreamshift peut le choisir',
