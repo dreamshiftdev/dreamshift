@@ -7,6 +7,7 @@
 // even closing the app loses nothing once the upload is done).
 import { api } from "./api.ts";
 import { getLang, translate } from "./i18n.ts";
+import { clip } from "./imagerefs.ts";
 import { isLost } from "./unsent.ts";
 import type { Recording } from "./voice.ts";
 
@@ -28,13 +29,7 @@ export function insertAt(text: string, at: number, said: string): { text: string
 /** The box's text around where dictated text goes in (the cursor of a focused box, else the end): the clean-up reads it
  *  to write names and terms the way the box does (server/dictate.ts boxContext). */
 export type BoxDraft = { before: string; after: string };
-/** The first `n` units of `t`, not ending with half an emoji (a lone half is not text; strict model APIs refuse it). */
-const head = (t: string, n: number) => {
-  if (t.length <= n) return t;
-  const c = t.charCodeAt(n - 1);
-  return t.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
-};
-/** The last `n` units of `t`, not starting with half an emoji. */
+/** The last `n` units of `t`, not starting with half an emoji (clip, which cuts the start, has no such side). */
 const tail = (t: string, n: number) => {
   const s = t.slice(-n);
   const c = s.charCodeAt(0);
@@ -47,7 +42,7 @@ export function around(el: { value: string; selectionStart: number | null } | nu
   // A cursor between the halves of an emoji goes after it, so neither side holds a lone half.
   const c = text.charCodeAt(at - 1);
   if (at > 0 && at < text.length && c >= 0xd800 && c <= 0xdbff) at++;
-  return { before: tail(text.slice(0, at), 1500), after: head(text.slice(at), 1500) };
+  return { before: tail(text.slice(0, at), 1500), after: clip(text.slice(at), 1500) };
 }
 
 /** Typed text and dictated text as one message (as server/voice.ts joinVoice). */
