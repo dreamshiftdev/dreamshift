@@ -81,6 +81,20 @@ test('switches and the daily rhythm', () => {
   assert.ok(c.due({ checked: NOW + DAY }, NOW), 'a clock set back does not stop it for long');
 });
 
+test('rate limit: the next try is when GitHub says, never at once and never later than a day', () => {
+  const MIN = 60_000, HOUR = 60 * MIN;
+  const res = (status, headers = {}) => ({ status, headers: new Headers(headers) });
+  const limited = (reset) => res(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset / 1000) });
+  assert.equal(c.rateLimitedUntil(limited(NOW + 20 * MIN), NOW), NOW + 21 * MIN);
+  assert.equal(c.rateLimitedUntil(limited(NOW - MIN), NOW), NOW + HOUR, 'a clock ahead of GitHub does not ask again at once');
+  assert.equal(c.rateLimitedUntil(limited(NOW + 5 * DAY), NOW), NOW + HOUR, 'a clock far behind does not wait for days');
+  assert.equal(c.rateLimitedUntil(res(429), NOW), NOW + HOUR, 'no headers: the limit\'s own window');
+  assert.equal(c.rateLimitedUntil(res(403, { 'retry-after': '120' }), NOW), NOW + 3 * MIN);
+  assert.equal(c.rateLimitedUntil(res(403, { 'retry-after': '9999999' }), NOW), NOW + DAY);
+  assert.equal(c.rateLimitedUntil(res(403, { 'x-ratelimit-remaining': '12' }), NOW), null, 'another 403 is no rate limit');
+  assert.equal(c.rateLimitedUntil({ status: 503 }, NOW), null);
+});
+
 test('find: the installed .exe on Windows, a cua-driver on the PATH or in ~/.local/bin on Linux, nothing when off', () => {
   const env = { LOCALAPPDATA: 'C:\\L' };
   const exe = c.windowsBin(env);
@@ -436,7 +450,7 @@ test('Mac: nothing at all while the service here is not the app\'s', async () =>
 });
 
 /** A fake GitHub with one release and a fake unpack step that "unpacks" by writing the driver's folder. */
-function world({ tamper = false, unsigned = false, releases } = {}) {
+function world({ tamper = false, unsigned = false, releases, refuse = () => null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cua-'));
   const env = { LOCALAPPDATA: dir, SystemRoot: 'C:\\Windows' };
   const name = 'cua-driver-rs-0.73.0-windows-x86_64.zip';
@@ -446,6 +460,8 @@ function world({ tamper = false, unsigned = false, releases } = {}) {
   const fetched = [];
   const fetchImpl = async (url) => {
     fetched.push(url);
+    const refused = refuse();
+    if (refused) return refused;
     const body = url.includes('api.github.com') ? Buffer.from(JSON.stringify(url.includes('&page=1') ? list : [])) : url.endsWith('.zip') ? (tamper ? Buffer.from('evil') : zip) : sums;
     return { ok: true, status: 200, json: async () => JSON.parse(body.toString()), arrayBuffer: async () => body };
   };
@@ -507,6 +523,36 @@ test('a tampered zip is never unpacked; the next try is the next day', async () 
   assert.equal((await w.keeper.check()).did, 'nothing', 'no retry within the day');
   w.tick(DAY);
   assert.equal((await w.keeper.check()).did, 'failed', 'tried again the next day');
+});
+
+test('GitHub\'s rate limit: tried again once it resets, not the next day (#5750)', async () => {
+  const MIN = 60_000;
+  let answer = { ok: false, status: 403, headers: new Headers({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String((NOW + 20 * MIN) / 1000) }) };
+  const w = world({ refuse: () => answer });
+  const r = await w.keeper.check();
+  assert.equal(r.did, 'failed');
+  assert.match(r.error, /HTTP 403 \(rate limit\)/);
+  assert.ok(w.logs.some((l) => l.includes(`trying again after ${new Date(NOW + 21 * MIN).toISOString()}`)), 'the log names the time');
+  w.tick(20 * MIN);
+  assert.equal((await w.keeper.check()).did, 'nothing', 'not before the limit resets');
+  assert.equal(await w.keeper.onYes(), false);
+  assert.equal(w.fetched.length, 1, 'GitHub is not asked while it refuses');
+
+  // Another failure after that waits for the next day again: the old time is gone.
+  answer = { ok: false, status: 503 };
+  w.tick(MIN);
+  assert.match((await w.keeper.check()).error, /HTTP 503$/);
+  w.tick(60 * MIN);
+  assert.equal((await w.keeper.check()).did, 'nothing');
+
+  // A limit that is over: installed within the hour.
+  answer = { ok: false, status: 429, headers: new Headers() };
+  w.tick(DAY);
+  assert.equal((await w.keeper.check()).did, 'failed');
+  answer = null;
+  w.tick(60 * MIN);
+  assert.equal(await w.keeper.onYes(), true, 'the look for the person\'s yes picks it up');
+  assert.equal(w.installed, '0.73.0');
 });
 
 test('an unsigned driver is never used', async () => {
