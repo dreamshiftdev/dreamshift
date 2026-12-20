@@ -209,7 +209,9 @@ export function slackLink(person: string | null): SlackStatus {
 export function setSlackAllow(person: string | null, ids: unknown): SlackStatus {
   const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x ?? '').trim().toUpperCase());
   if (list.some((x) => !/^[UW][A-Z0-9]{6,14}$/.test(x))) throw new Error('Slack user ids look like U012AB3CD (profile › ⋯ › Copy member ID).');
-  files.write(person, { allow: [...new Set(list)] });
+  // The place in a removed user's DM goes: what they write until they are allowed again must not run then.
+  const dms = Object.fromEntries(Object.entries(files.read(person).dms ?? {}).filter(([user]) => list.includes(user)));
+  files.write(person, { allow: [...new Set(list)], dms });
   return slackStatus(person);
 }
 

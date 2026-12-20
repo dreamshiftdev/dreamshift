@@ -331,6 +331,34 @@ test('a missed DM more than 24 hours old does not run; one line says so', async 
   sl.slackUnlink(null);
 });
 
+test('a user taken off the allowlist and added again: what they wrote while off does not run at the next reconnect', async () => {
+  calls.length = 0;
+  await sl.setTokens(null, BOT, APP);
+  await until('slack socket open', () => !!sock && sock.readyState === 1, 3000);
+  const { code } = sl.slackLink(null);
+  dm('UADA00001', code!);
+  await until('linked reply posted', () => posted().some((c) => /Linked/.test(c.body.text)), 3000);
+  dm('UADA00001', 'help');
+  const helps = () => posted().filter((c) => /Write or speak to me/.test(c.body.text)).length;
+  await until('live help', () => helps() === 1, 3000);
+  sl.setSlackAllow(null, ['UBOB00001']);
+  const offTs = `${Math.floor(Date.now() / 1000) - 60}.000200`;
+  sock!.send(JSON.stringify({ type: 'events_api', envelope_id: 'off1', payload: { event: { type: 'message', channel: 'D0001', channel_type: 'im', user: 'UADA00001', text: 'help', ts: offTs } } }));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(helps(), 1, 'ignored while off the list');
+  sl.setSlackAllow(null, ['UBOB00001', 'UADA00001']);
+  historyHandler = (body) => ({ ok: true, messages: body.channel === 'D0001' ? [{ type: 'message', user: 'UADA00001', text: 'help', ts: offTs }] : [], has_more: false });
+  const mark = calls.length;
+  sock!.send(JSON.stringify({ type: 'disconnect', reason: 'refresh' }));
+  await until('catch-up for Ada', () => calls.slice(mark).some((c) => c.method === 'conversations.history' || (c.method === 'conversations.open' && c.body.users === 'UADA00001')), 10000);
+  dm('UADA00001', 'help');
+  await until('the live DM is answered', () => helps() >= 2, 5000);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(helps(), 2, 'only the live DM ran, not the one written while not allowed');
+  historyHandler = null;
+  sl.slackUnlink(null);
+});
+
 test('mrkdwn: bold inside a heading is not doubled', () => {
   assert.equal(sl.toSlack('## **Summary**'), '*Summary*');
   assert.equal(sl.toSlack('### Step 1: **Install** it'), '*Step 1: Install it*');
