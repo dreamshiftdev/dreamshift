@@ -16,11 +16,13 @@ export const hasFolded = (text: string, q: string) => fold(text).includes(q);
 export function matchRanges(text: string, query: string): [number, number][] {
   const q = fold(query);
   if (!q.trim()) return [];
-  const m = foldMap(text);
+  // ASCII folding (including tabs and line breaks) preserves every UTF-16 offset.
+  const m = /[^\x00-\x7f]/.test(text) ? foldMap(text) : null;
+  const folded = m ? m.text : fold(text);
   const out: [number, number][] = [];
-  for (let i = m.text.indexOf(q); i >= 0; i = m.text.indexOf(q, i + q.length)) {
-    const start = m.from[i]!;
-    if (start >= (out.at(-1)?.[1] ?? 0)) out.push([start, m.to[i + q.length - 1]!]);
+  for (let i = folded.indexOf(q); i >= 0; i = folded.indexOf(q, i + q.length)) {
+    const start = m ? m.from[i]! : i;
+    if (start >= (out.at(-1)?.[1] ?? 0)) out.push([start, m ? m.to[i + q.length - 1]! : i + q.length]);
   }
   return out;
 }

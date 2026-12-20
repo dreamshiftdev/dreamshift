@@ -61,3 +61,7 @@ test("matchRanges: accents and ß fold, the range covers the original letters", 
   assert.deepEqual(matchRanges("Café, cafe", "cafe"), [[0, 4], [6, 10]]);
   assert.deepEqual(matchesIn("Café, cafe", "cafe"), [0, 6]);
 });
+
+test("ASCII chat offsets survive whitespace folding and expanded queries", () => {
+  assert.deepEqual(matchRanges("a\tSS\na SS", "a \u00df"), [[0, 4], [5, 9]]);
+});
