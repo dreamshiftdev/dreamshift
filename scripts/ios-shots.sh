@@ -9,6 +9,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-127.0.0.1}"; PORT="$
 # build's -demoPair (taskdesk://pair?host=127.0.0.1…, Pairing.harnessLink) goes straight to 127.0.0.1 (the only host
 # the app allows plain http to). A quick local run: SHOTS_PORT=5282, and
 # SHOTS_ONLY=remind for only the Remind me shots.
+# SHOTS_ONLY=updating for the list while the server updates itself (and the old-list note).
 # SHOTS_ONLY=dark for only the dark mode shots.
 # SHOTS_ONLY=bugreport for the bug report sheet, light and dark.
 # SHOTS_ONLY=approval or approval-de for only the approval popup shots.
@@ -741,6 +742,12 @@ bot_team_shots() {
 }
 if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; bot_team_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=addbutton: New task / New to-do, top right in the Chats and To-dos bars.
+# SHOTS_ONLY=updating: the list's note while the server updates itself (RestartNotice), and the old-list note beside it.
+if [ "${SHOTS_ONLY:-}" = updating ]; then
+  shot 4h-task-list-updating 8 -demoRestart 1
+  shot 4f-task-list-stale 8 -demoStaleList 1
+  kill %1 2>/dev/null || true; exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 90-add-bar-tasks 8
   shot 91-add-bar-todos 8 -demoSection todos
