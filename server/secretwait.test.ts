@@ -24,12 +24,12 @@ await import('./tools.ts'); // its listeners message the agent about decisions
 const { until } = await import('./testuntil.ts');
 const keep = setInterval(() => {}, 1_000);
 after(() => clearInterval(keep));
+const phone = createECDH('prime256v1');
+phone.generateKeys();
+const phonePub = phone.getPublicKey().toString('base64');
+sl.setPhoneKey('ann', phonePub, undefined);
 
 test('approving a key while `taskdesk secret get` waits sends the agent no login_fill message', async () => {
-  const phone = createECDH('prime256v1');
-  phone.generateKeys();
-  const phonePub = phone.getPublicKey().toString('base64');
-  sl.setPhoneKey('ann', phonePub, undefined);
   s.putSecret('ann', { name: 'CLOUDFLARE_TOKEN', value: 'cf-example-value' });
   const asks = s.setSecretLevel('ann', 'CLOUDFLARE_TOKEN', 'taskdesk', 'approval');
   const task = store.createTask({ prompt: 'deploy', cwd: data, model: 'opus', owner: 'ann', title: 'Deploy' } as Parameters<typeof store.createTask>[0]);
@@ -41,4 +41,20 @@ test('approving a key while `taskdesk secret get` waits sends the agent no login
   assert.deepEqual(await read, { ok: true, value: 'cf-example-value', level: 'approval' });
   const told = store.getEvents(task.id).flatMap((e) => (e.kind === 'user' && e.by === 'system' ? [e.text] : []));
   assert.deepEqual(told, []);
+});
+
+test('a key replaced while its "Asks you" approval runs asks again instead of giving the old value', async () => {
+  s.putSecret('ann', { name: 'DEPLOY_TOKEN', value: 'old-value' });
+  const asks = s.setSecretLevel('ann', 'DEPLOY_TOKEN', 'taskdesk', 'approval');
+  const task = store.createTask({ prompt: 'deploy', cwd: data, model: 'opus', owner: 'ann', title: 'Deploy' } as Parameters<typeof store.createTask>[0]);
+  const who = { by: 'kit', task: task.id, taskKey: authz.mcpTokenFor(task.id), wait: 10_000 };
+  const read = s.readSecretFor('ann', 'DEPLOY_TOKEN', 'taskdesk', who);
+  const g = await until('the request', () => sl.loginGrantsOf('ann').find((x) => x.taskId === task.id && x.state === 'pending'), 5000);
+  const lv = sl.vaultsOf('ann').find((x) => x.slug === asks.vault.slug)!;
+  const token = sealed.open(phone.getPrivateKey(), phonePub, lv.sealed!, sealed.aadFor('release', 'ann', asks.vault.slug));
+  await sl.approveLogin('ann', g.id, { [asks.vault.slug]: token }, g.rev);
+  assert.equal((await read as { value: string }).value, 'old-value');
+  s.putSecret('ann', { name: 'DEPLOY_TOKEN', value: 'new-value' });
+  const again = await s.readSecretFor('ann', 'DEPLOY_TOKEN', 'taskdesk', { ...who, wait: 50 });
+  assert.equal((again as { why?: string }).why, 'asks');
 });

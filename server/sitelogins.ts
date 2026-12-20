@@ -931,12 +931,14 @@ export function secretsOf(grantId: string, key: string): ItemSecrets | null {
   return secrets.get(grantId)?.get(key)?.s ?? null;
 }
 
-/** Drops the held copy of one item from active approvals (when its secrets or its websites changed or it was
- *  deleted). */
+/** Drops the held copy of one item, a login or a key, from active approvals (when its secrets or its websites changed
+ *  or it was deleted). */
 export function forgetHeldItem(person: string, vault: string, id: string) {
   const key = `${vault}/${id}`;
   for (const g of load().grants) {
-    if (g.person === person && g.state === 'active') secrets.get(g.id)?.delete(key);
+    if (g.person !== person || g.state !== 'active') continue;
+    secrets.get(g.id)?.delete(key);
+    if (g.vaults.includes(vault)) keyValues.get(g.id)?.delete(id);
   }
   // So does an approved card of that item: its one fill would type the old values (card_fill then asks again).
   for (const g of load().grants) {

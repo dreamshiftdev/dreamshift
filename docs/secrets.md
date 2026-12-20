@@ -11,7 +11,7 @@ Secrets go into the person's vaults named after their level:
 | Level | Vault | Who opens a value |
 | --- | --- | --- |
 | Fills at once | Keys | Dreamshift itself and every program of the person, at once |
-| Asks you | Keys (asks you) | a chat, after the person approves on their phone or computer (Face ID, Touch ID); per chat, until it ends |
+| Asks you | Keys (asks you) | a chat, after the person approves on their phone or computer (Face ID, Touch ID); per chat, until it ends or the key gets a new value |
 | Never for agents | Keys (never for agents) | only the person, on their phone or computer |
 
 The levels are the same as for passwords. A secret moves to "Asks you" or "Never" only once the person has a device (the phone app or this computer, Settings › Passwords and keys › Your devices): only those can open such a vault. It comes back to "Fills at once" from there. Dreamshift itself (model providers, voice, messengers) uses only "Fills at once" keys; the Secrets page says so on a key it uses at another level.
