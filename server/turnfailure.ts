@@ -67,8 +67,9 @@ const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
 export const LIMIT_ERROR = new RegExp(`${QUOTA_ERROR.source}|${RATE_LIMITED.source}`, 'i');
 /** An agent's words for a missing sign-in. Read only where it says nothing else: an ACP error without a code or with the
  *  bare internal one (-32603, agy's), the process's end with its stderr, agy's in-band "⚠ …" warnings and its CLI's
- *  output (`agy -p`). A JSON-RPC -32000 says it without words (acpFailure). */
-export const AGENT_SIGNED_OUT = /\bauth(entication)? required|not (logged|signed) in|sign in|log in|login (first|required|to)|unauthori[sz]ed|no credentials/i;
+ *  output (`agy -p`). A JSON-RPC -32000 says it without words (acpFailure). goose before `goose configure` has no
+ *  provider: -32603 "Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER" (#5786). */
+export const AGENT_SIGNED_OUT = /\bauth(entication)? required|not (logged|signed) in|sign in|log in|login (first|required|to)|unauthori[sz]ed|no credentials|failed to resolve provider|configuration value not found: \w*(provider|model)\b/i;
 /** An ACP agent's words for a used-up quota: agy reports it only so (-32603 or "⚠ …"); -32003 is still unstable in ACP. */
 const ACP_LIMIT = /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i;
 /** agy refuses a prompt while the one before still waits for a permission or question answer, as the bare -32603 with

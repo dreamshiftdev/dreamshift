@@ -422,7 +422,8 @@ function SignInStep({
     const seq = ++checkSeq.current;
     inFlight.current = true;
     if (force) setChecking(true);
-    api.providerStatus(id).then((p) => {
+    // Check again (force) asks for a fresh check, not the agent's status kept for minutes (#5803).
+    api.providerStatus(id, force).then((p) => {
       if (seq !== checkSeq.current) return;
       setStatus(p);
       if (!claude) onProv(p);

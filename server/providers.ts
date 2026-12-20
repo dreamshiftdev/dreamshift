@@ -38,7 +38,7 @@ import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/model
 import { clip } from '../web/imagerefs.ts';
 import { kitBin, kitCommandLine, kitDir, kitLink } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
-import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
+import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe, recheckProbe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
 export type { Engine } from './engines.ts';
@@ -1724,7 +1724,10 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     const listed = codexListed.find((m) => m.id === resolved);
     const options = optionsOf(resolved);
     const acpLabel = p.kind === 'acp' ? credentialSources(p, person).flatMap((who) => acpModelsOf(p, who)).find((m) => m.id === resolved)?.label : undefined;
-    return { provider: p.id, id, ...(id === defaultId && id ? { isDefault: true } : {}), label: LABELS[resolved] ?? (p.kind === 'antigravity' ? agyLabel(resolved) : undefined) ?? acpLabel ?? listed?.label ?? displayName(resolved) ?? (p.kind === 'openrouter' ? resolved : short(resolved)), ...(options?.length ? { options } : {}) };
+    const label = LABELS[resolved] ?? (p.kind === 'antigravity' ? agyLabel(resolved) : undefined) ?? acpLabel ?? listed?.label ?? displayName(resolved) ?? (p.kind === 'openrouter' ? resolved : short(resolved));
+    // An agent's default ('') next to the same model's own row: two rows with one name, so this one says it (#5802).
+    const named = p.kind === 'acp' && !id && resolved && ids.includes(resolved) ? `Default (${label})` : label; // i18n-ignore: a model's name
+    return { provider: p.id, id, ...(id === defaultId && id ? { isDefault: true } : {}), label: named, ...(options?.length ? { options } : {}) };
   });
   // A Codex list that did not answer is kept for 30 s only (MODELS_EMPTY_MS): with the usual 5 minutes, one slow start of
   // Codex left every picker with only "Default model" for that long.
@@ -1976,6 +1979,8 @@ const CACHEABLE_KINDS: ReadonlySet<Kind> = new Set(['antigravity', 'codex', 'ope
 export function providerStatus(p: Provider, person?: string | null, opts?: { cached?: boolean; refresh?: boolean }): Promise<ProviderStatus> {
   const key = `${p.id}\0${p.kind}\0${person ?? ''}`;
   const refresh = opts?.refresh === true;
+  // Check again: a fresh probe of the agent, not the one kept 10 minutes (a sign-in outside the sign-in terminal, #5803).
+  if (refresh && p.kind === 'acp' && p.agent) recheckProbe(p.agent, person);
   const useCache = opts?.cached === true && !refresh && CACHEABLE_KINDS.has(p.kind);
   const cacheable = CACHEABLE_KINDS.has(p.kind);
   if (useCache) {
