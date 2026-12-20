@@ -372,7 +372,7 @@ export function deleteShare(id: string, person: string | null | undefined, multi
 export function forwardHeaders(
   inHeaders: http.IncomingHttpHeaders,
   port: number,
-  opts: { upgrade?: boolean } = {},
+  opts: { upgrade?: boolean; cookies?: boolean } = {},
 ): Record<string, string | string[]> {
   const connNamed = new Set(
     String(inHeaders.connection ?? '')
@@ -384,7 +384,7 @@ export function forwardHeaders(
   for (const [k, v] of Object.entries(inHeaders)) {
     if (v === undefined) continue;
     const low = k.toLowerCase();
-    if (STRIP_CREDENTIALS.has(low)) continue;
+    if (STRIP_CREDENTIALS.has(low) && !(opts.cookies && low === 'cookie')) continue;
     if (low.startsWith('x-taskdesk') || low.startsWith('tailscale-') || low.startsWith('x-forwarded-')) continue;
     if (!opts.upgrade && (HOP_BY_HOP.has(low) || connNamed.has(low))) continue;
     if (opts.upgrade && HOP_BY_HOP.has(low) && low !== 'connection' && low !== 'upgrade') continue;
@@ -415,6 +415,8 @@ export function shareUpstreamError(port: number, err: unknown): { status: number
  * - `prefix: true` (fallback `/s/<id>/`): rewrites root-relative redirects under `/s/<id>/`.
  * - `sandbox: true` (same-origin fallback on hosts without share subdomains): applies a strict CSP sandbox without
  *   `allow-same-origin` so scripts run in an opaque origin and cannot access Dreamshift's API or WebSocket.
+ * - `cookies: true` (the phone listener): the Cookie header goes on to the app. The listener sends only the cookies the
+ *   app itself set; everywhere else the header is the browser's own and is stripped.
  */
 export function proxyShare(
   req: http.IncomingMessage,
@@ -422,7 +424,7 @@ export function proxyShare(
   share: MeshShare,
   rest: string,
   search = '',
-  opts: { prefix?: boolean; sandbox?: boolean; multi?: boolean } = {},
+  opts: { prefix?: boolean; sandbox?: boolean; multi?: boolean; cookies?: boolean } = {},
 ) {
   if (share.paused) {
     res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-taskdesk-share-error': 'not_listening' }).end(`Nothing is listening on port ${share.port}.`);
@@ -446,7 +448,7 @@ export function proxyShare(
       port: share.port,
       method: req.method,
       path: upstreamPath,
-      headers: forwardHeaders(req.headers, share.port),
+      headers: forwardHeaders(req.headers, share.port, { cookies: opts.cookies }),
       timeout: 30_000,
     },
     (upRes) => {
@@ -559,5 +561,6 @@ export function servePhoneShare(req: http.IncomingMessage, res: http.ServerRespo
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Forbidden');
     return;
   }
-  proxyShare(req, res, share, parsed.rest, url.search, { prefix: false, multi });
+  // The phone listener sends only the cookies the app itself set (its per-share jar), so they go on to the app.
+  proxyShare(req, res, share, parsed.rest, url.search, { prefix: false, multi, cookies: true });
 }

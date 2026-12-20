@@ -172,6 +172,40 @@ test('forwardHeaders strips Dreamshift credentials, forwarded headers, and hop-b
   assert.equal(h.host, '127.0.0.1:5173');
 });
 
+test('forwardHeaders keeps the Cookie header only when the phone listener asks for it', () => {
+  const inHeaders = { authorization: 'Bearer secret', cookie: 'sess=1' };
+  assert.equal(forwardHeaders(inHeaders, 5173).cookie, undefined);
+  assert.equal(forwardHeaders(inHeaders, 5173, { cookies: true }).cookie, 'sess=1');
+  assert.equal(forwardHeaders(inHeaders, 5173, { cookies: true }).authorization, undefined);
+});
+
+test('servePhoneShare passes the app\'s own cookies on to the app, and still never the bearer token', async () => {
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' }).end(`cookie=${req.headers.cookie ?? 'none'} auth=${req.headers.authorization ?? 'none'}`);
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const share = createShare({ port, owner: 'td-alice', people: [] });
+  const front = http.createServer((req, res) => servePhoneShare(req, res, new URL(req.url ?? '/', 'http://x'), 'td-alice', false));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  const fport = (front.address() as { port: number }).port;
+  try {
+    const body = await new Promise<string>((resolve, reject) => {
+      http
+        .get({ host: '127.0.0.1', port: fport, path: `/s/${share.id}/app`, headers: { cookie: 'sess=abc', authorization: 'Bearer secret' } }, (res) => {
+          let b = '';
+          res.on('data', (d) => (b += d));
+          res.on('end', () => resolve(b));
+        })
+        .on('error', reject);
+    });
+    assert.equal(body, 'cookie=sess=abc auth=none');
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
 test('proxyShare forwards on isolated origin without prefix and sandboxes same-origin fallback', async () => {
   const seen: { path?: string; auth?: string } = {};
   const upstream = http.createServer((req, res) => {
