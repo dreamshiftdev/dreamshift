@@ -12,8 +12,8 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
-import { sideChatNote, todoTaskPrompt } from '../prompts.ts';
+import { doneBlockers, issueForTask, issueOfCard, remindsWhom, setWaitHooks, startedByAgent, type Issue } from '../issues.ts';
+import { sideChatNote, todoTaskPrompt, type DoneBlocker } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
@@ -946,7 +946,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   return { status: 200, body: { ok: true, newTaskId: next.id } };
 }
 
-type TodoSource = { todo: { text: string; notes?: string; due?: string; key?: string }; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
+type TodoSource = { todo: { text: string; notes?: string; due?: string; key?: string; after?: DoneBlocker[] }; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
 
 /** The to-do a new task does (`todo` on `POST /api/tasks`): an own one (`{ id }`) or one of a done card
  *  (`{ task, index }`, the task's newest done card). `link` marks it with the task that does it. */
@@ -958,7 +958,7 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
     if (own.done || own.status === 'canceled') return { error: 'This issue is closed already.' };
     const from = own.taskId ? getTask(own.taskId) : undefined;
     return {
-      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined, key: own.key },
+      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined, key: own.key, after: doneBlockers(own) },
       tick: { path: `/api/issues/${own.key}`, body: '{"status": "done"}' },
       from: from && can(ctx, from, 'read') ? from : undefined,
       link: (taskId) => startedByAgent(ctx.person, own.id, taskId),
@@ -1011,7 +1011,29 @@ async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
 
 const nextInFlight = new Set<string>();
 
+/** Blocked by (docs/todos.md): a to-do given to an agent starts its chat once every blocker is done, as its person's
+ *  "Let an agent do it" (the same route, in their scope); one whose blocker is Won't do goes to them with a push. */
+function waitHooks() {
+  const ctxOf = (i: Issue): Ctx => {
+    const p = remindsWhom(i);
+    return isMultiplayer() && p !== 'me' ? { person: p, actor: { kind: 'person', person: p } } : { person: null, actor: { kind: 'system' } };
+  };
+  setWaitHooks({
+    start: async (i) => {
+      const { callApi } = await import('../tools.ts');
+      const r = await callApi(ctxOf(i), 'POST', '/api/tasks', { todo: { id: i.id } });
+      if (r.status !== 200) throw new Error((r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
+    },
+    needsYou: (i, canceled) => {
+      const person = ctxOf(i).person;
+      const title = canceled.length ? `Not started: ${canceled.join(', ')} won't be done` : 'Not started: the agent could not start';
+      void import('../push.ts').then(({ notifyTodo }) => notifyTodo({ person, key: `blocked-${i.id}`, title, body: `${i.key}: ${i.text}`, ref: { todo: i.id }, fire: { before: 1 } })).catch(() => {});
+    },
+  });
+}
+
 export function register(router: Router) {
+  waitHooks();
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
   router.add(async (ctx, req, res, url) => {

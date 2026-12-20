@@ -679,4 +679,7 @@ export const DE_TODOS: Record<string, string> = {
   "AI agents add or edit your to-dos only when you tell them to or approve it": "KI-Agenten legen oder bearbeiten deine To-dos nur, wenn du es sagst oder zustimmst",
   "Never": "Nie",
   "AI agents can't add, edit or tick your to-dos": "KI-Agenten können deine To-dos nicht anlegen, bearbeiten oder abhaken",
+  "Changed what {q} waits for": "Geändert, worauf {q} wartet",
+  "{q} starts with an agent when ready": "{q} startet mit einem Agenten, wenn es so weit ist",
+  "{q} no longer starts by itself": "{q} startet nicht mehr von selbst",
 };

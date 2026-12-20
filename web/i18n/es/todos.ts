@@ -676,4 +676,7 @@ export const ES_TODOS: Record<string, string> = {
   "Never": "Nunca",
   "AI agents can't add, edit or tick your to-dos": "Los agentes de IA no pueden añadir, editar ni marcar tus tareas",
   "Could not load the to-dos.": "No se pudieron cargar las tareas pendientes.",
+  "Changed what {q} waits for": "Cambiado a qué espera {q}",
+  "{q} starts with an agent when ready": "{q} empieza con un agente cuando toque",
+  "{q} no longer starts by itself": "{q} ya no empieza sola",
 };

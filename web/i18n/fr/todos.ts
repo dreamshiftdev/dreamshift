@@ -676,4 +676,7 @@ export const FR_TODOS: Record<string, string> = {
   "AI agents can't add, edit or tick your to-dos": "Les agents d’IA ne peuvent ni ajouter, ni modifier, ni cocher vos tâches",
   "Could not load the to-dos.": "Impossible de charger les tâches à faire.",
   "Connect Gmail or Slack under Connectors {key}; it shows here then.": "Connectez Gmail ou Slack dans Connecteurs {key} ; cela s’affiche ensuite ici.",
+  "Changed what {q} waits for": "Modifié ce que {q} attend",
+  "{q} starts with an agent when ready": "{q} démarre avec un agent le moment venu",
+  "{q} no longer starts by itself": "{q} ne démarre plus toute seule",
 };
