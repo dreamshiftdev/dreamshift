@@ -32,7 +32,7 @@ const ZONE = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$|^UTC$/;
 const LANG = /^[a-z]{2,3}(-[A-Z]{2})?$/;
 
 /** Loopback, the Dreamshift network and .local never take an exit (Chrome connects to them itself). */
-const BYPASS = '--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;[::1];100.64.0.0/10;*.local';
+const BYPASS = '--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;[::1];100.64.0.0/10;*.localhost;*.local';
 
 let localPort: number | null = null;
 /** The local proxy's port (browserproxy.ts, in the browser host or this service); null: none runs. */
