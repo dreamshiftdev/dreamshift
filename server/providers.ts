@@ -178,22 +178,31 @@ const CLAUDE: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models:
 const DEMO = process.env.TASKDESK_DEMO === '1';
 
 /** The list as saved. Only add, update and remove read it: they save it back unchanged but for their own change. */
-function loadSaved(): Provider[] {
+function loadFile(): Provider[] {
   try {
     const list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Provider[];
     if (!Array.isArray(list)) throw new Error('not a list');
-    return list.filter((p) => p.id !== 'claude' && p.kind in KINDS && (p.kind !== 'acp' || !!agentSpec(p.agent)));
+    return list;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
     return [];
   }
 }
+/** A saved provider this version can run: a kind it knows, an ACP agent it knows. */
+const known = (p: Provider) => !!p && p.id !== 'claude' && p.kind in KINDS && (p.kind !== 'acp' || !!agentSpec(p.agent));
+function loadSaved(): Provider[] {
+  return loadFile().filter(known);
+}
 /** The list as everything else sees it: a custom endpoint's default key name and address fix applied at read time
  *  (never saved), so a later change of the rule reaches providers saved before it. */
 const load = (): Provider[] => loadSaved().map(withCustomKey);
+/** Saves the list. A provider this version does not know (added on a newer version, before a switch to an older update
+ *  channel) stays in the file as it was, so it is back after the next update instead of lost with the next change. */
 function save(list: Provider[]) {
+  const ids = new Set(list.map((p) => p.id));
+  const unknown = loadFile().filter((p) => !!p && typeof p.id === 'string' && p.id !== 'claude' && !ids.has(p.id) && !known(p));
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(list, null, 2));
+  fs.writeFileSync(FILE, JSON.stringify([...list, ...unknown], null, 2));
 }
 
 export const listProviders = (): Provider[] => [CLAUDE, ...load()];
