@@ -117,3 +117,20 @@ test('claudeCodeContextProblem: an Ollama that does not say never stops the turn
   assert.deepEqual(await claudeCodeContextProblem({ name: 'Ollama' }, 'm', fakeOllama({ down: true }).f), {});
   assert.deepEqual(await claudeCodeContextProblem({ name: 'Ollama' }, 'm', fakeOllama({}).f), {});
 });
+
+test('the load request does not stream, so its answer parses and /api/ps is read', async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const f = (async (url: string | URL, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/api/generate') {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      // Ollama streams by default: one JSON object per line.
+      return new Response(body.stream === false ? '{"done":true}' : '{"done":false}\n{"done":true}\n', { status: 200 });
+    }
+    if (path === '/api/ps') return new Response(JSON.stringify({ models: [{ name: 'm', context_length: 32768 }] }), { status: 200 });
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  assert.equal(await ollamaRunContext('http://127.0.0.1:11434/v1', 'm', f), 32768);
+  assert.equal(bodies[0].stream, false);
+});
