@@ -40,6 +40,7 @@ function useStepAside(): [RefObject<HTMLElement | null>, CSSProperties | undefin
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const el = ref.current;
+        // design-lint: allow reads the demo's open dialog to step aside, renders none
         const dlg = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].find((d) => !el?.contains(d) && d.getClientRects().length > 0);
         const r = dlg?.getBoundingClientRect();
         const next = el ? coachSpot({ width: el.offsetWidth, height: el.offsetHeight }, r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null, window.innerWidth, window.innerHeight) : null;

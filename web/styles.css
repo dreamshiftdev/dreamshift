@@ -698,8 +698,6 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 
 /* Welcome tour */
 .tour { position: fixed; inset: 0; z-index: 90; background: var(--bg); display: flex; flex-direction: column; overflow: auto; animation: td-fade var(--dur-slow) var(--ease) both; }
-/* Until the first settings read on a device that never showed this app, and under the tour while it loads (App.tsx bootCover). */
-.boot-cover { position: fixed; inset: 0; z-index: 89; background: var(--bg); display: grid; place-items: center; color: var(--ink-muted); }
 .tour-top { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px 0 max(28px, calc(8px + var(--mac-buttons))); min-height: 52px; position: relative; z-index: 1; pointer-events: none; }
 .tour-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--fs-sm); }
 .tour-logo { width: 18px; height: 18px; color: var(--ink); }
