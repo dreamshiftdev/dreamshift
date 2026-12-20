@@ -1,7 +1,7 @@
 // The one connector catalog and its connect flow (docs/connectors-catalog.md):
 //   GET  /api/connectors/catalog?q=&source=&kind=&category=&cursor=   the catalog page (connectorcatalog.ts); the
 //        person's own (our setups and the team's entries from their kit, `connected` from their connectors), an agent
-//        may read it. { total, facets: {source, kind, category}, featured, entries, next, indexing, warning? }
+//        may read it. { total, facets: {source, kind, category}, entries, next, indexing, warning? }
 //   POST /api/connectors/connect  { id, account?, email?, vars?, keys?, clientId?, clientSecret?, level?, app?, redirect? }
 //        → 200 { name, next: "done" } | { name, next: "signin", url?, loopback?, callbackScheme?, device?, command?, error? }
 //        → 400 { error, plan: {name, kind, keys, vars, missing}, missing: {keys, vars, clientId?} } when something is missing
@@ -32,7 +32,7 @@ import { connectorIndex, type Manifest } from '../connectorindex.ts';
 import { githubList, type GithubEntry } from '../connectorgithub.ts';
 import { popularityData, type PopularityLookup } from '../connectorpopularity.ts';
 import { catalogPage, catalogRows, wanted, type Catalog, type KitEntry, type MyConnector } from '../connectorcatalog.ts';
-import { featured, findPick, howOf, type Pick } from '../connectorpicks.ts';
+import { findPick, howOf, type Pick } from '../connectorpicks.ts';
 import { connectPrompt } from '../connectprompt.ts';
 import { NEW_CONNECTOR_NAME } from '../kit.ts';
 import { forgetPersonServers } from '../mcp.ts';
@@ -326,7 +326,7 @@ export function register(router: Router) {
       const query = { q: sp.get('q') ?? '', source: sp.get('source') ?? '', kind: sp.get('kind') ?? '', category: sp.get('category') ?? '', cursor: sp.get('cursor') ?? '' };
       const c = await catalogOf(w);
       res.setHeader('cache-control', 'no-store');
-      return json(res, 200, { ...catalogPage(c.catalog, query, c.indexing, featured()), ...(c.warning ? { warning: c.warning } : {}) });
+      return json(res, 200, { ...catalogPage(c.catalog, query, c.indexing), ...(c.warning ? { warning: c.warning } : {}) });
     }
     if (method !== 'POST') return false;
     // Adding a connector and storing its keys is the person's own click: an agent uses `taskdesk add` in its shell.

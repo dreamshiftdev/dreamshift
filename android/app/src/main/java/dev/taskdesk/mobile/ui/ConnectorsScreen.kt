@@ -381,7 +381,7 @@ fun ConnectorsScreen(
         error?.let { e -> item { Text(e, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } }
         codeSignIn?.let { (name, _, s) -> item { CodeSignInPanel(name, s) } }
         githubCode?.let { (_, s) -> item { GithubCodePanel(s) } }
-        // Connect a service: the whole catalog (Featured, search, filters, results, Paste an address or a manifest).
+        // Connect a service: the whole catalog (search, filters, results, Paste an address or a manifest).
         fun androidx.compose.foundation.lazy.LazyListScope.connectService() {
             item { Head(tr(SettingsTree.Connectors.CONNECT_SERVICE)) }
             catalogSection(

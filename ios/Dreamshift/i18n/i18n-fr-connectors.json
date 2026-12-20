@@ -1,7 +1,6 @@
 {
   "Search connectors": "Rechercher des connecteurs",
   "Paste an address or a manifest": "Coller une adresse ou un manifeste",
-  "Featured": "À la une",
   "Source##catalog": "Source",
   "Category": "Catégorie",
   "Clear filters": "Effacer les filtres",
@@ -26,7 +25,6 @@
   "Sign-in": "Connexion",
   "Search {n} connectors": "Rechercher parmi {n} connecteurs",
   "The MCP Registry is still loading on this server: the list grows by itself.": "Le registre MCP se charge encore sur ce serveur : la liste s’allonge d’elle-même.",
-  "Picked by Dreamshift from the most used MCP servers worldwide.": "Choisis par Dreamshift parmi les serveurs MCP les plus utilisés au monde.",
   "No connector matches these filters.": "Aucun connecteur ne correspond à ces filtres.",
   "Show {n} more": "Afficher {n} de plus",
   "{n} stars on GitHub": "{n} étoiles sur GitHub",

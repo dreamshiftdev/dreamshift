@@ -27,9 +27,6 @@ class CatalogRulesTest {
         val a = CatalogRules.parse(
             """
             {"total":20418,"facets":{"source":{"dreamshift":14,"team":1,"github":9000,"registry":11000},"kind":{"oauth":15210,"key":3100},"category":{"code":1240}},
-             "featured":[{"id":"linear","name":"linear","title":"Linear","about":"Issues","publisher":{"name":"Linear","domain":"linear.app"},
-               "icon":"/connectors/linear.svg","category":"tasks","source":"dreamshift","auth":{"kind":"oauth","keys":[]},"vars":[],
-               "accounts":false,"tools":23,"connected":["linear"],"featured":1}],
              "entries":[{"id":"com.example/maps","name":"maps","title":"Maps","about":"Places","publisher":null,"icon":null,"category":"data",
                "source":"github","stars":870,"auth":{"kind":"key","keys":[{"name":"MAPS_KEY","label":"API key","help":"Account › Keys","url":"https://example.com/keys"}]},
                "vars":[{"name":"REGION","label":"Region","required":true,"default":null}],"accounts":true,"tools":null,"connected":[],
@@ -39,8 +36,6 @@ class CatalogRulesTest {
         )
         assertEquals(20418, a.total)
         assertEquals(9000, a.facets.source["github"])
-        assertEquals("Linear", a.featured.single().title)
-        assertEquals(listOf("linear"), a.featured.single().connected)
         val e = a.entries.single()
         assertNull(e.publisher)
         assertNull(e.tools)
@@ -76,8 +71,6 @@ class CatalogRulesTest {
         assertNull(CatalogRules.sourceNote(gh.copy(source = "team")))
         // The sheet's one note: the entry's own, the source's, then No guarantee.
         assertEquals(listOf("Needs a paid plan", CatalogRules.sourceNote(gh), CatalogRules.noGuarantee()), CatalogRules.notes(gh.copy(note = "Needs a paid plan")))
-        // Featured leaves out what is connected.
-        assertEquals(listOf("a"), CatalogRules.featured(CatalogAnswer(featured = listOf(CatalogItem(id = "a"), CatalogItem(id = "b", connected = listOf("b"))))).map { it.id })
         assertTrue(CatalogRules.noGuarantee().startsWith("No guarantee"))
         // Chips: the facets' keys, known ones in order, then the rest by count; empty ones only while picked.
         val chips = CatalogRules.chips(mapOf("registry" to 5, "dreamshift" to 14, "github" to 0, "more" to 3), CatalogRules.SOURCES, setOf("github"))
@@ -200,7 +193,7 @@ class CatalogRulesTest {
 
     @Test fun demoAnswersTheCatalogAndConnect() {
         val first = CatalogRules.parse(Demo.handle("/api/connectors/catalog", "GET", null))
-        assertTrue(first.featured.isNotEmpty())
+        assertEquals("connected first, then the popularity order", "linear", first.entries.first().id)
         assertTrue(first.entries.none { it.source == "registry" })
         assertTrue(first.facets.source.getValue("registry") > 0)
         val searched = CatalogRules.parse(Demo.handle("/api/connectors/catalog?q=relay", "GET", null))

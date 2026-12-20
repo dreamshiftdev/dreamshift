@@ -6,8 +6,9 @@
 //             its stars, display name and owner avatar; a setup takes the stars of the GitHub entry of its repository,
 //             registry name, address or package
 //   pop       downloads, stars of other repositories and domain ranks (connectorpopularity.ts)
-// Every entry has a `popularity` from 0 to 1 (connectorpopularity.ts), never a bonus for being ours; a domain's reach
-// counts once, for its most used entry.
+// Every entry has a `popularity` from 0 to 1 (connectorpopularity.ts), never a bonus for being ours: mostly how much the
+// service behind it is used (its domain's reach, counted once, for its most used entry), a little its MCP server's own
+// stars and downloads.
 //
 // Order: without `q` and `source`: connected first, then setups, team and GitHub entries mixed by popularity;
 // registry-only entries never (they come with `source=registry`, or with `q` after all others). With `q`: the best
@@ -15,15 +16,14 @@
 // popularity. A registry entry that is the same server as a setup or a team entry (same address or package, or the
 // registry name a team file names) is left out, and so are entries Dreamshift cannot run (`unsupported`).
 // Facets count the entries that match `q` and the other two filters (a picked source still shows the counts of the
-// others); `facets.source` always has dreamshift, team, github and registry. `featured`: kit/featured.json in its
-// order, each item a setup id or a registry name (one a setup replaces is that setup), the first 10 that are there and
-// can run for this person (a setup for another computer, `platforms`, is skipped and the next one comes up).
+// others); `facets.source` always has dreamshift, team, github and registry. `topRows`: the most popular entries that
+// can run here (a setup for another computer, `platforms`, is skipped), for the short lists (connectorpicks.ts).
 import { score } from '../web/search.ts';
 import { iconPath } from './connectoricons.ts';
 import type { Manifest } from './connectorindex.ts';
 import { bareUrl, type GithubEntry } from './connectorgithub.ts';
 import { runsOn } from '../kit/lib/manifest.mjs';
-import { FEATURED_SIZE, hostOf, oneReachPerDomain, packageKey, popularityOf, rankOf, repoKey, trustedDomain, type Parts, type PopularityLookup } from './connectorpopularity.ts';
+import { hostOf, oneReachPerDomain, packageKey, popularityOf, rankOf, repoKey, trustedDomain, type Parts, type PopularityLookup } from './connectorpopularity.ts';
 
 export const PAGE_SIZE = 50;
 export const SOURCES = ['dreamshift', 'team', 'github', 'registry'] as const;
@@ -69,7 +69,6 @@ export type CatalogEntry = {
 export type CatalogAnswer = {
   total: number;
   facets: { source: Record<string, number>; kind: Record<string, number>; category: Record<string, number> };
-  featured: CatalogEntry[];
   entries: CatalogEntry[];
   next: string | null;
   indexing: boolean;
@@ -83,7 +82,7 @@ export type Row = {
   parts: Parts;
   outside: boolean;
   pkg: string | null;
-  /** It can run for this person (kit/lib/manifest.mjs `runsOn`): Featured leaves it out otherwise. */
+  /** It can run for this person (kit/lib/manifest.mjs `runsOn`): the short lists (`topRows`) leave it out otherwise. */
   here: boolean;
 };
 /** The rows of every entry, built once per input (the route keeps them while nothing changed). */
@@ -326,8 +325,14 @@ const byPopularity = (a: Row, b: Row) =>
   a.e.title.localeCompare(b.e.title, 'en', { sensitivity: 'base' }) ||
   a.e.id.localeCompare(b.e.id);
 
-/** One page of the catalog for a query. `featured`: kit/featured.json's items. */
-export function catalogPage(c: Catalog, query: CatalogQuery, indexing: boolean, featured: string[] = []): CatalogAnswer {
+/** The `n` most popular entries that can run here, in the catalog's default order without what is connected first:
+ *  setups, team and GitHub entries (never registry-only ones, which the default list leaves out too). */
+export function topRows(c: Catalog, n: number): Row[] {
+  return c.rows.filter((r) => r.here && !r.outside).sort(byPopularity).slice(0, n);
+}
+
+/** One page of the catalog for a query. */
+export function catalogPage(c: Catalog, query: CatalogQuery, indexing: boolean): CatalogAnswer {
   const q = (query.q ?? '').trim().slice(0, 200);
   const sources = list(query.source);
   const kinds = list(query.kind);
@@ -370,26 +375,9 @@ export function catalogPage(c: Catalog, query: CatalogQuery, indexing: boolean, 
       : Number(b.e.connected.length > 0) - Number(a.e.connected.length > 0) || byPopularity(a, b),
   );
   const offset = /^\d{1,7}$/.test(query.cursor ?? '') ? Number(query.cursor) : 0;
-  const first = !query.cursor || offset === 0;
-  const seen = new Set<Row>();
-  const picks =
-    first && !q
-      ? featured
-          .map((item) => c.find(item))
-          .filter((r): r is Row => {
-            // An item a source filter leaves out is left out here too; registry-only items stay (they were picked).
-            // One that cannot run for this person (a setup for another computer) is left out: the next one comes up.
-            if (!r || !r.here || seen.has(r) || (sources.length && !sources.includes(r.e.source)) || !kindOk(r) || !categoryOk(r)) return false;
-            seen.add(r);
-            return true;
-          })
-          .slice(0, FEATURED_SIZE)
-          .map((r) => r.e)
-      : [];
   return {
     total: hits.length,
     facets,
-    featured: picks,
     entries: hits.slice(offset, offset + PAGE_SIZE).map((r) => r.e),
     next: offset + PAGE_SIZE < hits.length ? String(offset + PAGE_SIZE) : null,
     indexing,

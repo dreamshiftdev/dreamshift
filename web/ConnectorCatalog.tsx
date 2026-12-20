@@ -1,5 +1,5 @@
-// The connector catalog on the Connectors page (docs/connectors-catalog.md, "The Connectors page"): Featured tiles, a
-// search over the whole catalog (/), one filter row (category chips, Source and Sign-in menus, with their counts), the
+// The connector catalog on the Connectors page (docs/connectors-catalog.md, "The Connectors page"): a search over the
+// whole catalog (/), one filter row (category chips, Source and Sign-in menus, with their counts), the
 // results grouped (popular or the search's results, then the official MCP Registry's), a detail sheet per entry (where
 // it comes from and "No guarantee", the same for every source) and one connect form built from the entry's manifest
 // (keys, values, account, an OAuth app's id and secret, the level), with "Do it for me" (the server's brief, GET
@@ -326,8 +326,6 @@ export function ConnectorCatalog({
 
   const groups = groupResults(list.entries, !!query);
   const first = loading && !page;
-  // What is connected is listed above the catalog already: Featured offers only what is left.
-  const featured = (list.page?.featured ?? []).filter((e) => !e.connected.length);
   const searchable = facets ? Object.values(facets.source).reduce((a, b) => a + b, 0) : 0;
 
   return (
@@ -357,24 +355,6 @@ export function ConnectorCatalog({
           </Button>
           {note && note.entry === (paste ?? "").trim() && <RowNoteLine note={note} />}
         </div>
-      )}
-      {(first || featured.length > 0) && !query && !filtersOn(filters) && (
-        <section className="cc-featured" aria-label={tr("Featured")}>
-          <div className="cc-fhead">
-            <span className="cc-fh">{tr("Featured")}</span>
-            <span className="cc-fwhy">{tr("Picked by Dreamshift from the most used MCP servers worldwide.")}</span>
-          </div>
-          <div className="cc-strip">
-            {first
-              ? Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="cc-tile sk" />)
-              : featured.map((e) => (
-                  <Button key={e.id} variant="ghost" className="cc-tile" onClick={() => setSheet({ e, form: !e.connected.length })} tip={e.about}>
-                    <Logo src={e.icon} title={e.title} big />
-                    <span className="cc-tile-name">{e.title}</span>
-                  </Button>
-                ))}
-          </div>
-        </section>
       )}
       <SearchField
         size="sm"
@@ -465,7 +445,7 @@ export function ConnectorCatalog({
   );
 }
 
-/** An entry's stars (its popularity), small and neutral. */
+/** An entry's GitHub stars, small and neutral. */
 function Stars({ n }: { n: number }) {
   const tr = useT();
   return (

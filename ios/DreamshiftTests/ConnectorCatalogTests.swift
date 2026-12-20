@@ -9,9 +9,6 @@ final class ConnectorCatalogTests: XCTestCase {
      "facets": {"source": {"dreamshift": 14, "team": 3, "github": 9120, "registry": 11281, "newsource": 4},
                 "kind": {"oauth": 15210, "key": 3100, "none": 900, "oauth-app": 40, "cimd": 3, "account": 3},
                 "category": {"code": 1240}},
-     "featured": [{"id": "linear", "name": "linear", "title": "Linear", "about": "Issues", "publisher": {"name": "Linear", "domain": "linear.app"},
-                   "icon": "/connectors/linear.svg", "category": "tasks", "source": "dreamshift", "stars": 1200,
-                   "auth": {"kind": "oauth", "keys": []}, "vars": [], "accounts": false, "tools": 23, "connected": ["linear"], "featured": 1}],
      "entries": [
        {"id": "linear", "name": "linear", "title": "Linear", "about": "Issues", "publisher": {"name": "Linear"}, "icon": null, "category": "tasks",
         "source": "dreamshift", "auth": {"kind": "oauth", "keys": []}, "vars": [], "accounts": false, "tools": null, "connected": ["linear"]},
@@ -34,8 +31,6 @@ final class ConnectorCatalogTests: XCTestCase {
         XCTAssertEqual(a.next, "50")
         XCTAssertTrue(a.indexing)
         XCTAssertNil(a.warning)
-        XCTAssertEqual(a.featured.first?.featured, 1)
-        XCTAssertEqual(a.featured.first?.stars, 1200)
         XCTAssertEqual(a.entries.count, 4)
         let maps = a.entries[1]
         XCTAssertEqual(maps.facet, "github")

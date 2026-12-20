@@ -6,7 +6,7 @@
 // (code name protected, server/vault.ts). A login that broke shows the service's reason; "Sign in again" opens
 // the provider's sign-in, which comes back to /oauth/cb/… and then to /?connectorLogin=…; a missing key is added right in
 // the row (Add key). Keys themselves live on Settings › Passwords and keys › Keys (docs/secrets.md). Below: the whole
-// catalog (ConnectorCatalog.tsx: Featured, search with /, filters, Connect with a form or "Do it for me"); remove one (menu).
+// catalog (ConnectorCatalog.tsx: search with /, filters, Connect with a form or "Do it for me"); remove one (menu).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ConnectAnswer, type ConnectorLevel, type LoginConnector, type LoginGroup, type LoginSecret, type LoginsPage } from './api.ts';
 import { ago } from './md.tsx';

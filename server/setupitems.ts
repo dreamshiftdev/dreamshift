@@ -3,7 +3,7 @@
 // cannot see: "skipped", and "done" with who did it (the setup agent or the person). The definitions and `resolve`
 // are pure (tested in setupitems.test.ts); the web draws them (web/SetupChecklist.tsx), and the setup agent gets the
 // open ones in its prompt (setupPrompt.ts) and ticks them with `POST /api/setup-items/<id>`.
-import { featuredPicks, setupPicks } from './connectorpicks.ts';
+import { popularPicks, setupPicks } from './connectorpicks.ts';
 import { APP_STORE, TESTFLIGHT_PUBLIC } from '../web/phoneapp.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,7 +43,7 @@ export type SetupItem = {
  *  stable files under these fixed names). The one way in for people: git clone + install.sh is SETUP.md's developer path. */
 /** The setup agent's steps for connectors: the services Dreamshift offers first and our setups (connectorpicks.ts). */
 function connectorsHow(): string {
-  const first = featuredPicks();
+  const first = popularPicks();
   const rest = setupPicks().filter((p) => !first.some((f) => f.add === p.add));
   const ids = [...first, ...rest].map((e) => `${e.title} = \`${e.add}\``).join(', ');
   return `Ask which services the person uses: one card with \`multi: true\`, the most used ones as options (${first.map((e) => e.title).join(', ')}), and an input field for others (more: ${rest.map((e) => e.title).join(', ')}, or any other service). Add each with the kit: \`taskdesk add <id>\`, ids: ${ids}; other services: \`taskdesk search <service>\`. Keys only through the key store (\`taskdesk secret set <NAME>\` on a command card with \`secret: true\`). Browser sign-ins: the Connectors page (Connect) or the server browser.`;
@@ -213,7 +213,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     about: 'GitHub, Linear, Google, Slack, Notion, … for every agent.',
     manual: { open: 'connectors', label: 'Open connectors', steps: ['Settings › Connectors', 'Click Connect next to a service; sign in, or paste its key into the hidden field.'] },
     agent: {
-      // Read when the brief is built: the featured services come from the registry index, which loads after start.
+      // Read when the brief is built: the popular services come from the registry index, which loads after start.
       get how() {
         return connectorsHow();
       },

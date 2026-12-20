@@ -855,7 +855,7 @@ if [ "${SHOTS_ONLY:-}" = models ]; then model_shots; kill %1 2>/dev/null || true
 # SHOTS_ONLY=connect: Settings › Connectors with Connect a service (the in-app demo's catalog).
 if [ "${SHOTS_ONLY:-}" = connect ]; then
   shot 91-connect-service 12 -demoApp 1 -demoLogins 1
-  # The catalog (ConnectorCatalogView.swift): Featured, search, filter chips and results; its outside sources behind
+  # The catalog (ConnectorCatalogView.swift): search, filter chips and results; its outside sources behind
   # Show N more; an entry's sheet with the key form (from the publisher), and one from an outside source.
   shot 91b-connect-catalog 14 -demoApp 1 -demoLogins 1 -demoCatalog 1
   shot 91c-connect-search 14 -demoApp 1 -demoLogins 1 -demoCatalogSearch e

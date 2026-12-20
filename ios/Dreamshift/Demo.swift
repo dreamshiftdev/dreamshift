@@ -678,16 +678,16 @@ enum Demo {
     /// GitHub's MCP Registry with their stars, and two of the official MCP Registry (they show only with a search).
     /// Icons for some, a letter for the rest.
     private static let catalogEntries: [Obj] = [
-        catalogEntry("linear", "Linear", "Issues, projects and cycles", publisher: ["name": "Linear", "domain": "linear.app"], icon: "/connectors/linear.svg", category: "tasks", source: "dreamshift", kind: "oauth", tools: 23, connected: ["linear"], featured: 1),
-        catalogEntry("notion", "Notion", "Pages and databases", publisher: ["name": "Notion", "domain": "notion.so"], icon: "/connectors/notion.svg", category: "work", source: "dreamshift", kind: "oauth", tools: 14, featured: 2),
-        catalogEntry("github", "GitHub", "Repositories, issues and pull requests", publisher: ["name": "GitHub", "domain": "github.com"], icon: "/connectors/github.svg", category: "code", source: "dreamshift", kind: "account", tools: 41, connected: ["github"], featured: 3),
-        catalogEntry("slack", "Slack", "Channels and messages", publisher: ["name": "Slack", "domain": "slack.com"], icon: "/connectors/slack.svg", category: "work", source: "dreamshift", kind: "oauth", tools: 12, featured: 4),
+        catalogEntry("linear", "Linear", "Issues, projects and cycles", publisher: ["name": "Linear", "domain": "linear.app"], icon: "/connectors/linear.svg", category: "tasks", source: "dreamshift", kind: "oauth", tools: 23, connected: ["linear"]),
+        catalogEntry("notion", "Notion", "Pages and databases", publisher: ["name": "Notion", "domain": "notion.so"], icon: "/connectors/notion.svg", category: "work", source: "dreamshift", kind: "oauth", tools: 14),
+        catalogEntry("github", "GitHub", "Repositories, issues and pull requests", publisher: ["name": "GitHub", "domain": "github.com"], icon: "/connectors/github.svg", category: "code", source: "dreamshift", kind: "account", tools: 41, connected: ["github"]),
+        catalogEntry("slack", "Slack", "Channels and messages", publisher: ["name": "Slack", "domain": "slack.com"], icon: "/connectors/slack.svg", category: "work", source: "dreamshift", kind: "oauth", tools: 12),
         catalogEntry("sentry", "Sentry", "Errors and performance", publisher: ["name": "Sentry", "domain": "sentry.io"], icon: "/connectors/sentry.svg", category: "code", source: "dreamshift", kind: "key", tools: 9,
                      keys: [["name": "SENTRY_TOKEN", "label": "Auth token", "help": "Sentry › Settings › Account › Auth tokens", "url": "https://sentry.io/settings/account/api/auth-tokens/"]]),
         catalogEntry("crm", "Example CRM", "The team’s customer records", publisher: ["name": "Example Inc.", "domain": "example.com"], category: "sales", source: "team", kind: "key", tools: 6,
                      keys: [["name": "CRM_API_KEY", "label": "API key", "help": "Example CRM › Settings › API"]], vars: [["name": "REGION", "label": "Region", "help": "eu or us", "required": true, "default": "eu"]], accounts: true),
-        catalogEntry("io.github.example/browser", "Browser", "Drive a web browser: open pages, click, fill forms", publisher: ["name": "Example Labs", "domain": "example.org"], category: "web", source: "github", kind: "none", tools: 21, stars: 21_400, featured: 5),
-        catalogEntry("com.example.weather/weather", "Weather", "Forecasts for any place", publisher: ["name": "Example Weather", "domain": "weather.example.com"], category: "data", source: "github", kind: "none", tools: 3, stars: 3_412, featured: 6,
+        catalogEntry("io.github.example/browser", "Browser", "Drive a web browser: open pages, click, fill forms", publisher: ["name": "Example Labs", "domain": "example.org"], category: "web", source: "github", kind: "none", tools: 21, stars: 21_400),
+        catalogEntry("com.example.weather/weather", "Weather", "Forecasts for any place", publisher: ["name": "Example Weather", "domain": "weather.example.com"], category: "data", source: "github", kind: "none", tools: 3, stars: 3_412,
                      runs: ["where": "remote", "host": "mcp.weather.example.com"]),
         catalogEntry("com.example.maps/maps", "Maps", "Places and routes", publisher: ["name": "Example Maps", "domain": "maps.example.com"], category: "data", source: "github", kind: "key", tools: 7, stars: 1_180,
                      keys: [["name": "MAPS_KEY", "label": "API key", "help": "Example Maps › Developer › Keys", "url": "https://maps.example.com/keys"]],
@@ -697,11 +697,10 @@ enum Demo {
     ] // i18n-ignore: demo data
 
     private static func catalogEntry(_ id: String, _ title: String, _ about: String, publisher: Obj, icon: String? = nil, category: String, source: String, kind: String,
-                                     tools: Int, stars: Int? = nil, keys: [Obj] = [], vars: [Obj] = [], accounts: Bool = false, connected: [String] = [], featured: Int? = nil,
+                                     tools: Int, stars: Int? = nil, keys: [Obj] = [], vars: [Obj] = [], accounts: Bool = false, connected: [String] = [],
                                      runs: Obj? = nil) -> Obj {
         var e: Obj = ["id": id, "name": id.split(separator: "/").last.map(String.init) ?? id, "title": title, "about": about, "publisher": publisher, "icon": icon.map { $0 as Any } ?? NSNull(),
                       "category": category, "source": source, "auth": ["kind": kind, "keys": keys], "vars": vars, "accounts": accounts, "tools": tools, "connected": connected]
-        if let featured { e["featured"] = featured }
         if let stars { e["stars"] = stars }
         e["runs"] = runs ?? NSNull()
         if source == "github" || source == "registry" { e["registryName"] = id }
@@ -709,8 +708,7 @@ enum Demo {
     }
 
     /// One catalog page as the server makes it (server/connectorcatalog.ts `catalogPage`): the official MCP Registry's
-    /// entries only with a search or when picked, after the others; facets over the search and the two other filters;
-    /// featured on the first page.
+    /// entries only with a search or when picked, after the others; facets over the search and the two other filters.
     private static func catalogPage(q: String, source: String, kind: String, category: String, cursor: String?) -> Obj {
         func list(_ s: String) -> Set<String> { Set(s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }) }
         let sources = list(source), kinds = list(kind), categories = list(category)
@@ -737,7 +735,7 @@ enum Demo {
         }
         let first = (cursor ?? "").isEmpty
         return ["total": hits.count, "facets": ["source": count("source", facet), "kind": count("kind", kindOf), "category": count("category") { $0["category"] as? String ?? "other" }],
-                "featured": first && text.isEmpty ? catalogEntries.filter { $0["featured"] != nil } : [Obj](), "entries": first ? hits : [Obj](), "next": NSNull(), "indexing": false]
+                "entries": first ? hits : [Obj](), "next": NSNull(), "indexing": false]
     }
 
     /// Built-in icons of the demo's catalog (copies of web/public/connectors/; Slack is left out: its row shows a letter).
