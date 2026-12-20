@@ -188,6 +188,8 @@ export const DE_CHAT: Record<string, string> = {
   // Chat: working lines, messages, toolbar
   'No message to reply to yet': 'Noch keine Nachricht zum Antworten',
   'Select text in one message first': 'Markiere zuerst Text in einer Nachricht',
+  'Quote': 'Zitieren',
+  'Reply quoting the selected text · ⌘L': 'Mit dem markierten Text als Zitat antworten · ⌘L',
   'That message is no longer in this chat': 'Diese Nachricht ist nicht mehr in diesem Chat',
   '1 new message': '1 neue Nachricht',
   '{n} new messages': '{n} neue Nachrichten',
