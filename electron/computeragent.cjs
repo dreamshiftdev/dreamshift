@@ -75,14 +75,17 @@ function onPath(name, env = process.env, exists = fs.existsSync, platform = proc
 /**
  * How a command runs in the person's shell. Windows: PowerShell 7 (pwsh) when it is there, else Windows PowerShell,
  * without the profile (a profile can prompt or be slow) and with UTF-8 both ways (else non-ASCII comes back garbled;
- * what is piped into a program gets no byte-order mark, which [Text.Encoding]::UTF8 would add in Windows PowerShell).
+ * what is piped into a program gets no byte-order mark, which [Text.Encoding]::UTF8 would add in Windows PowerShell),
+ * and plain text from PowerShell 7 (it colours error records, table headers and Select-String matches with ANSI escapes
+ * even when its output is a pipe, which reached the agent and the cards as raw escape codes; Windows PowerShell has no
+ * $PSStyle and writes plain text already).
  * When the last command fails, its program's exit code comes back (-Command alone turns every failure into 1).
  * Mac and Linux: the login shell, like the Mac's service (`$SHELL -lc`; bash when SHELL is not set).
  */
 function shellFor(platform, command, env = process.env, exists = fs.existsSync) {
   if (platform === 'windows') {
     const pwsh = onPath('pwsh', env, exists, 'win32');
-    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = New-Object System.Text.UTF8Encoding($false); ${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`;
+    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = New-Object System.Text.UTF8Encoding($false); if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }; ${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`;
     return { bin: pwsh || 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script] };
   }
   return { bin: env.SHELL || (platform === 'mac' ? '/bin/zsh' : '/bin/bash'), args: ['-lc', command] };

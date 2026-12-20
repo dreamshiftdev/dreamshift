@@ -29,6 +29,27 @@ test('Windows: PowerShell 7 when it is on the PATH, else Windows PowerShell; no 
   assert.deepEqual(with7.args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']);
   assert.match(with7.args[5], /OutputEncoding = \[System\.Text\.Encoding\]::UTF8; .*Get-Date\n/);
   assert.equal(a.shellFor('windows', 'Get-Date', env, () => false).bin, 'powershell.exe');
+  assert.match(with7.args[5], /if \(\$PSStyle\) \{ \$PSStyle\.OutputRendering = 'PlainText' \}; Get-Date\n/);
+});
+
+test('Windows: plain text back from PowerShell 7 and Windows PowerShell, no ANSI escapes, exit codes kept', { skip: !WIN }, () => {
+  const { spawnSync } = require('node:child_process');
+  // A table header, a Select-String match and an error record: PowerShell 7 colours all three by default.
+  const cases = [
+    { command: 'Get-ChildItem $env:SystemRoot\\win.ini | Format-Table Name', out: /Name\s+-+\s+win\.ini/, status: 0 },
+    { command: "'a b' | Select-String a", out: /^\s*a b\s*$/, status: 0 },
+    { command: 'Get-Item C:\\td-not-there', out: /Get-Item ?: Cannot find path/, status: 1 },
+  ];
+  for (const { command, out: want, status } of cases) {
+    // pwsh when it is on the PATH (GitHub's Windows runners have it), and Windows PowerShell.
+    for (const sh of [a.shellFor('windows', command), a.shellFor('windows', command, {}, () => false)]) {
+      const r = spawnSync(sh.bin, sh.args, { encoding: 'utf8', windowsHide: true });
+      const out = `${r.stdout}${r.stderr}`;
+      assert.doesNotMatch(out, /\x1b/, `${sh.bin} ${command}: ${JSON.stringify(out.slice(0, 200))}`);
+      assert.match(out, want, `${sh.bin} ${command}`);
+      assert.equal(r.status, status, `${sh.bin} ${command}`);
+    }
+  }
 });
 
 test('Mac and Linux: the login shell; bash (Linux) or zsh (Mac) when SHELL is not set', () => {
