@@ -3444,19 +3444,20 @@ export const Chat = memo(function Chat(props: {
       <div className="chat-row">
       <div className="chat-col" ref={colRef}>
       {selBtn && (
-        <button
-          type="button"
+        <Button
+          size="sm"
           className="sel-quote"
+          icon={<I.reply />}
           style={{ left: selBtn.x, top: selBtn.y }}
           // Keep the selection: a mousedown on a button would clear it before the click.
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             if (quoteSelectionRef.current()) setSelBtn(null);
           }}
-          data-tip={tr("Reply quoting the selected text · ⌘L")}
+          tip={tr("Reply quoting the selected text · ⌘L")}
         >
-          <I.reply /> {tr("Quote")}
-        </button>
+          {tr("Quote")}
+        </Button>
       )}
       {finding && (
         <ChatFind

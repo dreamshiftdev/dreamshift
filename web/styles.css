@@ -3035,8 +3035,3 @@ a.ib-at:hover { text-decoration: underline; }
 .tm-actions a.btn { text-decoration: none; }
 .sign-in-link-field { flex-basis: 100%; min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 
-
-/* Text selected in a message: the "Quote" button above it (Chat.tsx selBtn; ⌘L does the same). */
-.sel-quote { position: absolute; z-index: 25; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); box-shadow: var(--shadow-dialog); cursor: pointer; white-space: nowrap; }
-.sel-quote:hover { background: var(--surface-hover); }
-.sel-quote svg { width: 15px; height: 15px; }

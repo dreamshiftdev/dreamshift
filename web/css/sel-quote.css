@@ -1,0 +1,2 @@
+/* Text selected in a message: the "Quote" button above it (Chat.tsx selBtn; ⌘L does the same). */
+.sel-quote { position: absolute; z-index: var(--z-float); transform: translateX(-50%); background: var(--surface); box-shadow: var(--shadow-dialog); white-space: nowrap; }
