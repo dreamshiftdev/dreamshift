@@ -151,10 +151,9 @@ fun rowInk(first: Boolean, faint: Boolean = false): Color {
     return if (first) p.onInk.copy(alpha = if (faint) 0.72f else 1f) else if (faint) p.inkMuted else p.ink
 }
 
-/** The foot of every card (docs/cards.md "Card buttons"): a line, then the buttons in Material 3's card-action
- *  layout. `lead` puts the card's own actions first (the done card's Start and Archive); Question or instructions and
- *  Skip follow. They sit at the end of the row; when they do not fit in one row they stack at the card's full width
- *  (CardFootRow). */
+/** The foot of every card (docs/cards.md "Card buttons"): a line, then the buttons two by two across the card's width
+ *  (CardFootRow). `lead` puts the card's own actions first (the done card's Start and Archive); Question or
+ *  instructions and Skip follow. */
 @Composable
 fun CardFoot(onInstructions: (() -> Unit)?, onSkip: (() -> Unit)?, answer: Boolean = false, here: Boolean = false, line: Boolean = true, lead: (@Composable () -> Unit)? = null) {
     if (onInstructions == null && onSkip == null && lead == null) return
@@ -200,28 +199,37 @@ fun CardRemindChip(label: String, onClick: () -> Unit, enabled: Boolean = true) 
     )
 }
 
-/** The buttons of a card foot: in one row at the end when they fit, else one under the other at the full width (the
- *  first, the main action, on top). */
+/** The buttons of a card foot, two by two like the iPhone's (docs/cards.md "Card buttons"): a pair shares a row when
+ *  both fit side by side (the same width when each fits in half, else each its own width and the rest shared), else
+ *  each takes the row; a lone last button spans the row (Start · Archive, then Question or instructions). */
 @Composable
 fun CardFootRow(content: @Composable () -> Unit) {
     Layout(content, Modifier.fillMaxWidth()) { items, c ->
         val gap = 8.dp.roundToPx()
-        val loose = c.copy(minWidth = 0, minHeight = 0)
-        val wants = items.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val fits = wants.sum() + gap * (items.size - 1).coerceAtLeast(0) <= c.maxWidth
-        if (fits) {
-            val ps = items.map { it.measure(loose) }
-            val h = ps.maxOfOrNull { it.height } ?: 0
-            layout(c.maxWidth, h) {
-                var x = c.maxWidth - (ps.sumOf { it.width } + gap * (ps.size - 1).coerceAtLeast(0))
-                ps.forEach { pl -> pl.placeRelative(x, (h - pl.height) / 2); x += pl.width + gap }
+        val width = c.maxWidth
+        val ideal = items.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val rows = mutableListOf<List<Pair<Int, Int>>>() // (index, width)
+        var i = 0
+        while (i < items.size) {
+            if (i + 1 < items.size && ideal[i] + ideal[i + 1] + gap <= width) {
+                val half = (width - gap) / 2
+                val w0 = if (maxOf(ideal[i], ideal[i + 1]) <= half) half else ideal[i] + (width - gap - ideal[i] - ideal[i + 1]) / 2
+                rows += listOf(i to w0, i + 1 to width - gap - w0)
+                i += 2
+            } else {
+                rows += listOf(i to width)
+                i += 1
             }
-        } else {
-            val ps = items.map { it.measure(Constraints.fixedWidth(c.maxWidth)) }
-            val h = ps.sumOf { it.height } + gap * (ps.size - 1).coerceAtLeast(0)
-            layout(c.maxWidth, h) {
-                var y = 0
-                ps.forEach { pl -> pl.placeRelative(0, y); y += pl.height + gap }
+        }
+        val placed = rows.map { row -> row.map { (idx, w) -> items[idx].measure(Constraints.fixedWidth(w)) } }
+        val heights = placed.map { r -> r.maxOf { it.height } }
+        val total = heights.sum() + gap * (heights.size - 1).coerceAtLeast(0)
+        layout(width, total) {
+            var y = 0
+            placed.forEachIndexed { r, row ->
+                var x = 0
+                row.forEach { pl -> pl.placeRelative(x, y + (heights[r] - pl.height) / 2); x += pl.width + gap }
+                y += heights[r] + gap
             }
         }
     }

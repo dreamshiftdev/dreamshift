@@ -192,8 +192,7 @@ Every card that asks the person something has the decision stack's look (web `we
     width when each fits in half), a third below them across the width (Start · Archive, then Question or
     instructions); a pair that does not fit side by side (large text) takes a row each.
   - Android: Material 3, the main action a filled `Button`, every other one an `OutlinedButton`, icons in the standard
-    18 dp (`CardButton` / `CardFootRow` in `DecisionLook.kt`). At the end of the row when they fit, else one under the
-    other at the full width.
+    18 dp (`CardButton` / `CardFootRow` in `DecisionLook.kt`), laid out two by two across the card like the iPhone's.
   - Reminder and link chips belong to the content and sit above the foot's line (Android: `AssistChip`).
 - Proposals have no foot (Dreamshift asks, not the agent): every choice is a row, no ⋯ menu.
 - A **form** (`fields`) is a list of rows too, one per field: the label, the field itself to type into (one line, several
