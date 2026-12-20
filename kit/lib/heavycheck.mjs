@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HOOK_MAX, heavyGitHook, isHeavy } from './heavymatch.mjs';
+import { HOOK_MAX, heavyGitHook, heavyNodeScript, isHeavy } from './heavymatch.mjs';
 
 const inside = (f, roots) => !roots || roots.some((r) => f === r || f.startsWith(r + path.sep));
 
@@ -23,7 +23,7 @@ export function plainReader() {
   };
 }
 
-export const heavyCommand = (command, cwd) => isHeavy(command) || heavyGitHook(command, cwd, () => plainReader());
+export const heavyCommand = (command, cwd) => isHeavy(command) || heavyNodeScript(command, cwd, plainReader) || heavyGitHook(command, cwd, plainReader);
 
 if (process.argv[1] && (fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url) || process.argv[1].endsWith('heavycheck.mjs'))) {
   const [command = '', cwd = process.cwd()] = process.argv.slice(2);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-heavy-'));
@@ -68,6 +68,48 @@ test('light commands stay as they are', () => {
     'npm run testing-docs',
   ])
     assert.equal(isHeavy(c), false, c);
+});
+
+test('a Node wrapper takes a slot for its compiler, regardless of the script name', () => {
+  const cwd = fs.mkdtempSync(path.join(dir, 'node-'));
+  const script = path.join(cwd, 'check.mjs');
+  const cli = path.join(import.meta.dirname, '../kit/lib/heavycheck.mjs');
+  const check = (command: string, heavy: boolean) => {
+    assert.equal(!!heavyInput({ command }, 1, SCRIPT, cwd), heavy, command);
+    assert.equal(spawnSync(process.execPath, [cli, command, cwd]).status, heavy ? 0 : 1, command);
+  };
+  fs.writeFileSync(script, "const args = ['node_modules/typescript/bin/tsc', '--noEmit', '-p', '.'];\nconst result = spawnSync(process.execPath, args);");
+  check('node check.mjs', true);
+  check('node check.mjs --help', false);
+  check('echo node check.mjs', false);
+  assert.equal(heavyInput({ command: 'node check.mjs' }, 0, SCRIPT, cwd), null);
+  fs.renameSync(script, path.join(cwd, 'worker.mjs'));
+  check('node "./worker.mjs"', true);
+  check('node check.mjs', false);
+  fs.writeFileSync(script, "spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit']);");
+  check('node check.mjs', true);
+  fs.writeFileSync(script, "spawnSync(process.execPath, ['report.js', 'tsc']);");
+  check('node check.mjs', false);
+  fs.writeFileSync(script, `console.log("spawnSync('tsc', ['--noEmit'])");`);
+  check('node check.mjs', false);
+  fs.writeFileSync(script, "spawnSync('tsc', ['--watch']);");
+  check('node check.mjs', false);
+  fs.writeFileSync(script, "// spawnSync('tsc', ['--noEmit']);\nconsole.log('tsc'); spawnSync(process.execPath, ['--test', 'sum.test.mjs']);");
+  check('node check.mjs', false);
+});
+
+test('Node wrapper checks stay in the working directory and never evaluate the script', () => {
+  const cwd = fs.mkdtempSync(path.join(dir, 'local-'));
+  const outside = path.join(dir, 'outside.cjs');
+  const source = "require('fs').writeFileSync('ran', 'yes'); spawnSync('tsc', ['--noEmit']);";
+  fs.writeFileSync(outside, source);
+  fs.symlinkSync(outside, path.join(cwd, 'link.cjs'));
+  fs.writeFileSync(path.join(cwd, 'large.cjs'), source + ' '.repeat(65536));
+  for (const file of ['link.cjs', '../outside.cjs', 'large.cjs'])
+    assert.equal(heavyInput({ command: 'node ' + file }, 1, SCRIPT, cwd), null, file);
+  fs.writeFileSync(path.join(cwd, 'local.cjs'), source);
+  assert.ok(heavyInput({ command: 'node local.cjs' }, 1, SCRIPT, cwd));
+  assert.ok(!fs.existsSync(path.join(cwd, 'ran')));
 });
 
 test('slots: a quarter of the cores by default, the env sets or turns it off', () => {
@@ -325,6 +367,20 @@ test('slot script in a folder of another owner (like the server one, made by roo
 // Codex and the ACP agents (agy): no hook can change their command, so their shell reads kit/bin/heavy-env (BASH_ENV).
 const ENVFILE = path.join(import.meta.dirname, '..', 'kit', 'bin', 'heavy-env');
 const engineEnv = (task: string, slots = '1') => ({ BASH_ENV: ENVFILE, TASKDESK_HEAVY_SLOTS: slots, TASKDESK_TASK: task, TD_HEAVY_HELD: '' });
+
+test('heavy-env also checks Node wrappers whose name says nothing about the tool', { skip: !hasFlock }, () => {
+  const cwd = fs.mkdtempSync(path.join(dir, 'env-node-'));
+  const file = path.join(cwd, 'worker.mjs');
+  const run = () => execFileSync('bash', ['--norc', '-c', 'node worker.mjs'], { cwd, env: { ...process.env, ...engineEnv('abababab') }, encoding: 'utf8' });
+  const report = "console.log(process.env.TD_HEAVY_HELD || 'free');";
+  fs.writeFileSync(file, report);
+  assert.equal(run().trim(), 'free');
+  const bin = path.join(cwd, 'node_modules/typescript/bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'tsc'), report);
+  fs.writeFileSync(file, "import { execFileSync } from 'node:child_process'; execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit'], { stdio: 'inherit' });");
+  assert.equal(run().trim(), '1');
+});
 
 test('heavy-env (BASH_ENV): a heavy bash -c waits for a slot, keeps its exit code, light ones and nested shells run at once', { skip: !hasFlock }, async () => {
   const first = sh('vitest() { sleep 1.5; echo first; }; vitest run', engineEnv('cccccccc'));

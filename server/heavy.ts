@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { HookCallbackMatcher } from '@anthropic-ai/claude-agent-sdk';
 import { sq } from './places.ts';
 import { clip } from '../web/imagerefs.ts';
-import { HOOK_MAX, heavyGitHook as gitHook, isHeavy } from '../kit/lib/heavymatch.mjs';
+import { HOOK_MAX, heavyGitHook as gitHook, heavyNodeScript, isHeavy } from '../kit/lib/heavymatch.mjs';
 
 export const HEAVY_DIR = process.env.TASKDESK_HEAVY_DIR || '/run/lock/taskdesk-heavy';
 
@@ -29,18 +29,18 @@ export function heavySlots(env: NodeJS.ProcessEnv = process.env, cpus = os.avail
 
 export { isHeavy, hooksPathOf } from '../kit/lib/heavymatch.mjs';
 
-/** Does this command run a git commit or push whose hook runs a heavy command (in `cwd`, or after its own `cd`)? The
- *  service reads the repo's files through readTextSafe as whoever owns the folder. */
-export function heavyGitHook(command: string, cwd?: string): boolean {
-  return gitHook(command, cwd, (dir: string) => {
-    let uid: number;
-    try {
-      uid = fs.statSync(dir).uid;
-    } catch {
-      return null;
-    }
+// Both git hooks and Node wrappers use bounded reads as the owner of the working directory.
+function readerFor(dir: string) {
+  try {
+    const uid = fs.statSync(dir).uid;
     return (f: string, roots?: string[]) => readTextSafe(f, { uid, maxBytes: HOOK_MAX, roots });
-  });
+  } catch {
+    return null;
+  }
+}
+
+export function heavyGitHook(command: string, cwd?: string): boolean {
+  return gitHook(command, cwd, readerFor);
 }
 
 /** The slot script every person's user can read: the server kit's copy, else this checkout's. */
@@ -83,7 +83,7 @@ export const HEAVY_TIMEOUT_MS = 600_000;
 export function heavyInput(input: Record<string, unknown>, slots = heavySlots(), script?: string, cwd?: string): Record<string, unknown> | null {
   const command = typeof input.command === 'string' ? input.command : '';
   if (!slots || !command || /(?:^|[\s/])heavy-slot\b/.test(command)) return null;
-  if (!isHeavy(command) && !heavyGitHook(command, cwd)) return null;
+  if (!isHeavy(command) && !heavyNodeScript(command, cwd, readerFor) && !heavyGitHook(command, cwd)) return null;
   const background = input.run_in_background === true;
   return {
     ...input,

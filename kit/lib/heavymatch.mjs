@@ -22,6 +22,46 @@ export function isHeavy(command) {
     .some((part) => HEAVY.test(part) && !/^\s*(?:echo|printf|cat|grep|rg|git\s+(?:log|show|diff|grep|commit))\b/.test(part) && !LIGHT.test(part));
 }
 
+// A direct Node wrapper can start a compiler without naming it on the command line.
+// Inspect only simple literal arguments (inline or in a local const). Never run the
+// script, follow imports or guess the cost from its filename.
+export function heavyNodeScript(command, cwd, readerFor) {
+  if (!cwd || LIGHT.test(command)) return false;
+  const script = /^\s*node\s+(['"]?)((?:\.\/)?(?:[\w.-]+\/)*[\w.-]+\.[cm]?js)\1(?=\s|$|[;&|])/.exec(command)?.[2];
+  if (!script || script.split('/').includes('..')) return false;
+  let source;
+  try {
+    const root = fs.realpathSync(cwd);
+    const file = path.join(root, script);
+    if (!fs.lstatSync(file).isFile()) return false;
+    source = readerFor(root)?.(file, [root]);
+  } catch {
+    return false;
+  }
+  if (!source) return false;
+
+  // Leave plain argument strings intact, but ignore comments and examples in strings.
+  const code = source.replace(/'[^'\n]*'|"[^"\n]*"|`[^`]*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    (text) => /^['"][\w./:=@-]+['"]$/.test(text) ? text : ' ');
+  const arrays = new Map();
+  for (const [, name, args] of code.matchAll(/\bconst\s+(\w+)\s*=\s*\[([^\]]*)\]/g)) arrays.set(name, args);
+  const calls = /\b(?:spawn|execFile)(?:Sync)?\s*\(\s*(process\.execPath|['"][\w./-]+['"])\s*,\s*(?:\[([^\]]*)\]|(\w+)\s*(?=[,)]))/g;
+  for (const [, exe, inline, name] of code.matchAll(calls)) {
+    const args = inline ?? arrays.get(name);
+    if (args === undefined) continue;
+    const words = args.split(',').map((arg) => arg.trim()).filter(Boolean);
+    if (!words.every((word) => /^['"][\w./:=@-]+['"]$/.test(word))) continue;
+    const argv = words.map((word) => word.slice(1, -1));
+    const bin = exe === 'process.execPath' ? 'node' : path.basename(exe.slice(1, -1));
+    if (bin !== 'node') argv.unshift(bin);
+    if (!argv.length) continue;
+    argv[0] = path.basename(argv[0]);
+    const line = argv.join(' ');
+    if (HEAVY.exec(line)?.index === 0 && !LIGHT.test(line)) return true;
+  }
+  return false;
+}
+
 // `git commit` and `git push` run the repo's pre-commit / pre-push hook, and those often run the type check and the
 // tests (husky). The commit message or branch name says nothing about that, so the hook file decides: a commit or push
 // counts as heavy when its hook runs a heavy command. `--no-verify` (and `commit -n`) skip the hooks.
