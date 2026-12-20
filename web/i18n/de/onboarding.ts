@@ -1134,4 +1134,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Nothing is lost. When you open Dreamshift again, the setup goes on here.": "Nichts geht verloren. Wenn du Dreamshift wieder öffnest, geht die Einrichtung hier weiter.",
   "Continue setup": "Einrichtung fortsetzen",
   "Pause the setup: it goes on here when you open Dreamshift again (esc)": "Einrichtung pausieren: Sie geht hier weiter, wenn du Dreamshift wieder öffnest (esc)",
+  "Finish setup later?": "Einrichtung später fertig machen?",
+  "Your agents can’t start until a server is set up. Setup stays on your checklist.": "Deine Agents können erst starten, wenn ein Server eingerichtet ist. Die Einrichtung bleibt auf deiner Checkliste.",
+  "Keep going": "Weitermachen",
 };

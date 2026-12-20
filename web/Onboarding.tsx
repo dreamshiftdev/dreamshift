@@ -25,7 +25,8 @@ import { ImportComputer, type ImportControls } from './ImportComputer.tsx';
 import { ImportSessions } from './ImportSessions.tsx';
 import { tourButton } from './importcomputer.ts';
 import { rowsOf } from './sessionpick.ts';
-import { isTyping } from './typing.ts';
+import { inOverlay, isTyping } from './typing.ts';
+import { useConfirm } from './ConfirmDialog.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { MascotFace } from './Logo.tsx';
 import { ConnectGithub } from './TourGithub.tsx';
@@ -284,6 +285,12 @@ export function Onboarding({
     setPaused(true);
     window.close();
   }, []);
+  // It asks first: Keep going is the default (Esc), Finish later takes Enter or ⌘↵.
+  const [confirmUi, ask] = useConfirm();
+  const askPause = useCallback(async () => {
+    const yes = await ask({ title: tr('Finish setup later?'), body: tr('Your agents can’t start until a server is set up. Setup stays on your checklist.'), action: tr('Finish later'), cancel: tr('Keep going'), stay: true });
+    if (yes) pause();
+  }, [ask, pause, tr]);
   const resume = useCallback(() => {
     setPaused(false);
     if (ctx) setFlow(begin(ctx));
@@ -426,7 +433,7 @@ export function Onboarding({
 
   // "Finish later" (top right, Esc): a pause in the server phase, else setup closes and no agent starts.
   const laterDoes = at && ctx ? finishLater(at, ctx) : undefined;
-  const later = !laterDoes || paused ? undefined : laterDoes === 'pause' ? pause : () => finish(laterDoes);
+  const later = !laterDoes || paused ? undefined : laterDoes === 'pause' ? () => void askPause() : () => finish(laterDoes);
 
   // ---- the footer of the screen shown
   const first = suggestedName;
@@ -458,6 +465,8 @@ export function Onboarding({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { at: cur, foot: f, later: lt, welcomeShown, paused: isPaused } = keys.current;
+      // An open dialog (the Finish later question) takes its own keys: Esc, Enter, Tab.
+      if (inOverlay(e)) return;
       if (welcomeShown || isPaused) {
         e.stopPropagation();
         footKey(e, f);
@@ -562,6 +571,7 @@ export function Onboarding({
     return (
       <SetupFrame phases={phases} later={laterProp}>
         <ServerWizard flow={flow} ctx={ctx} go={go} jump={jumpTo} back={goBack} />
+        {confirmUi}
       </SetupFrame>
     );
   }

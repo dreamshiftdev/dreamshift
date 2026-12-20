@@ -17,7 +17,7 @@ import { serverText, useT, useTN } from './i18n.ts';
 import { pastedJoin } from './joinpaste.ts';
 import { ProviderLogo } from './providerlogos.tsx';
 import { helpPrompt, setupAgentPrompt, troubleshootProgressPrompt } from './setupprompt.ts';
-import { isTyping } from './typing.ts';
+import { inOverlay, isTyping } from './typing.ts';
 import { RENT, KEY_SETUP, company, recommendedHost, inEurope, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 import { setupApp, type CreateView, type PhoneJoin, type SetupModel, type SetupProvider } from './setupapp.ts';
 import { QrCode } from './QrCode.tsx';
@@ -1131,6 +1131,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
     const onKey = (e: KeyboardEvent) => {
       const { screen: s } = keysRef.current;
       if (!s) return;
+      // An open dialog over the setup (the Finish later question) takes its own keys.
+      if (inOverlay(e)) return;
       e.stopPropagation();
       if (e.key === 'Escape' && isTyping(e)) {
         e.preventDefault();
