@@ -25,9 +25,11 @@ const MONTHS: [RegExp, number][] = [
   [/^nov(ember)?$/, 10],
   [/^(dec(ember)?|dez(ember)?)$/, 11],
 ];
-export const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, couple: 2, few: 3 };
+// German "one" in the forms a unit asks for (in einer Woche, in einem Monat, eine Stunde), the longer forms first: the
+// reader takes the first that fits, and "eine" followed by "m" is one minute.
+export const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, couple: 2, few: 3, einem: 1, einen: 1, einer: 1, eine: 1, ein: 1 };
 const PARTS: Record<string, [number, number]> = {
-  morning: [9, 0], morgens: [9, 0], noon: [12, 0], mittag: [12, 0], lunch: [12, 0], afternoon: [14, 0], nachmittag: [14, 0],
+  morning: [9, 0], morgens: [9, 0], früh: [9, 0], noon: [12, 0], mittag: [12, 0], lunch: [12, 0], afternoon: [14, 0], nachmittag: [14, 0],
   evening: [18, 0], eod: [18, 0], abend: [18, 0], abends: [18, 0], tonight: [18, 0], night: [20, 0],
   // Midnight ends the day it names, like "tonight at 12": hour 24 is 0:00 of the next day.
   midnight: [24, 0], mitternacht: [24, 0],

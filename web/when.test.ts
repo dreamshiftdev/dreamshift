@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { parseWhen, remindAtOf, suggestWhen, whenText } from './when.ts';
+import { translate } from './i18n.ts';
 
 // Friday 20 Nov 2026, 12:08 local time.
 const NOW = new Date(2026, 10, 20, 12, 8).getTime();
@@ -131,6 +132,18 @@ test('days and parts of the day', () => {
   for (const s of ['midnight', 'at midnight', 'tonight at midnight', 'midnight tonight', 'mitternacht']) assert.equal(parseWhen(s, NOW), d(2026, 11, 21, 0), s);
   for (const s of ['tomorrow midnight', 'tomorrow at midnight', 'midnight tomorrow']) assert.equal(parseWhen(s, NOW), d(2026, 11, 22, 0), s);
   assert.equal(parseWhen('midnight', d(2026, 11, 20, 23, 30)), d(2026, 11, 21, 0));
+});
+
+test('German: the rows the reminder dialog lists are read when typed ("Morgen früh", "In einer Woche")', () => {
+  for (const key of ['In 1 hour', 'In 3 hours', 'This evening', 'Tomorrow evening', 'Tomorrow morning', 'Monday morning', 'In one week']) {
+    const at = parseWhen(key, NOW);
+    assert.ok(at !== null, key);
+    assert.equal(parseWhen(translate('de', key), NOW), at, translate('de', key));
+  }
+  // The same words with another day or unit: "früh" is the morning, "ein" in its forms is one.
+  assert.equal(parseWhen('dienstag früh', NOW), d(2026, 11, 24));
+  assert.equal(parseWhen('in einer stunde', NOW), NOW + H);
+  assert.equal(parseWhen('in einem monat', NOW), d(2026, 12, 20, 12, 8));
 });
 
 test('a named day, part of day and clock have the same meaning in either order', () => {
