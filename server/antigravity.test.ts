@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { until } from './testuntil.ts';
-import { Acp, BRIDGE, acpErrorMessage, Updates, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, isReadOnlyPermission, permissionCall, readOnlyPermission, rejectPermission, bridgeServer, parseAgyWarning, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
+import { Acp, BRIDGE, acpErrorMessage, unwrapJsonError, Updates, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, isReadOnlyPermission, permissionCall, readOnlyPermission, rejectPermission, bridgeServer, parseAgyWarning, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
 
 test('parseModels reads the id and label lines of agy models', () => {
   const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
@@ -645,4 +645,16 @@ test('acpErrorMessage adds the agent\'s own words to a bare internal error', () 
   assert.equal(acpErrorMessage({ message: 'Bad request', data: { details: 'Bad request: model not found' } }), 'Bad request: model not found');
   // Bounded.
   assert.equal(acpErrorMessage({ message: 'Internal error', data: { details: 'x'.repeat(2000) } }).length, 500);
+});
+
+test('acpErrorMessage reads the message out of an API error passed on as JSON (Gemini CLI)', () => {
+  const google = JSON.stringify({ error: { code: 403, message: 'Permission denied on the service.', status: 'PERMISSION_DENIED', details: [{ reason: 'ACCESS_DENIED' }] } }, null, 1);
+  assert.equal(acpErrorMessage({ message: JSON.stringify({ error: { message: google } }) }), '403 Permission denied on the service.');
+  assert.equal(acpErrorMessage({ message: 'Internal error', data: { details: google } }), 'Internal error: 403 Permission denied on the service.');
+  assert.equal(unwrapJsonError('{"message":"quota exceeded"}'), 'quota exceeded');
+  assert.equal(unwrapJsonError('{"error":{"code":429,"message":"429 Too many requests"}}'), '429 Too many requests');
+  // Not JSON, broken JSON or JSON without a message: unchanged.
+  assert.equal(unwrapJsonError('Rate limited'), 'Rate limited');
+  assert.equal(unwrapJsonError('{"error": {"code": 403, "mess'), '{"error": {"code": 403, "mess');
+  assert.equal(unwrapJsonError('{"error":{"code":500}}'), '{"error":{"code":500}}');
 });

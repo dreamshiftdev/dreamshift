@@ -196,12 +196,34 @@ export const acpExited = (e: unknown): boolean => !!(e as { exited?: unknown } |
  *  ("Internal error" from Qwen Code and Gemini CLI, with the API's answer in `data.details`). Bounded, no control
  *  characters (pure, tested). */
 export function acpErrorMessage(error: { message?: unknown; data?: unknown } | null | undefined): string {
-  const clean = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
+  const clean = (v: unknown) => (typeof v === 'string' ? unwrapJsonError(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
   const message = clean(error?.message) || 'ACP error';
   const data = error?.data as { details?: unknown; message?: unknown } | string | null | undefined;
   const details = typeof data === 'string' ? clean(data) : clean(data?.details) || clean(data?.message);
   const text = details && !message.includes(details) && !details.includes(message) ? `${message}: ${details}` : details.includes(message) ? details : message;
   return text.length > 500 ? `${text.slice(0, 499)}…` : text;
+}
+
+/** An API's error answer passed on as JSON text (Gemini CLI hands over Google's `{"error":{"message":"{\n \"error\":
+ *  {\"code\": 403, …}}"}}`, the inner one encoded again): its innermost message, with the HTTP code in front when the
+ *  answer names one ("403 Permission denied on the service."). Any other text stays as it is (pure, tested). */
+export function unwrapJsonError(text: string): string {
+  let v = text.trim();
+  let code: unknown;
+  for (let i = 0; i < 4 && v.startsWith('{'); i++) {
+    let o: { error?: unknown; message?: unknown; code?: unknown } | null;
+    try {
+      o = JSON.parse(v);
+    } catch {
+      break;
+    }
+    const e = (o && typeof o.error === 'object' && o.error ? o.error : o) as { message?: unknown; code?: unknown } | null;
+    if (typeof e?.code === 'number') code = e.code;
+    if (typeof e?.message !== 'string' || !e.message.trim()) break;
+    v = e.message.trim();
+  }
+  if (v === text.trim()) return text;
+  return typeof code === 'number' && !v.startsWith(String(code)) ? `${code} ${v}` : v;
 }
 
 /** A minimal ACP client over a child's stdio (agy, and every agent of the acp engine, acpagents.ts). Requests from the
