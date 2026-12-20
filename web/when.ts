@@ -168,6 +168,81 @@ function labelFor(s: string, at: number, now: Date) {
   return full ?? cap(s.replace(/(\d) ?(am|pm)\b/g, (_, d, ap) => `${d} ${ap.toUpperCase()}`));
 }
 
+// ── A suggestion's row in the app's language. The label itself stays English: parseWhen reads it back, so a row sets
+// the time its label names. Only the text on the row is translated.
+
+/** "In 2 hours", "In a week": one text per unit, so each language has its own words. */
+function inText(n: number, unit: string, tr: Tr, locale: string): string | null {
+  const shown = new Intl.NumberFormat(locale).format(n);
+  switch (unit) {
+    case 'minute': return n === 1 ? tr('In 1 minute') : tr('In {n} minutes', { n: shown });
+    case 'hour': return n === 1 ? tr('In 1 hour') : tr('In {n} hours', { n: shown });
+    case 'day': return n === 1 ? tr('In 1 day') : tr('In {n} days', { n: shown });
+    case 'week': return n === 1 ? tr('In 1 week') : tr('In {n} weeks', { n: shown });
+    case 'month': return n === 1 ? tr('In 1 month') : tr('In {n} months', { n: shown });
+  }
+  return null;
+}
+
+function dayText(name: string, tr: Tr): string {
+  switch (name) {
+    case 'Monday': return tr('Monday');
+    case 'Tuesday': return tr('Tuesday');
+    case 'Wednesday': return tr('Wednesday');
+    case 'Thursday': return tr('Thursday');
+    case 'Friday': return tr('Friday');
+    case 'Saturday': return tr('Saturday');
+    default: return tr('Sunday');
+  }
+}
+
+/** A phrase of the autocomplete ("Tomorrow evening", "Friday", "Next Friday", "This weekend"); null for any other text. */
+function phraseText(phrase: string, tr: Tr): string | null {
+  switch (phrase) {
+    case 'Tomorrow': return tr('Tomorrow');
+    case 'Tonight': return tr('Tonight');
+    case 'Day after tomorrow': return tr('Day after tomorrow');
+    case 'Next week': return tr('Next week');
+    case 'Next month': return tr('Next month');
+    case 'This weekend': return tr('This weekend');
+    case 'This morning': return tr('This morning');
+    case 'This afternoon': return tr('This afternoon');
+    case 'This evening': return tr('This evening');
+    case 'Tomorrow morning': return tr('Tomorrow morning');
+    case 'Tomorrow afternoon': return tr('Tomorrow afternoon');
+    case 'Tomorrow evening': return tr('Tomorrow evening');
+  }
+  const m = phrase.match(new RegExp(`^(Next )?(${DAY_NAMES.join('|')})(?: (${PART_NAMES.join('|')}))?$`));
+  if (!m || (m[1] && m[3])) return null;
+  const day = dayText(m[2], tr);
+  if (m[1]) return tr('Next {day}', { day });
+  return m[3] === 'morning' ? tr('{day} morning', { day }) : m[3] === 'afternoon' ? tr('{day} afternoon', { day }) : m[3] === 'evening' ? tr('{day} evening', { day }) : day;
+}
+
+/** The text of a suggestion's row (suggestWhen) in the app's language: "In 2 hours" is "Dans 2 heures", "Friday 3 PM"
+ *  "Vendredi 15:00". `locale`: the UI language's locale; without one (English) the label shows as it is. A label that
+ *  is the person's own text ("Dec 24") stays as typed. */
+export function suggestionText(label: string, tr: Tr = plain, locale?: string): string {
+  if (!locale) return label;
+  const rel = label.match(/^In (\S+) (minute|hour|day|week|month)s?$/);
+  if (rel) {
+    const n = NUMBERS[rel[1]] ?? Number(rel[1]);
+    const text = Number.isFinite(n) ? inText(n, rel[2], tr, locale) : null;
+    if (text) return text;
+  }
+  // A clock at the end: "3 PM", "Friday 3 PM", "Friday 14:00"; a bare hour ("Tomorrow evening 7") stays a number.
+  const clock = label.match(/(?:^| )(\d{1,2})(?::(\d{2}))?(?: (AM|PM))?$/);
+  const phrase = clock ? label.slice(0, clock.index).trim() : label;
+  const text = phrase ? phraseText(phrase, tr) : '';
+  if (text === null || (!clock && !text)) return label;
+  let time = '';
+  if (clock) {
+    const hour = clock[3] ? (Number(clock[1]) % 12) + (clock[3] === 'PM' ? 12 : 0) : Number(clock[1]);
+    time = clock[2] || clock[3] ? new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(2000, 0, 1, hour, Number(clock[2] ?? 0))) : clock[1];
+  }
+  return cap([text, time].filter(Boolean).join(' '));
+}
+
 // ── An agent's suggested reminder time (a "remind" next step or option on a card): "+2h", "+30m", "+3d", "+1w", an
 // ISO 8601 time ("2026-11-24T09:00:00+01:00"), or anything parseWhen reads ("tomorrow 9:00", "mon 9am"). Relative
 // values count from `nowMs` (the click), so a card that waited a day still means "2 hours from now". Shared by the

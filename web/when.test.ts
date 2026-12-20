@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { parseWhen, remindAtOf, suggestWhen, whenText } from './when.ts';
+import { parseWhen, remindAtOf, suggestionText, suggestWhen, whenText } from './when.ts';
+import { langLocale, translate } from './i18n.ts';
 
 // Friday 20 Nov 2026, 12:08 local time.
 const NOW = new Date(2026, 10, 20, 12, 8).getTime();
@@ -333,6 +334,24 @@ test('autocomplete: short forms complete, unclear input lists every reading', ()
   assert.deepEqual(labels('3pm'), ['3 PM']);
   assert.deepEqual(labels('dec 24'), ['Dec 24']);
   assert.deepEqual(labels('banana'), []);
+});
+
+test('a suggestion row reads in the app language ("In 2 hours" is "Dans 2 heures", "2 PM" is "14:00"); the label stays English', () => {
+  const rows = (lang: 'de' | 'es' | 'fr', q: string) => suggestWhen(q, NOW).map((s) => suggestionText(s.label, (k, v) => translate(lang, k, v), langLocale(lang)));
+  assert.deepEqual(rows('fr', '2').slice(0, 6), ['Dans 2 heures', 'Dans 2 jours', 'Dans 2 semaines', 'Dans 2 mois', 'Dans 2 minutes', '14:00']);
+  assert.equal(rows('de', 'fri 3')[0], 'Freitag 15:00');
+  assert.deepEqual(rows('es', 'tom'), ['Mañana por la mañana', 'Mañana a primera hora de la tarde', 'Mañana por la tarde']);
+  assert.deepEqual(rows('fr', 'next fr'), ['Vendredi prochain']);
+  // No row stays as its English label, whatever is typed; a row that is the person's own text stays as typed.
+  for (const lang of ['de', 'es', 'fr'] as const) {
+    for (const q of ['2', '2d', 'a w', '1.5 h', 'tom', 'fri 3', 'next', 'next fr', '3pm', 'tonight 9', 'this', 'day after', 'sat', 'this we', '14', 'in two days']) {
+      const labels = suggestWhen(q, NOW).map((s) => s.label);
+      rows(lang, q).forEach((row, i) => /[a-z]/i.test(labels[i]) && assert.notEqual(row, labels[i], `${lang} ${q}`));
+    }
+    assert.deepEqual(rows(lang, 'dec 24'), ['Dec 24']);
+  }
+  // English shows the label, and the label is what parseWhen reads back.
+  assert.deepEqual(suggestWhen('2', NOW).map((s) => suggestionText(s.label)), suggestWhen('2', NOW).map((s) => s.label));
 });
 
 test('every suggestion label names the time it sets', () => {
