@@ -103,6 +103,31 @@ export function splitDiff(diff: string): FileDiff[] {
   return files;
 }
 
+/** One file editor. Blur and closing the tab can both ask for a save while the autosave is still
+ *  waiting for its new disk time. Use that time for the latest edit, even after the editor closes. */
+export class FileEdits {
+  mtime = 0;
+  pending: string | null = null;
+  private saving = false;
+  private requested = false;
+
+  async flush(write: (text: string, since: number) => Promise<{ mtime: number }>) {
+    this.requested = true;
+    if (this.saving) return;
+    this.saving = true;
+    try {
+      while (this.requested && this.pending !== null) {
+        this.requested = false;
+        const body = this.pending;
+        this.mtime = (await write(body, this.mtime)).mtime;
+        if (this.pending === body) this.pending = null;
+      }
+    } finally {
+      this.saving = false;
+    }
+  }
+}
+
 /** The editor's text with the file's own line ends: a textarea turns every CRLF into LF. */
 export function withLineEnds(edited: string, loaded: string): string {
   const crlf = loaded.split('\r\n').length - 1;

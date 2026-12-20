@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { closeTab, crumbs, humanSize, openTab, splitDiff, statusWord, toggleTab, tabLabel, parentOf, viewText, withLineEnds } from './sidepane.ts';
+import { closeTab, crumbs, FileEdits, humanSize, openTab, splitDiff, statusWord, toggleTab, tabLabel, parentOf, viewText, withLineEnds } from './sidepane.ts';
 
 test('tabs: open focuses an open tab, adds a new one after the active one', () => {
   let p = openTab(null, { kind: 'changes' });
@@ -92,6 +92,38 @@ test('unmerged paths show Conflict, including both-added and both-deleted paths'
   }
   assert.equal(statusWord('AM'), 'Added');
   assert.equal(statusWord('MD'), 'Deleted');
+});
+
+test('blur and closing a file during autosave write the latest edit once with the new disk time', async () => {
+  const edits = new FileEdits();
+  edits.mtime = 1000;
+  edits.pending = 'first';
+  const writes: [string, number][] = [];
+  const write = async (text: string, since: number) => {
+    writes.push([text, since]);
+    return { mtime: since + 1000 };
+  };
+  const saving = edits.flush(write);
+  edits.pending = 'final draft';
+  const blur = edits.flush(write);
+  const close = edits.flush(write);
+  assert.deepEqual(writes, [['first', 1000]]);
+  await Promise.all([saving, blur, close]);
+  assert.deepEqual(writes, [['first', 1000], ['final draft', 2000]]);
+  assert.equal(edits.pending, null);
+  assert.equal(edits.mtime, 3000);
+});
+
+test('a refused autosave keeps the latest edit and does not retry over a change on disk', async () => {
+  const edits = new FileEdits();
+  edits.mtime = 1000;
+  edits.pending = 'first';
+  const saving = edits.flush(async () => { throw new Error('changed on disk'); });
+  edits.pending = 'still typing';
+  await edits.flush(async () => assert.fail('the queued save must wait'));
+  await assert.rejects(saving, /changed on disk/);
+  assert.equal(edits.pending, 'still typing');
+  assert.equal(edits.mtime, 1000);
 });
 
 test('withLineEnds: a CRLF file stays CRLF after an edit in a textarea', () => {

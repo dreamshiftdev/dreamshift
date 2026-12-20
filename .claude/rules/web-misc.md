@@ -1,6 +1,9 @@
 ---
 paths:
   - "web/api.ts"
+  - "web/SidePane.tsx"
+  - "web/sidepane.ts"
+  - "web/sidepane.test.ts"
   - "web/optimistic.ts"
   - "web/tasksync.ts"
   - "web/Connectors.tsx"
@@ -26,7 +29,7 @@ paths:
   - "web/Logo.tsx"
 ---
 
-More in `web/`: `api.ts` (calls to the service), `optimistic.ts` (instant UI), `tasksync.ts` (the task list's full loads: after a reconnect until one works, every minute, when the window shows again), `Connectors.tsx` (⇧M), `Places.tsx` (⇧P), `Terminal.tsx` (paste outside the Mac: Ctrl+V, Ctrl+Shift+V and Shift+Insert go to the browser's paste instead of xterm.js's ^V, `termkeys.ts`; right click copies the selection, else pastes; #1827; xterm.js is about 320 kB, so it loads in a chunk of its own the first time a terminal opens: import `TerminalPane` from `TerminalLazy.tsx`, never from `Terminal.tsx`, and take `TermSpec` with `import type`; a sign-in terminal started from a full-screen Settings page would open behind that page, so the page closes for the sheet and comes back when the terminal ends (`termsettings.ts` (`closePageForTerm`, `reopenPageForTerm`), `startTermFromSettings`/`endTermFromSettings`/`reopenSettings` in `web/App.tsx`), `keys.ts` (`altGrText`: on Windows AltGr arrives as Ctrl+Alt, so it is typing, never a Ctrl shortcut), `LinkPicker.tsx` (L), `Artifact.tsx` (V), `Attach.tsx` (the reply box's files; each file is read at once and sent by `uploadfile.ts`: two more tries after a network failure or a 5xx, too large and unreadable files fail at once with what to do; a failed file gets a red line below the tiles that says why, and the cause goes to the client errors), `Team.tsx` + `team.ts` (multiplayer), `notify.ts` (browser notifications), `mode.ts` (texts for Mac or server), `icons.tsx`, `Logo.tsx`.
+More in `web/`: `api.ts` (calls to the service), `optimistic.ts` (instant UI), `tasksync.ts` (the task list's full loads: after a reconnect until one works, every minute, when the window shows again), `Connectors.tsx` (⇧M), `Places.tsx` (⇧P), `Terminal.tsx` (paste outside the Mac: Ctrl+V, Ctrl+Shift+V and Shift+Insert go to the browser's paste instead of xterm.js's ^V, `termkeys.ts`; right click copies the selection, else pastes; #1827; xterm.js is about 320 kB, so it loads in a chunk of its own the first time a terminal opens: import `TerminalPane` from `TerminalLazy.tsx`, never from `Terminal.tsx`, and take `TermSpec` with `import type`; a sign-in terminal started from a full-screen Settings page would open behind that page, so the page closes for the sheet and comes back when the terminal ends (`termsettings.ts` (`closePageForTerm`, `reopenPageForTerm`), `startTermFromSettings`/`endTermFromSettings`/`reopenSettings` in `web/App.tsx`), `keys.ts` (`altGrText`: on Windows AltGr arrives as Ctrl+Alt, so it is typing, never a Ctrl shortcut), `LinkPicker.tsx` (L), `Artifact.tsx` (V), `Attach.tsx` (the reply box's files; each file is read at once and sent by `uploadfile.ts`: two more tries after a network failure or a 5xx, too large and unreadable files fail at once with what to do; a failed file gets a red line below the tiles that says why, and the cause goes to the client errors), `Team.tsx` + `team.ts` (multiplayer), `notify.ts` (browser notifications), `mode.ts` (texts for computer or server), `icons.tsx`, `Logo.tsx`.
 
 Terminal links in both the sheet and the docked pane use `terminalLinks` in `web/termlinks.ts`. Only rows xterm marks as wrapped belong together. Each row of a URL opens the full address, with the click range measured in terminal cells. A bracket is part of a link only in pairs ("…/wiki/Mercury_(planet)"), so the ")" of "(see https://…)" stays text, as in the Inbox (`PAIR` in `web/mailview.ts`). Tests in `web/termlinks.test.ts` use the xterm buffer.
 
@@ -37,3 +40,5 @@ See also (notes that name the same files; read them before you change shared rul
 The local browser pane shows a centered loading shimmer over its content during navigation. It clears when the frame or desktop webview finishes, and the error or stopped-server state takes precedence.
 
 Identical GETs at the same time share one request (`call` in `web/api.ts`, `inFlightGets`). A failed shared GET rejects only for its callers (never as an unhandled rejection that `web/errors.ts` would report), and any write empties the map when it starts and ends, so a reload after a save never gets the answer of a read started before it. Tests `web/api.test.ts`.
+
+The Files editor saves one version at a time (`FileEdits` in `web/sidepane.ts`). If the timer fires, the field loses focus or the editor closes during a save, the latest edit waits for the disk time returned by that save. A refusal keeps the pending text in the open editor and stops the queue. Tests in `web/sidepane.test.ts`.

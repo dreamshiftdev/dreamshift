@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
-import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, viewText, withLineEnds, type FileDiff } from "./sidepane.ts";
+import { baseName, crumbs, FileEdits, humanSize, isMarkdown, joinPath, splitDiff, statusWord, viewText, withLineEnds, type FileDiff } from "./sidepane.ts";
 import { Button, CloseX, IconButton, Segmented, Shimmer } from "./ui.tsx";
 import { ChangesSkeleton, FileCodeSkeleton } from "./skeletons.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -566,13 +566,11 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
   const [saveError, setSaveError] = useState("");
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pending = useRef<string | null>(null);
-  // The file's time on disk when it was read or last saved: a save is refused when the agent changed it since.
-  const base = useRef(0);
+  const edits = useRef(new FileEdits());
   useEffect(() => {
-    if (file?.text != null && pending.current === null) {
+    if (file?.text != null && edits.current.pending === null) {
       setText(file.text);
-      base.current = file.mtime;
+      edits.current.mtime = file.mtime;
       setSave("idle");
     }
   }, [file]);
@@ -580,15 +578,14 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    const body = pending.current;
-    if (body === null) return;
+    if (edits.current.pending === null) return;
     setSave("saving");
     try {
-      const r = await api.saveFile(taskId, path, body, base.current);
-      base.current = r.mtime;
-      if (pending.current === body) pending.current = null;
-      setSave("saved");
-      setSaveError("");
+      await edits.current.flush((body, since) => api.saveFile(taskId, path, body, since));
+      if (edits.current.pending === null) {
+        setSave("saved");
+        setSaveError("");
+      }
     } catch (e) {
       setSave("error");
       setSaveError(e instanceof Error ? e.message : String(e));
@@ -599,7 +596,7 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
 
   const edit = (v: string) => {
     setText(v);
-    pending.current = withLineEnds(v, file?.text ?? "");
+    edits.current.pending = withLineEnds(v, file?.text ?? "");
     setSave("idle");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), 700);
@@ -637,8 +634,8 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
         <IconButton
           onClick={() => {
             // After a refused save: drop the unsaved text and read the file again.
-            if (save === "error") pending.current = null;
-            if (pending.current === null) reload();
+            if (save === "error") edits.current.pending = null;
+            if (edits.current.pending === null) reload();
           }}
           tip={save === "error" ? tr("Reload from disk (drops your unsaved edit)") : tr("Reload from disk")} label={tr("Reload from disk")}
         >
