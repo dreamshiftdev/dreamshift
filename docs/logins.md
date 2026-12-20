@@ -772,7 +772,7 @@ which the extension in the person's own Chrome does not reach as targets of thei
   processor's frame and never next to address words (apartment, suite, unit, line, street, …), and the number and code
   go only into a text-like input long enough for them. MM/YY or MM/YYYY in one field, month and year as fields or
   selects. A field that formats its value away or takes only real typing gets the digits typed (`Input.insertText`),
-  after select all and Backspace as real keys, so the text replaces what the field had (never in front of or after it).
+  after select all and Backspace as real keys, so the text replaces what the field had (never in front of or after it); checked after typing and typed once more after a short pause when it still does not hold the value. The fill turns on focus emulation for its own sessions, so a tab without focus (another tab in front, a busy machine) still takes the typing.
   A billing address block (Stripe's Address Element and the like: `billing name`, a `country` select matched by code or
   name, an address search combobox) is filled the same way; address, ZIP, city and name that a combobox threw away are
   typed with the focus in the field itself, so a page's keyboard shortcuts (x.com) never see the keys.

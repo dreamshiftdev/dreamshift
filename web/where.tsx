@@ -23,7 +23,7 @@ import { startTooltips } from './tooltip.ts';
 import { ServerWizard } from './ServerWizard.tsx';
 import { SetupFrame } from './SetupShell.tsx';
 import { setupApp } from './setupapp.ts';
-import { back, begin, forward, jump, phaseStates, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { back, begin, forward, jump, phaseStates, retrace, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 
 document.documentElement.classList.add('electron');
 // The Mac app draws its window buttons over the page (room for them: --mac-buttons, as in web/main.tsx).
@@ -53,7 +53,7 @@ function Where() {
   const app = setupApp();
   const leave = start.cancel && app?.leaveSetup ? () => void app.leaveSetup?.() : undefined;
   const go = useCallback((patch?: Answers) => setFlow((f) => forward(f, CTX, patch).flow), []);
-  const to = useCallback((s: ScreenId, commit = false) => setFlow((f) => jump(f, s, { commit })), []);
+  const to = useCallback((s: ScreenId, commit: boolean | 'retrace' = false) => setFlow((f) => (commit === 'retrace' ? retrace(f, CTX, s) : jump(f, s, { commit }))), []);
   return (
     <SetupFrame phases={phaseStates(flow, CTX)} later={leave && flow.at !== 'where' ? { onClick: leave } : undefined}>
       <ServerWizard flow={flow} ctx={CTX} go={go} jump={to} back={() => setFlow(back)} leave={leave} preset={start.preset} />

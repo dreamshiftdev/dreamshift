@@ -39,7 +39,8 @@ export type PhaseId = 'server' | 'you' | 'ai' | 'extras' | 'start';
 
 /** What is true for this person and this window. */
 export type Ctx = {
-  /** The desktop app can set a server up here (its setup calls are there): the server phase is shown. */
+  /** The desktop app: on its own computer it can set a server up here (its setup calls are there); on a server it went
+   *  through the server phase already. Either way the server phase is in the bar (ticked on a server). */
   app: boolean;
   /** This page belongs to a Dreamshift server (setup mode 'server'): the server phase is done. */
   onServer: boolean;
@@ -73,7 +74,7 @@ export type Answers = {
   host?: string;
   /** S3: "Create the server by hand instead". */
   byHand?: boolean;
-  /** S6: another hosting company's id (setup steps), or 'agent' (the coding agent's prompt). */
+  /** S6: another hosting company's id (setup steps), or 'agent' (the AI agent's prompt). */
   other?: string;
   /** S7 at Hostinger: set a VPS bought there up with an API key instead. */
   useKey?: boolean;
@@ -201,7 +202,7 @@ export const SCREENS: readonly ScreenDef[] = [
     shown: (c) => c.app && !c.onServer,
     next: [
       { to: 'manual', when: (_, a) => a.other !== 'agent', via: 'AWS Lightsail, Hostinger, OVHcloud, Google Cloud, …' },
-      { to: 'agent', via: 'Let my coding agent do it' },
+      { to: 'agent', via: 'Let my AI agent do it' },
     ],
     choices: () => [{ other: 'lightsail' }, { other: 'hostinger' }, { other: 'agent' }],
   },
@@ -231,7 +232,7 @@ export const SCREENS: readonly ScreenDef[] = [
     id: 'agent',
     code: 'S9',
     phase: 'server',
-    title: 'Let your coding agent set it up', // i18n-ignore
+    title: 'Let your AI agent set it up', // i18n-ignore
     primary: 'I started my agent',
     shown: (c) => c.app && !c.onServer,
     next: [{ to: 'progress', via: 'I started my agent' }],
@@ -243,7 +244,7 @@ export const SCREENS: readonly ScreenDef[] = [
     title: 'Setting up your server', // i18n-ignore
     primary: 'Connect to my server',
     shown: (c) => c.app && !c.onServer,
-    next: [{ to: 'practice', via: 'Connect to my server', commit: true, connect: true, dialog: 'D1 the desktop app asks once: Connect to taskdesk-…?' }],
+    next: [{ to: 'practice', via: 'Connect to my server', commit: true, connect: true, dialog: 'D1 the desktop app asks once: Connect to taskdesk-…? (a server Dreamshift created joins without asking)' }],
   },
   {
     id: 'invite',
@@ -402,6 +403,23 @@ export function jump(f: Flow, to: ScreenId, opts: { commit?: boolean } = {}): Fl
   return { ...f, at: to, history: opts.commit || f.at === END ? [] : [...f.history, f.at] };
 }
 
+/**
+ * Back to a screen behind a commit (S5's Try again after a failed rent, back to S4): Back there works as it did before
+ * the commit, along the screens these answers lead through to it (S1 › S2 › S3 › S4). When they do not lead there, the
+ * history starts empty (as `jump` with commit).
+ */
+export function retrace(f: Flow, c: Ctx, to: ScreenId): Flow {
+  const history: ScreenId[] = [];
+  let at = begin(c, null, f.answers).at;
+  for (let n = 0; at !== END && at !== to && n <= SCREENS.length; n++) {
+    const e = edgeOf(at, c, f.answers);
+    if (!e || e.commit || e.connect) break;
+    history.push(at);
+    at = firstShown(e.to, c, f.answers);
+  }
+  return { ...f, at: to, history: at === to ? history : [] };
+}
+
 /** Back: exactly the screen shown before, with every answer kept. */
 export function back(f: Flow): Flow {
   if (!f.history.length) return f;
@@ -449,8 +467,8 @@ export function company(f: Flow): string | undefined {
   return f.answers.host;
 }
 
-/** The phases the bar shows, in order: the server phase in the desktop app (ticked from P1 on), Extras only when one of
- *  its screens applies. A browser has no server phase. */
+/** The phases the bar shows, in order: the server phase in the desktop app (ticked from P1 on, also once the app opened
+ *  the server's page, so the count goes on), Extras only when one of its screens applies. A browser has no server phase. */
 export function phasesOf(c: Ctx, a: Answers): { id: PhaseId; label: string }[] {
   return PHASES.filter((p) => {
     if (p.id === 'server') return c.app;
@@ -618,7 +636,7 @@ export const WORDS: Record<ScreenId | 'common', string[]> = {
   host: ['Another hosting company'],
   'host-key': ['API key', 'Create the server by hand instead'],
   'host-plan': ['Location', 'Size'],
-  'host-other': ['Any other hosting company', 'Let my coding agent do it'],
+  'host-other': ['Any other hosting company', 'Let my AI agent do it'],
   manual: ['Copy setup text'],
   command: ['Copy command'],
   agent: ['The prompt'],
@@ -626,7 +644,7 @@ export const WORDS: Record<ScreenId | 'common', string[]> = {
   invite: ['Invite link'],
   practice: [],
   hello: ['First name', 'What will you use Dreamshift for? Pick one or both.', 'Everyday work', 'Coding'],
-  model: ['With your plan', 'More coding agents ({n})', 'Sign in with ChatGPT', 'Sign in with Google'],
+  model: ['With your plan', 'More agents ({n})', 'Sign in with ChatGPT', 'Sign in with Google'],
   github: ['Skip for now'],
   bring: [],
   computer: [],

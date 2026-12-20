@@ -687,7 +687,7 @@ export const DE_LOGINS: Record<string, string> = {
   "Google client saved. You can now add your Google account on your phone under Settings › Passwords and keys: it shows here as a connector that asks you.": "Google-Client gespeichert. Du kannst dein Google-Konto jetzt am Handy unter Einstellungen › Passwörter und Schlüssel hinzufügen: Es erscheint hier als Connector, der dich fragt.",
   "This server's Google client is removed.": "Der Google-Client dieses Servers ist entfernt.",
   'GitHub: sign-in and repositories…': 'GitHub: Anmeldung und Repositories…',
-  'The GitHub row of Connectors: its GitHub App and the repositories agents may use': 'Die GitHub-Zeile unter Connectors: ihre GitHub-App und die Repositories, die Agenten nutzen dürfen',
+  'The GitHub row of Connectors: its GitHub App and the repositories agents may use': 'Die GitHub-Zeile unter Konnektoren: ihre GitHub-App und die Repositories, die Agenten nutzen dürfen',
   'GitHub: Sign out…': 'GitHub: Abmelden…',
   'Opens Settings › GitHub with Sign out ready: two clicks sign out': 'Öffnet Einstellungen › GitHub mit Abmelden bereit: zwei Klicks melden ab',
   'Sign-ins': 'Anmeldungen',

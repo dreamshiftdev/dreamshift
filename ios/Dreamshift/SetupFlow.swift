@@ -151,7 +151,7 @@ enum SetupFlow {
         ScreenDef(id: .command, code: "S8", phase: .server, title: "Run one command on your server", primary: "I ran the command", shown: serverShown, next: [ // i18n-ignore: a key of tr
             Edge(to: .progress),
         ]),
-        ScreenDef(id: .agent, code: "S9", phase: .server, title: "Let your coding agent set it up", primary: "I started my agent", shown: serverShown, next: [ // i18n-ignore: a key of tr
+        ScreenDef(id: .agent, code: "S9", phase: .server, title: "Let your AI agent set it up", primary: "I started my agent", shown: serverShown, next: [ // i18n-ignore: a key of tr
             Edge(to: .progress),
         ]),
         ScreenDef(id: .progress, code: "S5", phase: .server, title: "Setting up your server", primary: "Connect to my server", shown: serverShown, next: [ // i18n-ignore: a key of tr
@@ -284,6 +284,22 @@ enum SetupFlow {
         if f.at == to { return f }
         let history: [ScreenId] = commit || f.at == nil ? [] : f.history + [f.at!]
         return Flow(at: to, history: history, answers: f.answers)
+    }
+
+    /// Back to a screen behind a commit (S5's Try again after a failed rent, back to S4): Back there works as it did
+    /// before the commit, along the screens these answers lead through to it (S1 › S2 › S3 › S4). When they do not lead
+    /// there, the history starts empty (as `jump` with commit). The same as web/setupflow.ts `retrace`.
+    static func retrace(_ f: Flow, _ c: Ctx, to: ScreenId) -> Flow {
+        var history: [ScreenId] = []
+        var at = begin(c, answers: f.answers).at
+        var n = 0
+        while let s = at, s != to, n <= screens.count {
+            guard let e = edgeOf(s, c, f.answers), !e.commit, !e.connect else { break }
+            history.append(s)
+            at = firstShown(e.to, c, f.answers)
+            n += 1
+        }
+        return Flow(at: to, history: at == to ? history : [], answers: f.answers)
     }
 
     /// Back: exactly the screen shown before, with every answer kept.
@@ -528,13 +544,15 @@ struct SetupDataFlow: View {
                     .overlay(alignment: .topTrailing) {
                         Dot(tone: .ok, size: .sm).offset(x: 2, y: -2)
                     }
+                    // Two lines like the other nodes: on one line "Your server" was cut off on an iPhone ("Your s…").
                     Text(tr("Your server"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.8)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
                 .padding(.vertical, 9)
                 .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
@@ -591,9 +609,16 @@ struct SetupDataFlow: View {
                 .frame(maxHeight: .infinity)
             }
             .frame(height: 8)
-            HStack(spacing: 3) {
+            // The lock above the label. A one-word label stays on one line and shrinks a little when needed (two lines
+            // broke it inside the word: "encrypt-ed"); a longer one wraps between its words ("prompts / uniquement").
+            // Beside the lock on one line it was cut ("verschlüs…", "prompts uniquem…").
+            VStack(spacing: 2) {
                 if locked { Image(systemName: "lock.fill").iconSize(.small) }
-                Text(label).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+                Text(label)
+                    .font(.caption2)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(label.contains(" ") ? 2 : 1)
+                    .minimumScaleFactor(0.6)
             }
             .foregroundStyle(Palette.inkFaint)
         }

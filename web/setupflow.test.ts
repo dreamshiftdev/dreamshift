@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DE } from './i18n/de.ts';
-import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, finishLater, flowMarkdown, forward, isShown, jump, menuTourContext, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
+import { END, PHONE_WHY_KEYS, PHASES, PHONE, SCREENS, WORDS, allContexts, back, begin, canBack, casesJson, company, decode, encode, finishLater, flowMarkdown, forward, isShown, jump, menuTourContext, phaseStates, recommendedHost, retrace, walk, type Ctx, type ScreenId } from './setupflow.ts';
 
 const desktopMac: Ctx = { app: true, onServer: false, computer: true, mac: true, bring: true, keys: true };
 const windowsStart: Ctx = { app: true, onServer: false, computer: false, mac: false, bring: false, keys: true };
@@ -125,7 +125,7 @@ test('renting cannot be walked back; the company follows the path', () => {
   assert.equal(done.flow.at, 'practice');
 });
 
-test('another hosting company: its steps, Hostinger’s API key, the coding agent', () => {
+test('another hosting company: its steps, Hostinger’s API key, the AI agent', () => {
   const c = windowsStart;
   let f = forward(forward(begin(c), c, { where: 'rent' }).flow, c, { host: 'other' }).flow;
   assert.equal(f.at, 'host-other');
@@ -180,6 +180,33 @@ test('the phase bar: Server ticked on a server, no server phase in a browser', (
   // No Extras screen applies: no Extras phase.
   const bare = { ...browserServer, bring: false };
   assert.deepEqual(phaseStates(begin(bare), bare).map((p) => p.id), ['you', 'ai', 'start']);
+});
+
+test('S5 Try again after a failed rent: S4 has the Back it had before the rent (retrace)', () => {
+  const c = desktopMac;
+  let f = begin(c);
+  f = forward(f, c, { where: 'rent' }).flow;
+  f = forward(f, c, { host: 'hetzner' }).flow;
+  f = forward(f, c, { byHand: false }).flow;
+  assert.equal(f.at, 'host-plan');
+  const before = f.history;
+  const rented = forward(f, c).flow;
+  assert.equal(rented.at, 'progress');
+  assert.equal(canBack(rented), false, 'renting is a commit');
+  const again = retrace(rented, c, 'host-plan');
+  assert.equal(again.at, 'host-plan');
+  assert.deepEqual(again.history, before);
+  assert.equal(back(again).at, 'host-key', 'Back as S4 always goes: to the key');
+  // Hostinger reached from its steps (S6 › S7 › S3): Back walks that way too.
+  let h = forward(begin(c), c, { where: 'rent' }).flow;
+  h = forward(h, c, { host: 'other' }).flow;
+  h = forward(h, c, { other: 'hostinger' }).flow;
+  h = forward(h, c, { useKey: true }).flow;
+  h = forward(h, c, { byHand: false }).flow;
+  assert.equal(h.at, 'host-plan');
+  assert.deepEqual(retrace(forward(h, c).flow, c, 'host-plan').history, h.history);
+  // Answers that do not lead there: no Back, as a jump with commit.
+  assert.deepEqual(retrace(forward(begin(c), c, { where: 'existing' }).flow, c, 'host-plan').history, []);
 });
 
 test('jump (an agent did the screen shown, Start over) and the saved flow', () => {

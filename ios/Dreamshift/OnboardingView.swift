@@ -117,7 +117,7 @@ struct OnboardingView: View {
     @State private var catalog: [CatalogEntry]?
     /// A pick other than Claude: Settings' add wizard on that entry, in a sheet.
     @State private var wizardKey: String?
-    @State private var agentsOpen = true
+    @State private var agentsOpen = false
     @State private var modelReady = false
     @State private var sawNotReady = false
     @State private var readyPoll: Task<Void, Never>?
@@ -248,7 +248,7 @@ struct OnboardingView: View {
                     Button { withAnimation(.snappy) { agentsOpen.toggle() } } label: {
                         HStack(spacing: 6) {
                             Image(systemName: agentsOpen ? "chevron.down" : "chevron.right").iconSize(.small, weight: .semibold)
-                            Text(tr("More coding agents ({n})", ["n": groups.agentCount])).font(.subheadline.weight(.semibold))
+                            Text(tr("More agents ({n})", ["n": groups.agentCount])).font(.subheadline.weight(.semibold))
                         }
                         .foregroundStyle(Palette.ink)
                     }

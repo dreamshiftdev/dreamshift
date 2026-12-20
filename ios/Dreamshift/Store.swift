@@ -58,7 +58,11 @@ final class Store: ObservableObject {
     /// The server could not be reached on the last try: the app is view-only (the cached list and chats show,
     /// nothing can be sent or changed) until a list comes in again. Same rule on the Mac (web App.tsx `connected`).
     @Published private(set) var offline = false {
-        didSet { API.viewOnly = offline }
+        didSet {
+            API.viewOnly = offline
+            // While the service restarts (it said so on the push stream) the offline note says so calmly.
+            RestartNotice.outage(offline)
+        }
     }
     /// Where agents can run (from the Mac); loaded when needed.
     @Published var places: [PlaceItem] = []
@@ -402,6 +406,8 @@ final class Store: ObservableObject {
         if !p.isDemo, let api { Task { await PwShared.sendSaves(api) } }
         // The push stream reads the new server (LiveStream.swift).
         if timer != nil { stream.restart(api) }
+        // The first real server is the moment to ask for notifications (once; iOS keeps the answer), then register.
+        if !p.isDemo { Push.shared.start() }
         Task { await loadMe(); await refresh(); if !p.isDemo { await Push.shared.send() } }
     }
 
@@ -631,7 +637,9 @@ final class Store: ObservableObject {
         #if DEBUG
         if UserDefaults.standard.string(forKey: "demoPair") != nil { return } // walkthroughs: no permission prompt
         #endif
-        if pairing?.isDemo == true { return } // the demo sends no notifications
+        // Only with a real server: the demo sends no notifications, and the setup screens (no server yet) must not open
+        // with iOS's notification prompt; `connect` asks once a server is paired (as Android does, MainActivity).
+        guard pairing?.isDemo == false else { return }
         Push.shared.start()
     }
 

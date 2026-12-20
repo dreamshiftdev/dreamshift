@@ -1,6 +1,6 @@
 // The welcome tour: the setup wizard of web/setupflow.ts in one shell (web/SetupShell.tsx: phase bar, the same footer on
 // every screen). In the desktop app before it has a server the server phase comes first (web/ServerWizard.tsx: rent a
-// server, the steps at another hosting company, one command for a server the person has, a coding agent's prompt, an
+// server, the steps at another hosting company, one command for a server the person has, an AI agent's prompt, an
 // invite link; no "only this computer": the agents need a server, and Finish later there pauses the setup). Nothing is
 // installed up front: the AI account step installs Claude Code when Claude is picked, the GitHub step the GitHub CLI.
 // Then for everyone, on a server too (where the server phase shows ticked): the name and use, the AI account, the extras (GitHub for code, bringing
@@ -37,7 +37,7 @@ import { SetupFrame, WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { ServerWizard } from './ServerWizard.tsx';
 import { setupApp } from './setupapp.ts';
 import { isServerMode } from './mode.ts';
-import { END, menuTourContext, back as flowBack, begin, finishLater, forward, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { END, menuTourContext, back as flowBack, begin, finishLater, forward, isShown, jump as flowJump, phaseStates, retrace as flowRetrace, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
@@ -101,14 +101,14 @@ export function Onboarding({
   }, [firstRun]);
   // The Mac app on a server only with its own Cua Driver calls (an older one leaves the permissions to the setup chat).
   const mac = canAllowMac(server);
-  // What holds for this window (web/setupflow.ts Ctx). The server phase only in the desktop app on its own computer
-  // (not a server). ⌘K › Welcome tour: the computer-use question (wherever the first start asks it, also the Windows
+  // What holds for this window (web/setupflow.ts Ctx). The server phase in the desktop app: its screens on its own
+  // computer, and ticked once it opened the server, so the bar's count goes on (2 You) instead of starting at 1 again. ⌘K › Welcome tour: the computer-use question (wherever the first start asks it, also the Windows
   // and Linux apps on a server) and the three things only.
   // The tour from the menu needs nothing of the setup info: it starts at once, also while /api/setup is slow or fails.
   const ctx = useMemo<Ctx | null>(() => {
     if (!firstRun) return menuTourContext(mac, server, server ? inElectron : mac);
     if (!setup) return null;
-    const app = !!setupApp()?.joinServer && !server;
+    const app = server ? inElectron : !!setupApp()?.joinServer;
     return { app, onServer: server, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true, hosted: setup.hosted };
   }, [setup, firstRun, server, mac, hasSessions]);
 
@@ -276,7 +276,7 @@ export function Onboarding({
     [flow, ctx, firstRun, end],
   );
   const goBack = useCallback(() => setFlow((f) => (f ? flowBack(f) : f)), []);
-  const jumpTo = useCallback((to: ScreenId, commit = false) => setFlow((f) => (f ? flowJump(f, to, { commit }) : f)), []);
+  const jumpTo = useCallback((to: ScreenId, commit: boolean | 'retrace' = false) => setFlow((f) => (!f ? f : commit === 'retrace' && ctx ? flowRetrace(f, ctx, to) : flowJump(f, to, { commit: !!commit }))), [ctx]);
   // Finish later in the server phase pauses the setup: nothing runs on this computer alone, nothing is lost. The saved
   // place is forgotten, so the next start opens S1 again, and S1 goes on to S5 by itself while a server is still being
   // set up (ServerWizard). The window closes (the Mac app stays in the Dock; Windows and Linux quit, lifecycle.cjs).
