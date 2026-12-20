@@ -291,7 +291,7 @@ async function personByGithub(person: Person | undefined): Promise<(login: strin
     return (l) => (mine && l.toLowerCase() === mine ? 'me' : null);
   }
   const people = listPeople();
-  if (person) await githubLoginNow(person);
+  await Promise.all(people.map((p) => githubLoginNow(p)));
   return (l) => people.find((p) => githubLogin(p)?.toLowerCase() === l.toLowerCase())?.id ?? null;
 }
 
