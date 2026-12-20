@@ -86,3 +86,13 @@ test('scatter charts do not invent an x coordinate for an uncached point', () =>
   assert.deepEqual(chart.groups[0]?.series[0]?.xs, [10, null, 30]);
   assert.equal([...chartSvg(chart, 16, 9, []).matchAll(/<circle /g)].length, 2);
 });
+
+test('scatter charts can plot a blank y value at zero when x is available', () => {
+  const tree = parseXml('<c:chartSpace><c:chart><c:plotArea><c:scatterChart><c:ser>'
+    + '<c:xVal><c:numLit><c:ptCount val="4"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20</c:v></c:pt><c:pt idx="3"><c:v>40</c:v></c:pt></c:numLit></c:xVal>'
+    + '<c:yVal><c:numLit><c:ptCount val="4"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v/></c:pt><c:pt idx="3"><c:v>#N/A</c:v></c:pt></c:numLit></c:yVal>'
+    + '</c:ser></c:scatterChart></c:plotArea><c:dispBlanksAs val="zero"/></c:chart></c:chartSpace>');
+  const chart = readChart(tree, noColor)!;
+  assert.deepEqual(chart.groups[0]?.series[0]?.vals, [1, 0, 0, null]);
+  assert.equal([...chartSvg(chart, 16, 9, []).matchAll(/<circle /g)].length, 2);
+});
