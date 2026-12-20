@@ -593,9 +593,11 @@ struct SetupDataFlow: View {
                 .frame(maxHeight: .infinity)
             }
             .frame(height: 8)
-            HStack(spacing: 3) {
+            // The lock above the label, the label on one line (shrinking a little when needed): beside the lock, the
+            // label was cut ("verschlüs…") or broken inside the word ("encrypt-ed").
+            VStack(spacing: 2) {
                 if locked { Image(systemName: "lock.fill").iconSize(.small) }
-                Text(label).font(.caption2).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
+                Text(label).font(.caption2).lineLimit(1).minimumScaleFactor(0.6)
             }
             .foregroundStyle(Palette.inkFaint)
         }
