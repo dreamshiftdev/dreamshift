@@ -3,6 +3,7 @@
 // or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.dreamshiftApp;
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
 // claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
+import { PublishButton, publishableFile } from "./Publish.tsx";
 import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -1153,6 +1154,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
   };
 
   // A widget page (the agent's `widget` tool): its title instead of the address bar and no back/forward (one page).
+  const publishUrl = publishableFile(frameUrl || frameSrc(preview.url));
   const widgetPage = isWidgetPreview(preview.url);
   // The bar's buttons after Back and Forward, in order. A narrow pane folds them into ⋯ (HeadMenu, fold.ts): first
   // the rarer ones (`group` 1), at the pane's minimum width also Pick and Screenshot (2); a lit one stays on the bar.
@@ -1237,6 +1239,9 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
           <I.forward />
         </IconButton>
         </>)}
+        {framed && !widgetPage && publishUrl && (
+          <PublishButton key={taskId + publishUrl} taskId={taskId} url={publishUrl} />
+        )}
         {bar.map((b) =>
           b.folded ? null : (
             <IconButton key={b.id} on={b.on} className={b.on ? "on" : undefined} disabled={b.off} onClick={b.run} tip={b.tip} label={b.label}>

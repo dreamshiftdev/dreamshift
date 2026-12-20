@@ -7,7 +7,20 @@ import { I } from "./icons.tsx";
 import { Button, IconButton } from "./ui/parts.tsx";
 import { useT } from "./i18n.ts";
 
-export function PublishButton({ taskId, title, event }: { taskId: string; title: string; event: string }) {
+/** Only a local HTML file, never a site, a directory or a widget. */
+export function publishableFile(url: string): string {
+  try {
+    const path = new URL(url, location.href);
+    if (path.origin !== location.origin) return "";
+    const name = decodeURIComponent(path.pathname);
+    return /^\/(local-browser|preview)\/[\w-]{16,40}\/.+\.html?$/i.test(name) && !/\.widget\.html$/i.test(name) ? path.pathname : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Publish in a widget page's full screen (`event`), or for an HTML file in the local browser (`url`). */
+export function PublishButton({ taskId, title, event, url }: { taskId: string; title?: string; event?: string; url?: string }) {
   const tr = useT();
   const [available, setAvailable] = useState(false);
   const [page, setPage] = useState<PublishedPage | null>(null);
@@ -18,20 +31,22 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
   const [copied, setCopied] = useState("");
   useEffect(() => {
     let live = true;
-    api.published(taskId).then(
+    api.published(taskId, url).then(
       (r) => {
         if (!live) return;
         setAvailable(r.available);
-        setPage(r.pages.find((p) => p.title === title) ?? null);
+        setPage((url ? r.pages[0] : r.pages.find((p) => p.title === title && !p.versions[0]?.event.startsWith("file:"))) ?? null);
       },
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [taskId, title]);
+  }, [taskId, title, url]);
   if (!available) return null;
-  const mine = page?.versions.find((v) => v.event === event);
+  // A file can change after it was published: its newest state is always offered again (the server adds no version
+  // when it is the same).
+  const mine = event ? page?.versions.find((v) => v.event === event) : undefined;
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -45,7 +60,7 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
   };
   const publish = () =>
     run(async () => {
-      const r = await api.publish(taskId, event);
+      const r = await api.publish(taskId, url ? { url } : { event: event ?? "" });
       setPage(r);
     });
   const unpublish = () =>
@@ -69,6 +84,7 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
         <section className="wdg-pub" aria-label={tr("Publish")}>
           {!page ? (
             <>
+              {url && <p>{tr("Only the HTML file will be shared. Separate files are excluded.")}</p>}
               <p>{tr("Publishing makes this page public. Anyone with the link can open it.")}</p>
               <Button busy={busy} size="sm" variant="primary" disabled={busy} onClick={publish}>
                 {busy ? tr("Making it public…") : tr("Make public")}
@@ -99,7 +115,7 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
                 </Button>
               ) : (
                 <Button busy={busy} size="sm" variant="primary" disabled={busy} onClick={publish}>
-                  {busy ? tr("Making it public…") : tr("Make this version public")}
+                  {busy ? tr("Making it public…") : url ? tr("Publish its newest state") : tr("Make this version public")}
                 </Button>
               )}
               <div className="wdg-pub-row">

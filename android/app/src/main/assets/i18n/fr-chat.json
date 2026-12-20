@@ -1,4 +1,11 @@
 {
+  "Publish": "Publier",
+  "Published": "Publié",
+  "Make public": "Rendre public",
+  "Unpublish": "Dépublier",
+  "Unpublish? Its link stops working and every published version is deleted.": "Dépublier ? Son lien cessera de fonctionner et toutes les versions publiées seront supprimées.",
+  "Publishing makes this page public. Anyone with the link can open it.": "La publication rend cette page publique. Toute personne disposant du lien peut l’ouvrir.",
+  "Only the HTML file will be shared. Separate files are excluded.": "Seul le fichier HTML sera partagé. Les fichiers séparés sont exclus.",
   "Could not open the link.": "Impossible d’ouvrir le lien.",
   "Selected": "Sélectionné",
   "{n} d": "{n} j",

@@ -1,0 +1,4 @@
+/* Publish in the local browser's top bar (Artifact.tsx, web/Publish.tsx): its box hangs from the pane's right edge
+   below the bar (.preview is the positioned box), so it stays inside a narrow pane wherever the button sits. */
+.preview-head .wdg-pub-wrap { position: static; flex: none; }
+.preview-head .wdg-pub { top: var(--bar-h); right: 8px; -webkit-app-region: no-drag; }
