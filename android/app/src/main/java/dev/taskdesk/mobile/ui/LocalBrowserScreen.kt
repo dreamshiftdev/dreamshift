@@ -417,6 +417,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
         if (demo || api == null || taskId == null || !Regex("""^/(local-browser|preview)/[\w-]+/.+\.html?$""", RegexOption.IGNORE_CASE).matches(file) || file.endsWith(".widget.html", true)) return@LaunchedEffect
         try {
             val result = org.json.JSONObject(api.call("/api/tasks/$taskId/published?file=${Uri.encode(file)}"))
+            if (!result.optBoolean("fileScoped")) return@LaunchedEffect
             publication = result.optJSONArray("pages")?.optJSONObject(0)
             available = result.optBoolean("available")
         } catch (e: Exception) {

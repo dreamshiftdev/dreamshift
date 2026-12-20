@@ -33,7 +33,7 @@ export function PublishButton({ taskId, title, event, url }: { taskId: string; t
     let live = true;
     api.published(taskId, url).then(
       (r) => {
-        if (!live) return;
+        if (!live || (url && !r.fileScoped)) return;
         setAvailable(r.available);
         setPage((url ? r.pages[0] : r.pages.find((p) => p.title === title && !p.versions[0]?.event.startsWith("file:"))) ?? null);
       },

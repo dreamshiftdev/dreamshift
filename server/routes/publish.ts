@@ -61,7 +61,7 @@ export function register(router: Router) {
         const available = !!base && (!file || can(ctx, task, 'rename'));
         const pages = available ? listPublished(dir(), task.id) : [];
         const event = file && fileEvent(file);
-        return json(res, 200, { available, pages: pages.filter((p) => !event || p.versions[0]?.event === event).map((p) => shown(base!, p)) });
+        return json(res, 200, { available, ...(file ? { fileScoped: true } : {}), pages: pages.filter((p) => !event || p.versions[0]?.event === event).map((p) => shown(base!, p)) });
       }
       if (method === 'POST' && (parts[3] === 'widget-local-browser' || parts[3] === 'widget-preview')) {
         const body = (await readBody(req)) as { event?: unknown };

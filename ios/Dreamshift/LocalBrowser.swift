@@ -679,6 +679,7 @@ struct PreviewPage: View {
         let url: String
     }
     private struct FileLinks: Decodable {
+        let fileScoped: Bool
         let available: Bool
         let pages: [PublicFile]
     }
@@ -707,7 +708,7 @@ struct PreviewPage: View {
         do {
             let data = try await api.send("/api/tasks/\(taskId)/published?file=\(file)")
             let links = try JSONDecoder().decode(FileLinks.self, from: data)
-            guard !Task.isCancelled else { return }
+            guard links.fileScoped, !Task.isCancelled else { return }
             published = links.pages.first
             canPublish = links.available
         } catch { /* Older servers have no Publish action. */ }
