@@ -39,7 +39,8 @@ export type PhaseId = 'server' | 'you' | 'ai' | 'extras' | 'start';
 
 /** What is true for this person and this window. */
 export type Ctx = {
-  /** The desktop app can set a server up here (its setup calls are there): the server phase is shown. */
+  /** The desktop app: on its own computer it can set a server up here (its setup calls are there); on a server it went
+   *  through the server phase already. Either way the server phase is in the bar (ticked on a server). */
   app: boolean;
   /** This page belongs to a Dreamshift server (setup mode 'server'): the server phase is done. */
   onServer: boolean;
@@ -449,8 +450,8 @@ export function company(f: Flow): string | undefined {
   return f.answers.host;
 }
 
-/** The phases the bar shows, in order: the server phase in the desktop app (ticked from P1 on), Extras only when one of
- *  its screens applies. A browser has no server phase. */
+/** The phases the bar shows, in order: the server phase in the desktop app (ticked from P1 on, also once the app opened
+ *  the server's page, so the count goes on), Extras only when one of its screens applies. A browser has no server phase. */
 export function phasesOf(c: Ctx, a: Answers): { id: PhaseId; label: string }[] {
   return PHASES.filter((p) => {
     if (p.id === 'server') return c.app;

@@ -350,7 +350,7 @@ private fun ModelScreen(api: Api, onAdd: (String) -> Unit, onContinue: ((String?
     var sending by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     var catalog by remember { mutableStateOf<List<CatalogEntry>?>(null) }
-    var agentsOpen by rememberSaveable { mutableStateOf(true) }
+    var agentsOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         catalog = runCatching { api.providerCatalog().entries }.getOrNull()?.takeIf { it.isNotEmpty() } ?: TourModel.FALLBACK
     }

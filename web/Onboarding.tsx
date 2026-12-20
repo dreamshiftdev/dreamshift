@@ -101,14 +101,14 @@ export function Onboarding({
   }, [firstRun]);
   // The Mac app on a server only with its own Cua Driver calls (an older one leaves the permissions to the setup chat).
   const mac = canAllowMac(server);
-  // What holds for this window (web/setupflow.ts Ctx). The server phase only in the desktop app on its own computer
-  // (not a server). ⌘K › Welcome tour: the computer-use question (wherever the first start asks it, also the Windows
+  // What holds for this window (web/setupflow.ts Ctx). The server phase in the desktop app: its screens on its own
+  // computer, and ticked once it opened the server, so the bar's count goes on (2 You) instead of starting at 1 again. ⌘K › Welcome tour: the computer-use question (wherever the first start asks it, also the Windows
   // and Linux apps on a server) and the three things only.
   // The tour from the menu needs nothing of the setup info: it starts at once, also while /api/setup is slow or fails.
   const ctx = useMemo<Ctx | null>(() => {
     if (!firstRun) return menuTourContext(mac, server, server ? inElectron : mac);
     if (!setup) return null;
-    const app = !!setupApp()?.joinServer && !server;
+    const app = server ? inElectron : !!setupApp()?.joinServer;
     return { app, onServer: server, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true, hosted: setup.hosted };
   }, [setup, firstRun, server, mac, hasSessions]);
 

@@ -871,6 +871,11 @@ export function App() {
   // #/welcome (the app's own reload for a new version, ⌘R) would otherwise open the tour from ⌘K, its practice, and
   // that would be kept over the place of the first-start tour (web/tourresume.ts).
   const [startKnown, setStartKnown] = useState(false);
+  // A device that never showed this server's app (no brand stored: a fresh install or a fresh join) covers the window
+  // until the first settings read says whether the welcome tour starts, and under the tour while its page loads, so the
+  // main screen does not flash half-drawn before the practice. A device that knows the app keeps its usual first paint.
+  // A failed read ends it (startKnown); so does the end of the tour.
+  const bootCover = useRef(readLocalBrand() === null).current;
   // Keep awake (⇧W): the Mac does not sleep, lid closed too, while a task is in Working.
   const [keepAwake, setKeepAwake] = useState(true);
   // Below keep awake: also for the server's sessions here, and for computer use (a lease, server/awakelease.ts).
@@ -9641,6 +9646,11 @@ export function App() {
       )}
       {switchOpen && <BindSwitchDialog key={switchOpen.mac ?? switchOpen.host} mac={switchOpen.mac} host={switchOpen.host} label={switchOpen.label} flow={switchOpen.flow} onClose={closeSwitch} flash={flash} />}
       {showBrandReveal && <BrandReveal onComplete={completeBrandReveal} />}
+      {bootCover && (!startKnown || tour) && (
+        <div className="boot-cover" role="status">
+          <Shimmer>{tr("Checking…")}</Shimmer>
+        </div>
+      )}
       {tour && startKnown && (
         <Onboarding
           firstRun={firstStart.current}

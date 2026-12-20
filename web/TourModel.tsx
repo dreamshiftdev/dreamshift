@@ -83,7 +83,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   const [entries, setEntries] = useState<CatalogEntry[] | null>(null);
   // A custom endpoint or an agent: Settings' add wizard, opened on that entry.
   const [wizard, setWizard] = useState<{ kind: ProviderKind; agent?: string } | null>(null);
-  const [moreOpen, setMoreOpen] = useState(true);
+  const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     let live = true;
     api
