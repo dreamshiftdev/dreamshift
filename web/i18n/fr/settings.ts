@@ -1009,7 +1009,7 @@ export const FR_SETTINGS: Record<string, string> = {
   "Connected for {when}": "Connecté depuis {when}",
   "{n} % of its CPU in use": "{n} % de son processeur utilisé",
   "This chat runs here": "Ce chat tourne ici",
-  "New chats start here": "Les nouveaux chats démarrent ici",
+  "New chats start here": "Les nouvelles discussions démarrent ici",
   "{n} GB": "{n} Go",
   "Unknown": "Inconnu",
   "The server's update state can't be read right now.": "L’état de mise à jour du serveur ne peut pas être lu pour le moment.",
