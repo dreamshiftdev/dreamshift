@@ -962,6 +962,8 @@ if full; then shot 84-preview-new 10 -demoOpen demo-preview -previewSeenSince 0;
 shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
 # The list while the app cannot reach Dreamshift yet: the note says from when the list on screen is.
 shot 4f-task-list-stale 8 -demoStaleList 1
+# The server updates itself (it said so on the push stream before it stopped): the calm note instead of "Offline".
+shot 4h-task-list-updating 8 -demoRestart 1
 # Opening on an old list: shadow rows in its place until the new list is in.
 shot 4g-task-list-shadow 8 -demoShadow 1
 if full; then voice_shots; fi
