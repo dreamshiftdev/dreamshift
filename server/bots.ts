@@ -84,6 +84,7 @@ export function subLedgerOf(
   owner?: string | null,
   since?: Partial<Record<string, number>>,
   defaultSince = 0,
+  shared?: Set<string>,
 ): SubLedger {
   const sl: SubLedger = { owner: new Map(), byTask: new Map() };
   const add = (m: Map<string, Use>, k: string, cost: number, tok: number) => {
@@ -92,7 +93,8 @@ export function subLedgerOf(
     u.tok += tok;
   };
   for (const r of rows) {
-    if (owner && r.p && r.p !== owner) continue;
+    // Another person's Claude row on an account the live % covers is part of that %, so it stays in the denominator.
+    if (owner && r.p && r.p !== owner && !(shared && 'a' in r && r.a && !r.v && shared.has(r.a))) continue;
     let key: string;
     let cost = 0;
     let tok: number;
@@ -146,9 +148,9 @@ export function subscriptionPctFrom(ids: Set<string>, sl: SubLedger, planPct?: P
 export function subscriptionPctOf(
   ids: Set<string>,
   rows: LedgerRow[],
-  opts?: { owner?: string | null; planPct?: Partial<Record<string, number>>; since?: Partial<Record<string, number>>; defaultSince?: number },
+  opts?: { owner?: string | null; planPct?: Partial<Record<string, number>>; since?: Partial<Record<string, number>>; defaultSince?: number; shared?: Set<string> },
 ): number {
-  return subscriptionPctFrom(ids, subLedgerOf(rows, opts?.owner, opts?.since, opts?.defaultSince), opts?.planPct);
+  return subscriptionPctFrom(ids, subLedgerOf(rows, opts?.owner, opts?.since, opts?.defaultSince, opts?.shared), opts?.planPct);
 }
 
 /** What the Bot may do without asking (everything above it becomes a card). */

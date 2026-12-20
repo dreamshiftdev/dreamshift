@@ -1782,8 +1782,9 @@ const FIVE_HOURS_MS = 5 * 3_600_000;
 const SEVEN_DAYS_MS = 7 * 24 * 3_600_000;
 
 /** Active cached subscription weekly % (fallback 5h %) and window start for a person's Claude accounts; null when none cached. */
-export function cachedClaudeSubPct(person?: string | null, now = Date.now()): { pct: number; since: number | null } | null {
+export function cachedClaudeSubPct(person?: string | null, now = Date.now()): { pct: number; since: number | null; accounts?: string[] } | null {
   const items: { pct: number; since: number | null }[] = [];
+  const ids: string[] = [];
   const pick = (u: { sevenDay?: { pct: number; resetsAt: number | null } | null; fiveHour?: { pct: number; resetsAt: number | null } | null } | null | undefined) => {
     if (!u) return null;
     const [w, span] = u.sevenDay && (u.sevenDay.resetsAt === null || u.sevenDay.resetsAt > now)
@@ -1800,7 +1801,10 @@ export function cachedClaudeSubPct(person?: string | null, now = Date.now()): { 
     const list = person ? r.accounts.filter((a) => !a.rejected && mayUse(a, person)) : r.accounts.filter((a) => !a.rejected);
     for (const a of list) {
       const p = pick(a.usage);
-      if (p !== null) items.push(p);
+      if (p !== null) {
+        items.push(p);
+        ids.push(a.id);
+      }
     }
   } else {
     const cache = loadCache();
@@ -1814,6 +1818,7 @@ export function cachedClaudeSubPct(person?: string | null, now = Date.now()): { 
   return {
     pct: items.reduce((a, b) => a + b.pct, 0) / items.length,
     since: sinces.length ? Math.min(...sinces) : null,
+    ...(ids.length ? { accounts: ids } : {}),
   };
 }
 
