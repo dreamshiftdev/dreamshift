@@ -1383,7 +1383,8 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
 const CALENDAR = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
 /** Events one read returns at most (a day rarely has more). */
 export const AGENDA_MAX = 100
-const urlsOf = t => [...String(t ?? '').matchAll(/https:\/\/[^\s<>"'()]+/g)].map(m => m[0]).slice(0, 8)
+// Calendar descriptions can contain HTML. In an href, &amp;pwd= starts the pwd parameter.
+const urlsOf = t => [...String(t ?? '').matchAll(/https:\/\/[^\s<>"'()]+/g)].slice(0, 8).map(m => decodeEntities(m[0]))
 
 /** The events of a Google account's primary calendar between two instants, trimmed to what the pane shows (no
  *  description, no attendees: only the web addresses of the description, for its meeting link). Read only.
