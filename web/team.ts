@@ -43,7 +43,18 @@ export const personAvatar = (id: string | null | undefined): string | undefined 
 export const personName = (id: string | null | undefined): string => (id ? (personOf(id)?.name ?? id) : 'the admin');
 
 // A calm colour per person when people.json gives none (stable for the id).
-const PALETTE = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444'];
+export const PALETTE = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444'];
+/** The ink of an avatar's letter on `color`: white where it reads, else black (WCAG AA, 4.5:1 for the small letter). */
+export const avatarInk = (color: string): string => {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1];
+  if (!hex) return '#ffffff';
+  const c = [0, 2, 4].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  const lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  return 1.05 / (lum + 0.05) >= 4.5 ? '#ffffff' : '#000000';
+};
 export function personColor(id: string | null | undefined): string {
   const c = personOf(id)?.color;
   if (c && /^#[0-9a-f]{3,8}$/i.test(c)) return c;

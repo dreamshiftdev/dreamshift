@@ -7,7 +7,7 @@ import { reserveLoginTab } from './tourSignIn.ts';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
-import { firstChar, getMe, initial, myId, personAvatar, personColor, personName } from './team.ts';
+import { avatarInk, firstChar, getMe, initial, myId, personAvatar, personColor, personName } from './team.ts';
 import { isTyping, inOverlay } from './typing.ts';
 import { StepNumber, Notice, Chip, Button, Kbd, Select, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -28,7 +28,7 @@ export function Avatar({ person, size = 18, title, name }: { person: string | nu
   return (
     <span
       className={`avatar ${company ? 'company' : ''} ${showPic ? 'pic' : ''}`}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.55), ...(company ? {} : { background: personColor(person) }) }}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.55), ...(company ? {} : { background: personColor(person), color: avatarInk(personColor(person)) }) }}
       title={title ?? (company ? tr('Company') : name ?? personName(person))}
       aria-hidden={!title}
     >
