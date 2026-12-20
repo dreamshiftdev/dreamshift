@@ -64,6 +64,7 @@ import { I } from "./icons.tsx";
 import { ROW_WORD_TEXT, nextRunOf, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
 import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
+import { AwakeStep } from "./AwakeStep.tsx";
 import { agoText, dayMonth } from "./ago.ts";
 import { ServerSecurity } from "./ServerSecurity.tsx";
 import { StartAtSignIn } from "./StartAtSignIn.tsx";
@@ -2200,7 +2201,7 @@ export function App() {
       .then(() => api.awake())
       .then((a) => {
         if (!on) return say(tr("Keep awake off: the computer sleeps as usual."));
-        if (!a.ready) return say(tr("Keep awake on, but this computer does not let Dreamshift stop sleep yet. SETUP.md, “Keep awake”, has the one-time step."));
+        if (!a.ready) return say(tr("Keep awake on, but this computer does not let Dreamshift stop sleep yet: Settings › Your computer › Keep awake has the one-time step."));
         if (a.lid === false) {
           say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat works." : "Keep awake on: the computer stays awake while {n} chats work.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works."));
         } else {
@@ -7543,8 +7544,8 @@ export function App() {
   );
   // Your computer › Keep awake: its power.
   const thisComputer = !server && (
-            <SetGroup title={tr("Keep awake")}>
-              {<SetSwitch label={tr("Keep the computer awake while chats work")} keys="⇧W" tip={tr(caps.awakeLid === false ? "No sleep while a chat works" : "No sleep, lid closed too, while a chat works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
+            <SetGroup title={tr("Keep awake")} foot={caps.awakeReady ? undefined : <AwakeStep />}>
+              {<SetSwitch label={tr("Keep the computer awake while chats work")} keys="⇧W" tip={tr(caps.awakeLid === false ? "No sleep while a chat works" : "No sleep, lid closed too, while a chat works")} status={caps.awakeReady ? undefined : tr("Needs a one-time step on this computer, see below")} on={keepAwake} onChange={toggleAwake} />}
               {!server && keepAwake && (
                 <>
                   <SetSwitch
