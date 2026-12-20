@@ -3021,6 +3021,7 @@ a.ib-at:hover { text-decoration: underline; }
 .import-tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .import-tick-key { cursor: pointer; }
 .import-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 4px; }
+.import-bar-end { display: flex; align-items: center; gap: 8px; }
 /* In the tour: the whole list, one line per part (the detail cut, whole in its tooltip); the page scrolls, not the list. */
 .tour-card .import-list { text-align: left; min-width: 0; contain: inline-size; } /* its one-line rows must not widen the card on a phone */
 .tour-card .import-list .mgroup > * { flex-shrink: 0; }
