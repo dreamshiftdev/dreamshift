@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { until } from './testuntil.ts';
-import { Acp, BRIDGE, Updates, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, isReadOnlyPermission, permissionCall, readOnlyPermission, rejectPermission, bridgeServer, parseAgyWarning, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
+import { Acp, BRIDGE, acpErrorMessage, Updates, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, isReadOnlyPermission, permissionCall, readOnlyPermission, rejectPermission, bridgeServer, parseAgyWarning, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
 
 test('parseModels reads the id and label lines of agy models', () => {
   const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
@@ -626,4 +626,23 @@ test('Updates.replaceHeld strips a trailing warning before flush without emittin
   u.flush();
   assert.deepEqual(seen, ['Checked the diff.']);
   assert.equal(u.last, 'Checked the diff.');
+});
+
+test('acpErrorMessage adds the agent\'s own words to a bare internal error', () => {
+  // Qwen Code: the API's answer only in data.details.
+  assert.equal(
+    acpErrorMessage({ message: 'Internal error', data: { details: '404 This model is unavailable for free.' } }),
+    'Internal error: 404 This model is unavailable for free.',
+  );
+  // Copilot: data.message repeats the message, nothing to add.
+  assert.equal(acpErrorMessage({ message: '403 "unauthorized"', data: { message: '403 "unauthorized"', status: 403 } }), '403 "unauthorized"');
+  // A plain string as data, control characters and newlines flattened.
+  assert.equal(acpErrorMessage({ message: 'Internal error', data: 'quota\nexceeded' }), 'Internal error: quota exceeded');
+  // No message, no data.
+  assert.equal(acpErrorMessage({}), 'ACP error');
+  assert.equal(acpErrorMessage(null), 'ACP error');
+  // Details that already hold the message are the whole text.
+  assert.equal(acpErrorMessage({ message: 'Bad request', data: { details: 'Bad request: model not found' } }), 'Bad request: model not found');
+  // Bounded.
+  assert.equal(acpErrorMessage({ message: 'Internal error', data: { details: 'x'.repeat(2000) } }).length, 500);
 });

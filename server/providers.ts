@@ -2240,10 +2240,13 @@ export function providerCatalog(): CatalogEntry[] {
     };
   });
   const pins = pinnedAgents();
-  const agents: CatalogEntry[] = AGENTS.map((a) => {
+  // On a server an agent that is not installed and has no pin can never be installed there (Muse Code until its
+  // release day): no app lists it, not the welcome tour and not Settings › Add (one rule for every app, here).
+  const agents: CatalogEntry[] = AGENTS.flatMap((a) => {
     const installed = DEMO ? !demoMissing.has(a.id) : !!acpBin(a);
+    if (server && !DEMO && !installed && !pins.has(a.id)) return [];
     // Only an agent with a pin that has its release day (out 3 days) installs: install-acp-agent.sh refuses the rest.
-    return { kind: 'acp' as const, agent: a.id, label: a.label, hint: a.hint, vendor: a.vendor, ...(a.docs ? { docs: a.docs } : {}), installed, ...(!installed && server && pins.has(a.id) ? { install: `sudo ${DEPLOY}/scripts/install-acp-agent.sh ${a.id}` } : {}), multi: false };
+    return [{ kind: 'acp' as const, agent: a.id, label: a.label, hint: a.hint, vendor: a.vendor, ...(a.docs ? { docs: a.docs } : {}), installed, ...(!installed && server && pins.has(a.id) ? { install: `sudo ${DEPLOY}/scripts/install-acp-agent.sh ${a.id}` } : {}), multi: false }];
   });
   return [...kinds, ...agents];
 }

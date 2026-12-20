@@ -192,6 +192,18 @@ type Msg = { jsonrpc?: string; id?: number | string | null; method?: string; par
 /** The error is the agent process ending (Acp's exit), not an answer of the agent: only then its stderr says why. */
 export const acpExited = (e: unknown): boolean => !!(e as { exited?: unknown } | null)?.exited;
 
+/** An ACP error answer's text: its message, and the agent's own words in `data` when the message alone names nothing
+ *  ("Internal error" from Qwen Code and Gemini CLI, with the API's answer in `data.details`). Bounded, no control
+ *  characters (pure, tested). */
+export function acpErrorMessage(error: { message?: unknown; data?: unknown } | null | undefined): string {
+  const clean = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
+  const message = clean(error?.message) || 'ACP error';
+  const data = error?.data as { details?: unknown; message?: unknown } | string | null | undefined;
+  const details = typeof data === 'string' ? clean(data) : clean(data?.details) || clean(data?.message);
+  const text = details && !message.includes(details) && !details.includes(message) ? `${message}: ${details}` : details.includes(message) ? details : message;
+  return text.length > 500 ? `${text.slice(0, 499)}…` : text;
+}
+
 /** A minimal ACP client over a child's stdio (agy, and every agent of the acp engine, acpagents.ts). Requests from the
  *  agent go to `onRequest` (its result is the answer). */
 export class Acp {
@@ -286,7 +298,7 @@ export class Acp {
     if (!p) return;
     this.pending.delete(m.id);
     if (this.prompts.delete(m.id) && !this.prompts.size) this.session.on({ type: 'turnEnd' });
-    if (m.error) p.reject(Object.assign(new Error(m.error.message || 'ACP error'), { code: m.error.code, data: m.error.data }));
+    if (m.error) p.reject(Object.assign(new Error(acpErrorMessage(m.error)), { code: m.error.code, data: m.error.data }));
     else p.resolve(m.result);
   }
 
