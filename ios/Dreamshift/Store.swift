@@ -541,6 +541,7 @@ final class Store: ObservableObject {
             guard pairing == api.pairing else { return }
             me = m
             if let p = pairing, !p.isDemo, !server.isEmpty { ListCache.save(server, for: p.label, me: m) }
+            if let p = pairing, !p.isDemo, let hub = m.hub, Servers.rename(p.id, to: hub) { servers = Servers.all }
             if let l = m.language, let lang = Lang(rawValue: l) { L10n.shared.set(lang) }
             Host.isServer = m.multiplayer
             Host.person = m.multiplayer ? m.person : nil

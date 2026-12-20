@@ -1228,7 +1228,7 @@ private fun sectionHead(head: String): String {
 private fun rowActionLabel(label: String): String = if (label == "Archive") tr("Archive##verb") else tr(label)
 
 /** The task list's title with the current server's name under it; a tap lists the saved servers (a check on the
- *  current one) and "Add server…" (web/servers.ts serverLabels). */
+ *  current one, each name with its host under it) and "Add server…" (web/servers.ts serverLabels). */
 @Composable
 private fun ServerSwitcher(servers: ServerChoice) {
     val p = LocalPalette.current
@@ -1249,7 +1249,13 @@ private fun ServerSwitcher(servers: ServerChoice) {
             servers.entries.forEach { e ->
                 val here = e.id == servers.current
                 DropdownMenuItem(
-                    text = { Text(e.label, fontWeight = if (here) FontWeight.SemiBold else null, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    // The name, the host small and grey under it (a server without a name shows only its host).
+                    text = {
+                        Column {
+                            Text(e.name.ifEmpty { e.host }, fontWeight = if (here) FontWeight.SemiBold else null, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            if (e.name.isNotEmpty()) Text(e.host, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    },
                     leadingIcon = { if (here) Icon(Icons.Filled.Check, tr("Current")) else Spacer(Modifier.size(24.dp)) },
                     onClick = { open = false; if (!here) servers.onSwitch(e.id) },
                 )

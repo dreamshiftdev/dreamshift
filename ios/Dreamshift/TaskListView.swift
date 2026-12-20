@@ -1339,8 +1339,8 @@ struct TaskListView: View {
             }
     }
 
-    /// The server switcher (only with two or more saved servers): the current server with a chevron; its menu lists the
-    /// saved servers (the current one ticked) and Add server…. Reads `store.servers` and `store.pairing`, which change
+    /// The server switcher (only with two or more saved servers): the current server's name with a chevron; its menu lists
+    /// the saved servers (the current one ticked, each name with its host under it) and Add server…. Reads `store.servers` and `store.pairing`, which change
     /// only on a pair, switch or remove (no poll sets them).
     private var serverSwitcher: some View {
         let list = store.servers
@@ -1352,7 +1352,10 @@ struct TaskListView: View {
                 Button {
                     if s.id != current { store.switchServer(s.id) }
                 } label: {
-                    if s.id == current { Label(labels[i], systemImage: "checkmark") } else { Text(labels[i]) }
+                    // The name, the host small and grey under it (a server without a name shows only its host).
+                    Text(s.name.isEmpty ? s.host : s.name)
+                    if !s.name.isEmpty { Text(s.host) }
+                    if s.id == current { Image(systemName: "checkmark") }
                 }
             }
             Divider()

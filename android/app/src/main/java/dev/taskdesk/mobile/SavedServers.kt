@@ -97,6 +97,17 @@ object SavedServers {
         return e.id
     }
 
+    /** Names a saved server with the name the server gives itself (GET /api/me `hub`), so the switcher shows
+     *  "Janik's server" instead of its host. Returns whether the list changed. */
+    @Synchronized fun rename(ctx: Context, id: String, name: String): Boolean {
+        val n = name.trim()
+        val list = list(ctx)
+        val i = list.indexOfFirst { it.id == id }
+        if (n.isEmpty() || i < 0 || list[i].name == n) return false
+        save(ctx, list.toMutableList().also { it[i] = it[i].copy(name = n) }, current(ctx))
+        return true
+    }
+
     @Synchronized fun setCurrent(ctx: Context, id: String?) {
         save(ctx, list(ctx), id)
     }

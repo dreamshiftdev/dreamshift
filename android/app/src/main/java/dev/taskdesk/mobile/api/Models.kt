@@ -508,6 +508,8 @@ data class ChatEvent(
     /** v0.6.0 rebrand reveal completion (BrandReveal.kt). */
     val brandRevealed: Boolean? = null,
     /** Admins: the server's automatic switch to the Dreamshift network (server/meshswitch.ts, ServerInfo.meshNotice). */
+    /** This server's own name ("Janik's server", server/servername.ts): the saved server's name in the switcher; null off a server or from an older one. */
+    val hub: String? = null,
     val meshSwitch: MeshSwitchFacts? = null,
 ) {
     /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. `team`:
