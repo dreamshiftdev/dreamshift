@@ -268,16 +268,35 @@ function engines(person: string | null | undefined, voice: boolean): Engine[] {
   return out;
 }
 
-async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: AbortSignal): Promise<string> {
-  // The prompt sets style and vocabulary; German and English are often mixed in one sentence. Another fixed language
-  // gets the vocabulary only: the German sentence would name the wrong languages for it.
-  const mixed = language === 'auto' || language === 'de' || language === 'en';
+/** A language code as the engine's hint names it in English ("fr" → "French"); the code when it is unknown. */
+export function languageNameOf(code: string): string {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code.split('-')[0]) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** The line before the vocabulary that says what to expect: German and English are often mixed in one sentence (the
+ *  classic case), and so are the person's other languages. Only languages they speak are named: a French and English
+ *  speaker was sent "Deutsch und Englisch, oft gemischt." (#5777). A fixed language that is not German or English gets
+ *  the vocabulary only. */
+export function mixedHint(language: string, langs: string[]): string {
+  if (language === 'de' || language === 'en') return 'Deutsch und Englisch, oft gemischt.';
+  if (language !== 'auto') return '';
+  const names = [...new Set(langs.map(languageNameOf))];
+  return names.length > 1 ? `${names.join(' and ')}, often mixed.` : '';
+}
+
+async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: AbortSignal, langs: string[] = []): Promise<string> {
+  // The prompt sets style and vocabulary (mixedHint says which languages to expect).
+  const hint = mixedHint(language, langs);
   const send = (withLanguage: boolean) => {
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
     form.append('model', e.model);
     form.append('response_format', 'json');
-    form.append('prompt', mixed ? `Deutsch und Englisch, oft gemischt. ${VOCAB}` : VOCAB);
+    form.append('prompt', hint ? `${hint} ${VOCAB}` : VOCAB);
     if (withLanguage) form.append('language', language);
     return fetch(e.url, {
       method: 'POST',
@@ -297,7 +316,7 @@ async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: Abor
   // clip, not slice: the engine's words never end in half an emoji.
   if (!res.ok) throw new Error(`${e.name} ${res.status}: ${clip(await res.text(), 200)}`);
   const text = (((await res.json()) as { text?: string }).text ?? '').replace(/\s+/g, ' ').trim();
-  return HALLUCINATIONS.test(text) || text.startsWith('Deutsch und Englisch, oft gemischt') ? '' : text;
+  return HALLUCINATIONS.test(text) || (hint !== '' && text.startsWith(hint.replace(/\.$/, ''))) ? '' : text;
 }
 
 const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
@@ -305,14 +324,14 @@ const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 /** Cloud transcript: the first engine that answers. A transcript far too short for the speech goes once more through
  *  the next engine, and the longer one wins: a skipped sentence costs more than a second call. `parallel`: the next
  *  engine starts at once as a backup (voice messages: Voxtral sometimes takes 20 s or more, then the backup is there). */
-async function keyCloudTranscribe(wav: Buffer, language: string, list: Engine[], parallel = false, signal?: AbortSignal): Promise<string> {
+async function keyCloudTranscribe(wav: Buffer, language: string, list: Engine[], parallel = false, signal?: AbortSignal, langs: string[] = []): Promise<string> {
   const speech = speechSeconds(wav);
   if (speech !== null && speech < 0.3) return '';
   const started = new Map<number, Promise<string>>();
   const run = (i: number) => {
     let p = started.get(i);
     if (!p) {
-      p = cloudCall(wav, language, list[i], signal);
+      p = cloudCall(wav, language, list[i], signal, langs);
       p.catch(() => {}); // a backup nobody reads must not end the service
       started.set(i, p);
     }
@@ -518,7 +537,8 @@ async function legacyTranscribe(wav: Buffer, language: string, opts: { person?: 
   const list = engines(opts.person, !!opts.voice);
   if (list.length && (cloudFirst() || !local)) {
     try {
-      return await keyCloudTranscribe(wav, language, list, !!opts.voice && list[0].url.includes('openrouter'), opts.signal);
+      const langs = languagesOf(speechPrefs(opts.person), getSettings(opts.person ?? null).language);
+      return await keyCloudTranscribe(wav, language, list, !!opts.voice && list[0].url.includes('openrouter'), opts.signal, langs);
     } catch (e) {
       if (!local || opts.signal?.aborted) throw e;
       console.error(`[dictate] cloud failed, using whisper.cpp: ${(e as Error).message}`);

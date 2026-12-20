@@ -221,10 +221,26 @@ test('a fixed language reaches the Automatic engines; only German and English ge
     assert.ok(s.prompt.startsWith(mixed));
   }
   assert.equal((await sent('pt-BR')).language, 'pt');
-  // A code Whisper does not know is detected, as before.
+  // A code Whisper does not know is detected, as before; auto names the person's languages, and this one speaks only
+  // English (the app's), so no German sentence.
   const unknown = await sent('xx');
   assert.equal(unknown.language, null);
-  assert.ok(unknown.prompt.startsWith(mixed));
+  assert.ok(!unknown.prompt.includes(mixed), unknown.prompt);
+  assert.ok(unknown.prompt.includes('Dreamshift'));
+});
+
+test('auto names the person\'s own languages in the hint, never German and English for a French speaker', async () => {
+  try {
+    setSpeechPrefs(null, { languages: ['fr', 'en'] });
+    const s = await sent('auto');
+    assert.equal(s.language, null);
+    assert.ok(s.prompt.startsWith('French and English, often mixed.'), s.prompt);
+    assert.ok(!s.prompt.includes('Deutsch'), s.prompt);
+    setSpeechPrefs(null, { languages: ['de', 'en'] });
+    assert.ok((await sent('auto')).prompt.startsWith('German and English, often mixed.'));
+  } finally {
+    setSpeechPrefs(null, { languages: [] });
+  }
 });
 
 test('an engine that refuses the language code is asked again without it (Voxtral refuses he, sw, cy, …)', async () => {
