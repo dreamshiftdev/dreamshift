@@ -4,6 +4,10 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+## 0.6.2 (2026-12-20)
+
+- Small fixes.
+
 ## 0.6.1 (2026-12-19)
 
 - Security: on a server shared by several people, a member's connectors in Codex, Antigravity and ACP chats could fill `${VAR}` in their headers from the service's own environment, so the server's own keys could reach that member. Connectors now take `${VAR}` only from the environment a chat gets, a person's connectors never use the service's environment, and headers a connector's helper prints are checked and sent as they are. Update shared servers now; single-person installs were not affected.
