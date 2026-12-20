@@ -1126,21 +1126,51 @@ test('gmailThread: each message keeps its sender\'s address (New mail\'s recipie
   assert.deepEqual(t.messages.map((m) => m.addr ?? null), ['jane@example.com', null])
 })
 
-test('readAgenda: one day of the primary calendar, trimmed (no description, only its links), read only', async () => {
+function calendarAccount() {
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
     'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
     'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } },
   } }))
   fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+}
+
+test('readAgenda: Join keeps the parameters of HTML links and leaves plain URLs alone', async () => {
+  const { toEvent } = await import('../../web/inboxcalendar.ts')
+  calendarAccount()
+  const base = 'https://us02web.zoom.us/j/456?from=invite'
+  const cases = [
+    [base + '&pwd=abc&copy;x', '&pwd=abc&copy;x', 'abc'],
+    ['<a href="' + base + '&amp;pwd=a%26b">Join</a>', '&pwd=a%26b', 'a&b'],
+    ['<a href="' + base + '&#38;pwd=ab&#40;cd&#41;!">Join</a>', '&pwd=ab(cd)!', 'ab(cd)!'],
+    ["<A HREF='" + base + "&#x26;pwd=abc&#39;def'>Join</A>", "&pwd=abc'def", "abc'def"],
+    ['<a href="' + base + '&amp;pwd=test&amp;amp;ref=x">Join</a>', '&pwd=test&amp;ref=x', 'test'],
+    ['Join ' + base + '&pwd=xyz.', '&pwd=xyz', 'xyz'],
+    ['https://example.com/notes <a title="Call" href="' + base + '&amp;pwd=ok!">Join</a>', '&pwd=ok!', 'ok!'],
+    ['<a title="2 > 1, ignore href=\'https://zoom.us/j/123\'" href="' + base + '&amp;pwd=real">Join</a>', '&pwd=real', 'real'],
+    ['<a title="Old href=\'https://zoom.us/j/123\'" href="' + base + '&amp;pwd=new">Join</a>', '&pwd=new', 'new'],
+    ['<p>' + base + '&amp;pwd=visible</p>', '&pwd=visible', 'visible'],
+    ['<strong>' + base + '&#038;pwd=visible</strong>', '&pwd=visible', 'visible'],
+    ['<pre>' + base + '&#x0026;pwd=visible</pre>', '&pwd=visible', 'visible'],
+    ['<a href="mailto:team@example.com">Email</a> ' + base + '&pwd=abc&copy;x', '&pwd=abc&copy;x', 'abc'],
+  ]
+  const items = cases.map(([description], i) => ({ id: 'e' + i, start: { date: '2026-12-11' }, description }))
+  const result = await s.readAgenda({ connector: 'google-work', from: '2026-12-11T00:00:00Z', to: '2026-12-12T00:00:00Z' }, { dir, fetcher: async () => Response.json({ items }) })
+  assert.equal(result.ok, true)
+  for (const [i, [description, query, pwd]] of cases.entries()) {
+    const join = toEvent(result.events[i], 'work', 'Work', 'UTC').join
+    assert.equal(join.url, base + query, description)
+    assert.equal(new URL(join.url).searchParams.get('pwd'), pwd)
+  }
+})
+
+test('readAgenda: one day of the primary calendar, trimmed (no description, only its links), read only', async () => {
+  calendarAccount()
   const calls = []
   const fetcher = async (url, init = {}) => {
     const u = new URL(url)
     calls.push({ method: init.method ?? 'GET', path: u.pathname, q: Object.fromEntries(u.searchParams), auth: init.headers?.Authorization })
     // Two pages: Google may return a nextPageToken on a short page.
-    if (u.searchParams.get('pageToken') === 'n2') return new Response(JSON.stringify({ items: [{
-      id: 'e2', summary: 'Second page', start: { dateTime: '2026-12-11T11:00:00+01:00' }, end: { dateTime: '2026-12-11T12:00:00+01:00' },
-      description: '<a href="https://us02web.zoom.us/j/456?from=invite&amp;pwd=a%26b">Join</a> <a href="https://example.com/?q=R&amp;amp;D">Notes</a>',
-    }] }), { status: 200 })
+    if (u.searchParams.get('pageToken') === 'n2') return new Response(JSON.stringify({ items: [{ id: 'e2', summary: 'Second page', start: { dateTime: '2026-12-11T11:00:00+01:00' }, end: { dateTime: '2026-12-11T12:00:00+01:00' } }] }), { status: 200 })
     return new Response(JSON.stringify({ items: [
       { id: 'e1', iCalUID: 'invite-one', summary: 'Review', start: { dateTime: '2026-12-11T09:00:00+01:00' }, end: { dateTime: '2026-12-11T10:00:00+01:00' }, description: 'Agenda: https://example.com/doc\nJoin https://us02web.zoom.us/j/123?pwd=x', attendees: [{ email: 'a@example.com' }, { email: 'me@example.com', self: true, responseStatus: 'declined' }], conferenceData: { entryPoints: [{ entryPointType: 'phone', uri: 'tel:+1' }, { entryPointType: 'video', uri: 'https://meet.google.com/abc' }] } },
       { summary: 'no id' },
@@ -1164,7 +1194,6 @@ test('readAgenda: one day of the primary calendar, trimmed (no description, only
   assert.equal(e.iCalUID, 'invite-one')
   assert.equal(e.description, undefined)
   assert.deepEqual(e.urls, ['https://example.com/doc', 'https://us02web.zoom.us/j/123?pwd=x'])
-  assert.deepEqual(r.events[1].urls, ['https://us02web.zoom.us/j/456?from=invite&pwd=a%26b', 'https://example.com/?q=R&amp;D'], 'decode HTML once and keep URL encoding intact')
   assert.deepEqual(e.video, ['https://meet.google.com/abc'])
   assert.equal(e.self, 'declined')
   assert.equal(JSON.stringify(e).includes('a@example.com'), false)
