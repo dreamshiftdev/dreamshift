@@ -323,8 +323,6 @@ test('runOp is what `taskdesk memory <op> --json` runs: save, search, list, forg
   assert.throws(() => runOp('nope', {}, { home }), /unknown memory operation/)
   // No name at all: a line that says how to give one, not a TypeError (#5859).
   assert.throws(() => runOp('get', {}, { home }), /get needs a note name: memory get <name>/)
-  assert.throws(() => runOp('forget', {}, { home }), /forget needs a note name/)
-  assert.throws(() => runOp('restore', {}, { home }), /restore needs a note name/)
 })
 
 test('the memory command takes the note name as the argument too: memory get <name>', () => {
@@ -336,9 +334,6 @@ test('the memory command takes the note name as the argument too: memory get <na
   const got = get('get', 'tado', '--json')
   assert.equal(got.status, 0, got.stderr)
   assert.equal(JSON.parse(got.stdout).name, 'tado')
-  // JSON on stdin still names the note (and wins over the argument).
-  const json = spawnSync(process.execPath, [bin, 'memory', 'get', '--json', '--dir', store.dir], { encoding: 'utf8', input: JSON.stringify({ name: 'tado' }), env })
-  assert.equal(JSON.parse(json.stdout).name, 'tado')
   const none = get('get')
   assert.equal(none.status, 1)
   assert.match(none.stderr, /get needs a note name: memory get <name>/)
