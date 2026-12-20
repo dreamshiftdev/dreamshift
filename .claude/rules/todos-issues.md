@@ -23,7 +23,7 @@ To-dos (docs/todos.md): one system. `server/issues.ts` is the one store (`<data>
 
 The phone apps port these rules (iPhone `ios/Dreamshift/Issues.swift`, Android `IssueRules.kt` + `ui/IssuesScreen.kt`): the board's lanes (`boardLaneIds`, `peopleLaneName`) and the Display rules are in `web/issues.cases.json`, which `web/issues.test.ts`, iOS `IssueRulesTests` and Android `IssueRulesTest` all run. A rule changed here changes there in the same PR, with a case in that file.
 
-Title and label sorting in `web/issues.ts` shares one `Intl.Collator` so a sort sets up the locale rules just once. The names in `web/issues.cases.json` cover accents and numbers.
+The title and label sorts in `web/issues.ts` share one `Intl.Collator`. Keep the same numeric and accent rules for both menus and the label groups. The examples in `web/issues.cases.json` cover accents and numbers.
 
 If the store cannot read a chat's history, `syncCardTodos` keeps its linked issues until it can read the history again. Rewinding a card still reconciles its to-dos.
 
