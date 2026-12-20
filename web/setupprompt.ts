@@ -10,7 +10,7 @@ export function failurePrompt(v: SetupView): string {
   return [
     `My new Dreamshift server's setup stopped${failed ? ` at "${failed.label}"` : ''}${failed?.text ? `: ${failed.text}` : '.'}`,
     v.server.ip ? `The server: ${[v.server.ip, v.server.meshHost, v.server.providerName].filter(Boolean).join(' · ')} (Ubuntu 24.04).` : '',
-    'Find out why from the log below (and on the server if you can reach it), and tell me how to fix it. The installer is https://taskdesk.dev/install.sh; running it again on the server goes on where it stopped.',
+    'Find out why from the log below (and on the server if you can reach it), and tell me how to fix it. The installer is https://dreamshift.dev/install.sh; running it again on the server goes on where it stopped.',
     '',
     'What the server logged:',
     '```',
@@ -289,7 +289,7 @@ export function troubleshootProgressPrompt(model: SetupModel | null, v: SetupVie
     `   - ${OPEN_JOIN_STEPS[1]}`,
     ...OPEN_JOIN_STEPS.slice(2).map((l) => `     ${l}`),
     `3. If firewall ports are blocked, open ${PORTS} inbound from anywhere in the provider's cloud firewall / security group (use my existing CLI login or tell me where to click; never ask me to paste an API token into the chat).`,
-    '4. If the install never started or failed mid-way: fix the root cause and run "The install command" below as root, unchanged, in the background (`nohup bash -c \'<command>\' >/dev/null 2>&1 &`) and verify progress in `/var/log/taskdesk-bootstrap.log`. Re-running https://taskdesk.dev/install.sh resumes where it stopped.',
+    '4. If the install never started or failed mid-way: fix the root cause and run "The install command" below as root, unchanged, in the background (`nohup bash -c \'<command>\' >/dev/null 2>&1 &`) and verify progress in `/var/log/taskdesk-bootstrap.log`. Re-running https://dreamshift.dev/install.sh resumes where it stopped.',
     '5. If no server exists yet, help me create an Ubuntu 24.04 server (4 CPUs, 8 GB RAM, public IPv4) using my existing cloud CLI login (confirm plan and monthly price before creating anything billable) with "The user data (cloud-config)" below unchanged.',
     '',
     'Important rules:',

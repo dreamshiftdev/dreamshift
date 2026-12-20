@@ -876,13 +876,15 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
     const failed = v?.phase === 'failed' || createFailed;
     const canConnect = !!v?.join && !model?.joining;
     const waitingSignal = (!v || v.phase === 'waiting') && !rented && !createFailed && !ended;
-    const title = createFailed ? tr('Something stopped the setup') : v?.phase === 'failed' ? tr('Something stopped the setup') : v?.phase === 'ready' || canConnect ? tr('Your server is ready') : ended && v ? serverText(v.title) : tr('Setting up your server');
+    // Ready also while the join's dialog is open (joining): the lines below then must not still say "This takes a few minutes".
+    const ready = v?.phase === 'ready' || canConnect;
+    const title = createFailed ? tr('Something stopped the setup') : v?.phase === 'failed' ? tr('Something stopped the setup') : ready ? tr('Your server is ready') : ended && v ? serverText(v.title) : tr('Setting up your server');
     const steps = v?.steps ?? [];
     const copyAgain = prov && !made && !rented;
     screen = {
-      mascot: failed ? tr('Hmm, something got stuck. Let’s look.') : canConnect ? tr('Your server is ready!') : waitingSignal ? tr('Listening for your server…') : tr('Grab a coffee, I’ll keep an eye on it.'),
+      mascot: failed ? tr('Hmm, something got stuck. Let’s look.') : ready ? tr('Your server is ready!') : waitingSignal ? tr('Listening for your server…') : tr('Grab a coffee, I’ll keep an eye on it.'),
       title,
-      lede: createFailed ? undefined : ended && v ? serverText(v.body) : failed ? tr('Below is where it stopped and what helps.') : canConnect ? tr('Connect to it: the desktop app asks once, then opens your server.') : waitingSignal ? tr('This screen updates automatically once your server starts the install.') : tr('This takes a few minutes. You can leave this window open and do something else.'),
+      lede: createFailed ? undefined : ended && v ? serverText(v.body) : failed ? tr('Below is where it stopped and what helps.') : canConnect ? tr('Connect to it: the desktop app asks once, then opens your server.') : ready && model?.joining ? tr('Connecting: confirm once in the dialog, then the app opens your server.') : waitingSignal ? tr('This screen updates automatically once your server starts the install.') : tr('This takes a few minutes. You can leave this window open and do something else.'),
       foot: {
         back: flow.history.length ? goBack : leave,
         skip: failed || ended ? { label: tr('Start over'), onClick: startOver, tip: tr('Forget this setup on this computer. A server you rented keeps running at the hosting company.') } : undefined,

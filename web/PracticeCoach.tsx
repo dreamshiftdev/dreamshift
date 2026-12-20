@@ -97,6 +97,8 @@ function Coach() {
       <section className="pr-coach pr-intro" aria-label={topic.title} key={stage}>
         <div className="pr-coach-head">
           <MascotFace size={46} />
+          {/* The demo looks like the real app: say so, and that the setup goes on after it (a fresh tester took it for the end of setup). */}
+          <span>{tr('Demo · setup continues after it')}</span>
           <Button size="sm" variant="ghost" onClick={() => tell('skip')} tip={tr('Skip the demo')}>{tr('Skip')}</Button>
         </div>
         <h2 className="pr-coach-say">{topic.title}</h2>
