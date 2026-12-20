@@ -96,7 +96,8 @@ test('pool runs at most n at a time, runs everything, and rejects with the first
   const done = [];
   await pool([1, 2, 3, 4, 5, 6, 7], 3, async (i) => {
     most = Math.max(most, ++now);
-    await new Promise((r) => setTimeout(r, 5 + (i % 3)));
+    // Finish in a mixed order without a fixed wait: a few turns of the event loop each.
+    for (let t = 0; t <= i % 3; t++) await new Promise((r) => setImmediate(r));
     done.push(i);
     now--;
   });
