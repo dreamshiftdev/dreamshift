@@ -53,9 +53,7 @@ export function personColor(id: string | null | undefined): string {
 }
 /** The first character of a name, whole: an emoji or an astral letter is one character, not half of one. */
 export const firstChar = (text: string | null | undefined) => [...String(text ?? '').trim()][0] ?? '';
-/** One letter for a name, upper case, whole (an emoji or an astral letter is one character), "?" without one. */
-export const initialOf = (name: string | null | undefined) => (firstChar(name) || '?').toUpperCase();
-export const initial = (id: string | null | undefined) => initialOf(personName(id));
+export const initial = (id: string | null | undefined) => (firstChar(personName(id)) || '?').toUpperCase();
 
 /** My task (or single-user, where everything is). A task without an owner is the admin's. */
 export function isMine(t: Pick<Task, 'owner'>): boolean {

@@ -206,11 +206,3 @@ test('an avatar letter is one whole character, also an emoji or one outside the 
   assert.equal(firstChar('\u{10400}lex'), '\u{10400}');
   assert.equal(firstChar(null), '');
 });
-test('an avatar letter is one character, also one outside the basic plane', async () => {
-  const { initialOf } = await import('./team.ts');
-  assert.equal(initialOf('Jane'), 'J');
-  assert.equal(initialOf('  🎉 Alex '), '🎉');
-  assert.equal(initialOf('\u{10400}lex'), '\u{10400}');
-  assert.equal(initialOf(''), '?');
-  assert.equal(initialOf(null), '?');
-});
