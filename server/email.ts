@@ -610,7 +610,7 @@ function allowed(person: string | null, mail: ParsedMail, from: string, text: st
   return 'no';
 }
 
-async function onMail(person: string | null, mail: ParsedMail) {
+export async function onMail(person: string | null, mail: ParsedMail) {
   const key = keyOf(person);
   // Exactly one sender: a mail with two From addresses (or two From lines) is not answered.
   const froms = mail.headerLines.filter((l) => l.key === 'from').length;
@@ -639,7 +639,7 @@ async function onMail(person: string | null, mail: ParsedMail) {
   const got: string[] = [];
   let audio: Buffer | undefined;
   for (const a of mail.attachments ?? []) {
-    if (a.related || a.size > 25_000_000) continue;
+    if (a.size > 25_000_000) continue;
     if (!audio && /^audio\//.test(a.contentType)) audio = a.content;
     else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}`, 'em', person));
   }

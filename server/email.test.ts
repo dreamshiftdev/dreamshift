@@ -298,3 +298,48 @@ test('a parsed mail from a mailing list is automatic (mailparser keeps the List-
   for (const line of ['List-Id: Team <team.example.com>', 'List-Unsubscribe: <mailto:leave@example.com>']) assert.equal(isAutomatic(await parsed(line), 'ada@example.com'), true, line);
   assert.equal(isAutomatic(await parsed('X-Test: 1'), 'ada@example.com'), false);
 });
+
+test('a picture pasted into the text of a mail reaches the agent as a file', async () => {
+  const { DATA_DIR } = await import('./store.ts');
+  const { onMail } = await import('./email.ts');
+  const { readChat } = await import('./chatlog.ts');
+  const box = path.join(DATA_DIR, 'channels', 'email', 'local');
+  fs.mkdirSync(box, { recursive: true });
+  fs.writeFileSync(path.join(box, 'config.json'), JSON.stringify({ address: 'agent@example.com', allow: ['ada@example.com'], to: 'ada@example.com', thread: null, uidValidity: null, lastUid: 0 }));
+  fs.writeFileSync(path.join(box, 'secret.json'), JSON.stringify({ user: 'agent@example.com', password: 'app-password', imap: { host: 'imap.example.com', port: 993, secure: true }, smtp: { host: 'smtp.example.com', port: 465, secure: true }, authserv: ['example.com'] }));
+  // As Gmail on the web sends a screenshot pasted into the text: an image part with a Content-ID inside multipart/related.
+  const raw = [
+    'Authentication-Results: mx.example.com; dmarc=pass header.from=example.com',
+    'From: Ada <ada@example.com>',
+    'To: agent@example.com',
+    'Message-ID: <pasted@example.com>',
+    'Subject: Build error',
+    'Content-Type: multipart/related; boundary="rel"',
+    '',
+    '--rel',
+    'Content-Type: multipart/alternative; boundary="alt"',
+    '',
+    '--alt',
+    'Content-Type: text/plain; charset="UTF-8"',
+    '',
+    'Why does this fail?',
+    '[image: image.png]',
+    '--alt',
+    'Content-Type: text/html; charset="UTF-8"',
+    '',
+    '<div>Why does this fail?<img src="cid:ii_1" alt="image.png"></div>',
+    '--alt--',
+    '--rel',
+    'Content-Type: image/png; name="image.png"',
+    'Content-Disposition: inline; filename="image.png"',
+    'Content-Transfer-Encoding: base64',
+    'Content-ID: <ii_1>',
+    '',
+    Buffer.from('89504e470d0a1a0a', 'hex').toString('base64'),
+    '--rel--',
+    '',
+  ].join('\r\n');
+  await onMail(null, await simpleParser(raw));
+  const said = readChat(null).filter((e) => e.from === 'person').map((e) => e.text);
+  assert.match(said.at(-1) ?? '', /Attached files[\s\S]*image\.png/);
+});
