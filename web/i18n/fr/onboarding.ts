@@ -790,6 +790,7 @@ export const FR_ONBOARDING: Record<string, string> = {
   "Size": "Taille",
   "{price} a month.": "{price} par mois.",
   "Not offered in this location. Pick another location.": "Non proposé dans cet emplacement. Choisissez un autre emplacement.",
+  "{instead} is not offered in {place}, so this is the {size}, which costs more.": "{instead} n’est pas proposé à {place}, donc c’est le {size}, qui coûte plus cher.",
   "VPS": "VPS",
   "No VPS waits for its setup at {company}.": "Aucun VPS n’est en attente de configuration chez {company}.",
   "Buy a VPS at {company}": "Acheter un VPS chez {company}",

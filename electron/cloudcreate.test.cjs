@@ -56,6 +56,27 @@ test('sizes: the exact tier first, else the cheapest bigger one', () => {
   const tiers = cc.tiersIn(sizes, 'r');
   assert.deepEqual(tiers.map((t) => [t.id, t.size?.id || null, t.price]), [['small', 'small', 24], ['rec', 'exact', 48], ['team', null, null]]);
   assert.equal(tiers[0].note, 'Cheaper, slower');
+  assert.deepEqual(tiers.map((t) => t.instead), [null, null, null], 'the usual sizes: nothing stands in');
+});
+
+test('sizes: a dearer size standing in for one not sold in a location says which (Hetzner CX33 → CPX32)', () => {
+  const sizes = [
+    // CX33: sold in fsn1, listed but sold out in nbg1 (a price there, no region), not in ash at all.
+    { id: 'cx33', label: 'CX33', vcpus: 4, memGb: 8, regions: ['fsn1'], prices: { fsn1: 8.49, nbg1: 8.49 }, price: null },
+    { id: 'cpx32', label: 'CPX32', vcpus: 4, memGb: 8, regions: ['fsn1', 'nbg1', 'ash'], prices: { fsn1: 35.49, nbg1: 35.49, ash: 38 }, price: null },
+  ];
+  assert.equal(cc.usualSize(sizes, 'rec').id, 'cx33');
+  const at = (r) => cc.tiersIn(sizes, r).find((t) => t.id === 'rec');
+  assert.equal(at('fsn1').size.id, 'cx33');
+  assert.equal(at('fsn1').instead, null);
+  assert.deepEqual([at('nbg1').size.id, at('nbg1').price, at('nbg1').instead], ['cpx32', 35.49, { id: 'cx33', label: 'CX33' }]);
+  assert.deepEqual(at('ash').instead, { id: 'cx33', label: 'CX33' }, 'any location the usual size is missing from, not one by name');
+  // Sold out everywhere (listed with prices, no region sells it): every location says it.
+  const out = [{ ...sizes[0], regions: [] }, sizes[1]];
+  assert.deepEqual(cc.tiersIn(out, 'fsn1').find((t) => t.id === 'rec').instead, { id: 'cx33', label: 'CX33' });
+  // A stand-in that costs no more needs no reason.
+  const cheap = [sizes[0], { ...sizes[1], prices: { nbg1: 8 } , regions: ['nbg1'] }];
+  assert.equal(cc.tiersIn(cheap, 'nbg1').find((t) => t.id === 'rec').instead, null);
 });
 
 test('regions: the nearest one by this computer’s time zone', () => {
@@ -99,6 +120,13 @@ test('errors in plain words, never with the token', () => {
   assert.equal(e('hetzner', 401, { error: { code: 'unauthorized', message: 'unable to authenticate' } }).kind, 'token');
   assert.equal(e('hetzner', 403, { error: { code: 'forbidden', message: 'insufficient permissions' } }).kind, 'scope');
   assert.equal(e('hetzner', 403, { error: { code: 'resource_limit_exceeded', message: 'project limit exceeded' } }).kind, 'quota');
+  // Hetzner's own limit of IPv4 addresses (primary IPs) is not one of servers or CPUs: its own text, with where to free one.
+  const ips = e('hetzner', 403, { error: { code: 'resource_limit_exceeded', message: 'Primary IP limit exceeded' } });
+  assert.equal(ips.kind, 'ips');
+  assert.match(ips.message, /limit of IP addresses \(primary IPs\)/);
+  assert.match(ips.message, /your project › Primary IPs/);
+  assert.doesNotMatch(ips.message, /servers or CPUs/);
+  assert.equal(e('hetzner', 403, { error: { code: 'resource_limit_exceeded', message: 'primary_ip_limit_exceeded' } }).kind, 'ips');
   assert.equal(e('hetzner', 412, { error: { code: 'resource_unavailable', message: 'server type cx33 not available' } }).kind, 'stock');
   assert.equal(e('hetzner', 422, { error: { code: 'placement_error', message: 'no capacity' } }).kind, 'stock');
   assert.equal(e('digitalocean', 422, { id: 'unprocessable_entity', message: 'You have reached the droplet limit for your account.' }).kind, 'quota');
@@ -159,6 +187,9 @@ test('Hetzner: catalog with per-location gross prices, create with user data, ke
   assert.equal(cc.pickSize(cat.sizes, 'fsn1', 'rec').id, 'cx33');
   assert.equal(cc.priceIn(cc.pickSize(cat.sizes, 'fsn1', 'rec'), 'fsn1'), 8.49);
   assert.equal(cc.pickSize(cat.sizes, 'ash', 'rec'), null); // not available there
+  // Sold out in ash: not sold there, but its price there is kept, so a stand-in can say what it stands in for.
+  assert.deepEqual(cat.sizes[0].regions, ['fsn1']);
+  assert.equal(cat.sizes[0].prices.ash, 9);
   const r = await cc.createServer({ provider: 'hetzner', http, region: 'fsn1', size: 'cx33', userData: '#cloud-config\n', key: KEY });
   assert.deepEqual(r, { provider: 'hetzner', id: '4711', name: 'dreamshift-2', ip: '192.0.2.10', consoleUrl: 'https://console.hetzner.com/projects' });
   const create = calls.filter((c) => c.path === '/servers').at(-1).body;

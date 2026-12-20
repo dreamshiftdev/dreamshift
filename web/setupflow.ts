@@ -403,6 +403,23 @@ export function jump(f: Flow, to: ScreenId, opts: { commit?: boolean } = {}): Fl
   return { ...f, at: to, history: opts.commit || f.at === END ? [] : [...f.history, f.at] };
 }
 
+/**
+ * Back to a screen behind a commit (S5's Try again after a failed rent, back to S4): Back there works as it did before
+ * the commit, along the screens these answers lead through to it (S1 › S2 › S3 › S4). When they do not lead there, the
+ * history starts empty (as `jump` with commit).
+ */
+export function retrace(f: Flow, c: Ctx, to: ScreenId): Flow {
+  const history: ScreenId[] = [];
+  let at = begin(c, null, f.answers).at;
+  for (let n = 0; at !== END && at !== to && n <= SCREENS.length; n++) {
+    const e = edgeOf(at, c, f.answers);
+    if (!e || e.commit || e.connect) break;
+    history.push(at);
+    at = firstShown(e.to, c, f.answers);
+  }
+  return { ...f, at: to, history: at === to ? history : [] };
+}
+
 /** Back: exactly the screen shown before, with every answer kept. */
 export function back(f: Flow): Flow {
   if (!f.history.length) return f;

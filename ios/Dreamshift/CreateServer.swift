@@ -369,7 +369,8 @@ struct CreateModel: Equatable {
     struct Provider: Equatable, Identifiable { var id, name, note, kind: String }
     struct Pending: Equatable { var providerName: String; var sent: Bool; var serverName: String; var same: Bool; var blocked: String; var consoleUrl: String }
     struct Region: Equatable, Identifiable { var id, label: String }
-    struct Tier: Equatable, Identifiable { var id, label, note, price: String; var available: Bool }
+    /// `instead`: the size this one stands in for in the chosen location (it costs more), `place` the location, `sizeLabel` this size's name (cloudcreate.cjs tiersIn).
+    struct Tier: Equatable, Identifiable { var id, label, note, price: String; var available: Bool; var sizeLabel = "", instead = "", place = "" }
     struct Vps: Equatable, Identifiable {
         var id, hostname, plan, spec, ip: String
         var specKey = ""
@@ -434,7 +435,7 @@ struct CreateModel: Equatable {
         confirmForget = o["confirmForget"] as? Bool ?? false
         regions = list("regions").map { Region(id: looseString($0["id"]), label: looseString($0["label"])) }
         region = looseString(o["region"])
-        tiers = list("tiers").map { Tier(id: looseString($0["id"]), label: looseString($0["label"]), note: looseString($0["note"]), price: looseString($0["price"]), available: $0["available"] as? Bool ?? false) }
+        tiers = list("tiers").map { Tier(id: looseString($0["id"]), label: looseString($0["label"]), note: looseString($0["note"]), price: looseString($0["price"]), available: $0["available"] as? Bool ?? false, sizeLabel: looseString($0["sizeLabel"]), instead: looseString($0["instead"]), place: looseString($0["place"])) }
         tier = looseString(o["tier"])
         price = looseString(o["price"])
         vps = list("vps").map { Vps(id: looseString($0["id"]), hostname: looseString($0["hostname"]), plan: looseString($0["plan"]), spec: looseString($0["spec"]), ip: looseString($0["ip"]), specKey: looseString($0["specKey"]), specVars: looseVars($0["specVars"])) }

@@ -66,8 +66,13 @@ test('the whole way: provider, token, defaults, the exact price, create, hand-ov
   assert.deepEqual(plan.tiers.map((t) => [t.id, t.available, t.price]), [['small', true, '$24.00'], ['rec', true, '$48.00'], ['team', false, '']]);
   await flow.act('tier', q('id=small'));
   assert.equal(last().price, '$24.00');
+  assert.equal(plan.tiers.find((t) => t.id === 'small').instead, '', 'the usual size, sold here: nothing to explain');
   await flow.act('region', q('id=nyc3'));
   assert.equal(last().size, 's-4vcpu-8gb'); // no 2/4 in nyc3: the next bigger one
+  // ... and S4 says why it costs more: the size it stands in for, the place and its own name.
+  const small = last().tiers.find((t) => t.id === 'small');
+  assert.deepEqual([small.instead, small.place, small.sizeLabel, small.price], ['s-2vcpu-4gb', 'New York 3', 's-4vcpu-8gb', '$48.00']);
+  assert.equal(last().tiers.find((t) => t.id === 'rec').instead, '');
   await flow.act('tier', q('id=team'));
   assert.equal(last().price, ''); // no 8/16 at all
   await flow.act('create');

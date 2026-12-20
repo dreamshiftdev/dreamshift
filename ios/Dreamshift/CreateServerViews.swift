@@ -459,6 +459,8 @@ struct SetupWizardView: View {
         guard t.available else { return tr("Not offered in this location. Pick another location.") }
         var parts: [String] = []
         if !t.price.isEmpty { parts.append(tr("{price} a month.", ["price": t.price])) }
+        // A dearer size standing in for one not offered here (cloudcreate.cjs tiersIn `instead`).
+        if !t.instead.isEmpty, !t.sizeLabel.isEmpty { parts.append(tr("{instead} is not offered in {place}, so this is the {size}, which costs more.", ["instead": t.instead, "place": t.place, "size": t.sizeLabel])) }
         if let w = Self.tiers[t.id] { parts.append(tr(w.about)) } else if !t.note.isEmpty { parts.append(tr(t.note)) }
         return parts.joined(separator: " ")
     }

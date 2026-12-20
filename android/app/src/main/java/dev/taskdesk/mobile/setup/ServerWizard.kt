@@ -727,7 +727,12 @@ private fun HostPlanScreen(company: String, model: JsonObject?, onRented: () -> 
                     val name = TIER[t.str("id")]
                     val title = if (name != null) tr(name.first) + " · " + tr(name.second) else tr(t.str("label"))
                     val about = if (!t.bool("available")) tr("Not offered in this location. Pick another location.")
-                    else listOfNotNull(t.str("price").takeIf { it.isNotEmpty() }?.let { tr("{price} a month.", "price" to it) }, name?.let { tr(it.third) } ?: tr(t.str("note"))).joinToString(" ")
+                    else listOfNotNull(
+                        t.str("price").takeIf { it.isNotEmpty() }?.let { tr("{price} a month.", "price" to it) },
+                        // A dearer size standing in for one not offered here (cloudcreate.cjs tiersIn `instead`).
+                        t.str("instead").takeIf { it.isNotEmpty() && t.str("sizeLabel").isNotEmpty() }?.let { tr("{instead} is not offered in {place}, so this is the {size}, which costs more.", "instead" to it, "place" to t.str("place"), "size" to t.str("sizeLabel")) },
+                        name?.let { tr(it.third) } ?: tr(t.str("note")),
+                    ).joinToString(" ")
                     Choice(t.str("id") == m.str("tier"), title, about, enabled = t.bool("available")) { PhoneSetup.act("tier", mapOf("id" to t.str("id"))) }
                 }
             }
