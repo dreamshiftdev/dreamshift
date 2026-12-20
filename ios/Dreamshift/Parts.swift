@@ -529,42 +529,68 @@ struct CardFootLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             if let icon { Image(systemName: icon).imageScale(.small) }
-            Text(text).lineLimit(1).minimumScaleFactor(0.85)
+            Text(text).lineLimit(2).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
     }
 }
 
-/// The foot of a card: its buttons in a calm grid under a line. Two side by side at the same width; a third goes
-/// below them across the whole width (Start · Archive, then Question or instructions). One fills the width. With
-/// large text the row turns into a column.
+/// The foot of a card: its buttons in a calm grid under a line. Two side by side at the same width when both labels
+/// fit in half the width; a third goes below them across the whole width (Start · Archive, then Question or
+/// instructions). When a label does not fit in half (a long label, large text) every button gets its own row.
 struct CardFootGrid<Content: View>: View {
     /// The line above the buttons (off where the card draws its own, the decision stack).
     var line = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        _VariadicView.Tree(CardFootGridLayout()) { content() }
+        CardFootLayout { content() }
             .frame(maxWidth: .infinity)
             .padding(.top, line ? 10 : 0)
             .overlay(alignment: .top) { if line { CardRowLine() } }
     }
 }
 
-private struct CardFootGridLayout: _VariadicView_MultiViewRoot {
-    @Environment(\.dynamicTypeSize) private var type
+/// CardFootGrid's layout: two columns when every button's own width fits in half, else one; a lone last button spans
+/// the row.
+struct CardFootLayout: Layout {
+    var spacing: CGFloat = 8
 
-    @ViewBuilder func body(children: _VariadicView.Children) -> some View {
-        let column = type.isAccessibilitySize
-        let rows: [[_VariadicView.Children.Element]] = column
-            ? children.map { [$0] }
-            : stride(from: 0, to: children.count, by: 2).map { Array(children[$0..<min($0 + 2, children.count)]) }
-        VStack(spacing: 8) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 8) {
-                    ForEach(row) { $0 }
-                }
+    private func columns(_ width: CGFloat, _ subviews: Subviews) -> Int {
+        guard subviews.count > 1, width.isFinite else { return 1 }
+        let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return widest * 2 + spacing <= width ? 2 : 1
+    }
+
+    private func frames(_ width: CGFloat, _ subviews: Subviews) -> [CGRect] {
+        let cols = columns(width, subviews)
+        let cell = cols == 2 ? (width - spacing) / 2 : width
+        var out: [CGRect] = []
+        var y: CGFloat = 0
+        var i = 0
+        while i < subviews.count {
+            let pair = cols == 2 && i + 1 < subviews.count
+            let items = pair ? [i, i + 1] : [i]
+            let w = pair ? cell : width
+            let h = items.map { subviews[$0].sizeThatFits(ProposedViewSize(width: w, height: nil)).height }.max() ?? 0
+            for k in items.indices {
+                out.append(CGRect(x: CGFloat(k) * (cell + spacing), y: y, width: w, height: h))
             }
+            y += h + spacing
+            i += items.count
+        }
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +)
+        let f = frames(width, subviews)
+        return CGSize(width: width, height: f.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, f) in zip(subviews, frames(bounds.width, subviews)) {
+            view.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(width: f.width, height: f.height))
         }
     }
 }
