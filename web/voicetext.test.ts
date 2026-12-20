@@ -23,6 +23,17 @@ const v = await import('./voicetext.ts');
 const recording = { wav: new Blob([new Uint8Array(44)]), seconds: 2, heard: true };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+test('around: the box context never holds half an emoji, at its 1500 edge or at the cursor', () => {
+  const half = (s: string) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
+  const long = 'a'.repeat(1499) + '😀' + 'b'.repeat(1499);
+  const d = v.around({ value: long, selectionStart: null }, false);
+  assert.equal(d.before.length, 1499, 'the half at the start of the tail goes');
+  assert.ok(!half(d.before) && !half(d.after), JSON.stringify([d.before.slice(0, 3), d.after.slice(0, 3)]));
+  // The cursor between the two halves: it goes after the emoji.
+  const d2 = v.around({ value: 'x😀y', selectionStart: 2 }, true);
+  assert.deepEqual(d2, { before: 'x😀', after: 'y' });
+});
+
 test('insertAt puts the text at the cursor with spaces where needed', () => {
   assert.deepEqual(v.insertAt('', 0, ' Hallo '), { text: 'Hallo', caret: 5 });
   assert.deepEqual(v.insertAt('Bitte prüfen', 5, 'den Deploy'), { text: 'Bitte den Deploy prüfen', caret: 16 });

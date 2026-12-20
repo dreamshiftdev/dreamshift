@@ -28,10 +28,26 @@ export function insertAt(text: string, at: number, said: string): { text: string
 /** The box's text around where dictated text goes in (the cursor of a focused box, else the end): the clean-up reads it
  *  to write names and terms the way the box does (server/dictate.ts boxContext). */
 export type BoxDraft = { before: string; after: string };
+/** The first `n` units of `t`, not ending with half an emoji (a lone half is not text; strict model APIs refuse it). */
+const head = (t: string, n: number) => {
+  if (t.length <= n) return t;
+  const c = t.charCodeAt(n - 1);
+  return t.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+};
+/** The last `n` units of `t`, not starting with half an emoji. */
+const tail = (t: string, n: number) => {
+  const s = t.slice(-n);
+  const c = s.charCodeAt(0);
+  return c >= 0xdc00 && c <= 0xdfff ? s.slice(1) : s;
+};
 export function around(el: { value: string; selectionStart: number | null } | null | undefined, focused: boolean): BoxDraft {
   const text = el?.value ?? "";
-  const at = focused && el?.selectionStart != null ? el.selectionStart : text.length;
-  return { before: text.slice(0, at).slice(-1500), after: text.slice(at).slice(0, 1500) };
+  let at = focused && el?.selectionStart != null ? el.selectionStart : text.length;
+  at = Math.max(0, Math.min(at, text.length));
+  // A cursor between the halves of an emoji goes after it, so neither side holds a lone half.
+  const c = text.charCodeAt(at - 1);
+  if (at > 0 && at < text.length && c >= 0xd800 && c <= 0xdbff) at++;
+  return { before: tail(text.slice(0, at), 1500), after: head(text.slice(at), 1500) };
 }
 
 /** Typed text and dictated text as one message (as server/voice.ts joinVoice). */
