@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { api } from "./api.ts";
 import { Badge, Button, IconButton, Kbd, Menu, Segmented } from "./ui.tsx";
 import { I } from "./icons.tsx";
-import { t, useT, whenAt } from "./i18n.ts";
+import { t, useLang, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
@@ -297,6 +297,7 @@ export function SendingToast({ onOpen }: { onOpen: (thread: string) => void }) {
  *  are 1 day / 3 days / 1 week after the send. */
 export function TimePicker({ remind = false, onPick, onClose }: { remind?: boolean; onPick: (r: { at?: number; after?: number }) => void; onClose: () => void }) {
   const tr = useT();
+  const [lang] = useLang();
   const [now] = useState(() => Date.now());
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
@@ -306,16 +307,16 @@ export function TimePicker({ remind = false, onPick, onClose }: { remind?: boole
     const text = q.trim().toLowerCase();
     const out: Row[] = [];
     if (text) {
-      for (const [i, s] of suggestWhen(text, now).entries()) out.push({ key: `w${i}`, label: s.label, hint: whenAt(s.at, now), run: () => onPick({ at: s.at }) });
+      for (const [i, s] of suggestWhen(text, now, 8, lang).entries()) out.push({ key: `w${i}`, label: s.label, hint: whenAt(s.at, now), run: () => onPick({ at: s.at }) });
       // What suggestWhen does not list ("+3d", an exact date-time): the same reading as a card's reminder.
-      const exact = remindAtOf(text, now);
+      const exact = remindAtOf(text, now, undefined, lang);
       if (exact && !out.some((r) => r.hint === whenAt(exact, now))) out.unshift({ key: "exact", label: q.trim(), hint: whenAt(exact, now), run: () => onPick({ at: exact }) });
     }
     const presets = remind ? REMIND_PRESETS.map((p) => ({ key: p.id, label: tr(p.label), hint: tr("if nobody replies by then"), run: () => onPick({ after: p.after }) })) : sendLaterPresets(now, localZone()).map((p) => ({ key: p.id, label: tr(p.label), hint: whenAt(p.at, now), run: () => onPick({ at: p.at }) }));
     const words = text.split(" ").filter(Boolean);
     for (const p of presets) if (!words.length || words.every((w) => p.label.toLowerCase().split(" ").some((l) => l.startsWith(w)))) out.push(p);
     return out;
-  }, [q, now, remind, tr, onPick]);
+  }, [q, now, remind, tr, lang, onPick]);
   const sel = Math.min(active, Math.max(0, rows.length - 1));
   useEffect(() => setActive(0), [q]);
   useEffect(() => input.current?.focus(), []);

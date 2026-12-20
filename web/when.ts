@@ -72,8 +72,9 @@ function vocabulary(now: Date): string[] {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const hourLabel = (h: number, ap: 'am' | 'pm') => `${h} ${ap.toUpperCase()}`;
 
-/** What the person may mean, best first; empty when nothing fits. */
-export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggestion[] {
+/** What the person may mean, best first; empty when nothing fits. `lang`: the app's language, for a time typed in
+ *  French or Spanish (reminder-phrase.ts): it gets the exact reading's row, under the text as typed. */
+export function suggestWhen(text: string, nowMs = Date.now(), max = 8, lang?: string): Suggestion[] {
   const s = text.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!s) return [];
   const now = new Date(nowMs);
@@ -82,7 +83,7 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggesti
     if (at === null || at <= nowMs || out.some((o) => o.at === at)) return;
     out.push({ label, at });
   };
-  const intent = readReminder(s);
+  const intent = readReminder(s, lang);
   const exact = resolveReminder(intent, nowMs);
 
   // 1. A number and maybe the start of a unit: "2", "2d", "2 da", "in 3 w", "a w".
@@ -172,8 +173,8 @@ function labelFor(s: string, at: number, now: Date) {
 // ISO 8601 time ("2026-11-24T09:00:00+01:00"), or anything parseWhen reads ("tomorrow 9:00", "mon 9am"). Relative
 // values count from `nowMs` (the click), so a card that waited a day still means "2 hours from now". Shared by the
 // server (resolves the time when the person picks it) and the app (shows it). Null when it is not a future time.
-export function remindAtOf(text: string, nowMs = Date.now(), context?: ReminderContext): number | null {
-  return resolveReminder(readReminder(text), nowMs, context);
+export function remindAtOf(text: string, nowMs = Date.now(), context?: ReminderContext, lang?: string): number | null {
+  return resolveReminder(readReminder(text, lang), nowMs, context);
 }
 
 /** Four quick reminder picks (in 1 h, in 3 h, tomorrow 9:00, Monday 9:00), as the remind route accepts them. */

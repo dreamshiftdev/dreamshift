@@ -164,8 +164,74 @@ function relativeReminder({ amount, unit }: Quantity, time?: ClockTime): Reminde
   return { kind: 'wall', day, time };
 }
 
-/** Recognize the words without consulting today's date, the system clock or a time zone. */
-export function readReminder(text: string): Reminder | null {
+// ── French and Spanish ───────────────────────────────────────────────────────────────────────────────────────────────
+// The app shows times in its own language ("demain 15h, ven 9h, dans 2 jours"; "mañana 15:00, vie 9, en 2 días"), so a
+// French or Spanish app reads them when they are typed: the kinds of words German has above (the day, weekdays, months,
+// next and this, units, parts of the day, "at"), put into the English ones the reader knows. Only in that language's
+// app, and only for a text that is no time as it stands: what is read today stays as it is ("mar 9" is March 9 in every
+// app), and no word of one language changes the reading of another.
+const table = (pairs: string): Record<string, string> => Object.fromEntries(pairs.split(/\s+/).map((pair) => pair.split('=')));
+const WORDS: Record<'fr' | 'es', Record<string, string>> = {
+  fr: table(`demain=tomorrow lundi=monday mardi=tuesday mercredi=wednesday jeudi=thursday vendredi=friday samedi=saturday dimanche=sunday
+    lun=mon mar=tue mer=wed jeu=thu ven=fri sam=sat dim=sun
+    janvier=jan janv=jan fevrier=feb fevr=feb fev=feb mars=mar avril=apr avr=apr mai=may juin=jun juillet=jul juil=jul aout=aug
+    septembre=sep sept=sep octobre=oct novembre=nov decembre=dec
+    matin=morning midi=noon soir=evening nuit=night minuit=midnight
+    minute=minute minutes=minutes heure=hour heures=hours jour=day jours=days semaine=week semaines=weeks mois=month
+    dans=in a=at un=one une=one ce=this cet=this cette=this le= la=`),
+  es: table(`hoy=today manana=tomorrow lunes=monday martes=tuesday miercoles=wednesday jueves=thursday viernes=friday sabado=saturday domingo=sunday
+    lun=mon mar=tue mie=wed jue=thu vie=fri sab=sat dom=sun
+    enero=jan ene=jan febrero=feb marzo=mar abril=apr abr=apr mayo=may junio=jun julio=jul agosto=aug ago=aug
+    septiembre=sep setiembre=sep sept=sep octubre=oct noviembre=nov diciembre=dec dic=dec
+    tarde=evening noche=night mediodia=noon medianoche=midnight
+    minuto=minute minutos=minutes hora=hour horas=hours dia=day dias=days semana=week semanas=weeks mes=month meses=months
+    en=in un=one una=one este=this esta=this proximo=next proxima=next el= la=`),
+};
+/** Phrases of more than one word, before the single words; the texts have no accents here. */
+const PHRASES: Record<'fr' | 'es', [RegExp, string][]> = {
+  fr: [
+    [/\baujourd['’]hui\b/g, 'today'],
+    [/\bapres[- ]demain\b/g, 'day after tomorrow'],
+    [/\bapres[- ]midi\b/g, 'afternoon'],
+    [/\bweek[- ]end\b/g, 'weekend'],
+    // 15h30, 8h00: the hour and its minutes ("15h" is read as it is).
+    [/\b(\d{1,2}) ?h ?(\d{2})\b/g, '$1:$2'],
+  ],
+  es: [
+    [/\bpasado manana\b/g, 'day after tomorrow'],
+    // "mañana" is tomorrow, and the morning after "por la" or "esta".
+    [/\bpor la manana\b/g, 'morning'],
+    [/\besta manana\b/g, 'this morning'],
+    [/\bpor la (tarde|noche)\b/g, '$1'],
+    [/\b(?:fin de semana|finde)\b/g, 'weekend'],
+    [/\ba las? (?=\d)/g, 'at '],
+    [/\bdentro de (?=\d|una? )/g, 'in '],
+    // 24 de diciembre
+    [/\b(\d{1,2}) de (?=[a-z])/g, '$1 '],
+  ],
+};
+/** The French "prochain" and the Spanish "que viene" come after their noun: lundi prochain, la semana que viene. */
+const NEXT_AFTER = { fr: /(\S+) prochaine?(?= |$)/g, es: /(\S+) que viene(?= |$)/g };
+
+function inEnglish(text: string, lang: 'fr' | 'es'): string {
+  // Without accents, and without the commas between words ("1,5 heures" keeps its own).
+  let s = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/,(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const [re, to] of PHRASES[lang]) s = s.replace(re, to);
+  const words = s.split(' ').map((w) => {
+    // An abbreviation may end with its dot ("ven.", "déc.", "dic."); a date keeps its own ("24.12.").
+    const bare = /^[a-z]+\.$/.test(w) ? w.slice(0, -1) : w;
+    return Object.hasOwn(WORDS[lang], bare) ? WORDS[lang][bare] : bare;
+  });
+  return words.filter(Boolean).join(' ').replace(NEXT_AFTER[lang], 'next $1');
+}
+
+/** Recognize the words without consulting today's date, the system clock or a time zone. `lang`: the app's language,
+ *  where the person typed the text: a French or Spanish app also reads its own words (above). */
+export function readReminder(text: string, lang?: string): Reminder | null {
+  return readWords(text) ?? (lang === 'fr' || lang === 'es' ? readWords(inEnglish(text, lang)) : null);
+}
+
+function readWords(text: string): Reminder | null {
   let s = text.trim();
   if (!s) return null;
   if (s.startsWith('+')) {

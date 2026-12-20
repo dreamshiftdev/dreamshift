@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { parseWhen, remindAtOf, suggestWhen, whenText } from './when.ts';
+import { translate } from './i18n.ts';
 
 // Friday 20 Nov 2026, 12:08 local time.
 const NOW = new Date(2026, 10, 20, 12, 8).getTime();
@@ -333,6 +334,27 @@ test('autocomplete: short forms complete, unclear input lists every reading', ()
   assert.deepEqual(labels('3pm'), ['3 PM']);
   assert.deepEqual(labels('dec 24'), ['Dec 24']);
   assert.deepEqual(labels('banana'), []);
+});
+
+test('French and Spanish: a time the app shows in its language is read when typed in that app, and only there', () => {
+  // The rows of the reminder and Send later pickers, and the examples in the Send later field.
+  const rows = ['Tomorrow 8:00', 'Monday 8:00', 'In 1 hour', 'In 3 hours', 'This evening', 'Tomorrow evening', 'Tomorrow morning', 'Monday morning', 'In one week', 'Tomorrow 9:00', 'Monday 9:00', 'Next week'];
+  const field = 'Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.';
+  const examples = (text: string) => text.slice(text.indexOf(':') + 1).split(',').map((x) => x.trim());
+  for (const lang of ['fr', 'es'] as const) {
+    const shown = [...rows.map((key) => [key, translate(lang, key)]), ...examples(field).map((key, i) => [key, examples(translate(lang, field))[i]])];
+    for (const [english, typed] of shown) {
+      const at = parseWhen(english, NOW);
+      assert.ok(at !== null, english);
+      assert.equal(remindAtOf(typed, NOW, undefined, lang), at, `${lang}: ${typed}`);
+      assert.ok(suggestWhen(typed.toLowerCase(), NOW, 8, lang).some((row) => row.at === at), `${lang}: a row for ${typed}`);
+    }
+  }
+  // Another app does not read them, and what is read today keeps its meaning: "mar" is March, not mardi or martes.
+  assert.equal(parseWhen('demain 15h', NOW), null);
+  assert.equal(remindAtOf('demain 15h', NOW, undefined, 'es'), null);
+  assert.equal(remindAtOf('mañana 15:00', NOW, undefined, 'fr'), null);
+  for (const lang of ['fr', 'es']) assert.equal(remindAtOf('mar 9', NOW, undefined, lang), d(2027, 3, 9));
 });
 
 test('every suggestion label names the time it sets', () => {
