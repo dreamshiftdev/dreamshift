@@ -54,5 +54,3 @@ Instant actions: Send (reply, forward, new mail, send later), Archive, Later, Tr
 Calendar day boundaries (web/inboxcalendar.ts) use the first occurrence when local midnight repeats. The repeated hour belongs to the new day, as covered by web/inboxcalendar.test.ts.
 
 Only supplied snippet variables are expanded. Custom fields such as {constructor} stay available to fill (web/snippets.test.ts).
-
-Calendar descriptions: `agendaLinks` decodes HTML once in anchor destinations and keeps their positions in `hrefIndexes`. Join uses those addresses whole. Visible links in HTML can also have escaped query separators. Plain URLs and older kits' results still get sentence punctuation trimmed. The `readAgenda` test in `kit/test/inboxsync.test.mjs` checks the final Join parameters.

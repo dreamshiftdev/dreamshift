@@ -18,8 +18,6 @@ export type RawEvent = {
   video?: string[];
   /** Web addresses found in the description (at most a few). */
   urls?: string[];
-  /** Which URLs came from HTML links, where punctuation is part of the address. */
-  hrefIndexes?: number[];
   htmlLink?: string;
   status?: string;
   /** The person's own answer: accepted, declined, tentative, needsAction. */
@@ -147,13 +145,12 @@ export function urlsIn(text: string | undefined): string[] {
 
 /** The meeting link of an event: Google Meet's own, a conference add-on's video link, then a Meet, Zoom, Teams or
  *  Webex link in the location or the description (trailing punctuation cut, `urlsIn`). Only https; none: undefined. */
-export function joinLink(e: Pick<RawEvent, "hangoutLink" | "video" | "location" | "urls" | "hrefIndexes">): Join | undefined {
+export function joinLink(e: Pick<RawEvent, "hangoutLink" | "video" | "location" | "urls">): Join | undefined {
   const ok = (u: unknown): u is string => typeof u === "string" && /^https:\/\//i.test(u) && u.length < 2000;
   if (ok(e.hangoutLink)) return { url: e.hangoutLink, kind: joinKind(e.hangoutLink) ?? "meet" };
   for (const v of e.video ?? []) if (ok(v)) return { url: v, kind: joinKind(v) ?? "other" };
-  // Only plain text (including older kits' URLs) needs sentence punctuation removed.
-  const links = (e.urls ?? []).flatMap((url, i) => e.hrefIndexes?.includes(i) ? [url] : urlsIn(url));
-  for (const u of [...urlsIn(e.location), ...links]) if (ok(u) && joinKind(u)) return { url: u, kind: joinKind(u)! };
+  // The description's links come as they stand in its text, so the full stop or comma of a sentence is cut here too.
+  for (const u of [...urlsIn(e.location), ...(e.urls ?? []).flatMap((x) => urlsIn(x))]) if (ok(u) && joinKind(u)) return { url: u, kind: joinKind(u)! };
   return undefined;
 }
 

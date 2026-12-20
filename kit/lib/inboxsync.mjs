@@ -1383,30 +1383,8 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
 const CALENDAR = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
 /** Events one read returns at most (a day rarely has more). */
 export const AGENDA_MAX = 100
-// A quoted attribute may contain ">" or even an example href. Read the whole tag and skip other attributes.
-const anchorOrUrl = /<a(?=[\s>])(?:[^<>"']|"[^"<]*"|'[^'<]*')*>|https:\/\/[^\s<>"'()]+/gi
-const attribute = /\s([^\s=<>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g
-function agendaLinks(description) {
-  const text = String(description ?? '')
-  const html = /<\/[a-z][\w:-]*\s*>|<br\s*\/?>/i.test(text)
-  const urls = []
-  const hrefIndexes = []
-  for (const [part] of text.matchAll(anchorOrUrl)) {
-    if (part.startsWith('<')) {
-      const href = [...part.matchAll(attribute)].find(m => m[1].toLowerCase() === 'href')
-      if (!href) continue
-      const url = decodeEntities(href[2] ?? href[3] ?? href[4]).trim()
-      if (!/^https:\/\//i.test(url)) continue
-      hrefIndexes.push(urls.length)
-      urls.push(url)
-    } else {
-      // A visible link can have escaped query separators too. Keep literal text and URL encoding intact.
-      urls.push(html ? part.replace(/&(?:amp|#0*38|#x0*26);(?=[\w.-]+=)/gi, '&') : part)
-    }
-    if (urls.length === 8) break
-  }
-  return hrefIndexes.length ? { urls, hrefIndexes } : { urls }
-}
+// An HTML description escapes the & between query parameters (href="…?a=1&amp;pwd=x"): read it as & or Join loses the passcode.
+const urlsOf = t => [...String(t ?? '').matchAll(/https:\/\/[^\s<>"'()]+/g)].map(m => m[0].replace(/&(?:amp|#0*38|#x0*26);/gi, '&')).slice(0, 8)
 
 /** The events of a Google account's primary calendar between two instants, trimmed to what the pane shows (no
  *  description, no attendees: only the web addresses of the description, for its meeting link). Read only.
@@ -1442,7 +1420,7 @@ export async function readAgenda(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) 
       location: typeof e.location === 'string' ? e.location.slice(0, 500) : undefined,
       hangoutLink: typeof e.hangoutLink === 'string' ? e.hangoutLink : undefined,
       video: (e.conferenceData?.entryPoints ?? []).filter(p => p?.entryPointType === 'video' && typeof p.uri === 'string').map(p => p.uri).slice(0, 3),
-      ...agendaLinks(e.description),
+      urls: urlsOf(e.description),
       htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : undefined,
       self: (e.attendees ?? []).find(x => x?.self)?.responseStatus,
     }))
