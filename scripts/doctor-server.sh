@@ -36,8 +36,8 @@ probe() {
 [ "$(id -u)" = 0 ] || { echo "Run it as root: sudo $0" >&2; exit 2; }
 
 echo "Tools"
-check "Node 22.18 or newer ($(node -v 2>/dev/null || echo missing))" \
-  "node -e 'const [a,b]=process.versions.node.split(\".\").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)'"
+check "Node 22.18 or newer that runs .ts files ($(node -v 2>/dev/null || echo missing))" \
+  "node -e 'const [a,b]=process.versions.node.split(\".\").map(Number); process.exit((a>22||(a===22&&b>=18))&&process.features.typescript?0:1)'"
 check "pnpm $(pnpm -v 2>/dev/null)" "have pnpm"
 check "git, ffmpeg, gh" "have git && have ffmpeg && have gh"
 check "Claude Code for $USER_NAME" "[ -x $HOME_DIR/.local/bin/claude ]" "run install-server.sh again"

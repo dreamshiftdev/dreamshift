@@ -275,7 +275,8 @@ have keepassxc-cli || PKGS+=(keepassxc)
 # update brings the new taskdesk-backup (below) but runs no backup.sh.
 [ ! -f /usr/local/sbin/taskdesk-backup ] || have sqlite3 || PKGS+=(sqlite3)
 # pkgs:backup-sqlite3 end
-node_ok() { have node && node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)'; }
+# A distro's Node may be new enough but built without TypeScript (Ubuntu 26.04's 22.22.1): then NodeSource's comes in.
+node_ok() { have node && node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit((a>22||(a===22&&b>=18))&&process.features.typescript?0:1)'; }
 if ! node_ok; then
   apt_key https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key /etc/apt/keyrings/nodesource.asc || fail "NodeSource's signing key did not download."
   echo "deb [signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" >/etc/apt/sources.list.d/nodesource.list
@@ -329,7 +330,7 @@ if [ "$ARCH" = amd64 ] && ! have google-chrome-stable; then
 fi
 
 step "Node $NODE_MAJOR and pnpm"
-node_ok || fail "Node $(node -v 2>/dev/null) is too old: Dreamshift needs 22.18 or newer."
+node_ok || fail "Node $(node -v 2>/dev/null) cannot run Dreamshift: it needs Node 22.18 or newer that runs .ts files."
 [ "$(command -v node)" = /usr/bin/node ] || warn "node is $(command -v node); deploy/taskdesk.service starts /usr/bin/node."
 ok "Node $(node -v)"
 PNPM_VERSION="$(jq -r '.packageManager // "pnpm@10"' "$ROOT/package.json" | sed 's/^pnpm@//; s/+.*//')"
