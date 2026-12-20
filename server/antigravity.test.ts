@@ -85,6 +85,15 @@ test('toolEvent maps shell, edits, the plan and MCP tools; the taskdesk tools ar
   assert.equal(toolEvent({ name: 'mcp_linear_list_issues', status: 'in_progress', rawInput: { query: 'x' } })?.name, 'mcp__linear__list_issues');
 });
 
+test('toolEvent reads an MCP tool from the title of Gemini CLI and Qwen Code', () => {
+  const qwen = toolEvent({ toolCallId: 'q', kind: 'other', status: 'completed', title: 'report_done (taskdesk MCP Server): {"summary":"PONG"}', rawInput: { summary: 'PONG' } });
+  assert.equal(qwen?.name, 'mcp__taskdesk__report_done');
+  assert.ok(!qwen?.summary.includes('MCP Server'), qwen?.summary);
+  assert.equal(toolEvent({ kind: 'other', status: 'in_progress', title: 'list_issues (linear MCP Server)', rawInput: { query: 'x' } })?.name, 'mcp__linear__list_issues');
+  // A plain title stays the row's name.
+  assert.equal(toolEvent({ kind: 'other', status: 'in_progress', title: 'Fetching https://example.com (server)', rawInput: {} })?.name, 'Fetching https://example.com (server)');
+});
+
 test('toolEvent: Grok Build todo_write is left to the plan, search_tool is short, use_tool reads the MCP tool', () => {
   const meta = (name: string) => ({ _meta: { 'x.ai/tool': { name, namespace: 'grok_build' } } });
   assert.equal(toolEvent({ ...meta('todo_write'), status: 'completed', rawInput: { todos: [{ id: '1', content: 'A', status: 'pending' }], merge: false } }), null);

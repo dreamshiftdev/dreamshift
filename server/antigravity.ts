@@ -497,6 +497,13 @@ function acpEditStats(u: Record<string, unknown>, input: Record<string, unknown>
 }
 
 /** One tool call as a Dreamshift tool event; null for the taskdesk tools themselves (they show as their own cards). */
+/** Gemini CLI and Qwen Code name an MCP tool only in its title: "report_done (taskdesk MCP Server)", Qwen with
+ *  ": <arguments>" after it. The row then reads like any MCP tool's, not the raw title. */
+export function mcpFromTitle(title: string): { server: string; tool: string } | null {
+  const m = title.match(/^([A-Za-z0-9_.-]+) \(([A-Za-z0-9_.-]+) MCP Server\)(?::|$)/);
+  return m ? { server: m[2], tool: m[1] } : null;
+}
+
 export function toolEvent(u: Record<string, unknown>, servers: string[] = []): ToolEv | null {
   // agy names the tool in `name`; standard ACP has none (Grok Build names it in `_meta["x.ai/tool"].name`).
   const name = str(u.name) || str(((u._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { name?: unknown } | undefined)?.name);
@@ -549,7 +556,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
     const file = str(input.Path) || str(input.path) || str(input.file_path) || str(loc[0]?.path);
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}), ...acpEditStats(u, input, name === 'write_file') });
   }
-  const mcp = splitMcpTool(name, servers);
+  const mcp = splitMcpTool(name, servers) ?? (name ? null : mcpFromTitle(str(u.title)));
   if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: oneLine(str(input.toolSummary)) || toolItem({ name: `mcp__${mcp.server}__${mcp.tool}`, input }).label, input: json(input) });
   const label = name || str(u.title) || 'tool';
   return finish({ kind: 'tool', name: label, summary: oneLine(str(input.toolSummary) || str(u.title) || ''), input: json(input) });
