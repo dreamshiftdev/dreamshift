@@ -471,7 +471,7 @@ private fun SetupDataFlowCard() {
                             }
                             Dot(tone = DotTone.ok, size = PartSize.sm, modifier = Modifier.align(Alignment.TopEnd))
                         }
-                        Text(tr("Your server"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1)
+                        Text(tr("Your server"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.ink, textAlign = TextAlign.Center, maxLines = 2)
                     }
                 }
                 DataFlowLink(label = tr("prompts only"), locked = false, travel = travel, modifier = Modifier.weight(0.9f))
@@ -516,10 +516,10 @@ private fun DataFlowLink(label: String, locked: Boolean, travel: Float, modifier
             val maxOffset = (maxWidth - 6.dp).coerceAtLeast(0.dp)
             Dot(tone = DotTone.ok, size = PartSize.sm, modifier = Modifier.offset(x = maxOffset * travel))
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (locked) Icon(Icons.Filled.Lock, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(dev.taskdesk.mobile.ui.IconSize.inline))
-            Text(label, fontSize = 10.sp, color = p.inkFaint, maxLines = 1)
-        }
+        // The lock above the label and up to two lines: beside the lock, on one line, "encrypted" and "prompts only"
+        // were clipped to "encrypt" and "prompts" on a phone.
+        if (locked) Icon(Icons.Filled.Lock, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(dev.taskdesk.mobile.ui.IconSize.inline))
+        Text(label, fontSize = 10.sp, lineHeight = 12.sp, color = p.inkFaint, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 
