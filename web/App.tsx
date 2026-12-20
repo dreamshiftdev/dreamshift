@@ -241,6 +241,7 @@ import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./device
 import { clientOs, computerLabel, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
+import { calmState, lastRestart, noteRestart } from "./restartnotice.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
 import { inDemo, inPractice, LEAVE_DEMO_EVENT, OPEN_TASK_EVENT, PRACTICE_NAV_EVENT, type PracticeTarget } from "./demolink.ts";
 
@@ -2886,6 +2887,11 @@ export function App() {
       const onMessage = (msg: any) => {
         if (msg.type === "hb") {
           heartbeats = true;
+          return;
+        }
+        // The service stops in a moment (an update installs): the bar says so calmly while it is away (restartnotice.ts).
+        if (msg.type === "server-restart") {
+          noteRestart(msg);
           return;
         }
         if (msg.type === "task") {
@@ -10056,7 +10062,8 @@ type NetReport = { verdict: string; title: string; hint: string; at: number; che
  *  this computer is offline or only the server is gone. The desktop app checks for real (network, DNS, internet,
  *  ping, server; electron/netcheck.cjs) every 10 s while it shows; a browser only has navigator.onLine. Reconnect
  *  (R while it shows is the reply key, so the button has no key of its own; Enter on it works). × hides it until the
- *  next outage; the sidebar still shows the server as offline (click it to reconnect). */
+ *  next outage; the sidebar still shows the server as offline (click it to reconnect). While the service restarts
+ *  (it announced it, or its proxy answers 502/503/504) the bar says so calmly for up to 3 min (restartnotice.ts). */
 function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: number | null; attempt: number }; onRetry: () => void }) {
   const [now, setNow] = useState(Date.now());
   const [hidden, setHidden] = useState(false);
@@ -10091,10 +10098,11 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
     };
   }, [shown]);
   // A browser cannot run DNS or ping, but it can ask the server itself: an HTTP status says the server answered
-  // (restarting, 5xx), no answer at all says the connection to it fails.
+  // (restarting, 5xx), no answer at all says the connection to it fails. The desktop app asks too: a proxy's 502/503
+  // while the service restarts makes the calm "restarting" bar (restartnotice.ts). From the start, so the answer is
+  // there when the bar shows.
   useEffect(() => {
-    const desktop = (window as Window & { dreamshiftApp?: { netCheck?: unknown } }).dreamshiftApp?.netCheck;
-    if (!shown || desktop) return;
+    if (hidden) return;
     let stop = false;
     const run = () =>
       void fetch("/api/version", { cache: "no-store", signal: AbortSignal.timeout(4000) })
@@ -10103,12 +10111,30 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
     run();
     const t = setInterval(run, 10_000);
     return () => ((stop = true), clearInterval(t));
-  }, [shown]);
+  }, [hidden]);
   useEffect(() => {
     document.body.classList.toggle("has-netbar", shown);
     return () => document.body.classList.remove("has-netbar");
   }, [shown]);
   if (!shown) return null;
+  // The service restarts (it said so before it stopped, or its proxy answers 502/503/504): for a few minutes a calm
+  // "Updating your server…" with the shimmer of things that wait, not an error. Down longer: the bar below.
+  const calm = calmState({
+    notice: lastRestart(),
+    since: state.since,
+    now,
+    status: typeof serverAnswer === "number" ? serverAnswer : null,
+    offline: browserOffline || (!!net && !["server", "ok"].includes(net.verdict)),
+  });
+  if (calm)
+    return (
+      <div className="netbar calm" role="status" aria-live="polite" data-verdict="restart">
+        <Shimmer className="netbar-title">{calm === "update" ? tr("Updating your server…") : tr("Dreamshift is restarting…")}</Shimmer>
+        <span className="netbar-hint">{tr("It is back in a moment; nothing is lost.")}</span>
+        <span className="netbar-sub">{tr("View only")}</span>
+        <CloseX className="netbar-x" onClick={() => setHidden(true)} label={tr("Hide")} tip={tr("Hide until the next time the connection drops")} />
+      </div>
+    );
   const browserNet: NetReport | null = net
     ? null
     : browserOffline

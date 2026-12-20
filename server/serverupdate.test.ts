@@ -11,7 +11,7 @@ process.env.TASKDESK_UPDATE_STATUS = path.join(dir, 'status.json');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
-const { channelOf, computerChannel, parseStatus, readRequest, requestUpdate, serverUpdate, setComputerChannel } = await import('./serverupdate.ts');
+const { channelOf, computerChannel, parseStatus, readRequest, requestUpdate, restartNotice, serverUpdate, setComputerChannel } = await import('./serverupdate.ts');
 
 test('parseStatus: no file = not set up; odd values are dropped', () => {
   assert.deepEqual(parseStatus(null), { installed: false });
@@ -91,4 +91,12 @@ test('computer channel: read and written as one word, trunk reads edge, none wit
   assert.equal(computerChannel(file), 'beta');
   fs.writeFileSync(file, 'nightly\n');
   assert.equal(computerChannel(file), undefined);
+});
+
+test('restartNotice: an update while the updater installs, a plain restart otherwise', () => {
+  assert.deepEqual(restartNotice(parseStatus(JSON.stringify({ state: 'updating' }))), { type: 'server-restart', update: true });
+  for (const state of ['current', 'updated', 'waiting', 'failed', 'off']) assert.equal(restartNotice(parseStatus(JSON.stringify({ state }))).update, false, state);
+  assert.equal(restartNotice(parseStatus(null)).update, false, 'no updater on this server');
+  fs.writeFileSync(process.env.TASKDESK_UPDATE_STATUS!, JSON.stringify({ state: 'updating', message: 'Installing abc1234.' }));
+  assert.equal(restartNotice().update, true, 'reads the status file');
 });

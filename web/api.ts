@@ -13,6 +13,7 @@ import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
 import type { DevServerList, DevServerStart } from './devservers.ts';
 import type { OptionDescriptor, Traits } from './modeloptions.ts';
 import { serverText, t as tr } from './i18n.ts';
+import { GATEWAY_GAP_MS, GATEWAY_WAIT_MS, gatewayDown } from './restartnotice.ts';
 // Client side of the Dreamshift service.
 import type { FeatureSettings } from './features.ts';
 import { withUndo } from './undoapi.ts';
@@ -526,18 +527,30 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
     if (existing) return existing as Promise<T>;
   }
   const run = (async () => {
-    const res = await fetch(url, {
-      method,
-      headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { 'idempotency-key': key } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
-      throw new ApiError(res.status, typeof payload.error === 'string' ? payload.error : `HTTP ${res.status}`, payload);
+    const started = Date.now();
+    for (;;) {
+      const res = await fetch(url, {
+        method,
+        headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { 'idempotency-key': key } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+        if (gatewayDown(res.status, payload)) {
+          // The proxy answers for the service while it restarts (an update): a read waits for it a while, its
+          // loading state still on, instead of failing with "HTTP 502" (restartnotice.ts).
+          if (method === 'GET' && !timeoutMs && Date.now() - started < GATEWAY_WAIT_MS) {
+            await new Promise((r) => setTimeout(r, GATEWAY_GAP_MS));
+            continue;
+          }
+          throw new ApiError(res.status, tr('The server is restarting or not answering (HTTP {status}). Try again in a moment.', { status: res.status }), payload);
+        }
+        throw new ApiError(res.status, typeof payload.error === 'string' ? payload.error : `HTTP ${res.status}`, payload);
+      }
+      return data as T;
     }
-    return data as T;
   })();
   if (method === 'GET' && !body && !timeoutMs) {
     inFlightGets.set(url, run);
