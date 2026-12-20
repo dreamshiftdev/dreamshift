@@ -36,7 +36,7 @@ import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
 import { SKIP, waiting } from '../stack.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, bringBackSideChats, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { phonePanel } from '../phonepanel.ts';
@@ -196,6 +196,13 @@ export function archiveSideChats(main: Task) {
     stop(s.id);
     updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
   }
+}
+
+/** Undo after Back to Bots: the side chats it put away come back. The Bot never left Archive, so updateTask does not
+ *  do it; only when Back to Bots is the Bot's last activity row, so an Undo of something later brings nothing back. */
+function undoBackToBots(id: string) {
+  const last = getEvents(id).findLast((e) => e.kind === 'activity' && !e.hidden);
+  if (last?.kind === 'activity' && last.act === 'archive' && last.text.startsWith('Back to Bots')) bringBackSideChats(id, last.at);
 }
 
 /** The first message of a task split off for a reminder: the follow-up, where it comes from, and its due time. */
@@ -1007,6 +1014,17 @@ async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
   const p = getProvider(task.provider);
   if (p.kind === 'claude') return claudeOptions(task.model);
   return (await providerModels(p, task.owner).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
+}
+
+// End Bot's kept routines back on the schedule (Undo of End Bot, Restore Bot): a routine at a time already set stays
+// out, a goal check by its id, and a time that passed while the Bot was ended is not made up.
+function keptJobsBack(task: Task, now: number): Partial<Task> {
+  const set = task.workflow?.jobs ?? [];
+  const goalIds = new Set(metrics(task.bot).map((g) => g.id));
+  const back = (task.endedJobs ?? [])
+    .filter((j) => !set.some((x) => (goalIds.has(j.id) ? x.id === j.id : !goalIds.has(x.id) && normalizeCron(x.cron) === normalizeCron(j.cron))))
+    .map((j) => (j.nextRunAt > now ? j : { ...j, nextRunAt: nextCron(j.cron, now, jobZone(task, j)) ?? j.nextRunAt }));
+  return { ...(back.length ? { workflow: { jobs: [...set, ...back] } } : {}), endedJobs: null };
 }
 
 const nextInFlight = new Set<string>();
@@ -1889,8 +1907,9 @@ export function register(router: Router) {
             if (!closedCard && task.status === 'input' && !task.pending && !task.busy) return json(res, 200, { ok: true, already: true });
             stop(task.id);
             updateTask(task.id, backToBots());
-            archiveSideChats(task);
+            // The row first: Undo brings back the side chats archived at its time or later (undoBackToBots).
             activity(task.id, 'archive', 'Back to Bots', { by: byOf(ctx, task.id) });
+            archiveSideChats(task);
             return json(res, 200, { ok: true });
           }
           stop(task.id);
@@ -1902,7 +1921,10 @@ export function register(router: Router) {
         if (action === 'unarchive') {
           // The phones' Undo of Back to Bots is this call too: its done card opens again.
           const card = task.status !== 'archived' && standingBot(task) && reopenDone(task.id);
-          updateTask(task.id, { status: 'input', pending: card ? 'done' : 'reply', remindAt: null });
+          // Restore Bot starts the kept routines only for whoever may change the schedule: they run as the owner.
+          const maySchedule = standingBot(task) && (can(ctx, task, 'schedule') || isAdmin(ctx));
+          updateTask(task.id, { status: 'input', pending: card ? 'done' : 'reply', remindAt: null, ...(maySchedule ? keptJobsBack(task, Date.now()) : {}) });
+          if (task.status !== 'archived' && standingBot(task)) undoBackToBots(task.id);
           activity(task.id, 'unarchive', 'Unarchived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
@@ -1942,14 +1964,11 @@ export function register(router: Router) {
             : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
-          const now = Date.now();
-          const set = task.workflow?.jobs ?? [];
-          const goalIds = new Set(metrics(task.bot).map((g) => g.id));
-          const back = (body.jobs === true ? (task.endedJobs ?? []) : [])
-            .filter((j) => !set.some((x) => (goalIds.has(j.id) ? x.id === j.id : !goalIds.has(x.id) && normalizeCron(x.cron) === normalizeCron(j.cron))))
-            .map((j) => (j.nextRunAt > now ? j : { ...j, nextRunAt: nextCron(j.cron, now, jobZone(task, j)) ?? j.nextRunAt }));
-          updateTask(task.id, { status, pending, remindAt, remindThen, ...(back.length ? { workflow: { jobs: [...set, ...back] } } : {}), ...(body.jobs === true ? { endedJobs: null } : {}) });
+          // Undo of Restore Bot ends the Bot again, as End Bot does, for whoever may change the schedule.
+          const endAgain = standingBot(task) && body.status === 'archived' && was.status !== 'archived' && !!task.workflow?.jobs.length && (can(ctx, task, 'schedule') || isAdmin(ctx));
+          updateTask(task.id, { status, pending, remindAt, remindThen, ...(body.jobs === true ? keptJobsBack(task, Date.now()) : {}), ...(endAgain ? { workflow: null, endedJobs: task.workflow?.jobs } : {}) });
           if (pending === 'done' && standingBot(task)) reopenDone(task.id);
+          if (standingBot(task) && was.status !== 'archived' && status !== 'archived') undoBackToBots(task.id);
           if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
