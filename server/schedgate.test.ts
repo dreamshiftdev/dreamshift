@@ -84,7 +84,7 @@ test('a due job that has waited longer takes the free slot before a newer one', 
   store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [job('hourly', '0 * * * *', now), job('daily', '0 9 * * *', now - 3_600_000)] } });
   tick();
   const jobs = () => store.getTask(t.id)?.workflow?.jobs ?? [];
-  for (let i = 0; i < 50 && !jobs().some((j) => j.lastCheckAt); i++) await new Promise((res) => setTimeout(res, 50));
+  await until('a gate was checked', () => jobs().some((j) => j.lastCheckAt));
   const daily = jobs().find((j) => j.id === 'daily');
   const hourly = jobs().find((j) => j.id === 'hourly');
   assert.ok(daily?.lastCheckAt, 'the daily report, due longer, was the one checked');
