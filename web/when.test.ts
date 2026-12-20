@@ -25,6 +25,23 @@ test('relative times, also written out (like Superhuman)', () => {
   assert.equal(suggestWhen('in a few days', NOW)[0]?.at, NOW + 72 * H);
 });
 
+test('French and Spanish days, months and units, as the app shows them', () => {
+  assert.equal(parseWhen('demain 15h', NOW), d(2026, 11, 21, 15));
+  assert.equal(parseWhen('mañana 15:00', NOW), d(2026, 11, 21, 15));
+  assert.equal(parseWhen('ven 9h', NOW), d(2026, 11, 27, 9));
+  assert.equal(parseWhen('vie 9', NOW), d(2026, 11, 27, 9));
+  assert.equal(parseWhen('dans 2 jours', NOW), NOW + 48 * H);
+  assert.equal(parseWhen('en 2 días', NOW), NOW + 48 * H);
+  assert.equal(parseWhen('après-demain 9h', NOW), d(2026, 11, 22, 9));
+  assert.equal(parseWhen('pasado mañana 9h', NOW), d(2026, 11, 22, 9));
+  assert.equal(parseWhen('24.12.', NOW), d(2026, 12, 24, 9));
+  assert.equal(parseWhen('3 mars', NOW), d(2027, 3, 3, 9));
+  // A word that is a month in one language stays one: "mar 24" is March 24, not the next Tuesday.
+  assert.equal(parseWhen('mar 24', NOW), d(2027, 3, 24, 9));
+  // The dialog shows the typed phrase as a row too, not only the autocomplete's own English ones.
+  assert.deepEqual(suggestWhen('demain 15h', NOW), [{ label: 'Demain 15h', at: d(2026, 11, 21, 15) }]);
+});
+
 test('hours and minutes together, and half hours', () => {
   for (const s of ['1h 30m', 'in 1h30m', '1 hour 30 minutes', '1 hour and 30 minutes', '1 std 30 min', 'an hour and a half', 'in an hour and a half'])
     assert.equal(parseWhen(s, NOW), NOW + 1.5 * H, s);

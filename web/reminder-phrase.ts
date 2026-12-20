@@ -2,35 +2,38 @@ import { instantOf, wallOf } from './wallclock.ts';
 
 const DAY = 86_400_000;
 
+// English, German, French and Spanish. No two-letter form that means another day in another language is taken
+// ("di" is German Tuesday, so French dimanche is "dim", Spanish domingo "dom"; "mar" stays March, not Tuesday).
 const WEEKDAYS: [RegExp, number][] = [
-  [/^(sun(day)?|so(nntag)?)$/, 0],
-  [/^(mon(day)?|mo(ntag)?)$/, 1],
-  [/^(tue(s(day)?)?|di(enstag)?)$/, 2],
-  [/^(wed(nesday)?|mi(ttwoch)?)$/, 3],
-  [/^(thu(rs?(day)?)?|do(nnerstag)?)$/, 4],
-  [/^(fri(day)?|fr(eitag)?)$/, 5],
-  [/^(sat(urday)?|sa(mstag)?)$/, 6],
+  [/^(sun(day)?|so(nntag)?|dim(anche)?|dom(ingo)?)$/, 0],
+  [/^(mon(day)?|mo(ntag)?|lun(di)?|lunes)$/, 1],
+  [/^(tue(s(day)?)?|di(enstag)?|mardi|martes)$/, 2],
+  [/^(wed(nesday)?|mi(ttwoch)?|mer(credi)?|mi[eé]rcoles)$/, 3],
+  [/^(thu(rs?(day)?)?|do(nnerstag)?|jeu(di)?|jueves)$/, 4],
+  [/^(fri(day)?|fr(eitag)?|ven(dredi)?|vie(rnes)?)$/, 5],
+  [/^(sat(urday)?|sa(mstag)?|samedi|s[áa]bado)$/, 6],
 ];
 const MONTHS: [RegExp, number][] = [
-  [/^jan(uary|uar)?$/, 0],
-  [/^feb(ruary|ruar)?$/, 1],
-  [/^(mar(ch)?|mär(z)?|mrz)$/, 2],
-  [/^apr(il)?$/, 3],
-  [/^(may|mai)$/, 4],
-  [/^jun[ei]?$/, 5],
-  [/^jul[iy]?$/, 6],
-  [/^aug(ust)?$/, 7],
-  [/^sep(t(ember)?)?$/, 8],
-  [/^(oct(ober)?|okt(ober)?)$/, 9],
-  [/^nov(ember)?$/, 10],
-  [/^(dec(ember)?|dez(ember)?)$/, 11],
+  [/^(jan(uary|uar)?|janvier|enero)$/, 0],
+  [/^(feb(ruary|ruar)?|f[ée]vrier|febrero)$/, 1],
+  [/^(mar(ch)?|mär(z)?|mrz|mars|marzo)$/, 2],
+  [/^(apr(il)?|avril|abril)$/, 3],
+  [/^(may|mai|mayo)$/, 4],
+  [/^(jun[ei]?|juin|junio)$/, 5],
+  [/^(jul[iy]?|juillet|julio)$/, 6],
+  [/^(aug(ust)?|ao[uû]t|agosto)$/, 7],
+  [/^(sep(t(ember)?)?|septembre|septiembre|setiembre)$/, 8],
+  [/^(oct(ober)?|okt(ober)?|octobre|octubre)$/, 9],
+  [/^(nov(ember)?|novembre|noviembre)$/, 10],
+  [/^(dec(ember)?|dez(ember)?|d[ée]cembre|diciembre)$/, 11],
 ];
 export const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, couple: 2, few: 3 };
 const PARTS: Record<string, [number, number]> = {
-  morning: [9, 0], morgens: [9, 0], noon: [12, 0], mittag: [12, 0], lunch: [12, 0], afternoon: [14, 0], nachmittag: [14, 0],
-  evening: [18, 0], eod: [18, 0], abend: [18, 0], abends: [18, 0], tonight: [18, 0], night: [20, 0],
+  morning: [9, 0], morgens: [9, 0], matin: [9, 0], noon: [12, 0], mittag: [12, 0], lunch: [12, 0], midi: [12, 0], 'mediodía': [12, 0], mediodia: [12, 0],
+  afternoon: [14, 0], nachmittag: [14, 0], 'après-midi': [14, 0], 'apres-midi': [14, 0], tarde: [14, 0],
+  evening: [18, 0], eod: [18, 0], abend: [18, 0], abends: [18, 0], tonight: [18, 0], soir: [18, 0], noche: [18, 0], night: [20, 0], nuit: [20, 0],
   // Midnight ends the day it names, like "tonight at 12": hour 24 is 0:00 of the next day.
-  midnight: [24, 0], mitternacht: [24, 0],
+  midnight: [24, 0], mitternacht: [24, 0], minuit: [24, 0], medianoche: [24, 0],
 };
 
 const lookup = (table: [RegExp, number][], word: string) => table.find(([re]) => re.test(word))?.[1];
@@ -78,26 +81,28 @@ function readClock(s: string) {
   };
 }
 
-const NEXT_WORDS = new Set(['next', 'nächste', 'nächsten', 'nächstes', 'nächster']);
-const THIS_WORDS = new Set(['this', 'diese', 'diesen', 'dieses']);
+const NEXT_WORDS = new Set(['next', 'nächste', 'nächsten', 'nächstes', 'nächster', 'prochain', 'prochaine', 'proximo', 'próximo', 'proxima', 'próxima']);
+const THIS_WORDS = new Set(['this', 'diese', 'diesen', 'dieses', 'ce', 'cet', 'cette', 'este', 'esta']);
 
 function parseDay(s: string): NamedDay | null {
   const words = s.split(' ');
   const take = (n: number) => words.slice(n).join(' ');
   const [w0, w1 = '', w2 = ''] = words;
-  if (w0 === 'today' || w0 === 'heute') return { day: { kind: 'offset', days: 0 }, rest: take(1) };
-  if (/^(tomorrow|tmrw|tmr|tom|morgen)$/.test(w0)) return { day: { kind: 'offset', days: 1 }, rest: take(1) };
-  if (w0 === 'übermorgen' || (w0 === 'day' && w1 === 'after' && w2 === 'tomorrow')) return { day: { kind: 'offset', days: 2 }, rest: take(w0 === 'day' ? 3 : 1) };
+  if (w0 === 'today' || w0 === 'heute' || w0 === "aujourd'hui" || w0 === 'hoy') return { day: { kind: 'offset', days: 0 }, rest: take(1) };
+  // "morgen" (German) and "mañana" (Spanish) also mean morning, as the part words "morgens" and "mediodía" show: a day wins.
+  if (/^(tomorrow|tmrw|tmr|tom|morgen|demain|mañana|manana)$/.test(w0)) return { day: { kind: 'offset', days: 1 }, rest: take(1) };
+  if (w0 === 'übermorgen' || w0 === 'après-demain' || w0 === 'apres-demain' || (w0 === 'pasado' && w1 === 'mañana') || (w0 === 'day' && w1 === 'after' && w2 === 'tomorrow'))
+    return { day: { kind: 'offset', days: 2 }, rest: take(w0 === 'day' ? 3 : w0 === 'pasado' ? 2 : 1) };
   // German "next" and "this" change with the noun: nächste Woche, nächsten Montag, nächstes Wochenende, nächster Monat;
   // diese Woche, diesen Montag, dieses Wochenende.
   const isThis = THIS_WORDS.has(w0);
   const isNext = isThis || NEXT_WORDS.has(w0);
   const word = isNext ? w1 : w0;
   const used = isNext ? 2 : 1;
-  if (word === 'week' || word === 'woche') return isNext ? { day: { kind: 'weekday', weekday: 1 }, rest: take(used) } : null;
-  if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend'))
+  if (word === 'week' || word === 'woche' || word === 'semaine' || word === 'semana') return isNext ? { day: { kind: 'weekday', weekday: 1 }, rest: take(used) } : null;
+  if (word === 'weekend' || word === 'wochenende' || word === 'week-end' || (word === 'the' && w1 === 'weekend'))
     return { day: { kind: 'weekend', ...(isNext && !isThis ? { next: true } : {}) }, rest: take(word === 'the' ? 2 : used) };
-  if (word === 'month' || word === 'monat') {
+  if (word === 'month' || word === 'monat' || word === 'mois' || word === 'mes') {
     if (!isNext) return null;
     return { day: { kind: 'month', months: 1, first: true }, rest: take(used) };
   }
@@ -132,11 +137,11 @@ function dateRest(month: number, date: number, rest: string[], year?: number): N
 }
 
 export const REL_UNITS = [
-  { one: 'hour', many: 'hours', aliases: ['h', 'hr', 'hrs', 'hour', 'hours', 'std', 'stunde', 'stunden'] },
-  { one: 'day', many: 'days', aliases: ['d', 'day', 'days', 'tag', 'tagen', 'tage'] },
-  { one: 'week', many: 'weeks', aliases: ['w', 'wk', 'wks', 'week', 'weeks', 'woche', 'wochen'] },
-  { one: 'month', many: 'months', aliases: ['mo', 'mos', 'month', 'months', 'monat', 'monate', 'monaten'] },
-  { one: 'minute', many: 'minutes', aliases: ['m', 'min', 'mins', 'minute', 'minutes', 'minuten'] },
+  { one: 'hour', many: 'hours', aliases: ['h', 'hr', 'hrs', 'hour', 'hours', 'std', 'stunde', 'stunden', 'heure', 'heures', 'hora', 'horas'] },
+  { one: 'day', many: 'days', aliases: ['d', 'day', 'days', 'tag', 'tagen', 'tage', 'jour', 'jours', 'día', 'dias', 'días'] },
+  { one: 'week', many: 'weeks', aliases: ['w', 'wk', 'wks', 'week', 'weeks', 'woche', 'wochen', 'semaine', 'semaines', 'semana', 'semanas'] },
+  { one: 'month', many: 'months', aliases: ['mo', 'mos', 'month', 'months', 'monat', 'monate', 'monaten', 'mois', 'mes', 'meses'] },
+  { one: 'minute', many: 'minutes', aliases: ['m', 'min', 'mins', 'minute', 'minutes', 'minuten', 'minuto', 'minutos'] },
 ] as const;
 
 
@@ -146,7 +151,7 @@ const unitNames = new Map<string, Unit>();
 for (const unit of REL_UNITS) for (const alias of unit.aliases) unitNames.set(alias, unit.one);
 const aliases = [...unitNames.keys()].sort((a, b) => b.length - a.length).join('|');
 const decimalComma = new RegExp(String.raw`(\d),(\d+)(?=\s*(?:${aliases})\b)`, 'g');
-const quantity = new RegExp(String.raw`^(?:in )?(?:a (?=couple |few ))?(\d+(?:\.\d+)?|${Object.keys(NUMBERS).join('|')})(?: of)? ?(${aliases})(?= |$)`);
+const quantity = new RegExp(String.raw`^(?:in |dans |en )?(?:a (?=couple |few ))?(\d+(?:\.\d+)?|${Object.keys(NUMBERS).join('|')})(?: of)? ?(${aliases})(?= |$)`);
 const unitAliases = (one: Unit) => REL_UNITS.find((u) => u.one === one)!.aliases.join('|');
 // "1h 30m", "2 hours and 20 minutes", "an hour and a half"
 const hoursAndMinutes = new RegExp(String.raw`^(\d+|an|one) ?(?:${unitAliases('hour')})(?: and a (half)|(?: and)? ?(\d+) ?(?:${unitAliases('minute')}))$`);
