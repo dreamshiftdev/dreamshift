@@ -3,11 +3,13 @@
 // the exact System Settings pane with the desktop app's drag helper beside it (electron/allowpanel.cjs); Microphone shows
 // macOS' own prompt.
 // Nothing blocks: the person may continue with some off; the setup checklist asks again for what is still open.
-// Cua Driver is installed by this screen's Install, never by the yes before it (#1373).
+// Cua Driver is installed by this screen's Install, never by the yes before it (#1373). The end of an install started
+// here opens Cua Driver's permission flow by itself, once (web/cuaautoallow.ts; Mac only: macOS permissions).
 // On a server (`onServer`) the service is not the person's Mac: the screen then reads, installs and allows Cua Driver
 // through the Mac app's own calls (cuaStatus, cuaInstall, cuaGrant in electron/preload.cjs), never the server's.
 import { useEffect, useRef, useState } from 'react';
 import { api, type CuaPermissions, type InstallItem } from './api.ts';
+import { autoAllow } from './cuaautoallow.ts';
 import { useT } from './i18n.ts';
 import { Button, Skeleton, StatusMark } from './ui.tsx';
 
@@ -91,6 +93,9 @@ type InstallState = InstallItem['state'];
 const DETECTION_RECHECKS = 3;
 const installing = (state?: InstallState) => state === 'waiting' || state === 'running';
 const installed = (state?: InstallState) => state === 'done' || state === 'present';
+/** An install the person started with this screen's Install in this page load, not yet followed by the permission flow
+ *  (web/cuaautoallow.ts). Module state, so Back and forth on the tour keeps it and an app start or reload never has it. */
+let autoAllowArmed = false;
 
 /** `only="computer"`: just computer use (Cua Driver's two permissions), for the tour's yes to computer use. */
 export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServer?: boolean } = {}) {
@@ -145,7 +150,12 @@ export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServ
     revision.current++;
     setPending(isInstalled ? 'allow' : 'install');
     setActionError(undefined);
-    const report = (message: string) => setActionError({ message, installed: isInstalled });
+    const report = (message: string) => {
+      autoAllowArmed = false;
+      setActionError({ message, installed: isInstalled });
+    };
+    // Only the person's Install arms the automatic permission flow; the flow itself (isInstalled) never re-arms it.
+    const arm = (state?: InstallState) => { if (!isInstalled && (installing(state) || installed(state))) autoAllowArmed = true; };
     let step: 'save' | 'allow' | 'install' = 'save';
     try {
       if (!isInstalled && here) {
@@ -157,6 +167,7 @@ export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServ
           return;
         }
         setInstall({ state: r, checks: 0 });
+        arm(r);
         if (r === 'present') {
           const refreshed = await cuaHere();
           if (!controller.signal.aborted && refreshed) setCua(plain(refreshed));
@@ -181,12 +192,14 @@ export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServ
           if (controller.signal.aborted) return;
           const state = status.items.find((i) => i.id === 'cua')?.state;
           setInstall({ state, checks: 0 });
+          arm(state);
           if (!installing(state) && !installed(state) && state !== 'failed') {
             report(status.running ? tr('Another installation is running. Try again when it finishes.') : tr('Could not start the Cua Driver install. Try again.'));
           }
         }
       }
     } catch {
+      autoAllowArmed = false;
       if (!controller.signal.aborted) {
         report(step === 'save' ? tr('Could not turn on computer use. Try again.') : step === 'allow' ? tr('Could not open the permission guide. Try again.') : tr('Could not start the Cua Driver install. Try again.'));
       }
@@ -195,6 +208,14 @@ export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServ
       if (!controller.signal.aborted) setPending(null);
     }
   }
+  // The install started here has ended: open the permission flow once, as Allow… would (unless both are on already).
+  useEffect(() => {
+    const verdict = autoAllow({ armed: autoAllowArmed, cua: cua && cua !== 'none' ? cua : null, installState: install.state, pending: !!pending });
+    if (verdict === 'wait') return;
+    autoAllowArmed = false;
+    if (verdict === 'open') void actOnCua(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- actOnCua reads the current state itself
+  }, [cua, install.state, pending]);
   const rows: Row[] = [
     { key: 'ax', label: tr('Accessibility'), why: tr('Dreamshift pastes dictated text into other apps.'), on: own?.accessibility ?? null, act: () => ask('accessibility') },
     { key: 'im', label: tr('Input Monitoring'), why: tr('Dreamshift sees the fn key, so you can hold it and speak.'), on: own?.inputMonitoring ?? null, act: () => ask('inputMonitoring') },

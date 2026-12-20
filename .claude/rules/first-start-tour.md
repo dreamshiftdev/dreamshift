@@ -38,6 +38,8 @@ paths:
   - "server/setupitems.ts"
   - "server/onboarding.test.ts"
   - "web/AllowMac.tsx"
+  - "web/cuaautoallow.ts"
+  - "web/cuaautoallow.test.ts"
   - "web/providerlogos.tsx"
   - "web/DataFlow.tsx"
   - "web/TourModel.tsx"
@@ -59,7 +61,7 @@ First start: one setup wizard from the first screen to the setup chat (`web/Onbo
 
 **The demo** (TAS-518): one set of sample tasks, to-dos and issues in `web/demo.json` (relative times: `ago`, `remindInDays`, `dueInDays`, …) that every app reads: the web (`web/demo.ts` answers the app's `/api/` calls and `/ws` in the page, `web/demomode.ts` installs it, `web/demo.html` + `web/demo.tsx` the entry with the "Leave the demo" pill, ⇧⌘L), the welcome tour's P0 (the same page with `?practice=1`), the iPhone (`ios/Dreamshift/Demo.swift`, bundled) and Android (`Demo.kt`, copied into the assets); each runs a test against the file, so change it there only. An event's `at` in the file is only its place in the chat, so the web dates a sample chat when the demo starts (`eventsOf` in `web/demo.ts`: the last event at the task's time, a minute per step before it; #4057). The desktop app's start page and the Where screen (S1) have "Try the demo" (D): `taskdesk-demo://open` loads the app's own copy of `demo.html` (`openDemo` in `electron/main.cjs`, nothing reaches a server), `taskdesk-demo://leave` goes back. The phones keep it on the pairing screen (App Store review). The demo answers like a single-person install (`/api/me` without `multiplayer`), so what it keeps per person (`seen`, `pins`) goes under `''`, the key the app and the service use there; another key left the open chat unread after every mark-read and looped the first page into React error #185 (#5731, #5732, tested in `web/demo.test.ts`). `scripts/first-page.mjs` (chat e2e `first-page`) opens a fresh install's first page in the built UI at 1100 and 390 px and fails on a render error, the error page, a missing coach or a mark-read loop. Words: "Demo" is the sample tasks, "Welcome tour" the setup after connecting.
 
-Cua Driver's Install button in `web/AllowMac.tsx` shows progress from the Cua item in `/api/install`. The same refresh checks permissions separately, so an install can finish before the Allow button appears. Only a click starts installation or opens the permission guide.
+Cua Driver's Install button in `web/AllowMac.tsx` shows progress from the Cua item in `/api/install`. The same refresh checks permissions separately, so an install can finish before the Allow button appears. Only a click starts installation. When an install the person started with that Install (in this page load) ends and a switch is still off, the screen opens the permission flow by itself, once, the same as Allow… (`askPermission('cua')`: the Privacy pane and the drag helper); Allow… stays as the fallback when it was closed or failed. Never on an app start, a reload (macOS restarts the app after Screen Recording) or a Cua Driver that was already there, never when both are on, and a failed install disarms it (`autoAllow` in `web/cuaautoallow.ts`, tested in `web/cuaautoallow.test.ts`; Mac only: Cua Driver's switches are macOS permissions, the phones never show this screen).
 
 See also (notes that name the same files; read them before you change shared rules): `setup-without-ssh`, `whatsapp`, `setup-checklist`, `store-terminal-env`, `web-shell`, `web-misc`.
 
