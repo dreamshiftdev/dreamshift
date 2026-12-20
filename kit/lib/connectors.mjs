@@ -164,11 +164,11 @@ function ensureSecrets(c, help = {}) {
 }
 
 /** What the kit calls a remote server's sign-in (probe.mjs loginMethod) as a manifest's auth.kind. */
-/** c and help with every key `${<from>…}` named `${<to>…}` instead (only foreign keys start with FOREIGN_KEY_PREFIX). */
-function renameKeys(c, help, from, to) {
+/** c, help and keyOf with every key `${<from>…}` named `${<to>…}` instead (only foreign keys start with FOREIGN_KEY_PREFIX). */
+function renameKeys(c, help, keyOf, from, to) {
   const swap = n => (n.startsWith(from) ? `${to}${n.slice(from.length)}` : n)
   const next = JSON.parse(JSON.stringify(c).replace(/\$\{([A-Za-z0-9_]+)\}/g, (all, n) => `\${${swap(n)}}`))
-  return { c: next, help: Object.fromEntries(Object.entries(help ?? {}).map(([n, v]) => [swap(n), v])) }
+  return { c: next, help: Object.fromEntries(Object.entries(help ?? {}).map(([n, v]) => [swap(n), v])), keyOf: Object.fromEntries(Object.entries(keyOf).map(([k, n]) => [k, swap(n)])) }
 }
 
 const KIND_OF_LOGIN = { login: 'oauth', 'own-app': 'oauth-app', cimd: 'cimd', open: 'none', unknown: 'oauth' }
@@ -178,7 +178,8 @@ const bareUrl = u => (u ?? '').replace(/\/+$/, '')
  * Adds a connector by a setup's id, a team or MCP Registry name, a server.json (a .json file or https address of
  * one) or an MCP server's URL (`--name` for a URL). Keys and vars come from the entry (lib/manifest.mjs
  * connectorFrom); an account provider (lib/providers) adds what it needs. Remote servers without a key sign in with OAuth.
- * plan: says what it would need and saves nothing: { name, kind, keys, vars, missing: { keys, vars } }.
+ * plan: says what it would need and saves nothing: { name, kind, keys, keyOf, vars, missing: { keys, vars } }
+ *   (keyOf: each of the entry's key names and the name it is stored under for this connector).
  * details: returns { name, kind, waitsFor } instead of the name.
  */
 export async function addConnector(input, { name: wanted, account, email, clientId, clientSecretKey, level, vars = {}, plan = false, details = false, noPrompt = false, quiet = false } = {}) {
@@ -194,6 +195,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   let name
   let c
   let help = {}
+  let keyOf = {}
   let note
   let m = null
   let missingVars = []
@@ -218,7 +220,7 @@ export async function addConnector(input, { name: wanted, account, email, client
       return plan ? r : details ? { name: r, kind: m.auth.kind, waitsFor: blockers(loadConnectors()[r] ?? {}) } : r
     }
     const built = connectorFrom(m, { label, email, vars })
-    ;({ c, help } = built)
+    ;({ c, help, keyOf } = built)
     missingVars = built.missingVars
     note = m.note
     name = named(m.id)
@@ -233,7 +235,7 @@ export async function addConnector(input, { name: wanted, account, email, client
     // MCP_WEATHER_2_TOKEN, not MCP_WEATHER_TOKEN): two servers whose titles give the same id never share a key name,
     // and the second asks for its own. A label replaces the connector of that name, so its keys stay as connectorFrom
     // names them.
-    if (!label && name !== m.id) ({ c, help } = renameKeys(c, help, `${FOREIGN_KEY_PREFIX}${up(m.id)}_`, `${FOREIGN_KEY_PREFIX}${up(name)}_`))
+    if (!label && name !== m.id) ({ c, help, keyOf } = renameKeys(c, help, keyOf, `${FOREIGN_KEY_PREFIX}${up(m.id)}_`, `${FOREIGN_KEY_PREFIX}${up(name)}_`))
     provider?.planAdd?.(c, { name })
   } else if (Object.keys(vars).length) throw new Error('--var: only for a connector from the catalog (a server.json)')
   // A remote server whose sign-in the entry only guesses (the registry, a team entry, a pasted address): read it from
@@ -243,7 +245,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   if (plan) {
     const keys = secretsOf(c)
     const login = guessed && c.type !== 'stdio' && !keys.length && !missingVars.length ? await loginMethod(c.url) : null
-    return { name, kind: kindOf(login) ?? 'oauth', keys, vars: (m?.vars ?? []).map(v => v.name), missing: { keys: keys.filter(k => !hasSecret(k)), vars: missingVars } }
+    return { name, kind: kindOf(login) ?? 'oauth', keys, keyOf, vars: (m?.vars ?? []).map(v => v.name), missing: { keys: keys.filter(k => !hasSecret(k)), vars: missingVars } }
   }
   if (missingVars.length) throw new Error(`${name} needs ${missingVars.map(v => `--var ${v}=<value>`).join(' ')}${m.vars?.some(v => v.help) ? ` (${m.vars.filter(v => missingVars.includes(v.name) && v.help).map(v => `${v.name}: ${v.help}`).join('; ')})` : ''}`)
   // Recipes and URLs: what login the server asks for, so the hint below is the right one.

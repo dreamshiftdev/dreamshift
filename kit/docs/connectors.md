@@ -48,7 +48,7 @@ A server that needs a value that is not a key (a tenant, a region) takes it with
 taskdesk add example --var TENANT=acme
 ```
 
-`taskdesk add <id> --plan --json` changes nothing and says what the connector will need: `{ name, kind, keys, vars, missing: { keys, vars } }`. Dreamshift's Connect form is built from it. `--json` on a real `add` never prompts and answers `{ name, kind, waitsFor }`.
+`taskdesk add <id> --plan --json` changes nothing and says what the connector will need: `{ name, kind, keys, keyOf, vars, missing: { keys, vars } }`, where `keyOf` maps each of the entry's key names to the name it is stored under for this connector (`LINEAR_API_KEY` → `LINEAR_API_KEY_WORK` with `--account work`). Dreamshift's Connect form is built from it. `--json` on a real `add` never prompts and answers `{ name, kind, waitsFor }`.
 
 When you add a remote server, taskdesk reads its public OAuth metadata and tells you which login it needs:
 

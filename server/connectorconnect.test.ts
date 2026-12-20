@@ -43,7 +43,9 @@ else if (cmd === 'add' && args.includes('--plan')) {
   const p = PLANS[sub];
   if (!p) { out({ error: 'No connector "' + sub + '".' }); process.exit(1); }
   const n = opt('--account') ? p.name + '-' + opt('--account') : p.name;
-  out({ ...p, name: n, missing: { keys: p.keys.filter((k) => !st.secrets.includes(k)), vars: p.vars } });
+  const sfx = opt('--account') ? '_' + opt('--account').toUpperCase().replace(/-/g, '_') : '';
+  const keys = p.keys.map((k) => k + sfx);
+  out({ ...p, name: n, keys, keyOf: Object.fromEntries(p.keys.map((k) => [k, k + sfx])), missing: { keys: keys.filter((k) => !st.secrets.includes(k)), vars: p.vars } });
 }
 else if (cmd === 'add') {
   const p = PLANS[sub];
@@ -206,6 +208,14 @@ test('connect: a missing key answers 400 with the plan, nothing stored; then the
   assert.match(argvLog(), /^td-bob .*-- secret set LINEAR_API_KEY --stdin$/m);
   assert.match(argvLog(), /^td-bob .*-- add linear --json$/m);
   assert.match(argvLog(), /^td-bob .*-- apply$/m);
+});
+
+test("connect: a second account of a key service stores its key under the account's own name", async () => {
+  const r = await call('alice', 'POST', '/api/connectors/connect', { id: 'linear', account: 'work', keys: { LINEAR_API_KEY: 'lin_api_work' } });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json, { name: 'linear-work', next: 'done' });
+  assert.equal(state('td-alice').values.LINEAR_API_KEY_WORK, 'lin_api_work');
+  assert.equal(state('td-alice').values.LINEAR_API_KEY, undefined, "the first account's key is left alone");
 });
 
 test('connect: vars go to add, checked first; a level other than free is set', async () => {

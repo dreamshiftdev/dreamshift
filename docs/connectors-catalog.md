@@ -240,7 +240,7 @@ connect failed.
 
 `POST /api/connectors/connect` `{ id, account?, email?, vars?: {NAME: value}, keys?: {NAME: value}, clientId?, clientSecret?, level? }`
 
-1. `taskdesk add <id> --plan --json` (with `--account`) says what it will need: `{ name, keys: [names], vars: [names], kind }`.
+1. `taskdesk add <id> --plan --json` (with `--account`) says what it will need: `{ name, keys: [names], keyOf: {entry key: stored name}, vars: [names], kind }`.
 2. Missing keys or vars: 400 with that plan, so the app shows the form.
 3. Keys go into the vault one by one (`secret set --stdin`), the client secret too; vars and the client id go to `add`
    (`--var NAME=value`, `--client-id`).
@@ -250,8 +250,10 @@ connect failed.
 Details of the server (`server/routes/connectorcatalog.ts`):
 
 - Connect also takes `app` and `redirect` (as `POST /api/logins/login`). Missing values: 400
-  `{ error, plan: { name, kind, keys, vars, missing }, missing: { keys, vars, clientId? } }` (`clientId: true` for an
-  `oauth-app` without one). Only key and var names of the plan are taken. The client secret is stored as
+  `{ error, plan: { name, kind, keys, keyOf, vars, missing }, missing: { keys, vars, clientId? } }` (`clientId: true` for an
+  `oauth-app` without one). Only key and var names of the plan are taken: keys by the entry's names (`keyOf`'s keys,
+  what the form sends and what `missing.keys` lists), each stored under the name `keyOf` gives it (a second account's
+  `LINEAR_API_KEY` as `LINEAR_API_KEY_WORK`). The client secret is stored as
   `<NAME>_CLIENT_SECRET` and handed to `add` as `--client-secret-key`. `next: "signin"` comes with `url` (and
   `loopback`, `callbackScheme` like the login route), or `device: "microsoft" | "github"` (the app starts that sign-in
   as today), or `error` when the sign-in cannot start (the connector is added either way); on a computer for one

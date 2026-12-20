@@ -156,14 +156,17 @@ function checkKeyValue(name: string, value: string) {
   if (value.length > 64 * 1024 || value.includes('\0')) throw new Bad(`${name} is not a key.`);
 }
 
-type Plan = { name: string; kind: string; keys: string[]; vars: string[]; missing: { keys: string[]; vars: string[] } };
+/** keyOf: each of the entry's key names (the ones the apps' forms send) and the name it is stored under for this connector (LINEAR_API_KEY → LINEAR_API_KEY_WORK for --account work). */
+type Plan = { name: string; kind: string; keys: string[]; keyOf: Record<string, string>; vars: string[]; missing: { keys: string[]; vars: string[] } };
 const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 function planOf(j: unknown): Plan {
   const o = (j && typeof j === 'object' ? j : {}) as Record<string, unknown>;
   const m = (o.missing && typeof o.missing === 'object' ? o.missing : {}) as Record<string, unknown>;
   const name = typeof o.name === 'string' ? o.name : '';
   if (!/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(name)) throw new KitError('taskdesk did not say which connector it would add.', null);
-  return { name, kind: typeof o.kind === 'string' ? o.kind : 'none', keys: names(o.keys), vars: names(o.vars), missing: { keys: names(m.keys), vars: names(m.vars) } };
+  const keys = names(o.keys);
+  const keyOf = Object.fromEntries(Object.entries(o.keyOf && typeof o.keyOf === 'object' ? o.keyOf : {}).filter((e): e is [string, string] => typeof e[1] === 'string' && keys.includes(e[1])));
+  return { name, kind: typeof o.kind === 'string' ? o.kind : 'none', keys, keyOf, vars: names(o.vars), missing: { keys: names(m.keys), vars: names(m.vars) } };
 }
 
 /** The vault name of an OAuth app's client secret for a connector (`--client-secret-key`). */
@@ -209,10 +212,11 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   const who = [...(account ? ['--account', account] : []), ...(email ? ['--email', email] : [])];
   const plan = planOf(await kitJson(w.kit, ['add', target, ...who, '--plan'], { env: kitEnv(), timeoutMs: SLOW }));
   // Only the keys and values this connector has: Connect never stores a key under another name.
-  for (const k of Object.keys(keys)) if (!plan.keys.includes(k)) throw new Bad(`${k} is not a key of ${plan.name}.`);
+  for (const k of Object.keys(keys)) if (!plan.keyOf[k]) throw new Bad(`${k} is not a key of ${plan.name}.`);
   for (const k of Object.keys(vars)) if (!plan.vars.includes(k)) throw new Bad(`${k} is not a value of ${plan.name}.`);
   const missing = {
-    keys: plan.missing.keys.filter((k) => !keys[k]),
+    // Under the entry's names, so the form marks its own field.
+    keys: Object.keys(plan.keyOf).filter((k) => plan.missing.keys.includes(plan.keyOf[k]) && !keys[k]),
     vars: plan.missing.vars.filter((v) => !vars[v]),
     ...(plan.kind === 'oauth-app' && !clientId ? { clientId: true } : {}),
   };
@@ -222,7 +226,7 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   }
 
   // The keys into the vault, one by one, on stdin (never argv: command lines are readable by every user).
-  for (const [k, v] of Object.entries(keys)) await kitText(w.kit, ['secret', 'set', k, '--stdin'], { stdin: v });
+  for (const [k, v] of Object.entries(keys)) await kitText(w.kit, ['secret', 'set', plan.keyOf[k], '--stdin'], { stdin: v });
   const secretName = clientSecret ? clientSecretKey(plan.name) : undefined;
   if (clientSecret && secretName) await kitText(w.kit, ['secret', 'set', secretName, '--stdin'], { stdin: clientSecret });
   const added = (await kitJson(

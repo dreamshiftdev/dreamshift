@@ -376,14 +376,16 @@ export function connectorFrom(m, { label = null, email, vars = {}, lenient = fal
   }
   if (m.thisMachine) c.thisMachine = true
   const help = {}
+  const keyOf = {}
   for (const k of m.auth.keys ?? []) {
     const n = own.has(k.name) ? `${k.name}${sfx}` : k.name
+    keyOf[k.name] = n
     help[n] = [k.label, k.help].filter(Boolean).join(': ') + (k.url ? ` (${k.url})` : '')
   }
   const texts = [c.url, ...(c.args ?? []), ...Object.values(c.env ?? {}), ...Object.values(c.headers ?? {})].filter(Boolean)
   const keys = [...new Set(texts.flatMap(placeholdersIn))].filter(n => !BUILTIN_PLACEHOLDERS.includes(n) && !defs.some(v => v.name === n))
   if (Object.keys(values).length) c.vars = values
-  return { c, help, keys, vars: defs.map(v => v.name), missingVars }
+  return { c, help, keyOf, keys, vars: defs.map(v => v.name), missingVars }
 }
 
 // ---------- The reader ----------
