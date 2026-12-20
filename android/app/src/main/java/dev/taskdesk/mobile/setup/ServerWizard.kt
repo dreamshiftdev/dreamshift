@@ -677,11 +677,15 @@ private fun HostPlanScreen(company: String, model: JsonObject?, onRented: () -> 
     val p = LocalPalette.current
     val ctx = LocalContext.current
     var renting by remember { mutableStateOf(false) }
+    // The error on screen at the Rent click (an earlier try's, still shown after Try again) is not this try's answer:
+    // only a new one ends `renting` (the flow clears it first), as on the web (web/ServerWizard.tsx).
+    var rentErr by remember { mutableStateOf("") }
     // The Create started (it answers at once with `creating`): on to the progress, no way back into renting.
     LaunchedEffect(model, renting) {
         val m = model ?: return@LaunchedEffect
         if (renting && (m.bool("creating") || m.str("step") == "creating" || m.str("step") == "done")) { renting = false; onRented() }
-        if (renting && m.str("error").isNotEmpty() && m.str("step") == "plan") renting = false
+        if (renting && m.str("error").isNotEmpty() && m.str("step") == "plan" && m.str("error") != rentErr) renting = false
+        if (renting) rentErr = m.str("error")
     }
     val setupKind = model?.str("kind") == "setup"
     WizardTitle(
@@ -735,7 +739,7 @@ private fun HostPlanScreen(company: String, model: JsonObject?, onRented: () -> 
     if (!setupKind && price.isNotEmpty()) Note(tr("{company} bills you {price} a month until you delete the server.", "company" to company, "price" to price))
     val ready = if (setupKind) m.str("vpsId").isNotEmpty() else m.str("size").isNotEmpty() || price.isNotEmpty()
     val label = if (setupKind) tr("Set up this VPS") else if (price.isNotEmpty()) tr(SetupFlow.screen("host-plan").primary, "price" to price) else tr("Rent server")
-    Primary(label, enabled = ready && m.str("busy").isEmpty(), busy = renting) { renting = true; PhoneSetup.act("create") }
+    Primary(label, enabled = ready && m.str("busy").isEmpty(), busy = renting) { rentErr = m.str("error"); renting = true; PhoneSetup.act("create") }
 }
 
 /** An unfinished create (the pending record): what it means, its console and Forget it (asked twice). */

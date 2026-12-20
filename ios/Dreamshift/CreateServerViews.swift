@@ -29,6 +29,9 @@ struct SetupWizardView: View {
     @State private var leftPlan = false
     // S4: Rent was pressed; on to the progress once the engine says it creates.
     @State private var renting = false
+    // The error on screen at the Rent click (an earlier try's, still shown after Try again) is not this try's answer:
+    // only a new one ends `renting` (the flow clears it first), as on the web (web/ServerWizard.tsx).
+    @State private var rentErr = ""
     // S7, S8, S9: on to the progress once, by themselves.
     @State private var autoOn = false
     @State private var showText = false
@@ -188,7 +191,8 @@ struct SetupWizardView: View {
             go()
             return
         }
-        if renting, !m.error.isEmpty, m.step == "plan" { renting = false }
+        if renting, !m.error.isEmpty, m.step == "plan", m.error != rentErr { renting = false }
+        if renting { rentErr = m.error }
     }
 
     /// S7, S8, S9: once the new server reports its first step, the install has started: on to its progress.
@@ -437,6 +441,7 @@ struct SetupWizardView: View {
             }
             SetupPrimaryButton(title: label, disabled: !ready || !(m?.busy.isEmpty ?? true), busy: renting) {
                 guard let m = engine.model, m.step == "plan", m.busy.isEmpty else { return }
+                rentErr = m.error
                 renting = true
                 engine.act("create")
             }

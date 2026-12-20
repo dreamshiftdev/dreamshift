@@ -208,6 +208,9 @@ function createFlow(deps) {
   /** Once per click and per app: `running` is set before the first await, so an overlapping Create returns at once. */
   async function create() {
     if (running || m.busy || m.step !== 'plan') return;
+    // An earlier try's error goes first: the screens wait for a new one (or `creating`), and the same error again
+    // must still read as this try's answer.
+    if (m.error) set({ error: '' });
     const v = view();
     let vps = null;
     if (p().kind === 'setup') {

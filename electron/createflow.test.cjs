@@ -77,7 +77,7 @@ test('the whole way: provider, token, defaults, the exact price, create, hand-ov
   await flow.act('create');
   assert.equal(created.length, 1);
   assert.equal(created[0].claim, 'tdc1_CLAIM');
-  assert.deepEqual({ ...created[0].server }, { provider: 'digitalocean', id: '42', name: 'taskdesk', ip: '192.0.2.7', consoleUrl: 'https://cloud.digitalocean.com/droplets/42', price: '$48.00', region: 'nyc3', size: 's-4vcpu-8gb' });
+  assert.deepEqual({ ...created[0].server }, { provider: 'digitalocean', id: '42', name: 'dreamshift', ip: '192.0.2.7', consoleUrl: 'https://cloud.digitalocean.com/droplets/42', price: '$48.00', region: 'nyc3', size: 's-4vcpu-8gb' });
   assert.equal(prov.calls.find((c) => c.path === '/droplets').body.user_data, 'cloud:tdc1_CLAIM');
   assert.equal(flow.hasToken(), false);
   assert.equal(last().step, 'done');
@@ -156,6 +156,24 @@ test('a failed creation stays on the plan with the reason; Back and Cancel forge
   assert.equal(last().step, 'provider');
   assert.equal(await flow.act('back'), 'leave');
   assert.equal(await flow.act('cancel'), 'leave');
+});
+
+test('Create again after a failed try: the old error goes first, so the screens read the next answer as new', async () => {
+  const fake = fakeDO({ fail: { path: '/droplets', error: cc.plainError('digitalocean', 422, { id: 'unprocessable_entity', message: 'You have reached the droplet limit' }) } });
+  const { flow, models, last } = setup({ fake });
+  flow.start();
+  await flow.act('provider', q('id=digitalocean'));
+  await flow.act('next');
+  await flow.act('token', q(''), async () => TOKEN);
+  await flow.act('create');
+  const old = last().error;
+  assert.match(old, /limit/);
+  const from = models.length;
+  await flow.act('create');
+  const after = models.slice(from);
+  assert.equal(after[0].error, '', 'the first view after the second Create has no error');
+  assert.equal(after[0].step, 'plan');
+  assert.equal(last().error, old); // the same refusal again, after the cleared view
 });
 
 test('the SSH key: offered when ~/.ssh has one, on by default, can be turned off', async () => {

@@ -208,12 +208,16 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
   }, [at, sentKey, cv, leftPlan, go]);
   // S4: the Create started (it answers at once with `creating`): on to the progress, no way back into renting.
   const [renting, setRenting] = useState(false);
+  // The error on screen at the Rent click (an earlier try's, still shown after Try again) is not this try's answer:
+  // only a new one ends `renting` (the flow clears it first), else S4 sat empty until the new server reported in.
+  const rentErr = useRef('');
   useEffect(() => {
     if (at === 'host-plan' && renting && (create?.creating || create?.step === 'creating' || create?.step === 'done')) {
       setRenting(false);
       go();
     }
-    if (renting && create?.error && create.step === 'plan') setRenting(false);
+    if (renting && create?.error && create.step === 'plan' && create.error !== rentErr.current) setRenting(false);
+    if (renting) rentErr.current = create?.error || '';
   }, [at, renting, create, go]);
 
   const providers = model?.providers ?? [];
@@ -278,6 +282,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
   }, [at, act, back]);
   const rent = useCallback(() => {
     if (!create || create.step !== 'plan' || create.busy) return;
+    rentErr.current = create.error || '';
     setRenting(true);
     act('create');
   }, [create, act]);

@@ -20,7 +20,7 @@
 const crypto = require('node:crypto');
 
 /** The server's name at the provider (Hetzner adds -2, -3 when the project has one already). */
-const NAME = 'taskdesk';
+const NAME = 'dreamshift';
 
 // ---------- one server per Create: the request id ----------
 //

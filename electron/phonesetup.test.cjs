@@ -152,7 +152,7 @@ test('Hetzner from the phone: token only to the provider, nothing kept with it, 
   const made = JSON.parse(p.seen.find((r) => r.method === 'POST' && r.url.endsWith('/v1/servers')).body);
   assert.ok(made.user_data.includes(`TASKDESK_CLAIM=${p.saved.setup.claim}`));
   assert.ok(made.user_data.includes('TASKDESK_UPDATE_CHANNEL=beta'));
-  assert.deepEqual(p.saved.setup.server, { provider: 'hetzner', id: '4711', name: 'taskdesk', ip: '203.0.113.9', consoleUrl: 'https://console.hetzner.com/projects' });
+  assert.deepEqual(p.saved.setup.server, { provider: 'hetzner', id: '4711', name: 'dreamshift', ip: '203.0.113.9', consoleUrl: 'https://console.hetzner.com/projects' });
   assert.deepEqual(p.saved.created.map((e) => [e.provider, e.id]), [['hetzner', '4711']]);
   assert.equal(p.saved.pending, null);
   assert.equal(p.last('watch').view.phase, 'waiting');

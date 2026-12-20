@@ -160,7 +160,7 @@ test('Hetzner: catalog with per-location gross prices, create with user data, ke
   assert.equal(cc.priceIn(cc.pickSize(cat.sizes, 'fsn1', 'rec'), 'fsn1'), 8.49);
   assert.equal(cc.pickSize(cat.sizes, 'ash', 'rec'), null); // not available there
   const r = await cc.createServer({ provider: 'hetzner', http, region: 'fsn1', size: 'cx33', userData: '#cloud-config\n', key: KEY });
-  assert.deepEqual(r, { provider: 'hetzner', id: '4711', name: 'taskdesk-2', ip: '192.0.2.10', consoleUrl: 'https://console.hetzner.com/projects' });
+  assert.deepEqual(r, { provider: 'hetzner', id: '4711', name: 'dreamshift-2', ip: '192.0.2.10', consoleUrl: 'https://console.hetzner.com/projects' });
   const create = calls.filter((c) => c.path === '/servers').at(-1).body;
   assert.equal(create.image, 'ubuntu-24.04');
   assert.equal(create.user_data, '#cloud-config\n');
@@ -187,7 +187,7 @@ test('DigitalOcean: Basic sizes, plain user data, IP polled, key by fingerprint'
   assert.equal(r.ip, '192.0.2.20');
   assert.equal(r.consoleUrl, 'https://cloud.digitalocean.com/droplets/99');
   const body = calls.find((c) => c.path === '/droplets').body;
-  assert.equal(body.name, 'taskdesk');
+  assert.equal(body.name, 'dreamshift');
   assert.equal(body.image, 'ubuntu-24-04-x64');
   assert.equal(body.user_data, 'UD');
   assert.deepEqual(body.ssh_keys, [512]);
@@ -210,7 +210,7 @@ test('Vultr: vc2 plans with location prices, base64 user data, Ubuntu 24.04 by n
   const body = calls.find((c) => c.path === '/instances').body;
   assert.equal(body.os_id, 2284);
   assert.equal(Buffer.from(body.user_data, 'base64').toString(), '#!/bin/bash\necho hi\n');
-  assert.equal(body.label, 'taskdesk');
+  assert.equal(body.label, 'dreamshift');
   assert.equal(body.sshkey_id, undefined);
   assert.equal(calls.some((c) => c.path.startsWith('/ssh-keys')), false);
 });
@@ -247,9 +247,9 @@ test('Hostinger: only VPS waiting for setup, no purchase, the script removed aft
   const list = await cc.PROVIDERS.hostinger.waiting(http);
   assert.deepEqual(list.map((v) => [v.id, v.memGb, v.ip]), [['2', 16, '192.0.2.50']]);
   const r = await cc.createServer({ provider: 'hostinger', http, vps: list[0], userData: '#!/bin/bash\nUD\n', key: KEY });
-  assert.deepEqual(r, { provider: 'hostinger', id: '2', name: 'taskdesk', ip: '192.0.2.50', consoleUrl: 'https://hpanel.hostinger.com/vps/2/overview', scriptId: '555' });
+  assert.deepEqual(r, { provider: 'hostinger', id: '2', name: 'dreamshift', ip: '192.0.2.50', consoleUrl: 'https://hpanel.hostinger.com/vps/2/overview', scriptId: '555' });
   const setup = calls.find((c) => c.path.endsWith('/setup')).body;
-  assert.deepEqual(setup, { template_id: 1002, data_center_id: 17, post_install_script_id: 555, hostname: 'taskdesk', install_monarx: false, enable_backups: false, ssh_keys: [KEY.publicKey] });
+  assert.deepEqual(setup, { template_id: 1002, data_center_id: 17, post_install_script_id: 555, hostname: 'dreamshift', install_monarx: false, enable_backups: false, ssh_keys: [KEY.publicKey] });
   assert.equal(calls.find((c) => c.method === 'POST' && c.path === '/api/vps/v1/post-install-scripts').body.content, '#!/bin/bash\nUD\n');
   assert.equal(calls.some((c) => c.method === 'POST' && c.path === '/api/vps/v1/virtual-machines'), false); // never a purchase
   await cc.PROVIDERS.hostinger.dropScript(http, '555');
