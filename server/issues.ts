@@ -16,7 +16,7 @@ import { setAside } from './setaside.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { cleanDue, cleanGroupName, nextColor, pastFires, type Zone } from '../web/todos.ts';
-import { blockState, byIdOf, canceledBlockers, cleanLabel, groupKeyFor, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
+import { blockState, byIdOf, cleanLabel, groupKeyFor, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
 
 export type { IssueStatus } from '../web/issues.ts';
 /** Who does it: a person's id ('me' on a single-person install), 'agent', or nobody. */
@@ -51,9 +51,9 @@ export type Issue = {
   agentTask?: string | null;
   /** Made for a task by Dreamshift: its title follows the task's until someone renames it. */
   auto?: boolean;
-  /** The issues it waits for (their ids; docs/todos.md "Blocked by"). */
+  /** The issues it waits for (their ids; docs/todos.md "Waits for"). */
   blockedBy?: string[];
-  /** Let an agent do it once every blocker is done (the person's ▷ on a blocked to-do): `checkWaiting` starts its chat. */
+  /** Let an agent do it once every blocker is done (the person's ▷ on a waiting to-do): `checkWaiting` starts its chat. */
   agentWhenReady?: boolean;
   /** Its place in a board column (smaller first); new ones go on top. */
   order: number;
@@ -155,7 +155,7 @@ function save(f: File, onSaved?: () => void) {
 
   // Every person's list may have changed (shared groups): the apps load theirs again.
   broadcast({ type: 'todos', person: null });
-  // A blocker that closed may let a waiting to-do start (or send it back to its person).
+  // A blocker that closed may let a waiting to-do start.
   queueWaitingCheck();
 }
 
@@ -360,7 +360,12 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>, was?: Issu
     if ('error' in b) return { error: b.error, set };
     set.blockedBy = b.ids;
   }
-  if ('agentWhenReady' in body) set.agentWhenReady = body.agentWhenReady === true || undefined;
+  if ('agentWhenReady' in body) {
+    // It starts a chat in its person's name: only that person (or their agent) may ask for it.
+    const owner = remindsWhom({ assignee: 'assignee' in set ? (set.assignee ?? null) : (was?.assignee ?? null), creator: was?.creator ?? me });
+    if (body.agentWhenReady === true && owner !== me) return { error: 'Only the person whose to-do it is can let an agent start it when ready.', set };
+    set.agentWhenReady = body.agentWhenReady === true || undefined;
+  }
   if ('order' in body && Number.isFinite(Number(body.order))) set.order = Number(body.order);
   // The to-do calls: done true/false is status done, or back to what it was before.
   if ('done' in body && !('status' in body)) set.status = body.done === true ? 'done' : 'todo';
@@ -1160,15 +1165,10 @@ function ensureGroupWithKey(f: File, me: string, { name, key, generatedKey }: Im
   return addGroupTo(f, me, name, { shared: true, key });
 }
 
-// ---------- blocked by (docs/todos.md "Blocked by") ----------
+// ---------- waits for (docs/todos.md "Waits for") ----------
 
-/** What happens when a waiting to-do's blockers close; set by routes/tasks.ts (starting a chat needs the routes). */
-export type WaitHooks = {
-  /** Every blocker is done: start its agent's chat (`POST /api/tasks` with `todo`). */
-  start: (i: Issue) => Promise<void>;
-  /** A blocker is Won't do: tell its person (a push like a to-do reminder). */
-  needsYou: (i: Issue, canceled: string[]) => void;
-};
+/** Starts a waiting to-do's agent chat once every to-do it waits for is done; set by routes/tasks.ts (it needs the routes). */
+export type WaitHooks = { start: (i: Issue) => Promise<void> };
 let hooks: WaitHooks | null = null;
 export const setWaitHooks = (h: WaitHooks | null) => void (hooks = h);
 const starting = new Set<string>();
@@ -1186,47 +1186,29 @@ function queueWaitingCheck() {
   });
 }
 
-/** An agent starts it by itself once its blockers are done: one given to an agent (`assignee` agent, or `agentWhenReady`)
- *  that waits for something, is still open and has no chat yet. */
-export const startsWhenReady = (i: Issue) => !!i.blockedBy?.length && !closed(i.status) && !i.agentTask && (i.assignee === 'agent' || !!i.agentWhenReady);
+/** Its person asked an agent to start it once what it waits for is done (`agentWhenReady`), it is still open and has no chat yet. */
+export const startsWhenReady = (i: Issue) => !!i.blockedBy?.length && !closed(i.status) && !i.agentTask && !!i.agentWhenReady;
 
-/** Starts the to-dos whose blockers are all done and sends back to their person those with a blocker that is Won't do.
+/** Starts the to-dos whose blockers are all done. One with a blocker that is Won't do does not start (its row says why).
  *  Returns the ones it started. Safe to call any time: a to-do starts once (`starting`, then its `agentTask`). */
 export function checkWaiting(): Issue[] {
   const f = load();
   const by = byIdOf(f.issues);
-  const ready: Issue[] = [];
-  const back: [Issue, string[]][] = [];
-  for (const i of f.issues) {
-    if (!startsWhenReady(i) || starting.has(i.id)) continue;
-    const s = blockState(i, by);
-    if (s === 'ready') ready.push(i);
-    else if (s === 'canceled') back.push([i, canceledBlockers(i, by)]);
-  }
-  for (const [i, keys] of back) {
-    // Not started: it goes to its person (the one who made it, for an agent's), who decides.
-    delete i.agentWhenReady;
-    apply(f, i, { ...(i.assignee === 'agent' ? { assignee: i.creator } : {}), ...(i.status === 'backlog' ? { status: 'todo' as const } : {}) }, 'taskdesk');
-    log(i, 'taskdesk', `did not start it: ${keys.join(', ')} won't be done`);
-  }
-  if (back.length) save(f);
-  for (const [i, keys] of back) hooks?.needsYou(i, keys);
+  const ready = f.issues.filter((i) => startsWhenReady(i) && !starting.has(i.id) && blockState(i, by) === 'ready');
   for (const i of ready) {
     if (!hooks) break;
     starting.add(i.id);
     void hooks
       .start(i)
       .catch((e: Error) => {
-        // Not again and again: it goes to its person like one whose blocker is Won't do.
+        // Not again and again: it stays with its person, the activity says why.
         console.error(`[issues] ${i.key} could not start: ${e.message}`);
         const now = load();
         const g = now.issues.find((x) => x.id === i.id);
         if (!g || g.agentTask) return;
         delete g.agentWhenReady;
-        apply(now, g, g.assignee === 'agent' ? { assignee: g.creator } : {}, 'taskdesk');
         log(g, 'taskdesk', `could not start its chat: ${e.message}`);
         save(now);
-        hooks?.needsYou(g, []);
       })
       .finally(() => starting.delete(i.id));
   }

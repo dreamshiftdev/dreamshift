@@ -30,7 +30,6 @@ export const FR_KEYBINDINGS: Record<string, string> = {
   "Open the details": "Ouvrir les détails",
   "Search the to-dos": "Rechercher dans les tâches",
   "Next priority": "Priorité suivante",
-  "Waits for: add or remove the to-dos it waits for": "Attend : ajouter ou retirer les tâches qu’elle attend",
   "Next grouping": "Regroupement suivant",
   "Next ordering": "Tri suivant",
   "Back to the defaults": "Rétablir les valeurs par défaut",

@@ -268,7 +268,7 @@ test('Manage tags checks the name the server will save before offering Undo', ()
   assert.equal(duplicateLabel(labels, 'New tag'), false);
 });
 
-test('blocked by: the shared cases (web/issues.cases.json `blockers`, also run by the phone apps)', async () => {
+test('waits for: the shared cases (web/issues.cases.json `blockers`, also run by the phone apps)', async () => {
   const { readFileSync } = await import('node:fs');
   const { blockState, waitsFor, canceledBlockers, makesLoop, blockerChoices, byIdOf } = await import('./issues.ts');
   type B = { id: string; key: string; status: string; blockedBy?: string[] };

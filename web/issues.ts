@@ -16,8 +16,6 @@ export const TODOS_WHO = 'taskdesk:todos-who';
 export const TODOS_ORDER = 'taskdesk:todos-order';
 export const TODOS_GROUP = 'taskdesk:todos-group';
 export const TODOS_DISPLAY = 'taskdesk:todos-display';
-/** ⌘K "To-dos: blocked by…" (B on the page): the selected to-do's Blocked by picker. */
-export const TODOS_BLOCKERS = 'taskdesk:todos-blockers';
 
 /** A label's name: one line, at most 30 characters, never half an emoji (clip). */
 export function cleanLabel(v: unknown): string | null {
@@ -476,12 +474,12 @@ export function issueChangeText(i: Issue, f: IssueFields, tr: Tr = plain): strin
   return tr('Changed {q}', { q });
 }
 
-// ---------- blocked by (docs/todos.md "Blocked by") ----------
+// ---------- waits for (docs/todos.md "Waits for") ----------
 // A to-do can wait for other to-dos (`blockedBy`: their ids). The rules are shared with the phone apps
 // (web/issues.cases.json `blockers`; iPhone `IssueRules.swift`, Android `IssueRules.kt`).
 
 export type Blocking = { id: string; key: string; status: string; blockedBy?: string[] };
-/** free: no blocker (left); waiting: one is still open; ready: all are done; canceled: none open, one is Won't do. */
+/** free: no blocker (left); waiting: one is still open; ready: all are done; canceled: none open, one is Won't do (it does not start). */
 export type BlockState = 'free' | 'waiting' | 'ready' | 'canceled';
 const isClosed = (s: string) => s === 'done' || s === 'canceled';
 /** Its blockers that are still there (a deleted one no longer blocks). */

@@ -1241,7 +1241,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** "Let an agent do it" for a to-do of the To-dos tab (an issue): the to-do stays the person's, a new task does it. */
     fun issueToAgent(i: Issue, note: String? = null) {
-        // Blocked by: while it waits, an agent starts it by itself once every blocker is done (the server's
+        // Waits for: while it waits, an agent starts it by itself once every blocker is done (the server's
         // `checkWaiting`); a second tap takes that back. No chat opens now.
         val all = issues.value?.issues
         if (all != null && IssueRules.blockState(i, IssueRules.byId(all)) == IssueRules.BlockState.WAITING) {

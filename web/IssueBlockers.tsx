@@ -1,4 +1,4 @@
-// Blocked by (docs/todos.md "Blocked by"): the "Waits for TAS-9" chip on a to-do's row and card, and the Blocked by row
+// Waits for (docs/todos.md "Waits for"): the "Waits for TAS-9" chip on a to-do's row and card, and the Waits for row
 // of its details with the picker. The rules are in web/issues.ts (`blockState`, `waitsFor`, `blockerChoices`), shared with
 // the phone apps through web/issues.cases.json.
 import { useId, useRef, useState } from "react";
@@ -18,7 +18,7 @@ export function WaitChip({ issue: i, by }: { issue: Issue; by: Map<string, Block
   const tr = useT();
   if (!open(i.status) || !i.blockedBy?.length) return null;
   const s = blockState(i, by);
-  const agent = !i.agentTask && (i.assignee === "agent" || !!i.agentWhenReady);
+  const agent = !i.agentTask && !!i.agentWhenReady;
   if (s === "waiting") {
     const keys = waitsFor(i, by).join(", ");
     return (
@@ -31,7 +31,7 @@ export function WaitChip({ issue: i, by }: { issue: Issue; by: Map<string, Block
   if (s === "canceled") {
     const keys = canceledBlockers(i, by).join(", ");
     return (
-      <span className="is-wait off" data-tip={tr("It waited for {keys}, which won't be done: decide what happens with it", { keys })}>
+      <span className="is-wait off" data-tip={tr("It waited for {keys}, which won't be done, so it does not start", { keys })}>
         <I.clock />
         {tr("{keys} won't be done", { keys })}
       </span>
@@ -40,8 +40,8 @@ export function WaitChip({ issue: i, by }: { issue: Issue; by: Map<string, Block
   return null;
 }
 
-/** The Blocked by row's content: one chip per blocker (× takes it off) and the picker. */
-export function BlockedBy({ issue: i, all, by, onChange, fieldRef }: { issue: Issue; all: Issue[]; by: Map<string, Blocking>; onChange: (ids: string[]) => void; fieldRef?: React.RefObject<HTMLInputElement | null> }) {
+/** The Waits for row's content: one chip per blocker (× takes it off) and the picker. */
+export function BlockedBy({ issue: i, all, by, onChange }: { issue: Issue; all: Issue[]; by: Map<string, Blocking>; onChange: (ids: string[]) => void }) {
   const tr = useT();
   const ids = i.blockedBy ?? [];
   return (
@@ -58,21 +58,20 @@ export function BlockedBy({ issue: i, all, by, onChange, fieldRef }: { issue: Is
           </span>
         );
       })}
-      <BlockerPick choices={blockerChoices(i, all, by)} onPick={(b) => onChange([...ids, b.id])} fieldRef={fieldRef} />
+      <BlockerPick choices={blockerChoices(i, all, by)} onPick={(b) => onChange([...ids, b.id])} />
     </>
   );
 }
 
 /** "+ waits for": type to search the open to-dos (key, title, notes; web/search.ts), ↑ ↓ and Enter or a click pick one. Only
  *  to-dos that make no loop show. */
-function BlockerPick({ choices, onPick, fieldRef }: { choices: Issue[]; onPick: (i: Issue) => void; fieldRef?: React.RefObject<HTMLInputElement | null> }) {
+function BlockerPick({ choices, onPick }: { choices: Issue[]; onPick: (i: Issue) => void }) {
   const tr = useT();
   const [value, setValue] = useState("");
   const [shown, setShown] = useState(false);
   const [hi, setHi] = useState(0);
-  const own = useRef<HTMLInputElement>(null);
-  const field = fieldRef ?? own;
   const rows = choices.filter((c) => matches(c, value)).slice(0, 12);
+  const field = useRef<HTMLInputElement>(null);
   const listId = useId();
   const listOpen = shown && rows.length > 0;
   const pick = (b: Issue) => {
@@ -95,7 +94,7 @@ function BlockerPick({ choices, onPick, fieldRef }: { choices: Issue[]; onPick: 
             aria-activedescendant={listOpen && rows[hi] ? `${listId}-${hi}` : undefined}
             aria-autocomplete="list"
             aria-label={tr("Add a to-do it waits for")}
-            data-tip={tr("Add a to-do it waits for · B")}
+            data-tip={tr("Add a to-do it waits for")}
             onFocus={() => setShown(true)}
             onBlur={() => setShown(false)}
             onChange={(e) => (setValue(e.target.value), setHi(0), setShown(true))}

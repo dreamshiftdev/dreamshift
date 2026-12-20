@@ -368,7 +368,7 @@ export function todoTaskPrompt(n: string, todo: { text: string; notes?: string; 
   if (todo.notes) lines.push(`Notes: ${todo.notes}`);
   if (todo.due) lines.push(`Due: ${todo.due}`);
   if (todo.after?.length) {
-    // Blocked by (docs/todos.md): it waited for these; what they did is the starting point.
+    // Waits for (docs/todos.md): it waited for these; what they did is the starting point.
     lines.push('', `It waited for ${todo.after.length === 1 ? 'this to-do, which is done now' : 'these to-dos, which are done now'}:`);
     for (const b of todo.after) {
       lines.push(`- ${b.key}: ${b.text}${b.task ? ` (its chat: ${b.task}; read it with the taskdesk \`api\` tool: GET /api/tasks/${b.task}/events)` : ''}`);

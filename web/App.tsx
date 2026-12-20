@@ -146,7 +146,7 @@ import { clock as approvalClock } from "./approval.ts";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import type { BriefEntry } from "./connectorBrowse.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, TODOS_BLOCKERS, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO, WHO } from "./issues.ts";
+import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread, newsAt } from "./unread.ts";
@@ -5193,18 +5193,6 @@ export function App() {
         run: () => {
           showTodos();
           setTimeout(() => window.dispatchEvent(new Event(TODOS_DISPLAY)), 0);
-        },
-      },
-      // Blocked by (docs/todos.md): the selected to-do's Waits for field (B on the page).
-      {
-        id: "todo-blockers",
-        label: tr("To-dos: waits for…"),
-        group: "Chats",
-        keys: "B",
-        hint: tr("On the To-dos page"),
-        run: () => {
-          showTodos();
-          setTimeout(() => window.dispatchEvent(new Event(TODOS_BLOCKERS)), 0);
         },
       },
       ...ORDER_FIELDS.map((o) => ({

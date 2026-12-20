@@ -781,7 +781,7 @@ private fun IssueEditor(
                     }
                 }
 
-                // Waits for (Blocked by): saved at once, like the web's details; the picker offers open to-dos that make no loop.
+                // Waits for: saved at once, like the web's details; the picker offers open to-dos that make no loop.
                 val cur = issue?.let { x -> list.issues.firstOrNull { it.id == x.id } ?: x }
                 if (cur != null) WaitsFor(cur, list, offline) { ids -> actions.edit(cur, mapOf("blockedBy" to ids)) }
                 val waiting = cur != null && IssueRules.blockState(cur, IssueRules.byId(list.issues)) == IssueRules.BlockState.WAITING
@@ -789,15 +789,15 @@ private fun IssueEditor(
                     HorizontalDivider(color = p.line)
                     TextButton(onClick = { onOpenTask(agent) }) { Text(tr("Open the agent's chat")) }
                 } else if (cur != null && !IssueRules.closed(cur) && waiting) {
-                    // Blocked by: the agent starts by itself once every blocker is done.
+                    // Waits for: the agent starts by itself once every blocker is done.
                     HorizontalDivider(color = p.line)
                     val keys = IssueRules.waitsFor(cur, IssueRules.byId(list.issues)).joinToString(", ")
                     val queued = cur.agentWhenReady == true
-                    if (cur.assignee != "agent") TextButton(enabled = onHandOff != null && !offline, onClick = { onHandOff?.invoke(null) }) {
+                    TextButton(enabled = onHandOff != null && !offline, onClick = { onHandOff?.invoke(null) }) {
                         Icon(if (queued) Icons.Filled.Close else Icons.Filled.PlayArrow, null, Modifier.padding(end = 4.dp).size(IconSize.inline))
                         Text(if (queued) tr("Don't start it by itself") else tr("Let an agent do it when ready"))
                     }
-                    Text(if (queued || cur.assignee == "agent") tr("An agent starts it when {keys} is done", "keys" to keys) else tr("Waits for {keys}", "keys" to keys), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    Text(if (queued) tr("An agent starts it when {keys} is done", "keys" to keys) else tr("Waits for {keys}", "keys" to keys), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 } else if (issue != null && !IssueRules.closed(issue)) {
                     HorizontalDivider(color = p.line)
                     TextButton(enabled = onHandOff != null && !offline, onClick = { onHandOff?.invoke(notes.takeIf { it.trim() != issue.notes.orEmpty().trim() && it.isNotBlank() }) }) {
@@ -1010,7 +1010,7 @@ private fun AdvancedIssues(columns: List<IssueColumn>, list: IssueList, view: St
     }
 }
 
-/** Blocked by: "Waits for TAS-9" under a to-do's title (web `WaitChip`, web/IssueBlockers.tsx); `off`: a blocker is Won't do. */
+/** Waits for: "Waits for TAS-9" under a to-do's title (web `WaitChip`, web/IssueBlockers.tsx); `off`: a blocker is Won't do. */
 @Composable
 private fun WaitChip(text: String, off: Boolean) {
     val p = LocalPalette.current

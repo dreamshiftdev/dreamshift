@@ -22,7 +22,7 @@ object IssueRules {
     fun priorityName(p: Int) = tr(PRIORITIES.getOrElse(p) { PRIORITIES[0] })
     fun closed(i: Issue) = i.status == "done" || i.status == "canceled"
 
-    // Blocked by (web/issues.ts blockState, waitsFor, canceledBlockers, makesLoop, blockerChoices; web/issues.cases.json
+    // Waits for (web/issues.ts blockState, waitsFor, canceledBlockers, makesLoop, blockerChoices; web/issues.cases.json
     // `blockers`, also run by the web and the iPhone).
     enum class BlockState { FREE, WAITING, READY, CANCELED }
     private fun isClosed(s: String) = s == "done" || s == "canceled"

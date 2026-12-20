@@ -18,7 +18,7 @@ enum IssueRules {
         return values.filter { keys.contains($0.key) || ($0.key == "remind" && keys.contains("due")) }
     }
 
-    // MARK: Blocked by (web/issues.ts blockState, waitsFor, canceledBlockers, makesLoop, blockerChoices;
+    // MARK: Waits for (web/issues.ts blockState, waitsFor, canceledBlockers, makesLoop, blockerChoices;
     // web/issues.cases.json `blockers`)
 
     enum BlockState: String { case free, waiting, ready, canceled }
@@ -429,7 +429,7 @@ extension Store {
     }
 
     /// The live task an agent does this to-do in: in the list and not archived.
-    /// Blocked by: the row's chip for this to-do (IssueRules.waitLabel over the whole list).
+    /// Waits for: the row's chip for this to-do (IssueRules.waitLabel over the whole list).
     func waitLabel(_ i: Issue) -> (text: String, off: Bool)? {
         guard i.blockedBy?.isEmpty == false, let all = issueList?.issues else { return nil }
         return IssueRules.waitLabel(i, IssueRules.byId(all))
@@ -441,7 +441,7 @@ extension Store {
     /// person's. `note`: changed notes along with it. Returns the new task's id to open.
     func handIssueToAgent(_ i: Issue, note: String? = nil) async -> String? {
         guard let api else { return nil }
-        // Blocked by: while it waits, an agent starts it by itself once every blocker is done (the server's
+        // Waits for: while it waits, an agent starts it by itself once every blocker is done (the server's
         // `checkWaiting`); a second tap takes that back. No chat opens now.
         if let list = issueList, IssueRules.blockState(i, IssueRules.byId(list.issues)) == .waiting {
             _ = await editIssue(i, ["agentWhenReady": !(i.agentWhenReady ?? false)])
@@ -1200,7 +1200,7 @@ struct IssueRow: View, Equatable {
     let query: String
     /// The working agent's Now line, decided when the row is made. The row does not observe the Store.
     let agentNow: String?
-    /// Blocked by: "Waits for TAS-9" or "TAS-9 won't be done" (`off`).
+    /// Waits for: "Waits for TAS-9" or "TAS-9 won't be done" (`off`).
     let wait: String?
     let waitOff: Bool
 
@@ -1524,7 +1524,7 @@ struct IssueEditor: View {
         due = TodoRules.dueString(day, timed: withTime)
     }
 
-    // MARK: Waits for (Blocked by)
+    // MARK: Waits for
 
     /// The to-dos it waits for (× takes one off) and "Waits for…" to add one: only open ones that make no loop
     /// (IssueRules.blockerChoices, the web's picker). Saved at once, like the web's details.
@@ -1572,15 +1572,13 @@ struct IssueEditor: View {
                 .raisedCard()
                 .padding(.top, 10)
         } else if !IssueRules.closed(i), let list = store.issueList, IssueRules.blockState(i, IssueRules.byId(list.issues)) == .waiting {
-            // Blocked by: the agent starts by itself once every blocker is done.
+            // Waits for: the agent starts by itself once every blocker is done.
             let keys = IssueRules.waitsFor(i, IssueRules.byId(list.issues)).joined(separator: ", ")
             VStack(alignment: .leading, spacing: 8) {
-                if i.assignee != "agent" {
-                    actionRow(i.agentWhenReady == true ? "xmark" : "play", i.agentWhenReady == true ? tr("Don't start it by itself") : tr("Let an agent do it when ready")) { Task { _ = await store.handIssueToAgent(i) } }
-                        .disabled(busy)
-                        .raisedCard()
-                }
-                Text(i.agentWhenReady == true || i.assignee == "agent" ? tr("An agent starts it when {keys} is done", ["keys": keys]) : tr("Waits for {keys}", ["keys": keys]))
+                actionRow(i.agentWhenReady == true ? "xmark" : "play", i.agentWhenReady == true ? tr("Don't start it by itself") : tr("Let an agent do it when ready")) { Task { _ = await store.handIssueToAgent(i) } }
+                    .disabled(busy)
+                    .raisedCard()
+                Text(i.agentWhenReady == true ? tr("An agent starts it when {keys} is done", ["keys": keys]) : tr("Waits for {keys}", ["keys": keys]))
                     .font(.footnote).foregroundStyle(Palette.inkFaint)
             }
             .padding(.top, 10)
@@ -1755,7 +1753,7 @@ private struct IssueTags: View {
     }
 }
 
-/// Blocked by: "Waits for TAS-9" under a to-do's title (web `WaitChip`, web/IssueBlockers.tsx); `off`: a blocker is Won't do.
+/// Waits for: "Waits for TAS-9" under a to-do's title (web `WaitChip`, web/IssueBlockers.tsx); `off`: a blocker is Won't do.
 struct WaitChip: View {
     let text: String
     let off: Bool

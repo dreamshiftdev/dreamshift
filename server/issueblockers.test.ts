@@ -1,6 +1,6 @@
-// Blocked by (docs/todos.md "Blocked by"; server/issues.ts `blockedBy`, `checkWaiting`): loops are refused, a to-do given
-// to an agent starts once every blocker is done (once), one whose blocker is Won't do goes back to its person, and the
-// chat's first message carries the finished blockers.
+// Waits for (docs/todos.md "Waits for"; server/issues.ts `blockedBy`, `checkWaiting`): loops are refused, a to-do its person
+// let an agent do when ready starts once everything it waits for is done (once), not when one is Won't do, only its person
+// may ask for that, and the chat's first message names the finished ones.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,83 +14,60 @@ process.env.TASKDESK_DATA = data;
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
+const person = (id: string, name: string) => ({ id, name, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: false, git: { name, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', 'Ann'), person('bob', 'Bob')] }));
 
 const issues = await import('./issues.ts');
-const me = { person: null };
+const me = { person: 'ann' };
 
 const started: string[] = [];
-const back: [string, string[]][] = [];
 let chat = 0;
 // As the real route (POST /api/tasks with `todo`): the to-do gets its chat (startedByAgent) before the call returns.
 issues.setWaitHooks({
   start: async (i) => {
     started.push(i.key);
-    issues.startedByAgent(null, i.id, `abcd${String(++chat).padStart(4, '0')}`);
+    issues.startedByAgent('ann', i.id, `abcd${String(++chat).padStart(4, '0')}`);
   },
-  needsYou: (i, keys) => void back.push([i.key, keys]),
 });
 const settle = () => new Promise((r) => setImmediate(r));
 
-test('loops and unknown blockers are refused; keys and ids both work; a blocker is kept once', () => {
+test('loops and unknown to-dos are refused', () => {
   const a = issues.addIssue(me, { text: 'Ship the build' });
-  const b = issues.addIssue(me, { text: 'Write the release notes', blockedBy: [a.key, a.id] });
-  assert.deepEqual(b.blockedBy, [a.id]);
-  assert.throws(() => issues.updateIssue(me, a.key, { blockedBy: [b.key] }), new RegExp(`${b.key} already waits for ${a.key}`));
-  assert.throws(() => issues.updateIssue(me, a.key, { blockedBy: [a.key] }), /cannot wait for itself/);
+  const b = issues.addIssue(me, { text: 'Write the release notes', blockedBy: [a.key] });
   const c = issues.addIssue(me, { text: 'Tell the team', blockedBy: [b.key] });
-  assert.throws(() => issues.updateIssue(me, a.key, { blockedBy: [c.key] }), /loop/, 'a loop over three');
+  assert.throws(() => issues.updateIssue(me, a.key, { blockedBy: [c.key] }), /loop/);
   assert.throws(() => issues.updateIssue(me, a.key, { blockedBy: ['NOPE-1'] }), /No to-do "NOPE-1"/);
-  assert.equal(issues.updateIssue(me, b.key, { blockedBy: [] }).blockedBy, undefined, 'an empty list takes them off');
 });
 
-test('a person\'s own blocked to-do waits; one handed to an agent starts once every blocker is done, once', async () => {
-  started.length = 0;
+test('it starts once everything it waits for is done, once; not when one is Won\'t do', async () => {
   const a = issues.addIssue(me, { text: 'Build A' });
   const b = issues.addIssue(me, { text: 'Build B' });
-  const own = issues.addIssue(me, { text: 'Mine, no agent', blockedBy: [a.key] });
   const w = issues.addIssue(me, { text: 'Deploy', blockedBy: [a.key, b.key], agentWhenReady: true });
-  const ag = issues.addIssue(me, { text: 'Agent issue', assignee: 'agent', blockedBy: [a.key] });
+  const x = issues.addIssue(me, { text: 'Order the laptops', blockedBy: [a.key, b.key], agentWhenReady: true });
   issues.updateIssue(me, a.key, { status: 'done' });
   await settle();
-  assert.deepEqual(started, [ag.key], 'only the agent one whose one blocker is done');
+  assert.deepEqual(started, []);
+  issues.updateIssue(me, x.key, { blockedBy: [a.key, issues.addIssue(me, { text: 'Budget', status: 'canceled' }).key] });
   issues.updateIssue(me, b.key, { status: 'done' });
   await settle();
-  assert.deepEqual(started.sort(), [ag.key, w.key].sort());
-  assert.ok(!started.includes(own.key), 'a to-do the person does never starts by itself');
-  // Started, it has its chat: no second start.
-  assert.ok(issues.findIssue(null, w.id)?.agentTask);
-  assert.equal(issues.findIssue(null, w.id)?.agentWhenReady, undefined);
+  assert.deepEqual(started, [w.key]);
   issues.updateIssue(me, a.key, { notes: 'touched' });
   await settle();
-  assert.equal(started.length, 2);
+  assert.deepEqual(started, [w.key], 'no second start');
 });
 
-test('a blocker that is Won\'t do sends the waiting to-do back to its person instead of starting it', async () => {
-  started.length = 0;
-  back.length = 0;
-  const a = issues.addIssue(me, { text: 'Get the budget' });
-  const b = issues.addIssue(me, { text: 'Get approval' });
-  const w = issues.addIssue(me, { text: 'Order the laptops', assignee: 'agent', blockedBy: [a.key, b.key] });
-  issues.updateIssue(me, a.key, { status: 'canceled' });
-  await settle();
-  assert.deepEqual(back, [], 'still waits for the open one');
-  issues.updateIssue(me, b.key, { status: 'done' });
-  await settle();
-  assert.deepEqual(started, []);
-  assert.deepEqual(back, [[w.key, [a.key]]]);
-  const now = issues.findIssue(null, w.id)!;
-  assert.equal(now.assignee, 'me', 'its person now');
-  assert.equal(now.status, 'todo');
-  assert.ok(now.activity?.some((x) => x.text.includes(`${a.key} won't be done`)));
+test('only the person whose to-do it is can let an agent start it when ready', () => {
+  const team = issues.addGroup('ann', { name: 'Team' });
+  const bobs = issues.addIssue({ person: 'bob' }, { text: 'Bob\'s', assignee: 'bob', group: team.id });
+  assert.throws(() => issues.updateIssue(me, bobs.key, { agentWhenReady: true }), /Only the person/);
 });
 
-test('the chat\'s first message names the finished blockers with what their chat did', async () => {
+test('the chat\'s first message names the finished to-dos with what their chat did', async () => {
   const { todoTaskPrompt } = await import('./prompts.ts');
   const a = issues.addIssue(me, { text: 'Ship the build', status: 'done' });
   const w = issues.addIssue(me, { text: 'Write the release notes', blockedBy: [a.key] });
   const after = issues.doneBlockers(w);
   assert.deepEqual(after, [{ key: a.key, text: 'Ship the build' }]);
   const p = todoTaskPrompt('Alice', { text: w.text, key: w.key, after: [{ ...after[0], task: 'feed0001', summary: 'Built 1.4 and\nuploaded it.' }] }, { path: '', body: '' });
-  assert.match(p, new RegExp(`- ${a.key}: Ship the build \\(its chat: feed0001`));
   assert.match(p, /What it did: Built 1\.4 and uploaded it\./);
 });

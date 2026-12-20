@@ -12,7 +12,7 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { doneBlockers, issueForTask, issueOfCard, remindsWhom, setWaitHooks, startedByAgent, type Issue } from '../issues.ts';
+import { doneBlockers, issueForTask, issueOfCard, remindsWhom, setWaitHooks, startedByAgent } from '../issues.ts';
 import { sideChatNote, todoTaskPrompt, type DoneBlocker } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
@@ -1011,23 +1011,16 @@ async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
 
 const nextInFlight = new Set<string>();
 
-/** Blocked by (docs/todos.md): a to-do given to an agent starts its chat once every blocker is done, as its person's
- *  "Let an agent do it" (the same route, in their scope); one whose blocker is Won't do goes to them with a push. */
+/** Waits for (docs/todos.md): a to-do whose person let an agent do it when ready starts its chat once every to-do it waits
+ *  for is done, as that person's "Let an agent do it" (the same route, in their scope). */
 function waitHooks() {
-  const ctxOf = (i: Issue): Ctx => {
-    const p = remindsWhom(i);
-    return isMultiplayer() && p !== 'me' ? { person: p, actor: { kind: 'person', person: p } } : { person: null, actor: { kind: 'system' } };
-  };
   setWaitHooks({
     start: async (i) => {
+      const p = remindsWhom(i);
+      const ctx: Ctx = isMultiplayer() && p !== 'me' ? { person: p, actor: { kind: 'person', person: p } } : { person: null, actor: { kind: 'system' } };
       const { callApi } = await import('../tools.ts');
-      const r = await callApi(ctxOf(i), 'POST', '/api/tasks', { todo: { id: i.id } });
+      const r = await callApi(ctx, 'POST', '/api/tasks', { todo: { id: i.id } });
       if (r.status !== 200) throw new Error((r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
-    },
-    needsYou: (i, canceled) => {
-      const person = ctxOf(i).person;
-      const title = canceled.length ? `Not started: ${canceled.join(', ')} won't be done` : 'Not started: the agent could not start';
-      void import('../push.ts').then(({ notifyTodo }) => notifyTodo({ person, key: `blocked-${i.id}`, title, body: `${i.key}: ${i.text}`, ref: { todo: i.id }, fire: { before: 1 } })).catch(() => {});
     },
   });
 }

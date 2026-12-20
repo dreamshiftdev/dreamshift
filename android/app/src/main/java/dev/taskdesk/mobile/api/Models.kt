@@ -797,7 +797,7 @@ data class ChatEvent(
     val taskId: String? = null,
     /** The task an agent does it in. */
     val agentTask: String? = null,
-    /** Blocked by (docs/todos.md): the ids of the to-dos it waits for. */
+    /** Waits for (docs/todos.md): the ids of the to-dos it waits for. */
     val blockedBy: List<String>? = null,
     /** Let an agent do it once every blocker is done (the server starts its chat). */
     val agentWhenReady: Boolean? = null,

@@ -336,7 +336,7 @@ struct Issue: Codable, Hashable, Identifiable {
     var activity: [IssueActivity]? = nil
     var ext: IssueSource? = nil
     var remind: [Int]? = nil
-    /// Blocked by (docs/todos.md): the ids of the to-dos it waits for.
+    /// Waits for (docs/todos.md): the ids of the to-dos it waits for.
     var blockedBy: [String]? = nil
     /// Let an agent do it once every blocker is done (the server starts its chat).
     var agentWhenReady: Bool? = nil

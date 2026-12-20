@@ -170,7 +170,6 @@ export const KEYMAP: KeyAction[] = [
   { id: 'todos.priority', group: 'To-dos page', label: 'Next priority', keys: ['P'], where: TODOS },
   { id: 'todos.agent', group: 'To-dos page', label: 'Start with an agent', keys: ['A'], where: TODOS },
   { id: 'todos.mine', group: 'To-dos page', label: 'I do it', keys: ['M'], where: TODOS },
-  { id: 'todos.blockers', group: 'To-dos page', label: 'Waits for: add or remove the to-dos it waits for', keys: ['B'], where: TODOS },
   { id: 'todos.done', group: 'To-dos page', label: 'Done', keys: ['X'], where: TODOS },
   { id: 'todos.who', group: 'To-dos page', label: 'Mine, all or the agents’ to-dos', keys: ['F'], where: TODOS },
   { id: 'todos.display', group: 'To-dos page', label: 'Display options: layout, grouping, ordering, properties', keys: ['D'], where: TODOS },

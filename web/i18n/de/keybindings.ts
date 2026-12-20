@@ -34,7 +34,6 @@ export const DE_KEYBINDINGS: Record<string, string> = {
   'Rename the open chat': 'Offenen Chat umbenennen',
   'Search the to-dos': 'To-dos durchsuchen',
   'Next priority': 'Nächste Priorität',
-  'Waits for: add or remove the to-dos it waits for': 'Wartet auf: To-dos hinzufügen oder entfernen, auf die es wartet',
   'Next grouping': 'Nächste Gruppierung',
   'Next ordering': 'Nächste Sortierung',
   'Back to the defaults': 'Zurück zu den Standardwerten',
