@@ -7,6 +7,8 @@
 //          (`oneReachPerDomain`);
 //   usage  the MCP server itself: its repository's GitHub stars and its package's monthly downloads (npm, PyPI), each
 //          on a log scale, the larger of the two. It orders entries of about equal reach and those without a service.
+// A server whose own stars or downloads are known but under the floor (`USAGE_FLOOR`) keeps half its service's reach:
+// a big domain alone does not lift a barely used server.
 
 /** Stars at which usage is 1 (10^5.5 ≈ 316,000), downloads a month at which it is 1 (10^8). */
 const STARS_FULL = 5.5
@@ -33,10 +35,24 @@ export function reachScore(rank) {
 export const REACH_WEIGHT = 0.8
 const blend = (usage, reach) => round(REACH_WEIGHT * reach + (1 - REACH_WEIGHT) * usage)
 
-/** The score and its parts. */
+/** Real MCP usage: at least this many GitHub stars or downloads a month of the server's own repository or package. */
+export const USAGE_FLOOR = { stars: 100, downloads: 10_000 }
+/** The share of its service's reach an entry keeps when its own numbers are known and stay under the floor. */
+export const LOW_USAGE_REACH = 0.5
+
+/** Whether an entry's MCP server is barely used: stars or downloads are known, and both are under the floor. Unknown
+ *  numbers (a vendor's hosted server with no repository or package of its own) are not "barely used". */
+export function lowUsage(stars, downloads) {
+  const s = typeof stars === 'number' ? stars : null
+  const d = typeof downloads === 'number' ? downloads : null
+  if (s === null && d === null) return false
+  return (s ?? 0) < USAGE_FLOOR.stars && (d ?? 0) < USAGE_FLOOR.downloads
+}
+
+/** The score and its parts. A barely used server keeps half its service's reach (`lowUsage`). */
 export function popularityOf(p) {
   const usage = usageScore(p.stars, p.downloads)
-  const reach = reachScore(p.rank)
+  const reach = round(reachScore(p.rank) * (lowUsage(p.stars, p.downloads) ? LOW_USAGE_REACH : 1))
   return { stars: p.stars ?? null, downloads: p.downloads ?? null, domain: p.domain ?? null, rank: p.rank ?? null, usage, reach, popularity: blend(usage, reach) }
 }
 

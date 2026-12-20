@@ -141,6 +141,11 @@ and the entries without a service behind them (a developer tool on `io.github.*`
   then a GitHub entry); the others rank by their usage alone. Their `rank` stays visible. A setup can name the
   product's own domain as its `serviceDomain` so it does not compete with the vendor's other servers (Microsoft 365:
   office.com, while `com.microsoft/…` servers such as Azure share microsoft.com).
+  **Minimum use**: a big domain alone does not lift a server nobody uses. When an entry's own stars or downloads are
+  known and both stay under the floor (`USAGE_FLOOR`: 100 stars, 10,000 downloads a month), it keeps only half its
+  reach (`LOW_USAGE_REACH`, `lowUsage`): a 16-star Wix server or a 29-star Stack Overflow one comes after Notion,
+  Zapier and monday.com. An entry with no numbers of its own (a vendor's hosted server without a repository or
+  package, Zoom, Asana) keeps its whole reach.
 
 The service keeps the top 100,000 of the Majestic Million in `<data>/connector-domain-ranks.txt` (one domain per line,
 about 1.4 MB). Once a week it asks `https://downloads.majestic.com/majestic_million.csv` with the list's Last-Modified (else its

@@ -18,7 +18,7 @@ process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-catalog-da
 const { catalogPage, catalogRows, topRows } = await import('./connectorcatalog.ts');
 const { ConnectorIndex } = await import('./connectorindex.ts');
 const { GithubList, githubEntry } = await import('./connectorgithub.ts');
-const { PopularityData, popularityOf, rankOf, reachScore, readRanks, trustedDomain, usageScore } = await import('./connectorpopularity.ts');
+const { LOW_USAGE_REACH, PopularityData, lowUsage, popularityOf, rankOf, reachScore, readRanks, trustedDomain, usageScore } = await import('./connectorpopularity.ts');
 const { fetchIcon, iconHash, iconPath, privateAddress, resetIcons, serveIcon } = await import('./connectoricons.ts');
 
 const kit: KitEntry[] = [
@@ -221,6 +221,16 @@ test('popularity: reach from a trusted domain counts 80 %, usage from stars or d
   assert.deepEqual(popularityOf({ stars: 1932, downloads: 286_000, domain: 'slack.com', rank: 290 }), { stars: 1932, downloads: 286_000, domain: 'slack.com', rank: 290, usage: 0.682, reach: 0.508, popularity: 0.543 });
   // A developer tool with 80,000 stars and no service behind it ranks after an office service with modest MCP usage.
   assert.ok(popularityOf({ stars: 80_000 }).popularity < popularityOf({ stars: 4_700, domain: 'notion.com', rank: 1066 }).popularity);
+  // A barely used server keeps half its service's reach; unknown numbers (a vendor's hosted server) keep it all.
+  assert.equal(LOW_USAGE_REACH, 0.5);
+  assert.equal(lowUsage(40, 2_000), true);
+  assert.equal(lowUsage(99, null), true);
+  assert.equal(lowUsage(100, 0), false);
+  assert.equal(lowUsage(3, 10_000), false);
+  assert.equal(lowUsage(null, null), false);
+  assert.deepEqual(popularityOf({ stars: 12, domain: 'wix.com', rank: 30 }), { stars: 12, domain: 'wix.com', rank: 30, downloads: null, usage: 0.203, reach: 0.353, popularity: 0.323 });
+  assert.equal(popularityOf({ domain: 'zoom.us', rank: 30 }).reach, reachScore(30), 'no own numbers: full reach');
+  assert.ok(popularityOf({ stars: 12, domain: 'wix.com', rank: 30 }).popularity < popularityOf({ stars: 4_700, domain: 'notion.com', rank: 1066 }).popularity);
   const ranks = (d: string) => ({ 'figma.com': 861, 'chrome.com': 900, 'vercel.app': 555, 'co.uk': 3 })[d] ?? null;
   assert.deepEqual(rankOf('mcp.figma.com', ranks), { domain: 'figma.com', rank: 861 });
   assert.deepEqual(rankOf('developer.chrome.com', ranks), { domain: 'chrome.com', rank: 900 });

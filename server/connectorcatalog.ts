@@ -49,7 +49,7 @@ export type CatalogEntry = {
   stars: number | null;
   /** Monthly downloads of its package (npm, PyPI), when known. */
   downloads: number | null;
-  /** 0…1, the larger of usage and reach (connectorpopularity.ts). */
+  /** 0…1: 80 % reach, 20 % usage (connectorpopularity.ts). */
   popularity: number;
   /** GitHub's list: an organization owns the repository; when its last push was. */
   org?: boolean;
