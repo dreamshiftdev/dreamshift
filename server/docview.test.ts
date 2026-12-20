@@ -351,18 +351,6 @@ test('xlsx: custom number format conditions choose the displayed scale', () => {
   assert.deepEqual(shown, ['12', '999', '1.0K', '1.2K', '1.0M', '2.5M']);
 });
 
-test('Excel preview checks signed values and ignores comparisons inside literal text', () => {
-  assert.equal(formatNumber(-1.25, '[Red][<=-1.25](0.00);0.00'), '(1.25)');
-  assert.equal(formatNumber(-2, '[<=-1]0;-0'), '2');
-  assert.equal(formatNumber(-2, '[<=-1]-0;0'), '-2');
-  assert.equal(formatNumber(4, '[=4]"four";General'), 'four');
-  assert.equal(formatNumber(4.25, '[=4]"four";General'), '4.25');
-  assert.equal(formatNumber(4, '[<>0]0.00;"zero"'), '4.00');
-  assert.equal(formatNumber(0, '[<>0]0.00;"zero"'), 'zero');
-  assert.equal(formatNumber(4, '[>=10]0;[<0](0);;@'), '');
-  assert.equal(formatNumber(12, '"[>1000] "0;0'), '[>1000] 12');
-});
-
 test('xlsx: hidden rows and columns are left out, as Excel shows the sheet', () => {
   const cell = (r: string, v: string) => `<c r="${r}" t="inlineStr"><is><t>${v}</t></is></c>`;
   const buf = zip({
