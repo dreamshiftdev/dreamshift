@@ -3,8 +3,8 @@
 // commit message, a PR title or body, a branch name or a whole tree, with two kinds of rules:
 //
 //   Generic rules (in this file, public): Tailscale addresses (100.64.0.0/10), public IPv4 addresses,
-//   *.ts.net names, email addresses, phone numbers, Slack IDs, Apple Team IDs, private key blocks and
-//   token prefixes. Placeholders pass: example.com, 192.0.2.x / 198.51.100.x / 203.0.113.x,
+//   *.ts.net names, email addresses, phone numbers, Slack IDs, Apple Team IDs, private key blocks,
+//   token prefixes, wallet seed phrases (BIP39, checksum checked) and wallet private keys. Placeholders pass: example.com, 192.0.2.x / 198.51.100.x / 203.0.113.x,
 //   tailXXXX.ts.net, +1 555 01xx, and what the repo's .private-scan.json allows.
 //
 //   Private rules (outside the repo): our own names, hosts, addresses and domains. They are in a
@@ -75,6 +75,66 @@ const TOKEN_RES = [
   /\bnpm_[A-Za-z0-9]{36}\b/,
 ]
 
+// ---- wallet secrets ------------------------------------------------------------------------------
+// A wallet's seed phrase or private key in a public diff is worse than a token: sweeper bots drain the
+// wallet within seconds of the push, and there is nothing to revoke.
+
+let BIP39 = null
+/** The BIP39 English wordlist (bip39-english.txt, from bitcoin/bips), read on first use. */
+const bip39 = () => (BIP39 ??= new Map(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'bip39-english.txt'), 'utf8').split('\n').map(w => w.trim()).filter(Boolean).map((w, i) => [w, i])))
+
+/** Whether these 12, 15, 18, 21 or 24 BIP39 words carry a valid checksum (a typed-out sentence almost never does). */
+export function validMnemonic(words) {
+  if (![12, 15, 18, 21, 24].includes(words.length)) return false
+  const list = bip39()
+  let bits = ''
+  for (const w of words) {
+    const i = list.get(w)
+    if (i === undefined) return false
+    bits += i.toString(2).padStart(11, '0')
+  }
+  const csLen = words.length / 3
+  const ent = bits.slice(0, bits.length - csLen)
+  const bytes = Buffer.from(ent.match(/.{8}/g).map(b => parseInt(b, 2)))
+  if (new Set(bytes).size === 1) return false // all-zero or all-same entropy: the textbook example, not a wallet
+  const hash = createHash('sha256').update(bytes).digest()
+  const cs = [...hash].map(b => b.toString(2).padStart(8, '0')).join('').slice(0, csLen)
+  return cs === bits.slice(bits.length - csLen)
+}
+
+/** A valid mnemonic inside a run of words, or null. */
+const mnemonicIn = words => {
+  for (const n of [24, 21, 18, 15, 12])
+    for (let i = 0; i + n <= words.length; i++) {
+      const w = words.slice(i, i + n)
+      // A wallet draws its words at random: a run that repeats words is a sentence that happens to pass.
+      if (new Set(w).size >= n - 1 && validMnemonic(w)) return w
+    }
+  return null
+}
+
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+/** Length in bytes of a base58 string (Bitcoin alphabet), or -1. */
+export const base58Bytes = s => {
+  let n = 0n
+  for (const ch of s) {
+    const v = B58.indexOf(ch)
+    if (v < 0) return -1
+    n = n * 58n + BigInt(v)
+  }
+  let len = 0
+  while (n > 0n) (n >>= 8n), len++
+  for (const ch of s) if (ch === '1') len++
+  else break
+  return len
+}
+
+// A line that names a private key ("PRIVATE_KEY=", "secretKey:", "wallet key", "signer key", "keypair").
+const KEY_CONTEXT = /priv(ate)?[ _-]?key|secret[ _-]?key|privkey|\bpk\b|(wallet|signer|deployer|payer)[ _-]?(key|secret)|keypair|seed/i
+// The same 64 bytes are also a signature or a hash: those lines are not keys.
+const NOT_A_KEY = /signature|\bsig\b|\btx(id|hash)?\b|hash|digest|\bsha\d*\b|checksum|integrity|\bcommit\b/i
+const repeated = s => /^(.)\1*$/.test(s.replace(/^0x/i, ''))
+
 /** The generic rules. Each finds candidates on one line and says which are hits. */
 export const RULES = [
   {
@@ -134,6 +194,29 @@ export const RULES = [
     about: 'private key block',
     re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g,
     hit: () => true,
+    value: m => m[0],
+  },
+  {
+    id: 'seed-phrase',
+    about: 'wallet seed phrase',
+    // 12 or more lowercase words with only spaces, commas, quotes, brackets or "1." numbering between them
+    // (not "_", ".", ":" or "=": those join words in code).
+    re: /(?<![\w.:=-])[a-z]{3,8}(?:(?:[\s,'"`[\]]|\d{1,2}[.)]){1,6}[a-z]{3,8}){11,}(?![\w.:=-])/g,
+    hit: m => mnemonicIn(m[0].match(/[a-z]+/g)) !== null,
+    value: m => mnemonicIn(m[0].match(/[a-z]+/g)).join(' '),
+  },
+  {
+    id: 'wallet-key',
+    about: 'wallet private key',
+    // A Solana keypair file's 64-byte array, a 0x-hex key (EVM) or a base58 secret key (Solana), the last two
+    // only on a line that names a private key.
+    re: /\[\s*((?:\d{1,3}\s*,\s*){63}\d{1,3})\s*\]|(?<![0-9A-Za-z])(0x[0-9a-fA-F]{64}|[0-9a-fA-F]{64})(?![0-9A-Za-z])|(?<![0-9A-Za-z])([1-9A-HJ-NP-Za-km-z]{85,90})(?![0-9A-Za-z])/g,
+    hit: (m, line) => {
+      if (m[1]) return m[1].split(',').every(n => Number(n) <= 255) && new Set(m[1].split(',').map(Number)).size > 1
+      const ctx = KEY_CONTEXT.test(line) && !NOT_A_KEY.test(line)
+      if (m[2]) return ctx && !repeated(m[2])
+      return ctx && base58Bytes(m[3]) === 64
+    },
     value: m => m[0],
   },
   {

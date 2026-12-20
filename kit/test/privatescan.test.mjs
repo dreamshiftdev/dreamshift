@@ -8,6 +8,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { check, published } from '../hooks/private-scan.mjs'
+import * as scanner from '../lib/privatescan.mjs'
 import { candidates, cleanMessage, denyLine, harmlessIp, loadConfig, mask, parseDenylist, parseDiff, scanDiff, scanText } from '../lib/privatescan.mjs'
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -245,4 +246,64 @@ test('mask: short values hide fully, longer ones keep two characters', () => {
   assert.equal(mask('abcde'), 'ab***')
   assert.equal(mask('abcdefghij'), 'ab********')
   assert.equal(mask('abcdefghijklmno'), 'ab********')
+})
+
+// ---- wallet secrets: fake keys made from random bytes at run time ----------------------------------
+const WORDS = fs.readFileSync(path.join(KIT, 'lib', 'bip39-english.txt'), 'utf8').split('\n').filter(Boolean)
+const { createHash, randomBytes } = await import('node:crypto')
+const bitsOf = buf => [...buf].map(b => b.toString(2).padStart(8, '0')).join('')
+/** A seed phrase with a valid checksum, as a wallet makes it. */
+const mnemonic = (n = 12) => {
+  const ent = randomBytes((n * 11 - n / 3) / 8)
+  const bits = bitsOf(ent) + bitsOf(createHash('sha256').update(ent).digest()).slice(0, n / 3)
+  return bits.match(/.{11}/g).map(b => WORDS[parseInt(b, 2)])
+}
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const base58 = buf => {
+  let n = BigInt('0x' + buf.toString('hex'))
+  let s = ''
+  while (n > 0n) (s = B58[Number(n % 58n)] + s), (n /= 58n)
+  return s
+}
+
+test('finds a wallet seed phrase with a valid checksum, written the usual ways', () => {
+  for (const n of [12, 24]) {
+    const w = mnemonic(n)
+    assert.deepEqual(rules(`MNEMONIC="${w.join(' ')}"`), ['seed-phrase'])
+    assert.deepEqual(rules(`const words = [${w.map(x => `'${x}'`).join(', ')}]`), ['seed-phrase'])
+    assert.deepEqual(rules(w.map((x, i) => `${i + 1}. ${x}`).join(' ')), ['seed-phrase'])
+  }
+})
+
+test('lets through BIP39 words whose checksum is wrong, and lowercase prose', () => {
+  const w = mnemonic(12)
+  const bad = [...w.slice(0, 11), w[11] === 'zoo' ? 'zone' : 'zoo']
+  // One in 16 wrong last words still happens to pass the 4-bit checksum, so check that the rule follows it.
+  const { validMnemonic } = scanner
+  assert.equal(rules(bad.join(' ')).length, validMnemonic(bad) ? 1 : 0)
+  assert.deepEqual(rules('this line has more than twelve plain lowercase words and none of them is a seed phrase at all'), [])
+  assert.deepEqual(rules(Array(12).fill('abandon').join(' ')), []) // all-zero entropy: the textbook example
+})
+
+test('finds a Solana keypair array, and a hex or base58 private key on a line that names one', () => {
+  const kp = [...randomBytes(64)]
+  assert.deepEqual(rules(`[${kp.join(',')}]`), ['wallet-key'])
+  const hex = randomBytes(32).toString('hex')
+  assert.deepEqual(rules(`PRIVATE_KEY=0x${hex}`), ['wallet-key'])
+  assert.deepEqual(rules(`const signerKey = "${hex}"`), ['wallet-key'])
+  let b58 = ''
+  while (b58.length < 87) b58 = base58(randomBytes(64))
+  assert.deepEqual(rules(`SOLANA_SECRET_KEY=${b58}`), ['wallet-key'])
+})
+
+test('lets through hashes, transaction signatures and placeholder keys', () => {
+  const hex = randomBytes(32).toString('hex')
+  assert.deepEqual(rules(`sha256 ${hex}`), [])
+  assert.deepEqual(rules(`"integrity": "${hex}"`), [])
+  assert.deepEqual(rules(`private key hash ${hex}`), [])
+  assert.deepEqual(rules(`PRIVATE_KEY=0x${'0'.repeat(64)}`), [])
+  let sig = ''
+  while (sig.length < 87) sig = base58(randomBytes(64))
+  assert.deepEqual(rules(`tx signature ${sig}`), [])
+  assert.deepEqual(rules(`see https://solscan.io/tx/${sig}`), [])
 })
