@@ -713,7 +713,7 @@ export const DE_LOGINS: Record<string, string> = {
   "The key of {host} is bound to Dreamshift's signed helper now.": "Der Schlüssel von {host} ist jetzt an Dreamshifts signierten Helfer gebunden.",
   "{host} removed: its copies are gone, your other devices keep approving.": "{host} entfernt: Seine Kopien sind weg, deine anderen Geräte geben weiter frei.",
   "Each device keeps its own key for the vaults that ask you, and works on its own. Set up as many computers as you like; link your phone with each and they show the same vaults. A request goes to all of them, and any one decides.": "Jedes Gerät hat seinen eigenen Schlüssel für die Tresore, die dich fragen, und funktioniert allein. Richte so viele Computer ein, wie du willst; verknüpfe dein Handy mit jedem, dann zeigen sie dieselben Tresore. Eine Anfrage geht an alle, und eines davon entscheidet.",
-  "Not set up: open Passwords in the phone app": "Nicht eingerichtet: Öffne Passwörter in der Handy-App",
+  "Not set up yet: in the phone app, Settings › Passwords and keys › Phone › Set up": "Noch nicht eingerichtet: in der Handy-App Einstellungen › Passwörter und Schlüssel › Handy › Einrichten",
   "Remove this computer: its copies of your vaults go, your other devices keep theirs": "Diesen Computer entfernen: Seine Kopien deiner Tresore gehen, deine anderen Geräte behalten ihre",
   "Computers": "Computer",
   "Open Dreamshift on your computer, with Dreamshift up to date there, to set it up here": "Öffne Dreamshift auf deinem Computer, dort auf dem neuesten Stand, um ihn hier einzurichten",

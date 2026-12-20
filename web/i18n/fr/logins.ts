@@ -653,7 +653,7 @@ export const FR_LOGINS: Record<string, string> = {
   "The key of {host} is bound to Dreamshift's signed helper now.": "La clé de {host} est maintenant liée à l’assistant signé de Dreamshift.",
   "{host} removed: its copies are gone, your other devices keep approving.": "{host} supprimé : ses copies ont disparu, vos autres appareils continuent d’approuver.",
   "Each device keeps its own key for the vaults that ask you, and works on its own. Set up as many computers as you like; link your phone with each and they show the same vaults. A request goes to all of them, and any one decides.": "Chaque appareil garde sa propre clé pour les coffres qui vous demandent et fonctionne de façon autonome. Configurez autant d’ordinateurs que vous voulez ; liez votre téléphone à chacun et ils afficheront les mêmes coffres. Une demande est envoyée à tous, et n’importe lequel peut décider.",
-  "Not set up: open Passwords in the phone app": "Non configuré : ouvrez Mots de passe dans l’app téléphone",
+  "Not set up yet: in the phone app, Settings › Passwords and keys › Phone › Set up": "Pas encore configuré : dans l’app téléphone, Paramètres › Mots de passe et clés › Téléphone › Configurer",
   "Remove this computer: its copies of your vaults go, your other devices keep theirs": "Supprimer cet ordinateur : ses copies de vos coffres disparaissent, vos autres appareils gardent les leurs",
   "Computers": "Ordinateurs",
   "Open Dreamshift on your computer, with Dreamshift up to date there, to set it up here": "Ouvrez Dreamshift sur votre ordinateur, à jour sur celui-ci, pour le configurer ici",

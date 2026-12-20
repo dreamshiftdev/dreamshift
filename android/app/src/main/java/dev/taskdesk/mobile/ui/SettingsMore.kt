@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -685,10 +686,19 @@ internal fun LazyListScope.devicesBlock(web: PwWeb?, vm: VaultModel, reload: () 
             // linked · online · its key (the words on a long press), Remove at the end; text under the name only when
             // something is missing.
             Panel {
-                CellRow(tr(P.PHONE), sub = if (web.phone) null else tr("Not set up: open Passwords in the phone app"), lead = { Icon(LineIcons.Phone, tr("Phone"), Modifier.size(18.dp), tint = p.inkMuted) }) {
+                CellRow(tr(P.PHONE), sub = if (web.phone) null else tr("Not set up yet"), lead = { Icon(LineIcons.Phone, tr("Phone"), Modifier.size(18.dp), tint = p.inkMuted) }) {
                     IconCell(null, null); IconCell(null, null)
                     if (web.phone) IconCell(tr("Set up: opens your vaults with Face ID and approves"), LineIcons.Fingerprint) else IconCell(null, null)
                     Spacer(Modifier.width(40.dp))
+                }
+                // Not set up yet: this phone is where it happens, so the row sets it up itself (the same as Website logins › Set up).
+                if (!web.phone) {
+                    val busy by vm.busy.collectAsState()
+                    Row(Modifier.padding(start = 32.dp)) {
+                        TextButton(enabled = busy == null, onClick = { vm.setUpLogins(false) }) {
+                            if (busy == "key") ShimmerText(tr("Setting up…")) else Text(tr("Set up"))
+                        }
+                    }
                 }
                 if (web.computers.isEmpty() && web.toSetUp.isEmpty()) { HorizontalDivider(color = p.line); Text(tr("No computer yet"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
                 web.computers.forEach { c -> HorizontalDivider(color = p.line); ComputerActions(vm, c, reload) }

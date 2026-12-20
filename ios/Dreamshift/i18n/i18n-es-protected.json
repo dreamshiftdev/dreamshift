@@ -611,7 +611,6 @@
   "{n} notes": "{n} notas",
   "Kept in sync with {name} · the last copy failed": "Sincronizado con {name} · falló la última copia",
   "Kept in sync with {name}": "Sincronizado con {name}",
-  "Not set up: open Passwords in the phone app": "Sin configurar: abre Contraseñas en la app del móvil",
   "Set up: opens your vaults with Face ID and approves": "Configurado: abre tus bóvedas con Face ID y aprueba",
   "Linked with your phone": "Vinculado con tu móvil",
   "On its own: link it on the phone (Settings › Your computer)": "Por sí solo: vincúlalo en el teléfono (Ajustes › Tu ordenador)",
@@ -628,5 +627,7 @@
   "{name} is added: 1 login.": "{name} se ha añadido: 1 inicio de sesión.",
   "{name} is added: 1 login, some not read yet.": "{name} se ha añadido: 1 inicio de sesión, algunos aún sin leer.",
   "1 login, some not read yet ({error})": "1 inicio de sesión, algunos aún sin leer ({error})",
-  "1 item looks like banking, shopping or cards.": "1 elemento parece de banca, compras o tarjetas."
+  "1 item looks like banking, shopping or cards.": "1 elemento parece de banca, compras o tarjetas.",
+  "Not set up yet": "Aún sin configurar",
+  "This phone is set up (key {code}).": "Este móvil está configurado (clave {code})."
 }

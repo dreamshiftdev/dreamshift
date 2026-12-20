@@ -923,7 +923,6 @@
   "Kept in sync with {name}": "Sincronizado con {name}",
   "Free: agents use these logins without asking you": "Libre: los agentes usan estos inicios de sesión sin preguntarte",
   "On request: you approve on your phone or computer (fingerprint or face)": "Bajo petición: apruebas en tu móvil u ordenador (huella o rostro)",
-  "Not set up: open Passwords in the phone app": "Sin configurar: abre Contraseñas en la app del móvil",
   "Set up: opens your vaults with Face ID and approves": "Configurado: abre tus bóvedas con Face ID y aprueba",
   "No computer yet": "Aún no hay ordenador",
   "Windows PC": "PC con Windows",
@@ -954,5 +953,6 @@
   "{name} is added: 1 login, some not read yet.": "{name} se ha añadido: 1 inicio de sesión, algunos aún sin leer.",
   "{vault}: 1 login, some not read yet ({error})": "{vault}: 1 inicio de sesión, algunos aún sin leer ({error})",
   "{vault}: 1 login": "{vault}: 1 inicio de sesión",
-  "1 item looks like banking, shopping or cards.": "1 elemento parece de banca, compras o tarjetas."
+  "1 item looks like banking, shopping or cards.": "1 elemento parece de banca, compras o tarjetas.",
+  "Not set up yet": "Aún sin configurar"
 }
