@@ -122,7 +122,7 @@ import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { SessionState, canSteer, claudeSessionEvents, steerDecision } from './sessionstate.ts';
 import { Acp, Updates, acpExited, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, stoppedLastTurn, AFTER_STOP_NOTE, type AcpChild, type AcpPromptResult } from './antigravity.ts';
-import { agentAuthEnv, agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
+import { agentAuthEnv, agentSpec, keyAuth, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { freshAgyBeforeCopy, freshAgyBeforeTurn } from './agyfresh.ts';
@@ -5184,12 +5184,6 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     }
   }
   const cwd = incog ? INCOGNITO_HOME : (away?.cwd ?? task.cwd);
-  // Gemini CLI consumes its auth override at startup. Finish slow memory reads before its settings cache starts.
-  const earlyMemory = spec?.id === 'gemini' && !incog ? await memoryText(task, whoOf(task)) : undefined;
-  if (earlyMemory !== undefined && run.abort.signal.aborted) {
-    run.outcome.aborted = !run.sendNow;
-    return;
-  }
   const start = (): AcpProc => (away ? away.spawn() : flavor.process(task, run));
   run.engineAt ??= Date.now();
   let child = start();
@@ -5239,6 +5233,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       run.session = acp.session;
       initRes = await init();
     }
+    const auth = keyAuth(spec, agentKeyEnv(provider, task.owner ?? null));
+    if (auth) await acp.request('authenticate', auth);
     const token = !incog && !away && requiresMcpToken() ? mcpTokenFor(task.id) : null;
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     // On another place: `node` there, and the address goes through its socket or computer service with this turn's token.
@@ -5247,7 +5243,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     const url = (n?: string) => (away?.url ? away.url(n) : n ? engineUrl(task.id, n) : `http://127.0.0.1:${PORT}/mcp/${task.id}`);
     const bridge = (n: string) => bridgeServer(node, url(n), tok, n, away?.sock);
     const mcpServers = incog ? [] : [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(node, url(), tok, 'taskdesk', away?.sock), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = incog ? '' : agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name, ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (earlyMemory ?? await memoryText(task, whoOf(task))) + flavor.note;
+    const append = incog ? '' : agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name, ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
     // agy takes a system prompt through `_meta`; other agents get the instructions in the first message of a session,
     // and their own turn settings there (Grok's yoloMode: full access).
     const meta = spec ? (spec.turnMeta ? { _meta: spec.turnMeta } : {}) : incog ? {} : { _meta: { antigravity: { systemPrompt: { append } } } };
@@ -5562,6 +5558,8 @@ async function acpOneShot(task: Task, prompt: string, flavor: AcpFlavor, signal?
   signal?.addEventListener('abort', kill, { once: true });
   try {
     await acp.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    const auth = keyAuth(flavor.spec, agentKeyEnv(getProvider(task.provider), task.owner ?? null));
+    if (auth) await acp.request('authenticate', auth);
     const s = await acp.request<AcpSession & { sessionId: string }>('session/new', { cwd: task.incognito ? INCOGNITO_HOME : task.cwd, mcpServers: [] });
     // Read only: a read-only mode when the session has one, and non-read permission requests are rejected (above).
     if (flavor !== AGY) for (const c of readOnlyCalls(s, s.sessionId)) await acp.request(c.method, c.params).catch(() => null);

@@ -293,13 +293,19 @@ export const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const wrapperMode = (id: string) => `acp-${id}` as const;
 export const WRAPPER_MODES = AGENTS.map((a) => wrapperMode(a.id));
 
-/** Only a key supplied for this Gemini CLI start should take precedence over a saved Google sign-in.
- *  ACP authenticate would change the person's settings and can clear their cached credentials. */
+/**
+ * Gemini CLI keeps a saved Google sign-in (`security.auth.selectedType`) over its key and then does not start (#5801).
+ * With a key Dreamshift supplies it starts on the key (GEMINI_CLI_AUTH_OVERRIDE; deploy/taskdesk-as sets the same on a
+ * shared server), and `authenticate` right after `initialize` (keyAuth) saves the key as its choice: it reads the
+ * override only once, and its settings again for a session in another folder or 10 s later. Antigravity takes the same
+ * key and keeps its own way.
+ */
+const geminiKey = (spec: AcpAgentSpec | null | undefined, key?: Record<string, string>) => spec?.id === 'gemini' && !!key?.GEMINI_API_KEY;
 export function agentAuthEnv(spec: AcpAgentSpec, key?: Record<string, string>): Record<string, string> {
-  return spec.id === 'gemini' && key?.GEMINI_API_KEY
-    ? { ...key, GEMINI_CLI_AUTH_OVERRIDE: 'gemini-api-key' }
-    : key ?? {};
+  return geminiKey(spec, key) ? { ...key, GEMINI_CLI_AUTH_OVERRIDE: 'gemini-api-key' } : key ?? {};
 }
+/** The params of the `authenticate` after `initialize` that keeps the agent on the key it started with, or null. */
+export const keyAuth = (spec: AcpAgentSpec | null | undefined, key?: Record<string, string>) => (geminiKey(spec, key) ? { methodId: 'gemini-api-key' } : null);
 
 /** The environment an agent starts with on top of the person's (its fixed env and PATH folders). */
 export function agentEnv(spec: AcpAgentSpec, basePath: string): Record<string, string> {
