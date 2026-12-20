@@ -23,9 +23,9 @@ To-dos (docs/todos.md): one system. `server/issues.ts` is the one store (`<data>
 
 The phone apps port these rules (iPhone `ios/Dreamshift/Issues.swift`, Android `IssueRules.kt` + `ui/IssuesScreen.kt`): the board's lanes (`boardLaneIds`, `peopleLaneName`) and the Display rules are in `web/issues.cases.json`, which `web/issues.test.ts`, iOS `IssueRulesTests` and Android `IssueRulesTest` all run. A rule changed here changes there in the same PR, with a case in that file.
 
-The title and label sorts in `web/issues.ts` share one `Intl.Collator`. Keep the same numeric and accent rules for both menus and the label groups. The examples in `web/issues.cases.json` cover accents and numbers.
-
 If the store cannot read a chat's history, `syncCardTodos` keeps its linked issues until it can read the history again. Rewinding a card still reconciles its to-dos.
+
+The title and label sorts in `web/issues.ts` share one `Intl.Collator`. Keep the same numeric and accent rules for both menus and the label groups. The examples in `web/issues.cases.json` cover accents and numbers.
 
 Linear reimport: prioritize the selected teams before capping the missing-ID lookups, or other teams can fill the 1,000-ID budget and leave the selected team's closures forever open. Use the last team key from Linear (the original issue URL for older imports), not Dreamshift's editable group or key. Spare capacity can still find issues that moved; the provider's team filter and the response check decide what may change. Tests in `server/issueimport.test.ts`.
 
