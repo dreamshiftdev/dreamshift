@@ -4,6 +4,10 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+## 0.6.3 (2026-12-20)
+
+- Small fixes.
+
 ## 0.6.2 (2026-12-20)
 
 - Onboarding works all the way through on web, desktop, iPhone and Android: the AI account step uses the same provider catalog as Settings, Finish later asks first, and the setup checklist and demo are in German, Spanish and French.
