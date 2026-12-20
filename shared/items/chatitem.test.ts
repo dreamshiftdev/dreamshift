@@ -126,6 +126,7 @@ const CASES: { name: string; ev: ItemEvent; opts?: Parameters<typeof toItem>[1];
   { name: 'a question the agent closed', ev: { id: 'q3', at: 122, kind: 'ask', question: 'Ship it?', options: [], links: [], commands: [], closed: 'No longer needed' }, item: { type: 'request', requestStatus: 'closed', status: 'cancelled', closedReason: 'No longer needed' } },
   { name: 'a done report', ev: { id: 'q4', at: 123, kind: 'done', summary: 'Shipped.', links: [] }, item: { type: 'request', requestKind: 'done', requestStatus: 'pending', status: 'completed', title: 'Shipped.' } },
   { name: 'a done report with a next step picked', ev: { id: 'q5', at: 124, kind: 'done', summary: 'Shipped.', links: [], chosen: 0 }, item: { type: 'request', requestStatus: 'answered' } },
+  { name: 'a done report closed without picking a step', ev: { id: 'q5b', at: 124, kind: 'done', summary: 'Shipped.', links: [], closed: 'Back to Bots' }, item: { type: 'request', requestKind: 'done', requestStatus: 'closed', status: 'cancelled', closedReason: 'Back to Bots' } },
   { name: 'a decision stack', ev: { id: 'q6', at: 125, kind: 'stack', title: '3 PRs', cards: [{ id: 'c', question: 'Merge?', links: [], options: [], rev: 1, state: 'open' }] }, item: { type: 'request', requestKind: 'stack', requestStatus: 'pending', title: '3 PRs' } },
   { name: 'a decided stack', ev: { id: 'q7', at: 126, kind: 'stack', title: '3 PRs', cards: [{ id: 'c', question: 'Merge?', links: [], options: [], rev: 1, state: 'done' }] }, item: { type: 'request', requestStatus: 'answered' } },
   // Kinds no app shows.
@@ -322,6 +323,16 @@ test('withItems: accurate requestStatus on ask, done and stack cards', () => {
   const reqA = (id: string) => archived.find((e) => e.id === id)?.item as { requestStatus: string; status: string };
   assert.equal(reqA('d2').requestStatus, 'closed', 'archived closes open done');
   assert.equal(reqA('st1').requestStatus, 'closed', 'archived closes open stack');
+
+  const closedDone = withItems([
+    { id: 'u1', at: 1000, kind: 'user', text: 'Run', by: 'person', mode: 'continue' },
+    { id: 'd3', at: 2000, kind: 'done', summary: 'Goal check', links: [], closed: 'Back to Bots' },
+  ]);
+  const d3 = closedDone.find((e) => e.id === 'd3')?.item;
+  assert.ok(d3 && d3.type === 'request');
+  assert.equal(d3.requestStatus, 'closed', 'a done card closed by Back to Bots stays closed');
+  assert.equal(d3.status, 'cancelled');
+  assert.equal(d3.closedReason, 'Back to Bots');
 });
 
 test('withItems: computes keep on finished turns, keeps running subagents, skips running turn', () => {
