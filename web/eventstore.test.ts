@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changesFold, chatOf, endSync, finishSync, hasChat, setOlder, liveEvent, loadedChats, patchStackEvent, resetChats, setChat, startSync, updateChat, withLiveEvent } from './eventstore.ts';
+import { changesFold, chatOf, endSync, finishSync, hasChat, setOlder, liveEvent, loadedChats, patchStackEvent, resetChats, setChat, startSync, updateChat, watchOlderPage, withLiveEvent } from './eventstore.ts';
+import { prependPage } from './chatload.ts';
 import type { ChatEvent } from './api.ts';
 
 const ev = (id: string, text = id): ChatEvent => ({ id, at: 1, kind: 'assistant', text });
@@ -103,6 +104,44 @@ test('a live message hidden again before the answer does not keep the missed one
   liveEvent('t', ev('d'), 'p.4'); // cancelled at p.5: the answer says so before its live event comes
   finishSync('t', sync, { events: [ev('b'), ev('c')], removed: ['d'], version: 'p.5' });
   assert.deepEqual(chatOf('t')?.map((e) => e.id), ['a', 'b', 'c']);
+});
+
+test('an older page in flight keeps missed removals and the latest live patch across a reconnect', () => {
+  resetChats();
+  const tail = [{ ...ev('tail'), at: 80 }];
+  setChat('t', tail);
+  setOlder('t', { older: 3, from: 'tail' });
+  const pending = watchOlderPage('t');
+  const sync = startSync('t', 'p.1');
+  const edit = ev('a', 'latest');
+  liveEvent('t', edit, 'p.4', true);
+  liveEvent('t', { ...ev('b'), hidden: 'cancelled' }, 'p.5', true);
+  finishSync('t', sync, { events: [ev('a', 'stale')], removed: ['c'], version: 'p.3' });
+  liveEvent('t', ev('a', 'replayed'), 'p.2', true);
+  assert.deepEqual(chatOf('t'), tail);
+  pending.stop();
+  liveEvent('t', ev('a', 'after load'), 'p.6', true);
+  const page = [ev('a'), ev('b'), ev('c')];
+  assert.deepEqual(prependPage(chatOf('t')!, 'tail', page, tail, { changes: pending.changes, version: 'p.1' }), [edit, ...tail]);
+});
+
+test('a stack action after a live edit survives an older page', () => {
+  resetChats();
+  const stack: ChatEvent = { id: 's', at: 1, kind: 'stack', title: 'first', cards: [] };
+  const tail = { ...ev('tail'), at: 80 };
+  const before = [stack, tail];
+  setChat('t', before);
+  setOlder('t', { older: 2, from: 'tail' });
+  const pending = watchOlderPage('t');
+  const sync = startSync('t', 'p.3');
+  liveEvent('t', { ...stack, title: 'second' }, 'p.4', true);
+  finishSync('t', sync, { events: [{ ...stack, title: 'second' }], removed: [], version: 'p.4' });
+  const latest = { ...stack, title: 'third' };
+  assert.deepEqual(prependPage(chatOf('t')!, 'tail', [latest], before, { changes: pending.changes, version: 'p.5' }), [latest, tail]);
+  patchStackEvent('t', 's', { stack: { id: 's', title: 'confirmed', cards: [] } });
+  const merged = prependPage(chatOf('t')!, 'tail', [stack], before, { changes: pending.changes, version: 'p.3' });
+  assert.deepEqual(merged, [{ ...stack, title: 'confirmed' }, tail]);
+  pending.stop();
 });
 
 test('a reopened stack loses its closed field', () => {

@@ -30,8 +30,8 @@ import {
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { clip, keepMessage, takeBackSent } from "./imagerefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
-import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, olderOf, setChat as storeChat, setOlder, startSync, updateChat } from "./eventstore.ts";
-import { chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
+import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, olderOf, setChat as storeChat, setOlder, startSync, updateChat, watchOlderPage } from "./eventstore.ts";
+import { chatLoadError, chatProcess, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
 import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND } from "./find.ts";
@@ -620,16 +620,33 @@ export function App() {
     if (!o?.from) return Promise.resolve();
     const from = o.from;
     const atRequest = storedChat(id);
+    const processAtRequest = chatProcess(versionsRef.current.get(id));
+    const pending = watchOlderPage(id);
     const p = api.eventsBefore(id, from, CHAT_PAGE, { folded: stepsModeRef.current === "fold" })
       .then((page) => {
         if (olderOf(id)?.from !== from) return;
         const live = versionsRef.current.get(id);
+        // A reconnect can replace the chat with the same cursor while an old response is still in flight.
+        const restarted = live && page.version && chatProcess(live) !== chatProcess(page.version);
+        if (restarted && chatProcess(live) !== processAtRequest) return;
         // A page at or beyond the live revision already includes those changes.
-        const keepChanges = !page.version || !live || newerVersion(live, page.version);
-        updateChat(id, (list) => (list ? prependPage(list, from, page.events, keepChanges ? atRequest : undefined) : list));
-        setOlder(id, { older: page.older, from: page.from });
+        const keepChanges = !restarted && (!page.version || !live || newerVersion(live, page.version));
+        const updates = { changes: pending.changes, version: page.version };
+        updateChat(id, (list) => list && prependPage(list, from, page.events, keepChanges ? atRequest : undefined, updates));
+        // The next page needs a boundary that still exists if the first row was cancelled.
+        let cursor = page.from;
+        if (page.older && cursor && pending.changes.get(cursor)?.event === null) {
+          const visible = new Set(storedChat(id)?.map((e) => e.id));
+          const first = page.events.find((e) => visible.has(e.id));
+          // The server can still find a hidden event, but has no event for a synthetic fold id.
+          if (first?.kind !== "fold") cursor = first?.id ?? from;
+        }
+        setOlder(id, { older: page.older, from: cursor });
       })
-      .finally(() => olderLoads.current.delete(id));
+      .finally(() => {
+        pending.stop();
+        olderLoads.current.delete(id);
+      });
     olderLoads.current.set(id, p);
     return all ? p.then(() => (olderOf(id) ? loadOlder(id, true) : undefined)) : p;
   }, []);

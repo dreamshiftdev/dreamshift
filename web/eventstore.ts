@@ -4,7 +4,7 @@
 // to the chats it shows (`useChats`), and an event of another task draws nothing.
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import type { ChatEvent, StackCard, StackSnapshot } from "./api.ts";
-import { applyDelta, newerVersion } from "./chatload.ts";
+import { applyDelta, newerVersion, type PageChange } from "./chatload.ts";
 
 const lists = new Map<string, ChatEvent[]>();
 const subs = new Map<string, Set<() => void>>();
@@ -12,6 +12,25 @@ const subs = new Map<string, Set<() => void>>();
 // and where its loaded run starts (`from`, the `before` of the next older page).
 export type Older = { older: number; from?: string };
 const olders = new Map<string, Older>();
+
+// App loads at most one older page per chat. Keep its concurrent changes only until the request settles.
+const loadingPages = new Map<string, Map<string, PageChange<ChatEvent>>>();
+function rememberChange(changes: Map<string, PageChange<ChatEvent>>, id: string, event: ChatEvent | null, version?: string) {
+  const previous = changes.get(id)?.version;
+  if (previous && version && !newerVersion(version, previous)) return;
+  changes.set(id, { event, version });
+}
+
+export function watchOlderPage(taskId: string) {
+  const changes = new Map<string, PageChange<ChatEvent>>();
+  loadingPages.set(taskId, changes);
+  return {
+    changes,
+    stop() {
+      if (loadingPages.get(taskId) === changes) loadingPages.delete(taskId);
+    },
+  };
+}
 
 function notify(taskId: string) {
   for (const fn of [...(subs.get(taskId) ?? [])]) fn();
@@ -57,6 +76,7 @@ export function updateChat(taskId: string, fn: (list: ChatEvent[] | undefined) =
 /** A chat leaves memory (a deleted task). */
 export function dropChat(taskId: string) {
   olders.delete(taskId);
+  loadingPages.delete(taskId);
   syncs.delete(taskId);
   if (!lists.delete(taskId)) return;
   notify(taskId);
@@ -105,6 +125,8 @@ export function withLiveEvent(list: ChatEvent[], ev: ChatEvent, patch?: boolean)
 export function liveEvent(taskId: string, ev: ChatEvent, rev?: string, patch?: boolean) {
   const list = lists.get(taskId);
   if (!list) return;
+  const changes = loadingPages.get(taskId);
+  if (changes && (patch || ev.hidden)) rememberChange(changes, ev.id, ev.hidden ? null : ev, rev);
   const sync = syncs.get(taskId);
   if (sync) sync.live.push({ ev, rev, patch, added: !list.some((e) => e.id === ev.id) });
   updateChat(taskId, (list) => list && withLoadedEvent(list, ev, partStart(taskId), patch));
@@ -144,6 +166,12 @@ export function finishSync(taskId: string, sync: Sync, delta: { events: ChatEven
     if (!list) return list;
     const start = partStart(taskId);
     const newer = sync.live.filter((l) => newerVersion(l.rev, delta.version));
+    const changes = loadingPages.get(taskId);
+    if (changes) {
+      for (const event of delta.events) rememberChange(changes, event.id, event, delta.version);
+      for (const id of delta.removed) rememberChange(changes, id, null, delta.version);
+      for (const { ev, rev } of newer) rememberChange(changes, ev.id, ev.hidden ? null : ev, rev);
+    }
     // The rows that came live at the chat's end go out and come in again, after the missed ones (one hidden since: only out).
     const again = new Set([...delta.events.map((e) => e.id), ...delta.removed, ...newer.map((l) => l.ev.id)]);
     const came = new Set(sync.live.filter((l) => l.added && again.has(l.ev.id)).map((l) => l.ev.id));
@@ -175,6 +203,8 @@ export function patchStackEvent(taskId: string, stackId: string, patch: { stack?
     const nextEv: ChatEvent = { ...cur, title: nextTitle, cards: nextCards, ...(nextClosed ? { closed: nextClosed } : {}) };
     // A stack that is open again has no closed field at all (an undefined one would still be there for `in`).
     if (!nextClosed) delete (nextEv as { closed?: string }).closed;
+    // This direct answer supersedes the live snapshot. Let prependPage keep the edit in the loaded list.
+    loadingPages.get(taskId)?.delete(stackId);
     const next = list.slice();
     next[i] = nextEv;
     return next;
@@ -229,5 +259,6 @@ export function useOlder(taskId: string | undefined): number {
 export function resetChats() {
   lists.clear();
   olders.clear();
+  loadingPages.clear();
   syncs.clear();
 }

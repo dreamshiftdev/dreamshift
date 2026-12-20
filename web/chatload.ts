@@ -67,18 +67,37 @@ export function startOf(list: readonly Ev[], from: string | undefined): number |
   return list.find((e) => e.id === from)?.at;
 }
 
+export type PageChange<E> = { event: E | null; version?: string };
+export const chatProcess = (version?: string) => version?.split(".")[0];
+
 /** A chat with an older page put in front (`from`: where the chat's own run started). The open cards a page brought
  *  along before its run stay in front when the new page does not have them (they are older still). */
-export function prependPage<E extends Ev>(list: E[], from: string | undefined, page: readonly E[], atRequest: readonly E[] = list): E[] {
+export function prependPage<E extends Ev>(
+  list: E[], from: string | undefined, page: readonly E[], atRequest: readonly E[] = list,
+  pending?: { changes: ReadonlyMap<string, PageChange<E>>; version?: string },
+): E[] {
   if (!page.length) return list;
   const at = from ? list.findIndex((e) => e.id === from) : 0;
   const cut = at < 0 ? 0 : at;
   const rows = new Map(page.map((e) => [e.id, e]));
+  // An edit or cancellation of an unloaded row leaves no trace in either list.
+  // Only update rows from this page, never append changes from an even older one.
+  if (pending?.changes.size) {
+    for (const row of page) {
+      const change = pending.changes.get(row.kind === "fold" ? row.from ?? row.id : row.id);
+      if (!change) continue;
+      if (pending.version && change.version &&
+          (chatProcess(change.version) !== chatProcess(pending.version) || !newerVersion(change.version, pending.version))) continue;
+      if (!change.event) rows.delete(row.id);
+      else if (row.kind !== "fold") rows.set(row.id, change.event);
+    }
+  }
   if (atRequest !== list) {
     // Keep the page's order, but use any edits or removals received while it was loading.
     const before = new Map(atRequest.map((e) => [e.id, e]));
     for (const event of list) {
-      if (rows.has(event.id) && before.get(event.id) !== event) rows.set(event.id, event);
+      // The live update was already compared above. A reconnect may have sent the same revision as a new object.
+      if (rows.has(event.id) && before.get(event.id) !== event && !pending?.changes.has(event.id)) rows.set(event.id, event);
       before.delete(event.id);
     }
     for (const removed of before.keys()) rows.delete(removed);

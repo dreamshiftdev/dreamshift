@@ -87,6 +87,42 @@ test('a delayed older page keeps a live card answer in its place and leaves a hi
   assert.equal(merged[1], answered);
 });
 
+test('a delayed page does not revive a cancelled reply or lose an edit outside the loaded chat', () => {
+  const tail = [ev('tail', 80)];
+  const older = [ev('first', 10), ev('reply', 20, 'user')];
+  const edited = { ...older[0], text: 'corrected' };
+  const changes = new Map([
+    ['reply', { event: null, version: 'p.4' }],
+    ['first', { event: edited, version: 'p.5' }],
+    ['earlier', { event: ev('earlier', 5), version: 'p.6' }],
+  ]);
+  assert.deepEqual(prependPage(tail, 'tail', older, tail, { changes, version: 'p.3' }), [edited, ...tail]);
+  assert.deepEqual(prependPage(tail, 'tail', older, tail, { changes, version: 'p.5' }), [...older, ...tail]);
+});
+
+test('a rewind removes a fold by its first step, a patch never replaces it with that step', () => {
+  const tail = [ev('tail', 80)];
+  const fold = { ...ev('fold-a', 10, 'fold'), from: 'a' };
+  const changes = new Map([['a', { event: ev('a', 10) }]]);
+  assert.deepEqual(prependPage(tail, 'tail', [fold], tail, { changes }), [fold, ...tail]);
+  const removed = new Map([['a', { event: null }]]);
+  assert.deepEqual(prependPage(tail, 'tail', [fold], tail, { changes: removed }), tail);
+});
+
+test('a newer page wins over an earlier card update even when the chat changed again', () => {
+  const ask = ev('question', 10, 'ask');
+  const tail = ev('tail', 80);
+  const live = { ...ask, text: 'first edit' };
+  const latest = { ...ask, text: 'second edit' };
+  const changes = new Map([
+    [ask.id, { event: live, version: 'p.4' }],
+    ['other', { event: { ...live, id: 'other' }, version: 'p.6' }],
+  ]);
+  const merged = prependPage([live, tail], tail.id, [latest], [ask, tail], { changes, version: 'p.5' });
+  assert.deepEqual(merged, [latest, tail]);
+  assert.deepEqual(prependPage([tail], tail.id, [latest], [tail], { changes, version: 'restarted.1' }), [latest, tail]);
+});
+
 test('a chat cut back keeps its end and its newest question and done card', () => {
   const list = [ev('d1', 1, 'done'), ev('q1', 2, 'ask'), ev('m1', 3), ev('q2', 4, 'ask'), ev('m2', 5), ev('m3', 6), ev('m4', 7)];
   assert.equal(trimChat(list, 10), null);
