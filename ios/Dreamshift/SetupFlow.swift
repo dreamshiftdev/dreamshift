@@ -528,13 +528,15 @@ struct SetupDataFlow: View {
                     .overlay(alignment: .topTrailing) {
                         Dot(tone: .ok, size: .sm).offset(x: 2, y: -2)
                     }
+                    // Two lines like the other nodes: on one line "Your server" was cut off on an iPhone ("Your s…").
                     Text(tr("Your server"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.8)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
                 .padding(.vertical, 9)
                 .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
@@ -593,7 +595,7 @@ struct SetupDataFlow: View {
             .frame(height: 8)
             HStack(spacing: 3) {
                 if locked { Image(systemName: "lock.fill").iconSize(.small) }
-                Text(label).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+                Text(label).font(.caption2).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
             }
             .foregroundStyle(Palette.inkFaint)
         }
