@@ -101,8 +101,8 @@ export function serverUpdate(): ServerUpdate {
 }
 
 /**
- * What the service tells every open app right before it stops (server mode, SIGTERM in index.ts; phones get it as
- * `event: restart` from mobilestream.ts): while it is away the apps show "Updating your server…" (the updater runs: its
+ * What the service tells every open app right before it stops (server mode, SIGTERM in index.ts; the web and desktop
+ * app over the live socket, the phones not yet: they show their grey "Offline · view only"): while it is away the apps show "Updating your server…" (the updater runs: its
  * state is `updating`, the install restarts the service) or "Dreamshift is restarting…" instead of an error, for a few
  * minutes at most (web/restartnotice.ts).
  */
