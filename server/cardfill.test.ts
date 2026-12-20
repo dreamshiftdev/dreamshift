@@ -571,9 +571,12 @@ test("Stripe's Payment Element and Address Element in two iframes: each field ge
         return !!pay && !!addr && (await read(pay.targetId, ready).catch(() => '')) === 'true' && (await read(addr.targetId, ready).catch(() => '')) === 'true';
       }, 15_000);
       const values = { number: NUMBER, cvc: CVC, expMonth: '12', expYear: '2027', name: 'Ann Example', address: 'Example Street 1', city: 'Berlin', zip: '10115', country: 'de' };
+      // Another tab in front: the form's tab has no focus (as on a busy machine), and the name still gets typed.
+      await cdp.call('Target.createTarget', { url: 'about:blank' });
       const r = await cf.fillCardTab(cdp, tab, { values, site: 'example.com', submit: false });
       assert.equal(r.ok, true, JSON.stringify(r));
-      assert.deepEqual(new Set(r.filled), new Set(['number', 'exp', 'cvc', 'name', 'country', 'address', 'city', 'zip']));
+      const nameNow = await read(addr!.targetId, `document.getElementById('Field-nameInput').value.length + ' chars'`);
+      assert.deepEqual(new Set(r.filled), new Set(['number', 'exp', 'cvc', 'name', 'country', 'address', 'city', 'zip']), `${JSON.stringify(r)} name field: ${nameNow}`);
       assert.equal(r.error, undefined, JSON.stringify(r));
       assert.equal(r.unfilled, undefined, JSON.stringify(r));
       const cardSide = JSON.parse(await read(pay!.targetId, `JSON.stringify([...document.querySelectorAll('input')].map((e) => e.value))`));

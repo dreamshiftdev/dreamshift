@@ -235,6 +235,10 @@ export async function fillCardTab(cdp: CdpCaller, targetId: string, req: CardReq
   const none: CardResult = { ok: false, host: '', filled: [], frames: [], submitted: false };
   const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
   const extra: string[] = [];
+  // A tab in the background (another tab in front, a busy machine) has no focus: typing would then go nowhere. Focus
+  // emulation lasts only as long as these sessions, so it ends with the fill.
+  const focusOn = (s: string) => cdp.call('Emulation.setFocusEmulationEnabled', { enabled: true }, s).catch(() => {});
+  await focusOn(sessionId);
   try {
     const { frameTree } = await cdp.call<{ frameTree: Parameters<typeof framesOf>[0] }>('Page.getFrameTree', {}, sessionId);
     const frames = framesOf(frameTree);
@@ -266,6 +270,7 @@ export async function fillCardTab(cdp: CdpCaller, targetId: string, req: CardReq
       try {
         const own = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: f.id, flatten: true });
         extra.push(own.sessionId);
+        await focusOn(own.sessionId);
         const t = await cdp.call<{ frameTree: Parameters<typeof framesOf>[0] }>('Page.getFrameTree', {}, own.sessionId);
         const { executionContextId } = await cdp.call<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: t.frameTree.frame.id, worldName: name, grantUniveralAccess: false }, own.sessionId);
         worlds.push({ frame: f, sessionId: own.sessionId, ctx: executionContextId, own: own.sessionId });
@@ -304,25 +309,30 @@ export async function fillCardTab(cdp: CdpCaller, targetId: string, req: CardReq
     }
     if (hostRefused) return { ...none, error: 'host', host: new URL(frames[0].url).hostname };
     if (!filled.size) return { ...none, error: 'nofields', host: new URL(frames[0].url).hostname, frames: worlds.map((w) => new URL(w.frame.url).hostname) };
-    // A second look: fields that formatted the value away get it typed as text.
+    // A second look: fields that formatted the value away get it typed as text, checked after typing, and typed once
+    // more when they still do not hold it (a busy page that re-rendered the field or moved the caret meanwhile).
     for (const w of used) {
-      const r = await call(w, { mode: 'check' });
-      for (const k of r?.retype ?? []) {
-        const v = req.values;
-        const text = k === 'number' ? v.number : k === 'cvc' ? (v.cvc ?? '') : k === 'exp' ? `${v.expMonth ?? ''}${(v.expYear ?? '').slice(-2)}` : ((v as Record<string, string | undefined>)[k] ?? '');
-        if (!text) continue;
-        const f = await call(w, { mode: 'focus', kind: k });
-        if (!f?.ok) continue;
-        // Typed in the field's own frame (its session), right after the frame said the field has the focus.
-        // The focus moved into the field itself (not a click on a combobox that left it on the page), so a site's
-        // keyboard shortcuts (x.com) never see these keys.
-        // Select all and delete with trusted keys first: a field that moves the caret on focus (a re-render) has lost
-        // the selection by now, and typed text would go in front of the old value ("Ann ExampleExample GmbH").
-        await clearField(cdp, w.sessionId);
-        await cdp.call('Input.insertText', { text }, w.sessionId).catch(() => {});
+      let r = await call(w, { mode: 'check' });
+      for (let attempt = 0; attempt < 2 && r?.retype?.length; attempt++) {
+        for (const k of r.retype) {
+          const v = req.values;
+          const text = k === 'number' ? v.number : k === 'cvc' ? (v.cvc ?? '') : k === 'exp' ? `${v.expMonth ?? ''}${(v.expYear ?? '').slice(-2)}` : ((v as Record<string, string | undefined>)[k] ?? '');
+          if (!text) continue;
+          const f = await call(w, { mode: 'focus', kind: k });
+          if (!f?.ok) continue;
+          // The retry lets the page settle first: a field that moves the caret after the focus has done so by then.
+          if (attempt) await new Promise((res) => setTimeout(res, 150));
+          // Typed in the field's own frame (its session), right after the frame said the field has the focus.
+          // The focus moved into the field itself (not a click on a combobox that left it on the page), so a site's
+          // keyboard shortcuts (x.com) never see these keys.
+          // Select all and delete with trusted keys first: a field that moves the caret on focus (a re-render) has lost
+          // the selection by now, and typed text would go in front of the old value ("Ann ExampleExample GmbH").
+          await clearField(cdp, w.sessionId);
+          await cdp.call('Input.insertText', { text }, w.sessionId).catch(() => {});
+        }
+        r = await call(w, { mode: 'check' });
       }
-      const after = await call(w, { mode: 'check' });
-      for (const k of after?.retype ?? []) if (k !== 'number' && k !== 'cvc' && k !== 'exp') unfilled.add(k);
+      for (const k of r?.retype ?? []) if (k !== 'number' && k !== 'cvc' && k !== 'exp') unfilled.add(k);
     }
     // A kind one frame lacks but another filled (a name on the page and in the iframe) is not lacking.
     for (const k of filled) lacking.delete(k);
