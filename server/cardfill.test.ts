@@ -543,7 +543,7 @@ test("Stripe's Payment Element and Address Element in two iframes: each field ge
   const srv = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) }, (req, res) => {
     const port = (srv.address() as { port: number }).port;
     res.writeHead(200, { 'content-type': 'text/html' });
-    res.end(!req.headers.host?.startsWith('js.stripe.com') ? top(port) : req.url?.includes('address') ? address : payment);
+    res.end(req.headers.host?.split(':')[0] !== 'js.stripe.com' ? top(port) : req.url?.includes('address') ? address : payment);
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
   const port = (srv.address() as { port: number }).port;
