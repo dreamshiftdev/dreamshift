@@ -313,7 +313,7 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
       const samples = d.map((v, i) => {
         if (!v) return null;
         const x = s.xs?.[i];
-        if (scatter && s.xs && x == null) return null;
+        if (scatter && xTicks && x == null) return null;
         return [scatter && xTicks && x != null ? xPos(x) : cPos(i), vPos(v.hi)];
       });
       const pts = samples.filter((p): p is number[] => !!p);
