@@ -805,6 +805,10 @@ struct TaskListView: View {
     private var status: Status? {
         // The shadow rows say it already; the list's bar at the bottom shows the note after a decision instead.
         if store.shadowing || (store.flash != nil && !taskOpen) { return nil }
+        #if DEBUG
+        // Screenshots (scripts/ios-shots.sh): the server updates itself (RestartNotice), the note says so calmly.
+        if UserDefaults.standard.string(forKey: "demoRestart") != nil { return .offline(nil) }
+        #endif
         if !store.offline, let since = store.staleSince() { return .stale(since) }
         if store.updating { return slowUpdate ? .updating : nil }
         if store.offline { return .offline(store.staleSince()) }
@@ -1517,7 +1521,7 @@ struct TaskListView: View {
                 } else if t.status == "archived" {
                     Button(tr("Unarchive")) { Haptics.selection(); Task { await store.run(t.id, "unarchive") } }.tint(Palette.swipeQuiet)
                 } else {
-                    Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
+                    Button(t.isStandingBot ? tr("Back to Bots") : t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
                 }
             }
             // iPad: a right click (or a long press) on a row offers what the swipes do; a pointer cannot swipe.
@@ -1615,7 +1619,7 @@ struct TaskListView: View {
             if t.status == "archived" {
                 Button(tr("Unarchive"), systemImage: "tray.and.arrow.up") { Task { await store.run(t.id, "unarchive") } }
             } else {
-                Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
+                Button(t.isStandingBot ? tr("Back to Bots") : t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
             }
         }
         if own {

@@ -574,7 +574,8 @@ fun ChatScreen(
             }
         }
     }
-    val newest = taskPages.firstOrNull()
+    // The agent's newest page only: a file the person opened from a path in the chat is no news (`byPerson`).
+    val newest = PreviewSeen.newest(taskPages)
     val newestAt = newest?.at
     var openedAt by remember(taskId) { mutableStateOf(if (taskId != null) PreviewSeen.seen(ctx, taskId) else null) }
     val previewSince = remember { PreviewSeen.since(ctx) }
@@ -595,6 +596,22 @@ fun ChatScreen(
     }
     val outerLinks = LocalUriHandler.current
     fun openLink(url: String) {
+        // A file path in the chat's inline code (Markdown's ChatPath link): POST /api/tasks/<id>/open-path, then the file
+        // shows in the local browser like a page the agent opened; when the server cannot find or show it, a toast says so.
+        dev.taskdesk.mobile.ChatPath.pathOf(url)?.let { path ->
+            val api = previewApi
+            val tid = taskId
+            if (api == null || tid == null || openPreview == null) {
+                android.widget.Toast.makeText(ctx, tr("File not found on this server"), android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            scope.launch {
+                val page = runCatching { api.openPath(tid, path) }.getOrNull()
+                if (page != null) showPreview(page)
+                else android.widget.Toast.makeText(ctx, tr("File not found on this server"), android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val r = PreviewTap.of(url, taskPages)
         if (r !is PreviewTap.Result.Open && dev.taskdesk.mobile.LinkOpening.openInApp(url)) return
         when (r) {
@@ -617,7 +634,7 @@ fun ChatScreen(
             { c, i -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pick(c, i) },
             cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo,
             { dev.taskdesk.mobile.KeyHints.tapped(ctx, "archive"); cards.archive() },
-            { url -> if (PreviewTap.of(url, taskPages) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) },
+            { url -> if (PreviewTap.of(url, taskPages) == PreviewTap.Result.Other && dev.taskdesk.mobile.ChatPath.pathOf(url) == null) cards.openUrl(url) else chatLinks.openUri(url) },
             cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk, cards.stackFlush, cards.stackClose, cards.tick, cards.openApproval,
             cards.stackToast,
             pickNote = { c, i, note -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pickNote(c, i, note) },
@@ -1487,7 +1504,7 @@ private fun ChatBottomBar(
         if (error != null && !(loadState == dev.taskdesk.mobile.ChatLoad.State.FAILED && error == loadError)) {
             Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
         }
-        if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        if (offline) OfflineLine()
         if (unseen != null && openPreview != null) PreviewPending(unseen, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { showPreview(unseen) }
         if (task != null && (task.busy || task.status == "working") && PlanRules.shows(steps)) StepStrip(steps!!, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         cardTarget?.let { t ->

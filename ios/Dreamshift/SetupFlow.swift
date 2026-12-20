@@ -286,6 +286,22 @@ enum SetupFlow {
         return Flow(at: to, history: history, answers: f.answers)
     }
 
+    /// Back to a screen behind a commit (S5's Try again after a failed rent, back to S4): Back there works as it did
+    /// before the commit, along the screens these answers lead through to it (S1 › S2 › S3 › S4). When they do not lead
+    /// there, the history starts empty (as `jump` with commit). The same as web/setupflow.ts `retrace`.
+    static func retrace(_ f: Flow, _ c: Ctx, to: ScreenId) -> Flow {
+        var history: [ScreenId] = []
+        var at = begin(c, answers: f.answers).at
+        var n = 0
+        while let s = at, s != to, n <= screens.count {
+            guard let e = edgeOf(s, c, f.answers), !e.commit, !e.connect else { break }
+            history.append(s)
+            at = firstShown(e.to, c, f.answers)
+            n += 1
+        }
+        return Flow(at: to, history: at == to ? history : [], answers: f.answers)
+    }
+
     /// Back: exactly the screen shown before, with every answer kept.
     static func back(_ f: Flow) -> Flow {
         guard let last = f.history.last else { return f }
@@ -528,13 +544,15 @@ struct SetupDataFlow: View {
                     .overlay(alignment: .topTrailing) {
                         Dot(tone: .ok, size: .sm).offset(x: 2, y: -2)
                     }
+                    // Two lines like the other nodes: on one line "Your server" was cut off on an iPhone ("Your s…").
                     Text(tr("Your server"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.8)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
                 .padding(.vertical, 9)
                 .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
@@ -591,9 +609,16 @@ struct SetupDataFlow: View {
                 .frame(maxHeight: .infinity)
             }
             .frame(height: 8)
-            HStack(spacing: 3) {
+            // The lock above the label. A one-word label stays on one line and shrinks a little when needed (two lines
+            // broke it inside the word: "encrypt-ed"); a longer one wraps between its words ("prompts / uniquement").
+            // Beside the lock on one line it was cut ("verschlüs…", "prompts uniquem…").
+            VStack(spacing: 2) {
                 if locked { Image(systemName: "lock.fill").iconSize(.small) }
-                Text(label).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+                Text(label)
+                    .font(.caption2)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(label.contains(" ") ? 2 : 1)
+                    .minimumScaleFactor(0.6)
             }
             .foregroundStyle(Palette.inkFaint)
         }
@@ -668,6 +693,8 @@ struct SetupChoiceRow: View {
     var systemImage: String? = nil
     var monogram: String? = nil
     var tint: Color? = nil
+    /// A provider's logo (ProviderLogo's key: the kind, or an agent's id) instead of an icon.
+    var logoKey: String? = nil
     /// Several may be picked (a tick box instead of a radio).
     var multi = false
     let action: () -> Void
@@ -681,6 +708,10 @@ struct SetupChoiceRow: View {
                         .foregroundStyle(selected ? Palette.ink : Palette.inkMuted)
                         .frame(width: 34, height: 34)
                         .background(selected ? Palette.ink.opacity(0.08) : Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                } else if let logoKey {
+                    ProviderLogo(key: logoKey, size: 20)
+                        .frame(width: 34, height: 34)
+                        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 } else if let monogram {
                     let c = tint ?? Palette.ink
                     Text(monogram)

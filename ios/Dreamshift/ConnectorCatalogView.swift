@@ -1,8 +1,8 @@
 import SwiftUI
 
 // Settings › Connectors › Connect a service on the phone (docs/connectors-catalog.md, "The Connectors page"; design
-// option 2, "list with filters", its filters as chips; the web's web/ConnectorCatalog.tsx): Featured tiles, a search
-// over the whole catalog with its total and paging, filter chips for source, sign-in kind and category with their
+// option 2, "list with filters", its filters as chips; the web's web/ConnectorCatalog.tsx): a search over the
+// whole catalog with its total and paging, filter chips for source, sign-in kind and category with their
 // counts (categories as chips, Source and Sign-in as menus), the results grouped (Popular or Results, then the official
 // MCP Registry with a search), and an entry's detail sheet with the connect form built from its `auth` and `vars`, where
 // the entry comes from and "No guarantee".
@@ -21,8 +21,6 @@ final class CatalogModel: ObservableObject {
     /// The first page of the current search (its total, counts and state).
     @Published private(set) var answer: CatalogAnswer?
     @Published private(set) var entries: [ConnectorEntry] = []
-    /// The featured entries of the first page without a search (kept while the person searches).
-    @Published private(set) var featured: [ConnectorEntry] = []
     @Published private(set) var next: String?
     @Published private(set) var loading = false
     @Published private(set) var loadingMore = false
@@ -48,7 +46,6 @@ final class CatalogModel: ObservableObject {
             entries = a.entries
             next = a.next
             error = nil
-            if !a.featured.isEmpty { featured = a.featured }
         } catch {
             if gen == generation { self.error = error.localizedDescription }
         }
@@ -84,9 +81,6 @@ final class CatalogModel: ObservableObject {
         category = id.map { category.contains($0) ? [] : [$0] } ?? []
     }
 
-    /// Featured shows without a search or filter, without what is connected already.
-    var featuredShown: [ConnectorEntry] { filtered ? [] : featured.filter { !$0.isConnected } }
-
     func clear() {
         query = ""
         source = []
@@ -95,7 +89,7 @@ final class CatalogModel: ObservableObject {
     }
 
     /// An entry of what is loaded (the demo's shots open one by its id).
-    func entry(_ id: String) -> ConnectorEntry? { (entries + featured).first { $0.id == id } }
+    func entry(_ id: String) -> ConnectorEntry? { entries.first { $0.id == id } }
 }
 
 /// What the detail sheet opens with: the entry, and what Connect said was missing (a pasted address).
@@ -118,9 +112,9 @@ struct CatalogSections: View {
 
     var body: some View {
         Section {
-            featuredRow.id("catalog")
             SearchField(text: $model.query, prompt: model.everything > 0 ? tr("Search {n} connectors", ["n": model.everything.formatted()]) : tr("Search connectors"), keepsText: true)
                 .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                .id("catalog")
             filterRow
             if model.answer?.indexing == true {
                 ShimmerText(tr("The MCP Registry is still loading on this server: the list grows by itself."), font: .footnote)
@@ -134,48 +128,6 @@ struct CatalogSections: View {
             Text(tr(SettingsTree.Connectors.connectService))
         }
         results
-    }
-
-    // MARK: Featured
-
-    @ViewBuilder private var featuredRow: some View {
-        if !model.featuredShown.isEmpty || (model.answer == nil && !model.filtered) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tr("Featured")).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
-                Text(tr("Picked by Dreamshift from the most used MCP servers worldwide.")).font(.caption).foregroundStyle(Palette.inkFaint)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 12) {
-                        if model.featuredShown.isEmpty {
-                            ForEach(0..<5, id: \.self) { _ in
-                                VStack(spacing: 6) {
-                                    Skeleton(width: 46, height: 46, radius: 11)
-                                    Skeleton(width: 40, height: 9, radius: 3)
-                                }
-                                .frame(width: 64)
-                            }
-                        } else {
-                            ForEach(model.featuredShown) { e in
-                                Button { open(e) } label: {
-                                    VStack(spacing: 6) {
-                                        ConnectorIcon(path: e.icon, title: e.title, side: 46)
-                                        Text(e.title).font(.caption2).foregroundStyle(Palette.ink).lineLimit(1)
-                                    }
-                                    .frame(width: 64)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(PressableStyle())
-                                .accessibilityLabel(e.title)
-                            }
-                        }
-                    }
-                    .scrollTargetLayout()
-                    .padding(.top, 8)
-                    .padding(.bottom, 2)
-                }
-                .scrollTargetBehavior(.viewAligned)
-            }
-            .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 8, trailing: 0))
-        }
     }
 
     // MARK: Filters

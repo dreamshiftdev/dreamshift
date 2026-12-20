@@ -434,7 +434,7 @@ export const FR_MESSENGERS: Record<string, string> = {
   "Nobody yet: link your account above.": "Personne pour l’instant : liez votre compte ci-dessus.",
   "Remove this address": "Supprimer cette adresse",
   "Remove this account": "Supprimer ce compte",
-  "Remove": "Retirer",
+  "Remove": "Supprimer",
   "Add an address": "Ajouter une adresse",
   "Add an account by ID": "Ajouter un compte par identifiant",
   "A {id}; linking with a code is easier": "Un {id} ; lier avec un code est plus simple",

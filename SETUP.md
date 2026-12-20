@@ -184,7 +184,7 @@ Check: the app shows the same chats as the desktop app.
 The desktop app also runs on Windows (and Linux, 6b3), as a window on a Dreamshift server: the service itself runs on a
 Mac or a Linux server, not on Windows.
 
-**Install:** download [TaskdeskSetup.exe](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/TaskdeskSetup.exe)
+**Install:** download [DreamshiftSetup.exe](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/DreamshiftSetup.exe)
 and run it. It installs Dreamshift for you alone (no admin) into `%LOCALAPPDATA%\taskdesk`, with a Start menu and a
 desktop shortcut; Apps & features uninstalls it. It is code-signed; while the certificate is still new to
 SmartScreen, it may ask once: More info › Run anyway. The first page asks for your server's invite link (`taskdesk://join?…`, the one its setup gave you; a new one from
@@ -215,7 +215,7 @@ the same way.
 ```powershell
 pnpm install --frozen-lockfile --ignore-scripts
 node node_modules/electron/install.js
-node scripts/build-desktop.mjs --zip --installer   # dist-desktop\Taskdesk-win32-x64\Taskdesk.exe, the .zip, dist-desktop\installer\TaskdeskSetup.exe
+node scripts/build-desktop.mjs --zip --installer   # dist-desktop\Taskdesk-win32-x64\Taskdesk.exe, the .zip, dist-desktop\installer\DreamshiftSetup.exe
 ```
 
 The zip (also the `Taskdesk-win32-x64` artifact of every CI run, "Desktop app (Windows)") is the same app without an
@@ -223,7 +223,7 @@ installer: unzip it anywhere and start `Taskdesk.exe`; it does not update itself
 
 **Code signing** (`scripts/windows-sign.mjs`, with the Windows SDK's signtool 10.0.22621 or newer): the build signs
 every .exe and .dll of the app that has no signature yet, and with `--installer` also Squirrel's Update.exe, its stubs
-and TaskdeskSetup.exe, all timestamped. Two ways:
+and DreamshiftSetup.exe, all timestamped. Two ways:
 
 - Azure Artifact Signing: `AZURE_SIGNING_ENDPOINT` (the region's endpoint, e.g. `https://weu.codesigning.azure.net`
   for West Europe), `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE` and `AZURE_SIGNING_DLIB` (the x64
@@ -245,8 +245,8 @@ brings its own Node.js; the tour installs Claude Code into your home when it is 
 beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desktop`:
 
 - **AppImage** (recommended, updates itself):
-  [Taskdesk-x86_64.AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-x86_64.AppImage)
-  or [Taskdesk-aarch64.AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-aarch64.AppImage).
+  [Dreamshift-x86_64.AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-x86_64.AppImage)
+  or [Dreamshift-aarch64.AppImage](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-aarch64.AppImage).
   Put it where it stays (for example `~/Applications`), `chmod +x` it and start it. On its first start it adds itself
   to the app menu (`~/.local/share/applications/taskdesk.desktop`, with the icon and the `taskdesk://` handler) and to
   the sign-in start (`~/.config/autostart/taskdesk.desktop`); both follow the file when you move it. Settings › App ›
@@ -264,9 +264,9 @@ beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desk
   sudo apt update && sudo apt install taskdesk
   ```
 
-  Or download [taskdesk_amd64.deb](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk_amd64.deb)
-  ([arm64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk_arm64.deb)) and
-  `sudo apt install ./taskdesk_amd64.deb`: the package brings the same two files, so the repository is set up either way.
+  Or download [dreamshift_amd64.deb](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/dreamshift_amd64.deb)
+  ([arm64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/dreamshift_arm64.deb)) and
+  `sudo apt install ./dreamshift_amd64.deb`: the package brings the same two files, so the repository is set up either way.
 - **dnf** (Fedora, RHEL and the like; x86_64 and aarch64):
 
   ```bash
@@ -275,9 +275,9 @@ beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desk
   sudo dnf install taskdesk
   ```
 
-  Or `sudo dnf install ./taskdesk-x86_64.rpm` from
-  [taskdesk-x86_64.rpm](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk-x86_64.rpm)
-  ([aarch64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/taskdesk-aarch64.rpm)), which brings
+  Or `sudo dnf install ./dreamshift-x86_64.rpm` from
+  [dreamshift-x86_64.rpm](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/dreamshift-x86_64.rpm)
+  ([aarch64](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/dreamshift-aarch64.rpm)), which brings
   the repository too. openSUSE: `sudo zypper addrepo https://dreamshift.dev/linux/taskdesk.repo`
   after `sudo rpm --import https://dreamshift.dev/linux/taskdesk.asc`.
 
@@ -328,8 +328,8 @@ repositories (`createrepo-c` for dnf).
 ## 6b4. macOS app from the download (optional)
 
 Instead of a checkout and `./scripts/install.sh` (sections 1–2), the Mac can take the signed app:
-[Apple silicon](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-arm64.dmg) or
-[Intel](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-x64.dmg). Open it and drag Dreamshift into Applications (the app offers to move itself there when started from elsewhere).
+[Apple silicon](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-arm64.dmg) or
+[Intel](https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-x64.dmg). Open it and drag Dreamshift into Applications (the app offers to move itself there when started from elsewhere).
 It carries the service and its own Node.js: on the first start it sets up the launchd job `dev.taskdesk.service`
 (macOS only: launchd keeps the service running when the app is closed; data in `~/.taskdesk`, log
 `~/.taskdesk/service.log`) and opens the welcome tour, which asks where agents run and installs what Dreamshift needs when it is missing: Claude Code,

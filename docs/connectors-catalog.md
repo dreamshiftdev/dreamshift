@@ -113,11 +113,14 @@ A team file may not use the `dev.dreamshift` namespace, `thisMachine` or an `acc
 a registry entry's replaces that entry.
 
 **A registry entry that is the same server as a setup or a team file** (the same remote address or the same npm or
-PyPI package) is left out; the setup takes its place, its GitHub stars and its featured spot.
+PyPI package) is left out; the setup takes its place and its GitHub stars.
 
 ## Popularity
 
-Every entry has `popularity`, a number from 0 to 1, the larger of two parts (`kit/lib/popularity.mjs`, the one rule):
+Every entry has `popularity`, a number from 0 to 1 (`kit/lib/popularity.mjs`, the one rule). What counts is how
+much the **service** behind an entry is used (Gmail, Outlook, Slack, Notion), not how many stars its MCP server has:
+`popularity = 0.8 × reach + 0.2 × usage` (`REACH_WEIGHT`). Stars and downloads only order entries of about equal reach,
+and the entries without a service behind them (a developer tool on `io.github.*`), which come after the known services.
 
 - **usage**: how much the MCP server itself is used. Its repository's GitHub stars, log-scaled
   (`log10(1 + stars) / 5.5`, 1 at about 316,000 stars) and its package's monthly downloads (`log10(1 + downloads) / 8`,
@@ -135,7 +138,14 @@ Every entry has `popularity`, a number from 0 to 1, the larger of two parts (`ki
   shared host (`*.vercel.app`, `*.workers.dev`, `*.github.io` …) or a public second level (`co.uk`).
   **One reach per domain**: when several entries get their reach from the same domain (Microsoft 365 and a dozen
   `com.microsoft/…` servers), only the most used of them keeps it (the highest usage; on a tie a setup or team file,
-  then a GitHub entry); the others rank by their usage alone. Their `rank` stays visible.
+  then a GitHub entry); the others rank by their usage alone. Their `rank` stays visible. A setup can name the
+  product's own domain as its `serviceDomain` so it does not compete with the vendor's other servers (Microsoft 365:
+  office.com, while `com.microsoft/…` servers such as Azure share microsoft.com).
+  **Minimum use**: a big domain alone does not lift a server nobody uses. When an entry's own stars or downloads are
+  known and both stay under the floor (`USAGE_FLOOR`: 100 stars, 10,000 downloads a month), it keeps only half its
+  reach (`LOW_USAGE_REACH`, `lowUsage`): a 16-star Wix server or a 29-star Stack Overflow one comes after Notion,
+  Zapier and monday.com. An entry with no numbers of its own (a vendor's hosted server without a repository or
+  package, Zoom, Asana) keeps its whole reach.
 
 The service keeps the top 100,000 of the Majestic Million in `<data>/connector-domain-ranks.txt` (one domain per line,
 about 1.4 MB). Once a week it asks `https://downloads.majestic.com/majestic_million.csv` with the list's Last-Modified (else its
@@ -147,26 +157,6 @@ instead: Majestic's columns (`GlobalRank`, `Domain`), `rank,domain` lines, or on
 
 The Majestic Million is published by Majestic-12 Ltd under
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); Dreamshift uses its ranks, unchanged, to order the catalog.
-
-## Featured
-
-`kit/featured.json` is an ordered list of registry names and setup ids, ranked by the service's reach. The rule (also
-in the file):
-
-- **Eligible**: entries with real MCP usage, at least 100 GitHub stars or 10,000 downloads a month of their own
-  repository or package (a setup through its own repository or package, `FEATURED_FLOOR` in `kit/lib/popularity.mjs`).
-  A remote vendor server with neither of its own qualifies when GitHub's MCP Registry lists it.
-- **Order**: the reach of the service behind it (its domain's rank in the Majestic Million, one reach per domain, see
-  Popularity), ties by usage. Never a pick because we use it ourselves; a server a setup replaces is that setup.
-- **Length**: the file holds the top 15. The service shows the first 10 (`FEATURED_SIZE`) that can run for the person:
-  an `unsupported` entry, or a `thisMachine` setup whose `platforms` leave out the computer the person's connectors run
-  on (the service's own: a Mac, Windows or Linux computer, or the server), is skipped and the next one comes up. The
-  phones' "Connect a service" list does the same.
-
-`node kit/scripts/featured-suggest.mjs` prints this ranking from the live data. The catalog sends featured entries in
-the file's order; a registry name a setup replaces is that setup, an item that is not there (yet) is skipped.
-`kit/test/featured.test.mjs` refuses repeats and malformed items. Only `featured` follows this rule: the main list keeps
-its order by popularity.
 
 ## The catalog API
 
@@ -188,7 +178,6 @@ official entry with its repository, remote address or package. Setups and team e
   "facets": { "source": { "dreamshift": 25, "team": 0, "github": 1380, "registry": 95310 },  // always these four
               "kind": { "oauth": 610, "key": 420, "none": 380, "oauth-app": 5, "account": 3 },
               "category": { "code": 310 } },
-  "featured": [ /* entries, only on the first page without q */ ],
   "entries": [ /* 50 */ ],
   "next": "50",                         // the next cursor, or null
   "indexing": false                     // true until the service has its first index
@@ -231,8 +220,9 @@ GitHub). A registry or team icon, or a GitHub owner avatar, is fetched once by t
 `/connector-icons/<sha256 of the URL>.<png|svg>` (only URLs the catalog named, https only, at most 256 KB, image types
 only, SVG with `content-security-policy: default-src 'none'`). The phone apps load the same addresses.
 
-The phone apps' "Connect a service" (`GET /api/logins` `catalog`) and the setup agent's brief take the featured entries
-and our setups the same way (`server/connectorpicks.ts`).
+The phone apps' "Connect a service" (`GET /api/logins` `catalog`) and the setup agent's brief take the 10 most popular
+entries that can run for the person (setups, team and GitHub entries; a `thisMachine` setup for another computer is
+skipped and the next one comes up) and our setups (`server/connectorpicks.ts`, `topRows` in `server/connectorcatalog.ts`).
 
 The connect task's brief, `GET /api/connectors/prompt?id=&name=&failed=` → `{ prompt }` (`server/connectprompt.ts`,
 read only, an agent may read it): `id` is any id the person's catalog shows (a setup, a team entry from their kit, a
@@ -276,9 +266,6 @@ One layout on every app, calm like the Settings lists (one idea per row, nothing
 - **Yours**: the connected connectors with their state (as today), each with its service's title and icon from the
   catalog (the first page's `connected` names; a name the catalog does not know keeps its name and first letter). The
   catalog below never repeats them as a group.
-- **Featured**: the label "Featured", one quiet line "Picked by Dreamshift from the most used MCP servers worldwide.",
-  then tiles (icon and name only, no state line) in one row that scrolls sideways and snaps to a tile. Entries that
-  are already connected are left out; with none left, the block is not shown. Hidden while a search or filter is on.
 - **Search** over the whole catalog (`/` focuses it): the placeholder "Search N connectors" (N = the facets' source
   counts summed); no separate total.
 - **Filters**: one row. First the category chips with counts ("All" first; one category at a time), then two chips at

@@ -177,6 +177,7 @@ class Api(private val pairing: Pairing) {
                     } else {
                         if (mesh != null) MeshNode.answered()
                         if (res.header(IDEMPOTENT_HEADER) == "1") SendKeys.serverDedups = true
+                        dev.taskdesk.mobile.RestartNotice.noteHeader(res.header(dev.taskdesk.mobile.RestartNotice.HEADER))
                         if (sendKey != null) SendKeys.answered(method, path, keyBody)
                         return@withContext res.use { r -> answer(r, where, ifNoneMatch, seen) }
                     }
@@ -319,6 +320,12 @@ class Api(private val pairing: Pairing) {
     suspend fun toolInput(taskId: String, eventId: String): String {
         val raw = send("/api/tasks/${enc(taskId)}/events/${enc(eventId)}/input")
         return json.parseToJsonElement(raw).jsonObject["input"]?.jsonPrimitive?.content ?: ""
+    }
+    /** A file path tapped in the chat (ChatPath, web/chatpath.ts): the server checks it and serves it in the local browser
+     *  (server/openpath.ts) and keeps it in the chat's pages; throws when it cannot (404: not found there). */
+    suspend fun openPath(taskId: String, path: String): TaskItem.PreviewRef {
+        val raw = send("/api/tasks/${enc(taskId)}/open-path", "POST", mapOf("path" to path))
+        return json.decodeFromJsonElement(TaskItem.PreviewRef.serializer(), json.parseToJsonElement(raw).jsonObject["page"]!!)
     }
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 

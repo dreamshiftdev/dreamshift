@@ -108,7 +108,7 @@ class ServerChoice(val entries: List<Entry>, val current: String?, val onSwitch:
 
     companion object {
         fun of(list: List<ServerEntry>, current: String?, onSwitch: (String) -> Unit, onAdd: () -> Unit) =
-            ServerChoice(list.zip(Servers.labels(list.map { it.saved })).map { (e, l) -> Entry(e.id, l, e.host, e.name) }, current, onSwitch, onAdd)
+            ServerChoice(list.zip(Servers.labels(list.map { it.saved })).map { (e, l) -> Entry(e.id, l, e.shownHost, e.name) }, current, onSwitch, onAdd)
     }
 }
 

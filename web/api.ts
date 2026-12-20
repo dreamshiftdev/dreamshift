@@ -13,6 +13,7 @@ import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
 import type { DevServerList, DevServerStart } from './devservers.ts';
 import type { OptionDescriptor, Traits } from './modeloptions.ts';
 import { serverText, t as tr } from './i18n.ts';
+import { GATEWAY_GAP_MS, GATEWAY_WAIT_MS, gatewayDown } from './restartnotice.ts';
 // Client side of the Dreamshift service.
 import type { FeatureSettings } from './features.ts';
 import { withUndo } from './undoapi.ts';
@@ -83,8 +84,8 @@ export type Task = {
   brief?: string;
   /** Pages the agent opened in the local browser (server store.ts `localBrowserPages`), newest first.
    *  `rev` grows when the agent opens the same page again or its file changes (server/previewwatch.ts): an open local browser
-   *  of it loads again. */
-  localBrowserPages?: { url: string; label: string; at: number; rev?: number }[];
+   *  of it loads again. `byPerson`: the person opened it (a path clicked in the chat), not the agent. */
+  localBrowserPages?: { url: string; label: string; at: number; rev?: number; byPerson?: boolean }[];
   cwd: string;
   model: string;
   /** Provider id; missing = Claude. */
@@ -368,7 +369,7 @@ export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent
  *  (device), a command the person runs in the app terminal (terminal), or an API key typed into a field (key). */
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };
 /** One entry of the add-provider wizard's list (server/providers.ts providerCatalog). */
-export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; vendor?: string; docs?: string; installed?: boolean; install?: string; multi: boolean; account?: boolean };
+export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; short?: string; installable?: boolean; vendor?: string; docs?: string; installed?: boolean; install?: string; multi: boolean; account?: boolean };
 /** `existing`: the providers already added, without their live status. */
 export type ProviderCatalog = { entries: CatalogEntry[]; existing: ProviderStub[]; admin: boolean; canEdit: boolean; server: boolean; shared: boolean };
 /** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google). */
@@ -526,18 +527,30 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
     if (existing) return existing as Promise<T>;
   }
   const run = (async () => {
-    const res = await fetch(url, {
-      method,
-      headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { 'idempotency-key': key } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
-      throw new ApiError(res.status, typeof payload.error === 'string' ? payload.error : `HTTP ${res.status}`, payload);
+    const started = Date.now();
+    for (;;) {
+      const res = await fetch(url, {
+        method,
+        headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { 'idempotency-key': key } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+        if (gatewayDown(res.status, payload)) {
+          // The proxy answers for the service while it restarts (an update): a read waits for it a while, its
+          // loading state still on, instead of failing with "HTTP 502" (restartnotice.ts).
+          if (method === 'GET' && !timeoutMs && Date.now() - started < GATEWAY_WAIT_MS) {
+            await new Promise((r) => setTimeout(r, GATEWAY_GAP_MS));
+            continue;
+          }
+          throw new ApiError(res.status, tr('The server is restarting or not answering (HTTP {status}). Try again in a moment.', { status: res.status }), payload);
+        }
+        throw new ApiError(res.status, typeof payload.error === 'string' ? payload.error : `HTTP ${res.status}`, payload);
+      }
+      return data as T;
     }
-    return data as T;
   })();
   if (method === 'GET' && !body && !timeoutMs) {
     inFlightGets.set(url, run);
@@ -884,6 +897,9 @@ const rawApi = {
   devServerStop: (id: string, name: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/stop`, {}),
   devServerLogs: (id: string, name: string) => call<{ name: string; log: string }>('GET', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/logs`),
   // The side pane (SidePane.tsx): the task folder's files and git changes, read and saved as the task's owner.
+  /** A file path clicked in the chat (web/chatpath.ts): the server checks and serves it in the local browser
+   *  (server/openpath.ts) and keeps it in the chat's page list; 404 when it cannot. */
+  openPath: (id: string, path: string) => call<{ page: { url: string; label: string; at: number; rev?: number; path?: string; byPerson?: boolean } }>('POST', `/api/tasks/${id}/open-path`, { path }),
   files: (id: string, path: string) => call<FileList | FileText>('GET', `/api/tasks/${id}/files?path=${encodeURIComponent(path)}`),
   allFiles: (id: string) => call<AllFiles>('GET', `/api/tasks/${id}/files?all=1`),
   grepFiles: (id: string, q: string) => call<{ hits: FileHit[]; more: boolean }>('GET', `/api/tasks/${id}/files?grep=${encodeURIComponent(q)}`),

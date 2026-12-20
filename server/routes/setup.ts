@@ -568,4 +568,4 @@ export function register(router: Router) {
 }
 
 const NO_DESKTOP =
-  'Create my server is a page of the Dreamshift desktop app, and no desktop app window is open here. Ask the person to open the desktop app (Mac, Windows or Linux) and call this again; or, without it, walk them through docs/deploy.md: Make a setup token at taskdesk.dev/setup/ and paste the user data it shows into a new Ubuntu 24.04 machine at their provider.';
+  'Create my server is a page of the Dreamshift desktop app, and no desktop app window is open here. Ask the person to open the desktop app (Mac, Windows or Linux) and call this again; or, without it, walk them through docs/deploy.md: Make a setup token at dreamshift.dev/setup/ and paste the user data it shows into a new Ubuntu 24.04 machine at their provider.';

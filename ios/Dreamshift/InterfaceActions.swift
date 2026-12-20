@@ -270,6 +270,7 @@ enum InterfaceActions {
         "bots.assistant",
         "bots.inbox-manager",
         "previews.list",
+        "previews.open-path",
         "previews.nav",
         "previews.address",
         "previews.pick",

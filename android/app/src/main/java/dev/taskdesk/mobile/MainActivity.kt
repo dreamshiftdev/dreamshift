@@ -270,8 +270,11 @@ class MainActivity : ComponentActivity() {
                     onDismiss = { linkOffer.value = null },
                     onConnect = { link ->
                         linkOffer.value = null
-                        // An invite link shows its progress and error in the pairing screen (Store.join).
-                        store.pair(link)
+                        // An invite link shows its progress and error in the pairing screen (Store.join). Already
+                        // connected, that screen is not showing: the error comes as a note instead (the iPhone's
+                        // "Cannot connect" alert), never a silent failure.
+                        val wasPaired = store.pairing.value != null
+                        store.pair(link) { ok -> if (!ok && wasPaired) store.joinError.value?.let { store.toast.value = Store.Toast(it) } }
                     },
                 )
                 // A new task that did not start (like the iPhone): its text and files go back into New task on a tap.
@@ -1351,6 +1354,8 @@ class MainActivity : ComponentActivity() {
         }
         // `am start … --ez demo true --es open devices` (CI screenshots): the in-app demo, straight to Settings › Environments.
         if (intent?.getBooleanExtra("demoLists", false) == true) Demo.lists = true
+        // `--ez demoRestart true` (CI screenshots): the task list while the server updates itself.
+        if (intent?.getBooleanExtra("demoRestart", false) == true) RestartNotice.demo = true
         if (intent?.getBooleanExtra("demo", false) == true && store.pairing.value == null) store.tryDemo()
         // A connector's sign-in page is done (server googlesignin.ts / oauthcallback: taskdesk://logins?connectorLogin=…&ok=1
         // or &error=…): bringing the app back closed the in-app tab; the Connectors page says how it went.

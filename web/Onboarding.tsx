@@ -21,11 +21,12 @@ import { ConnectModel, type ModelFoot } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetFlow, keepFlow, savedFlow } from './tourresume.ts';
 import { follow, stepMark } from './tourfollow.ts';
-import { ImportComputer, type ImportControls } from './ImportComputer.tsx';
+import { ImportComputer, type ImportControls, type ImportOpen } from './ImportComputer.tsx';
 import { ImportSessions } from './ImportSessions.tsx';
 import { tourButton } from './importcomputer.ts';
 import { rowsOf } from './sessionpick.ts';
-import { isTyping } from './typing.ts';
+import { inOverlay, isTyping } from './typing.ts';
+import { useConfirm } from './ConfirmDialog.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { MascotFace } from './Logo.tsx';
 import { ConnectGithub } from './TourGithub.tsx';
@@ -36,7 +37,7 @@ import { SetupFrame, WizardScreen, footKey, type Foot } from './SetupShell.tsx';
 import { ServerWizard } from './ServerWizard.tsx';
 import { setupApp } from './setupapp.ts';
 import { isServerMode } from './mode.ts';
-import { END, menuTourContext, back as flowBack, begin, finishLater, forward, isShown, jump as flowJump, phaseStates, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { END, menuTourContext, back as flowBack, begin, finishLater, forward, isShown, jump as flowJump, phaseStates, retrace as flowRetrace, screenDef, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
@@ -100,14 +101,14 @@ export function Onboarding({
   }, [firstRun]);
   // The Mac app on a server only with its own Cua Driver calls (an older one leaves the permissions to the setup chat).
   const mac = canAllowMac(server);
-  // What holds for this window (web/setupflow.ts Ctx). The server phase only in the desktop app on its own computer
-  // (not a server). ⌘K › Welcome tour: the computer-use question (wherever the first start asks it, also the Windows
+  // What holds for this window (web/setupflow.ts Ctx). The server phase in the desktop app: its screens on its own
+  // computer, and ticked once it opened the server, so the bar's count goes on (2 You) instead of starting at 1 again. ⌘K › Welcome tour: the computer-use question (wherever the first start asks it, also the Windows
   // and Linux apps on a server) and the three things only.
   // The tour from the menu needs nothing of the setup info: it starts at once, also while /api/setup is slow or fails.
   const ctx = useMemo<Ctx | null>(() => {
     if (!firstRun) return menuTourContext(mac, server, server ? inElectron : mac);
     if (!setup) return null;
-    const app = !!setupApp()?.joinServer && !server;
+    const app = server ? inElectron : !!setupApp()?.joinServer;
     return { app, onServer: server, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true, hosted: setup.hosted };
   }, [setup, firstRun, server, mac, hasSessions]);
 
@@ -275,7 +276,7 @@ export function Onboarding({
     [flow, ctx, firstRun, end],
   );
   const goBack = useCallback(() => setFlow((f) => (f ? flowBack(f) : f)), []);
-  const jumpTo = useCallback((to: ScreenId, commit = false) => setFlow((f) => (f ? flowJump(f, to, { commit }) : f)), []);
+  const jumpTo = useCallback((to: ScreenId, commit: boolean | 'retrace' = false) => setFlow((f) => (!f ? f : commit === 'retrace' && ctx ? flowRetrace(f, ctx, to) : flowJump(f, to, { commit: !!commit }))), [ctx]);
   // Finish later in the server phase pauses the setup: nothing runs on this computer alone, nothing is lost. The saved
   // place is forgotten, so the next start opens S1 again, and S1 goes on to S5 by itself while a server is still being
   // set up (ServerWizard). The window closes (the Mac app stays in the Dock; Windows and Linux quit, lifecycle.cjs).
@@ -284,11 +285,35 @@ export function Onboarding({
     setPaused(true);
     window.close();
   }, []);
+  // It asks first: Keep going is the default (Esc), Finish later takes Enter or ⌘↵.
+  const [confirmUi, ask] = useConfirm();
+  const askPause = useCallback(async () => {
+    const yes = await ask({ title: tr('Finish setup later?'), body: tr('Your agents can’t start until a server is set up. Setup stays on your checklist.'), action: tr('Finish later'), cancel: tr('Keep going'), stay: true });
+    if (yes) pause();
+  }, [ask, pause, tr]);
   const resume = useCallback(() => {
     setPaused(false);
     if (ctx) setFlow(begin(ctx));
   }, [ctx]);
   const backFn = flow && flow.history.length ? goBack : undefined;
+  // "Bring your work": the import list's AI account and GitHub rows go back to their own screen of this tour, which
+  // comes before it (passed or skipped), instead of "Later in the setup". Not shown in this tour (GitHub without
+  // coding): it stays for the checklist.
+  const importScreen = (what: ImportOpen): ScreenId | null => (what === 'github' ? 'github' : what === 'accounts' ? 'model' : null);
+  const canOpenImport = useCallback(
+    (what: ImportOpen) => {
+      const to = importScreen(what);
+      return !!to && !!ctx && isShown(to, ctx, flow?.answers ?? {});
+    },
+    [ctx, flow?.answers],
+  );
+  const openImport = useCallback(
+    (what: ImportOpen) => {
+      const to = importScreen(what);
+      if (to && canOpenImport(what)) jumpTo(to);
+    },
+    [canOpenImport, jumpTo],
+  );
 
   const next = useCallback(() => {
     if (!at || at === END) return;
@@ -426,7 +451,7 @@ export function Onboarding({
 
   // "Finish later" (top right, Esc): a pause in the server phase, else setup closes and no agent starts.
   const laterDoes = at && ctx ? finishLater(at, ctx) : undefined;
-  const later = !laterDoes || paused ? undefined : laterDoes === 'pause' ? pause : () => finish(laterDoes);
+  const later = !laterDoes || paused ? undefined : laterDoes === 'pause' ? () => void askPause() : () => finish(laterDoes);
 
   // ---- the footer of the screen shown
   const first = suggestedName;
@@ -458,6 +483,8 @@ export function Onboarding({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { at: cur, foot: f, later: lt, welcomeShown, paused: isPaused } = keys.current;
+      // An open dialog (the Finish later question) takes its own keys: Esc, Enter, Tab.
+      if (inOverlay(e)) return;
       if (welcomeShown || isPaused) {
         e.stopPropagation();
         footKey(e, f);
@@ -562,6 +589,7 @@ export function Onboarding({
     return (
       <SetupFrame phases={phases} later={laterProp}>
         <ServerWizard flow={flow} ctx={ctx} go={go} jump={jumpTo} back={goBack} />
+        {confirmUi}
       </SetupFrame>
     );
   }
@@ -593,7 +621,7 @@ export function Onboarding({
             ))}
           </div>
           {/* Also on a server: the app adds its login item there too (the Mac's link to the server runs in it). */}
-          {onMac && inElectron && <p className="tour-note">{tr('When you continue, macOS shows a notice that Dreamshift can run in the background. That is expected: it keeps your agents working while the window is closed.')}</p>}
+          {onMac && inElectron && <p className="tour-note">{tr('macOS may show a notice that Dreamshift can run in the background. That is expected: it keeps your agents working while the window is closed.')}</p>}
         </WizardScreen>
       )}
 
@@ -602,6 +630,7 @@ export function Onboarding({
           id={at}
           mascot={say}
           title={ready ? tr('Your AI account is connected') : tr('Connect your AI account')}
+          lede={ready ? undefined : tr('Use a plan you already pay for. You can add more later in Settings › AI providers.')}
           wide={!ready}
           foot={foot}
         >
@@ -638,7 +667,7 @@ export function Onboarding({
             <>
               <p className="wz-sub">{tr('Your setup')}</p>
               <div className="import-list">
-                <ImportComputer fresh bindKeys={bindImportKeys} serverHost={location.hostname} onControls={setImportCtl} />
+                <ImportComputer fresh bindKeys={bindImportKeys} serverHost={location.hostname} onControls={setImportCtl} onOpen={openImport} canOpen={canOpenImport} />
               </div>
             </>
           )}

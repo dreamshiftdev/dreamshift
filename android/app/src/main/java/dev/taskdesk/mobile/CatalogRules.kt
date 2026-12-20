@@ -145,9 +145,6 @@ object CatalogRules {
     /** A row's second line: what it does. The source, publisher and sign-in kind are in the sheet. */
     fun rowLine(e: CatalogItem): String = e.about.trim()
 
-    /** Featured tiles: the server's pick without what is connected already. */
-    fun featured(a: CatalogAnswer?): List<CatalogItem> = a?.featured.orEmpty().filter { it.connected.isEmpty() }
-
     /** Where it runs, when the entry says (its `runs`): a remote server's host, or a package that runs on this server
      *  (the app talks to a shared server) or on this computer. */
     fun runs(e: CatalogItem, server: Boolean): String? {

@@ -28,7 +28,10 @@ import java.security.MessageDigest
     val meshTarget: String? = null,
 ) {
     val mesh: MeshLink? get() = if (meshControl != null && meshTarget != null) MeshLink(meshControl, meshTarget) else null
-    val saved: SavedServer get() = SavedServer(id, name, host)
+    /** The address a person reads: on the Dreamshift network the server's own (its control host, like the iPhone's
+     *  `controlHost`), because the phone listener's name there is the same on every server. */
+    val shownHost: String get() = meshControl?.let { c -> runCatching { java.net.URI(c).host }.getOrNull()?.takeIf { it.isNotEmpty() } ?: c } ?: host
+    val saved: SavedServer get() = SavedServer(id, name, shownHost)
     fun pairing(token: String) = Pairing(host, port, token, mesh)
 
     companion object {

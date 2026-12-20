@@ -28,6 +28,7 @@ import { isLocalBrowserPath, LEGACY_PREVIEW_PREFIX, localBrowserAccess, serveLoc
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { ICON_PREFIX, serveBuiltinIcon, serveIcon } from './connectoricons.ts';
 import { isServer } from './mode.ts';
+import { RESTART_HEADER, restartHeader } from './serverupdate.ts';
 import { meshConfig } from './mesh.ts';
 import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
 import { failed, jsonCached, jsonListBy, jsonVersioned, requestUrl } from './routes/router.ts';
@@ -343,6 +344,8 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   // Take a Bot over that its owner offered to the person, or say no (handover.ts checks it is their own click; the
   // phone's bearer token is the person's, never an agent's).
   'take-bot',
+  // A file path tapped in the chat (openpath.ts): opens in the local browser; the route checks the owner's right, like Files.
+  'open-path',
   // The model of a task (the phone apps' model picker; the route checks the provider, as on the web), and its options
   // (reasoning, speed, …; the route checks them with parseTraits).
   'model', 'traits', 'route-mode',
@@ -916,6 +919,9 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
         if (!ctx) return json(res, 401, { error: 'Unauthorized' });
         // Tells the phone this server dedups repeated sends (idempotency.ts), so it may send a lost one again.
         res.setHeader(IDEMPOTENT_SERVER_HEADER, '1');
+        // The service restarts in a moment (an update installs, or it stops): the app says so calmly while it is away.
+        const restart = restartHeader(isServer());
+        if (restart) res.setHeader(RESTART_HEADER, restart);
         if (!(url.pathname.startsWith('/api/push/remove'))) notePhoneSeen(ctx.person);
         // The phone app is open right now: clipboard_set sends its text there (clipboard.ts).
         notePhoneOpen(ctx.person);

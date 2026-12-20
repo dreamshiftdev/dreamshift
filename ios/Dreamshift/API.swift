@@ -247,7 +247,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var isReminded: Bool { (remindAt ?? 0) > Date().timeIntervalSince1970 * 1000 }
     var isWorkflow: Bool { !(workflow?.jobs.isEmpty ?? true) }
     /// Archive on a Bot sends it back to Bots; on a task with a schedule back to Scheduled (web/view.ts archiveKey).
-    var archiveLabel: String { (bot != nil && channel == nil) ? "Back to Bots" : isWorkflow ? "Back to Scheduled" : "Archive" }
+    var archiveLabel: String { isStandingBot ? "Back to Bots" : isWorkflow ? "Back to Scheduled" : "Archive" }
+    /// A Bot of its own (not a messenger chat): Archive on it is Back to Bots and never ends it (server bots.ts backToBots).
+    var isStandingBot: Bool { bot != nil && channel == nil }
 
     /// The list the task belongs in: the rule of web/view.ts (web, Mac app and the server's push), written again here.
     /// The cases both must pass: web/view.cases.json (web/view.test.ts, ios/DreamshiftTests/ViewTests.swift).
@@ -1639,6 +1641,11 @@ struct API {
                 } else {
                     if mesh != nil { MeshNet.answered() }
                     if http.value(forHTTPHeaderField: "X-Taskdesk-Idempotent") == "1" { SendKeys.serverDedups = true }
+                    // An update installs or the service stops in a moment (server/serverupdate.ts restartHeader): while
+                    // it is away the offline note says so calmly (RestartNotice), also when the push stream is down.
+                    if let restart = http.value(forHTTPHeaderField: "X-Dreamshift-Restart"), restart == "update" || restart == "restart" {
+                        await MainActor.run { RestartNotice.note(update: restart == "update") }
+                    }
                     if !read { SendKeys.answered(method, first.url?.path ?? "", first.httpBody) }
                     return (data, http)
                 }
@@ -2373,6 +2380,14 @@ struct API {
 
     func action(_ id: String, _ name: String, body: [String: Any] = [:]) async throws {
         _ = try await send("/api/tasks/\(id)/\(name)", method: "POST", body: body)
+    }
+
+    /// A file path tapped in the chat (ChatPath, web/chatpath.ts): the server checks it and serves it in the local
+    /// browser (server/openpath.ts), and keeps it in the chat's pages; throws when it cannot (404: not found there).
+    func openPath(_ id: String, path: String) async throws -> TaskPreview {
+        struct Reply: Decodable { var page: TaskPreview }
+        let tid = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try JSONDecoder().decode(Reply.self, from: await send("/api/tasks/\(tid)/open-path", method: "POST", body: ["path": path], timeout: 30)).page
     }
 
     struct StackSnapshot: Decodable, Equatable {

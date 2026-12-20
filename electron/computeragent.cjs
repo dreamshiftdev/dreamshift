@@ -288,7 +288,7 @@ function updateResult(r, ms = 0) {
   if (r === 'restarting' || r === 'downloading' || r === true) return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms };
   if (r === 'latest') return { exitCode: 0, output: JSON.stringify({ state: 'latest' }), ms };
   if (r === 'package') return { exitCode: 0, output: JSON.stringify({ state: 'package' }), ms };
-  if (r === 'off') return { exitCode: 1, output: '', ms, error: 'This copy of the Dreamshift app does not update itself: install it with TaskdeskSetup.exe, or use the AppImage, .deb or .rpm.' };
+  if (r === 'off') return { exitCode: 1, output: '', ms, error: 'This copy of the Dreamshift app does not update itself: install it with DreamshiftSetup.exe, or use the AppImage, .deb or .rpm.' };
   return { exitCode: 1, output: '', ms, error: 'Could not reach GitHub for the newest version. The app checks again by itself within 5 minutes.' };
 }
 

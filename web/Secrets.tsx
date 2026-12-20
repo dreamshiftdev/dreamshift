@@ -184,7 +184,7 @@ export function SecretsPage({ flash, onSection }: { flash: (text: string) => voi
       )}
       <div className={`sec-split ${wide && detail ? "with-detail" : ""}`}>
         <div className="sec-list">
-          <SearchField ref={filterRef} className="sec-filter" size="sm" value={q} onChange={setQ} placeholder={tr("Search API keys")} shortcut="/" />
+          <SearchField ref={filterRef} size="sm" value={q} onChange={setQ} placeholder={tr("Search API keys")} shortcut="/" />
           {!page && !error && (
             <div className="mgroup">
               <SkeletonRows variant="settings" rows={4} label={tr("Loading…")} leading="icon" trailing="value" />
@@ -193,7 +193,7 @@ export function SecretsPage({ flash, onSection }: { flash: (text: string) => voi
           {!wide && creating && detail}
           {page && page.secrets.length === 0 && !creating && (
             <div className="mgroup">
-              <div className="mrow muted">{tr("No keys yet. Agents store keys here with “taskdesk secret set”, and connectors ask for theirs.")}</div>
+              <div className="mrow muted">{tr("No keys yet. Agents store keys here with “dreamshift secret set”, and connectors ask for theirs.")}</div>
             </div>
           )}
           {page && rows.length === 0 && page.secrets.length > 0 && <SearchEmpty query={q} things={tr("API keys")} onClear={() => {

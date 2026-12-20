@@ -48,7 +48,9 @@ export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' |
  *  `rev`: the version of what the address shows (a file's mtime, else the time the agent opened it again). It grows when
  *  the agent opens the same address again or its file changes (server/previewwatch.ts), so every client shows the newest
  *  version: the address stays the same, so without it a page kept showing the version it loaded first. */
-export type LocalBrowserPage = { url: string; label: string; at: number; path?: string; rev?: number };
+/** `byPerson`: the person opened it (a path clicked in the chat, server/openpath.ts), not the agent: no client opens it by
+ *  itself as the agent's new page (web `pageToOpen`, the phones' `PreviewSeen.unseen`). */
+export type LocalBrowserPage = { url: string; label: string; at: number; path?: string; rev?: number; byPerson?: true };
 
 export type HeldPrompt = { text: string; evIds: string[]; keep?: HeldPrompt[]; note?: boolean };
 export type HeldTurn = {

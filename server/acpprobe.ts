@@ -278,6 +278,20 @@ export function mayProbe(spec: AcpAgentSpec, person: string | null | undefined):
   if (!perPerson()) return true;
   return opened.has(`${spec.id}\0${person ?? ''}`) || [...probes.keys()].some((k) => probeKeyOf(k, spec.id, person)) || !!load(person)[spec.id];
 }
+/** "Check again" (a status call with `refresh`, #5803): the person's next status check probes again, also after a
+ *  sign-in outside the sign-in terminal. A person who had a probe keeps the right to one (`mayProbe`). */
+export function recheckProbe(agent: string, person: string | null | undefined) {
+  const had = [...probes.keys(), ...probing.keys()].some((k) => probeKeyOf(k, agent, person ?? null));
+  forgetProbe(agent, person ?? null);
+  if (had) opened.add(`${agent}\0${person ?? ''}`);
+}
+/** The person's newest probe of the agent, however old (no agent started): whether it worked; undefined when none ran
+ *  since the start or since a sign-in or turn cleared it (modelready.ts looksReady, #5787). */
+export function lastProbeOk(agent: string, person: string | null | undefined): boolean | undefined {
+  let newest: { at: number; r: ProbeResult } | undefined;
+  for (const [k, v] of probes) if (probeKeyOf(k, agent, person ?? null) && (!newest || v.at > newest.at)) newest = v;
+  return newest?.r.ok;
+}
 /** A sign-in or a finished turn: the next status check probes again (only for `person` when given). */
 export const forgetProbe = (agent: string, person?: string | null) => {
   for (const k of [...probes.keys()]) if (probeKeyOf(k, agent, person)) probes.delete(k);

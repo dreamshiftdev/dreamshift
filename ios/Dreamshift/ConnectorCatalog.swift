@@ -13,7 +13,6 @@ import WebKit
 struct CatalogAnswer: Decodable, Equatable {
     var total: Int
     var facets: CatalogFacets
-    var featured: [ConnectorEntry]
     var entries: [ConnectorEntry]
     /// The cursor of the next page; nil on the last one.
     var next: String?
@@ -22,10 +21,9 @@ struct CatalogAnswer: Decodable, Equatable {
     /// The kit could not list the built-in and team manifests.
     var warning: String?
 
-    init(total: Int, facets: CatalogFacets, featured: [ConnectorEntry], entries: [ConnectorEntry], next: String?, indexing: Bool, warning: String?) {
+    init(total: Int, facets: CatalogFacets, entries: [ConnectorEntry], next: String?, indexing: Bool, warning: String?) {
         self.total = total
         self.facets = facets
-        self.featured = featured
         self.entries = entries
         self.next = next
         self.indexing = indexing
@@ -36,14 +34,13 @@ struct CatalogAnswer: Decodable, Equatable {
         let c = try d.container(keyedBy: CodingKeys.self)
         total = try c.decodeIfPresent(Int.self, forKey: .total) ?? 0
         facets = try c.decodeIfPresent(CatalogFacets.self, forKey: .facets) ?? CatalogFacets()
-        featured = try c.decodeIfPresent([ConnectorEntry].self, forKey: .featured) ?? []
         entries = try c.decodeIfPresent([ConnectorEntry].self, forKey: .entries) ?? []
         next = try c.decodeIfPresent(String.self, forKey: .next)
         indexing = try c.decodeIfPresent(Bool.self, forKey: .indexing) ?? false
         warning = try c.decodeIfPresent(String.self, forKey: .warning)
     }
 
-    private enum CodingKeys: String, CodingKey { case total, facets, featured, entries, next, indexing, warning }
+    private enum CodingKeys: String, CodingKey { case total, facets, entries, next, indexing, warning }
 }
 
 /// How many entries each filter value has (with the search and the two other filters applied).
@@ -122,14 +119,13 @@ struct ConnectorEntry: Decodable, Equatable, Identifiable {
     var tools: Int?
     /// The person's connectors of this entry, by name.
     var connected: [String]
-    var featured: Int?
     var registryName: String?
     var note: String?
     var runs: Runs?
 
     init(id: String, name: String, title: String, about: String = "", publisher: Publisher? = nil, icon: String? = nil, category: String = "other",
          source: String, stars: Int? = nil, auth: Auth = Auth(kind: "none"), vars: [Var] = [], accounts: Bool = false, tools: Int? = nil,
-         connected: [String] = [], featured: Int? = nil, registryName: String? = nil, note: String? = nil, runs: Runs? = nil) {
+         connected: [String] = [], registryName: String? = nil, note: String? = nil, runs: Runs? = nil) {
         self.id = id
         self.name = name
         self.title = title
@@ -144,7 +140,6 @@ struct ConnectorEntry: Decodable, Equatable, Identifiable {
         self.accounts = accounts
         self.tools = tools
         self.connected = connected
-        self.featured = featured
         self.registryName = registryName
         self.note = note
         self.runs = runs
@@ -167,14 +162,13 @@ struct ConnectorEntry: Decodable, Equatable, Identifiable {
         accounts = try c.decodeIfPresent(Bool.self, forKey: .accounts) ?? false
         tools = try c.decodeIfPresent(Int.self, forKey: .tools)
         connected = try c.decodeIfPresent([String].self, forKey: .connected) ?? []
-        featured = try c.decodeIfPresent(Int.self, forKey: .featured)
         registryName = try c.decodeIfPresent(String.self, forKey: .registryName)
         note = try c.decodeIfPresent(String.self, forKey: .note)
         runs = try? c.decodeIfPresent(Runs.self, forKey: .runs)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, title, about, publisher, icon, category, source, stars, auth, vars, accounts, tools, connected, featured, registryName, note, runs
+        case id, name, title, about, publisher, icon, category, source, stars, auth, vars, accounts, tools, connected, registryName, note, runs
     }
 
     /// The source it counts under (a key of `facets.source`).

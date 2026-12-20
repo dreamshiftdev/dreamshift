@@ -210,7 +210,7 @@ test('connecting a computer: the desktop app and a join, never git clone + insta
     // Only the warning against it may name a checkout install.
     const rest = text.replace(/never offer git clone[^)]*\)/gi, '');
     assert.ok(!/git clone|install\.sh|TASKDESK_JOIN/.test(rest), `${id} names no checkout install`);
-    for (const file of ['Taskdesk-arm64.dmg', 'Taskdesk-x64.dmg', 'TaskdeskSetup.exe', 'Taskdesk-x86_64.AppImage']) assert.ok(text.includes(file), `${id}: ${file}`);
+    for (const file of ['Dreamshift-arm64.dmg', 'Dreamshift-x64.dmg', 'DreamshiftSetup.exe', 'Dreamshift-x86_64.AppImage']) assert.ok(text.includes(file), `${id}: ${file}`);
   }
   const mac = itemsFor('server').find((i) => i.id === 'mac')!;
   assert.match(mac.agent.how, /^First read `GET \/api\/mac`/);

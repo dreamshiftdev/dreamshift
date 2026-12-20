@@ -1,11 +1,14 @@
-// How much a connector is used (docs/connectors-catalog.md "Popularity"): one score from 0 to 1, the larger of two parts,
-// never a bonus for being ours. The one rule for the service's catalog (server/connectorpopularity.ts, which fetches the
-// numbers) and kit/scripts/featured-suggest.mjs.
-//   usage  the MCP server itself: its repository's GitHub stars and its package's monthly downloads (npm, PyPI), each
-//          on a log scale, the larger of the two;
+// How much a connector is used (docs/connectors-catalog.md "Popularity"): one score from 0 to 1, never a bonus for
+// being ours. The service behind an entry counts most (Gmail, Outlook, Slack before a developer tool with many stars):
+// popularity = 0.8 × reach + 0.2 × usage (`REACH_WEIGHT`). The one rule for the service's catalog
+// (server/connectorpopularity.ts, which fetches the numbers).
 //   reach  the service behind it: the rank of a domain we can trust (`trustedDomain`) in the Majestic Million
 //          (https://majestic.com/reports/majestic-million, CC BY 3.0, Majestic-12 Ltd), one reach per domain
-//          (`oneReachPerDomain`).
+//          (`oneReachPerDomain`);
+//   usage  the MCP server itself: its repository's GitHub stars and its package's monthly downloads (npm, PyPI), each
+//          on a log scale, the larger of the two. It orders entries of about equal reach and those without a service.
+// A server whose own stars or downloads are known but under the floor (`USAGE_FLOOR`) keeps half its service's reach:
+// a big domain alone does not lift a barely used server.
 
 /** Stars at which usage is 1 (10^5.5 ≈ 316,000), downloads a month at which it is 1 (10^8). */
 const STARS_FULL = 5.5
@@ -28,11 +31,29 @@ export function reachScore(rank) {
   return round(Math.max(0, 1 - Math.log10(rank) / RANK_DEPTH))
 }
 
-/** The score and its parts. */
+/** How much the service behind an entry counts; the MCP server's own usage takes the rest. */
+export const REACH_WEIGHT = 0.8
+const blend = (usage, reach) => round(REACH_WEIGHT * reach + (1 - REACH_WEIGHT) * usage)
+
+/** Real MCP usage: at least this many GitHub stars or downloads a month of the server's own repository or package. */
+export const USAGE_FLOOR = { stars: 100, downloads: 10_000 }
+/** The share of its service's reach an entry keeps when its own numbers are known and stay under the floor. */
+export const LOW_USAGE_REACH = 0.5
+
+/** Whether an entry's MCP server is barely used: stars or downloads are known, and both are under the floor. Unknown
+ *  numbers (a vendor's hosted server with no repository or package of its own) are not "barely used". */
+export function lowUsage(stars, downloads) {
+  const s = typeof stars === 'number' ? stars : null
+  const d = typeof downloads === 'number' ? downloads : null
+  if (s === null && d === null) return false
+  return (s ?? 0) < USAGE_FLOOR.stars && (d ?? 0) < USAGE_FLOOR.downloads
+}
+
+/** The score and its parts. A barely used server keeps half its service's reach (`lowUsage`). */
 export function popularityOf(p) {
   const usage = usageScore(p.stars, p.downloads)
-  const reach = reachScore(p.rank)
-  return { stars: p.stars ?? null, downloads: p.downloads ?? null, domain: p.domain ?? null, rank: p.rank ?? null, usage, reach, popularity: Math.max(usage, reach) }
+  const reach = round(reachScore(p.rank) * (lowUsage(p.stars, p.downloads) ? LOW_USAGE_REACH : 1))
+  return { stars: p.stars ?? null, downloads: p.downloads ?? null, domain: p.domain ?? null, rank: p.rank ?? null, usage, reach, popularity: blend(usage, reach) }
 }
 
 /** Suffixes where anyone gets a name: their rank is the host's, never a customer's. */
@@ -167,24 +188,9 @@ export function oneReachPerDomain(items) {
   return items.map((it, i) => {
     const d = it.parts.reach > 0 ? it.parts.domain : null
     if (!d || best.get(d) === i) return it.parts
-    return { ...it.parts, reach: 0, popularity: it.parts.usage }
+    return { ...it.parts, reach: 0, popularity: blend(it.parts.usage, 0) }
   })
 }
 
-/** Featured (kit/featured.json): real MCP usage is at least this many stars or monthly downloads. */
-export const FEATURED_FLOOR = { stars: 100, downloads: 10_000 }
-/** How many entries Featured shows. */
-export const FEATURED_SIZE = 10
-
-/**
- * Whether an entry can be featured: real MCP usage, its own repository's stars or its package's monthly downloads at
- * the floor (a setup through its own repository or package); or a remote vendor server with neither of its own that
- * GitHub's MCP Registry lists. `entry`: { parts, github (GitHub lists it), remote, own (a repository or package of its own) }.
- */
-export function featuredEligible({ parts, github = false, remote = false, own = true }) {
-  if ((parts.stars ?? 0) >= FEATURED_FLOOR.stars || (parts.downloads ?? 0) >= FEATURED_FLOOR.downloads) return true
-  return github && remote && !own
-}
-
-/** Featured's order: the service's reach (one reach per domain), ties by usage. */
-export const byReach = (a, b) => b.parts.reach - a.parts.reach || b.parts.usage - a.parts.usage
+/** How many services the short lists take (the phone apps' Connect a service, the setup agent's brief). */
+export const PICKS_SIZE = 10

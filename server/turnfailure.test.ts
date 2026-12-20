@@ -165,6 +165,11 @@ test('structured signals that replaced word patterns give the same kind', () => 
     assert.equal(acpFailure({ message: words }).kind, 'auth', words);
     assert.equal(acpFailure({ message: words, code: -32603 }).kind, 'auth', `${words} (-32603)`);
   }
+  // goose before `goose configure`: no provider yet, a setup it needs like a sign-in (#5786).
+  const goose = 'Internal error: Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER';
+  assert.equal(acpFailure({ message: goose, code: -32603 }).kind, 'auth');
+  assert.equal(acpFailure({ message: 'Internal error: Configuration value not found: GOOSE_MODEL', code: -32603 }).kind, 'auth');
+  assert.equal(acpFailure({ message: 'Internal error: Configuration value not found: GOOSE_TEMPERATURE', code: -32603 }).kind, 'unknown');
 });
 
 test('own loop: the HTTP status, a 429 a pause unless its body says the credits or the budget are gone', () => {

@@ -228,6 +228,7 @@
   "Reminder set · back {when}": "Recordatorio fijado · vuelve {when}",
   "Reminder set": "Recordatorio fijado",
   "Started as a new chat": "Iniciado como nuevo chat",
+  "Back in Bots": "De vuelta en Bots",
   "Back in Scheduled": "De vuelta en Programado",
   "Archived": "Archivado",
   "Voice message not sent: {error}": "Mensaje de voz no enviado: {error}",
@@ -798,5 +799,6 @@
   "Form": "Formulario",
   "1 to-do open": "1 tarea pendiente",
   "{n} to-dos open": "{n} tareas pendientes",
-  "Show card": "Mostrar tarjeta"
+  "Show card": "Mostrar tarjeta",
+  "File not found on this server": "Archivo no encontrado en este servidor"
 }

@@ -57,6 +57,8 @@
 /* No key hints in Settings: the keys still work and stay in the tooltips; only the search's / shows */
 /* (Settings › Keybindings shows its keys: they are the page.) */
 .settings kbd:not(.settings-search kbd, .kb-cell kbd, .kb-fixed kbd, .kb-ask kbd), .settings .settings-item-keys { display: none; }
+/* A page's row of key hints (Keys, Passwords) would show only its words ("new filter move") without the keys: its items go too (the row stays, so a Close button beside it keeps its place). */
+.settings .composer-hint > .hint-item { display: none; }
 
 /* Same parts in the same columns: in a list of connectors every badge and every action starts at the same place */
 .cc-on, .cc-connect { min-width: 96px; justify-content: center; }

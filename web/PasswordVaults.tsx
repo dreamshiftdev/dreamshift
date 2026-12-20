@@ -339,7 +339,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
         icon={<I.phone />}
         kind={tr("Phone")}
         name={tr("Phone")}
-        sub={page.phone ? undefined : tr("Not set up: open Passwords in the phone app")}
+        sub={page.phone ? undefined : tr("Not set up yet: in the phone app, Settings › Passwords and keys › Phone › Set up")}
         store={page.phone ? <PwCell tip={tr("Set up: opens your vaults with Face ID and approves")}><I.fingerprint /></PwCell> : undefined}
       />
       {confirmUi}

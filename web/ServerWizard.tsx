@@ -17,7 +17,7 @@ import { serverText, useT, useTN } from './i18n.ts';
 import { pastedJoin } from './joinpaste.ts';
 import { ProviderLogo } from './providerlogos.tsx';
 import { helpPrompt, setupAgentPrompt, troubleshootProgressPrompt } from './setupprompt.ts';
-import { isTyping } from './typing.ts';
+import { inOverlay, isTyping } from './typing.ts';
 import { RENT, KEY_SETUP, company, recommendedHost, inEurope, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 import { setupApp, type CreateView, type PhoneJoin, type SetupModel, type SetupProvider } from './setupapp.ts';
 import { QrCode } from './QrCode.tsx';
@@ -70,8 +70,9 @@ export type ServerWizardProps = {
   ctx: Ctx;
   /** On along the flow with this screen's answers. */
   go: (patch?: Answers) => void;
-  /** Straight to a screen (a setup that runs already, a pasted invite link, Start over with `commit`). */
-  jump: (to: ScreenId, commit?: boolean) => void;
+  /** Straight to a screen (a setup that runs already, a pasted invite link, Start over with `commit`: no Back behind it;
+   *  'retrace': Back as before a commit, setupflow.ts retrace: S5's Try again, back to S4). */
+  jump: (to: ScreenId, commit?: boolean | 'retrace') => void;
   /** Back in the flow (the screen shown before). */
   back: () => void;
   /** Back on the first screen (a wizard opened from File › Set Up a New Server…: to the server the app was on). */
@@ -208,12 +209,16 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
   }, [at, sentKey, cv, leftPlan, go]);
   // S4: the Create started (it answers at once with `creating`): on to the progress, no way back into renting.
   const [renting, setRenting] = useState(false);
+  // The error on screen at the Rent click (an earlier try's, still shown after Try again) is not this try's answer:
+  // only a new one ends `renting` (the flow clears it first), else S4 sat empty until the new server reported in.
+  const rentErr = useRef('');
   useEffect(() => {
     if (at === 'host-plan' && renting && (create?.creating || create?.step === 'creating' || create?.step === 'done')) {
       setRenting(false);
       go();
     }
-    if (renting && create?.error && create.step === 'plan') setRenting(false);
+    if (renting && create?.error && create.step === 'plan' && create.error !== rentErr.current) setRenting(false);
+    if (renting) rentErr.current = create?.error || '';
   }, [at, renting, create, go]);
 
   const providers = model?.providers ?? [];
@@ -278,6 +283,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
   }, [at, act, back]);
   const rent = useCallback(() => {
     if (!create || create.step !== 'plan' || create.busy) return;
+    rentErr.current = create.error || '';
     setRenting(true);
     act('create');
   }, [create, act]);
@@ -636,7 +642,9 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
                 const name = TIER[t.id];
                 return (
                   <TourChoice key={t.id} on={create.tier === t.id} disabled={!t.available} k={String(i + 1)} title={name ? `${tr(name.name)} · ${tr(name.spec)}` : t.label} onPick={() => t.available && act('tier', { id: t.id })}>
-                    {t.available ? `${t.price ? tr('{price} a month.', { price: t.price }) : ''} ${name ? tr(name.about) : t.note}`.trim() : tr('Not offered in this location. Pick another location.')}
+                    {t.available
+                      ? [t.price ? tr('{price} a month.', { price: t.price }) : '', t.instead && t.sizeLabel ? tr('{instead} is not offered in {place}, so this is the {size}, which costs more.', { instead: t.instead, place: t.place || '', size: t.sizeLabel }) : '', name ? tr(name.about) : t.note].filter(Boolean).join(' ')
+                      : tr('Not offered in this location. Pick another location.')}
                   </TourChoice>
                 );
               })}
@@ -876,13 +884,15 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
     const failed = v?.phase === 'failed' || createFailed;
     const canConnect = !!v?.join && !model?.joining;
     const waitingSignal = (!v || v.phase === 'waiting') && !rented && !createFailed && !ended;
-    const title = createFailed ? tr('Something stopped the setup') : v?.phase === 'failed' ? tr('Something stopped the setup') : v?.phase === 'ready' || canConnect ? tr('Your server is ready') : ended && v ? serverText(v.title) : tr('Setting up your server');
+    // Ready also while the join's dialog is open (joining): the lines below then must not still say "This takes a few minutes".
+    const ready = v?.phase === 'ready' || canConnect;
+    const title = createFailed ? tr('Something stopped the setup') : v?.phase === 'failed' ? tr('Something stopped the setup') : ready ? tr('Your server is ready') : ended && v ? serverText(v.title) : tr('Setting up your server');
     const steps = v?.steps ?? [];
     const copyAgain = prov && !made && !rented;
     screen = {
-      mascot: failed ? tr('Hmm, something got stuck. Let’s look.') : canConnect ? tr('Your server is ready!') : waitingSignal ? tr('Listening for your server…') : tr('Grab a coffee, I’ll keep an eye on it.'),
+      mascot: failed ? tr('Hmm, something got stuck. Let’s look.') : ready ? tr('Your server is ready!') : waitingSignal ? tr('Listening for your server…') : tr('Grab a coffee, I’ll keep an eye on it.'),
       title,
-      lede: createFailed ? undefined : ended && v ? serverText(v.body) : failed ? tr('Below is where it stopped and what helps.') : canConnect ? tr('Connect to it: the desktop app asks once, then opens your server.') : waitingSignal ? tr('This screen updates automatically once your server starts the install.') : tr('This takes a few minutes. You can leave this window open and do something else.'),
+      lede: createFailed ? undefined : ended && v ? serverText(v.body) : failed ? tr('Below is where it stopped and what helps.') : canConnect ? tr('Connect to it: the desktop app asks once, then opens your server.') : ready && model?.joining ? tr('Connecting: confirm once in the dialog, then the app opens your server.') : waitingSignal ? tr('This screen updates automatically once your server starts the install.') : tr('This takes a few minutes. You can leave this window open and do something else.'),
       foot: {
         back: flow.history.length ? goBack : leave,
         skip: failed || ended ? { label: tr('Start over'), onClick: startOver, tip: tr('Forget this setup on this computer. A server you rented keeps running at the hosting company.') } : undefined,
@@ -928,7 +938,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
             <div className="tw-box bad">
               <span className="tw-box-err">{serverText(create.error)}</span>
               {create.step === 'plan' && (
-                <Button size="sm" onClick={() => jump('host-plan', true)}>
+                <Button size="sm" onClick={() => jump('host-plan', 'retrace')}>
                   {tr('Try again')}
                 </Button>
               )}
@@ -1036,7 +1046,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
     const expired = phone?.state === 'expired';
     const onPhone = via === 'phone' && phoneOk;
     screen = {
-      mascot: tr('Welcome back!'),
+      mascot: tr('Welcome!'),
       title: tr('Connect to your server'),
       foot: onPhone
         ? { back: backFoot, ...(expired ? { primary: { label: tr('Show a new code'), onClick: newPhoneCode } } : {}) }
@@ -1109,6 +1119,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
               </div>
               {joinErr && <p className="tm-note err">{joinErr}</p>}
               <p className="tour-note">{tn('Get one on a device that uses your server: {path}.', { path: <b>{tr('Settings › Environments › Add › Add computer')}</b> })}</p>
+              <p className="tour-note">{tn('Just installed the server? Its install printed one at the end. On the server itself, {cmd} makes a new one.', { cmd: <code>sudo taskdesk-join</code> })}</p>
             </>
           )}
         </form>
@@ -1131,6 +1142,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
     const onKey = (e: KeyboardEvent) => {
       const { screen: s } = keysRef.current;
       if (!s) return;
+      // An open dialog over the setup (the Finish later question) takes its own keys.
+      if (inOverlay(e)) return;
       e.stopPropagation();
       if (e.key === 'Escape' && isTyping(e)) {
         e.preventDefault();

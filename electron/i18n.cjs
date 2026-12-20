@@ -852,7 +852,7 @@ const FR = {
   "Needs you": "Vous attend",
   "(+{n} more)": "(+{n} autres)",
   "A chat": "Une discussion",
-  "Remove": "Retirer",
+  "Remove": "Supprimer",
   "This computer": "Cet ordinateur",
   "Remove This Server…": "Supprimer ce serveur…",
   "Remove {name} from this app?": "Supprimer {name} de cette application ?",

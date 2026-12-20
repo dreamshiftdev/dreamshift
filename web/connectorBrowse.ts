@@ -41,7 +41,7 @@ export type CatalogItem = {
 export type CatalogKey = { name: string; label?: string; help?: string; url?: string; shared?: boolean };
 export type CatalogVar = { name: string; label?: string; help?: string; required?: boolean; default?: string | null };
 export type Facets = { source: Record<string, number>; kind: Record<string, number>; category: Record<string, number> };
-export type CatalogAnswer = { total: number; facets: Facets; featured: CatalogItem[]; entries: CatalogItem[]; next: string | null; indexing: boolean; warning?: string };
+export type CatalogAnswer = { total: number; facets: Facets; entries: CatalogItem[]; next: string | null; indexing: boolean; warning?: string };
 export type Filters = { source: string[]; kind: string[]; category: string[] };
 export const NO_FILTERS: Filters = { source: [], kind: [], category: [] };
 

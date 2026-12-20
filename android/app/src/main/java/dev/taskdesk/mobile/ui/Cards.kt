@@ -61,6 +61,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -375,14 +376,16 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
                 QuestionThread(card.qa, i)
             }
         }
-        if (multi && ticked.isNotEmpty()) Button(onClick = { send(ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Send") else tr("Send {n}", "n" to ticked.size)) }
+        if (multi && ticked.isNotEmpty()) CardFootRow {
+            CardButton(if (ticked.size == 1) tr("Send") else tr("Send {n}", "n" to ticked.size), { send(ticked); ticked = emptyList() }, primary = true, icon = Icons.AutoMirrored.Filled.Send)
+        }
         if (paged) PagedQuestions(card, link) { a.answer(card, it) }
         val reminds = opts.indices.filter { opts[it].isRemind }
         if (reminds.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             reminds.forEach { i ->
                 val o = opts[i]
                 val tag = RemindTimes.preview(o.at, o.atMs) ?: o.label
-                ActionChip(tag, onClick = { a.remindOption(card, i) }, icon = Icons.Filled.Notifications)
+                CardRemindChip(tag, onClick = { a.remindOption(card, i) })
             }
         }
         Links(card, a)
@@ -443,7 +446,7 @@ private fun MacCommandRow(c: dev.taskdesk.mobile.api.Command, onRun: () -> Unit)
         ) {
             Text(if (copied) tr("Copied") else tr("Copy"))
         }
-        if (c.secret != true) TextButton(onClick = onRun) { Text(tr("Run on computer"), fontWeight = FontWeight.SemiBold) }
+        if (c.secret != true) CardButton(tr("Run on computer"), onRun)
     }
 }
 
@@ -528,11 +531,9 @@ private fun PagedQuestions(card: ChatEvent, link: ComposerLink?, send: (String) 
     }
     Column(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         RowLine()
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { next(skip = true) }, enabled = !sent) { Text(tr("Skip")) }
-            Button(onClick = { next(skip = false) }, enabled = MultiAsk.answered(st) && !sent) {
-                Text(if (sent) tr("Sent") else if (last) tr("Submit") else tr("Next##step"))
-            }
+        CardFootRow {
+            CardButton(if (sent) tr("Sent") else if (last) tr("Submit") else tr("Next##step"), { next(skip = false) }, primary = true, enabled = MultiAsk.answered(st) && !sent)
+            CardButton(tr("Skip"), { next(skip = true) }, enabled = !sent)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             IconButton(onClick = { go(at - 1) }, enabled = at > 0, modifier = Modifier.size(36.dp)) { // design-lint: allow 36 dp arrows beside the tiles, the same size on every app
@@ -759,29 +760,26 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions, link: ComposerLink? = null) {
                 QuestionThread(card.qa, i)
             }
         }
-        CardFoot(instructions, null, here = here) {
-            if (keys.isNotEmpty()) Button(onClick = { start() }) {
-                val n = ticked.size
-                Text(if (n > 1) tr("Start {n} steps", "n" to n) else if (n == 1) tr("Start 1 step") else tr("Start step 1"))
-            }
-            if (remindMain) Button(onClick = { a.remindStep(s.remind[0]) }) {
-                Icon(Icons.Filled.Notifications, null, Modifier.size(IconSize.inline))
-                // The time the server read when the card went up ("Remind me tomorrow 9:00"), else the agent's label.
-                val first = steps[s.remind[0]]
-                Text(" " + (RemindTimes.preview(first.at, first.atMs)?.let { tr("Remind me {when}", "when" to it) } ?: first.label), textAlign = TextAlign.Center)
-            }
-            if (keys.isEmpty() && !remindMain) Button(onClick = a.archive) { Text(tr("Archive##verb")) }
-            else OutlinedButton(onClick = a.archive) { Text(tr("Archive##verb")) }
-        }
         val chips = if (remindMain) s.remind.drop(1) else s.remind
         if (chips.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             chips.forEach { i ->
                 val st = steps[i]
-                val tag = RemindTimes.preview(st.at, st.atMs) ?: st.label
-                ActionChip(tag, onClick = { a.remindStep(i) }, icon = Icons.Filled.Notifications)
+                CardRemindChip(RemindTimes.preview(st.at, st.atMs) ?: st.label, onClick = { a.remindStep(i) })
             }
         }
         Links(card, a)
+        CardFoot(instructions, null, here = here) {
+            if (keys.isNotEmpty()) {
+                val n = ticked.size
+                CardButton(if (n > 1) tr("Start {n} steps", "n" to n) else if (n == 1) tr("Start 1 step") else tr("Start step 1"), { start() }, primary = true, icon = Icons.Filled.PlayArrow)
+            }
+            if (remindMain) {
+                // The time the server read when the card went up ("Remind me tomorrow 9:00"), else the agent's label.
+                val first = steps[s.remind[0]]
+                CardButton(RemindTimes.preview(first.at, first.atMs)?.let { tr("Remind me {when}", "when" to it) } ?: first.label, { a.remindStep(s.remind[0]) }, primary = true, icon = Icons.Filled.Notifications)
+            }
+            CardButton(tr("Archive##verb"), a.archive, primary = keys.isEmpty() && !remindMain, icon = Glyphs.Archive)
+        }
     }
 }
 

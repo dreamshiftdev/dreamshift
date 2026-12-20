@@ -43,8 +43,6 @@
   "Still needed: {what}": "Encore nécessaire : {what}",
   "The sign-in could not start.": "La connexion n'a pas pu démarrer.",
   "It did not load.": "Le chargement a échoué.",
-  "Featured": "À la une",
-  "Picked by Dreamshift from the most used MCP servers worldwide.": "Choisis par Dreamshift parmi les serveurs MCP les plus utilisés au monde.",
   "Search {n} connectors": "Rechercher parmi {n} connecteurs",
   "Search connectors": "Rechercher des connecteurs",
   "The MCP Registry is still loading on this server: the list grows by itself.": "Le registre MCP se charge encore sur ce serveur : la liste s’allonge d’elle-même.",

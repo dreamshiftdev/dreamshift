@@ -16,8 +16,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
-// The rule itself is the kit's (kit/lib/popularity.mjs), shared with kit/scripts/featured-suggest.mjs.
-export { DOMAIN_RANKS_URL, FEATURED_FLOOR, FEATURED_SIZE, KEEP_RANKS, byReach, featuredEligible, SHARED_HOSTS, hostOf, oneReachPerDomain, packageKey, popularityOf, rankOf, reachScore, readRanks, repoKey, trustedDomain, usageScore } from '../kit/lib/popularity.mjs';
+// The rule itself is the kit's (kit/lib/popularity.mjs).
+export { DOMAIN_RANKS_URL, KEEP_RANKS, LOW_USAGE_REACH, PICKS_SIZE, REACH_WEIGHT, SHARED_HOSTS, USAGE_FLOOR, hostOf, lowUsage, oneReachPerDomain, packageKey, popularityOf, rankOf, reachScore, readRanks, repoKey, trustedDomain, usageScore } from '../kit/lib/popularity.mjs';
 export type { Parts, Scored } from '../kit/lib/popularity.mjs';
 import { DOMAIN_RANKS_URL, readRanks } from '../kit/lib/popularity.mjs';
 

@@ -290,6 +290,17 @@ export function todoGroupsHelp(task: Pick<Task, 'owner'> | undefined): string {
   return names.length ? `groups: ${names.join(', ')}` : 'no groups yet';
 }
 
+/** A next step's line under its button: the agent's description, else the first sentence of what the click sends
+ *  (its reply or prompt) when that says more than the label, else none. */
+export function stepDescription(s: { label: string; description?: string; reply?: string; prompt?: string }): string | undefined {
+  const own = s.description?.trim();
+  if (own) return own;
+  const from = (s.reply ?? s.prompt ?? '').trim();
+  if (!from || from.toLowerCase() === s.label.trim().toLowerCase()) return undefined;
+  const first = from.split(/(?<=[.!?])\s+/)[0] ?? from;
+  return clip(first, 160);
+}
+
 export function dreamshiftTools(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
   // Every call is noted for the orchestrator, which does not see these tools in the chat (toolcalls.ts).
   return dreamshiftToolDefs(taskId, outcome).map((d) => ({
@@ -481,6 +492,10 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
       async (args) => {
         const badAt = (args.options ?? []).find((o) => o.kind === 'remind' && (!o.at || reminderTime(o.at) === null));
         if (badAt) return text(`The remind option "${badAt.label}" needs an \`at\` in the future. ${AT_HELP} Call ask_user again.`, true);
+        // `more`, `multi` and `offer` only work with `options` on page 1: without them the card dropped them silently and
+        // went up as a bare question (seen with smaller models in the setup chat). Say so, so the next call has options.
+        const optionless = needsOptions(args);
+        if (optionless) return text(optionless, true);
         // On a server sudo cannot work in the terminal: a sudo card could only fail at the click.
         const sudoErr = sudoBlocked() ? sudoCardError((args.commands ?? []) as { command: string; where?: string }[], n) : null;
         if (sudoErr) return text(sudoErr, true);
@@ -601,10 +616,11 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           .array(
             z.object({
               label: z.string().describe('Button text, 1-6 words, e.g. "Fix the login redirect"'),
+              // Asked for, but a step without it is not refused: a refused done card left Codex with no card at all
+              // (the chat canary's done-next); `stepDescription` fills it from the reply or prompt instead.
               description: z
                 .string()
-                .trim()
-                .min(1)
+                .optional()
                 .describe(
                   'Required. One or two short sentences the person reads under the button: what this step does and why. A button that bundles steps ("Do all") lists them here, e.g. "1) … 2) …"; the label alone never says it.',
                 ),
@@ -649,7 +665,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         const same = getSettings(getTask(taskId)?.owner ?? null).sameTask;
         const steps: NextStep[] = (args.next_steps ?? [])
           .map((s) => (same && s.kind === 'new' && s.prompt?.trim() ? { ...s, kind: 'here' as const, reply: s.prompt.trim(), prompt: undefined } : s))
-          .map((s) => ({ label: s.label, description: s.description, kind: s.kind, reply: s.reply, prompt: s.prompt?.trim(), ...(s.kind === 'remind' ? { at: s.at?.trim(), ...withAtMs(s.at), ...(s.title?.trim() ? { title: clip(s.title.trim(), 90) } : {}) } : {}) }))
+          .map((s) => ({ label: s.label, description: stepDescription(s), kind: s.kind, reply: s.reply, prompt: s.prompt?.trim(), ...(s.kind === 'remind' ? { at: s.at?.trim(), ...withAtMs(s.at), ...(s.title?.trim() ? { title: clip(s.title.trim(), 90) } : {}) } : {}) }))
           .filter((s) => s.kind === 'here' || (s.kind === 'new' && !!s.prompt) || (s.kind === 'remind' && !!s.at && reminderTime(s.at) !== null));
         // A to-do with a group or a due date gets the same fields as one edited in the to-do list (group by name).
         const todos: Todo[] = [];
@@ -1407,6 +1423,14 @@ export function orchestratorMayAnswer(card: { commands: { where?: string }[]; ap
 }
 
 /** An open card asks the same: the same question and the same option labels (spaces and case aside). */
+/** Why an ask_user call that uses `more`, `multi` or `offer` without `options` cannot go up, or null when it can. */
+export function needsOptions(args: { options?: unknown[]; more?: unknown[]; multi?: boolean; offer?: boolean }): string | null {
+  if (args.options?.length) return null;
+  const parts = [args.more?.length ? '`more`' : '', args.multi ? '`multi`' : '', args.offer ? '`offer`' : ''].filter(Boolean);
+  if (!parts.length) return null;
+  return `Not shown: ${parts.join(' and ')} ${parts.length > 1 ? 'need' : 'needs'} \`options\` (the choices of the first question, recommended first). Call ask_user again with \`options\`, or leave ${parts.length > 1 ? 'them' : 'it'} out for a question without choices.`;
+}
+
 export function sameCard(a: { question: string; options?: { label: string }[] }, question: string, labels: string[]): boolean {
   const norm = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
   const mine = (a.options ?? []).map((o) => norm(o.label));

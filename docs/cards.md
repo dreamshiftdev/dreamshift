@@ -183,6 +183,17 @@ Every card that asks the person something has the decision stack's look (web `we
 - The **centred foot**: Question or instructions (⌘I; "Write your answer" on a card that only wants text) and **Skip**
   (S: the card is answered with "(skipped)"). A next-step offer has no Skip (Not now is its second option); a card with
   several questions has the stack's foot (Skip, Next / Submit, ← a tile per question →) and "2 / 3" in the corner next to the question.
+- **Card buttons** (the foot of every card: question, done, stack, several questions; the passkey card's Approve)
+  are the platform's own, the same everywhere on that platform, and only the order (the main action first) is shared:
+  - web and desktop app: the design system's `Button` (36 px, outline; the one main action `primary`), in one centred
+    row, with its key in the button.
+  - iPhone and iPad: the system's `.bordered` capsule in the regular size, the one main action `.borderedProminent`
+    (ink), medium weight (`cardFoot` / `CardFootLabel` / `CardFootGrid` in `Parts.swift`). Two side by side (the same
+    width when each fits in half), a third below them across the width (Start · Archive, then Question or
+    instructions); a pair that does not fit side by side (large text) takes a row each.
+  - Android: Material 3, the main action a filled `Button`, every other one an `OutlinedButton`, icons in the standard
+    18 dp (`CardButton` / `CardFootRow` in `DecisionLook.kt`), laid out two by two across the card like the iPhone's.
+  - Reminder and link chips belong to the content and sit above the foot's line (Android: `AssistChip`).
 - Proposals have no foot (Dreamshift asks, not the agent): every choice is a row, no ⋯ menu.
 - A **form** (`fields`) is a list of rows too, one per field: the label, the field itself to type into (one line, several
   lines for `kind: "long"`) and the mic (voice dictation) on its right, a check once it has a value. The chat's reply box

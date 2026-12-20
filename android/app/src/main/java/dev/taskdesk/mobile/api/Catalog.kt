@@ -43,7 +43,6 @@ import kotlinx.serialization.Serializable
     val tools: Int? = null,
     /** The person's connectors made from it. */
     val connected: List<String> = emptyList(),
-    val featured: Int? = null,
     val registryName: String? = null,
     val note: String? = null,
     val runs: CatalogRuns? = null,
@@ -55,13 +54,10 @@ import kotlinx.serialization.Serializable
     val category: Map<String, Int> = emptyMap(),
 )
 
-/** One page of `GET /api/connectors/catalog`: the total, the counts per filter, Featured (Dreamshift's pick of the most
- *  used MCP servers worldwide, first page without a search),
- *  50 entries and the cursor of the next page; `indexing` while the server has no index of the registry yet. */
+/** One page of `GET /api/connectors/catalog`: the total, the counts per filter, 50 entries and the cursor of the next page; `indexing` while the server has no index of the registry yet. */
 @Serializable data class CatalogAnswer(
     val total: Int = 0,
     val facets: CatalogFacets = CatalogFacets(),
-    val featured: List<CatalogItem> = emptyList(),
     val entries: List<CatalogItem> = emptyList(),
     val next: String? = null,
     val indexing: Boolean = false,

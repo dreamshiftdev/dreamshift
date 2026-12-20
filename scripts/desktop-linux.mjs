@@ -46,7 +46,9 @@ export const REPO_FILES = {
 export const archNames = (arch = process.arch) => (arch === 'arm64' ? { deb: 'arm64', rpm: 'aarch64', appimage: 'aarch64' } : { deb: 'amd64', rpm: 'x86_64', appimage: 'x86_64' });
 
 /** The packages' runtime libraries (Electron's, as its own packagers list them). */
-const DEB_DEPENDS = 'libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libgbm1, libasound2';
+// libasound2 first as libasound2t64: on Ubuntu 24.04 the bare name is virtual and apt may pick liboss4-salsa-asound2, which
+// lacks ALSA's symbols (the app then dies at start: undefined symbol snd_device_name_get_hint). Debian 12 has no t64 name.
+const DEB_DEPENDS = 'libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libgbm1, libasound2t64 | libasound2';
 const RPM_REQUIRES = 'gtk3, libnotify, nss, libXScrnSaver, libXtst, xdg-utils, at-spi2-core, libuuid, libsecret, mesa-libgbm, alsa-lib';
 
 const sh = (cmd, args, opts = {}) => {

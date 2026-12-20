@@ -498,10 +498,16 @@ function updateExe(execPath = process.execPath) {
  * there when the file there differs. Only in a Squirrel install; returns true when it wrote the file; never throws.
  * Remove after 2027-06-30 with legacyShortcuts.
  */
-function refreshInstalledIcon(iconFile, { execPath = process.execPath, exists = fs.existsSync, fsx = fs } = {}) {
+function refreshInstalledIcon(iconFile, { execPath = process.execPath, exists = fs.existsSync, fsx = fs, reg = regDisplayIcon } = {}) {
   try {
     if (!windowsIdentity(execPath, exists).installed) return false;
     const target = path.join(path.dirname(updateExe(execPath)), 'app.ico');
+    // Squirrel names the icon in the Uninstall key only when it downloads app.ico itself, and it skips that when the
+    // file is already there. A fresh install's first start (--squirrel-firstrun, before Squirrel writes the key) put
+    // the file there first, so Installed apps showed a blank icon: the key gets its DisplayIcon from here too.
+    try {
+      reg(target);
+    } catch {}
     const want = fsx.readFileSync(iconFile);
     let have = null;
     try {
@@ -516,6 +522,21 @@ function refreshInstalledIcon(iconFile, { execPath = process.execPath, exists = 
   } catch {
     return false;
   }
+}
+
+/** Squirrel's Uninstall key (its id `taskdesk`, never renamed: build-desktop.mjs). */
+const UNINSTALL_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\taskdesk';
+
+/**
+ * Names `icon` as the Uninstall key's DisplayIcon when the key has none (refreshInstalledIcon). In the background,
+ * through reg.exe: a start never waits for it, and a failure only leaves the icon as it was.
+ */
+function regDisplayIcon(icon, run = require('node:child_process').execFile) {
+  const opts = { windowsHide: true, timeout: 10_000 };
+  run('reg', ['query', UNINSTALL_KEY, '/v', 'DisplayIcon'], opts, (err) => {
+    if (!err) return;
+    run('reg', ['add', UNINSTALL_KEY, '/v', 'DisplayIcon', '/t', 'REG_SZ', '/d', icon, '/f'], opts, () => {});
+  });
 }
 
 /**
@@ -1118,4 +1139,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { buildOf, EDGE_TAG, LEGACY_UNTIL, uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, repairMissingShortcuts, refreshInstalledIcon, legacyShortcuts, removeLegacyShortcuts, pickRelease, pickMacRelease, macAssets, macFallbackChannel, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { buildOf, EDGE_TAG, LEGACY_UNTIL, uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, repairMissingShortcuts, refreshInstalledIcon, regDisplayIcon, UNINSTALL_KEY, legacyShortcuts, removeLegacyShortcuts, pickRelease, pickMacRelease, macAssets, macFallbackChannel, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
