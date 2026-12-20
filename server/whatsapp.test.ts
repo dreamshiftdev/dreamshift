@@ -90,6 +90,8 @@ test('a typed number answers the open card or picks next steps; other text is a 
   assert.deepEqual(wa.routeReply([ask], '1, 2'), { action: 'reply', body: { text: '1, 2', askId: 'q1' } });
   const done = ev({ kind: 'done', summary: 's', links: [], nextSteps: [{ label: 'X', kind: 'here' }, { label: 'Soon', kind: 'remind', at: '+1h' }, { label: 'Y', kind: 'here' }] });
   assert.deepEqual(wa.routeReply([done], '1 und 2'), { action: 'next', body: { indices: [0, 2] } });
+  // "and" as a French or Spanish person writes it
+  for (const text of ['1 et 2', '1 y 2']) assert.deepEqual(wa.routeReply([done], text), { action: 'next', body: { indices: [0, 2] } }, text);
   assert.deepEqual(wa.routeReply([done], '7'), { action: 'reply', body: { text: '7' } });
   // after the person wrote, the done card is no longer open
   assert.deepEqual(wa.routeReply([done, ev({ kind: 'user', text: 'hi', by: 'person', mode: 'continue' })], '1'), { action: 'reply', body: { text: '1' } });
