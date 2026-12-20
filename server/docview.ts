@@ -548,11 +548,15 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     const fracDigits = Math.min(3, /s\.(0+)/i.exec(bare)?.[1]?.length ?? 0);
     const step = 10 ** (3 - fracDigits);
     const ms = Math.round(Math.round(((date1904 ? v + 1462 : v) - 25569) * 86400000) / step) * step;
-    const d = new Date(ms);
+    // Excel reserves serial 60 for February 29, 1900. Before it, the two calendars differ by one day.
+    // Use the rounded instant so a time that rounds into the next day uses that day's calendar date.
+    const serialDay = Math.floor(ms / 86400000) + 25569;
+    const earlyDate = !date1904 && serialDay >= 1 && serialDay < 60;
+    const d = new Date(earlyDate ? ms + 86400000 : ms);
     if (Number.isNaN(d.getTime())) return general();
     const hasDate = /[dy]/i.test(bare) || (/m/i.test(bare) && !/[hs]/i.test(bare));
     const hasTime = /[hs]/i.test(bare);
-    const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+    const date = !date1904 && serialDay === 60 ? '1900-02-29' : `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
     const hour = d.getUTCHours();
     const hourOnly = /^\s*(hh?)\s*$/i.exec(bare);
     if (hourOnly) return pad(hour, hourOnly[1]!.length);
@@ -765,17 +769,17 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
         num = Number.isFinite(n);
         text = num ? formatNumber(n, style?.fmt ?? (style?.date ? 'yyyy-mm-dd' : undefined), date1904) : v;
       }
-      if (!text && !style?.css) continue;
+      // A formula is selectable in the formula bar even when the workbook has no cached result.
+      if (text || formula) {
+        nCols = Math.max(nCols, colIdx + 1);
+        nRows = Math.max(nRows, rowIdx + 1);
+      } else if (!style?.css) continue;
       const cls = style?.align === 'center' || style?.align === 'centerContinuous' ? 'c' : style?.align === 'right' ? 'r' : style?.align === 'left' ? 'l' : '';
       const fmt = style?.fmt ?? '';
       const isDate = !!style?.date || (/[dmyhs]/i.test(fmt.replace(/"[^"]*"|\[[^\][]*\]/g, '')) && !/^[#0.,%\sE+-]*$/.test(fmt));
       m.set(colIdx, { v: text, num: num && !cls, loc: num && !isDate, f: formula, style: style?.css || undefined, cls: [cls, style?.wrap ? 'w' : ''].filter(Boolean).join(' ') || undefined });
-      if (text) nCols = Math.max(nCols, colIdx + 1);
     }
-    if (m.size) {
-      rows.set(rowIdx, m);
-      if ([...m.values()].some((x) => x.v)) nRows = Math.max(nRows, rowIdx + 1);
-    }
+    if (m.size) rows.set(rowIdx, m);
   }
   // One budget of cell writes for all merges and column widths together: repeated or overlapping ranges cannot add up.
   let budget = MAX_ROWS * MAX_COLS;
