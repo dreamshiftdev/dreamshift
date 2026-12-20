@@ -12,6 +12,7 @@ process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 process.env.TASKDESK_MOBILE = '0';
+fs.writeFileSync(path.join(dir, 'data', 'providers.json'), JSON.stringify([{ id: 'codex', kind: 'codex', name: 'Codex', models: [] }]));
 
 const app = path.join(dir, 'app');
 fs.mkdirSync(app);
@@ -91,4 +92,18 @@ test('a failed import can retry, but concurrent imports create only one task', a
   assert.equal(results.flatMap((r) => r.imported).length, 1);
   assert.deepEqual(results.flatMap((r) => r.failed), [{ id, error: 'already in Dreamshift' }]);
   assert.equal(store.listTasks().filter((t) => t.sessionId === id).length, 1);
+});
+
+test('an archived Codex thread is brought in to start a new Codex session: Codex refuses to resume it', async () => {
+  const id = '019b0000-0000-7000-8000-000000000001';
+  const arch = path.join(dir, '.codex', 'archived_sessions');
+  fs.mkdirSync(arch, { recursive: true });
+  fs.writeFileSync(path.join(arch, `rollout-2026-12-16T02-55-01-${id}.jsonl`), [
+    line({ timestamp: at, type: 'session_meta', payload: { id, cwd: app, originator: 'codex_cli_rs' } }),
+    line({ timestamp: at, type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Fix the login bug' }] } }),
+  ].join('\n'));
+  const r = await importSessions(null, [{ from: HERE, engine: 'codex', id }]);
+  const t = getTask(r.imported[0].taskId)!;
+  assert.equal(t.provider, 'codex');
+  assert.equal(t.sessionProvider, 'codex:elsewhere');
 });

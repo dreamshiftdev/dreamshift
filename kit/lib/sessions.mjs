@@ -551,6 +551,7 @@ export async function showSession(engine, id, { home = os.homedir() } = {}) {
     const { byThread, byRollout } = codexThreads(home)
     const f = byThread.get(id) ?? [...byThread.values()].find((x) => rolloutStem(x).endsWith(id))
     r = f ? readCodex(await codexLineage(f, byRollout, codexEntries)) : null
+    if (r && f.startsWith(path.join(home, '.codex', 'archived_sessions') + path.sep)) r.meta.archived = true
   } else if (engine === 'antigravity') {
     const db = await openAgy(home)
     if (db) {

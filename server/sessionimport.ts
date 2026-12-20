@@ -152,12 +152,13 @@ async function importOne(person: string | null, pick: Pick, sources: Map<string,
   activity(task.id, 'import', head);
   for (const m of s.messages) addEvent(task.id, m.role === 'user' ? { kind: 'user', text: m.text, by: 'person', mode: 'continue' } : { kind: 'assistant', text: m.text });
   // Resumes as it is: this machine and the engine set up here. Else the place or provider differs on purpose, so the
-  // first turn hands the conversation over to a new session (runner.ts).
+  // first turn hands the conversation over to a new session (runner.ts). Codex refuses to resume a thread from its
+  // archive, so an archived one is handed over too.
   updateTask(task.id, {
     status: 'input',
     pending: null,
     sessionId: pick.id,
-    sessionProvider: provider ? provider.id : `${pick.engine}:elsewhere`,
+    sessionProvider: provider && !s.archived ? provider.id : `${pick.engine}:elsewhere`,
     sessionPlace: computer ? (pick.engine === 'claude' ? MAC_PLACE : `computer:${pick.from}`) : (task.place ?? 'mac'),
     imported: { engine: pick.engine, id: pick.id, from, at: Date.now() },
   });
