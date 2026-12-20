@@ -31,7 +31,7 @@ import { parseServerAccounts } from '../serveraccounts.ts';
 import { listPlaces } from '../places.ts';
 import { securityDone, serverSecurity } from '../serversecurity.ts';
 import { linkedServer } from '../linkedserver.ts';
-import { macGuardShown, macStatus, retryCuaInstall } from '../macchannel.ts';
+import { macGuardShown, macStatus } from '../macchannel.ts';
 import { computerLabel } from '../../web/device.ts';
 import { phoneSeen, phonesOf } from '../push.ts';
 import { summary, whatsappAvailable } from '../whatsapp.ts';
@@ -138,8 +138,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     // Computer use on the person's computer (a yes in the tour comes back here as an open item the agent installs).
     // A Mac reports Cua Driver and its two switches (info.cua); a ready one counts first.
     const cuaMacs = mac.macs.flatMap((m) => (m.online && m.info?.cua ? [m.info.cua] : []));
-    const windows = mac.macs.find((m) => m.platform === 'windows' && m.online && m.info?.cuaInstall);
-    out.cua = serverCuaState({ windows: windows?.info?.cuaInstall && { id: windows.id, status: windows.info.cuaInstall }, allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')), mac: cuaMacs.find((c) => c.accessibility && c.screenRecording) ?? cuaMacs[0] ?? null });
+    const windows = mac.macs.find((m) => m.online && m.info?.cuaFailed)?.info?.cuaFailed ?? null;
+    out.cua = serverCuaState({ windows, allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')), mac: cuaMacs.find((c) => c.accessibility && c.screenRecording) ?? cuaMacs[0] ?? null });
   } else {
     out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (Settings › Connectors: Chrome DevTools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
     // Cua Driver is not touched before the person's yes to computer use: running it (even its read-only status) makes
@@ -542,15 +542,6 @@ export function register(router: Router) {
         const id = parts[2];
         if (!isItemId(id) || !itemsFor(platform).some((i) => i.id === id)) return json(res, 404, { error: `No setup item "${id}" here.` });
         const body = await readBody(req);
-        if (id === 'cua' && body.action === 'retry-cua-install') {
-          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can retry this installation.' });
-          if (platform !== 'server' || typeof body.mac !== 'string' || !body.mac || getSettings(ctx.person).features.computerUse !== true) {
-            return json(res, 409, { error: 'Turn on Computer use and connect your Windows computer first.' });
-          }
-          const result = await retryCuaInstall(ctx.person, body.mac);
-          if (!result.ok) return json(res, 409, { error: result.error ?? 'Cua Driver could not retry. Check that Dreamshift is open on your computer.' });
-          return json(res, 200, await checklist(ctx));
-        }
         const action = String(body.action ?? 'done') as Action;
         if (!(ACTIONS as string[]).includes(action)) return json(res, 400, { error: `action: ${ACTIONS.join(', ')}` });
         const by = ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person';

@@ -19,9 +19,17 @@ struct SetupItemRow: Decodable, Equatable, Identifiable {
     /// todo | running | done | skipped | declined | na
     var state: String
     var detail: String?
-    var cuaRetry: String?
+    /// Cua Driver's next try by itself after a failed install on Windows (with `detail` saying why).
+    var retryAt: Double?
 
     var isOpen: Bool { state == "todo" || state == "running" }
+
+    /// A failed Cua Driver install on Windows (server/setupitems.ts `serverCuaState`): why, and when it tries again by itself.
+    static func cuaFailedLine(_ detail: String, _ retryAt: Double, now: Date = Date()) -> String {
+        retryAt > now.timeIntervalSince1970 * 1000
+            ? tr(detail) + " " + tr("Dreamshift tries again on its own: {when}.", ["when": RemindTime.text(retryAt)])
+            : tr(detail)
+    }
 }
 
 extension API {
@@ -29,12 +37,10 @@ extension API {
         try JSONDecoder().decode(SetupItemsPage.self, from: await send("/api/setup-items"))
     }
 
-    /// A checklist action returns the current checklist. A Cua Driver retry identifies the Windows computer.
-    func setupItem(_ id: String, _ action: String, mac: String? = nil) async throws -> SetupItemsPage {
+    /// done | skip | decline | unskip; the checklist as it is then.
+    func setupItem(_ id: String, _ action: String) async throws -> SetupItemsPage {
         let safe = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        var body = ["action": action]
-        if let mac { body["mac"] = mac }
-        return try JSONDecoder().decode(SetupItemsPage.self, from: await send("/api/setup-items/\(safe)", method: "POST", body: body))
+        return try JSONDecoder().decode(SetupItemsPage.self, from: await send("/api/setup-items/\(safe)", method: "POST", body: ["action": action]))
     }
 }
 
@@ -134,17 +140,12 @@ struct SetupChecklistSheet: View {
                     Text(tr(item.title)).font(.subheadline.weight(.semibold))
                         .foregroundStyle(item.state == "skipped" || item.state == "declined" ? Palette.inkFaint : Palette.ink)
                     if let about = item.about, !about.isEmpty { Text(tr(about)).font(.footnote).foregroundStyle(Palette.inkMuted) }
-                    if let d = item.detail, !d.isEmpty, item.state != "todo" || item.cuaRetry != nil { Text(tr(d)).font(.caption).foregroundStyle(Palette.inkFaint) }
+                    if let d = item.detail, !d.isEmpty, item.state != "todo" { Text(d).font(.caption).foregroundStyle(Palette.inkFaint) }
+                    if let d = item.detail, !d.isEmpty, item.state == "todo", let at = item.retryAt { Text(SetupItemRow.cuaFailedLine(d, at)).font(.caption).foregroundStyle(Palette.inkMuted) }
                 }
                 Spacer(minLength: 0)
             }
-            if let mac = item.cuaRetry {
-                Button { Task { await run(item.id, "retry-cua-install", mac: mac) } } label: {
-                    CapsuleLabel(tr("Try again"), primary: true, small: true)
-                }
-                .buttonStyle(PressableStyle())
-                .disabled(busy != nil)
-            } else if item.isOpen, item.id != "cua" || item.state != "running", let why = item.phone, !why.isEmpty {
+            if item.isOpen, let why = item.phone, !why.isEmpty {
                 Notice(tone: .warn) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(tr(why))
@@ -212,12 +213,12 @@ struct SetupChecklistSheet: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    private func run(_ id: String, _ act: String, mac: String? = nil) async {
+    private func run(_ id: String, _ act: String) async {
         guard busy == nil else { return }
         busy = id
         defer { busy = nil }
         do {
-            page = try await api.setupItem(id, act, mac: mac)
+            page = try await api.setupItem(id, act)
             error = nil
         } catch { self.error = error.localizedDescription }
     }

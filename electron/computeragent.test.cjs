@@ -561,36 +561,6 @@ test('awake: desktop app reports keep awake in hello and switches it on channel 
   }
 });
 
-test('Windows reports the install failure and runs one retry through its keeper', async () => {
-  const ch = await channel();
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cua-channel-'));
-  let status = 'http-403';
-  const cuaInstall = {
-    status: () => status,
-    retry: () => {
-      status = 'running';
-      agent.refresh();
-      return true;
-    },
-  };
-  const agent = a.createAgent({ server: ch.url, platform: 'windows', host: 'test-pc', home, cuaInstall });
-  agent.start();
-  try {
-    const hello = await ch.next((m) => m.t === 'hello');
-    assert.ok(hello.caps.includes('cua-install'));
-    assert.equal(hello.cuaInstall, 'http-403');
-    ch.send({ t: 'ready', id: 'pc', name: 'PC' });
-    ch.send({ t: 'retry-cua-install', id: 'retry' });
-    assert.equal((await ch.next((m) => m.t === 'guard-result' && m.id === 'retry')).ok, true);
-    agent.refresh();
-    assert.equal((await ch.next((m) => m.t === 'stats')).cuaInstall, 'running');
-  } finally {
-    agent.stop();
-    ch.close();
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-});
-
 test('a job task title cut at 200 keeps a whole emoji', () => {
   const a = require('./computeragent.cjs');
   assert.deepEqual(a.taskOf({ task: { id: 't1', title: `${'a'.repeat(199)}📅tail` } }), { id: 't1', title: 'a'.repeat(199) + '📅' });

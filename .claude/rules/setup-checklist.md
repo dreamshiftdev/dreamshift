@@ -39,6 +39,4 @@ The passwords item's card (`logins`, `agent.how`) explains in whole sentences wh
 
 The phone apps: `phone-setup` (the same first question, Create my server in a web view, the tour and the checklist on the phone).
 
-### Windows Cua Driver install failures
-
-A paired Windows desktop reports its first-install status in the computer channel's hello and stats. The setup checklist shows the failure or install in progress in the desktop app, browser and phone apps. Try again sends the paired computer's ID to `POST /api/setup-items/cua` with `retry-cua-install`. Only the person's request can retry a failed install, and the desktop still checks their Computer use setting before contacting GitHub. A local installer error stays in the desktop log. The checklist gets a fixed status, including HTTP 403 or 429 when the releases request is refused.
+A Windows desktop app whose first Cua Driver install failed sends `cuaFailed` (`{rateLimit, retryAt}`, electron/cuadriver.cjs `installStatus`) with its hello and stats while it lasts (`server/macchannel.ts`); the `cua` item then stays open with a fixed detail (GitHub's rate limit, or another failure) and `retryAt`, and every client (web `cuaFailedLine` in `web/setupItems.ts`, iPhone `SetupItemRow.cuaFailedLine`, Android `Checklist.cuaFailedLine`) shows that detail and when Dreamshift tries again by itself: the rate limit's reset (#5806), else a day after the try. No retry button: the desktop app retries on its own.

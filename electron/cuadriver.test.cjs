@@ -482,47 +482,6 @@ function world({ tamper = false, unsigned = false, releases, refuse = () => null
   };
 }
 
-test('a Windows install failure can be seen and retried without skipping consent', async () => {
-  const w = world();
-  let refused = true;
-  let consent = true;
-  let releaseRequests = 0;
-  const statuses = [];
-  const stateFile = path.join(w.dir, 'checklist.json');
-  const options = {
-    platform: 'windows', env: w.env, stateFile, now: () => NOW,
-    consent: async () => consent,
-    fetchImpl: async () => {
-      releaseRequests++;
-      return refused ? new Response(null, { status: 403 }) : Response.json([]);
-    },
-    onInstallStatus: () => statuses.push(keeper.installStatus()),
-  };
-  let keeper = c.createKeeper(options);
-  assert.equal((await keeper.check()).did, 'failed');
-  assert.deepEqual(statuses, ['running', 'http-403']);
-  keeper = c.createKeeper(options);
-  assert.equal(keeper.installStatus(), 'http-403', 'the reason survives a desktop restart');
-  await keeper.check();
-  assert.equal(releaseRequests, 1, 'the automatic check still backs off');
-
-  consent = false;
-  const denied = keeper.retryInstall();
-  assert.equal(keeper.retryInstall(), false, 'a concurrent retry is not queued');
-  await denied;
-  assert.equal(releaseRequests, 1, 'manual retry still requires the computer-use setting');
-  assert.equal(keeper.installStatus(), 'http-403');
-
-  consent = true;
-  refused = false;
-  await keeper.retryInstall();
-  assert.equal(releaseRequests, 2, 'the person can retry during the backoff');
-  assert.equal(keeper.installStatus(), 'failed', 'no suitable release is still a failed install');
-
-  fs.writeFileSync(stateFile, JSON.stringify({ checked: NOW, failed: true }));
-  assert.equal(keeper.installStatus(), 'failed', 'an older failed state still offers a retry');
-});
-
 test('a PC without the driver gets it, checked and pinned; the agent hears of it', async () => {
   const w = world();
   assert.equal(w.keeper.path(), null);
@@ -562,6 +521,17 @@ test('GitHub\'s rate limit: tried again once it resets, not the next day (#5750)
   answer = null;
   w.tick(MIN);
   assert.equal((await w.keeper.check()).did, 'installed');
+});
+
+test('a failed first install on Windows tells the setup checklist why and when it tries again', async () => {
+  let answer = { ok: false, status: 429, headers: new Headers() };
+  const w = world({ refuse: () => answer });
+  await w.keeper.check();
+  assert.deepEqual(w.keeper.installStatus(), { rateLimit: true, retryAt: NOW + 3600_000 });
+  answer = { ok: false, status: 503 };
+  w.tick(3600_000);
+  await w.keeper.check();
+  assert.deepEqual(w.keeper.installStatus(), { rateLimit: false, retryAt: NOW + 3600_000 + DAY });
 });
 
 test('an unsigned driver is never used', async () => {

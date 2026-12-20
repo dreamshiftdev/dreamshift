@@ -2274,12 +2274,11 @@ function startComputer() {
     consent: async () => cuaDriver.consented(await settingsAt(URL, meshHeaders())),
     consentEvery: 30_000,
     onChange: () => computer?.refresh(),
-    onInstallStatus: () => computer?.refresh(),
   });
   cua.start();
   computer = computerAgent.createAgent({
     cua: () => cua?.path() ?? null,
-    cuaInstall: WIN ? { status: cua.installStatus, retry: cua.retryInstall } : null,
+    cuaFailed: () => cua?.installStatus() ?? null,
     // The app's own command line (Linux; Windows carries none): the import and the kit's steps find it. Only its bin
     // folder: the wrapper there starts the app's Node by its path, and the person's own node/npm stay first.
     kitPath: BUNDLE ? [BUNDLE.bin] : [],

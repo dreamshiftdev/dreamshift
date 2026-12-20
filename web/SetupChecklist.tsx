@@ -8,7 +8,7 @@ import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
 import { Button, Dialog, IconButton, Progress, Skeleton, SkeletonRows, StatusMark } from "./ui.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
-import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, railGroups, stateLine, withBrowser } from "./setupItems.ts";
+import { SETUP_ITEMS_EVENT, cuaFailedLine, forDevice, progress, progressLine, railGroups, stateLine, withBrowser } from "./setupItems.ts";
 import { clientOs } from "./device.ts";
 import { useT } from "./i18n.ts";
 
@@ -99,10 +99,9 @@ export function SetupRail({ onOpenSection, onTerminal, flash, onHide, sheet = fa
   sheet?: boolean;
 }) {
   const tr = useT();
-  const [data, setData, load] = useSetupChecklist(4000);
+  const [data, setData] = useSetupChecklist(4000);
   const [open, setOpen] = useState<string | null>(null);
   const [star, setStar] = useState(true);
-  const [retrying, setRetrying] = useState(false);
   const items = (data?.items ?? []).filter((i) => i.state !== "na");
   const p = progress(items);
   const groups = railGroups(items);
@@ -111,22 +110,11 @@ export function SetupRail({ onOpenSection, onTerminal, flash, onHide, sheet = fa
       .setupItem(i.id, action)
       .then(setData)
       .catch((e) => flash(String((e as Error).message ?? e)));
-  const retryCuaInstall = async (mac: string) => {
-    setRetrying(true);
-    try {
-      await api.retryCuaInstall(mac);
-      load();
-    } catch (e) {
-      flash(tr((e as Error).message));
-    } finally {
-      setRetrying(false);
-    }
-  };
   const row = (i: SetupItemView) => {
     const shown = open === i.id;
     return (
       <Collapsible key={i.id} asChild open={shown} onOpenChange={(o) => setOpen(o ? i.id : null)}>
-        <li className={`sr-item st-${i.state}${shown ? " open" : ""}`} data-cua-retry={i.cuaRetry || undefined}>
+        <li className={`sr-item st-${i.state}${shown ? " open" : ""}`}>
           <div className="sr-row">
             <CollapsibleTrigger className="sr-head">
               <span className="sc-sm">
@@ -134,7 +122,6 @@ export function SetupRail({ onOpenSection, onTerminal, flash, onHide, sheet = fa
               </span>
               <b>{tr(i.title)}</b>
               {i.optional && i.state === "todo" && <span className={`sr-opt ${i.recommended ? "rec" : ""}`}>{i.recommended ? tr("recommended") : tr("optional")}</span>}
-              {i.cuaRetry && <span className="sr-opt">{tr("Failed")}</span>}
               {i.state === "running" && <span className="sr-opt">{tr("running")}</span>}
               {i.state === "skipped" && <span className="sr-opt">{tr("later")}</span>}
               {i.state === "declined" && <span className="sr-opt">{tr("not wanted")}</span>}
@@ -163,8 +150,8 @@ export function SetupRail({ onOpenSection, onTerminal, flash, onHide, sheet = fa
             {i.state !== "todo" && <p className={i.by === "agent" ? "agent" : ""}>{stateLine(i)}</p>}
             {i.state === "todo" && (
               <>
-                {i.cuaRetry && i.detail && <p role="status">{tr(i.detail)}</p>}
-                {!i.cuaRetry && i.manual.steps.length > 0 && (
+                {i.retryAt && i.detail && <p role="status">{cuaFailedLine(i.detail, i.retryAt)}</p>}
+                {i.manual.steps.length > 0 && (
                   <ol className="sc-steps">
                     {i.manual.steps.map((st) => (
                       <li key={st}>{tr(st)}</li>
@@ -172,11 +159,6 @@ export function SetupRail({ onOpenSection, onTerminal, flash, onHide, sheet = fa
                   </ol>
                 )}
                 <div className="sc-actions">
-                  {i.cuaRetry && (
-                    <Button variant="primary" size="sm" tip={tr("Retry Cua Driver installation · ⌥⇧I")} busy={retrying} onClick={() => void retryCuaInstall(i.cuaRetry!)}>
-                      {tr("Try again")}
-                    </Button>
-                  )}
                   {i.manual.terminal && (
                     <Button variant="primary" size="sm" onClick={() => {
                         // The sheet gives way to the terminal (and to a Settings page below) on a phone-width window.

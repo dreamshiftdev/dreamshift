@@ -83,7 +83,6 @@ enum InterfaceActions {
         "chat.report-bug",
         "chat.linear",
         "chat.setup-checklist",
-        "chat.setup-cua-retry",
         "chat.setup-checklist-hide",
         "side.new",
         "side.switch",

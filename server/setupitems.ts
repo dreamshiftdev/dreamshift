@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { type ManagerId, labelOf } from './pwmanagers.ts';
+import type { CuaFailed } from './macchannel.ts';
 
 export type ItemId = 'model' | 'security' | 'import' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'notify';
 export type ItemState = 'done' | 'running' | 'todo' | 'skipped' | 'declined' | 'na';
@@ -302,7 +303,7 @@ export const SETUP_ITEMS: SetupItem[] = [
         steps: [
           'Settings › Your computer › Computer use: on. The desktop app on your computer then installs Cua Driver within about a minute (on a Mac it needs an admin account, the first account of every Mac).',
           'Mac: in a terminal there, cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.',
-          'Windows: Dreamshift installs Cua Driver automatically. If installation fails, use Try again in this checklist.',
+          'Windows: the desktop app installs it by itself. If that fails, this checklist says why and when it tries again.',
           'Linux: install Cua Driver yourself (github.com/trycua/cua); the desktop app finds it.',
         ],
       },
@@ -433,7 +434,7 @@ export function sessionItems(todo: SetupItem[], o: { platform: Platform; develop
 export const isItemId = (id: string): id is ItemId => SETUP_ITEMS.some((i) => i.id === id);
 
 /** What a real check found. `na`: the prerequisite is missing here (with the reason). */
-export type Detected = { ok: boolean; detail?: string; na?: string; running?: boolean; cuaRetry?: string };
+export type Detected = { ok: boolean; detail?: string; na?: string; /** Cua Driver's next try by itself after a failed install on Windows. */ retryAt?: number };
 /** The stored part: what no check can see. */
 export type Stored = {
   skipped: Partial<Record<ItemId, number>>;
@@ -447,7 +448,7 @@ export type Stored = {
   /** When Dreamshift first saw a request from the desktop app (Electron) of this person: the `desktop` item. */
   desktopAt?: number;
 };
-export type ItemStatus = { id: ItemId; state: ItemState; by?: DoneBy; detail?: string; at?: number; cuaRetry?: string };
+export type ItemStatus = { id: ItemId; state: ItemState; by?: DoneBy; detail?: string; at?: number; retryAt?: number };
 
 /** One item's state: a passing check wins (done, by whoever marked it, else "detected"), then a mark, then "no", then a skip, then running in the background. */
 export function resolveOne(id: ItemId, det: Detected | undefined, stored: Stored): ItemStatus {
@@ -458,9 +459,8 @@ export function resolveOne(id: ItemId, det: Detected | undefined, stored: Stored
   if (stored.declined?.[id]) return { id, state: 'declined', detail: det?.detail, at: stored.declined[id] };
   if (stored.skipped[id]) return { id, state: 'skipped', detail: det?.detail, at: stored.skipped[id] };
   const run = stored.running?.[id];
-  if (det?.running) return { id, state: 'running', detail: det.detail };
-  if (run && !det?.cuaRetry) return { id, state: 'running', detail: run.note ?? det?.detail, at: run.at };
-  return { id, state: 'todo', detail: det?.detail, ...(det?.cuaRetry ? { cuaRetry: det.cuaRetry } : {}) };
+  if (run) return { id, state: 'running', detail: run.note ?? det?.detail, at: run.at };
+  return { id, state: 'todo', detail: det?.detail, ...(det?.retryAt ? { retryAt: det.retryAt } : {}) };
 }
 
 export const resolve = (items: SetupItem[], detected: Partial<Record<ItemId, Detected>>, stored: Stored): ItemStatus[] => items.map((i) => resolveOne(i.id, detected[i.id], stored));
@@ -493,20 +493,14 @@ export function messengerState(all: MessengerSeen[]): Detected {
  * a Windows PC or a Linux desktop) or the setup agent checked it there and marked it (a Mac's permissions are only
  * known on the Mac). Fixed texts only: the web translates the detail as a whole.
  */
-export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: boolean; mac?: { accessibility: boolean; screenRecording: boolean } | null; windows?: { id: string; status: import('./macchannel.ts').CuaInstallStatus } | null }): Detected {
+export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: boolean; mac?: { accessibility: boolean; screenRecording: boolean } | null; windows?: CuaFailed | null }): Detected {
   if (!o.allowed) return { ok: false, detail: 'Waiting for your yes to computer use' };
   if (!o.computer) return { ok: false, detail: 'Needs your computer: connect it to this server with the desktop app' };
   if (o.cua) return { ok: true, detail: 'Ready on your computer' };
   // A Mac says it has Cua Driver with its two macOS switches (macagent.ts `cuaHere`), not as a cap.
-  if (o.mac?.accessibility && o.mac.screenRecording) return { ok: true, detail: 'Ready on your computer' };
-  if (o.windows) {
-    if (o.windows.status === 'running') return { ok: false, running: true, detail: 'Installing Cua Driver on Windows…' };
-    const detail = o.windows.status === 'http-403' ? 'GitHub refused the Cua Driver release request (HTTP 403).'
-      : o.windows.status === 'http-429' ? 'GitHub limited Cua Driver release requests (HTTP 429).'
-      : 'Cua Driver could not be installed. Check the Dreamshift desktop log for details.';
-    return { ok: false, detail, cuaRetry: o.windows.id };
-  }
-  if (o.mac) return { ok: false, detail: 'Allow Accessibility and Screen Recording for Cua Driver on your computer' };
+  if (o.mac) return o.mac.accessibility && o.mac.screenRecording ? { ok: true, detail: 'Ready on your computer' } : { ok: false, detail: 'Allow Accessibility and Screen Recording for Cua Driver on your computer' };
+  // A Windows desktop app whose first install failed (macchannel.ts `cuaFailed`): why, and when it tries again by itself.
+  if (o.windows) return { ok: false, detail: o.windows.rateLimit ? "GitHub's rate limit stopped the Cua Driver install on your computer." : 'Cua Driver could not be installed on your computer.', retryAt: o.windows.retryAt };
   return { ok: false, detail: 'Install and allow it on your computer' };
 }
 
