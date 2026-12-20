@@ -23,7 +23,7 @@ export const DE_APP: Record<string, string> = {
   'These switches control which rows can appear in the sidebar on this device.': 'Diese Schalter legen fest, welche Zeilen auf diesem Gerät in der Seitenleiste erscheinen können.',
   'Dreamshift is up to date here': 'Dreamshift ist hier auf dem neuesten Stand',
   'This copy does not update itself: use the AppImage, or the .deb or .rpm': 'Diese Kopie aktualisiert sich nicht selbst: nutze das AppImage oder das .deb oder .rpm',
-  'This copy does not update itself: install Dreamshift with TaskdeskSetup.exe': 'Diese Kopie aktualisiert sich nicht selbst: installiere Dreamshift mit TaskdeskSetup.exe',
+  'This copy does not update itself: install Dreamshift with DreamshiftSetup.exe': 'Diese Kopie aktualisiert sich nicht selbst: installiere Dreamshift mit DreamshiftSetup.exe',
   'A new Dreamshift app is out: its download opened in your browser': 'Eine neue Dreamshift-App ist da: der Download hat sich in deinem Browser geöffnet',
   'Could not start the update': 'Update konnte nicht gestartet werden',
   'Updating Dreamshift on this computer… the new version loads in a moment': 'Dreamshift wird auf diesem Computer aktualisiert… die neue Version lädt gleich',

@@ -35,7 +35,7 @@ uname -s; uname -m
 dir=$(mktemp -d)
 # Apple silicon: arm64, Intel Macs: x64 (`uname -m` says arm64 or x86_64; under Rosetta use `sysctl -n hw.optional.arm64`)
 [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && arch=arm64 || arch=x64
-curl -fL --retry 3 -o "$dir/Taskdesk.dmg" "https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-$arch.dmg"
+curl -fL --retry 3 -o "$dir/Taskdesk.dmg" "https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-$arch.dmg"
 mnt=$(hdiutil attach -nobrowse -readonly "$dir/Taskdesk.dmg" | awk -F'\t' '/\/Volumes\//{print $NF; exit}')
 ditto "$mnt/Taskdesk.app" /Applications/Taskdesk.app   # when this is refused: ~/Applications instead
 hdiutil detach "$mnt" -quiet; rm -rf "$dir"
@@ -68,7 +68,7 @@ The desktop app runs Dreamshift on this computer too. Pick by the system:
 
   ```bash
   mkdir -p ~/Applications
-  curl -fL --retry 3 -o ~/Applications/Taskdesk.AppImage https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Taskdesk-$(uname -m).AppImage
+  curl -fL --retry 3 -o ~/Applications/Taskdesk.AppImage https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/Dreamshift-$(uname -m).AppImage
   chmod +x ~/Applications/Taskdesk.AppImage
   ```
 
@@ -79,8 +79,8 @@ Details: [SETUP.md](../SETUP.md), "Linux desktop app".
 ## 2c. Windows
 
 ```powershell
-$f = "$env:TEMP\TaskdeskSetup.exe"
-Invoke-WebRequest https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/TaskdeskSetup.exe -OutFile $f
+$f = "$env:TEMP\DreamshiftSetup.exe"
+Invoke-WebRequest https://github.com/dreamshiftdev/dreamshift/releases/download/desktop/DreamshiftSetup.exe -OutFile $f
 Start-Process $f
 ```
 

@@ -1045,7 +1045,7 @@ internal fun SecretsPage(call: SettingsCall, offline: Boolean, onBack: () -> Uni
         else if (failedMoves.isNotEmpty()) NoteRow(Note(false, tr("{n} keys could not move into the vaults yet ({names}). Dreamshift tries again at its next start; until then they work from where they were.", "n" to failedMoves.size, "names" to failedMoves.joinToString(", ") { it.name })))
         // As on the iPhone: no filter over an empty list, and one key reads in the singular.
         if (p.secrets.isNotEmpty()) Field(q, { q = it }, if (p.secrets.size == 1) tr("Filter 1 key") else tr("Filter {n} keys", "n" to p.secrets.size))
-        if (p.secrets.isEmpty() && !creating) Plain(tr("No keys yet. Agents store keys here with “taskdesk secret set”, and connectors ask for theirs."))
+        if (p.secrets.isEmpty() && !creating) Plain(tr("No keys yet. Agents store keys here with “dreamshift secret set”, and connectors ask for theirs."))
         val s = q.trim().lowercase()
         val rows = sortSecrets(p.secrets.filter { r -> s.isEmpty() || (listOf(r.name, r.title, r.service) + r.usedBy.map { it.label }).any { it.lowercase().contains(s) } })
         if (rows.isEmpty() && p.secrets.isNotEmpty()) Plain(tr("Nothing matches “{q}”.", "q" to q.trim()))
@@ -1951,5 +1951,5 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
 internal fun soloGuide(commands: List<String>): String =
     (listOf(tr("Only you use this server. To work on it as a team, an admin runs these once on the server over SSH:")) +
         commands.map { "`$it`" } +
-        tr("Your chats, settings and Claude accounts stay yours. Your agents then run as a Linux user of their own: the second line copies your repos there. Set up connectors and sign-ins again (Settings › Connectors, or `taskdesk export-to` from your computer) and connect your phone again (Settings › Environments › Add › Add phone). Then add people here.")
+        tr("Your chats, settings and Claude accounts stay yours. Your agents then run as a Linux user of their own: the second line copies your repos there. Set up connectors and sign-ins again (Settings › Connectors, or `dreamshift export-to` from your computer) and connect your phone again (Settings › Environments › Add › Add phone). Then add people here.")
         ).joinToString("\n\n")

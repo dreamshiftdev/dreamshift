@@ -812,7 +812,7 @@ export const ES_SETTINGS: Record<string, string> = {
   "New key": "Clave nueva",
   "Filter {n} keys": "Filtrar {n} claves",
   "Filter keys": "Filtrar claves",
-  "No keys yet. Agents store keys here with “taskdesk secret set”, and connectors ask for theirs.": "Aún no hay claves. Los agentes guardan claves aquí con «taskdesk secret set» y los conectores piden las suyas.",
+  "No keys yet. Agents store keys here with “dreamshift secret set”, and connectors ask for theirs.": "Aún no hay claves. Los agentes guardan claves aquí con «dreamshift secret set» y los conectores piden las suyas.",
   "Key · vault {vault}": "Clave · bóveda {vault}",
   "Add environment": "Añadir entorno",
   "This app": "Esta app",

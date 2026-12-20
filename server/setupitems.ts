@@ -50,7 +50,7 @@ function connectorsHow(): string {
 }
 
 const REL = 'github.com/dreamshiftdev/dreamshift/releases/download/desktop';
-export const DESKTOP_DOWNLOADS = `Mac: ${REL}/Taskdesk-arm64.dmg (Apple silicon) or ${REL}/Taskdesk-x64.dmg (Intel), open it and drag Dreamshift to Applications; Windows: ${REL}/TaskdeskSetup.exe; Linux: ${REL}/Taskdesk-x86_64.AppImage (arm64: ${REL}/Taskdesk-aarch64.AppImage), or the .deb / .rpm (github.com/dreamshiftdev/dreamshift/releases/tag/desktop)`;
+export const DESKTOP_DOWNLOADS = `Mac: ${REL}/Dreamshift-arm64.dmg (Apple silicon) or ${REL}/Dreamshift-x64.dmg (Intel), open it and drag Dreamshift to Applications; Windows: ${REL}/DreamshiftSetup.exe; Linux: ${REL}/Dreamshift-x86_64.AppImage (arm64: ${REL}/Dreamshift-aarch64.AppImage), or the .deb / .rpm (github.com/dreamshiftdev/dreamshift/releases/tag/desktop)`;
 
 /** The checklist, in its order: on a local install (the desktop app's own service) the model, GitHub, then the offer
  *  of a server of the person's own early, then the rest. A server has its own order (SERVER_FIRST). */

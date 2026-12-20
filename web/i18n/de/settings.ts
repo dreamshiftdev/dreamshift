@@ -830,7 +830,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "New key": "Neuer Schlüssel",
   "Filter {n} keys": "{n} Schlüssel filtern",
   "Filter keys": "Schlüssel filtern",
-  "No keys yet. Agents store keys here with “taskdesk secret set”, and connectors ask for theirs.": "Noch keine Schlüssel. Agenten speichern Schlüssel hier mit „taskdesk secret set“, und Konnektoren fragen nach ihren.",
+  "No keys yet. Agents store keys here with “dreamshift secret set”, and connectors ask for theirs.": "Noch keine Schlüssel. Agenten speichern Schlüssel hier mit „dreamshift secret set“, und Konnektoren fragen nach ihren.",
   "Key · vault {vault}": "Schlüssel · Tresor {vault}",
   "Add environment": "Umgebung hinzufügen",
   "This app": "Diese App",
