@@ -29,26 +29,18 @@ function upstreamText() {
 
 /** { host, port, auth } from "http://user:pass@host:port" or "host:port:user:pass". */
 export function parseUpstream(text) {
-  if (!text) return null;
   if (/^https?:\/\//i.test(text)) {
-    try {
-      const u = new URL(text);
-      if (!u.hostname) return null;
-      // WHATWG URL strips default ports (80 for http:, 443 for https:), leaving u.port empty.
-      const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
-      if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-      const user = decodeURIComponent(u.username);
-      const pass = decodeURIComponent(u.password);
-      return { host: u.hostname.replace(/^\[|\]$/g, ''), port, auth: user ? `${user}:${pass}` : '' };
-    } catch {
-      return null;
-    }
+    const u = new URL(text);
+    if (!u.hostname) return null;
+    const user = decodeURIComponent(u.username);
+    const pass = decodeURIComponent(u.password);
+    // URL drops a default port (http://host:80 gives u.port ''), as proxyPort in server/browserproxy.ts knows.
+    const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+    return { host: u.hostname.replace(/^\[|\]$/g, ''), port, auth: user ? `${user}:${pass}` : '' };
   }
-  const [host, portText, user, ...rest] = text.split(':');
-  if (!host || !/^\d+$/.test(portText ?? '')) return null;
-  const port = Number(portText);
-  if (port < 1 || port > 65535) return null;
-  return { host, port, auth: user ? `${user}:${rest.join(':')}` : '' };
+  const [host, port, user, ...rest] = text.split(':');
+  if (!host || !port) return null;
+  return { host, port: Number(port), auth: user ? `${user}:${rest.join(':')}` : '' };
 }
 
 export function parseListen(text) {
