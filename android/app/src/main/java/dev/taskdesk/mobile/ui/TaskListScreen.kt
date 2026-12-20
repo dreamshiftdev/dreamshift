@@ -163,7 +163,7 @@ const val OFFER_HEAD = "Waiting for you to take over"
 data class RowActions(val trailing: Pair<String, String>?, val leading: Pair<String, String>?)
 
 fun rowActionsOf(t: TaskItem, now: Double = System.currentTimeMillis().toDouble()): RowActions = RowActions(
-    trailing = if (t.status == "archived") "unarchive" to "Unarchive" else "archive" to (if (t.hasWorkflow) "To Scheduled" else "Archive"),
+    trailing = if (t.status == "archived") "unarchive" to "Unarchive" else "archive" to (if (t.isStandingBot) "Back to Bots" else if (t.hasWorkflow) "To Scheduled" else "Archive"),
     leading = when {
         (t.remindAt ?: 0.0) > now -> "unremind" to "Unremind"
         t.status != "archived" -> "remind" to "Remind 1h"

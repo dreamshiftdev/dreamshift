@@ -119,6 +119,8 @@ data class TaskItem(
 
     override val hasWorkflow: Boolean get() = !workflow?.jobs.isNullOrEmpty()
     override val isBot: Boolean get() = bot != null
+    /** A Bot of its own (not a messenger chat): Archive on it is Back to Bots and never ends it (server bots.ts backToBots). */
+    val isStandingBot: Boolean get() = bot != null && channel == null
     override val botTeam: List<String>? get() = bot?.team
     override val botManager: String? get() = bot?.manager
     override val botNotify: String? get() = bot?.notify

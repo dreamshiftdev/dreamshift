@@ -2707,7 +2707,7 @@ struct TaskChat: View {
         let id = taskId
         let s = store
         if let side = task, side.sideOf != nil { archiveSide(side); return }
-        let note = task?.isWorkflow == true ? tr("Back in Scheduled") : tr("Archived")
+        let note = task?.isStandingBot == true ? tr("Back in Bots") : task?.isWorkflow == true ? tr("Back in Scheduled") : tr("Archived")
         Haptics.decide()
         Task { await s.run(id, "archive") }
         if next != nil {
