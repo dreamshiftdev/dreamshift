@@ -98,12 +98,13 @@ export const CARD_FN = `function (req) {
     for (const k of Object.keys(map)) if (words.includes(k)) return map[k];
     // A billing address block's full name (Stripe's Address Element: "billing name").
     if (words.includes('billing') && words.includes('name')) return 'name';
-    // Any other autocomplete (tel, email, one-time-code, username, …) is not a card field.
-    if (a && a !== 'off' && a !== 'on' && !/^(section-\\S+\\s+)?(billing\\s+)?(cc-|postal-code|address-|street-address|country)/.test(a)) return null;
+    // Any other autocomplete that names what the field is (address-line2, address-level1, tel, email, organization,
+    // one-time-code, username, …) is not a card field: the field said what it is, so no guess from its words.
+    if (a && a !== 'off' && a !== 'on' && !/^(section-\\S+\\s+)?(billing\\s+)?(cc-[a-z-]+|postal-code|address-line1|street-address|country|country-name)$/.test(a)) return null;
     const t = text(e);
     // A bare "number" only inside a processor's own frame (Recurly, Braintree): on the merchant's page it may be a
-    // phone, VAT or order number.
-    if (/encryptedcardnumber|card.?number|cardnumber|cc.?num|credit.?card.?number|kartennummer/.test(t) || (inProc && /\\bnumber\\b/.test(t) && !/phone|tel|vat|order|account|tax/.test(t))) return 'number';
+    // phone, VAT or order number, and in a processor's address block an apartment or house number.
+    if (/encryptedcardnumber|card.?number|cardnumber|cc.?num|credit.?card.?number|kartennummer/.test(t) || (inProc && /\\bnumber\\b/.test(t) && !/phone|tel|vat|order|account|tax|address|line|apt|apartment|suite|unit|house|building|street|floor|flat|box|postal|zip/.test(t))) return 'number';
     if (/encryptedsecuritycode|\\bcvc\\b|\\bcvv\\b|\\bcsc\\b|security.?code|card.?code|card.?verification|prüfnummer|cvc2|cvv2/.test(t) && !/e-?mail|sms|one.?time/.test(t)) return 'cvc';
     if (/encryptedexpirymonth|exp.{0,12}month|\\bmonth\\b|\\bmonat\\b|^mm$/.test(t)) return 'expMonth';
     if (/encryptedexpiryyear|exp.{0,12}year|\\byear\\b|\\bjahr\\b|^yy(yy)?$/.test(t)) return 'expYear';
@@ -118,7 +119,9 @@ export const CARD_FN = `function (req) {
   const found = {};
   // A password input that reads like a sign-in or 2FA code is never the card's code.
   const pwOk = (e, k) => e.type !== 'password' || (k === 'cvc' && !/otp|authenticator|\\b2fa\\b|verification.?code|passcode|\\bpin\\b/.test(text(e)));
-  for (const e of fields) { const k = kindOf(e); if (k && pwOk(e, k) && !found[k]) found[k] = e; }
+  // The number and the code only go into a field that can hold them: a text-like input (never a select), long enough.
+  const fits = (e, k) => (k !== 'number' && k !== 'cvc') || (e instanceof HTMLInputElement && ['text', 'tel', 'number', 'password', 'search', ''].includes(e.type) && !(e.maxLength > 0 && e.maxLength < (k === 'number' ? 12 : 3)));
+  for (const e of fields) { const k = kindOf(e); if (k && pwOk(e, k) && fits(e, k) && !found[k]) found[k] = e; }
   const v = req.values || {};
   const digits = (s) => String(s || '').replace(/\\D/g, '');
   const yy = String(v.expYear || '').slice(-2);
@@ -133,6 +136,7 @@ export const CARD_FN = `function (req) {
     const e = found[req.kind];
     if (!e) return out;
     e.focus();
+    // Selected, so the text typed next replaces the value instead of going in front of or after it.
     if (e.select) e.select();
     out.ok = document.activeElement === e && document.hasFocus();
     return out;
@@ -205,6 +209,16 @@ export const CARD_FN = `function (req) {
   if (!out.ok) out.error = 'nofields';
   return out;
 }`;
+
+/** Empties the focused field with trusted key events: select all (the editing command, the same on every platform),
+ *  then Backspace. */
+async function clearField(cdp: CdpCaller, sessionId: string): Promise<void> {
+  const key = (p: Record<string, unknown>) => cdp.call('Input.dispatchKeyEvent', p, sessionId).catch(() => {});
+  await key({ type: 'rawKeyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, commands: ['selectAll'] });
+  await key({ type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
+  await key({ type: 'rawKeyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+  await key({ type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+}
 
 type Frame = { id: string; url: string };
 function framesOf(tree: { frame: { id: string; url: string; urlFragment?: string }; childFrames?: unknown[] }): Frame[] {
@@ -302,8 +316,9 @@ export async function fillCardTab(cdp: CdpCaller, targetId: string, req: CardReq
         // Typed in the field's own frame (its session), right after the frame said the field has the focus.
         // The focus moved into the field itself (not a click on a combobox that left it on the page), so a site's
         // keyboard shortcuts (x.com) never see these keys.
-        await cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }, w.sessionId).catch(() => {});
-        await cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }, w.sessionId).catch(() => {});
+        // Select all and delete with trusted keys first: a field that moves the caret on focus (a re-render) has lost
+        // the selection by now, and typed text would go in front of the old value ("Ann ExampleExample GmbH").
+        await clearField(cdp, w.sessionId);
         await cdp.call('Input.insertText', { text }, w.sessionId).catch(() => {});
       }
       const after = await call(w, { mode: 'check' });
