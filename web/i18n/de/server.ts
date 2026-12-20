@@ -690,9 +690,9 @@ export const DE_SERVER: Record<string, string> = {
   "Sign in with your Kiro account.": "Melde dich mit deinem Kiro-Konto an.",
   "Bring any model.": "Bring ein beliebiges Modell mit.",
   "Sign in with your Cursor plan.": "Melde dich mit deinem Cursor-Tarif an.",
-  "Sign in with Google.": "Melde dich mit Google an.",
+  "Use a Gemini API key.": "Nutze einen Gemini-API-Schlüssel.",
   "Sign in with your Copilot plan.": "Melde dich mit deinem Copilot-Tarif an.",
   "Sign in with your xAI account.": "Melde dich mit deinem xAI-Konto an.",
   "Sign in with your Meta account.": "Melde dich mit deinem Meta-Konto an.",
-  "Sign in with your Qwen account.": "Melde dich mit deinem Qwen-Konto an.",
+  "Bring a key from OpenRouter or another provider.": "Bring einen Schlüssel von OpenRouter oder einem anderen Anbieter mit.",
 };

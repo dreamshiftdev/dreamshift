@@ -38,13 +38,16 @@ export function tourChoices<E extends Entry>(entries: E[]): TourChoices<E> {
   return { plan: pick(PLAN_KINDS), pay: pick(PAY_KINDS), agents: parts, agentCount: agents.length };
 }
 
+/** Agents of a maker that now work with a key, not a sign-in (Gemini CLI: a Gemini API key; Qwen Code: a key from OpenRouter or another provider). */
+export const KEY_AGENTS = ['gemini', 'qwen-code'];
+
 /** What the footer's main button says: a sign-in names the provider; a key, a local model or an open agent goes on. */
 export type TourGo = { kind: 'signin'; name: string } | { kind: 'continue' };
 export function tourGo(e: Pick<Entry, 'kind' | 'agent' | 'label'>): TourGo {
   if (e.kind === 'claude') return { kind: 'signin', name: 'Claude' }; // i18n-ignore: a brand name
   if (e.kind === 'codex') return { kind: 'signin', name: 'ChatGPT' }; // i18n-ignore: a brand name
   if (e.kind === 'antigravity') return { kind: 'signin', name: 'Google' }; // i18n-ignore: a brand name
-  if (e.kind === 'acp' && vendorOf('acp', e.agent) !== ('open' satisfies Vendor)) return { kind: 'signin', name: e.label };
+  if (e.kind === 'acp' && vendorOf('acp', e.agent) !== ('open' satisfies Vendor) && !KEY_AGENTS.includes(e.agent ?? '')) return { kind: 'signin', name: e.label };
   return { kind: 'continue' };
 }
 

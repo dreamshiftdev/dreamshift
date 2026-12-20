@@ -616,9 +616,9 @@
   "Sign in with your Kiro account.": "Connectez-vous avec votre compte Kiro.",
   "Bring any model.": "Apportez n’importe quel modèle.",
   "Sign in with your Cursor plan.": "Connectez-vous avec votre forfait Cursor.",
-  "Sign in with Google.": "Connectez-vous avec Google.",
+  "Use a Gemini API key.": "Utilisez une clé d'API Gemini.",
   "Sign in with your Copilot plan.": "Connectez-vous avec votre forfait Copilot.",
   "Sign in with your xAI account.": "Connectez-vous avec votre compte xAI.",
   "Sign in with your Meta account.": "Connectez-vous avec votre compte Meta.",
-  "Sign in with your Qwen account.": "Connectez-vous avec votre compte Qwen."
+  "Bring a key from OpenRouter or another provider.": "Apportez une clé d'OpenRouter ou d'un autre fournisseur."
 }

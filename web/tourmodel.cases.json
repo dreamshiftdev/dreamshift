@@ -302,15 +302,6 @@
     {
       "entry": {
         "kind": "acp",
-        "agent": "qwen-code",
-        "label": "Qwen Code"
-      },
-      "kind": "signin",
-      "name": "Qwen Code"
-    },
-    {
-      "entry": {
-        "kind": "acp",
         "agent": "opencode",
         "label": "OpenCode"
       },
@@ -321,6 +312,22 @@
         "kind": "acp",
         "agent": "something-new",
         "label": "New agent"
+      },
+      "kind": "continue"
+    },
+    {
+      "entry": {
+        "kind": "acp",
+        "agent": "gemini",
+        "label": "Gemini CLI"
+      },
+      "kind": "continue"
+    },
+    {
+      "entry": {
+        "kind": "acp",
+        "agent": "qwen-code",
+        "label": "Qwen Code"
       },
       "kind": "continue"
     }

@@ -614,9 +614,9 @@
   "Sign in with your Kiro account.": "Inicia sesión con tu cuenta de Kiro.",
   "Bring any model.": "Usa cualquier modelo.",
   "Sign in with your Cursor plan.": "Inicia sesión con tu plan de Cursor.",
-  "Sign in with Google.": "Inicia sesión con Google.",
+  "Use a Gemini API key.": "Usa una clave de API de Gemini.",
   "Sign in with your Copilot plan.": "Inicia sesión con tu plan de Copilot.",
   "Sign in with your xAI account.": "Inicia sesión con tu cuenta de xAI.",
   "Sign in with your Meta account.": "Inicia sesión con tu cuenta de Meta.",
-  "Sign in with your Qwen account.": "Inicia sesión con tu cuenta de Qwen."
+  "Bring a key from OpenRouter or another provider.": "Trae una clave de OpenRouter u otro proveedor."
 }

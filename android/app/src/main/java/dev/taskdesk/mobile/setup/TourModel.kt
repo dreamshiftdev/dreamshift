@@ -66,11 +66,14 @@ object TourModel {
         data object Continue : Go()
     }
 
+    /** Agents of a maker that now work with a key, not a sign-in (web/tourmodel.ts KEY_AGENTS). */
+    val KEY_AGENTS = setOf("gemini", "qwen-code")
+
     fun go(kind: String, agent: String?, label: String): Go = when {
         kind == "claude" -> Go.Signin("Claude") // i18n-ignore: a name
         kind == "codex" -> Go.Signin("ChatGPT") // i18n-ignore: a name
         kind == "antigravity" -> Go.Signin("Google") // i18n-ignore: a name
-        kind == "acp" && vendorOf(agent) != "open" -> Go.Signin(label)
+        kind == "acp" && vendorOf(agent) != "open" && agent !in KEY_AGENTS -> Go.Signin(label)
         else -> Go.Continue
     }
 

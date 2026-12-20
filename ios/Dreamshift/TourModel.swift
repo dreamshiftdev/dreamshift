@@ -71,12 +71,15 @@ enum TourModel {
         case `continue`
     }
 
+    /// Agents of a maker that now work with a key, not a sign-in (web/tourmodel.ts KEY_AGENTS).
+    static let keyAgents: Set<String> = ["gemini", "qwen-code"]
+
     static func go(kind: String, agent: String?, label: String) -> Go {
         switch kind {
         case "claude": return .signin("Claude") // i18n-ignore: a name
         case "codex": return .signin("ChatGPT") // i18n-ignore: a name
         case "antigravity": return .signin("Google") // i18n-ignore: a name
-        case "acp" where vendorOf(agent) != "open": return .signin(label)
+        case "acp" where vendorOf(agent) != "open" && !keyAgents.contains(agent ?? ""): return .signin(label)
         default: return .continue
         }
     }
