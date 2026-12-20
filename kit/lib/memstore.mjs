@@ -110,7 +110,9 @@ export function parseNote(text) {
     if (top) {
       const v = unquote(top[2])
       last = v === '' || /^["']/.test(top[2].trim()) ? null : top[1]
-      if (v === '') {
+      // Only a line with no value at all starts a block: `description: ""` is an empty value, and read as a block it
+      // became {} (a save then wrote "[object Object]").
+      if (top[2].trim() === '') {
         block = top[1]
         meta[block] = meta[block] ?? {}
       } else {

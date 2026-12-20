@@ -60,6 +60,12 @@ test('a backslash reads back as it was saved, so saving a note as read never dou
   assert.equal(parseNote('---\nname: x\ndescription: "C:\\Users\\x"\n---\nB').meta.description, 'C:\\Users\\x')
 })
 
+test('an explicitly empty quoted value is "", not the start of a block', () => {
+  // Claude Code's own notes can write description: ""; read as a block it became {} and a save made it "[object Object]".
+  const { meta } = parseNote('---\nname: x\ndescription: ""\nmetadata:\n  type: user\n  source: ""\n---\nB');
+  assert.deepEqual([meta.description, meta.source], ['', '']);
+})
+
 test('save: creates a note and its index line; the same name updates; the Why goes in', () => {
   const { store } = fresh()
   const r = store.save(fb, { now: Date.parse('2026-12-07T10:00:00Z') })
