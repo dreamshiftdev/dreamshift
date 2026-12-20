@@ -29,16 +29,26 @@ function upstreamText() {
 
 /** { host, port, auth } from "http://user:pass@host:port" or "host:port:user:pass". */
 export function parseUpstream(text) {
+  if (!text) return null;
   if (/^https?:\/\//i.test(text)) {
-    const u = new URL(text);
-    if (!u.hostname || !u.port) return null;
-    const user = decodeURIComponent(u.username);
-    const pass = decodeURIComponent(u.password);
-    return { host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port), auth: user ? `${user}:${pass}` : '' };
+    try {
+      const u = new URL(text);
+      if (!u.hostname) return null;
+      // WHATWG URL strips default ports (80 for http:, 443 for https:), leaving u.port empty.
+      const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+      const user = decodeURIComponent(u.username);
+      const pass = decodeURIComponent(u.password);
+      return { host: u.hostname.replace(/^\[|\]$/g, ''), port, auth: user ? `${user}:${pass}` : '' };
+    } catch {
+      return null;
+    }
   }
-  const [host, port, user, ...rest] = text.split(':');
-  if (!host || !port) return null;
-  return { host, port: Number(port), auth: user ? `${user}:${rest.join(':')}` : '' };
+  const [host, portText, user, ...rest] = text.split(':');
+  if (!host || !/^\d+$/.test(portText ?? '')) return null;
+  const port = Number(portText);
+  if (port < 1 || port > 65535) return null;
+  return { host, port, auth: user ? `${user}:${rest.join(':')}` : '' };
 }
 
 export function parseListen(text) {
