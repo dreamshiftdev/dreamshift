@@ -486,6 +486,89 @@ struct CapsuleLabel: View {
     }
 }
 
+/// The buttons at the foot of every card (question, done, stack, pages; docs/cards.md "Card buttons"): the system's
+/// own bordered capsule in the regular size, so they look and feel like any iOS app's (Dynamic Type, dark mode,
+/// press and hover come from the system). `primary` is the card's one main action (`.borderedProminent`, ink);
+/// every other one is `.bordered`. Medium weight keeps a card's foot light. `wide` lets the label fill its column
+/// (CardFootGrid).
+struct CardFootStyle: ViewModifier {
+    var primary = false
+    var small = false
+
+    func body(content: Content) -> some View {
+        Group {
+            if primary {
+                content.buttonStyle(.borderedProminent).foregroundStyle(Palette.onInk) // design-lint: allow the one shared card foot style, the system button on purpose (docs/cards.md "Card buttons")
+            } else {
+                content.buttonStyle(.bordered).foregroundStyle(Palette.ink)
+            }
+        }
+        .tint(Palette.ink)
+        .buttonBorderShape(.capsule)
+        .controlSize(small ? .small : .regular)
+        .font(small ? .footnote.weight(.medium) : .subheadline.weight(.medium))
+    }
+}
+
+extension View {
+    /// A card foot button (CardFootStyle).
+    func cardFoot(primary: Bool = false, small: Bool = false) -> some View { modifier(CardFootStyle(primary: primary, small: small)) }
+}
+
+/// A card foot button's label: an optional SF Symbol and the text, filling its column so buttons in a row are the
+/// same width.
+struct CardFootLabel: View {
+    let text: String
+    var icon: String? = nil
+
+    init(_ text: String, icon: String? = nil) {
+        self.text = text
+        self.icon = icon
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let icon { Image(systemName: icon).imageScale(.small) }
+            Text(text).lineLimit(1).minimumScaleFactor(0.85)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// The foot of a card: its buttons in a calm grid under a line. Two side by side at the same width; a third goes
+/// below them across the whole width (Start · Archive, then Question or instructions). One fills the width. With
+/// large text the row turns into a column.
+struct CardFootGrid<Content: View>: View {
+    /// The line above the buttons (off where the card draws its own, the decision stack).
+    var line = true
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        _VariadicView.Tree(CardFootGridLayout()) { content() }
+            .frame(maxWidth: .infinity)
+            .padding(.top, line ? 10 : 0)
+            .overlay(alignment: .top) { if line { CardRowLine() } }
+    }
+}
+
+private struct CardFootGridLayout: _VariadicView_MultiViewRoot {
+    @Environment(\.dynamicTypeSize) private var type
+
+    @ViewBuilder func body(children: _VariadicView.Children) -> some View {
+        let column = type.isAccessibilitySize
+        let rows: [[_VariadicView.Children.Element]] = column
+            ? children.map { [$0] }
+            : stride(from: 0, to: children.count, by: 2).map { Array(children[$0..<min($0 + 2, children.count)]) }
+        VStack(spacing: 8) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 8) {
+                    ForEach(row) { $0 }
+                }
+            }
+        }
+    }
+}
+
 /// Two or more actions side by side inside a row or a card (Delete · Send, Cancel · Remove, Open · Copy link · Stop):
 /// each one its own capsule. The app's tint is ink, so a plain (`.borderless`) text button looks exactly like a label,
 /// and two of them next to each other read as one line of text. Settings rows with more than one action use a Menu

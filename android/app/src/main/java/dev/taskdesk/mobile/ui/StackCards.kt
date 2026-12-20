@@ -539,17 +539,10 @@ private fun StackFoot(
 ) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(
-                onClick = onTarget,
-                modifier = if (targetHere) Modifier.border(1.dp, p.ink, RoundedCornerShape(50)) else Modifier,
-            ) {
-                Text(if (monitorMode) tr("Question on the stack") else tr("Question or instructions"))
-            }
-            if (!monitorMode && waits) OutlinedButton(onClick = onSkip, enabled = !busy) { Text(tr("Skip")) }
-            if (undo != null) OutlinedButton(onClick = onUndo, enabled = undoEnabled) {
-                Text(if (undo == "undo") tr("Change answer") else tr("Ask to undo"))
-            }
+        CardFootRow {
+            CardButton(if (monitorMode) tr("Question on the stack") else tr("Question or instructions"), onTarget, picked = targetHere)
+            if (!monitorMode && waits) CardButton(tr("Skip"), onSkip, enabled = !busy)
+            if (undo != null) CardButton(if (undo == "undo") tr("Change answer") else tr("Ask to undo"), onUndo, enabled = undoEnabled)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
             IconButton(onClick = { onNavigate(-1) }, modifier = Modifier.size(36.dp)) { // design-lint: allow 36 dp arrows beside the tiles, the same size on every app

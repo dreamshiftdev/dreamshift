@@ -556,23 +556,22 @@ struct StackDockCard: View {
     /// Centred under the card: the actions, the tiles between ← and →, and one line of status.
     private var foot: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Button(monitorMode ? tr("Question on the stack") : tr("Question or instructions")) { openTarget(nil) }
-                    .buttonStyle(.bordered)
+            CardFootGrid(line: false) {
+                Button { openTarget(nil) } label: { CardFootLabel(monitorMode ? tr("Question on the stack") : tr("Question or instructions")) }
+                    .cardFoot()
                     .accessibilityAddTraits(target == key(shownId) ? .isSelected : [])
                     .accessibilityHint(tr("Type it in the reply box; an option or Skip takes it along"))
                 if !monitorMode, let c = card, Stacks.waiting(c) {
-                    Button(tr("Skip")) { skip() }
-                        .buttonStyle(.bordered)
+                    Button { skip() } label: { CardFootLabel(tr("Skip")) }
+                        .cardFoot()
                         .disabled(inFlight.contains(c.id))
                 }
                 if decidedView, let c = card, let kind = Stacks.undoKind(c) {
-                    Button(kind == "undo" ? tr("Change answer") : tr("Ask to undo")) { Task { _ = await takeBack(c) } }
-                        .buttonStyle(.bordered)
+                    Button { Task { _ = await takeBack(c) } } label: { CardFootLabel(kind == "undo" ? tr("Change answer") : tr("Ask to undo")) }
+                        .cardFoot()
                         .disabled(undoing == c.id || Stacks.decisionPhase(c, inFlight: inFlight) == "saving")
                 }
             }
-            .font(.subheadline.weight(.semibold))
             HStack(spacing: 4) {
                 navButton("chevron.left", label: tr("Previous card")) { navigate(-1) }
                 tiles
