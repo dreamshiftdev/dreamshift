@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { compileFunction } = require('node:vm');
-const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, repairMissingShortcuts, refreshInstalledIcon, legacyShortcuts, removeLegacyShortcuts, pickRelease, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, repairMissingShortcuts, refreshInstalledIcon, regDisplayIcon, UNINSTALL_KEY, legacyShortcuts, removeLegacyShortcuts, pickRelease, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('Windows installer hooks exit before loading normal desktop modules', () => {
   const main = compileFunction(fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8'), ['require', 'process']);
@@ -965,20 +965,49 @@ test('refreshInstalledIcon: an install from before the rename gets Dreamshift.ic
     fs.writeFileSync(icon, 'dreamshift');
     const target = path.join(install, 'app.ico');
     fs.writeFileSync(target, 'taskdesk ring');
-    assert.equal(refreshInstalledIcon(icon, { execPath: exe }), true);
+    const named = [];
+    const reg = (p) => named.push(p);
+    assert.equal(refreshInstalledIcon(icon, { execPath: exe, reg }), true);
     assert.equal(fs.readFileSync(target, 'utf8'), 'dreamshift');
     // Already the same: nothing is written again.
-    assert.equal(refreshInstalledIcon(icon, { execPath: exe }), false);
+    assert.equal(refreshInstalledIcon(icon, { execPath: exe, reg }), false);
+    // The Uninstall key is asked to name app.ico on every start of the install, also when the file was right.
+    assert.deepEqual(named, [target, target]);
     // No temp file is left behind.
     assert.deepEqual(fs.readdirSync(install).sort(), ['Update.exe', 'app-0.6.328', 'app.ico']);
     // The zip (no Update.exe next to it) has no Installed apps entry: nothing is written.
     const zipExe = path.join(root, 'zip', 'app-0.6.328', 'Taskdesk.exe');
     fs.mkdirSync(path.dirname(zipExe), { recursive: true });
-    assert.equal(refreshInstalledIcon(icon, { execPath: zipExe }), false);
+    assert.equal(refreshInstalledIcon(icon, { execPath: zipExe, reg }), false);
     assert.equal(fs.existsSync(path.join(root, 'zip', 'app.ico')), false);
+    assert.equal(named.length, 2);
     // A missing icon file never throws.
-    assert.equal(refreshInstalledIcon(path.join(root, 'nope.ico'), { execPath: exe }), false);
+    assert.equal(refreshInstalledIcon(path.join(root, 'nope.ico'), { execPath: exe, reg }), false);
+    // A reg.exe that throws never stops the start either.
+    assert.equal(refreshInstalledIcon(icon, { execPath: exe, reg: () => { throw new Error('no reg.exe'); } }), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('regDisplayIcon: a fresh install whose first start wrote app.ico before Squirrel still gets its Installed apps icon', () => {
+  const calls = [];
+  const fake = (has) => (cmd, args, opts, cb) => {
+    calls.push([cmd, ...args]);
+    assert.equal(opts.windowsHide, true);
+    cb(args[0] === 'query' && !has ? new Error('ERROR: The system was unable to find the specified registry key or value.') : null);
+  };
+  const ico = 'C:\\Users\\alex\\AppData\\Local\\taskdesk\\app.ico';
+  // Squirrel skipped DisplayIcon: it is added.
+  regDisplayIcon(ico, fake(false));
+  assert.deepEqual(calls, [
+    ['reg', 'query', UNINSTALL_KEY, '/v', 'DisplayIcon'],
+    ['reg', 'add', UNINSTALL_KEY, '/v', 'DisplayIcon', '/t', 'REG_SZ', '/d', ico, '/f'],
+  ]);
+  // The key already names one: it is left alone.
+  calls.length = 0;
+  regDisplayIcon(ico, fake(true));
+  assert.deepEqual(calls, [['reg', 'query', UNINSTALL_KEY, '/v', 'DisplayIcon']]);
+  // Squirrel's id, never the product name.
+  assert.match(UNINSTALL_KEY, /\\Uninstall\\taskdesk$/);
 });
