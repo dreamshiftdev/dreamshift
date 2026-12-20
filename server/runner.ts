@@ -5790,6 +5790,9 @@ export function syncSubStep(taskId: string, a: Subagent, steps: Map<string, stri
 function trackSubagents(taskId: string, m: SDKMessage, run: Run) {
   if (m.type !== 'system') return;
   if (m.subtype === 'task_started') {
+    // An older Claude Code (a person's own, on their computer) sends no background_tasks_changed: its job counts from
+    // here, or the input closes while it runs (#3455). settleLive takes it out; a list, where one comes, replaces it.
+    if (!m.ambient && !m.skip_transcript && m.is_backgrounded !== false) run.live.add(m.task_id);
     if (!m.task_type || !AGENT_TASKS.has(m.task_type) || m.ambient) return;
     const list = (getTask(taskId)?.subagents ?? []).filter((a) => a.id !== m.task_id);
     const added: Subagent = {
