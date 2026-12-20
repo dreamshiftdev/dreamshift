@@ -26,7 +26,7 @@ New mail uses the same recipient separators for address parsing, contact suggest
 
 A mail header's encoded words (`decodeWords` in `kit/lib/inboxsync.mjs`) read as one run of bytes when they stand next to each other in the same charset: mailers split a long subject or name inside a letter, which word by word would read as "Gr��ße". Test `decodeWords` in `kit/test/inboxsync.test.mjs`.
 
-Inbox search previews (`snippetOf` in `web/inboxsearch.ts`) use both ends of the first match in the original message. Keep the whole match in view when it fits, even inside a long URL. See `web/inboxsearch.test.ts`.
+Inbox search previews (`snippetOf` in `web/inboxsearch.ts`) use the first highlighted range and `clip` to avoid splitting emoji. Narrow lists put the matching preview under the subject. See `web/inboxsearch.test.ts` and `web/css/inbox-search.css`.
 
 Inbox search's from:/to: (`personHas` in `web/inboxsearch.ts`): a bare domain matches only an address's own domain or a subdomain of it (#3169), and a value shaped like a domain also matches an address's whole local part when the person's name there has its words (`namedLocalPart`: from:jane.doe finds "Jane Doe" <jane.doe@example.com>; github.com@evil.example is not from:github.com). Tests in `web/inboxsearch.test.ts`.
 

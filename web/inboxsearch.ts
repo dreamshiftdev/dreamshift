@@ -7,7 +7,8 @@
 // in:inbox, in:done (in:archive), in:later (in:snoozed), in:anywhere. A value may be quoted: from:"Jane Weber".
 // Gmail's other operators (after:, label:, …) are left to Gmail's own search of the whole mailbox.
 import type { InboxMessage, InboxThread } from "./inbox-rules.ts";
-import { fold, foldMap, hitParts } from "./search.ts";
+import { clip } from "./imagerefs.ts";
+import { fold, highlight as hitRanges, hitParts } from "./search.ts";
 
 export type InboxSearch = {
   /** Plain words and phrases, normalized (norm). */
@@ -179,28 +180,16 @@ export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], wid
   if (!words.length) return null;
   for (const m of [...t.messages].reverse()) {
     const text = m.text.replace(/\s+/g, " ").trim();
-    const map = foldMap(text);
-    let at = text.length;
-    let end = 0;
-    for (const word of words) {
-      if (!word) continue;
-      const i = map.text.indexOf(word);
-      if (i < 0) continue;
-      const start = map.from[i];
-      const stop = map.to[i + word.length - 1];
-      if (start < at || (start === at && stop > end)) {
-        at = start;
-        end = stop;
-      }
-    }
-    if (!end) continue;
-    let start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
-    // Keep the whole match. Inside a long URL even the nearest space can be too far back.
-    if (end > start + width) {
+    const first = hitRanges(text, words)[0];
+    if (!first) continue;
+    const [at, end] = first;
+    // The row can be much narrower than the 160-character snippet. Keep a word or two before the hit.
+    let start = at > 16 ? text.lastIndexOf(" ", at - 8) + 1 : 0;
+    if (at - start > 16 || end > start + width) {
       start = text.lastIndexOf(" ", at) + 1;
-      if (end > start + width) start = at;
+      if (at - start > 16 || end > start + width) start = at;
     }
-    return (start > 0 ? "…" : "") + text.slice(start, start + width);
+    return (start > 0 ? "…" : "") + clip(text.slice(start), width);
   }
   return null;
 }
