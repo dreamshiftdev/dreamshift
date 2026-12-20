@@ -62,7 +62,8 @@ const store = {
 export { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY } from "./issues.ts";
 export { PriorityIcon } from "./PriorityIcon.tsx";
 import { PriorityIcon } from "./PriorityIcon.tsx";
-import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY } from "./issues.ts";
+import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, TODOS_BLOCKERS, blockState, byIdOf, waitsFor, type Blocking } from "./issues.ts";
+import { BlockedBy, WaitChip } from "./IssueBlockers.tsx";
 
 const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
 const DAY = 86_400_000;
@@ -360,10 +361,18 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
       else (setListBy(g), setView("list"));
     };
     const disp = () => setOrderOpen(true);
+    const blockers = () => {
+      const id = keyState.current.sel ?? keyState.current.order[0];
+      if (!id) return;
+      setSel(id);
+      setOpen(id);
+      setBlockerAsk((n) => n + 1);
+    };
+    window.addEventListener(TODOS_BLOCKERS, blockers);
     window.addEventListener(TODOS_ORDER, order);
     window.addEventListener(TODOS_GROUP, grp);
     window.addEventListener(TODOS_DISPLAY, disp);
-    return () => (window.removeEventListener(TODOS_ORDER, order), window.removeEventListener(TODOS_GROUP, grp), window.removeEventListener(TODOS_DISPLAY, disp));
+    return () => (window.removeEventListener(TODOS_BLOCKERS, blockers), window.removeEventListener(TODOS_ORDER, order), window.removeEventListener(TODOS_GROUP, grp), window.removeEventListener(TODOS_DISPLAY, disp));
   }, []);
 
   const me = data?.me ?? "me";
@@ -373,6 +382,15 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
   const groups = data?.groups ?? [];
   const byTaskId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const taskOf = useCallback((id?: string) => (id ? byTaskId.get(id) : undefined), [byTaskId]);
+  /** Blocked by (docs/todos.md): every to-do by id, for "Waits for TAS-9" and the picker. */
+  const blocking = useMemo(() => byIdOf<Blocking & Issue>(data?.issues ?? []), [data]);
+  const waiting = useCallback((i: Issue) => blockState(i, blocking) === "waiting", [blocking]);
+  /** The details' Blocked by field (B, ⌘K "To-dos: blocked by…"): opens the details of the selected to-do and focuses it. */
+  const blockerField = useRef<HTMLInputElement | null>(null);
+  const [blockerAsk, setBlockerAsk] = useState(0);
+  useEffect(() => {
+    if (blockerAsk) setTimeout(() => blockerField.current?.focus(), 0);
+  }, [blockerAsk]);
 
   /** Change an issue at once on screen, then on the server; on an error load the truth again. */
   const edit = useCallback(
@@ -427,6 +445,12 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
   const handOff = useCallback(
     (i: Issue) => {
       if (handing) return;
+      // Blocked by: an agent starts it by itself once every blocker is done (server/issues.ts `checkWaiting`); again: not.
+      if (waiting(i)) {
+        void edit(i, { agentWhenReady: !i.agentWhenReady });
+        flash(i.agentWhenReady ? tr("“{text}” no longer starts by itself", { text: clip(i.text, 40) }) : tr("An agent starts “{text}” when {keys} is done", { text: clip(i.text, 40), keys: waitsFor(i, blocking).join(", ") }), { undo: true });
+        return;
+      }
       setHanding(i.id);
       undoable(
         tr("Handed “{text}” to an agent", { text: clip(i.text, 40) }),
@@ -444,7 +468,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         .catch((e: Error) => flash(e.message))
         .finally(() => setHanding(null));
     },
-    [handing, flash, load, onOpenTask, tr],
+    [handing, flash, load, onOpenTask, tr, waiting, edit, blocking],
   );
   /** The agent's task of a to-do while it still runs (not archived). */
   const liveAgent = (i: Issue) => {
@@ -690,6 +714,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
       if (!i) return;
       if (k === "Enter") return take(), setOpen(i.id);
       if (k === "x") return take(), check(i);
+      if (k === "b") return take(), setOpen(i.id), setBlockerAsk((n) => n + 1);
       if (k === "a" && i.status !== "done" && i.status !== "canceled") {
         take();
         const t = keyState.current.liveAgent(i);
@@ -795,6 +820,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
           {shows("assignee") && <Avatar who={i.assignee} people={people} task={t} />}
         </div>
         <div className="is-card-title"><Highlight text={i.text} query={q} /></div>
+        <WaitChip issue={i} by={blocking} />
         {i.assignee === "agent" && t && i.status !== "done" && (
           <div className="is-card-now">
             <AgentState task={t} />
@@ -1036,6 +1062,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
           </DropdownMenu>
         )}
         <span className="is-row-title"><Highlight text={i.text} query={q} /></span>
+        <WaitChip issue={i} by={blocking} />
         {i.assignee === "agent" && t && i.status !== "done" && <AgentState task={t} />}
         <span className="is-row-meta">
           {i.priority > 0 && shows("priority") && <PriorityIcon p={i.priority} />}
@@ -1144,6 +1171,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
           <I.check />
         </button>
         <span className="is-row-title"><Highlight text={i.text} query={q} /></span>
+        <WaitChip issue={i} by={blocking} />
         {agent && !closed && <AgentState task={agent} />}
         {group === "all" && (
           <span className="is-col-group">
@@ -1176,8 +1204,9 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
               <IconButton
                 size="sm"
                 disabled={handing === i.id}
+                className={i.agentWhenReady ? "on" : undefined}
                 label={tr("Let an agent do it")}
-                tip={tr("Let an agent do it: a new chat does this to-do and ticks it · A")}
+                tip={waiting(i) ? (i.agentWhenReady ? tr("An agent starts it when {keys} is done: click to undo · A", { keys: waitsFor(i, blocking).join(", ") }) : tr("Let an agent do it when {keys} is done · A", { keys: waitsFor(i, blocking).join(", ") })) : tr("Let an agent do it: a new chat does this to-do and ticks it · A")}
                 onClick={(e) => {
                   e.stopPropagation();
                   handOff(i);
@@ -1332,6 +1361,8 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
             onDelete={() => remove(current)}
             onHandOff={() => handOff(current)}
             handing={handing === current.id}
+            blocking={blocking}
+            blockerField={blockerField}
             onClose={() => setOpen(null)}
             onReload={load}
             flash={flash}
@@ -1433,6 +1464,8 @@ function optimistic(i: Issue, f: IssueFields): Issue {
   if (f.due !== undefined) n.due = f.due ?? undefined;
   if (f.remind) n.remind = f.remind;
   if (f.order !== undefined) n.order = f.order;
+  if (f.blockedBy) n.blockedBy = f.blockedBy.length ? f.blockedBy : undefined;
+  if (f.agentWhenReady !== undefined) n.agentWhenReady = f.agentWhenReady || undefined;
   return n;
 }
 
@@ -1638,6 +1671,8 @@ function Detail({
   onDelete,
   onHandOff,
   handing,
+  blocking,
+  blockerField,
   onClose,
   onReload,
   flash,
@@ -1656,6 +1691,9 @@ function Detail({
   /** Let an agent do it: a new task does this to-do and ticks it. */
   onHandOff: () => void;
   handing: boolean;
+  /** Every to-do by id (Blocked by) and the picker's field (B focuses it). */
+  blocking: Map<string, Blocking & Issue>;
+  blockerField: React.RefObject<HTMLInputElement | null>;
   onClose: () => void;
   onReload: () => void;
   flash: (m: string, o?: { undo?: boolean }) => void;
@@ -1811,6 +1849,9 @@ function Detail({
               }}
             />
           </Prop>}
+          <Prop label={tr("Waits for")} wrap>
+            <BlockedBy issue={i} all={data.issues} by={blocking} onChange={(ids) => void onEdit({ blockedBy: ids })} fieldRef={blockerField} />
+          </Prop>
           <Prop label={tr("Due")}>
             <DatePick value={dueDay} onChange={(d) => setDue(d, d ? dueTime : "")} ariaLabel="Due day" placeholder={tr("No due date")} />
             {dueDay && <TimePick value={dueTime} onChange={(t) => setDue(dueDay, t)} ariaLabel="Due time" />}
@@ -1840,6 +1881,16 @@ function Detail({
               <Button size="sm" onClick={() => onOpenTask(task)}>
                 {tr("Open the chat")}
               </Button>
+            </>
+          ) : i.status !== "done" && i.status !== "canceled" && blockState(i, blocking) === "waiting" ? (
+            // Blocked by: the agent starts by itself once every blocker is done.
+            <>
+              <div className="is-session-head">{i.agentWhenReady || i.assignee === "agent" ? tr("An agent starts it when {keys} is done", { keys: waitsFor(i, blocking).join(", ") }) : tr("Waits for {keys}", { keys: waitsFor(i, blocking).join(", ") })}</div>
+              {i.assignee !== "agent" && (
+                <Button size="sm" icon={i.agentWhenReady ? <I.close /> : <I.play />} disabled={handing} onClick={onHandOff} tip={i.agentWhenReady ? tr("Don't start it by itself · A") : tr("An agent starts it by itself once the rest is done · A")}>
+                  {i.agentWhenReady ? tr("Don't start it by itself") : tr("Let an agent do it when ready")}
+                </Button>
+              )}
             </>
           ) : i.status !== "done" && i.status !== "canceled" ? (
             <Button size="sm" icon={<I.play />} disabled={handing} onClick={onHandOff} tip={tr("A new chat does this to-do and ticks it · A")}>
