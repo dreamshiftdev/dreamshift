@@ -220,7 +220,7 @@ struct DockAskCard: View {
                 Markdown(text: c, card: true).font(.subheadline).foregroundStyle(Palette.inkMuted)
             }
             if !fields.isEmpty, answer != nil {
-                CardForm(fields: fields, values: fieldValues, at: target == key ? targetField : nil, hasOptions: !options.isEmpty,
+                CardForm(fields: fields, values: $fieldValues, at: target == key ? targetField : nil, hasOptions: !options.isEmpty,
                          point: { i in point(i, focus: false) }, send: { sendFields(fieldValues) },
                          cardId: event.id, typing: typing, micShown: micShown, api: api,
                          edit: { i, text in setField(i, text) }, dictated: { i, said in appendDictated(i, said) })
@@ -1458,7 +1458,10 @@ enum DockRules {
 /// without options gets Send under the fields. The message says "label: value" per line (CardParts.fieldsReply).
 struct CardForm: View {
     let fields: [CardFieldItem]
-    let values: [String]
+    /// The card's values (DockAskCard's state), read through the binding: a field's text binding must read what it just
+    /// wrote. A copy handed down at the last build was older than the text field after quick keys, and SwiftUI put that
+    /// older text back into the field before the card built again ("ACME-71" became "ACME-"). Written only through `edit`.
+    @Binding var values: [String]
     /// The field the reply box writes now, nil when it points elsewhere.
     let at: Int?
     let hasOptions: Bool
