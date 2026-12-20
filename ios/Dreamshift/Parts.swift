@@ -535,9 +535,9 @@ struct CardFootLabel: View {
     }
 }
 
-/// The foot of a card: its buttons in a calm grid under a line. Two side by side at the same width when both labels
-/// fit in half the width; a third goes below them across the whole width (Start · Archive, then Question or
-/// instructions). When a label does not fit in half (a long label, large text) every button gets its own row.
+/// The foot of a card: its buttons in a calm grid under a line. Two side by side (Start · Archive, Question or
+/// instructions · Skip); a third goes below them across the whole width. A pair that does not fit side by side (a
+/// long label, large text) takes a row each.
 struct CardFootGrid<Content: View>: View {
     /// The line above the buttons (off where the card draws its own, the decision stack).
     var line = true
@@ -551,33 +551,38 @@ struct CardFootGrid<Content: View>: View {
     }
 }
 
-/// CardFootGrid's layout: two columns when every button's own width fits in half, else one; a lone last button spans
-/// the row.
+/// CardFootGrid's layout: the buttons two by two; a pair shares a row when both fit side by side (the same width when
+/// each fits in half, else each its own width and the rest shared), else each gets its own row; a lone last button
+/// spans the row.
 struct CardFootLayout: Layout {
     var spacing: CGFloat = 8
 
-    private func columns(_ width: CGFloat, _ subviews: Subviews) -> Int {
-        guard subviews.count > 1, width.isFinite else { return 1 }
-        let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
-        return widest * 2 + spacing <= width ? 2 : 1
-    }
-
     private func frames(_ width: CGFloat, _ subviews: Subviews) -> [CGRect] {
-        let cols = columns(width, subviews)
-        let cell = cols == 2 ? (width - spacing) / 2 : width
-        var out: [CGRect] = []
-        var y: CGFloat = 0
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        var rows: [[(Int, CGFloat, CGFloat)]] = []  // (index, x, width)
         var i = 0
         while i < subviews.count {
-            let pair = cols == 2 && i + 1 < subviews.count
-            let items = pair ? [i, i + 1] : [i]
-            let w = pair ? cell : width
-            let h = items.map { subviews[$0].sizeThatFits(ProposedViewSize(width: w, height: nil)).height }.max() ?? 0
-            for k in items.indices {
-                out.append(CGRect(x: CGFloat(k) * (cell + spacing), y: y, width: w, height: h))
+            if i + 1 < subviews.count, width.isFinite, ideal[i] + ideal[i + 1] + spacing <= width {
+                let half = (width - spacing) / 2
+                let w0: CGFloat
+                if max(ideal[i], ideal[i + 1]) <= half {
+                    w0 = half
+                } else {
+                    w0 = ideal[i] + (width - spacing - ideal[i] - ideal[i + 1]) / 2
+                }
+                rows.append([(i, 0, w0), (i + 1, w0 + spacing, width - spacing - w0)])
+                i += 2
+            } else {
+                rows.append([(i, 0, width)])
+                i += 1
             }
+        }
+        var out = [CGRect](repeating: .zero, count: subviews.count)
+        var y: CGFloat = 0
+        for row in rows {
+            let h = row.map { subviews[$0.0].sizeThatFits(ProposedViewSize(width: $0.2, height: nil)).height }.max() ?? 0
+            for (idx, x, w) in row { out[idx] = CGRect(x: x, y: y, width: w, height: h) }
             y += h + spacing
-            i += items.count
         }
         return out
     }

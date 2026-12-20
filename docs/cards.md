@@ -188,9 +188,9 @@ Every card that asks the person something has the decision stack's look (web `we
   - web and desktop app: the design system's `Button` (36 px, outline; the one main action `primary`), in one centred
     row, with its key in the button.
   - iPhone and iPad: the system's `.bordered` capsule in the regular size, the one main action `.borderedProminent`
-    (ink), medium weight (`cardFoot` / `CardFootLabel` / `CardFootGrid` in `Parts.swift`). Two side by side at the same
-    width, a third below them across the width (Start · Archive, then Question or instructions); one per row with
-    accessibility text sizes.
+    (ink), medium weight (`cardFoot` / `CardFootLabel` / `CardFootGrid` in `Parts.swift`). Two side by side (the same
+    width when each fits in half), a third below them across the width (Start · Archive, then Question or
+    instructions); a pair that does not fit side by side (large text) takes a row each.
   - Android: Material 3, the main action a filled `Button`, every other one an `OutlinedButton`, icons in the standard
     18 dp (`CardButton` / `CardFootRow` in `DecisionLook.kt`). At the end of the row when they fit, else one under the
     other at the full width.
