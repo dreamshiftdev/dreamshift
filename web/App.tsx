@@ -658,7 +658,11 @@ export function App() {
   // A late failure or Undo must not write over the next task's draft.
   const [waiting, setWaiting] = useState(readWaiting);
   const [newVoiceOutbox, setNewVoiceOutbox] = useState<NewTask[]>([]);
-  useEffect(() => saveWaiting(waiting), [waiting]);
+  const previousWaiting = useRef(waiting);
+  useEffect(() => {
+    saveWaiting(waiting, previousWaiting.current);
+    previousWaiting.current = waiting;
+  }, [waiting]);
   // A start whose answer got lost but that did start shows in the list: its draft waits no more (#2973).
   useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
   // Starts still sending or recovering (their project and schedule): a reload now puts the draft back under New task, not under a task that
@@ -4117,7 +4121,7 @@ export function App() {
     if (start) {
       // A start still on its way (the page goes): under New task, with its id. Written now, the page may not draw again.
       const d = interruptedStart(taskId, t, start);
-      saveWaiting(rescueStart(readWaiting(), d));
+      saveWaiting([d], []);
       setWaiting((list) => rescueStart(list, d));
       return;
     }

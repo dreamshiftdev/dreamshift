@@ -87,24 +87,83 @@ export function openDraft(waiting: Draft[], project: string | null = null): Draf
 
 const key = 'new-draft:waiting';
 
-export function readWaiting(): Draft[] {
+function parseWaiting(rows: Draft[]): Draft[] {
+  return rows
+    .filter((d: Draft) => d && typeof d.text === 'string' && d.text && (d.project === null || typeof d.project === 'string'))
+    .map(({ text, project, folder, files, id, repeat }: Draft) => {
+      const kept = Array.isArray(files) ? files.filter((f) => f && typeof f.path === 'string').map((f) => ({ path: f.path, image: !!f.image })) : [];
+      const schedule = storedRepeat(repeat);
+      return { text, project, ...(schedule ? { repeat: schedule } : {}), ...(typeof folder === 'string' && folder && { folder }), ...(kept.length ? { files: kept } : {}), ...(typeof id === 'string' && id ? { id } : {}) };
+    });
+}
+
+function legacyDrafts(): Draft[] {
   try {
-    const rows = JSON.parse(read(key) ?? '[]');
-    return rows
-      .filter((d: Draft) => d && typeof d.text === 'string' && d.text && (d.project === null || typeof d.project === 'string'))
-      .map(({ text, project, folder, files, id, repeat }: Draft) => {
-        const kept = Array.isArray(files) ? files.filter((f) => f && typeof f.path === 'string').map((f) => ({ path: f.path, image: !!f.image })) : [];
-        const schedule = storedRepeat(repeat);
-        return { text, project, ...(schedule ? { repeat: schedule } : {}), ...(typeof folder === 'string' && folder && { folder }), ...(kept.length ? { files: kept } : {}), ...(typeof id === 'string' && id ? { id } : {}) };
-      });
+    return parseWaiting(JSON.parse(read(key) ?? '[]'));
   } catch {
     return [];
   }
 }
 
-export function saveWaiting(drafts: Draft[]) {
-  // Only persist the draft, never the service's error.
-  write(key, drafts.length ? JSON.stringify(drafts, ['text', 'project', 'folder', 'files', 'path', 'image', 'id', 'repeat', 'kind', 'time', 'weekday', 'date', 'cron']) : null);
+// Only persist the draft, never the service's error.
+const fields = ['text', 'project', 'folder', 'files', 'path', 'image', 'id', 'repeat', 'kind', 'time', 'weekday', 'date', 'cron'];
+
+// Independent starts must not replace each other even if two tabs write at the same time.
+// Refused and undone starts have no retry id. Keep their storage key out of the task request.
+const prefix = key + ':';
+const slots = new WeakMap<Draft, string>();
+let lastSaved = 0;
+
+export function readWaiting(): Draft[] {
+  const drafts = legacyDrafts(); // Older versions saved one list.
+  const keys = new Set(unsaved.keys());
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(prefix)) keys.add(k);
+  } catch {
+    // Storage blocked: this tab still has its unsaved drafts.
+  }
+  const saved: { draft: Draft; at: number }[] = [];
+  for (const k of keys) {
+    if (!k.startsWith(prefix)) continue;
+    const raw = read(k);
+    if (!raw) continue;
+    try {
+      const { at, draft } = JSON.parse(raw);
+      const [d] = parseWaiting([draft]);
+      if (!d || typeof at !== 'number') continue;
+      slots.set(d, k);
+      saved.push({ draft: d, at });
+    } catch {
+      // One damaged entry must not hide the others.
+    }
+  }
+  return drafts.concat(saved.sort((a, b) => a.at - b.at).map((s) => s.draft));
+}
+
+export function saveWaiting(drafts: Draft[], previous = readWaiting()) {
+  if (previous === drafts) return;
+  for (const old of previous) {
+    if (drafts.includes(old)) continue;
+    const slot = slots.get(old);
+    if (slot) write(slot, null);
+    else {
+      // Remove one legacy entry, leaving other tabs' new starts alone.
+      const legacy = legacyDrafts();
+      const index = legacy.findIndex((d) => JSON.stringify(d, fields) === JSON.stringify(old, fields));
+      if (index < 0) continue;
+      legacy.splice(index, 1);
+      write(key, legacy.length ? JSON.stringify(legacy, fields) : null);
+    }
+  }
+  for (const d of drafts) {
+    if (previous.includes(d)) continue;
+    const slot = slots.get(d) ?? prefix + (d.id ?? Math.random().toString(36).slice(2));
+    slots.set(d, slot);
+    // The synchronous pagehide save can precede the React effect.
+    if (read(slot)) continue;
+    lastSaved = Math.max(Date.now(), lastSaved + 1);
+    write(slot, JSON.stringify({ at: lastSaved, draft: d }, ['at', 'draft', ...fields]));
+  }
 }
 
 /** A start the page left before it went through (a reload while it waited for uploads or its answer): its text waits

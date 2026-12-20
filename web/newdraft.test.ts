@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { interruptedStart, notStarted, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError } from './newdraft.ts';
+import { interruptedStart, notStarted, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError, write } from './newdraft.ts';
 import { onViewOnly, setViewOnly, VIEW_ONLY } from './api.ts';
 
 test('a failed start waits across a reopen and further edits to another draft', () => {
@@ -111,4 +111,79 @@ test('reload rescues each start once even when two tasks have the same prompt an
   assert.equal(rescueStart(both, second), both);
   assert.deepEqual(notStarted(both, (id) => id === first.id), [second]);
   assert.deepEqual(rescueStart([{ text: first.text, project: null }], second).at(-1), second);
+});
+
+test("a stale tab taking one draft keeps another tab's later start", () => {
+  const a = { text: 'First', project: null };
+  const b = { ...a, id: 'second', files: [{ path: 'report', image: false }] };
+  saveWaiting([a]);
+  const stale = readWaiting();
+  saveWaiting([a, b]);
+  saveWaiting([], stale);
+  assert.deepEqual(readWaiting(), [b]);
+  saveWaiting([]);
+});
+
+test('adding a failed start does not resurrect a draft taken elsewhere', () => {
+  const old = { text: 'Old', project: null };
+  const next = { text: 'Next', project: null, id: 'next' };
+  saveWaiting([]);
+  saveWaiting([old, next], [old]);
+  assert.deepEqual(readWaiting(), [next]);
+  saveWaiting([old, next], [old]);
+  assert.deepEqual(readWaiting(), [next]);
+  saveWaiting([]);
+});
+
+test('an interrupted start saved on pagehide clears when confirmed, even with no completed files', () => {
+  const start = interruptedStart('first', 'Compare', { files: startFiles([]) });
+  const other = { id: 'second', text: 'Compare', project: null };
+  saveWaiting([start, other]);
+  saveWaiting([start], []); // React commits after the synchronous pagehide write.
+  assert.deepEqual(readWaiting().map((d) => d.id), ['first', 'second']);
+  saveWaiting(notStarted([start], (id) => id === 'first'), [start]);
+  assert.deepEqual(readWaiting(), [other]);
+  saveWaiting([]);
+});
+
+test('taking one refusal leaves an identical second refusal and drafts from other tabs', () => {
+  const failed = { text: 'Check totals', project: 'Reports', folder: '~/reports', error: 'Offline' };
+  const other = { text: 'Check totals', project: 'Reports', folder: '~/archive' };
+  saveWaiting([failed, { ...failed }, other]);
+  saveWaiting([], [failed]);
+  assert.deepEqual(readWaiting(), [{ text: failed.text, project: failed.project, folder: failed.folder }, other]);
+  saveWaiting([]);
+});
+
+test('two simultaneous starts survive even if neither tab sees the other write', (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  });
+  const cells: Record<string, string> = {};
+  let visible = false;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: Object.defineProperties(cells, {
+    getItem: { value: (k: string) => visible ? cells[k] ?? null : null },
+    setItem: { value: (k: string, v: string) => { cells[k] = v; } },
+    removeItem: { value: (k: string) => { delete cells[k]; } },
+  }) });
+  const a = { id: 'one', text: 'Check', project: null };
+  const b = { ...a, id: 'two' };
+  saveWaiting([a], []);
+  saveWaiting([b], []);
+  visible = true;
+  assert.deepEqual(readWaiting(), [a, b]);
+});
+
+test('taking a draft from the old list keeps other old drafts and new starts', () => {
+  const a = { text: 'Old', project: null };
+  const b = { ...a, text: 'Another' };
+  write('new-draft:waiting', JSON.stringify([a, b]));
+  const before = readWaiting();
+  const next = { ...a, id: 'retry' };
+  saveWaiting([next], []);
+  saveWaiting(before.slice(1), before);
+  assert.deepEqual(readWaiting(), [b, next]);
+  saveWaiting([]);
 });
