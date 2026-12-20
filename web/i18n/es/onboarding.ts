@@ -1138,7 +1138,7 @@ export const ES_ONBOARDING: Record<string, string> = {
   "With your plan": "Con tu plan",
   "Pay per use or on this computer": "Pago por uso o en este ordenador",
   "Pay per use or on this server": "Pago por uso o en este servidor",
-  "More coding agents ({n})": "Más agentes de código ({n})",
+  "More agents ({n})": "Más agentes ({n})",
   "Sign in with {name}": "Iniciar sesión con {name}",
   "Start {name} and load a model before connecting.": "Inicia {name} y carga un modelo antes de conectar.",
 };

@@ -438,7 +438,7 @@
   "Speech to text": "Voix vers texte",
   "With your plan": "Avec votre forfait",
   "Pay per use or on this server": "Paiement à l’usage ou sur ce serveur",
-  "More coding agents ({n})": "Plus d’agents de code ({n})",
+  "More agents ({n})": "Plus d’agents ({n})",
   "Sign in with {name}": "Se connecter avec {name}",
   "Use a plan you already pay for. You can add more later in Settings › AI providers.": "Utilisez un forfait que vous payez déjà. Vous pourrez en ajouter d’autres plus tard dans Réglages › Fournisseurs d’IA."
 }

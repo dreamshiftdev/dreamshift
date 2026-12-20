@@ -1,7 +1,7 @@
 // The tour's agent connection: pick a model account and connect it right here, without leaving the tour.
 // The choices come from the provider catalog Settings' Add uses (GET /api/providers/catalog, grouped by web/tourmodel.ts):
 // Claude, OpenAI Codex or Google Antigravity (sign in), OpenRouter (a key), Ollama or LM Studio (a model here), and the
-// custom endpoint and every coding agent the server can run, which open Settings' add wizard on that entry.
+// custom endpoint and every agent the server can run, which open Settings' add wizard on that entry.
 // Sign-in opens in the browser. The terminal is an alternative, and keys go straight to the key store.
 // On a server with the paired computer online, ChatGPT, Google and OpenRouter can open their page on that computer
 // ("Sign in on <computer>", server/signinoncomputer.ts); the sign-in itself still runs on the server.
@@ -373,7 +373,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
           </>
         )}
         {groups.agentCount > 0 && (
-          <TourMore className="tm-more" open={moreOpen} onOpenChange={setMoreOpen} summary={tr('More coding agents ({n})', { n: groups.agentCount })}>
+          <TourMore className="tm-more" open={moreOpen} onOpenChange={setMoreOpen} summary={tr('More agents ({n})', { n: groups.agentCount })}>
             <div className="tm-agents">
               {groups.agents.map((part) => (
                 <div key={part.open ? 'open' : 'makers'} className="tm-agent-part">

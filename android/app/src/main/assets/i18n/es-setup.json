@@ -455,7 +455,7 @@
   "Only if you want it: agents use apps on your computer in the background, without taking your mouse. Off in Settings › Your computer › Computer use. After your yes, the desktop app on your computer installs it and keeps it up to date.": "Solo si quieres: los agentes usan apps en tu ordenador en segundo plano, sin quitarte el ratón. Se desactiva en Ajustes › Tu ordenador › Control del ordenador. Tras tu sí, la app de escritorio en tu ordenador lo instala y lo mantiene actualizado.",
   "With your plan": "Con tu plan",
   "Pay per use or on this server": "Pago por uso o en este servidor",
-  "More coding agents ({n})": "Más agentes de código ({n})",
+  "More agents ({n})": "Más agentes ({n})",
   "Sign in with {name}": "Iniciar sesión con {name}",
   "Use a plan you already pay for. You can add more later in Settings › AI providers.": "Usa un plan que ya pagas. Puedes añadir más después en Ajustes › Proveedores de IA."
 }
