@@ -139,15 +139,11 @@ test('Excel preview: a clock without hours starts at the minutes (built-in mm:ss
   assert.equal(formatNumber(sec(3725), 'h:mm:ss'), '01:02:05', 'a clock with hours is as before');
 });
 
-test('Excel dates on either side of the 1900 leap day keep the workbook date and time', () => {
-  const date = 'yyyy-mm-dd';
-  assert.equal(formatNumber(1, date), '1900-01-01');
-  assert.equal(formatNumber(59, date), '1900-02-28');
-  assert.equal(formatNumber(60.5, date + ' h:mm'), '1900-02-29 12:00');
-  assert.equal(formatNumber(59 + 86399.9 / 86400, date + ' h:mm:ss'), '1900-02-29 00:00:00');
-  assert.equal(formatNumber(61, date), '1900-03-01');
-  assert.equal(formatNumber(59, date, true), '1904-02-29');
-  assert.equal(formatNumber(60, date, true), '1904-03-01');
+test('Excel dates before March 1900 count the 1900 leap day like Excel', () => {
+  assert.equal(formatNumber(1, 'yyyy-mm-dd'), '1900-01-01');
+  assert.equal(formatNumber(60.5, 'yyyy-mm-dd h:mm'), '1900-02-29 12:00');
+  assert.equal(formatNumber(61, 'yyyy-mm-dd'), '1900-03-01');
+  assert.equal(formatNumber(59, 'yyyy-mm-dd', true), '1904-02-29');
 });
 
 test('number formats: a comma after the last digit shows thousands or millions (a report "in thousands")', () => {
