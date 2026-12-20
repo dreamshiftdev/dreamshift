@@ -436,6 +436,58 @@ describe('HTTP trigger & management routes', () => {
     );
   });
 
+  test('a delivery whose task started keeps its answer when the use counter cannot be saved (full disk)', async () => {
+    const started: string[] = [];
+    const { token } = webhooks.createWebhook(null, { name: 'GitHub' });
+    await withServer(
+      (req, res) => {
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+        routes
+          .handleIncomingWebhook(req, res, url, {
+            startTask: async (_ctx, opts) => {
+              started.push(opts.title ?? '');
+              return { status: 201, body: { ok: true, taskId: `task-${started.length}`, created: true } };
+            },
+          })
+          // What the server's top level does with an error: a 500.
+          .catch(() => {
+            if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Internal error' }));
+          });
+      },
+      async (baseUrl) => {
+        const send = (delivery: string, body: unknown) =>
+          fetch(`${baseUrl}/webhook/${token}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-github-event': 'issues', 'x-github-delivery': delivery },
+            body: JSON.stringify(body),
+          });
+        const issue = { action: 'opened', issue: { title: 'Login fails on Safari' } };
+        const openSync = fs.openSync;
+        // Full disk from the moment the task has started: webhooks.json's temp file cannot be created.
+        fs.openSync = ((p: fs.PathLike, ...rest: unknown[]) => {
+          if (String(p).startsWith(tmpDir) && String(p).endsWith('.tmp')) {
+            throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+          }
+          return (openSync as (...a: unknown[]) => number)(p, ...rest);
+        }) as typeof fs.openSync;
+        let first: Response;
+        try {
+          first = await send('d0000000-0000-0000-0000-0000000000aa', issue);
+        } finally {
+          fs.openSync = openSync;
+        }
+        assert.equal(first.status, 201);
+        assert.equal((await first.json()).taskId, 'task-1');
+        const again = await send('d0000000-0000-0000-0000-0000000000aa', issue);
+        assert.equal(again.status, 201);
+        assert.equal(again.headers.get('idempotent-replay'), 'true');
+        assert.equal((await again.json()).taskId, 'task-1');
+        assert.deepEqual(started, ['GitHub issues opened: Login fails on Safari']);
+      },
+    );
+  });
+
   test('any sender: a retry with the same Idempotency-Key gets the first answer instead of a second task', async () => {
     const started: string[] = [];
     const { token } = webhooks.createWebhook(null, { name: 'CI' });

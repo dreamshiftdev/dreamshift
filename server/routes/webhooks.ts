@@ -206,7 +206,15 @@ export async function handleIncomingWebhook(
       });
     });
 
-    if (result.status < 400) recordWebhookUse(rec.id);
+    if (result.status < 400) {
+      try {
+        recordWebhookUse(rec.id);
+      } catch (e) {
+        // The task has started: a counter that cannot be saved (a full disk) must not turn the answer into a 500,
+        // which drops the idempotency entry and lets the sender's redelivery start a second task.
+        console.warn(`taskdesk: could not record the use of webhook ${rec.name}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     json(res, result.status, result.body);
   }, Date.now(), ev?.delivery);
 }
