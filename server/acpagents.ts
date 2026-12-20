@@ -55,6 +55,8 @@ export type AcpAgentSpec = {
   docs?: string;
   /** An API key the agent reads from this environment variable instead of a sign-in (KIRO_API_KEY, CURSOR_API_KEY, …). */
   keyEnv?: string;
+  /** Where to create the key, when different from the agent's docs. */
+  keyLink?: string;
   /** Sign-in files under the home. The run-as wrapper copies only these for `--shared-from` (deploy/taskdesk-as). */
   authFiles?: string[];
   /** `_meta` of a turn's session/new, session/load and session/resume (Grok: `yoloMode`, full access without asking for
@@ -166,10 +168,11 @@ export const AGENTS: AcpAgentSpec[] = [
     // A plain start signs in (a Google link, then a code) and stays open: the person types /quit after.
     login: [],
     fullAccessModes: ['yolo'],
-    hint: 'Google\'s Gemini CLI: sign in with your Google account or a Gemini API key.',
+    hint: 'For a personal Google account, use a Gemini API key from Google AI Studio or choose Google Antigravity.',
     short: 'Use a Gemini API key.',
     docs: 'https://geminicli.com',
     keyEnv: 'GEMINI_API_KEY',
+    keyLink: 'https://aistudio.google.com/apikey',
     limitMark: 'none',
     authFiles: ['.gemini/oauth_creds.json'],
   },
@@ -289,6 +292,14 @@ export const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** The run-as wrapper's mode for an agent (deploy/taskdesk-as maps each to its fixed `system` file). */
 export const wrapperMode = (id: string) => `acp-${id}` as const;
 export const WRAPPER_MODES = AGENTS.map((a) => wrapperMode(a.id));
+
+/** Only a key supplied for this Gemini CLI start should take precedence over a saved Google sign-in.
+ *  ACP authenticate would change the person's settings and can clear their cached credentials. */
+export function agentAuthEnv(spec: AcpAgentSpec, key?: Record<string, string>): Record<string, string> {
+  return spec.id === 'gemini' && key?.GEMINI_API_KEY
+    ? { ...key, GEMINI_CLI_AUTH_OVERRIDE: 'gemini-api-key' }
+    : key ?? {};
+}
 
 /** The environment an agent starts with on top of the person's (its fixed env and PATH folders). */
 export function agentEnv(spec: AcpAgentSpec, basePath: string): Record<string, string> {

@@ -350,6 +350,38 @@ test('probe: one session tells signed in and the models, and the options are lea
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('Gemini CLI: a provider key takes precedence over saved Google sign-in only for that start', async (t) => {
+  const spec = agentSpec('gemini')!;
+  const { acpRun, acpLoginCommand } = await import('./acpprobe.ts');
+  const bin = process.env.TASKDESK_ACP_GEMINI_BIN;
+  const override = process.env.GEMINI_CLI_AUTH_OVERRIDE;
+  const data = process.env.TASKDESK_DATA;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gemini-'));
+  t.after(() => {
+    if (bin === undefined) delete process.env.TASKDESK_ACP_GEMINI_BIN;
+    else process.env.TASKDESK_ACP_GEMINI_BIN = bin;
+    if (override === undefined) delete process.env.GEMINI_CLI_AUTH_OVERRIDE;
+    else process.env.GEMINI_CLI_AUTH_OVERRIDE = override;
+    if (data === undefined) delete process.env.TASKDESK_DATA;
+    else process.env.TASKDESK_DATA = data;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  process.env.TASKDESK_DATA = tmp;
+  process.env.TASKDESK_ACP_GEMINI_BIN = process.execPath;
+  delete process.env.GEMINI_CLI_AUTH_OVERRIDE;
+  const check = async (env?: Record<string, string>) => {
+    const r = await acpRun(spec, null, ['-e', 'console.log(process.env.GEMINI_CLI_AUTH_OVERRIDE ?? "default")'], 5000, env);
+    assert.ok(r.ok, r.out);
+    return r.out.trim();
+  };
+  const key = Object.freeze({ GEMINI_API_KEY: 'placeholder' });
+  assert.equal(await check(key), 'gemini-api-key');
+  assert.equal(await check(), 'default');
+  assert.equal(await check({ OTHER_KEY: 'placeholder' }), 'default');
+  assert.equal(process.env.GEMINI_CLI_AUTH_OVERRIDE, undefined);
+  assert.doesNotMatch(acpLoginCommand(spec)!, /AUTH_OVERRIDE/);
+});
+
 test('Antigravity maps a legacy model variant to its ACP model and effort', () => {
   const session: AcpSession = {
     models: {
