@@ -63,10 +63,11 @@ function stripComments(raw) {
   return out
 }
 
-/** Local files a source file imports or requires (relative specifiers only). */
+/** Local files a source file imports or requires (relative specifiers only), also through a require made on the spot,
+ *  createRequire(import.meta.url)('<path>'): the way server files load the desktop app's .cjs modules. */
 export function importsOf(file, read = (f) => readFileSync(f, 'utf8'), exists = (f) => existsSync(f) && statSync(f).isFile()) {
   const out = new Set()
-  for (const m of read(file).matchAll(/(?:from|import|require)\s*\(?\s*['"](\.[^'"]+)['"]/g)) {
+  for (const m of read(file).matchAll(/(?:from|import|require|createRequire\([^()]*\))\s*\(?\s*['"](\.[^'"]+)['"]/g)) {
     const base = resolve(dirname(file), m[1])
     const hit = EXT.map((e) => base + e).find(exists)
     if (hit) out.add(hit)
@@ -94,7 +95,7 @@ export function runtimeImportsOf(file, read = (f) => readFileSync(f, 'utf8'), ex
     add(m[2])
   }
   for (const m of src.matchAll(/(?:^|[;\n])\s*import\s+['"](\.[^'"]+)['"]/g)) add(m[1])
-  for (const m of src.matchAll(/\b(?:require|import)\s*\(\s*['"](\.[^'"]+)['"]\s*\)(?!\s*\.\s*[A-Z_$])/g)) add(m[1])
+  for (const m of src.matchAll(/\b(?:require|import|createRequire\([^()]*\))\s*\(\s*['"](\.[^'"]+)['"]\s*\)(?!\s*\.\s*[A-Z_$])/g)) add(m[1])
   return out
 }
 

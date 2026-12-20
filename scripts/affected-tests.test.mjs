@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { affected } from './affected-tests.mjs'
-import { modeTests } from './mode-tests.mjs'
+import { modeTests, runtimeImportsOf } from './mode-tests.mjs'
 
 // Paths are made with node:path, so the cases run the same on every OS (CI is Linux; people run the selector on
 // Windows and macOS too).
@@ -64,6 +64,20 @@ test('a test that walks folders says what it reads in a `// scans:` line, its ow
   assert.deepEqual(sel('web/notes.md'), [])
   // The test's own line: a changed test file selects itself and the guard over every test file.
   assert.deepEqual(sel('web/other.test.ts'), ['scripts/sleeps.test.mjs', 'web/other.test.ts'])
+})
+
+test('a module loaded through createRequire(import.meta.url)(…) is an import too: its change selects the tests of the file that loads it', () => {
+  const loaded = {
+    'server/load.ts': "import { createRequire } from 'node:module'\nconst tool = createRequire(import.meta.url)('../desk/tool.cjs') as { list(): string[] }\nexport const list = () => tool.list()",
+    'server/load.test.ts': "import './load.ts'",
+    'server/other.test.ts': 'export {}',
+    'desk/tool.cjs': 'module.exports = { list: () => [] }',
+  }
+  const own = Object.fromEntries(Object.entries(loaded).map(([f, text]) => [at(f), text]))
+  const o = { read: (f) => own[f], exists: (f) => f in own, root: ROOT }
+  assert.deepEqual(names(affected(Object.keys(own).filter((f) => f.endsWith('.test.ts')), ['desk/tool.cjs'], o)), ['server/load.test.ts'])
+  // The server-mode pool follows runtime imports with a reader of its own: the same module there.
+  assert.deepEqual(names([...runtimeImportsOf(at('server/load.ts'), o.read, o.exists)]), ['desk/tool.cjs'])
 })
 
 test('files every test depends on select every test', () => {
