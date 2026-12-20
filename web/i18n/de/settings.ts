@@ -221,6 +221,8 @@ export const DE_SETTINGS: Record<string, string> = {
   "Up to date · automatic · {channel}": "Aktuell · automatisch · {channel}",
   "Up to date · automatic": "Aktuell · automatisch",
   "Not on this install": "Nicht in dieser Installation",
+  "Turned off for this whole install (TASKDESK_RETRO=off).": "Für diese ganze Installation ausgeschaltet (TASKDESK_RETRO=off).",
+  "Your server runs it.": "Dein Server macht das.",
   "less than an hour ago": "vor weniger als einer Stunde",
   "{h} h ago": "vor {h} h",
   "{n} days ago": "vor {n} Tagen",

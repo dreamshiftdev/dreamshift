@@ -184,7 +184,7 @@ export function SecretsPage({ flash, onSection }: { flash: (text: string) => voi
       )}
       <div className={`sec-split ${wide && detail ? "with-detail" : ""}`}>
         <div className="sec-list">
-          <SearchField ref={filterRef} className="sec-filter" size="sm" value={q} onChange={setQ} placeholder={tr("Search API keys")} shortcut="/" />
+          <SearchField ref={filterRef} size="sm" value={q} onChange={setQ} placeholder={tr("Search API keys")} shortcut="/" />
           {!page && !error && (
             <div className="mgroup">
               <SkeletonRows variant="settings" rows={4} label={tr("Loading…")} leading="icon" trailing="value" />

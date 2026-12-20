@@ -182,6 +182,8 @@
   "not checked yet": "pas encore vérifié",
   "Not connected": "Non connecté",
   "Not on this install": "Absent de cette installation",
+  "Turned off for this whole install (TASKDESK_RETRO=off).": "Désactivé pour toute cette installation (TASKDESK_RETRO=off).",
+  "Your server runs it.": "C’est votre serveur qui s’en charge.",
   "Not reachable": "Inaccessible",
   "not reachable": "injoignable",
   "Not ready": "Pas prêt",
