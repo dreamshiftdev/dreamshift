@@ -150,6 +150,21 @@ test('a state file: missing is empty, written atomically, one that does not read
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a state file that is there but does not read (a folder at its path) is set aside too, not written over', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-wakeups-'));
+  const file = path.join(dir, 'state.json');
+  fs.mkdirSync(file);
+  const old = console.error;
+  console.error = () => {};
+  try {
+    assert.deepEqual(stateFile<number[]>(file, () => []).read(), []);
+  } finally {
+    console.error = old;
+  }
+  assert.ok(fs.readdirSync(dir).some((n) => n.startsWith('state.json.broken-')));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a LimitBook with a store survives a restart: per person and provider, passed limits left out, junk ignored', () => {
   // Given
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-limitbook-'));
