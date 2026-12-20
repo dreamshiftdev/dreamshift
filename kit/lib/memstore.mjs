@@ -155,7 +155,7 @@ const unquote = (v) => {
 const YAML_WORD = /^(?:y|n|yes|no|true|false|on|off|null)$/i
 const yamlValue = (v) => {
   const s = String(v ?? '')
-  return /^[A-Za-z_][\w./ -]*$/.test(s) && !/[:#]\s|\s$/.test(s) && !YAML_WORD.test(s) ? s : JSON.stringify(s)
+  return /^[A-Za-z_][\w./ -]*$/.test(s) && !/\s$/.test(s) && !YAML_WORD.test(s) ? s : JSON.stringify(s)
 }
 
 /** { name, description, type, updated, source, project }, body → the file's text. */
