@@ -660,7 +660,10 @@ export function sameServer(a, b) {
   if (ua && ua === bare(b?.server?.url).toLowerCase()) return true
   const pa = a?.server?.package
   const pb = b?.server?.package
-  return !!pa?.name && !!pb?.name && pa.type === pb.type && pa.name === pb.name
+  // A PyPI name is case insensitive and - _ . are one (PEP 503): the registry and a setup spell it differently
+  // (workspace_mcp, Workspace-MCP). packageKey in popularity.mjs reads them the same way.
+  const nameOf = (p) => (typeof p?.name === 'string' ? (p.type === 'pypi' ? p.name.toLowerCase().replace(/[-_.]+/g, '-') : p.name) : '')
+  return !!nameOf(pa) && !!nameOf(pb) && pa.type === pb.type && nameOf(pa) === nameOf(pb)
 }
 
 /** Whether a manifest can run for a person whose connectors run on `platform` (Node's `process.platform`): never an
