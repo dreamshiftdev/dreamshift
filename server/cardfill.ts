@@ -307,22 +307,29 @@ export async function fillCardTab(cdp: CdpCaller, targetId: string, req: CardReq
     // A second look: fields that formatted the value away get it typed as text.
     for (const w of used) {
       const r = await call(w, { mode: 'check' });
-      for (const k of r?.retype ?? []) {
-        const v = req.values;
-        const text = k === 'number' ? v.number : k === 'cvc' ? (v.cvc ?? '') : k === 'exp' ? `${v.expMonth ?? ''}${(v.expYear ?? '').slice(-2)}` : ((v as Record<string, string | undefined>)[k] ?? '');
-        if (!text) continue;
-        const f = await call(w, { mode: 'focus', kind: k });
-        if (!f?.ok) continue;
-        // Typed in the field's own frame (its session), right after the frame said the field has the focus.
-        // The focus moved into the field itself (not a click on a combobox that left it on the page), so a site's
-        // keyboard shortcuts (x.com) never see these keys.
-        // Select all and delete with trusted keys first: a field that moves the caret on focus (a re-render) has lost
-        // the selection by now, and typed text would go in front of the old value ("Ann ExampleExample GmbH").
-        await clearField(cdp, w.sessionId);
-        await cdp.call('Input.insertText', { text }, w.sessionId).catch(() => {});
+      let todo = r?.retype ?? [];
+      // A second and third try for a field the typing missed: a page that re-renders the field on focus can put the
+      // caret back at the start after select all on a busy machine, so the old value stays. Each try waits a moment
+      // longer after the focus, for that re-render to land first.
+      for (let attempt = 0; attempt < 3 && todo.length; attempt++) {
+        for (const k of todo) {
+          const v = req.values;
+          const text = k === 'number' ? v.number : k === 'cvc' ? (v.cvc ?? '') : k === 'exp' ? `${v.expMonth ?? ''}${(v.expYear ?? '').slice(-2)}` : ((v as Record<string, string | undefined>)[k] ?? '');
+          if (!text) continue;
+          const f = await call(w, { mode: 'focus', kind: k });
+          if (!f?.ok) continue;
+          if (attempt) await new Promise((res) => setTimeout(res, 100 * attempt));
+          // Typed in the field's own frame (its session), right after the frame said the field has the focus.
+          // The focus moved into the field itself (not a click on a combobox that left it on the page), so a site's
+          // keyboard shortcuts (x.com) never see these keys.
+          // Select all and delete with trusted keys first: a field that moves the caret on focus (a re-render) has lost
+          // the selection by now, and typed text would go in front of the old value ("Ann ExampleExample GmbH").
+          await clearField(cdp, w.sessionId);
+          await cdp.call('Input.insertText', { text }, w.sessionId).catch(() => {});
+        }
+        todo = (await call(w, { mode: 'check' }))?.retype ?? [];
       }
-      const after = await call(w, { mode: 'check' });
-      for (const k of after?.retype ?? []) if (k !== 'number' && k !== 'cvc' && k !== 'exp') unfilled.add(k);
+      for (const k of todo) if (k !== 'number' && k !== 'cvc' && k !== 'exp') unfilled.add(k);
     }
     // A kind one frame lacks but another filled (a name on the page and in the iframe) is not lacking.
     for (const k of filled) lacking.delete(k);

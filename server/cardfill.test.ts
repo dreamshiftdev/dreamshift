@@ -524,7 +524,9 @@ test("Stripe's Payment Element and Address Element in two iframes: each field ge
     <label for="Field-expiryInput">Expiration date</label><input id="Field-expiryInput" name="expiry" autocomplete="billing cc-exp" placeholder="MM / YY">
     <label for="Field-cvcInput">Security code</label><input id="Field-cvcInput" name="cvc" autocomplete="billing cc-csc" placeholder="CVC">`;
   // The name field of a controlled input: script-set values are thrown away, and on focus the caret goes to the start
-  // (a re-render), so text typed without replacing lands in front of the old value.
+  // (a re-render), so text typed without replacing lands in front of the old value. Once, the caret is back at the
+  // start between select all and Backspace (the focus re-render landing late, as on a busy CI runner): that try leaves
+  // the old value, so it takes a second one.
   const address = `<!doctype html><title>address</title>
     <label for="Field-nameInput">Full name</label><input id="Field-nameInput" name="name" autocomplete="billing name" value="Example Company GmbH">
     <label for="Field-countryInput">Country or region</label><select id="Field-countryInput" name="country" autocomplete="billing country"><option value="US">United States</option><option value="DE">Germany</option></select>
@@ -539,6 +541,8 @@ test("Stripe's Payment Element and Address Element in two iframes: each field ge
       let last = n.value;
       n.addEventListener('input', (e) => { if (!e.isTrusted) n.value = last; else last = n.value; });
       n.addEventListener('focus', () => setTimeout(() => n.setSelectionRange(0, 0), 0));
+      let late = true;
+      n.addEventListener('keydown', (e) => { if (late && e.key === 'Backspace') { late = false; n.setSelectionRange(0, 0); } });
     </script>`;
   const srv = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) }, (req, res) => {
     const port = (srv.address() as { port: number }).port;
