@@ -101,3 +101,9 @@ test("a repeated click requests a fresh jump and a consumed jump does not replay
   assert.strictEqual(takeFileLine(second, first.line!), second);
   assert.deepEqual(takeFileLine(second, second.line!), { open: ["notes.md"], active: "notes.md" });
 });
+
+test("filterPaths ranks full name matches before shorter directory matches at the cutoff", () => {
+  const paths = ["api/x.ts", "src/API-x.ts", "x/api.ts", "api-x.ts"];
+  assert.deepEqual(filterPaths(paths, ["api", "x"], 2), ["api-x.ts", "src/API-x.ts"]);
+  assert.deepEqual(filterPaths(paths, ["api", "x"], 3), ["api-x.ts", "src/API-x.ts", "api/x.ts"]);
+});

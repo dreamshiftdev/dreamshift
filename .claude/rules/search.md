@@ -6,6 +6,7 @@ paths:
   - "web/ui/SearchField.tsx"
   - "web/css/search-field.css"
   - "web/find.ts"
+  - "web/filetree.ts"
   - "web/tasksearch.ts"
   - "server/tasklist.ts"
   - "ios/Dreamshift/SearchMatch.swift"
@@ -23,6 +24,7 @@ paths:
 Search (docs/search.md): one rule, one field, the same words on every app. Every search in Dreamshift uses the shared field and the shared rule; no hand-made search box, no own lower-case-and-includes.
 
 - The rule: `web/search.ts` (`fold`, `foldMap`, `terms`, `matches`, `score`, `highlight`, `hitParts`, `filterBy`, `rankBy`), ported to `ios/Dreamshift/SearchMatch.swift` (`SearchMatch.fold/terms/matches/score/highlight/filter/rank`) and `android/.../SearchMatch.kt` (same names). All three run every case of `web/search.cases.json` (`web/search.test.ts`, iOS `SearchMatchTests` via the test bundle in `ios/project.yml`, Android `SearchMatchTest` via the test resources `../../web`). A change to the rule changes the three ports and adds a case. Offsets are UTF-16 units everywhere.
+- In the Files tab, `filterPaths` checks every word against the folded path. It groups matches in the file name ahead of matches that need the folder, then sorts each group by path length and name. If the first group fills the result limit, the second needs no sort.
 - Lists with their own order (chats, to-dos, archive) filter (`filterBy`); pickers and palettes rank (`rankBy`, `score`). Specialised searches (Inbox operators, Settings search's typo tolerance, ⌘F in `web/find.ts`) keep their extras on top of `fold`/`terms`; the omnibox and address bars are not list search. `server/tasklist.ts` (archive search) uses the same `terms`/`fold`.
 - The field: web `SearchField` (`web/ui/SearchField.tsx`, exported from `web/ui.tsx`; `size="sm"` in headers and toolbars, default in dialogs; `shortcut="/"` shows the page's key while empty; Esc clears, a second Esc blurs), with `SearchEmpty` and `Highlight`; iPhone `SearchField` + `.pinnedSearch($q, prompt:)` (never `.searchable` in the main app: it dims and blurs the page and leaves Liquid Glass capsules on the Duo, #2712), `SearchEmptyView`, `Text(_:highlighting:)`; Android `SearchField`, `SearchEmpty`, `highlighted(text, query, searchHitColor())`, pinned above the list.
 - Placeholders "Search <noun>" (sentence case, no "…", no key). New strings get German on the web (`web/i18n/de/search.ts` or the page's area) and both phones (`i18n-de-search.json`, `de-search.json`).

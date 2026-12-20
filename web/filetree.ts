@@ -17,13 +17,18 @@ export function readQuery(raw: string): Query {
 
 /** The paths whose name holds every word; hits in the file's own name first, then shorter paths, then A-Z. */
 export function filterPaths(paths: string[], words: string[], max = 500): string[] {
-  const base = (p: string) => fold(p.slice(p.lastIndexOf("/") + 1));
-  const hits = paths.filter((p) => {
-    const l = fold(p);
-    return words.every((w) => l.includes(w));
-  });
-  const inName = (p: string) => (words.every((w) => base(p).includes(w)) ? 0 : 1);
-  return hits.sort((a, b) => inName(a) - inName(b) || a.length - b.length || a.localeCompare(b)).slice(0, max);
+  const names: string[] = [];
+  const others: string[] = [];
+  for (const path of paths) {
+    const full = fold(path);
+    if (!words.every((w) => full.includes(w))) continue;
+    const name = fold(path.slice(path.lastIndexOf("/") + 1));
+    (words.every((w) => name.includes(w)) ? names : others).push(path);
+  }
+  const compare = (a: string, b: string) => a.length - b.length || a.localeCompare(b);
+  names.sort(compare);
+  if (names.length >= max && max >= 0) return names.slice(0, max);
+  return names.concat(others.sort(compare)).slice(0, max);
 }
 
 /** Search hits grouped by file, in the order the files first come. */
