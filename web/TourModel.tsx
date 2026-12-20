@@ -30,7 +30,7 @@ import { TourMore } from './TourChoice.tsx';
 
 // 'computer': "Use Claude from <computer>" (server/claudefromcomputer.ts), first and recommended when the person's
 // computer is online and signed in to Claude Code there; Claude's own sign-in stays the next card.
-// `acp:<agent>`: a coding agent of the catalog (tourKey); it and the custom endpoint ('anthropic') open the add wizard.
+// `acp:<agent>`: an AI agent of the catalog (tourKey); it and the custom endpoint ('anthropic') open the add wizard.
 type Pick = 'computer' | 'claude' | 'codex' | 'antigravity' | 'openrouter' | 'ollama' | 'lmstudio' | 'anthropic' | `acp:${string}`;
 /** The kinds this tour connects inline (sign-in, key, local model); the rest open Settings' add wizard on their entry. */
 const INLINE = new Set<string>(['claude', 'codex', 'antigravity', 'openrouter', 'ollama', 'lmstudio']);

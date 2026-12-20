@@ -145,7 +145,7 @@
   "Kept “{title}” in this task (no split)": "Se mantuvo “{title}” en este chat (sin dividir)",
   "Key does not work ({error})": "La clave no funciona ({error})",
   "Key missing: {key}": "Falta la clave: {key}",
-  "Key names that start with AGENT_ are for coding agents; pick another name.": "Los nombres de clave que empiezan por AGENT_ son para agentes de código; elige otro nombre.",
+  "Key names that start with AGENT_ are for agents; pick another name.": "Los nombres de clave que empiezan por AGENT_ son para agentes de IA; elige otro nombre.",
   "Lets agents clone, push and open pull requests once you sign in to GitHub.": "Permite a los agentes clonar, hacer push y abrir pull requests en cuanto inicies sesión en GitHub.",
   "Lets agents use apps on this Mac in the background, without your mouse.": "Permite a los agentes usar aplicaciones en este Mac en segundo plano, sin tu ratón.",
   "Linked. This chat is your Dreamshift agent now. Write or send a voice note to start. /help shows the commands.": "Vinculado. Este chat es ahora tu agente de Dreamshift. Escribe o envía una nota de voz para empezar. /help muestra los comandos.",

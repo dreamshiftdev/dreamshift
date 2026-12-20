@@ -362,7 +362,7 @@ export const FR_SERVER: Record<string, string> = {
   "Sign in to {name}": "Se connecter à {name}",
   "{name} API key": "Clé API {name}",
   "The agent gets it as {key}; no sign-in needed.": "L’agent la reçoit sous le nom {key} ; aucune connexion requise.",
-  "Key names that start with AGENT_ are for coding agents; pick another name.": "Les noms de clé commençant par AGENT_ sont réservés aux agents de code ; choisissez un autre nom.",
+  "Key names that start with AGENT_ are for agents; pick another name.": "Les noms de clé commençant par AGENT_ sont réservés aux agents IA ; choisissez un autre nom.",
   "Claude Code agent: sign in with your Claude plan (Pro or Max).": "Agent Claude Code : connectez-vous avec votre forfait Claude (Pro ou Max).",
   "Any model on OpenRouter, also open-source models. Runs on Claude Code, or on Dreamshift's own agent loop without it.": "N’importe quel modèle sur OpenRouter, y compris open source. Fonctionne avec Claude Code, ou sans lui sur la propre boucle d’agent de Dreamshift.",
   "OpenAI Codex agent: sign in with your ChatGPT plan, or use an OpenAI API key.": "Agent OpenAI Codex : connectez-vous avec votre forfait ChatGPT ou utilisez une clé API OpenAI.",

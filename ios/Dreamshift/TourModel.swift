@@ -3,7 +3,7 @@ import Foundation
 /// The welcome tour's AI account picker (web/tourmodel.ts; Android's TourModel.kt; the same cases in
 /// web/tourmodel.cases.json): built from the provider catalog Settings' Add uses (GET /api/providers/catalog), so the
 /// names, logos and hints are the same everywhere. "With your plan", "Pay per use or on this server", and every other
-/// coding agent the server can run under "More agents", the makers' agents first and open source last.
+/// AI agent the server can run under "More agents", the makers' agents first and open source last.
 enum TourModel {
     /// "With your plan": the agents that sign in with a subscription.
     static let planKinds = ["claude", "codex", "antigravity"] // i18n-ignore: kinds
