@@ -146,7 +146,11 @@ function createFlow(deps) {
     const out = { ...m, ...said('busy'), ...said('error'), providerName: prov.name, kind: prov.kind, tokenUrl: prov.tokenUrl, tokenHelp: (cc.factsOf(m.provider, deps.device) || prov).tokenHelp, buyUrl: prov.buyUrl || '', creating: running, pending: pendingView() };
     if (m.step === 'plan' && catalog) {
       out.regions = catalog.regions.map((r) => ({ id: r.id, label: r.label }));
-      out.tiers = cc.tiersIn(catalog.sizes, m.region).map((t) => ({ id: t.id, label: t.label, note: t.note, available: !!t.size, price: t.price == null ? '' : cc.formatPrice(t.price, catalog.currency), size: t.size ? t.size.id : '' }));
+      // `instead`: the size this one stands in for here (it costs more), with its own name and the place's: the page says
+      // "{instead} is not offered in {place}, so this is the {sizeLabel}, which costs more."
+      const reg = catalog.regions.find((r) => r.id === m.region);
+      const place = String(reg?.label || m.region || '').split(',')[0].trim();
+      out.tiers = cc.tiersIn(catalog.sizes, m.region).map((t) => ({ id: t.id, label: t.label, note: t.note, available: !!t.size, price: t.price == null ? '' : cc.formatPrice(t.price, catalog.currency), size: t.size ? t.size.id : '', sizeLabel: t.size ? t.size.label : '', instead: t.instead ? t.instead.label : '', place: t.instead ? place : '' }));
       const tier = out.tiers.find((t) => t.id === m.tier);
       out.price = tier && tier.available ? tier.price : '';
       out.size = tier && tier.available ? tier.size : '';

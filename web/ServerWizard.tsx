@@ -70,8 +70,9 @@ export type ServerWizardProps = {
   ctx: Ctx;
   /** On along the flow with this screen's answers. */
   go: (patch?: Answers) => void;
-  /** Straight to a screen (a setup that runs already, a pasted invite link, Start over with `commit`). */
-  jump: (to: ScreenId, commit?: boolean) => void;
+  /** Straight to a screen (a setup that runs already, a pasted invite link, Start over with `commit`: no Back behind it;
+   *  'retrace': Back as before a commit, setupflow.ts retrace: S5's Try again, back to S4). */
+  jump: (to: ScreenId, commit?: boolean | 'retrace') => void;
   /** Back in the flow (the screen shown before). */
   back: () => void;
   /** Back on the first screen (a wizard opened from File › Set Up a New Server…: to the server the app was on). */
@@ -641,7 +642,9 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
                 const name = TIER[t.id];
                 return (
                   <TourChoice key={t.id} on={create.tier === t.id} disabled={!t.available} k={String(i + 1)} title={name ? `${tr(name.name)} · ${tr(name.spec)}` : t.label} onPick={() => t.available && act('tier', { id: t.id })}>
-                    {t.available ? `${t.price ? tr('{price} a month.', { price: t.price }) : ''} ${name ? tr(name.about) : t.note}`.trim() : tr('Not offered in this location. Pick another location.')}
+                    {t.available
+                      ? [t.price ? tr('{price} a month.', { price: t.price }) : '', t.instead && t.sizeLabel ? tr('{instead} is not offered in {place}, so this is the {size}, which costs more.', { instead: t.instead, place: t.place || '', size: t.sizeLabel }) : '', name ? tr(name.about) : t.note].filter(Boolean).join(' ')
+                      : tr('Not offered in this location. Pick another location.')}
                   </TourChoice>
                 );
               })}
@@ -935,7 +938,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
             <div className="tw-box bad">
               <span className="tw-box-err">{serverText(create.error)}</span>
               {create.step === 'plan' && (
-                <Button size="sm" onClick={() => jump('host-plan', true)}>
+                <Button size="sm" onClick={() => jump('host-plan', 'retrace')}>
                   {tr('Try again')}
                 </Button>
               )}
