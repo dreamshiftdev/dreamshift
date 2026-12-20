@@ -43,8 +43,7 @@ export function agentCurrent(label, args, extra, log) {
  */
 export function installAgent(label, args, extra, log, { ifChanged = false, afterPid } = {}) {
   if (ifChanged && agentCurrent(label, args, extra, log)) return null
-  const uid = process.getuid?.()
-  if (uid === undefined) return 'launchd is only on macOS'
+  const uid = process.getuid()
   fs.mkdirSync(path.dirname(PLIST(label)), { recursive: true })
   fs.mkdirSync(path.dirname(log), { recursive: true })
   fs.writeFileSync(PLIST(label), plistXml(label, args, extra, log))
