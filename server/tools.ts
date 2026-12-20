@@ -481,6 +481,10 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
       async (args) => {
         const badAt = (args.options ?? []).find((o) => o.kind === 'remind' && (!o.at || reminderTime(o.at) === null));
         if (badAt) return text(`The remind option "${badAt.label}" needs an \`at\` in the future. ${AT_HELP} Call ask_user again.`, true);
+        // `more`, `multi` and `offer` only work with `options` on page 1: without them the card dropped them silently and
+        // went up as a bare question (seen with smaller models in the setup chat). Say so, so the next call has options.
+        const optionless = needsOptions(args);
+        if (optionless) return text(optionless, true);
         // On a server sudo cannot work in the terminal: a sudo card could only fail at the click.
         const sudoErr = sudoBlocked() ? sudoCardError((args.commands ?? []) as { command: string; where?: string }[], n) : null;
         if (sudoErr) return text(sudoErr, true);
@@ -1407,6 +1411,14 @@ export function orchestratorMayAnswer(card: { commands: { where?: string }[]; ap
 }
 
 /** An open card asks the same: the same question and the same option labels (spaces and case aside). */
+/** Why an ask_user call that uses `more`, `multi` or `offer` without `options` cannot go up, or null when it can. */
+export function needsOptions(args: { options?: unknown[]; more?: unknown[]; multi?: boolean; offer?: boolean }): string | null {
+  if (args.options?.length) return null;
+  const parts = [args.more?.length ? '`more`' : '', args.multi ? '`multi`' : '', args.offer ? '`offer`' : ''].filter(Boolean);
+  if (!parts.length) return null;
+  return `Not shown: ${parts.join(' and ')} ${parts.length > 1 ? 'need' : 'needs'} \`options\` (the choices of the first question, recommended first). Call ask_user again with \`options\`, or leave ${parts.length > 1 ? 'them' : 'it'} out for a question without choices.`;
+}
+
 export function sameCard(a: { question: string; options?: { label: string }[] }, question: string, labels: string[]): boolean {
   const norm = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
   const mine = (a.options ?? []).map((o) => norm(o.label));
