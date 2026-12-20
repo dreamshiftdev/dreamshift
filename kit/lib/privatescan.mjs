@@ -102,14 +102,18 @@ export function validMnemonic(words) {
   return cs === bits.slice(bits.length - csLen)
 }
 
-/** A valid mnemonic inside a run of words, or null. */
+/** The valid mnemonic in a run of words, or null. Only a whole stretch of word-list words counts, and only at a
+ * mnemonic's length: no 12-word window inside a longer list, where 1 in 16 windows passes the checksum by chance. */
 const mnemonicIn = words => {
-  for (const n of [24, 21, 18, 15, 12])
-    for (let i = 0; i + n <= words.length; i++) {
-      const w = words.slice(i, i + n)
-      // A wallet draws its words at random: a run that repeats words is a sentence that happens to pass.
-      if (new Set(w).size >= n - 1 && validMnemonic(w)) return w
-    }
+  const list = bip39()
+  for (let i = 0; i < words.length; ) {
+    let j = i
+    while (j < words.length && list.has(words[j])) j++
+    const w = words.slice(i, j)
+    // A wallet draws its words at random: a run that repeats words is a sentence that happens to pass.
+    if ([12, 15, 18, 21, 24].includes(w.length) && new Set(w).size >= w.length - 1 && validMnemonic(w)) return w
+    i = j + 1
+  }
   return null
 }
 
@@ -130,7 +134,9 @@ export const base58Bytes = s => {
 }
 
 // A line that names a private key ("PRIVATE_KEY=", "secretKey:", "wallet key", "signer key", "keypair").
-const KEY_CONTEXT = /priv(ate)?[ _-]?key|secret[ _-]?key|privkey|\bpk\b|(wallet|signer|deployer|payer)[ _-]?(key|secret)|keypair|seed/i
+const KEY_CONTEXT = /priv(ate)?[ _-]?key|secret[ _-]?key|privkey|(wallet|signer|deployer|payer)[ _-]?secret/i
+// A public key is fine to publish: "keypair" or "seed" on the line says nothing about which half is there.
+const PUBLIC_KEY = /pub(lic)?[ _-]?key|\bpubkey\b|\baddress\b/i
 // The same 64 bytes are also a signature or a hash: those lines are not keys.
 const NOT_A_KEY = /signature|\bsig\b|\btx(id|hash)?\b|hash|digest|\bsha\d*\b|checksum|integrity|\bcommit\b/i
 const repeated = s => /^(.)\1*$/.test(s.replace(/^0x/i, ''))
@@ -199,9 +205,9 @@ export const RULES = [
   {
     id: 'seed-phrase',
     about: 'wallet seed phrase',
-    // 12 or more lowercase words with only spaces, commas, quotes, brackets or "1." numbering between them
-    // (not "_", ".", ":" or "=": those join words in code).
-    re: /(?<![\w.:=-])[a-z]{3,8}(?:(?:[\s,'"`[\]]|\d{1,2}[.)]){1,6}[a-z]{3,8}){11,}(?![\w.:=-])/g,
+    // 12 or more lowercase words with only white space or "1." numbering between them: how a phrase is written down
+    // or kept in one string. A list of words in code ('apple', 'river', ...) has quotes and commas between them.
+    re: /(?<![\w.:=-])[a-z]{3,8}(?:\s+(?:\d{1,2}[.)]\s*)?[a-z]{3,8}){11,}(?![\w.:=-])/g,
     hit: m => mnemonicIn(m[0].match(/[a-z]+/g)) !== null,
     value: m => mnemonicIn(m[0].match(/[a-z]+/g)).join(' '),
   },
@@ -212,8 +218,10 @@ export const RULES = [
     // only on a line that names a private key.
     re: /\[\s*((?:\d{1,3}\s*,\s*){63}\d{1,3})\s*\]|(?<![0-9A-Za-z])(0x[0-9a-fA-F]{64}|[0-9a-fA-F]{64})(?![0-9A-Za-z])|(?<![0-9A-Za-z])([1-9A-HJ-NP-Za-km-z]{85,90})(?![0-9A-Za-z])/g,
     hit: (m, line) => {
-      if (m[1]) return m[1].split(',').every(n => Number(n) <= 255) && new Set(m[1].split(',').map(Number)).size > 1
-      const ctx = KEY_CONTEXT.test(line) && !NOT_A_KEY.test(line)
+      const ctx = KEY_CONTEXT.test(line) && !NOT_A_KEY.test(line) && !PUBLIC_KEY.test(line)
+      // The 64 numbers alone on their line, as a keypair file holds them, or on a line that names a private key:
+      // not a lookup table or a test signature in the middle of code.
+      if (m[1]) return m[1].split(',').every(n => Number(n) <= 255) && new Set(m[1].split(',').map(Number)).size > 1 && (ctx || line.trim().replace(/,$/, '') === m[0].trim())
       if (m[2]) return ctx && !repeated(m[2])
       return ctx && base58Bytes(m[3]) === 64
     },

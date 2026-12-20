@@ -270,7 +270,6 @@ test('finds a wallet seed phrase with a valid checksum, written the usual ways',
   for (const n of [12, 24]) {
     const w = mnemonic(n)
     assert.deepEqual(rules(`MNEMONIC="${w.join(' ')}"`), ['seed-phrase'])
-    assert.deepEqual(rules(`const words = [${w.map(x => `'${x}'`).join(', ')}]`), ['seed-phrase'])
     assert.deepEqual(rules(w.map((x, i) => `${i + 1}. ${x}`).join(' ')), ['seed-phrase'])
   }
 })
@@ -290,10 +289,29 @@ test('finds a Solana keypair array, and a hex or base58 private key on a line th
   assert.deepEqual(rules(`[${kp.join(',')}]`), ['wallet-key'])
   const hex = randomBytes(32).toString('hex')
   assert.deepEqual(rules(`PRIVATE_KEY=0x${hex}`), ['wallet-key'])
-  assert.deepEqual(rules(`const signerKey = "${hex}"`), ['wallet-key'])
+  assert.deepEqual(rules(`const signerSecret = "${hex}"`), ['wallet-key'])
   let b58 = ''
   while (b58.length < 87) b58 = base58(randomBytes(64))
   assert.deepEqual(rules(`SOLANA_SECRET_KEY=${b58}`), ['wallet-key'])
+})
+
+test('lets through word lists in code and 64-number tables, the review on #6070', () => {
+  const list = fs.readFileSync(new URL('../lib/bip39-english.txt', import.meta.url), 'utf8').trim().split('\n')
+  for (const n of [12, 20, 30, 50])
+    for (let k = 0; k < 200; k++) {
+      const words = Array.from({ length: n }, () => list[randomBytes(2).readUInt16BE() % 2048])
+      assert.deepEqual(rules(`const names = [${words.map(x => `'${x}'`).join(', ')}]`), [], `${n} quoted words`)
+      assert.deepEqual(rules(`keywords: ${words.join(', ')}`), [], `${n} words with commas`)
+    }
+  // A plain run longer than a phrase: no 12-word window inside it counts.
+  for (let k = 0; k < 200; k++) assert.deepEqual(rules(Array.from({ length: 30 }, () => list[randomBytes(2).readUInt16BE() % 2048]).join(' ')), [])
+  const table = [...randomBytes(64)].join(', ')
+  assert.deepEqual(rules(`const SBOX = [${table}]`), [])
+  assert.deepEqual(rules(`assert.deepEqual(sig, [${table}])`), [])
+  const hex = randomBytes(32).toString('hex')
+  assert.deepEqual(rules(`const seed = "${hex}" // test seed`), [])
+  assert.deepEqual(rules(`keypair pubkey: ${hex}`), [])
+  assert.deepEqual(rules(`const pk = "${hex}"`), [])
 })
 
 test('lets through hashes, transaction signatures and placeholder keys', () => {
