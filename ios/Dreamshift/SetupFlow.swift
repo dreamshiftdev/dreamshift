@@ -593,11 +593,16 @@ struct SetupDataFlow: View {
                 .frame(maxHeight: .infinity)
             }
             .frame(height: 8)
-            // The lock above the label, the label on one line (shrinking a little when needed): beside the lock, the
-            // label was cut ("verschlüs…") or broken inside the word ("encrypt-ed").
+            // The lock above the label. A one-word label stays on one line and shrinks a little when needed (two lines
+            // broke it inside the word: "encrypt-ed"); a longer one wraps between its words ("prompts / uniquement").
+            // Beside the lock on one line it was cut ("verschlüs…", "prompts uniquem…").
             VStack(spacing: 2) {
                 if locked { Image(systemName: "lock.fill").iconSize(.small) }
-                Text(label).font(.caption2).lineLimit(1).minimumScaleFactor(0.6)
+                Text(label)
+                    .font(.caption2)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(label.contains(" ") ? 2 : 1)
+                    .minimumScaleFactor(0.6)
             }
             .foregroundStyle(Palette.inkFaint)
         }
