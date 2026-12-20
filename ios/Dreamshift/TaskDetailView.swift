@@ -67,6 +67,8 @@ struct TaskChat: View {
     @State private var previewOpenedAt: Double?
     /// A tapped link that is a file on the server and none of the task's previews: a short note says so.
     @State private var serverFileNote = false
+    /// A file path tapped in the chat that the server could not find or show (ChatPath, server/openpath.ts).
+    @State private var pathNotFound = false
     /// Two pages on screen (TaskListView): the browser opens on the right page, this chat moves to the left one.
     @Environment(\.browserBeside) private var browserBeside
     /// The reply box's text lives in a class the chat does not observe; only the reply box does (DraftObserving). As
@@ -298,10 +300,29 @@ struct TaskChat: View {
     /// A share link, a task's files elsewhere or (on the Dreamshift network) a page of the server open in the app's
     /// preview (NetLinks, `LinkOpening.handle` → `NetOpen`), never in a browser.
     private func openLink(_ url: URL) -> OpenURLAction.Result {
+        // A file path in the chat's inline code (Markdown's ChatPath link): the server opens it in the local browser.
+        if let path = ChatPath.path(of: url) { openChatPath(path); return .handled }
         switch PreviewTap.of(url.absoluteString, previews: task?.effectiveLocalBrowserPages ?? []) {
         case let .open(p): openPreview(p.url); return .handled
         case .serverFile where NetOpen.kind(url.absoluteString) == .web: serverFileNote = true; return .handled
         case .serverFile, .other: return LinkOpening.handle(url)
+        }
+    }
+
+    /// POST /api/tasks/<id>/open-path: the file shows in the local browser like a page the agent opened (beside the
+    /// chat or full screen); when the server cannot find or show it, an alert says so.
+    private func openChatPath(_ path: String) {
+        guard let api = store.api else { pathNotFound = true; return }
+        let id = taskId
+        Task {
+            do {
+                let page = try await api.openPath(id, path: path)
+                _ = await store.refresh(full: false)
+                markPreviewSeen(page.at)
+                if let previewBeside { previewBeside(page.url) } else { previewStart = page.url; showPreviews = true }
+            } catch {
+                pathNotFound = true
+            }
         }
     }
 
@@ -486,11 +507,12 @@ struct TaskChat: View {
         // desktop app opens its pane; on one page the "Open preview" row at the bottom offers it until it is opened
         // (PreviewSeen, #1413).
         .onChange(of: taskId, initial: true) { _, id in previewOpenedAt = PreviewSeen.seen(id) }
-        .onChange(of: task?.effectiveLocalBrowserPages.first?.at, initial: true) { _, at in
+        // The agent's newest page only: a file the person opened from a path in the chat is no news (`byPerson`).
+        .onChange(of: PreviewSeen.newest(task?.effectiveLocalBrowserPages ?? [])?.at, initial: true) { _, at in
             guard let t = task else { return }
             let newest = at ?? 0
             guard let seen = seenPreviewAt else { seenPreviewAt = newest; return }
-            guard newest > seen, let p = t.effectiveLocalBrowserPages.first else { return }
+            guard newest > seen, let p = PreviewSeen.newest(t.effectiveLocalBrowserPages) else { return }
             seenPreviewAt = newest
             if let previewBeside { markPreviewSeen(p.at); previewBeside(p.url) }
         }
@@ -501,6 +523,9 @@ struct TaskChat: View {
         .environment(\.openURL, model.openURL { openLink($0) })
         .environment(\.openChatMedia) { paths, idx in mediaPresentation = ChatMediaPresentation(paths: paths, index: idx) }
         .alert(tr("This file is on the server; ask the agent to open it in the local browser."), isPresented: $serverFileNote) {
+            Button(tr("OK"), role: .cancel) {}
+        }
+        .alert(tr("File not found on this server"), isPresented: $pathNotFound) {
             Button(tr("OK"), role: .cancel) {}
         }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil, taskId: taskId) } }

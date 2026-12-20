@@ -90,8 +90,8 @@ data class TaskItem(
     /** All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`. */
     val effectiveLocalBrowserPages: List<PreviewRef> get() = localBrowserPages ?: previews.orEmpty()
 
-    /** One page of the local browser: a task's file (`/local-browser/…` or legacy `/preview/…`) or a web address, the agent's label, when (ms); `path`: a file's path on the server (server/tools.ts `sourcePath`; older servers leave it out). */
-    @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0, val path: String? = null)
+    /** One page of the local browser: a task's file (`/local-browser/…` or legacy `/preview/…`) or a web address, the agent's label, when (ms); `path`: a file's path on the server (server/tools.ts `sourcePath`; older servers leave it out); `byPerson`: the person opened it (a path tapped or clicked in the chat, server/openpath.ts), not the agent, so it is never the agent's new page (`PreviewSeen.unseen`). */
+    @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0, val path: String? = null, val byPerson: Boolean = false)
     @Serializable data class PlaceWait(val since: Double = 0.0, val reason: String = "")
     /** One item of a Bot's work list. `status`: backlog | doing | done. */
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)

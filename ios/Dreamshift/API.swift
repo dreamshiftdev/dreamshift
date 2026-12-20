@@ -2377,6 +2377,14 @@ struct API {
         _ = try await send("/api/tasks/\(id)/\(name)", method: "POST", body: body)
     }
 
+    /// A file path tapped in the chat (ChatPath, web/chatpath.ts): the server checks it and serves it in the local
+    /// browser (server/openpath.ts), and keeps it in the chat's pages; throws when it cannot (404: not found there).
+    func openPath(_ id: String, path: String) async throws -> TaskPreview {
+        struct Reply: Decodable { var page: TaskPreview }
+        let tid = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try JSONDecoder().decode(Reply.self, from: await send("/api/tasks/\(tid)/open-path", method: "POST", body: ["path": path], timeout: 30)).page
+    }
+
     struct StackSnapshot: Decodable, Equatable {
         var id: String?
         var title: String?

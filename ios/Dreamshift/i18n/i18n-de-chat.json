@@ -803,5 +803,6 @@
  "Form": "Formular",
  "1 to-do open": "1 To-do offen",
  "{n} to-dos open": "{n} To-dos offen",
- "Show card": "Karte zeigen"
+ "Show card": "Karte zeigen",
+  "File not found on this server": "Datei auf diesem Server nicht gefunden"
 }

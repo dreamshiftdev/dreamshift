@@ -798,5 +798,6 @@
   "Form": "Formulaire",
   "1 to-do open": "1 tâche ouverte",
   "{n} to-dos open": "{n} tâches ouvertes",
-  "Show card": "Afficher la carte"
+  "Show card": "Afficher la carte",
+  "File not found on this server": "Fichier introuvable sur ce serveur"
 }

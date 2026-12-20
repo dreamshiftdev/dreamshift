@@ -23,6 +23,7 @@ import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, 
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
+import { OpenPathError, openPath } from '../openpath.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
@@ -297,6 +298,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
   if (action === 'voice-cancel' && method === 'POST') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
   if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
+  // A file path clicked in the chat (openpath.ts): a file of the owner's, so the owner's alone, like Files.
+  if (action === 'open-path' && method === 'POST') return 'terminal';
   if (method === 'GET') return action === 'events' || action === 'export.md' || action === 'panel' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
     case 'phone-terminal':
@@ -1358,6 +1361,15 @@ export function register(router: Router) {
         // A task in a git folder turns Developer on for its owner (web/features.ts).
         if (g.branch && !task.incognito) noteGitFolder(task.owner ?? null);
         return json(res, 200, g);
+      }
+      // A file path clicked or tapped in the chat (web/chatpath.ts): opens in the local browser beside the chat.
+      if (method === 'POST' && action === 'open-path') {
+        try {
+          return json(res, 200, { page: await openPath(task, body.path) });
+        } catch (e) {
+          if (e instanceof OpenPathError) return json(res, e.code, { error: e.message });
+          throw e;
+        }
       }
       // The side pane's Files and Changes (taskfiles.ts): the task's folder on this server, read and saved as its owner.
       if (action === 'files' || action === 'changes' || action === 'file') {

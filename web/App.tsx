@@ -89,7 +89,8 @@ import type { TermSpec } from "./Terminal.tsx";
 import { ChangesView, FilesView, dropFiles, focusChangeFile, openFilesOf, openInFiles, useOpenFiles } from "./SidePane.tsx";
 import { LocalBrowserList } from "./LocalBrowserList.tsx";
 import { localBrowserKind, localBrowserMoved, localBrowserName, localBrowserTabName, mergeSeen, pageToOpen } from "./localbrowser.ts";
-import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
+import { OPEN_FILE_EVENT, type OpenFileDetail } from "./filetree.ts";
+import { chatPathOf } from "./chatpath.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
 import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, reorderTabs, setOne, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
@@ -4899,30 +4900,37 @@ export function App() {
       window.removeEventListener(PREVIEW_FULL, onToggle);
     };
   }, [panelFull]);
-  // A file path in the chat (inline code, md.tsx): opens in the open task's Files tab when it names a file of its folder.
+  // A file path in the chat (inline code, md.tsx, web/chatpath.ts): opens beside the chat in a new Local browser tab, like
+  // the agent's open_local_browser `path` (server/openpath.ts checks and serves it, also outside the chat's folder); a file
+  // without a preview comes as a download there. When the server cannot find or show it, a toast says so (the click
+  // copied the text too).
   useEffect(() => {
     const on = (e: Event) => {
       const t = openTaskRef.current;
       const tk = t ? tasksRef.current.find((x) => x.id === t) : undefined;
-      if (!tk || tk.incognito || (tk.place && tk.place !== "mac")) return;
+      if (!tk || tk.incognito) return;
       const { text, copied } = (e as CustomEvent<OpenFileDetail>).detail;
-      const hit = chatPath(text, tk.cwd);
-      if (!hit) return;
+      if (!chatPathOf(text)) return;
       e.preventDefault();
-      // Only a file the folder really has opens: `task.id` or `example.com` look like file names too, and copy.
-      api.files(tk.id, hit.path).then(
-        (f) => {
-          if (f.kind !== "file") return copied();
-          const tab = instanceOf(tk.id, "files");
-          openInFiles(instKey(tk.id, tab), hit.path, hit.line);
-          openTool(tab);
+      api.openPath(tk.id, text.trim()).then(
+        ({ page }) => {
+          const safe = safeHref(page.url);
+          if (!safe) return;
+          // This device opened it: it is no news here (pageToOpen; the server marks it `byPerson` for the others too).
+          widgetSeen.current = mergeSeen(widgetSeen.current, store.get("widgetSeen"), tk.id, page.at);
+          store.set("widgetSeen", JSON.stringify(widgetSeen.current));
+          setBrowserOpen(null);
+          setPreviewFor(tk.id, { label: page.label, url: safe });
         },
-        () => copied(),
+        () => {
+          copied();
+          flashRef.current(isServerMode() ? tr("File not found on this server") : tr("File not found on this computer"));
+        },
       );
     };
     window.addEventListener(OPEN_FILE_EVENT, on);
     return () => window.removeEventListener(OPEN_FILE_EVENT, on);
-  }, [openTool, instanceOf]);
+  }, [setPreviewFor]);
   /** A tool's key: closes its tab when it shows, else opens it or gives it the focus (of a tool open in several tabs:
    *  the one on screen, else the one shown last, else the first). */
   const toggleTool = useCallback((tool: Tool) => {

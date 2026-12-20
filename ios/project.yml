@@ -268,6 +268,8 @@ targets:
         buildPhase: resources
       - path: ../web/copyline.cases.json  # copy lines in markdown, the same cases as web/copyline.test.ts
         buildPhase: resources
+      - path: ../web/chatpath.cases.json  # file paths in the chat's text, the same cases as web/chatpath.test.ts
+        buildPhase: resources
       - path: ../web/cardparts.cases.json  # card parts (links, callouts, fields), the same cases as web/cardparts.test.ts
         buildPhase: resources
       - path: ../web/serverinfo.cases.json  # the Server page's words, the same cases as web/serverinfo.test.ts
