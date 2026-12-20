@@ -215,6 +215,7 @@ test('done ones go last in a group, last done first', async () => {
 
 test('the shared Display cases (web/issues.cases.json, also run by the phone apps)', async () => {
   const { readFileSync } = await import('node:fs');
+  const { sorter } = await import('./issues.ts');
   type Row = Parameters<ReturnType<typeof orderSorter>>[0] & Parameters<typeof groupIssues>[0][number] & { n: string };
   const c = JSON.parse(readFileSync(new URL('./issues.cases.json', import.meta.url), 'utf8')) as {
     moves: { by: Parameters<typeof dropFields>[1]; from: string; to: string; name?: string; expect: object }[];
@@ -233,6 +234,7 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
   for (const g of c.grouping) assert.deepEqual(keyed(groupIssues(c.rows, g.by, c.ctx, cmp, !!g.empty)), g.expect, g.by);
   const named = c.names.titles.map((text, k) => ({ n: String(k), text, priority: 0, at: 0, updatedAt: 0, status: 'todo' as const, labels: [], assignee: null }));
   assert.deepEqual([...named].sort(orderSorter<Row>('title')).map((x) => x.text), c.names.titleOrder, 'titles A to Z');
+  assert.deepEqual([...named].sort(sorter<Row>('title')).map((x) => x.text), c.names.titleOrder, 'titles in the older Order menu');
   const labelCtx = { me: '', people: [], groups: [], labels: c.names.labels };
   assert.deepEqual(groupIssues([], 'label', labelCtx, cmp, true).map((g) => (g.key === NO_LABEL ? '-' : g.key)), c.names.labelOrder, 'label groups A to Z');
   assert.equal(cleanGroupBy(null, 'list'), c.defaults.list);

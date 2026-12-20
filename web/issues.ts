@@ -197,13 +197,15 @@ type Sortable = { priority: number; order?: number; at: number; updatedAt: numbe
 /** A due date as it sorts: a day without a time is due at DAY_TIME (web/todos.ts), so it sorts there, not before 06:00. */
 const dueKey = (due: string) => (hasTime(due) ? due : `${due}T${DAY_TIME}`);
 const manualOrder = (a: Sortable, b: Sortable) => (a.order ?? 0) - (b.order ?? 0) || b.at - a.at;
+// Reuse the same numeric, case-insensitive comparison for every title and label in a sort.
+const compareNames = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare;
 /** The compare function of an ordering; ties go by priority, then the manual order. */
 export function sorter<T extends Sortable>(o: OrderBy): (a: T, b: T) => number {
   if (o === 'manual') return manualOrder;
   if (o === 'due') return (a, b) => (a.due && b.due ? dueKey(a.due).localeCompare(dueKey(b.due)) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
   if (o === 'created') return (a, b) => b.at - a.at || manualOrder(a, b);
   if (o === 'updated') return (a, b) => b.updatedAt - a.updatedAt || manualOrder(a, b);
-  if (o === 'title') return (a, b) => a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true }) || byPriority(a, b);
+  if (o === 'title') return (a, b) => compareNames(a.text, b.text) || byPriority(a, b);
   return byPriority;
 }
 
@@ -245,7 +247,7 @@ function fieldCompare(f: OrderField, a: Ranked, b: Ranked): number {
   if (f === 'due') return dueKey(a.due ?? '').localeCompare(dueKey(b.due ?? ''));
   if (f === 'updated') return b.updatedAt - a.updatedAt;
   if (f === 'created') return b.at - a.at;
-  if (f === 'title') return a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true });
+  if (f === 'title') return compareNames(a.text, b.text);
   if (f === 'status') return (STATUS_RANK[a.status ?? ''] ?? 9) - (STATUS_RANK[b.status ?? ''] ?? 9);
   return (a.order ?? 0) - (b.order ?? 0);
 }
@@ -314,7 +316,7 @@ function keyOrder(by: GroupBy, ctx: GroupCtx, seen: string[]): string[] {
   if (by === 'group') return [...new Set([...ctx.groups, ...seen.filter((k) => k)]), ''];
   if (by === 'label') {
     const all = [...new Set([...ctx.labels.map((l) => l.toLowerCase()), ...seen.filter((k) => k !== NO_LABEL)])];
-    return [...all.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })), NO_LABEL];
+    return [...all.sort(compareNames), NO_LABEL];
   }
   return ['all'];
 }
