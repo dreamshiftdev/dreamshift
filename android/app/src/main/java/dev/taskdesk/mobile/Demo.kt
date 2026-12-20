@@ -63,6 +63,34 @@ object Demo {
         return (doc?.let { fresh(it) } as? Map<String, Any?>).orEmpty()
     }
 
+    /** demo.json in the person's language, by its own rule (`i18n`; the same as `localize` in web/demo.ts and Demo.swift):
+     *  the strings under its `text` keys, in its `lists` arrays, the `name` of each item under its `named` keys and the
+     *  `text` keys inside the JSON strings under its `json` keys go through [tr]; ids, times, commands and a tool's JSON
+     *  answer stay. */
+    @Suppress("UNCHECKED_CAST")
+    internal fun localize(d: Map<String, Any?>, say: (String) -> String = { tr(it) }): Map<String, Any?> {
+        val rule = d["i18n"] as? Map<String, Any?> ?: return d
+        fun keys(k: String) = (rule[k] as? List<*>).orEmpty().filterIsInstance<String>().toSet()
+        val text = keys("text"); val lists = keys("lists"); val named = keys("named"); val json = keys("json")
+        fun walk(v: Any?, key: String): Any? = when (v) {
+            is String -> when {
+                key in text -> if (v.startsWith("{")) v else say(v)
+                key in json -> runCatching { kotlinx.serialization.json.Json.parseToJsonElement(v) as JsonObject }.getOrNull()?.let { encode(walk(fresh(it), "")) } ?: v
+                else -> v
+            }
+            is List<*> -> v.mapTo(mutableListOf()) { x ->
+                when {
+                    key in lists && x is String -> say(x)
+                    key in named && x is Map<*, *> -> (walk(x, "") as MutableMap<String, Any?>).also { m -> (x["name"] as? String)?.let { m["name"] = say(it) } }
+                    else -> walk(x, "")
+                }
+            }
+            is Map<*, *> -> v.entries.associateTo(mutableMapOf<String, Any?>()) { (k, x) -> k.toString() to if (k == "_about" || k == "i18n") x else walk(x, k.toString()) }
+            else -> v
+        }
+        return walk(d, "") as Map<String, Any?>
+    }
+
     private fun fresh(e: JsonElement): Any? = when (e) {
         is JsonObject -> e.entries.associateTo(mutableMapOf<String, Any?>()) { (k, v) -> k to fresh(v) }
         is JsonArray -> e.mapTo(mutableListOf()) { fresh(it) }
@@ -129,7 +157,7 @@ object Demo {
             fun said(id: String, text: String): Obj = mutableMapOf("id" to id, "at" to 2, "kind" to "assistant", "text" to text)
             fun option(label: String, vararg extra: Pair<String, Any?>): Obj = mutableMapOf("label" to label, *extra)
             // The shared sample tasks, events, to-dos and issues of every app (web/demo.json).
-            shareSamples(sample(), now)
+            shareSamples(localize(sample()), now)
             // Android's own samples on top, next to the shared tasks they belong with in the list.
             fun after(id: String, t: Obj) { val i = tasks.indexOfFirst { it["id"] == id }; tasks.add(if (i < 0) tasks.size else i + 1, t) }
             fun own(id: String, title: String, dir: String, ago: Long, vararg extra: Pair<String, Any?>): Obj =

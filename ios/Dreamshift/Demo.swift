@@ -24,10 +24,48 @@ enum Demo {
     }()
     private static let dir = sample?["dir"] as? String ?? "/home/alice/Source/"
     private static let workMs = num(sample?["workMs"]) ?? 6_000
+    /// demo.json in the person's language (`localize`), made each time the demo opens.
+    nonisolated(unsafe) private static var words: Obj = [:]
     /// The card every piece of demo work comes back with (`done`), and the Now lines of a working task.
-    private static let doneCard = sample?["done"] as? Obj ?? [:]
-    private static let workingNow = sample?["workingNow"] as? String ?? ""
-    private static let newTaskNow = sample?["newTaskNow"] as? String ?? ""
+    private static var doneCard: Obj { words["done"] as? Obj ?? [:] }
+    private static var workingNow: String { words["workingNow"] as? String ?? "" }
+    private static var newTaskNow: String { words["newTaskNow"] as? String ?? "" }
+
+    /// demo.json in the person's language, by its own rule (`i18n`; the same as `localize` in web/demo.ts and Demo.kt):
+    /// the strings under its `text` keys, in its `lists` arrays, the `name` of each item under its `named` keys and the
+    /// `text` keys inside the JSON strings under its `json` keys go through tr(); ids, times, commands and a tool's JSON
+    /// answer stay.
+    static func localize(_ d: [String: Any], say: (String) -> String = { tr($0) }) -> [String: Any] {
+        let rule = d["i18n"] as? [String: Any] ?? [:]
+        func keys(_ k: String) -> Set<String> { Set(rule[k] as? [String] ?? []) }
+        let text = keys("text"), lists = keys("lists"), named = keys("named"), json = keys("json")
+        func walk(_ v: Any, _ key: String) -> Any {
+            if let s = v as? String {
+                if text.contains(key) { return s.hasPrefix("{") ? s : say(s) }
+                if json.contains(key), let o = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any],
+                   let out = try? JSONSerialization.data(withJSONObject: walk(o, ""), options: [.withoutEscapingSlashes]),
+                   let back = String(data: out, encoding: .utf8) { return back }
+                return s
+            }
+            if let a = v as? [Any] {
+                return a.map { x -> Any in
+                    if lists.contains(key), let s = x as? String { return say(s) }
+                    if named.contains(key), var o = walk(x, "") as? [String: Any], let n = (x as? [String: Any])?["name"] as? String {
+                        o["name"] = say(n)
+                        return o
+                    }
+                    return walk(x, "")
+                }
+            }
+            if let o = v as? [String: Any] {
+                var out: [String: Any] = [:]
+                for (k, x) in o { out[k] = k == "_about" || k == "i18n" ? x : walk(x, k) }
+                return out
+            }
+            return v
+        }
+        return walk(d, "") as? [String: Any] ?? d
+    }
     /// The keys of demo.json that only say a time or a folder relative to now; they never reach an answer.
     static let relativeKeys: Set<String> = ["ago", "remindInDays", "pinnedAgo", "dueInDays", "dueTime", "doneAgo", "folder"]
     private static let lock = NSLock()
@@ -74,7 +112,8 @@ enum Demo {
         var projectArchive: [Obj] = []
 
         init(now: Double) {
-            let d = Demo.sample ?? [:]
+            Demo.words = Demo.localize(Demo.sample ?? [:])
+            let d = Demo.words
             let day0 = (now / 86_400_000).rounded(.down) * 86_400_000
             // `remindInDays`: 08:00 UTC that many days from today.
             func at9(_ d: Double) -> Double { day0 + d * 86_400_000 + 8 * 3_600_000 }
@@ -532,7 +571,7 @@ enum Demo {
             let i = b["index"] as? Int ?? 0
             s.n += 1
             list.append(["id": "x\(s.n)", "at": now, "kind": "assistant", "explain": true,
-                         "text": (sample?["explain"] as? String ?? "").replacingOccurrences(of: "{n}", with: "\(i + 1)")])
+                         "text": (words["explain"] as? String ?? "").replacingOccurrences(of: "{n}", with: "\(i + 1)")])
         case "archive": s.tasks[ti].merge(["status": "archived", "pending": NSNull(), "busy": false, "archivedAt": now]) { _, x in x }
         case "unarchive": s.tasks[ti].merge(["status": "input", "pending": "done", "archivedAt": NSNull()]) { _, x in x }
         case "remind": s.tasks[ti]["remindAt"] = (b["until"] as? Double) ?? now + 86_400_000
