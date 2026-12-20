@@ -258,6 +258,8 @@ export const FR_CORE: Record<string, string> = {
   'Time': 'Heure',
   'Runs once, now': 'S’exécute une fois, maintenant',
   'first run now': 'première exécution maintenant',
+  'then {when}': 'puis {when}',
+  'This time never comes: minute 0-59, hour 0-23, day 1-31, month 1-12, weekday 0-7.': 'Cette heure n’arrive jamais : minute 0-59, heure 0-23, jour 1-31, mois 1-12, jour de semaine 0-7.',
   'Pick a time.': 'Choisissez une heure.',
   'Use 5 fields: minute hour day-of-month month day-of-week.': 'Utilisez 5 champs : minute heure jour-du-mois mois jour-de-la-semaine.',
   'Use only numbers, *, commas, - and /.': 'Utilisez uniquement des chiffres, *, des virgules, - et /.',

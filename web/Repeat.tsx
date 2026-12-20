@@ -9,7 +9,8 @@ import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { TimePick } from "./DatePick.tsx";
-import { useT } from "./i18n.ts";
+import { useT, whenAt } from "./i18n.ts";
+import { api } from "./api.ts";
 import { KIND_LABEL, WEEKDAYS, cronProblem, repeatWords, toCron, type Repeat, type RepeatKind } from "./repeat.ts";
 
 /** A picker of New task or the Scheduled page (Repeat, folder, place, model) in shadcn's Popover: `trigger` is its
@@ -31,6 +32,8 @@ export function PickPopover({ open, onOpenChange, trigger, frame, label, align =
 }
 
 const KINDS: RepeatKind[] = ["off", "day", "weekday", "week", "month", "cron"];
+/** The server's reasons (addjob.ts checkCron) in the picker's words. */
+const REFUSED = { invalid: "This time never comes: minute 0-59, hour 0-23, day 1-31, month 1-12, weekday 0-7.", "one-date": "This runs on one date only. Set a reminder instead.", often: "Give one minute (0-59): a chat repeats at most once an hour." } as const;
 
 export function RepeatPicker({ value, onDone, onClose, edit = false, className = "" }: { value: Repeat; onDone: (r: Repeat) => void; onClose: () => void; /** Edit schedule: no Off (Pause or Delete do that) */ edit?: boolean; className?: string }) {
   const tr = useT();
@@ -38,9 +41,30 @@ export function RepeatPicker({ value, onDone, onClose, edit = false, className =
   const [r, setR] = useState<Repeat>(value.kind === "off" && edit ? { ...value, kind: "weekday" } : value);
   const listRef = useRef<HTMLDivElement>(null);
   const cronId = useId();
-  const problem = r.kind === "cron" ? cronProblem(r.cron) : r.kind !== "off" && !toCron(r) ? "Pick a time." : null;
+  const local = r.kind === "cron" ? cronProblem(r.cron) : r.kind !== "off" && !toCron(r) ? "Pick a time." : null;
+  // A cron of one's own: the server checks it with the rules the start uses (server/routes/tasks.ts repeat-check),
+  // so "0 25 * * *" is refused here, not by Start after the picker closed. Unreachable server: the start decides.
+  const [checked, setChecked] = useState<{ cron: string; next?: number; why?: keyof typeof REFUSED } | null>(null);
+  const asking = r.kind === "cron" && !local ? r.cron.trim() : null;
+  useEffect(() => {
+    if (!asking) return;
+    let gone = false;
+    const t = setTimeout(() => {
+      api.repeatCheck(asking, Intl.DateTimeFormat().resolvedOptions().timeZone).then(
+        (c) => !gone && setChecked(c.ok ? { cron: asking, next: c.next } : { cron: asking, why: c.why }),
+        () => !gone && setChecked({ cron: asking }),
+      );
+    }, 150);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [asking]);
+  const answer = asking && checked?.cron === asking ? checked : null;
+  const problem = local ?? (answer?.why ? REFUSED[answer.why] : null);
+  const waiting = !!asking && !answer;
   const done = () => {
-    if (!problem) onDone(r);
+    if (!problem && !waiting) onDone(r);
   };
   const set = (p: Partial<Repeat>) => setR((x) => ({ ...x, ...p }));
   useEffect(() => {
@@ -125,8 +149,8 @@ export function RepeatPicker({ value, onDone, onClose, edit = false, className =
         </div>
       )}
       <div className="rp-foot">
-        <span className={`rp-sum ${problem ? "bad" : ""}`}>{problem ? tr(problem) : r.kind === "off" ? tr("Runs once, now") : edit ? repeatWords(r, tr) : `${repeatWords(r, tr)} · ${tr("first run now")}`}</span>
-        <Button variant="primary" size="sm" disabled={!!problem} onClick={done} tip="↵">
+        <span className={`rp-sum ${problem ? "bad" : ""}`}>{problem ? tr(problem) : r.kind === "off" ? tr("Runs once, now") : `${edit ? repeatWords(r, tr) : `${repeatWords(r, tr)} · ${tr("first run now")}`}${answer?.next ? ` · ${tr("then {when}", { when: whenAt(answer.next) })}` : ""}`}</span>
+        <Button variant="primary" size="sm" disabled={!!problem || waiting} onClick={done} tip="↵">
           {tr("Done")}
         </Button>
       </div>

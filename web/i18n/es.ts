@@ -244,6 +244,8 @@ export const ES_CORE: Record<string, string> = {
   "Time": "Hora",
   "Runs once, now": "Se ejecuta una vez, ahora",
   "first run now": "primera ejecución ahora",
+  "then {when}": "luego {when}",
+  "This time never comes: minute 0-59, hour 0-23, day 1-31, month 1-12, weekday 0-7.": "Esta hora nunca llega: minuto 0-59, hora 0-23, día 1-31, mes 1-12, día de la semana 0-7.",
   "Pick a time.": "Elige una hora.",
   "Use 5 fields: minute hour day-of-month month day-of-week.": "Usa 5 campos: minuto hora día-del-mes mes día-de-la-semana.",
   "Use only numbers, *, commas, - and /.": "Usa solo números, *, comas, - y /.",

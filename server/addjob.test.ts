@@ -244,3 +244,25 @@ test('moving a routine twice keeps its original state even when a rename would f
     assert.equal(fs.readFileSync(stateFileOf(to, moved.id, moved.stateTaskId), 'utf8'), 'last report 42');
   }
 });
+
+test('repeat-check answers the Repeat picker with the start\'s own rules (#3804)', async () => {
+  const check = async (cron: string, tz = 'Europe/Berlin') => (await callApi(LOCAL_CTX, 'GET', `/api/tasks/repeat-check?cron=${encodeURIComponent(cron)}&tz=${encodeURIComponent(tz)}`)).body as { ok: boolean; why?: string; error?: string; next?: number; cron?: string };
+  // Five fields of digits that the picker's shape check lets through, and the start refuses.
+  for (const cron of ['0 25 * * *', '60 9 * * *', '0 9 32 * *', '0 9 * 13 *', '0 9 * * 8', '0 17-9 * * *', '0 */0 * * *']) {
+    const c = await check(cron);
+    assert.equal(c.ok, false, cron);
+    assert.equal(c.why, 'invalid', cron);
+  }
+  assert.equal((await check('0 9 1 1 *')).why, 'one-date');
+  assert.equal((await check('*/5 * * * *')).why, 'often');
+  // A good one: the run after the first, at 09:00 on the person's clock, and the same words the start would refuse with.
+  const ok = await check('0  9 * * 1-5');
+  assert.equal(ok.ok, true);
+  assert.equal(ok.cron, '0 9 * * 1-5');
+  assert.equal(new Date(ok.next!).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }), '09:00');
+  assert.ok(ok.next! > Date.now());
+  // The start's answer for a refused cron is the check's word for word.
+  const start = await callApi(LOCAL_CTX, 'POST', '/api/tasks', { prompt: 'x', cwd: dir, model: 'm', repeat: { cron: '0 25 * * *' } });
+  assert.equal(start.status, 400);
+  assert.equal((start.body as { error: string }).error, (await check('0 25 * * *')).error);
+});

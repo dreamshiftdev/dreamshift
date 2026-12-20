@@ -990,12 +990,15 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
   };
 }
 
+/** Why a chat's repeat cron is refused, in the words a new task's start answers with. */
+const REPEAT_REFUSED = { invalid: 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.', 'one-date': 'This cron fires on one date only. Set a reminder instead.', often: 'A chat can repeat at most once an hour.' } as const;
+
 /** The `repeat` of a new task: `{cron, about?}`; the cron meets the rules of every job without a gate (addjob.ts). */
 function repeatOf(v: unknown): { cron: string; about?: string } | { error: string } {
   const r = v as { cron?: unknown; about?: unknown };
   if (!r || typeof r !== 'object' || typeof r.cron !== 'string') return { error: 'Repeat needs a cron.' };
   const c = checkCron(r.cron);
-  if (!c.ok) return { error: c.why === 'invalid' ? 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' : c.why === 'one-date' ? 'This cron fires on one date only. Set a reminder instead.' : 'A chat can repeat at most once an hour.' };
+  if (!c.ok) return { error: REPEAT_REFUSED[c.why] };
   const about = typeof r.about === 'string' && r.about.trim() ? clip(r.about.replace(/\s+/g, ' ').trim(), 200) : undefined;
   return { cron: c.cron, ...(about ? { about } : {}) };
 }
@@ -1294,6 +1297,13 @@ export function register(router: Router) {
         void told.then(() => summarize(task.id));
         return json(res, 200, task);
       }
+    }
+    // The Repeat picker asks before it takes a cron (web/Repeat.tsx): the same check a new task's start makes
+    // (addjob.ts checkCron), so the picker never offers a schedule the start refuses, and the run after the first,
+    // on the person's clock (`tz`). One set of cron rules, here.
+    if (parts[1] === 'tasks' && parts[2] === 'repeat-check' && parts.length === 3 && method === 'GET') {
+      const c = checkCron(url.searchParams.get('cron') ?? '', undefined, zoneOrNull(url.searchParams.get('tz')));
+      return json(res, 200, c.ok ? { ok: true, cron: c.cron, next: c.next } : { ok: false, why: c.why, error: REPEAT_REFUSED[c.why] });
     }
     // One page of the archive, newest first (tasklist.ts archivePage): `before` (the last page's `next`), `limit`, `q`.
     if (parts[1] === 'tasks' && parts[2] === 'archive' && parts.length === 3 && method === 'GET') {
