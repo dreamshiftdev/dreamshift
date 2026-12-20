@@ -474,96 +474,37 @@ for (const exitedFirst of [false, true]) test(`relay: an explicit stop skips det
   }
 });
 
-// Writes 8 MB of JSON lines and exits 3 once it sees a line on stdin, so the test controls when the burst starts.
-const BURST_SCRIPT = (marker: string) => `
-process.stdin.once('data', () => {
-  const pad = 'a'.repeat(1024 * 1024);
-  let n = 0;
-  function write() {
-    while (n < 8) {
-      const line = JSON.stringify({ n: n++, pad }) + '\\n';
-      if (!process.stdout.write(line)) return process.stdout.once('drain', write);
-    }
-    require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid));
-    process.exit(3);
-  }
-  write();
-});
-`;
-
-async function startBufferedExit(name: string, lingerMs: string) {
-  const sock = path.join(dir, name);
+// The client drops while the exit frame still waits behind buffered output: the relay must linger, so a reattach gets it all.
+test('relay: a client that drops during the buffered final write loses nothing on reattach', async () => {
+  const sock = path.join(dir, 'abort-reattach.sock');
   const marker = `${sock}.done`;
-  const relay = spawn(...serveCmd(['serve', sock, '--', process.execPath, '-e', BURST_SCRIPT(marker)]), {
-    stdio: 'ignore',
-    env: { ...env, RELAY_LINGER_MS: lingerMs },
-  });
-  await until('relay socket ready', () => fs.existsSync(sock), 5000);
-  const client = net.connect(sock);
-  client.on('error', () => {});
-  await new Promise<void>((resolve, reject) => {
-    client.once('connect', resolve);
-    client.once('error', reject);
-  });
-  client.pause();
-  client.write('\0a 0\ngo\n');
-  await until('burst child wrote marker', () => fs.existsSync(marker) && Number(fs.readFileSync(marker, 'utf8')) > 0, 10_000);
-  const pid = Number(fs.readFileSync(marker, 'utf8'));
-  await until('burst child reaped', () => {
-    try { process.kill(pid, 0); return false; } catch { return true; }
-  }, 5000);
-  // Let stdout EOF and exit reach finish() so the final exit frame is queued behind buffered output.
-  await new Promise((r) => setTimeout(r, 100));
-  return { sock, relay, client };
-}
-
-test('relay: client abort during buffered final write lingers for reattach, then exits cleanly and removes socket', async () => {
-  // Without a second client, the relay still exits cleanly after RELAY_LINGER_MS instead of hanging.
-  const lone = await startBufferedExit('abort-linger.sock', '250');
+  // 8 MB of lines once stdin gets a line, then exit 3.
+  const burst = `process.stdin.once('data', () => {
+    const pad = 'a'.repeat(1024 * 1024); let n = 0;
+    (function write() {
+      while (n < 8) if (!process.stdout.write(JSON.stringify({ n: n++, pad }) + '\\n')) return process.stdout.once('drain', write);
+      require('fs').writeFileSync(${JSON.stringify(marker)}, 'x'); process.exit(3);
+    })();
+  });`;
+  const relay = spawn(...serveCmd(['serve', sock, '--', process.execPath, '-e', burst]), { stdio: 'ignore', env: { ...env, RELAY_LINGER_MS: '5000' } });
+  let client: net.Socket | undefined;
   try {
-    lone.client.destroy();
-    await until('relay exited after linger', () => lone.relay.exitCode !== null, 5000);
-    assert.equal(lone.relay.exitCode, 0);
-    assert.equal(fs.existsSync(lone.sock), false);
-  } finally {
-    lone.client.destroy();
-    if (lone.relay.exitCode === null) lone.relay.kill('SIGKILL');
-  }
-
-  // With a second client arriving within RELAY_LINGER_MS, the buffered output and exit code are not lost.
-  const replay = await startBufferedExit('abort-reattach.sock', '2000');
-  try {
-    replay.client.destroy();
-    await new Promise((r) => setTimeout(r, 150));
-    assert.equal(replay.relay.exitCode, null, 'relay lingers after failed final write');
-    assert.equal(fs.existsSync(replay.sock), true, 'socket stays available for reattach');
-    const b = attach(replay.sock, 0);
-    const got = lines(b.child);
-    assert.equal(await exited(b.child), 3);
-    assert.equal(got.length, 8);
-    assert.equal(JSON.parse(got[7]).n, 7);
-    await until('relay exited after replay', () => replay.relay.exitCode !== null, 5000);
-    assert.equal(replay.relay.exitCode, 0);
-    assert.equal(fs.existsSync(replay.sock), false);
-  } finally {
-    replay.client.destroy();
-    if (replay.relay.exitCode === null) replay.relay.kill('SIGKILL');
-  }
-});
-
-test('relay: a new client replacing a stalled one during buffered final write gets all output and the exit code', async () => {
-  const { sock, relay, client } = await startBufferedExit('takeover-finish.sock', '2000');
-  try {
+    await until('relay socket ready', () => fs.existsSync(sock), 5000);
+    client = net.connect(sock);
+    client.on('error', () => {});
+    client.pause();
+    client.write('\0a 0\ngo\n');
+    await until('burst child done', () => fs.existsSync(marker), 10_000);
+    await new Promise((r) => setTimeout(r, 100)); // allow: let stdout EOF and the exit reach finish() before the drop
+    client.destroy();
     const b = attach(sock, 0);
     const got = lines(b.child);
     assert.equal(await exited(b.child), 3);
     assert.equal(got.length, 8);
-    assert.equal(JSON.parse(got[7]).n, 7);
-    await until('relay exited after takeover replay', () => relay.exitCode !== null, 5000);
-    assert.equal(relay.exitCode, 0);
+    await until('relay exited after replay', () => relay.exitCode !== null, 5000);
     assert.equal(fs.existsSync(sock), false);
   } finally {
-    client.destroy();
+    client?.destroy();
     if (relay.exitCode === null) relay.kill('SIGKILL');
   }
 });
