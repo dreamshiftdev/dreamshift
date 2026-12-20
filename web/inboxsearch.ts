@@ -180,13 +180,26 @@ export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], wid
   for (const m of [...t.messages].reverse()) {
     const text = m.text.replace(/\s+/g, " ").trim();
     const map = foldMap(text);
-    const found = Math.min(...words.map((w) => map.text.indexOf(w)).filter((i) => i >= 0));
-    const at = map.from[found];
-    if (at === undefined) continue;
+    let at = text.length;
+    let end = 0;
+    for (const word of words) {
+      if (!word) continue;
+      const i = map.text.indexOf(word);
+      if (i < 0) continue;
+      const start = map.from[i];
+      const stop = map.to[i + word.length - 1];
+      if (start < at || (start === at && stop > end)) {
+        at = start;
+        end = stop;
+      }
+    }
+    if (!end) continue;
     let start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
-    // A long unbroken string before the word, such as a tracking URL, puts the nearest space too far back
-    // for the window to reach the word: start at the word instead.
-    if (at >= start + width) start = text.lastIndexOf(" ", at) + 1;
+    // Keep the whole match. Inside a long URL even the nearest space can be too far back.
+    if (end > start + width) {
+      start = text.lastIndexOf(" ", at) + 1;
+      if (end > start + width) start = at;
+    }
     return (start > 0 ? "…" : "") + text.slice(start, start + width);
   }
   return null;
