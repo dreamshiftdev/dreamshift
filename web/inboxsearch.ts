@@ -8,7 +8,7 @@
 // Gmail's other operators (after:, label:, …) are left to Gmail's own search of the whole mailbox.
 import type { InboxMessage, InboxThread } from "./inbox-rules.ts";
 import { clip } from "./imagerefs.ts";
-import { fold, highlight as hitRanges, hitParts } from "./search.ts";
+import { fold, foldMap, hitParts } from "./search.ts";
 
 export type InboxSearch = {
   /** Plain words and phrases, normalized (norm). */
@@ -180,9 +180,14 @@ export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], wid
   if (!words.length) return null;
   for (const m of [...t.messages].reverse()) {
     const text = m.text.replace(/\s+/g, " ").trim();
-    const first = hitRanges(text, words)[0];
+    const map = foldMap(text);
+    // Only the first occurrence of each term can start the preview. At the same spot, keep the longest.
+    const first = words.flatMap((word) => {
+      const i = word ? map.text.indexOf(word) : -1;
+      return i < 0 ? [] : [{ at: map.from[i]!, end: map.to[i + word.length - 1]! }];
+    }).sort((a, b) => a.at - b.at || b.end - a.end)[0];
     if (!first) continue;
-    const [at, end] = first;
+    const { at, end } = first;
     // The row can be much narrower than the 160-character snippet. Keep a word or two before the hit.
     let start = at > 16 ? text.lastIndexOf(" ", at - 8) + 1 : 0;
     if (at - start > 16 || end > start + width) {
