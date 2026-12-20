@@ -41,6 +41,8 @@ pnpm build         # the web UI into dist/
 
 If corepack asks to download pnpm, answer `Y`.
 
+If `corepack enable` fails or you install pnpm another way (`npm install -g pnpm`), `pnpm install` can stop with `node-gyp: command not found`: install it with `npm install -g node-gyp` and run `pnpm install` again. Corepack's own pnpm brings `node-gyp` already, so this only applies if you skip it.
+
 To edit from Windows, run `code .` in the folder: VS Code opens it through its WSL extension.
 
 ## 4. Start the server and open it in Windows
