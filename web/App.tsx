@@ -823,6 +823,7 @@ export function App() {
   const setTour = useCallback((v: boolean) => (v ? go({ page: "welcome" }) : closePage("welcome")), [go, closePage]);
   // The setup checklist: on the right of the setup chat (SetupRail); the sidebar entry, ⇧S and ⌘K open the session.
   const [setupList] = useSetupChecklist(60_000);
+  const cuaRetryMac = setupList?.items.find((i) => i.id === "cua")?.cuaRetry;
   // Its X (and ⇧S in the setup chat) hides it; the chat's top bar then has a "Setup 3/13" button that brings it back.
   // Remembered on this device. On a phone-width window the checklist is a sheet the same button opens.
   const [setupRailHidden, setSetupRailHiddenState] = useState(() => store.get("setup-rail-hidden") === "1");
@@ -6513,6 +6514,19 @@ export function App() {
         run: () => toggleSetupList(),
       },
       {
+        id: "retry-cua-install",
+        label: tr("Retry Cua Driver installation"),
+        group: "Dreamshift",
+        keys: "⌥⇧I",
+        when: setupTaskOpen && !!cuaRetryMac,
+        run: () => {
+          if (!cuaRetryMac) return;
+          void api.retryCuaInstall(cuaRetryMac)
+            .then(() => window.dispatchEvent(new Event(SETUP_ITEMS_EVENT)))
+            .catch((e) => flash(tr((e as Error).message)));
+        },
+      },
+      {
         id: "bots",
         label: tr("Bots"),
         group: "Dreamshift",
@@ -6649,6 +6663,7 @@ export function App() {
   }, [
     setupTaskOpen,
     setupListOn,
+    cuaRetryMac,
     switchNote?.computer.mac,
     switchNote?.computer.host,
     openSwitch,
@@ -6954,6 +6969,11 @@ export function App() {
       if (switchOpenRef.current) return;
       // An open dropdown, menu or popover (a Radix part in a portal) owns its keys, Esc included (typing.ts).
       if (inOverlay(e)) return;
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.repeat && e.code === "KeyI" && document.querySelector(".setup-rail [data-cua-retry]")) {
+        e.preventDefault();
+        runCmd("retry-cua-install");
+        return;
+      }
       if (e.key === "`" && e.ctrlKey && devOn) {
         e.preventDefault();
         if (term) setTerm(null);
@@ -7241,6 +7261,7 @@ export function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
+    runCmd,
     servers,
     serverPick,
     openLauncher,

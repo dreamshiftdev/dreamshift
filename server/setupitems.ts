@@ -302,7 +302,8 @@ export const SETUP_ITEMS: SetupItem[] = [
         steps: [
           'Settings › Your computer › Computer use: on. The desktop app on your computer then installs Cua Driver within about a minute (on a Mac it needs an admin account, the first account of every Mac).',
           'Mac: in a terminal there, cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.',
-          'Windows: nothing more to do. Linux: install Cua Driver yourself (github.com/trycua/cua); the desktop app finds it.',
+          'Windows: Dreamshift installs Cua Driver automatically. If installation fails, use Try again in this checklist.',
+          'Linux: install Cua Driver yourself (github.com/trycua/cua); the desktop app finds it.',
         ],
       },
       agent: {
@@ -432,7 +433,7 @@ export function sessionItems(todo: SetupItem[], o: { platform: Platform; develop
 export const isItemId = (id: string): id is ItemId => SETUP_ITEMS.some((i) => i.id === id);
 
 /** What a real check found. `na`: the prerequisite is missing here (with the reason). */
-export type Detected = { ok: boolean; detail?: string; na?: string };
+export type Detected = { ok: boolean; detail?: string; na?: string; running?: boolean; cuaRetry?: string };
 /** The stored part: what no check can see. */
 export type Stored = {
   skipped: Partial<Record<ItemId, number>>;
@@ -446,7 +447,7 @@ export type Stored = {
   /** When Dreamshift first saw a request from the desktop app (Electron) of this person: the `desktop` item. */
   desktopAt?: number;
 };
-export type ItemStatus = { id: ItemId; state: ItemState; by?: DoneBy; detail?: string; at?: number };
+export type ItemStatus = { id: ItemId; state: ItemState; by?: DoneBy; detail?: string; at?: number; cuaRetry?: string };
 
 /** One item's state: a passing check wins (done, by whoever marked it, else "detected"), then a mark, then "no", then a skip, then running in the background. */
 export function resolveOne(id: ItemId, det: Detected | undefined, stored: Stored): ItemStatus {
@@ -457,8 +458,9 @@ export function resolveOne(id: ItemId, det: Detected | undefined, stored: Stored
   if (stored.declined?.[id]) return { id, state: 'declined', detail: det?.detail, at: stored.declined[id] };
   if (stored.skipped[id]) return { id, state: 'skipped', detail: det?.detail, at: stored.skipped[id] };
   const run = stored.running?.[id];
-  if (run) return { id, state: 'running', detail: run.note ?? det?.detail, at: run.at };
-  return { id, state: 'todo', detail: det?.detail };
+  if (det?.running) return { id, state: 'running', detail: det.detail };
+  if (run && !det?.cuaRetry) return { id, state: 'running', detail: run.note ?? det?.detail, at: run.at };
+  return { id, state: 'todo', detail: det?.detail, ...(det?.cuaRetry ? { cuaRetry: det.cuaRetry } : {}) };
 }
 
 export const resolve = (items: SetupItem[], detected: Partial<Record<ItemId, Detected>>, stored: Stored): ItemStatus[] => items.map((i) => resolveOne(i.id, detected[i.id], stored));
@@ -491,12 +493,20 @@ export function messengerState(all: MessengerSeen[]): Detected {
  * a Windows PC or a Linux desktop) or the setup agent checked it there and marked it (a Mac's permissions are only
  * known on the Mac). Fixed texts only: the web translates the detail as a whole.
  */
-export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: boolean; mac?: { accessibility: boolean; screenRecording: boolean } | null }): Detected {
+export function serverCuaState(o: { allowed: boolean; computer: boolean; cua: boolean; mac?: { accessibility: boolean; screenRecording: boolean } | null; windows?: { id: string; status: import('./macchannel.ts').CuaInstallStatus } | null }): Detected {
   if (!o.allowed) return { ok: false, detail: 'Waiting for your yes to computer use' };
   if (!o.computer) return { ok: false, detail: 'Needs your computer: connect it to this server with the desktop app' };
   if (o.cua) return { ok: true, detail: 'Ready on your computer' };
   // A Mac says it has Cua Driver with its two macOS switches (macagent.ts `cuaHere`), not as a cap.
-  if (o.mac) return o.mac.accessibility && o.mac.screenRecording ? { ok: true, detail: 'Ready on your computer' } : { ok: false, detail: 'Allow Accessibility and Screen Recording for Cua Driver on your computer' };
+  if (o.mac?.accessibility && o.mac.screenRecording) return { ok: true, detail: 'Ready on your computer' };
+  if (o.windows) {
+    if (o.windows.status === 'running') return { ok: false, running: true, detail: 'Installing Cua Driver on Windows…' };
+    const detail = o.windows.status === 'http-403' ? 'GitHub refused the Cua Driver release request (HTTP 403).'
+      : o.windows.status === 'http-429' ? 'GitHub limited Cua Driver release requests (HTTP 429).'
+      : 'Cua Driver could not be installed. Check the Dreamshift desktop log for details.';
+    return { ok: false, detail, cuaRetry: o.windows.id };
+  }
+  if (o.mac) return { ok: false, detail: 'Allow Accessibility and Screen Recording for Cua Driver on your computer' };
   return { ok: false, detail: 'Install and allow it on your computer' };
 }
 

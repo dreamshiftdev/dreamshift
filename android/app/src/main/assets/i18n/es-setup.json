@@ -457,5 +457,9 @@
   "Pay per use or on this server": "Pago por uso o en este servidor",
   "More agents ({n})": "Más agentes ({n})",
   "Sign in with {name}": "Iniciar sesión con {name}",
-  "Use a plan you already pay for. You can add more later in Settings › AI providers.": "Usa un plan que ya pagas. Puedes añadir más después en Ajustes › Proveedores de IA."
+  "Use a plan you already pay for. You can add more later in Settings › AI providers.": "Usa un plan que ya pagas. Puedes añadir más después en Ajustes › Proveedores de IA.",
+  "Installing Cua Driver on Windows…": "Instalando Cua Driver en Windows…",
+  "GitHub refused the Cua Driver release request (HTTP 403).": "GitHub rechazó la solicitud de versiones de Cua Driver (HTTP 403).",
+  "GitHub limited Cua Driver release requests (HTTP 429).": "GitHub limitó las solicitudes de versiones de Cua Driver (HTTP 429).",
+  "Cua Driver could not be installed. Check the Dreamshift desktop log for details.": "No se pudo instalar Cua Driver. Consulta el registro de la aplicación de escritorio de Dreamshift."
 }

@@ -336,8 +336,9 @@ const INSTALLS = new Set(['windows', 'mac']);
  * installed one keeps its updates). `skip()`: a reason not to run now (the Mac: the service here is not the app's).
  * `requestDir`: where the welcome tour's install request comes in (the Mac's ~/.taskdesk).
  */
-function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir(), uid = process.getuid?.(), consent = async () => true, skip = async () => null, requestDir = null, consentEvery = 0 } = {}) {
+function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, onInstallStatus = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir(), uid = process.getuid?.(), consent = async () => true, skip = async () => null, requestDir = null, consentEvery = 0 } = {}) {
   let busy = null;
+  let installing = false;
   let timer = null;
   let first = null;
   let watch = null;
@@ -358,6 +359,15 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     }
   };
   const bin = () => find({ platform, env, exists, read, home, appsDir });
+
+  // Only a small, fixed status leaves the app. The detailed error stays in its log.
+  function installStatus() {
+    if (platform !== 'windows' || !wanted(env).install || bin()) return null;
+    if (installing) return 'running';
+    const state = readState();
+    if (!state.failed) return null;
+    return state.installFailure === 'http-403' || state.installFailure === 'http-429' ? state.installFailure : 'failed';
+  }
 
   async function installedVersion(p) {
     const r = await run(p, ['--version'], { env: TELEMETRY_OFF, timeout: 20_000 });
@@ -571,14 +581,15 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     return next;
   }
 
-  /** `request`: the person asked for it now (the welcome tour): no wait for the next day, their yes is the click. */
-  async function checkNow({ request = false } = {}) {
+  /** A request skips first-install backoff. The welcome tour's own Install click also supplies consent. */
+  async function checkNow({ request = false, retryInstall = false } = {}) {
     const want = wanted(env);
     if (!INSTALLS.has(platform) || !want.install) return { did: 'nothing' };
     const why = await skip();
     if (why) return { did: 'nothing', skipped: why };
     restoreBackup();
     const have = platform === 'mac' ? (exists(macAppBin()) ? macAppBin() : null) : bin();
+    if (retryInstall && have) return { did: 'nothing' };
     // The Mac reads the version from the app's Info.plist and runs nothing of it here (#1425).
     const version = have ? (platform === 'mac' ? await macVersion() : await installedVersion(have)) : null;
     // An app there whose version cannot be read is not installed over: replacing it is what App Management guards.
@@ -592,7 +603,7 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     }
     const state = await restartIfIdle(readState());
     // Not there yet: only after the person's yes to computer use (an installed one keeps its updates).
-    if (!version && !request && !(await consent())) return { did: 'nothing', skipped: 'no yes to computer use yet' };
+    if (!version && (!request || retryInstall) && !(await consent())) return { did: 'nothing', skipped: 'no yes to computer use yet' };
     // Installed but unreadable (a broken install; Windows, the Mac leaves its app above): install again like a missing one.
     // A request (the welcome tour) only installs a missing one: replacing an installed app (Cua AI's, not ours) is what
     // macOS' "App Management" guards, so its notice must not come in the middle of the tour; updates keep their day.
@@ -604,6 +615,10 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     const { retryAt: _last, ...rest } = state;
     writeState({ ...rest, checked: now() });
     let pick = null;
+    if (platform === 'windows' && !have) {
+      installing = true;
+      onInstallStatus();
+    }
     for (let page = 1; page <= RELEASE_PAGES && !pick; page++) {
       const res = await fetchImpl(`${RELEASES}&page=${page}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'taskdesk-desktop' }, signal: AbortSignal.timeout(15_000) });
       if (!res.ok) {
@@ -615,7 +630,10 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       // A newer stable release on a later page than an older one is not possible (newest first): the first hit wins.
       if (!Array.isArray(list) || list.length < 100) break;
     }
-    if (!pick) return { did: 'nothing', version };
+    if (!pick) {
+      if (installing) throw new Error('No stable Cua Driver release is available for installation.');
+      return { did: 'nothing', version };
+    }
     log(`${version ? `updating ${version} →` : 'installing'} ${pick.version}`);
     const got = platform === 'mac' ? await installMac(pick) : await installWindows(pick);
     writeState({ checked: now(), version: got, ...(platform === 'mac' && version ? { restart: true } : {}) });
@@ -630,12 +648,29 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     busy ??= checkNow(opts)
       .catch((e) => {
         const s = readState();
+        if (installing) {
+          const status = /^GitHub releases: HTTP (403|429)\b/.exec(e?.message ?? '')?.[1];
+          s.installFailure = status ? `http-${status}` : null;
+        }
         writeState({ ...s, failed: true, ...(e?.blocked ? { blocked: now() } : {}), ...(e?.retryAt ? { retryAt: e.retryAt } : {}) });
         log(`failed: ${e?.message || e} (${e?.blocked ? 'no automatic update for 30 days; allowing Dreamshift under Privacy & Security › App Management lets the next one through' : e?.retryAt ? `trying again after ${new Date(e.retryAt).toISOString()}` : 'trying again tomorrow'})`);
         return { did: 'failed', error: String(e?.message || e) };
       })
-      .finally(() => (busy = null));
+      .finally(() => {
+        busy = null;
+        if (installing) {
+          installing = false;
+          onInstallStatus();
+        }
+      });
     return busy;
+  }
+
+  // A checklist retry skips the schedule for a failed first install. Unlike the Mac tour's request,
+  // it still checks the person's computer-use setting, since the click can come from another device.
+  function retryInstall() {
+    if (busy || !installStatus()) return false;
+    return check({ request: true, retryInstall: true });
   }
 
   /** Explicit install request (welcome tour): wait for any in-flight check, then run with { request: true }. */
@@ -695,6 +730,8 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     request,
     serveRequest,
     onYes,
+    installStatus,
+    retryInstall,
     /** The driver's path when it is there (and not turned off), else null. */
     path: bin,
     start() {

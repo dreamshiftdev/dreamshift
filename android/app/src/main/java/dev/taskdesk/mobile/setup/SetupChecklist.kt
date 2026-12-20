@@ -112,10 +112,12 @@ private fun ChecklistSheet(api: Api, page: JsonObject, reload: suspend () -> Uni
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    fun act(id: String, action: String) {
+    fun act(id: String, action: String, mac: String?) {
+        if (busy != null) return
         busy = id; error = null
         scope.launch {
-            runCatching { api.call("/api/setup-items/" + java.net.URLEncoder.encode(id, "UTF-8"), "POST", mapOf("action" to action)) }.onFailure { error = it.message }
+            val body = buildMap { put("action", action); mac?.let { put("mac", it) } }
+            runCatching { api.call("/api/setup-items/" + java.net.URLEncoder.encode(id, "UTF-8"), "POST", body) }.onFailure { error = it.message }
             reload()
             busy = null
         }
@@ -134,7 +136,7 @@ private fun ChecklistSheet(api: Api, page: JsonObject, reload: suspend () -> Uni
 }
 
 @Composable
-private fun Item(api: Api, item: JsonObject, busy: Boolean, act: (String, String) -> Unit) {
+private fun Item(api: Api, item: JsonObject, busy: Boolean, act: (String, String, String?) -> Unit) {
     val p = LocalPalette.current
     val id = item.str("id")
     val state = item.str("state")
@@ -157,16 +159,24 @@ private fun Item(api: Api, item: JsonObject, busy: Boolean, act: (String, String
             Text(tr(item.str("title")), color = if (muted || state == "done") p.inkFaint else p.ink, fontWeight = FontWeight.Medium)
         }
         item.str("about").takeIf { it.isNotEmpty() }?.let { Text(tr(it), color = p.inkMuted, style = MaterialTheme.typography.bodySmall) }
-        item.str("phone").takeIf { it.isNotEmpty() && Checklist.open(state) }?.let { why -> ComputerCode(api, why) }
+        val retryMac = item.str("cuaRetry")
+        if (retryMac.isNotEmpty() || id == "cua" && state == "running") {
+            item.str("detail").takeIf { it.isNotEmpty() }?.let { Text(tr(it), color = p.inkMuted, style = MaterialTheme.typography.bodySmall) }
+        } else {
+            item.str("phone").takeIf { it.isNotEmpty() && Checklist.open(state) }?.let { why -> ComputerCode(api, why) }
+        }
+        if (retryMac.isNotEmpty()) {
+            OutlinedButton(onClick = { act(id, "retry-cua-install", retryMac) }, enabled = !busy) { Text(tr("Try again")) }
+        }
         if (Checklist.open(state)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { act(id, "done") }, enabled = !busy) { Text(tr("I did it")) }
-                TextButton(onClick = { act(id, "skip") }, enabled = !busy) { Text(tr("Later")) }
-                TextButton(onClick = { act(id, "decline") }, enabled = !busy) { Text(tr("No")) }
+                OutlinedButton(onClick = { act(id, "done", null) }, enabled = !busy) { Text(tr("I did it")) }
+                TextButton(onClick = { act(id, "skip", null) }, enabled = !busy) { Text(tr("Later")) }
+                TextButton(onClick = { act(id, "decline", null) }, enabled = !busy) { Text(tr("No")) }
                 if (busy) ShimmerMark(size = 16.dp)
             }
         } else if (state == "skipped" || state == "declined") {
-            TextButton(onClick = { act(id, "unskip") }, enabled = !busy) { Text(tr("Back to the list")) }
+            TextButton(onClick = { act(id, "unskip", null) }, enabled = !busy) { Text(tr("Back to the list")) }
         }
     }
 }

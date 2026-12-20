@@ -38,3 +38,7 @@ See also (notes that name the same files; read them before you change shared rul
 The passwords item's card (`logins`, `agent.how`) explains in whole sentences what a vault is, the two levels ("Fills at once" / "Asks you each time"), why the phone app comes up (the approval happens on the phone, so a vault that asks needs the phone app) and what using one's own password manager means; every option has a one-sentence description. "Set up the phone app first" runs the `iphone` item and then asks again.
 
 The phone apps: `phone-setup` (the same first question, Create my server in a web view, the tour and the checklist on the phone).
+
+### Windows Cua Driver install failures
+
+A paired Windows desktop reports its first-install status in the computer channel's hello and stats. The setup checklist shows the failure or install in progress in the desktop app, browser and phone apps. Try again sends the paired computer's ID to `POST /api/setup-items/cua` with `retry-cua-install`. Only the person's request can retry a failed install, and the desktop still checks their Computer use setting before contacting GitHub. A local installer error stays in the desktop log. The checklist gets a fixed status, including HTTP 403 or 429 when the releases request is refused.

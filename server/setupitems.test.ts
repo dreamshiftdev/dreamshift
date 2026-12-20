@@ -272,6 +272,17 @@ test('computer use on a server: about the person\'s computer, back on the list a
   assert.deepEqual(serverCuaState({ allowed: false, computer: true, cua: false, mac: { accessibility: true, screenRecording: true } }), { ok: false, detail: 'Waiting for your yes to computer use' }, 'no yes, no tick');
   // A yes with Cua Driver not installed yet: an open item the setup agent offers, not gone.
   assert.equal(resolveOne('cua', serverCuaState({ allowed: true, computer: true, cua: false }), empty).state, 'todo');
+
+  const windows = { id: 'pc', status: 'http-403' } as const;
+  const input = { allowed: true, computer: true, cua: false, windows };
+  const failed = resolveOne('cua', serverCuaState(input), empty);
+  assert.equal(failed.state, 'todo');
+  assert.equal(failed.cuaRetry, 'pc');
+  assert.match(failed.detail ?? '', /HTTP 403/);
+  assert.equal(resolveOne('cua', serverCuaState({ ...input, windows: { ...windows, status: 'running' } }), empty).state, 'running');
+  assert.equal(serverCuaState({ ...input, allowed: false }).cuaRetry, undefined);
+  assert.equal(serverCuaState({ ...input, cua: true }).cuaRetry, undefined);
+  assert.equal(resolveOne('cua', serverCuaState(input), applyAction(empty, 'cua', 'skip', 'person')).cuaRetry, undefined);
 });
 
 test('#1334: setup prompt and security item keep internal notes and tool names out of the chat', async () => {

@@ -330,6 +330,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'taskdesk.browser-pick', group: 'Dreamshift', label: 'Server browser: pick an element', keys: ['⇧⌘C'], where: BROWSER, when: 'server' },
   { id: 'taskdesk.report', group: 'Dreamshift', label: 'Report a bug or share an idea with the Dreamshift team', keys: ['⇧Q'] },
   { id: 'taskdesk.setup', group: 'Dreamshift', label: 'Setup chat (in it: show or hide the checklist)', keys: ['⇧S'] },
+  { id: 'taskdesk.retry-cua-install', group: 'Dreamshift', label: 'Retry Cua Driver installation', keys: ['⌥⇧I'], where: '.setup-rail [data-cua-retry]', when: 'server' },
   { id: 'taskdesk.update', group: 'Dreamshift', label: 'Update Dreamshift', keys: ['⇧U'], feature: 'update' },
   { id: 'taskdesk.awake', group: 'Dreamshift', label: 'Keep awake', keys: ['⇧W'], feature: 'awake' },
   { id: 'taskdesk.escape', group: 'Dreamshift', label: 'Leave a field, close dialogs', keys: ['esc'], inText: true },
