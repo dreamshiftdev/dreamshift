@@ -940,8 +940,9 @@ function ProfileEditView({ task, onBack }: { task: Task; onBack: () => void }) {
         </div>
         <div className="bento-field">
           <Label htmlFor={`${id}-job`}>{tr("Description")}</Label>
-          <Input
+          <Textarea
             id={`${id}-job`}
+            rows={4}
             required
             maxLength={600}
             value={job}
