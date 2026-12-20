@@ -9,7 +9,7 @@
 // through the Mac app's own calls (cuaStatus, cuaInstall, cuaGrant in electron/preload.cjs), never the server's.
 import { useEffect, useRef, useState } from 'react';
 import { api, type CuaPermissions, type InstallItem } from './api.ts';
-import { autoAllow } from './cuaautoallow.ts';
+import { armAutoAllow, autoAllow, disarmAutoAllow, isAutoAllowArmed, type ArmStore } from './cuaautoallow.ts';
 import { useT } from './i18n.ts';
 import { Button, Skeleton, StatusMark } from './ui.tsx';
 
@@ -93,9 +93,19 @@ type InstallState = InstallItem['state'];
 const DETECTION_RECHECKS = 3;
 const installing = (state?: InstallState) => state === 'waiting' || state === 'running';
 const installed = (state?: InstallState) => state === 'done' || state === 'present';
-/** An install the person started with this screen's Install in this page load, not yet followed by the permission flow
- *  (web/cuaautoallow.ts). Module state, so Back and forth on the tour keeps it and an app start or reload never has it. */
-let autoAllowArmed = false;
+/** An install the person started with this screen's Install in this window, not yet followed by the permission flow
+ *  (web/cuaautoallow.ts). In the window's sessionStorage, so Back and forth on the tour and a reload of the page (a
+ *  server's new build reloads it while the install runs) keep it, and a new window or an app start never has it. The
+ *  preview keeps it in the page only (its sample data starts again at every load). */
+const previewArm = new Map<string, string>();
+const armStore = (): ArmStore | null => {
+  if (preview) return { getItem: (k) => previewArm.get(k) ?? null, setItem: (k, v) => void previewArm.set(k, v), removeItem: (k) => void previewArm.delete(k) };
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+};
 
 /** `only="computer"`: just computer use (Cua Driver's two permissions), for the tour's yes to computer use. */
 export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServer?: boolean } = {}) {
@@ -151,11 +161,11 @@ export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServ
     setPending(isInstalled ? 'allow' : 'install');
     setActionError(undefined);
     const report = (message: string) => {
-      autoAllowArmed = false;
+      disarmAutoAllow(armStore());
       setActionError({ message, installed: isInstalled });
     };
     // Only the person's Install arms the automatic permission flow; the flow itself (isInstalled) never re-arms it.
-    const arm = (state?: InstallState) => { if (!isInstalled && (installing(state) || installed(state))) autoAllowArmed = true; };
+    const arm = (state?: InstallState) => { if (!isInstalled && (installing(state) || installed(state))) armAutoAllow(armStore()); };
     let step: 'save' | 'allow' | 'install' = 'save';
     try {
       if (!isInstalled && here) {
@@ -199,7 +209,7 @@ export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServ
         }
       }
     } catch {
-      autoAllowArmed = false;
+      disarmAutoAllow(armStore());
       if (!controller.signal.aborted) {
         report(step === 'save' ? tr('Could not turn on computer use. Try again.') : step === 'allow' ? tr('Could not open the permission guide. Try again.') : tr('Could not start the Cua Driver install. Try again.'));
       }
@@ -210,9 +220,9 @@ export function AllowMac({ only, onServer = false }: { only?: 'computer'; onServ
   }
   // The install started here has ended: open the permission flow once, as Allow… would (unless both are on already).
   useEffect(() => {
-    const verdict = autoAllow({ armed: autoAllowArmed, cua: cua && cua !== 'none' ? cua : null, installState: install.state, pending: !!pending });
+    const verdict = autoAllow({ armed: isAutoAllowArmed(armStore()), cua: cua && cua !== 'none' ? cua : null, installState: install.state, pending: !!pending });
     if (verdict === 'wait') return;
-    autoAllowArmed = false;
+    disarmAutoAllow(armStore());
     if (verdict === 'open') void actOnCua(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- actOnCua reads the current state itself
   }, [cua, install.state, pending]);

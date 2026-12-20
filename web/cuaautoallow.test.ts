@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { autoAllow, type AutoAllowInput } from './cuaautoallow.ts';
+import { ARM_KEY, ARM_TTL_MS, armAutoAllow, autoAllow, disarmAutoAllow, isAutoAllowArmed, type AutoAllowInput } from './cuaautoallow.ts';
 
 const off = { installed: true, accessibility: false, screenRecording: false };
 const base: AutoAllowInput = { armed: true, cua: off, installState: 'done', pending: false };
@@ -37,11 +37,48 @@ test('does not open when both switches are already on, nor after a failed instal
 test('opens at most once: AllowMac disarms on every verdict but wait, and only Install arms it', () => {
   const src = readFileSync(new URL('./AllowMac.tsx', import.meta.url), 'utf8');
   // The effect disarms before it acts, so a second render cannot open it again.
-  assert.match(src, /if \(verdict === 'wait'\) return;\s*autoAllowArmed = false;\s*if \(verdict === 'open'\) void actOnCua\(true\);/);
+  assert.match(src, /if \(verdict === 'wait'\) return;\s*disarmAutoAllow\(armStore\(\)\);\s*if \(verdict === 'open'\) void actOnCua\(true\);/);
   // Arming happens only on the install path (isInstalled false), never by the permission flow itself.
-  assert.match(src, /const arm = \(state\?: InstallState\) => \{ if \(!isInstalled && /);
-  const arms = src.match(/autoAllowArmed = true/g) ?? [];
+  assert.match(src, /const arm = \(state\?: InstallState\) => \{ if \(!isInstalled && \(installing\(state\) \|\| installed\(state\)\)\) armAutoAllow\(armStore\(\)\); \};/);
+  const arms = src.match(/\barmAutoAllow\(/g) ?? [];
   assert.equal(arms.length, 1);
-  // Module state: starts unarmed at every page load (an app start never opens anything by itself).
-  assert.match(src, /^let autoAllowArmed = false;$/m);
+  // The effect reads the arming from the window's storage, not from module state that a reload of the page loses.
+  assert.match(src, /armed: isAutoAllowArmed\(armStore\(\)\)/);
+  assert.doesNotMatch(src, /let autoAllowArmed/);
+  assert.match(src, /return window\.sessionStorage;/);
+});
+
+// A Mac whose desktop app is joined to a server shows the server's page: a new build on the server reloads it at the
+// first 15 s without input (App.tsx), and the minute of waiting for the install is the first such moment of the tour.
+// An arming kept only in the page's module state died with that reload, so the install ended without the flow.
+function memoryStore() {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, String(v)), removeItem: (k: string) => void m.delete(k) };
+}
+
+test('the arming survives a reload of the page in the same window (a server-joined Mac whose server updated)', () => {
+  const tab = memoryStore(); // sessionStorage: the same for every load of the page in this window
+  armAutoAllow(tab, 1_000);
+  // The page loads again (its module state is gone); the window's storage is still there.
+  assert.equal(isAutoAllowArmed(tab, 61_000), true);
+  assert.equal(autoAllow({ ...base, armed: isAutoAllowArmed(tab, 61_000) }), 'open');
+  disarmAutoAllow(tab);
+  assert.equal(isAutoAllowArmed(tab, 62_000), false);
+});
+
+test('a new window or an app start is never armed, and an old arming runs out', () => {
+  assert.equal(isAutoAllowArmed(memoryStore()), false);
+  assert.equal(isAutoAllowArmed(null), false);
+  const tab = memoryStore();
+  armAutoAllow(tab, 1_000);
+  assert.equal(isAutoAllowArmed(tab, 1_000 + ARM_TTL_MS), false);
+  // A clock that went back, or something else under the key: not armed.
+  assert.equal(isAutoAllowArmed(tab, 0), false);
+  tab.setItem(ARM_KEY, 'x');
+  assert.equal(isAutoAllowArmed(tab, 2_000), false);
+  // A storage that throws (blocked): nothing armed, nothing thrown.
+  const broken = { getItem: (): string | null => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); }, removeItem: () => { throw new Error('blocked'); } };
+  armAutoAllow(broken);
+  disarmAutoAllow(broken);
+  assert.equal(isAutoAllowArmed(broken), false);
 });
