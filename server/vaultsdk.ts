@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { CardMeta, CardSecrets, ItemMeta, ItemSecrets } from './onepass.ts';
 import type { ItemChange } from './itemlogins.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type Overview = { id: string; title: string; kind: 'login' | 'card'; hosts: string[]; version: number };
 export type Read = { kind: 'login'; meta: ItemMeta; secrets: ItemSecrets } | { kind: 'card'; meta: CardMeta; secrets: CardSecrets };
@@ -58,7 +59,7 @@ export function clientFor(token: string, name: string): Promise<{ client: Client
 
 const msg = (e: unknown) => {
   const m = (e as Error)?.message ?? String(e);
-  return new Error(m.startsWith('1Password') ? m : `1Password: ${m}`.slice(0, 300));
+  return new Error(clip(m.startsWith('1Password') ? m : `1Password: ${m}`, 300));
 };
 
 export async function overview(token: string, name: string): Promise<Overview[]> {
