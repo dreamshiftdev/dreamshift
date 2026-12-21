@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { client } from '../lib/login.mjs'
 
 test('client fails fast on early child exit instead of hanging 120s', async () => {
@@ -20,15 +21,15 @@ test('client handles spawn error without crashing', async () => {
 
 test('client keeps a UTF-8 character split across output chunks whole', async () => {
   const child = new EventEmitter()
-  child.stdout = new EventEmitter()
+  child.stdout = new PassThrough()
   child.stdin = Object.assign(new EventEmitter(), {
     writable: true,
     write: (s) => {
       const req = JSON.parse(s)
       const line = Buffer.from(`${JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: 'hi 🚀 there' }] } })}\n`, 'utf8')
       const at = line.indexOf(Buffer.from('🚀', 'utf8')) + 2
-      child.stdout.emit('data', line.subarray(0, at))
-      setImmediate(() => child.stdout.emit('data', line.subarray(at)))
+      child.stdout.write(line.subarray(0, at))
+      setImmediate(() => child.stdout.write(line.subarray(at)))
       return true
     },
   })
