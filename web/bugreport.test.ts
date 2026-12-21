@@ -43,3 +43,8 @@ test('canSend, dataUrlBytes, statusText', () => {
   assert.match(statusText('kept'), /Kept/);
 });
 
+test('clientInfo keeps a long user agent whole at 300 characters', () => {
+  const c = clientInfo({ navigator: { userAgent: `${'u'.repeat(299)}\u{1F600}tail` }, innerWidth: 1200, innerHeight: 800, devicePixelRatio: 1 }, false);
+  assert.equal(c.userAgent, 'u'.repeat(299));
+});
+
