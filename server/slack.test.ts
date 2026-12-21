@@ -344,7 +344,7 @@ test('a user taken off the allowlist and added again: what they wrote while off 
   sl.setSlackAllow(null, ['UBOB00001']);
   const offTs = `${Math.floor(Date.now() / 1000) - 60}.000200`;
   sock!.send(JSON.stringify({ type: 'events_api', envelope_id: 'off1', payload: { event: { type: 'message', channel: 'D0001', channel_type: 'im', user: 'UADA00001', text: 'help', ts: offTs } } }));
-  await new Promise((r) => setTimeout(r, 300));
+  await new Promise((r) => setTimeout(r, 300)); // allow: negative check that a DM from a user off the list gets no answer
   assert.equal(helps(), 1, 'ignored while off the list');
   sl.setSlackAllow(null, ['UBOB00001', 'UADA00001']);
   historyHandler = (body) => ({ ok: true, messages: body.channel === 'D0001' ? [{ type: 'message', user: 'UADA00001', text: 'help', ts: offTs }] : [], has_more: false });
@@ -353,7 +353,7 @@ test('a user taken off the allowlist and added again: what they wrote while off 
   await until('catch-up for Ada', () => calls.slice(mark).some((c) => c.method === 'conversations.history' || (c.method === 'conversations.open' && c.body.users === 'UADA00001')), 10000);
   dm('UADA00001', 'help');
   await until('the live DM is answered', () => helps() >= 2, 5000);
-  await new Promise((r) => setTimeout(r, 300));
+  await new Promise((r) => setTimeout(r, 300)); // allow: negative check that the DM written while off the list does not run late
   assert.equal(helps(), 2, 'only the live DM ran, not the one written while not allowed');
   historyHandler = null;
   sl.slackUnlink(null);
