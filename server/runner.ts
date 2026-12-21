@@ -4119,10 +4119,10 @@ async function refreshCodexContext(task: Task, provider: Provider, selected?: Co
 // Codex exec ends with totals for the whole thread. Each response of the thread's newest turn has its own
 // token counts and actual model in the rollout. On a shared server only the owner's kit reads that file.
 // The turn counts however it ended; its id comes back only when it completed (the point Rewind takes).
-async function completedCodexTurn(task: Task, provider: Provider, selected: CodexAccount, threadId: string, kind: UsageKind, opts: { previous?: string; metered?: boolean; replay?: boolean }) {
+async function completedCodexTurn(task: Task, provider: Provider, selected: CodexAccount, threadId: string, kind: UsageKind, opts: { previous?: string; metered?: boolean; replay?: boolean; operation?: string }) {
   let turn: Awaited<ReturnType<typeof lastCodexTurn>>;
   try {
-    const child = await codexAppServer(task, provider, 'completed', selected);
+    const child = await codexAppServer(task, provider, opts.operation ?? 'completed', selected);
     turn = child && await lastCodexTurn(child, threadId);
     if (!turn || turn.id === opts.previous) return;
     if (turn.rollout) {
@@ -4137,6 +4137,14 @@ async function completedCodexTurn(task: Task, provider: Provider, selected: Code
     // An older kit or missing history must not change how the turn ended.
   }
   return turn?.completed ? turn.id : undefined;
+}
+
+/** Counts the model calls of a finished one-shot (the orchestrator, a small call). It ran on a thread of its own, on this
+ *  machine also for a task on another place. The lookup gets its own unit, as the task's own turn can end meanwhile. */
+async function countCodexOneShot(task: Task, provider: Provider, selected: CodexAccount, threadId: string | null | undefined, o: { small?: boolean; metered?: boolean }) {
+  if (!threadId || task.incognito) return;
+  const history = { owner: selected.owner, key: null, ...codexTurnHome(selected) };
+  await completedCodexTurn({ ...task, place: undefined }, provider, history, threadId, o.small ? 'taskdesk' : 'orchestrator', { metered: o.metered, operation: `oneshot-${randomUUID().slice(0, 8)}` });
 }
 
 async function compactCodex(task: Task, run: Run, provider: Provider, instructions: string) {
@@ -6851,7 +6859,9 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       try {
         o.judge?.starting('app-server');
         const { events } = await as.runStreamed(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
-        return await codexOneShotText(events, 'app-server', o.judge);
+        const text = await codexOneShotText(events, 'app-server', o.judge);
+        void countCodexOneShot(task, p, selected, as.threadId, { small: o.small });
+        return text;
       } catch (e) {
         // An app-server that cannot run it: exec below with a fresh unit, on a copy kept young (codexfresh.ts).
         if (!(e instanceof AppServerUnavailable) || as.started) throw e;
@@ -6861,13 +6871,17 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       }
     } else if (selected.sharedFrom) await freshBeforeCopy(p, selected.sharedFrom);
     o.abort?.signal.throwIfAborted();
-    const thread = codexClient(task, p, config, execUnit, false, selected).client.startThread({ model, workingDirectory: task.incognito ? INCOGNITO_HOME : task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
+    const { client, metered } = codexClient(task, p, config, execUnit, false, selected);
+    const thread = client.startThread({ model, workingDirectory: task.incognito ? INCOGNITO_HOME : task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
     if (o.judge) {
       o.judge.starting('sdk');
       const { events } = await thread.runStreamed(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
-      return codexOneShotText(events, 'sdk', o.judge);
+      const text = await codexOneShotText(events, 'sdk', o.judge);
+      void countCodexOneShot(task, p, selected, thread.id, { small: o.small, metered });
+      return text;
     }
     const r = await thread.run(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
+    void countCodexOneShot(task, p, selected, thread.id, { small: o.small, metered });
     return r.finalResponse;
   }
   const model = o.model ?? (o.small && p.kind === 'claude' ? 'haiku' : task.model);
@@ -8590,6 +8604,10 @@ export function resumeAfterSignIn(p: Provider, person: string | null, usage?: { 
   }
 }
 
+/** The chat of a person who is no longer on this server (removeperson.ts): it stays, but nothing goes on in it by itself,
+ *  and reading that person's settings throws. The loops over all chats pass over it. */
+const ownerGone = (t: Task) => isMultiplayer() && !!t.owner && !getPerson(t.owner);
+
 /**
  * After a switch: tasks stopped by a usage limit go on. A Claude account switch only resumes the tasks on Claude;
  * a provider the person picks in ⇧A (move: true) also takes over the limited tasks of other providers.
@@ -8600,7 +8618,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
   // Multiplayer: a switch by a person (or their agent) only moves their own tasks.
   const person = currentPerson();
   for (const t of listTasks()) {
-    if (t.pending !== 'limit' || t.status === 'archived' || running.has(t.id)) continue;
+    if (t.pending !== 'limit' || t.status === 'archived' || running.has(t.id) || ownerGone(t)) continue;
     if (person && t.owner !== person) continue;
     if (blocksReloginProvider(t, p)) continue;
     // Server multiplayer: only tasks whose owner has a usable account now (else the turn would stop again at once).
@@ -8642,7 +8660,7 @@ export function resumeOnServerAccount(): number {
  * knows without asking the provider (moveUp does): null when it stays. `out`: providers a live check ruled out. */
 function wayUp(t: Task, out: ReadonlySet<string>): Provider | null {
   // A failed-turn wait moves on only through resumeOnFallback, with its own rules for the provider that failed.
-  if (!t.limitFrom || t.status === 'archived' || running.has(t.id) || t.limitFailed) return null;
+  if (!t.limitFrom || t.status === 'archived' || running.has(t.id) || t.limitFailed || ownerGone(t)) return null;
   const owner = t.owner ?? null;
   const back = getProvider(t.limitFrom.provider);
   if (back.id !== t.limitFrom.provider || blocksReloginProvider(t, back) || !autoSwitchOf(back, owner)) {
@@ -8760,7 +8778,7 @@ const fallbackChecking = new Set<string>();
 export async function resumeOnFallback(): Promise<number> {
   let n = 0;
   for (const t of listTasks()) {
-    if (!t.limitFailed && isServer() && !autoSwitchOn()) continue;
+    if (ownerGone(t) || (!t.limitFailed && isServer() && !autoSwitchOn())) continue;
     if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || triesOf(t.wakeups, 'credits') || fallbackChecking.has(t.id)) continue;
     // A task whose provider was removed moves to the closest replacement; with none close it waits for the person's pick (#1369).
     if (t.provider && getProvider(t.provider).id !== t.provider) {
@@ -8921,7 +8939,7 @@ export function tick() {
   for (const t of listTasks()) {
     const jobs = t.workflow?.jobs;
     // Archived tasks run too: Archive only puts a done card away; "End this workflow" (unschedule) stops it.
-    if (!jobs?.length) continue;
+    if (!jobs?.length || ownerGone(t)) continue;
     const due = jobs.filter((j) => j.nextRunAt <= now && !j.paused);
     if (!due.length) continue;
     // Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): skip this run, plan the

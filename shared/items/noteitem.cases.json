@@ -284,6 +284,24 @@
    "de": "Dienst neu gestartet."
   },
   {
+   "name": "a chat moved up to a provider that has room again: Dreamshift's message shows its short form",
+   "ev": {
+    "kind": "user",
+    "text": "Ollama has room again, so this chat is on it now. Continue where you stopped.",
+    "by": "system"
+   },
+   "item": {
+    "labelKey": "Moved to {to}.",
+    "labelVars": {
+     "to": "Ollama"
+    },
+    "icon": "retry",
+    "tone": "info"
+   },
+   "en": "Moved to Ollama.",
+   "de": "Zu Ollama verschoben."
+  },
+  {
    "name": "a refused tool",
    "ev": {
     "kind": "status",
@@ -300,6 +318,31 @@
    },
    "en": "Refused Bash: the folder rule allows no shell here",
    "de": "Bash abgelehnt: the folder rule allows no shell here"
+  },
+  {
+   "name": "a chat that waited for room starts on the server: the reason is a part of its own",
+   "ev": {
+    "kind": "status",
+    "text": "Starting on this server: waited 31 min for room."
+   },
+   "item": {
+    "labelKey": "Starting on this server: {reason}.",
+    "labelVars": {
+     "reason": "waited 31 min for room"
+    },
+    "labelSubs": {
+     "reason": {
+      "key": "waited {n} min for room",
+      "vars": {
+       "n": "31"
+      }
+     }
+    },
+    "icon": "computer",
+    "tone": "info"
+   },
+   "en": "Starting on this server: waited 31 min for room.",
+   "de": "Startet auf diesem Server: 31 Min. auf Platz gewartet."
   }
  ]
 }
