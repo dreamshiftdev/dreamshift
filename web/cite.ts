@@ -11,6 +11,7 @@
  *  counts. Pure; tested in cite.test.ts. */
 import { perEvent } from "./evcache.ts";
 import { splitQuote, type Quote } from "./quote.ts";
+import { clip } from "./imagerefs.ts";
 
 const ON = /^\[On: ([^\]\n]{1,80})\]\n+/;
 
@@ -38,7 +39,7 @@ const normOf = perEvent((e: { text?: string }) => normText(e.text ?? ""));
  *  contains the quote's first words (up to 60 characters, "…" dropped). */
 export function citedEvent<E extends { id: string; kind: string; text?: string; by?: string; hidden?: unknown }>(events: E[], quote: Quote, before = events.length): E | undefined {
   const full = normText(quote.excerpt.replace(/\s*…$/, ""));
-  const key = full.slice(0, 60);
+  const key = clip(full, 60);
   if (key.length < 3) return undefined;
   const mine = (e: E) => e.kind === "user" && !e.hidden && (!e.by || e.by === "person" || e.by === "coordinator");
   // The whole quote first: two messages can share their first 60 characters (even the first half of an emoji), and the

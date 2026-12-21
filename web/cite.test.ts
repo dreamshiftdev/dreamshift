@@ -36,6 +36,12 @@ test("citedEvent prefers the message the quote came from over a newer one with t
   assert.equal(citedEvent(list, { who: "x", excerpt: `${prefix}📅 invoice…` })?.id, "old");
 });
 
+test("citedEvent keeps the fallback key for an edited quote whole at 60 characters", () => {
+  const prefix = "a".repeat(59);
+  const list = [{ id: "edited", kind: "user", by: "person", text: `${prefix} changed` }];
+  assert.equal(citedEvent(list, { who: "x", excerpt: `${prefix}📅 invoice…` })?.id, "edited");
+});
+
 test("repliesTo counts the agent messages that cite each person message", () => {
   assert.deepEqual(repliesTo(ev), { u2: ["a1"], u1: ["a2"] });
 });
