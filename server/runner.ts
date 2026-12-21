@@ -109,7 +109,9 @@ import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, T
 import { LoopHttpError, apiMessage, askOnce, holdsMessage, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { claudeCodeContextProblem } from './ollamacontext.ts';
-import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
+import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro, ownInstructionsSection, type OwnInstructions } from './loopturn.ts';
+import { ownInstructions } from '../kit/lib/claudeimports.mjs';
+import { homeData } from './datahome.ts';
 import { loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
 import { kitDir } from './kitcmd.ts';
@@ -3799,7 +3801,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const headers = { 'x-taskdesk': '1' };
   const connectors = Object.fromEntries(codexConnectors(names, own).map((n) => [n, away ? codexBridge(away, away.url(n), 30) : { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
-  const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + (away ? agentPlaceNote(away.place, task.cwd, away.cwd, 'Codex', ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
+  const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + (away ? agentPlaceNote(away.place, task.cwd, away.cwd, 'Codex', ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE + ownInstructionsSection(incog || away || (shared && task.sessionId) ? null : await ownInstructionsOf(task));
   const relayed = shared && engineRelayOn() && !incog && !away;
   // The CLI there: the person's key (an API key provider) and zone in its env; its Dreamshift tools need the token.
   broker = away
@@ -4348,6 +4350,18 @@ async function runAntigravity(task: Task, run: Run, provider: Provider, message:
     await agyTurn(task, run, provider, message, evIds);
   } finally {
     if (!run.parked) endEngineTurn(task, run);
+  }
+}
+
+async function ownInstructionsOf(task: Task): Promise<OwnInstructions | null> {
+  if (!isMultiplayer()) return ownInstructions(os.homedir(), homeData());
+  const person = task.owner ? getPerson(task.owner) : undefined;
+  if (!person) return null;
+  try {
+    return (await kitJson(person, ['_own-instructions'])) as OwnInstructions | null;
+  } catch (e) {
+    console.error(`[${task.id}] own instructions: ${(e as Error).message}`);
+    return null;
   }
 }
 

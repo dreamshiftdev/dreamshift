@@ -5,6 +5,7 @@
 import '../lib/envstart.mjs'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
+import os from 'node:os'
 import path from 'node:path'
 import { search } from '../lib/catalog.mjs'
 import { addSource, listSources, removeSource, sourceEntries } from '../lib/sources.mjs'
@@ -31,6 +32,8 @@ import { appAccountUuid, appInstalled, quitApp, startApp, switchApp } from '../l
 import { blockedHint, chromeInstalled, extensionProfiles, isBlocked, switchChrome } from '../lib/chrome.mjs'
 import { sync } from '../lib/sync.mjs'
 import { runOp as runMemoryOp } from '../lib/memstore.mjs'
+import { ownInstructions } from '../lib/claudeimports.mjs'
+import dreamshiftPaths from '../lib/dreamshift-paths.cjs'
 import { memorySync, saveMemoryConfig, loadMemoryConfig, CONFIG_FILE as MEMORY_CONFIG, SERVER_MEMORY_DIR } from '../lib/memsync.mjs'
 import { watch } from '../lib/watch.mjs'
 import { afterFirstLogin, startFirstLoginWatch } from '../lib/first-login.mjs'
@@ -539,6 +542,10 @@ async function main() {
       // The server side of export-to: a JSON bundle on stdin. Prints names only, never a value.
       const lines = importBundle(JSON.parse(fs.readFileSync(0, 'utf8')))
       console.log(lines.join('\n'))
+      return
+    }
+    case '_own-instructions': {
+      process.stdout.write(JSON.stringify(ownInstructions(os.homedir(), dreamshiftPaths.homeDataDir(os.homedir()))))
       return
     }
     case '_export-bundle': {

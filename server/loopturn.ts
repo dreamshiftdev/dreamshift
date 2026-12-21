@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { KINDS, type Provider } from './providers.ts';
 import { dayOf } from '../web/inboxcalendar.ts';
-import { importRefs, importTarget } from '../kit/lib/claudeimports.mjs';
+import { ownInstructions, withImports } from '../kit/lib/claudeimports.mjs';
 import { homeData } from './datahome.ts';
 import { modelfileContext } from './ollamacontext.ts';
 
@@ -117,47 +117,17 @@ Your own tools: Bash (a shell command in the chat's folder; each call is a new s
  *  own, then the project's. Claude Code loads them whole; a small model's window cannot. */
 export const INSTRUCTIONS_MAX = { person: 24_000, project: 48_000 };
 
-/** How many hops of imports Claude Code follows (a file, an import of it, … four deep). */
-const IMPORT_HOPS = 4;
-
-/**
- * A file with its `@path` imports, as Claude Code reads them, by the rule `taskdesk doctor` counts them with
- * (`importRefs` and `importTarget` in kit/lib/claudeimports.mjs): an `@` reference anywhere in the text, relative to the
- * file, `@~/…` in the home folder; none in code or quotes, and only a file that exists. A line that is only an import
- * is replaced by the file; the files of imports inside a sentence ("See @README.md for …") follow the text. Up to
- * IMPORT_HOPS deep.
- */
-function withImports(file: string, home: string, depth = 0, seen = new Set<string>()): string {
-  if (seen.has(file)) return '';
-  seen.add(file);
-  let text: string;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
-  if (depth >= IMPORT_HOPS) return text;
-  const refs = importRefs(text);
-  if (!refs.length) return text;
-  // The imported file's text, or null when the reference is no file (a handle, a decorator, a path that is gone).
-  const load = (ref: string) => {
-    const p = importTarget(ref, file, home);
-    const inner = p ? withImports(p, home, depth + 1, seen).trim() : '';
-    return p && inner ? `Contents of ${p}:\n\n${inner}\n` : null;
-  };
-  const lines = text.split('\n');
-  const after: string[] = [];
-  for (const { ref, line, alone } of refs) {
-    const got = load(ref);
-    if (!got) continue;
-    if (alone) lines[line] = got;
-    else after.push(got);
-  }
-  return [lines.join('\n'), ...after].join('\n\n');
-}
-
 const capped = (file: string, text: string, max: number) =>
   text.length <= max ? text : `${text.slice(0, max)}\n\n[Dreamshift: cut after ${max} of ${text.length} characters. Read ${file} for the rest when the task needs it.]`;
+
+export type OwnInstructions = { file: string; text: string };
+
+const ownPart = (own: OwnInstructions) => `Contents of ${own.file} (the person's own instructions for all projects):\n\n${capped(own.file, own.text, INSTRUCTIONS_MAX.person)}`;
+
+const instructionsSection = (parts: string[]) =>
+  parts.length ? `\n## Instructions files\nThese are the instructions of the person and the project. Follow them exactly; they override the defaults above.\n\n${parts.join('\n\n')}\n` : '';
+
+export const ownInstructionsSection = (own: OwnInstructions | null) => instructionsSection(own ? [ownPart(own)] : []);
 
 /**
  * The instructions Claude Code would load for a session in `cwd`: the person's `~/.claude/CLAUDE.md`, then each
@@ -165,14 +135,8 @@ const capped = (file: string, text: string, max: number) =>
  * `cwd`, with `@` imports, each part capped (INSTRUCTIONS_MAX). '' when there are none.
  */
 export function loopInstructions(cwd: string, home = os.homedir()): string {
-  const parts: string[] = [];
-  for (const own of [path.join(homeData(home), 'AGENTS.md'), path.join(home, '.claude', 'CLAUDE.md')]) {
-    const mine = withImports(own, home).trim();
-    if (mine) {
-      parts.push(`Contents of ${own} (the person's own instructions for all projects):\n\n${capped(own, mine, INSTRUCTIONS_MAX.person)}`);
-      break;
-    }
-  }
+  const own = ownInstructions(home, homeData(home));
+  const parts: string[] = own ? [ownPart(own)] : [];
   const dirs: string[] = [];
   for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
     dirs.unshift(d);
@@ -189,5 +153,5 @@ export function loopInstructions(cwd: string, home = os.homedir()): string {
       left -= Math.min(text.length, left);
       parts.push(`Contents of ${f} (instructions for this project):\n\n${shown}`);
     }
-  return parts.length ? `\n## Instructions files\nThese are the instructions of the person and the project. Follow them exactly; they override the defaults above.\n\n${parts.join('\n\n')}\n` : '';
+  return instructionsSection(parts);
 }

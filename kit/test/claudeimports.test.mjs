@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { importRefs, importTarget } from '../lib/claudeimports.mjs'
+import { importRefs, importTarget, ownInstructions } from '../lib/claudeimports.mjs'
 
 const refs = text => importRefs(text).map(r => r.ref)
 
@@ -36,4 +36,23 @@ test('importTarget: ~/, relative to the file, the sentence\'s punctuation droppe
   assert.equal(importTarget('~/odd.md.', from, home), path.join(home, 'odd.md.'))
   assert.equal(importTarget('~/docs', from, home), null, 'a folder is no import')
   assert.equal(importTarget('missing.md', from, home), null)
+})
+
+test('ownInstructions: ~/.claude/CLAUDE.md with its imports inlined for Codex, Dreamshift\'s own AGENTS.md first, null without either (#6262)', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claudeimports-own-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const data = path.join(home, '.taskdesk')
+  assert.equal(ownInstructions(home, data), null)
+
+  fs.mkdirSync(path.join(home, '.claude', 'team'), { recursive: true })
+  const claudeMd = path.join(home, '.claude', 'CLAUDE.md')
+  fs.writeFileSync(claudeMd, 'Push without asking.\n@~/.claude/team/RULES.md\n')
+  fs.writeFileSync(path.join(home, '.claude', 'team', 'RULES.md'), 'End a done report with: Can I archive this?\n')
+  const own = ownInstructions(home, data)
+  assert.equal(own.file, claudeMd)
+  assert.match(own.text, /^Push without asking\.\nContents of .*RULES\.md:\n\nEnd a done report with: Can I archive this\?/)
+
+  fs.mkdirSync(data)
+  fs.writeFileSync(path.join(data, 'AGENTS.md'), 'Dreamshift rules.\n')
+  assert.deepEqual(ownInstructions(home, data), { file: path.join(data, 'AGENTS.md'), text: 'Dreamshift rules.' })
 })

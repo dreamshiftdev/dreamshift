@@ -108,10 +108,15 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 The system prompt ends with the instructions Claude Code would load (`loopInstructions` in `loopturn.ts`): the
 person's `~/.claude/CLAUDE.md`, then each `CLAUDE.md` and `AGENTS.md` from the repository root down to the task folder,
 with `@path` imports resolved as Claude Code reads them, by the rule `taskdesk doctor` counts them with
-(`importRefs` and `importTarget` in `kit/lib/claudeimports.mjs`): anywhere in the text, "See @README.md for …" too, relative to
+(`withImports`, with `importRefs` and `importTarget`, in `kit/lib/claudeimports.mjs`): anywhere in the text, "See @README.md for …" too, relative to
 the file, `\ ` for a space; none in a code span, a fenced code block or quotes; four hops deep; a line that is only an
 import is replaced by the file, the files of the others follow the text. Capped (`INSTRUCTIONS_MAX`: 24k characters for the person's, 48k for the project's);
 a cut file says so and names the file to read for the rest.
+
+Codex gets the person's part of it too (`ownInstructions` in `kit/lib/claudeimports.mjs`, `ownInstructionsSection` in
+`loopturn.ts`), at the end of its instructions: `developer_instructions`, or on a shared server the thread's first
+message, read there as the person through the kit (`dreamshift _own-instructions`). Codex reads the project's files
+itself (`AGENTS.md`, and `CLAUDE.md` through `project_doc_fallback_filenames`). Not for incognito chats or another place.
 - Errors: 402, 429 and quota texts → a limit (the existing fallback to the next provider); 401/403 → "check the key";
   others → the turn's error.
 - The orchestrator and small calls (`oneShot`, `askSmall`) use one plain call on the same provider (`loopOneShot`).

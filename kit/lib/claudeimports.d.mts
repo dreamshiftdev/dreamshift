@@ -2,3 +2,5 @@
 export function importRefs(text: string): { ref: string; line: number; alone: boolean }[];
 /** The existing file an import of `from` names (`~/` from `home`, relative from `from`'s folder, trailing punctuation dropped), or null. */
 export function importTarget(ref: string, from: string, home: string): string | null;
+export function withImports(file: string, home: string): string;
+export function ownInstructions(home: string, dataDir: string): { file: string; text: string } | null;
