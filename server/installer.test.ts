@@ -187,22 +187,9 @@ test('the Mac app installs Cua Driver for the tour: request file, then its resul
   await assert.rejects(inst.installCuaViaApp({ dir: d, now, sleep: async () => { t += 5000; }, ackMs: 30_000 }), /Open the Dreamshift app/);
 });
 
-test('keepTail keeps emojis whole at the cut', () => {
-  // 'a' + '🎉' (2 code units) + 'b' = 4 code units; last 2 start on the low surrogate.
-  const cut = inst.keepTail('a🎉', 'b', 2);
-  assert.equal(cut, 'b');
-  assert.equal(cut.length, 1);
-  assert.ok(!/^[\uDC00-\uDFFF]/.test(cut));
-  // Last 3 code units start on the whole emoji.
-  assert.equal(inst.keepTail('a🎉', 'b', 3), '🎉b');
-  assert.equal(inst.keepTail('a', '🎉', 2), '🎉');
-});
-
-test('execArgv decodes multi-byte UTF-8 split across stdout chunks', async () => {
+test('the install log decodes a character split across two output chunks (#6397)', async () => {
   let out = '';
-  const script = "const b=Buffer.from('✓','utf8');process.stdout.write(b.subarray(0,2));setTimeout(()=>process.stdout.write(b.subarray(2)),50);";
-  const code = await inst.execArgv([process.execPath, '-e', script], { log: (s) => (out += s) });
-  assert.equal(code, 0);
-  assert.ok(out.includes('✓'), JSON.stringify(out));
-  assert.ok(!out.includes('\uFFFD'), JSON.stringify(out));
+  const script = "const b=Buffer.from('✓');process.stdout.write(b.subarray(0,2));setTimeout(()=>process.stdout.write(b.subarray(2)),50);";
+  assert.equal(await inst.execArgv([process.execPath, '-e', script], { log: (s) => (out += s) }), 0);
+  assert.ok(out.endsWith('✓'), JSON.stringify(out));
 });

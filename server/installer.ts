@@ -137,10 +137,8 @@ const present: Record<InstallId, () => string | null> = { claude: claudePath, gh
 type Run = { states: Partial<Record<InstallId, InstallState>>; errors: Partial<Record<InstallId, string>>; log: string; running: boolean; startedAt: number };
 let run: Run | null = null;
 const MAX_LOG = 40_000;
-/** Appends `s` to `log` keeping the last `max` code units, dropping a lone low surrogate if the cut split an emoji. */
-export const keepTail = (log: string, s: string, max = MAX_LOG) => (log + s).slice(-max).replace(/^[\uDC00-\uDFFF]/, '');
 const log = (s: string) => {
-  if (run) run.log = keepTail(run.log, s);
+  if (run) run.log = (run.log + s).slice(-MAX_LOG);
 };
 
 /** What GET /api/install answers. */
