@@ -364,7 +364,8 @@ final class MessageOutbox: ObservableObject {
     func seedDemo(taskId: String) {
         guard !items.contains(where: { $0.taskId == taskId && $0.demo == true }) else { return }
         let now = Date().timeIntervalSince1970 * 1000
-        let text = tr("Renew staging too, then tell me which hosts still use the old chain.")
+        // English in every language: a screenshot sample only (the demo's own words are web/demo.json's).
+        let text = "Renew staging too, then tell me which hosts still use the old chain."
         items.append(Item(id: UUID().uuidString, taskId: taskId, text: text, reply: text, mode: "continue", askId: nil, note: nil,
                           key: "demo", at: now, after: -1, person: Store.live?.me?.person, sid: nil, state: .failed,
                           tried: now, failedAt: now, demo: true))
