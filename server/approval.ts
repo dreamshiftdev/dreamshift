@@ -192,9 +192,7 @@ export async function checkApprovals(d: ApprovalDeps, now = Date.now(), last: Ma
           .then((answer) => {
             if (answer === 'no') return;
             // The person or the agent may have answered it, rewound it or started deciding it while the request ran.
-            const cur = d.events(t.id).find((e) => e.id === ask.id);
-            if (!cur || cur.kind !== 'ask' || cur.hidden || cur.answered || cur.closed || cur.deciding) return;
-            if (!cur.approval || cur.approval.done || cur.approval.expired) return;
+            if (!waiting(d.events(t.id)).some((e) => e.id === ask.id)) return;
             if (answer === 'yes') {
               const task = d.tasks().find((task) => task.id === t.id);
               if (!task || task.status === 'archived') return;
