@@ -123,3 +123,16 @@ else require('node:readline').createInterface({ input: process.stdin }).on('line
     resetCodexBin();
   }
 });
+
+test('a key typed in for an AI provider is a sign-in in the sign-in log, without the key', async () => {
+  const { readAuthEvents } = await import('./authevents.ts');
+  const before = Date.now() - 1;
+  const added = await callApi(LOCAL_CTX, 'POST', '/api/providers', { kind: 'codex', email: 'keyed@example.org' });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  const id = (added.body as { id: string }).id;
+  const set = await callApi(LOCAL_CTX, 'POST', `/api/providers/${id}/key`, { value: 'sk-test-not-a-real-key' });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  const rows = readAuthEvents(before, Date.now() + 1, null).filter((r) => r.kind === 'signed_in');
+  assert.deepEqual(rows.map((r) => [r.provider, r.account, r.detail?.how]), [['codex', id, 'key']]);
+  assert.ok(!JSON.stringify(rows).includes('sk-test'), 'never the key');
+});
