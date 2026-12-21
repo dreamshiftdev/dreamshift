@@ -761,6 +761,9 @@ export function register(router: Router) {
     if (parts[1] === 'providers' && parts[2] && method === 'POST') {
       const p = listProviders().find((x) => x.id === parts[2]);
       if (!p || p.id === 'claude') return json(res, 404, { error: 'No such provider' });
+      // Starting a provider sign-in opens a terminal whose output holds the sign-in link/code: the person's own click
+      // only, like reading or answering it (GET/POST /login/<id>) and the Codex browser sign-in below.
+      if (parts.length === 4 && parts[3] === 'login' && (ctx.actor.kind === 'agent' || ctx.via)) return json(res, 403, { error: "The sign-in is the person's own." });
       if (parts.length === 4 && parts[3] === 'account-order') {
         // The order of the agent's accounts (Codex, Antigravity): account ids, and on a shared server the ids of the
         // grants the person may use, across all of the agent's accounts. Saved under the agent's own id.
