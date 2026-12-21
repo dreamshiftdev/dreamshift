@@ -643,7 +643,7 @@ async function onMail(person: string | null, mail: ParsedMail) {
     else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}`, 'em', person));
   }
   if (!text && !audio && !got.length) return;
-  await inbound(person, 'email', { text, audio, files: got, native: { id } });
+  await inbound(person, 'email', { text, own: command ?? (parts.own || (fresh ? subject : '')), audio, files: got, native: { id } });
 }
 
 // ---------- the adapter ----------
