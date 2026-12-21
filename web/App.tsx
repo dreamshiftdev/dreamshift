@@ -102,7 +102,7 @@ import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } 
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
 // Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
 const pinWho = () => myId() ?? "";
-import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide } from "./sidechats.ts";
+import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts, sideChatNews as unreadSideCounts, sideChatsOf, sideRedirect, stepChat, stepSide } from "./sidechats.ts";
 import { giveSideInput, setSideRoot, sideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
@@ -421,6 +421,7 @@ export function App() {
     );
   }, [tasksAll, bots]));
   const countSides = useMemo(() => sideChatCounts(tasksAll), [tasksAll]);
+  const sideNews = useMemo(() => unreadSideCounts(tasksAll, pinWho()), [tasksAll]);
   const allById = useMemo(() => new Map(tasksAll.map((t) => [t.id, t])), [tasksAll]);
   // An Inbox row's mark (InboxList `markOf`): the session's own row mark once the person wrote to it (`listed`), the same
   // as in the task lists (the wave while it works, "?" when it is their turn); none for an untouched or archived session.
@@ -8643,6 +8644,7 @@ export function App() {
       armed={delArmed?.startsWith(`${t.id}:`) ? delArmed : null}
       inbox={t.channel === "inbox" ? inboxSourceOf.get(t.id) : undefined}
       sides={countSides(t)}
+      sideNews={sideNews(t)}
       now={now}
       mp={mp}
       botsMode={botsMode}

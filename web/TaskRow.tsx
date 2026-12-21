@@ -132,6 +132,8 @@ export type TaskRowProps = {
   inbox?: { channel: string; connector?: string; account?: string };
   /** How many side chats the row stands for. */
   sides: number;
+  /** How many of them finished a turn the person has not read (a dot on the badge). */
+  sideNews?: number;
   now: number;
   mp: boolean;
   botsMode: boolean;
@@ -296,7 +298,15 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
             <InboxBadge channel={p.inbox.channel} connector={p.inbox.connector} account={p.inbox.account} small />
           </span>
         )}
-        {p.sides > 0 && <span className="srow-sides" title={tr("{n} chats: open one with ⇧← / ⇧→", { n: p.sides + 1 })}>{tr("{n} chats", { n: p.sides + 1 })}</span>}
+        {p.sides > 0 && (
+          <span
+            className={`srow-sides${p.sideNews ? " news" : ""}`}
+            title={`${p.sideNews ? `${tr(p.sideNews === 1 ? "1 side chat finished" : "{n} side chats finished", { n: p.sideNews })} · ` : ""}${tr("{n} chats: open one with ⇧← / ⇧→", { n: p.sides + 1 })}`}
+          >
+            {!!p.sideNews && <span className="srow-sides-dot" aria-hidden="true" />}
+            {tr("{n} chats", { n: p.sides + 1 })}
+          </span>
+        )}
         {drawer && v === "reminders" && t.remindAt && (
           // Draft: a Later row shows when it comes back; a click changes the time (the remind picker, H).
           <span

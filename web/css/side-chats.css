@@ -13,6 +13,9 @@
 .side-tab-new:hover { color: var(--ink); }
 /* The sidebar row of a task with side chats: how many chats it holds. */
 .srow-sides { flex: none; margin-left: 6px; font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+/* A side chat finished and is unread (sidechats.ts sideChatNews): the badge turns ink with a dot, like an unread row. */
+.srow-sides.news { display: inline-flex; align-items: center; gap: 4px; color: var(--ink); font-weight: 600; }
+.srow-sides-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--st-review); }
 /* The side panel's Side chat tab on a wide screen (App.tsx): one tab per side chat on top, the chat picked there below,
    filling the tab and scrolling inside (no chat header: the tabs name it). Only while shown: a hidden Side chat tab
    must not win over `.rp-pane[hidden]` (right-panel.css, same weight), or it takes half the panel under another tab. */

@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forLists, linkTarget, mainOf, readSidePicks, rollUp, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide, type SideTask } from './sidechats.ts';
+import { forLists, linkTarget, mainOf, readSidePicks, rollUp, shownSide, sideChatCounts, sideChatNews, sideChatsOf, sideRedirect, stepChat, stepSide, type SideTask } from './sidechats.ts';
 import { viewOf } from './view.ts';
+import type { Seeable } from './unread.ts';
 
-const t = (id: string, more: Partial<SideTask> = {}): SideTask => ({ id, createdAt: 0, status: 'input', busy: false, pending: null, ...more });
+const t = (id: string, more: Partial<SideTask & Seeable> = {}): SideTask & Seeable => ({ id, createdAt: 0, status: 'input', busy: false, pending: null, ...more });
 
 test('the lists show the main task, not its side chats', () => {
   const all = [t('m'), t('s1', { sideOf: 'm' }), t('x')];
@@ -114,4 +115,16 @@ test('badge counts match the tabs for open, archived and unrelated tasks', () =>
     ...['m', 'a'].flatMap(sideOf => [t(sideOf + '1', { sideOf }), t(sideOf + '2', { sideOf, status: 'archived' })])];
   const count = sideChatCounts(all);
   for (const main of all) assert.equal(count(main), sideChatsOf(main, all).length);
+});
+
+test('the badge marks a side chat that finished and is unread, also while the main chat works', () => {
+  const all = [
+    t('m', { busy: true }),
+    t('done', { sideOf: 'm', pending: 'done', updatedAt: Date.UTC(2027, 0, 1) }),
+    t('read', { sideOf: 'm', pending: 'done', updatedAt: Date.UTC(2027, 0, 1), seen: { me: Date.UTC(2027, 0, 2) } }),
+    t('busy', { sideOf: 'm', busy: true, pending: 'done', updatedAt: Date.UTC(2027, 0, 1) }),
+    t('gone', { sideOf: 'm', status: 'archived', pending: 'done', updatedAt: Date.UTC(2027, 0, 1) }),
+  ];
+  assert.equal(sideChatNews(all, 'me')(all[0]), 1);
+  assert.equal(sideChatNews(all, 'me')(t('x')), 0);
 });
