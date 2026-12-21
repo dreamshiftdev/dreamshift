@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mobilelistdelta-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
@@ -101,15 +102,12 @@ test('the push stream with `?list=<ETag>`: a `tasks` event carries what changed 
       if (event) events.push({ event, data: data ?? '' });
     }
   });
-  const until = async (what: string, ok: () => boolean) => {
-    for (let t = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t > 3000) throw new Error(`timed out: ${what}`);
-  };
   const lists = () => events.filter((e) => e.event === 'tasks').map((e) => JSON.parse(e.data) as { etag?: string; from?: string; changed?: Item[]; gone?: string[] });
   try {
-    await until('hello', () => events.some((e) => e.event === 'hello'));
+    await until('hello', () => events.some((e) => e.event === 'hello'), 3000);
     const t = have[0];
     store.updateTask(t.id, { title: 'Changed over the stream' });
-    await until('an inline change', () => lists().length > 0);
+    await until('an inline change', () => lists().length > 0, 3000);
     const d1 = lists()[0];
     assert.equal(d1.from, etag);
     assert.deepEqual(d1.changed?.map((x) => `${x.id}:${x.title}`), [`${t.id}:Changed over the stream`]);
@@ -120,7 +118,7 @@ test('the push stream with `?list=<ETag>`: a `tasks` event carries what changed 
 
     const gone = have[1];
     store.deleteTask(gone.id);
-    await until('the next change', () => lists().length > 1);
+    await until('the next change', () => lists().length > 1, 3000);
     const d2 = lists()[1];
     assert.equal(d2.from, d1.etag, 'the next change starts from the list the last one made');
     assert.deepEqual(d2.gone, [gone.id]);
@@ -141,10 +139,10 @@ test('the push stream without `?list=`: `tasks` stays the plain signal', async (
   res.setEncoding('utf8');
   res.on('data', (c: string) => (text += c));
   try {
-    for (let t = Date.now(); !text.includes('event: hello'); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t > 3000) throw new Error('no hello');
+    await until('hello', () => text.includes('event: hello'), 3000);
     const t = store.createTask({ prompt: 'plain', cwd: dir, model: '' });
     store.updateTask(t.id, { status: 'input' });
-    for (let at = Date.now(); !text.includes('event: tasks'); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - at > 3000) throw new Error('no tasks event');
+    await until('a tasks event', () => text.includes('event: tasks'), 3000);
     assert.match(text, /event: tasks\ndata: \{\}\n\n/);
   } finally {
     req.destroy();
@@ -170,10 +168,10 @@ test('an inline change bigger than MAX_INLINE bytes goes as the plain signal (ti
   res.setEncoding('utf8');
   res.on('data', (c: string) => (text += c));
   try {
-    for (let t = Date.now(); !text.includes('event: hello'); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t > 3000) throw new Error('no hello');
+    await until('hello', () => text.includes('event: hello'), 3000);
     // Under half the list changes (a delta), 4,000 CJK characters (12,000 bytes) each: over MAX_INLINE in bytes, far under it in characters.
     for (const t of many.slice(0, 4)) store.updateTask(t.id, { title: '漢'.repeat(4000) });
-    for (let at = Date.now(); !text.includes('event: tasks'); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - at > 3000) throw new Error('no tasks event');
+    await until('a tasks event', () => text.includes('event: tasks'), 3000);
     assert.match(text, /event: tasks\ndata: \{\}\n\n/);
   } finally {
     req.destroy();
