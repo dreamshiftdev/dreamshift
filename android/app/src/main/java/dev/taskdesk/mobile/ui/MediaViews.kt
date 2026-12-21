@@ -305,35 +305,97 @@ private fun VideoPage(path: String) {
     }
 }
 
+/** Manages a single voice recording's player lifecycle so id changes, disposal, and prepare errors never leak or crash. */
+internal class VoicePlayState<P>(
+    private val prepare: suspend () -> P?,
+    private val start: (P) -> Unit,
+    private val pause: (P) -> Unit,
+    private val release: (P) -> Unit,
+) {
+    var player by mutableStateOf<P?>(null)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    private var disposed = false
+    private var loadJob: kotlinx.coroutines.Job? = null
+
+    fun onComplete() {
+        playing = false
+    }
+
+    fun toggle(scope: kotlinx.coroutines.CoroutineScope) {
+        if (disposed) return
+        val mp = player
+        when {
+            mp != null && playing -> { runCatching { pause(mp) }; playing = false }
+            mp != null -> { playing = runCatching { start(mp); true }.getOrDefault(false) }
+            !loading -> {
+                loading = true
+                loadJob = scope.launch {
+                    val prepared = runCatching { prepare() }.getOrNull()
+                    loading = false
+                    if (prepared == null) return@launch
+                    if (disposed) {
+                        runCatching { release(prepared) }
+                        return@launch
+                    }
+                    player = prepared
+                    playing = runCatching { start(prepared); true }.getOrDefault(false)
+                }
+            }
+        }
+    }
+
+    fun dispose() {
+        if (disposed) return
+        disposed = true
+        loadJob?.cancel()
+        loadJob = null
+        player?.let { runCatching { release(it) } }
+        player = null
+        playing = false
+        loading = false
+    }
+}
+
 /** A voice message's recording: play / pause, read from the Dreamshift on the first tap. */
 @Composable
 fun VoicePlay(id: String, seconds: Double?) {
     val p = LocalPalette.current
     val loader = LocalMedia.current
     val scope = rememberCoroutineScope()
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
-    var playing by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    DisposableEffect(id) { onDispose { player?.release() } }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-        val mp = player
-        when {
-            mp != null && playing -> { mp.pause(); playing = false }
-            mp != null -> { mp.start(); playing = true }
-            !loading -> {
-                loading = true
-                scope.launch {
-                    val f = loader.file("voice", id)
-                    loading = false
-                    if (f != null) player = MediaPlayer().apply {
-                        setDataSource(f.path); prepare(); setOnCompletionListener { playing = false; seekTo(0) }; start()
-                    }.also { playing = true }
+    val state = remember(id) {
+        lateinit var s: VoicePlayState<MediaPlayer>
+        s = VoicePlayState(
+            prepare = {
+                val f = loader.file("voice", id) ?: return@VoicePlayState null
+                withContext(Dispatchers.IO) {
+                    val mp = MediaPlayer()
+                    try {
+                        mp.setDataSource(f.path)
+                        mp.prepare()
+                        mp.setOnCompletionListener { s.onComplete(); runCatching { mp.seekTo(0) } }
+                        mp
+                    } catch (_: Throwable) {
+                        runCatching { mp.release() }
+                        null
+                    }
                 }
-            }
-        }
+            },
+            start = { it.start() },
+            pause = { it.pause() },
+            release = { it.release() },
+        )
+        s
+    }
+    DisposableEffect(state) { onDispose { state.dispose() } }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+        state.toggle(scope)
     }.padding(vertical = 2.dp)) {
-        if (loading) ShimmerMark(size = 18.dp)
-        else Icon(if (playing) Glyphs.Pause else Icons.Filled.PlayArrow, if (playing) tr("Pause") else tr("Play"), tint = p.ink, modifier = Modifier.size(IconSize.row))
+        if (state.loading) ShimmerMark(size = 18.dp)
+        else Icon(if (state.playing) Glyphs.Pause else Icons.Filled.PlayArrow, if (state.playing) tr("Pause") else tr("Play"), tint = p.ink, modifier = Modifier.size(IconSize.row))
         Text(
             seconds?.let { tr("Voice message · {time}", "time" to "%d:%02d".format(it.toInt() / 60, it.toInt() % 60)) } ?: tr("Voice message"),
             style = MaterialTheme.typography.labelMedium, color = p.inkMuted, modifier = Modifier.padding(start = 6.dp),
