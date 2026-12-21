@@ -12,6 +12,8 @@
 // Conditional requests (passkey autofill in a sign-in field) stay with the browser: they would wake the Mac on every
 // sign-in page.
 
+import { clip } from '../web/imagerefs.ts';
+
 export const BINDING = '__dreamshiftPasskey';
 export const DONE = '__dreamshiftPasskeyDone';
 
@@ -200,7 +202,7 @@ export function parseAnswer(text: string): RelayAnswer {
   try {
     const m = JSON.parse(text);
     if (m?.credential && typeof m.credential.id === 'string' && typeof m.credential.rawId === 'string' && m.credential.response && typeof m.credential.response.clientDataJSON === 'string') return { credential: m.credential };
-    if (m?.error && typeof m.error.name === 'string') return { error: { name: safeName(m.error.name), message: String(m.error.message ?? '').slice(0, 300) } };
+    if (m?.error && typeof m.error.name === 'string') return { error: { name: safeName(m.error.name), message: clip(String(m.error.message ?? ''), 300) } };
   } catch {
     // fall through
   }

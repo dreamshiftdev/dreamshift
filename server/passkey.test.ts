@@ -34,6 +34,12 @@ test('the Mac gets the site timeout within 2 .. 3 min', () => {
   assert.equal(relayTimeout({ timeout: 10_000_000 }), 180_000);
 });
 
+test('parseAnswer keeps a long error message whole at 300 characters', () => {
+  const r = parseAnswer(JSON.stringify({ error: { name: 'NotAllowedError', message: `${'x'.repeat(299)}\u{1F600}tail` } }));
+  assert.ok('error' in r);
+  assert.equal(r.error.message, 'x'.repeat(299));
+});
+
 test('answers from the Mac are checked; error names stay DOMException names', () => {
   assert.deepEqual(parseAnswer('{"error":{"name":"NotAllowedError","message":"cancelled"}}'), { error: { name: 'NotAllowedError', message: 'cancelled' } });
   assert.deepEqual(parseAnswer('{"error":{"name":"<script>","message":"x"}}'), { error: { name: 'NotAllowedError', message: 'x' } });
