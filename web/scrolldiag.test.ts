@@ -78,3 +78,8 @@ test("an oversized report keeps recent events as well as the opening", () => {
   assert.match(report, /^gap=123216\nt=0 ev=size /);
   assert.match(report, /\nt=100 ev=leave top=240 max=123456 person=false$/);
 });
+
+test("traceText keeps a long header whole at 3,900 characters", () => {
+  const expected = `note=${"a".repeat(3894)}`;
+  assert.equal(traceText(newTrace(0), { note: `${"a".repeat(3894)}\u{1F600}tail` }), expected);
+});

@@ -6,6 +6,8 @@
 // scrolling just before, or when it is not at its bottom a few seconds after opening. Only numbers, never the chat's
 // content. Pure; tested in scrolldiag.test.ts.
 
+import { clip } from "./imagerefs.ts";
+
 /** When after opening (ms) the chat checks that it is at its bottom. */
 export const CHECKS = [1500, 6000, 15000];
 /** The person's input (wheel, touch, a click in the chat, a scroll key) this close before the chat left its bottom
@@ -64,7 +66,7 @@ export function verdict(trace: Trace, stuck: boolean, gap: number, now: number):
 export function traceText(trace: Trace, extra: Record<string, number | string | boolean>): string {
   const line = (o: Record<string, unknown>) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join(' ');
   const limit = 3900;
-  const header = line(extra).slice(0, limit);
+  const header = clip(line(extra), limit);
   const entries = trace.entries.map(line);
   const full = [header, ...entries].join('\n');
   if (full.length <= limit) return full;
