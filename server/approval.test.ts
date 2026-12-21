@@ -157,6 +157,36 @@ test('checkApprovals: archiving while the check runs leaves the card open', asyn
   assert.equal(approved, 0);
 });
 
+test('checkApprovals: a card hidden by rewind or being decided while the check runs is neither approved nor expired', async () => {
+  for (const status of [200, 410]) {
+    for (const change of [{ hidden: 'rewound' as const }, { deciding: true }]) {
+      let events: ChatEvent[] = [ask()];
+      let called = 0;
+      let start!: () => void;
+      let release!: () => void;
+      const started = new Promise<void>((resolve) => (start = resolve));
+      const pending = new Promise<void>((resolve) => (release = resolve));
+      const deps = {
+        tasks: () => [{ id: 't1', asking: true, status: 'input' }],
+        events: () => events,
+        fetcher: async () => {
+          start();
+          await pending;
+          return new Response(null, { status });
+        },
+        approved: () => called++,
+        expired: () => called++,
+      };
+      const checking = checkApprovals(deps, 2_000);
+      await started;
+      events = events.map((e) => ({ ...e, ...change }) as ChatEvent);
+      release();
+      await checking;
+      assert.equal(called, 0, `status ${status}, change ${JSON.stringify(change)}`);
+    }
+  }
+});
+
 test('checkApprovals: a 410 or a passed time marks the card expired once, without asking again', async () => {
   let events: ChatEvent[] = [ask(), ask({ id: 'a2', approval: { url: GUARD, label: 'Shell', expires: 1_500 } })];
   const gone: string[] = [];
