@@ -26,16 +26,21 @@ const formatQuote = (text: string) =>
     .map((l) => (l ? `> ${l}` : '>'))
     .join('\n');
 
-/** A safe `.md` filename derived from the task's title: letters, marks and digits of every script, at most 60 characters. */
-export function exportFileName(title: string): string {
+/** A title as a file name stem: lowercase letters, marks and digits of every script joined by dashes, at most 60
+ *  characters (also the name of a downloaded visual, widget.ts). */
+export function titleSlug(title: string): string {
   const s = title
     .toLowerCase()
     .normalize('NFC')
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '');
   // Cut by code point, never through a surrogate pair; 60 of at most 4 bytes stay under the file system's 255.
-  const cut = Array.from(s).slice(0, 60).join('').replace(/-+$/, '');
-  return `${cut || 'chat'}.md`;
+  return Array.from(s).slice(0, 60).join('').replace(/-+$/, '');
+}
+
+/** A safe `.md` filename derived from the task's title. */
+export function exportFileName(title: string): string {
+  return `${titleSlug(title) || 'chat'}.md`;
 }
 
 /** The Content-Disposition value for the export of a task with this title (RFC 6266): Node refuses a header value

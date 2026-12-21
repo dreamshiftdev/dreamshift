@@ -7,6 +7,7 @@
 // WIDGET_MAX_H; a whole page (`<!doctype html>`/`<html>`, e.g. design options with tabs) shows at the full width of
 // the chat in a fixed shape (16:9, or `aspect` / `<meta name="taskdesk-embed-aspect" content="4:3">`) and scrolls inside.
 
+import { titleSlug } from './exportmd.ts';
 import { pinBox, pinValue } from './pin.ts';
 
 export const WIDGET_MAX_H = 640;
@@ -111,14 +112,9 @@ export function commentsText(title: string, comments: WidgetComment[]): string {
   return [`Comments on "${title}":`, ...done.map((c) => `${c.n}. ${c.label}: ${c.text.trim()}`)].join('\n');
 }
 
-/** A file name for the download: the title in lowercase words, with the letters of every script (Latin ones without
- *  their accents). */
+/** A file name for the download: the title in lowercase words, like a chat export's. */
 export function fileName(title: string): string {
-  const plain = title.toLowerCase().normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC');
-  const words = plain.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
-  // Cut by code point, never through a surrogate pair (as exportFileName does).
-  const s = Array.from(words).slice(0, 60).join('').replace(/-+$/, '');
-  return `${s || 'visual'}.html`;
+  return `${titleSlug(title) || 'visual'}.html`;
 }
 
 export type WidgetVersion = { id: string; at: number; html: string; aspect?: string };

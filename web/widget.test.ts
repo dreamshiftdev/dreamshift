@@ -70,7 +70,7 @@ test('comments: a picked element from the frame, and the text for the reply box'
   assert.equal(readWidgetMsg({ dreamshiftWidget: 'w2', picked: { n: 1, label: 'a', x: 1, y: 1 } }, 'w1'), null);
   assert.equal(commentsText('Entwürfe', []), '');
   assert.equal(commentsText('Entwürfe', [{ n: 1, label: 'div "Retry payment"', text: ' make it amber ' }, { n: 2, label: 'button "OK"', text: '  ' }]), 'Comments on "Entwürfe":\n1. div "Retry payment": make it amber');
-  assert.equal(fileName('Felix-Hinweis (nur Admins): vier Entwürfe'), 'felix-hinweis-nur-admins-vier-entwurfe.html');
+  assert.equal(fileName('Felix-Hinweis (nur Admins): vier Entwürfe'), 'felix-hinweis-nur-admins-vier-entwürfe.html');
   assert.equal(fileName('***'), 'visual.html');
 });
 
