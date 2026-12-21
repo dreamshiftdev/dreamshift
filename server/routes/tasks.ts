@@ -12,7 +12,7 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { doneBlockers, issueForTask, issueOfCard, remindsWhom, setWaitHooks, startedByAgent } from '../issues.ts';
+import { agentTodoRefusal, doneBlockers, issueForTask, issueOfCard, meOf, remindsWhom, setWaitHooks, startedByAgent } from '../issues.ts';
 import { sideChatNote, todoTaskPrompt, type DoneBlocker } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
@@ -1686,11 +1686,26 @@ export function register(router: Router) {
         }
         if (action === 'todo') {
           // The person turned off agent edits of their to-dos (settings.ts `agentTodos`).
-          if ((ctx.actor.kind === 'agent' || !!ctx.via) && getSettings(task.owner ?? null).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
+          const agent = ctx.actor.kind === 'agent' || !!ctx.via;
+          if (agent && getSettings(task.owner ?? null).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
           // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
           const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
           const index = Number(body.index);
           if (!done?.todos?.[index]) return json(res, 400, { error: 'No such to-do.' });
+          // The to-do is an issue too: its assignee may differ from the task owner (a teammate took it), and their own
+          // agentTodos setting decides whether an agent may change it.
+          if (agent) {
+            const linked = issueOfCard(task.id, index);
+            if (linked) {
+              const offFor = (id: string) => {
+                if (id === 'me') return getSettings(null).agentTodos === 'off';
+                if (!getPerson(id)) return false;
+                return getSettings(id).agentTodos === 'off';
+              };
+              const no = agentTodoRefusal(meOf(ctx.person), linked, body as Record<string, unknown>, offFor);
+              if (no) return json(res, 403, { error: no });
+            }
+          }
           // Edits from the to-do list (due, remind, group, text): only the fields given; `done` only when given.
           const edit = ['due', 'remind', 'group', 'text'].some((k) => k in body);
           let fields: Record<string, unknown> = {};

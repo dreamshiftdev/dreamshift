@@ -11,6 +11,8 @@
 import type { Router } from './router.ts';
 import { json, jsonCached, readBody, route } from './router.ts';
 import { getSettings } from '../settings.ts';
+import { getPerson } from '../people.ts';
+import { agentTodoRefusal, findIssue, meOf } from '../issues.ts';
 import { addGroup, addTodo, listTodos, removeGroup, removeTodo, updateGroup, updateTodo } from '../todos.ts';
 
 export function register(router: Router) {
@@ -18,13 +20,27 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'todos') return false;
     const person = ctx.person;
-    // The person turned off agent edits of their to-dos (settings.ts `agentTodos`): an agent may still read them.
-    if (method !== 'GET' && (ctx.actor.kind === 'agent' || !!ctx.via) && getSettings(person).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
+    const agent = ctx.actor.kind === 'agent' || !!ctx.via;
+    // agentTodos: off is per person. Check the caller's own setting first, then the person whose to-do the call would
+    // change (a teammate reached through a shared group, or an assignee named in the body).
+    if (method !== 'GET' && agent && getSettings(person).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
+    const offFor = (id: string) => {
+      if (id === 'me') return getSettings(null).agentTodos === 'off';
+      if (!getPerson(id)) return false;
+      return getSettings(id).agentTodos === 'off';
+    };
+    const refused = (before: { assignee: string | null } | undefined, b: Record<string, unknown> | undefined) =>
+      agent ? agentTodoRefusal(meOf(person), before, b, offFor) : null;
     try {
       if (parts.length === 2) {
         // With an ETag (router.ts jsonCached): the phones read it with every list poll and mostly get a 304.
         if (method === 'GET') return jsonCached(req, res, listTodos(person, { cards: url.searchParams.get('cards') === '1' }));
-        if (method === 'POST') return json(res, 200, addTodo(person, await readBody(req)));
+        if (method === 'POST') {
+          const b = (await readBody(req)) as Record<string, unknown>;
+          const no = refused(undefined, b);
+          if (no) return json(res, 403, { error: no });
+          return json(res, 200, addTodo(person, b));
+        }
       }
       if (parts[2] === 'groups') {
         if (parts.length === 3 && method === 'POST') return json(res, 200, addGroup(person, (await readBody(req)).name));
@@ -34,8 +50,16 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
       } else if (parts.length === 3) {
-        if (method === 'POST' || method === 'PATCH') return json(res, 200, updateTodo(person, parts[2], await readBody(req)));
+        const before = findIssue(person, parts[2]);
+        if (method === 'POST' || method === 'PATCH') {
+          const b = (await readBody(req)) as Record<string, unknown>;
+          const no = refused(before, b);
+          if (no) return json(res, 403, { error: no });
+          return json(res, 200, updateTodo(person, parts[2], b));
+        }
         if (method === 'DELETE') {
+          const no = refused(before, undefined);
+          if (no) return json(res, 403, { error: no });
           removeTodo(person, parts[2]);
           return json(res, 200, { ok: true });
         }
