@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { homeData } from './datahome.ts';
+import { scrubSecretText } from './secrettext.ts';
 import { clip } from '../web/imagerefs.ts';
 
 export type ToolCall = { at: number; name: string; args: string; failed: boolean };
@@ -17,8 +18,7 @@ const COMPACT_AT = KEEP * 2;
 const ARGS_MAX = 160;
 const SAFE_ID = /^[\w.-]{1,128}$/;
 
-/** Keys and tokens that must never be persisted to disk or shown in transcripts. */
-const SECRET_PATTERNS = /\b(sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[\w]{20,}|xox[baprs]-[\w-]+|AIza[0-9A-Za-z_-]{30,})|(\bBearer\s+)[\w.~+/=-]{8,}/g;
+/** Keys and tokens that must never be persisted to disk or shown in transcripts (secrettext.ts). */
 const SECRET_KEYS = /^(?:.*[_-])?(?:password|passwd|passphrase|secret|token|api[-_]?key|authorization|cookie|credential|private[-_]?key|otp|totp)$/i;
 
 const calls = new Map<string, ToolCall[]>();
@@ -35,7 +35,7 @@ function fileFor(taskId: string): string | null {
 }
 
 function scrubString(s: string): string {
-  return s.replace(SECRET_PATTERNS, (_m, _key, bearer) => (bearer ? `${bearer}[hidden]` : '[hidden]'));
+  return scrubSecretText(s);
 }
 
 function scrubValue(v: unknown, seen = new WeakSet<object>()): unknown {
