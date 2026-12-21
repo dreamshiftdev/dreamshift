@@ -172,7 +172,10 @@ test('host names, CONNECT targets and local hosts', () => {
   assert.equal(splitHostPort('a b:1'), null);
   assert.equal(splitHostPort('x.com:70000'), null);
   for (const h of ['localhost', '127.0.0.1', '10.1.2.3', '192.168.1.1', '100.64.0.11', '172.16.0.0', '172.17.0.2', '172.31.255.255', 'printer.local', '[::1]']) assert.equal(isLocalHost(h), true, h);
+  // IPv6 loopback, private/local ranges and IPv4-mapped local addresses stay direct too.
+  for (const h of ['::1', '::', 'fc00::1', 'fd12:3456::1', 'fe80::1', 'febf::1', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:10.0.0.1', '::ffff:a00:1', '::ffff:192.168.1.1', '::ffff:c0a8:101', '::ffff:100.64.0.1', 'fe80::1%eth0']) assert.equal(isLocalHost(h), true, h); // private-scan: allow IPv6 local ranges test
   for (const h of ['example.com', '8.8.8.8', '100.63.1.1', '172.15.255.255', '172.32.0.0', '10.example.com']) assert.equal(isLocalHost(h), false, h); // private-scan: allow range boundary
+  for (const h of ['2001:db8::1', 'fec0::1', '::ffff:8.8.8.8', '::ffff:808:808', '::1234']) assert.equal(isLocalHost(h), false, h); // private-scan: allow IPv6 public ranges test
 });
 
 test('the exit per host: default, env routes, the routes file (subdomains too), local hosts direct', () => {
@@ -189,6 +192,9 @@ test('the exit per host: default, env routes, the routes file (subdomains too), 
     assert.equal(p.upstreamFor('nowhere.test'), SOCKS, 'an exit that is not configured has no effect');
     assert.equal(p.upstreamFor('localhost'), '');
     assert.equal(p.upstreamFor('100.64.0.12'), '');
+    assert.equal(p.upstreamFor('fd12:3456::1'), '', 'local IPv6 goes direct'); // private-scan: allow IPv6 local ranges test
+    assert.equal(p.upstreamFor('::ffff:7f00:1'), '', 'IPv4-mapped loopback goes direct');
+    assert.equal(p.upstreamFor('2001:db8::1'), SOCKS, 'a public IPv6 address takes the exit');
     // Sites on a non-Latin domain: routes name them in Unicode or punycode, Chrome asks for the punycode host.
     writeRoutes({ 'госуслуги.рф': 'careful', 'xn--80abap1arsf.xn--p1ai': 'careful', 'a.xn--': 'careful' });
     p.configure({ ...config(), routes: [{ proxy: CAREFUL, sites: ['*.gov.cn.xn--fiqs8s'] }] });

@@ -46,12 +46,49 @@ function loginOf(p: URL): { user: string; pass: string } | null {
   return { user: decodeURIComponent(p.username), pass: decodeURIComponent(p.password) };
 }
 
+/** Whether an IPv4 address is loopback, private or in the Dreamshift network (100.64.0.0/10). */
+const isLocalIPv4 = (h: string) => net.isIPv4(h) && /^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
+
+/** Whether an IPv6 address is loopback/unspecified, unique local (fc00::/7), link-local (fe80::/10) or IPv4-mapped to a local IPv4 address. */
+export function isLocalIPv6(ip: string): boolean {
+  const s = ip
+    .replace(/^\[|\]$/g, '')
+    .replace(/%.*$/, '')
+    .toLowerCase();
+  if (!net.isIPv6(s)) return false;
+  // Expand to the eight 16-bit groups (a dotted IPv4 tail counts as two).
+  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s);
+  let text = s;
+  if (dotted) {
+    const [a, b, c, d] = dotted.slice(1).map(Number);
+    text = s.slice(0, -dotted[0].length) + `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return false;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const fill = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if (fill < 0 || (halves.length === 1 && left.length !== 8)) return false;
+  const groups = [...left, ...Array(fill).fill('0'), ...right].map((x) => parseInt(x, 16));
+  if (groups.length !== 8 || groups.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return false;
+  const g0 = groups[0]!;
+  if (groups.every((n) => n === 0) || (groups.slice(0, 7).every((n) => n === 0) && groups[7] === 1)) return true; // :: and ::1
+  if ((g0 & 0xfe00) === 0xfc00 || (g0 & 0xffc0) === 0xfe80) return true; // fc00::/7, fe80::/10
+  if (groups.slice(0, 5).every((n) => n === 0) && groups[5] === 0xffff) {
+    const v4 = `${groups[6]! >> 8}.${groups[6]! & 255}.${groups[7]! >> 8}.${groups[7]! & 255}`;
+    return isLocalIPv4(v4);
+  }
+  return false;
+}
+
 /** Hosts that never take an exit: loopback, private and Dreamshift network (100.64.0.0/10) addresses and *.local (same as the old PAC). */
 export function isLocalHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h.endsWith('.local')) return true;
-  if (!net.isIPv4(h)) return false;
-  return /^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
+  const h = host
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/%.*$/, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
+  return isLocalIPv4(h) || isLocalIPv6(h);
 }
 
 /** A site's host name: two labels or more, the last of letters or punycode (xn--p1ai is .рф, xn--fiqs8s .中国). */

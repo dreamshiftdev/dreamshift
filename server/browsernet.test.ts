@@ -11,6 +11,11 @@ test('a proxy routes the browser and keeps local and the Dreamshift network dire
   assert.match(a[1], /<-loopback>/);
   assert.doesNotMatch(a[1], /ts\.net/);
   assert.match(a[1], /100\.64\.0\.0\/10/);
+  assert.match(a[1], /fc00::\/7/);
+  assert.match(a[1], /fe80::\/10/);
+  assert.match(a[1], /10\.0\.0\.0\/8/);
+  assert.match(a[1], /172\.16\.0\.0\/12/);
+  assert.match(a[1], /192\.168\.0\.0\/16/);
 });
 
 test('nothing set, or a bad value: no flags', () => {
@@ -114,6 +119,13 @@ test('routes: listed sites use their own exit, local hosts go direct, everything
   assert.equal(find('https://mylocalhost.com/', 'mylocalhost.com'), 'SOCKS5 127.0.0.1:25345');
   assert.equal(find('http://100.64.0.12/', '100.64.0.12'), 'DIRECT');
   assert.equal(find('http://127.0.0.1:8080/', '127.0.0.1'), 'DIRECT');
+  // PAC gets an IPv6 host unbracketed: local and IPv4-mapped local addresses stay direct, public ones take the exit.
+  assert.equal(find('http://[::1]:3000/', '::1'), 'DIRECT');
+  assert.equal(find('http://[fd12:3456::1]/', 'fd12:3456::1'), 'DIRECT'); // private-scan: allow IPv6 local ranges test
+  assert.equal(find('http://[fe80::1]/', 'fe80::1'), 'DIRECT'); // private-scan: allow IPv6 local ranges test
+  assert.equal(find('http://[::ffff:10.0.0.1]/', '::ffff:a00:1'), 'DIRECT'); // private-scan: allow IPv6 local ranges test
+  assert.equal(find('http://[2001:db8::1]/', '2001:db8::1'), 'SOCKS5 127.0.0.1:25345'); // private-scan: allow IPv6 public ranges test
+  assert.equal(find('http://[::ffff:8.8.8.8]/', '::ffff:808:808'), 'SOCKS5 127.0.0.1:25345');
   assert.equal(find('https://10.example.com/', '10.example.com'), 'SOCKS5 127.0.0.1:25345');
   const direct = Buffer.from(browserNetworkArgs({ TASKDESK_BROWSER_PROXY_ROUTES: env.TASKDESK_BROWSER_PROXY_ROUTES })[0].split('base64,')[1], 'base64').toString();
   assert.match(direct, /return "DIRECT";\n}$/);

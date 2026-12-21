@@ -31,8 +31,8 @@ const noLogin = (p: string | null): p is string => !!p && !p.includes('@');
 const ZONE = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2}$|^UTC$/;
 const LANG = /^[a-z]{2,3}(-[A-Z]{2})?$/;
 
-/** Loopback, the Dreamshift network and .local never take an exit (Chrome connects to them itself). */
-const BYPASS = '--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;[::1];100.64.0.0/10;*.localhost;*.local';
+/** Loopback, private/local IPv4 and IPv6, the Dreamshift network and .local never take an exit (Chrome connects to them itself). */
+const BYPASS = '--proxy-bypass-list=<-loopback>;localhost;127.0.0.1;127.0.0.0/8;10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;100.64.0.0/10;::1/128;fc00::/7;fe80::/10;*.localhost;*.local';
 
 let localPort: number | null = null;
 /** The local proxy's port (browserproxy.ts, in the browser host or this service); null: none runs. */
@@ -297,13 +297,39 @@ function pacTarget(proxy: string): string {
   return `${m[1] === 'https' ? 'HTTPS' : 'PROXY'} ${m[2]}`;
 }
 
+/** Local IPv4 ranges as a regex source, also embedded in the PAC script (loopback, private, Dreamshift network). */
+const LOCAL4_SRC = String.raw`^(?:127(?:\.\d{1,3}){3}|10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2})$`;
+
 /** A PAC script with exceptions: the listed sites use their proxy, local addresses stay direct, the rest the default. */
 export function routedPac(fallback: string | null, routes: ProxyRoute[]): string {
   const table = routes.map((r) => ({ t: pacTarget(r.proxy), s: r.sites }));
   return [
+    `var LOCAL4 = new RegExp(${JSON.stringify(LOCAL4_SRC)});`,
+    'function isLocalIP(h) {',
+    '  if (LOCAL4.test(h)) return true;',
+    '  if (h.indexOf(":") < 0) return false;',
+    '  var m = /(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)$/.exec(h);',
+    '  if (m) h = h.slice(0, -m[0].length) + ((+m[1] << 8) | +m[2]).toString(16) + ":" + ((+m[3] << 8) | +m[4]).toString(16);',
+    '  if (h.indexOf(":") < 0) return false;',
+    '  var p = h.split("::");',
+    '  if (p.length > 2) return false;',
+    '  var l = p[0] ? p[0].split(":") : [];',
+    '  var r = p.length === 2 && p[1] ? p[1].split(":") : [];',
+    '  var g = l.slice(0);',
+    '  var i;',
+    '  if (p.length === 2) { for (i = l.length + r.length; i < 8; i++) g.push("0"); for (i = 0; i < r.length; i++) g.push(r[i]); }',
+    '  if (g.length !== 8) return false;',
+    '  var n = [];',
+    '  for (i = 0; i < 8; i++) { if (!/^[0-9a-f]{1,4}$/.test(g[i])) return false; n.push(parseInt(g[i], 16)); }',
+    '  if (n[0] === 0 && n[1] === 0 && n[2] === 0 && n[3] === 0 && n[4] === 0 && n[5] === 0 && n[6] === 0 && (n[7] === 0 || n[7] === 1)) return true;',
+    '  if ((n[0] & 0xfe00) === 0xfc00 || (n[0] & 0xffc0) === 0xfe80) return true;',
+    '  if (n[0] === 0 && n[1] === 0 && n[2] === 0 && n[3] === 0 && n[4] === 0 && n[5] === 0xffff) return LOCAL4.test((n[6] >> 8) + "." + (n[6] & 255) + "." + (n[7] >> 8) + "." + (n[7] & 255));',
+    '  return false;',
+    '}',
     'function FindProxyForURL(url, host) {',
     '  host = host.toLowerCase();',
-    '  if (host === "localhost" || dnsDomainIs(host, ".localhost") || dnsDomainIs(host, ".local") || /^(127(?:\\.\\d{1,3}){3}|10(?:\\.\\d{1,3}){3}|172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}|192\\.168(?:\\.\\d{1,3}){2}|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])(?:\\.\\d{1,3}){2})$/.test(host) || host === "[::1]") return "DIRECT";',
+    '  var h = host.replace(/^\\[|\\]$/g, "").replace(/%.*$/, "");',
+    '  if (h === "localhost" || dnsDomainIs(host, ".localhost") || dnsDomainIs(host, ".local") || isLocalIP(h)) return "DIRECT";',
     `  var routes = ${JSON.stringify(table)};`,
     '  for (var r = 0; r < routes.length; r++) {',
     '    for (var i = 0; i < routes[r].s.length; i++) {',
