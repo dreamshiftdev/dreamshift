@@ -15,6 +15,7 @@
 import { createHash } from 'node:crypto';
 import { checkSigned } from './macguardsig.ts';
 import type { ItemSecrets } from './onepass.ts';
+import { clip } from '../web/imagerefs.ts';
 
 /** How long a signed approval is good for (the Mac refuses it after that). */
 export const SIGNED_MS = 10 * 60_000;
@@ -99,7 +100,7 @@ const isCanonical = (text: string) => {
 const ID = /^[a-z0-9]{10,40}$/i;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const HEX64 = /^[a-f0-9]{64}$/;
-const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : undefined);
+const str = (v: unknown, n: number) => (typeof v === 'string' ? clip(v, n) : undefined);
 
 /** A change as the agent asked for it, checked (shape, sizes); throws with a text for the agent. */
 export function cleanChange(raw: unknown): ItemChange {
@@ -211,7 +212,7 @@ const cleanVaults = (raw: unknown): Record<string, VaultLabel> | null => {
   for (const [slug, l] of Object.entries(raw as Record<string, unknown>).slice(0, 20)) {
     const o = (l ?? {}) as Record<string, unknown>;
     if (!SLUG.test(slug) || typeof o.name !== 'string' || typeof o.account !== 'string') return null;
-    out[slug] = { name: o.name.slice(0, 100), account: o.account.slice(0, 200) };
+    out[slug] = { name: clip(o.name, 100), account: clip(o.account, 200) };
   }
   return out;
 };
@@ -234,7 +235,7 @@ export function readRelease(keyB64: string, text: unknown, signature: unknown, n
   if (!o || o.kind !== 'logins-release' || !Array.isArray(o.items) || !o.items.length || o.items.length > 20 || !Array.isArray(o.sites) || typeof o.minutes !== 'number') return null;
   const vaults = cleanVaults(o.vaults);
   if (!vaults) return null;
-  const items = (o.items as Record<string, unknown>[]).map((i) => ({ vault: String(i?.vault ?? ''), id: String(i?.id ?? ''), title: String(i?.title ?? '').slice(0, 200), host: String(i?.host ?? '').slice(0, 253), ...(typeof i?.itemHost === 'string' ? { itemHost: i.itemHost } : {}), ...(typeof i?.last4 === 'string' ? { last4: i.last4 } : {}) }));
+  const items = (o.items as Record<string, unknown>[]).map((i) => ({ vault: String(i?.vault ?? ''), id: String(i?.id ?? ''), title: clip(String(i?.title ?? ''), 200), host: clip(String(i?.host ?? ''), 253), ...(typeof i?.itemHost === 'string' ? { itemHost: i.itemHost } : {}), ...(typeof i?.last4 === 'string' ? { last4: i.last4 } : {}) }));
   const c = o.card as { amount?: unknown; submit?: unknown } | undefined;
   // Every item's vault is named (with its account) in the text, so the Mac can check it is the vault it means. A card
   // release names exactly one card with its last 4; a login release names each login's own host and no card.
@@ -279,9 +280,9 @@ export function sameItem(signed: { id: string; title: string; host: string; item
 export function cleanSecrets(raw: unknown): ItemSecrets | null {
   const o = (raw ?? {}) as Record<string, unknown>;
   const out: ItemSecrets = {};
-  if (typeof o.username === 'string') out.username = o.username.slice(0, 500);
-  if (typeof o.password === 'string') out.password = o.password.slice(0, 2000);
-  if (typeof o.otp === 'string') out.otp = o.otp.slice(0, 1000);
+  if (typeof o.username === 'string') out.username = clip(o.username, 500);
+  if (typeof o.password === 'string') out.password = clip(o.password, 2000);
+  if (typeof o.otp === 'string') out.otp = clip(o.otp, 1000);
   return out.password || out.username || out.otp ? out : null;
 }
 
