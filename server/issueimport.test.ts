@@ -288,6 +288,20 @@ test('CSV import: unchecked completion flags keep existing to-dos open', () => {
   assert.equal(issues.listIssues(null).issues.find((i) => i.text === 'Publish')!.status, 'done');
 });
 
+test('CSV import: Unresolved, blank placeholders and open words in completion columns keep to-dos open', () => {
+  const resolvedCsv = 'Title,ID,Resolved\nOpen A,JR-1,Unresolved\nOpen B,JR-2,F\nOpen C,JR-3,[ ]\nOpen D,JR-4,☐\nDone A,JR-5,2026-11-20\n';
+  assert.deepEqual(previewCsv(resolvedCsv, 'Jira.csv').sample.map((i) => i.text), ['Open A', 'Open B', 'Open C', 'Open D']);
+  assert.deepEqual(importCsv(null, resolvedCsv, 'Jira.csv'), { added: 4, updated: 0, skipped: 1, groups: ['Jira'] });
+
+  const dateColCsv = 'Title,ID,Completed At\nOpen A,JR-1,-\nOpen B,JR-2,—\nOpen C,JR-3,N/A\nOpen D,JR-4,None\n';
+  assert.equal(importCsv(null, dateColCsv, 'Jira.csv').updated, 0);
+
+  const openWordsCsv = 'Title,ID,Completed\nW1,OW-1,open\nW2,OW-2,pending\nW3,OW-3,not done\nW4,OW-4,incomplete\nW5,OW-5,disabled\nDone,OW-6,[x]\n';
+  assert.deepEqual(previewCsv(openWordsCsv, 'Words.csv').sample.map((i) => i.text), ['W1', 'W2', 'W3', 'W4', 'W5']);
+  assert.equal(importCsv(null, openWordsCsv, 'Words.csv').added, 5);
+  assert.equal(importCsv(null, openWordsCsv.replace(',open\n', ',✓\n'), 'Words.csv').updated, 1);
+});
+
 test('CSV import: closed rows are not added, the same file again adds nothing, a newer export closes the done ones', () => {
   const v1 = 'Title,ID,Status\nShip it,R-1,Todo\nTest it,R-2,In Progress\nGone,R-3,Done\n';
   const p = previewCsv(v1, 'Release.csv');
