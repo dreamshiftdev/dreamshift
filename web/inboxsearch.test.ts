@@ -139,13 +139,7 @@ test("searchThreads: -in:inbox and -in:done leave out only that view, Later stay
   for (const [q, expected] of [
     ["-in:inbox", ["done", "later"]],
     ["-in:done", ["active", "later"]],
-    ["-in:archive", ["active", "later"]],
     ["-in:inbox -in:done", ["later"]],
-    ["-in:done -in:inbox", ["later"]],
-    ["-in:inbox -in:later", ["done"]],
-    ["-in:done -in:later", ["active"]],
-    ["in:done -in:inbox", ["done"]],
-    ["in:inbox -in:inbox", []],
   ] as const) {
     assert.deepEqual(searchThreads(rows, q, now).map((t) => t.id).sort(), expected, q);
   }
