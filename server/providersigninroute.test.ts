@@ -125,7 +125,8 @@ else require('node:readline').createInterface({ input: process.stdin }).on('line
   }
 });
 
-test('a key typed in for an AI provider is a sign-in in the sign-in log, without the key', async () => {
+// A single computer only: on a server, keys go into the server's env file (the route answers 501).
+test('a key typed in for an AI provider is a sign-in in the sign-in log, without the key', { skip: process.env.TASKDESK_MODE === 'server' && 'single computer only' }, async () => {
   const { readAuthEvents } = await import('./authevents.ts');
   const before = Date.now() - 1;
   const added = await callApi(LOCAL_CTX, 'POST', '/api/providers', { kind: 'codex', email: 'keyed@example.org' });
