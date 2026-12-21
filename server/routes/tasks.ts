@@ -1980,6 +1980,9 @@ export function register(router: Router) {
           const was = { status: task.status, remindAt: task.remindAt };
           // Undo of Restore Bot ends the Bot again, as End Bot does, for whoever may change the schedule.
           const endAgain = standingBot(task) && body.status === 'archived' && was.status !== 'archived' && !!task.workflow?.jobs.length && (can(ctx, task, 'schedule') || isAdmin(ctx));
+          // Undo of Unarchive puts it back in Archive: stop its turn first, like Archive and Merge do, never leave an
+          // archived chat's agent running hidden in the background.
+          if (status === 'archived' && was.status !== 'archived') stop(task.id);
           updateTask(task.id, { status, pending, remindAt, remindThen, ...(body.jobs === true ? keptJobsBack(task, Date.now()) : {}), ...(endAgain ? { workflow: null, endedJobs: task.workflow?.jobs } : {}) });
           if (pending === 'done' && standingBot(task)) reopenDone(task.id);
           if (standingBot(task) && was.status !== 'archived' && status !== 'archived') undoBackToBots(task.id);
