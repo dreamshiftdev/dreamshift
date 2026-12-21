@@ -11,6 +11,7 @@
 // The bot never gets root and never runs sudo: everything it changes goes through POST /api/server-security/action,
 // which root checks against its own scan (broker.mjs `decide`). A step only the person may take (open a port again,
 // start a container, a reboot outside an emergency) puts a card up instead (proposal kind `security-action`).
+import { clip } from '../web/imagerefs.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -260,8 +261,8 @@ function readJson(file: string): unknown {
   }
 }
 
-const strs = (v: unknown, n = 50, max = 120) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, n).map((x: string) => x.slice(0, max)) : []);
-const str = (v: unknown, max = 300) => (typeof v === 'string' ? v.slice(0, max) : '');
+const strs = (v: unknown, n = 50, max = 120) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, n).map((x: string) => clip(x, max)) : []);
+const str = (v: unknown, max = 300) => (typeof v === 'string' ? clip(v, max) : '');
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 /** scan.json as root wrote it, cut to known fields (it is shown to agents and people). Pure. */
@@ -276,7 +277,7 @@ export function parseScan(raw: unknown): Scan | null {
     if (!f || typeof f.id !== 'string' || !['host', 'image', 'kernel'].includes(f.kind as string) || !['act', 'watch', 'info'].includes(f.level as string)) return [];
     return [
       {
-        id: f.id.slice(0, 200),
+        id: clip(f.id, 200),
         kind: f.kind as Finding['kind'],
         target: str(f.target, 200),
         ...(typeof f.image === 'string' ? { image: str(f.image, 200) } : {}),
@@ -312,7 +313,7 @@ export function parseScan(raw: unknown): Scan | null {
       return p && typeof p.port === 'number' ? [{ proto: str(p.proto, 4), port: p.port, exposure: str(p.exposure, 10), ...(typeof p.what === 'string' ? { what: str(p.what, 64) } : {}) }] : [];
     }),
     findings,
-    ...(typeof r.fingerprint === 'string' ? { fingerprint: r.fingerprint.slice(0, 80) } : {}),
+    ...(typeof r.fingerprint === 'string' ? { fingerprint: clip(r.fingerprint, 80) } : {}),
   };
 }
 
@@ -337,13 +338,13 @@ const asResult = (x: unknown): ActionResult | null => {
   const r = x as Record<string, unknown> | null;
   if (!r || typeof r.id !== 'string' || typeof r.ok !== 'boolean') return null;
   return {
-    id: r.id.slice(0, 40),
+    id: clip(r.id, 40),
     at: num(r.at),
     ok: r.ok,
-    ...(typeof r.action === 'string' ? { action: r.action.slice(0, 40) } : {}),
-    ...(typeof r.by === 'string' ? { by: r.by.slice(0, 10) } : {}),
-    ...(typeof r.person === 'string' ? { person: r.person.slice(0, 64) } : {}),
-    ...(typeof r.reason === 'string' ? { reason: r.reason.slice(0, 500) } : {}),
+    ...(typeof r.action === 'string' ? { action: clip(r.action, 40) } : {}),
+    ...(typeof r.by === 'string' ? { by: clip(r.by, 10) } : {}),
+    ...(typeof r.person === 'string' ? { person: clip(r.person, 64) } : {}),
+    ...(typeof r.reason === 'string' ? { reason: clip(r.reason, 500) } : {}),
     message: str(r.message, 2000),
     ...(r.args && typeof r.args === 'object' ? { args: r.args as Record<string, unknown> } : {}),
     ...(r.undo !== undefined ? { undo: r.undo } : {}),
@@ -398,12 +399,12 @@ export type ActionRequest = { action: GuardAction; args: Record<string, string |
 /** A request body → a checked request, or an error text. Args are plain short values only. Pure. */
 export function actionRequest(body: Record<string, unknown>): ActionRequest | string {
   if (!ACTIONS.includes(body.action as GuardAction)) return `action must be one of ${ACTIONS.join(', ')}`;
-  const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
+  const reason = typeof body.reason === 'string' ? clip(body.reason.trim(), 500) : '';
   if (reason.length < 3) return 'Say why (reason).';
   const args: Record<string, string | number> = {};
   const raw = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? (body.args as Record<string, unknown>) : {};
   for (const [k, v] of Object.entries(raw).slice(0, 8)) {
-    if (!/^[a-z][a-zA-Z]{0,20}$/.test(k)) return `bad argument ${k.slice(0, 20)}`;
+    if (!/^[a-z][a-zA-Z]{0,20}$/.test(k)) return `bad argument ${clip(k, 20)}`;
     if (typeof v === 'number' && Number.isFinite(v)) args[k] = v;
     else if (typeof v === 'string' && v.length <= 200) args[k] = v;
     else return `argument ${k} must be a short text or a number`;
@@ -574,7 +575,7 @@ export function wakeText(n: News): string {
   }
   if (n.act.length > 15) lines.push(`- and ${n.act.length - 15} more: GET /api/server-security/findings`);
   if (n.ports.length) lines.push(`- Newly open to the internet: ${n.ports.join(', ')}. Is that intended?`);
-  if (n.errors.length) lines.push(`- The scan had errors: ${n.errors.join('; ').slice(0, 600)}`);
+  if (n.errors.length) lines.push(`- The scan had errors: ${clip(n.errors.join('; '), 600)}`);
   return lines.join('\n');
 }
 
