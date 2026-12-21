@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream';
 import type { Router } from './router.ts';
 import { json, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
+import { byAgent } from '../ctx.ts';
 import { addSound, listSounds, removeSound, soundFile, SOUND_MAX } from '../sounds.ts';
 
 export function register(router: Router) {
@@ -15,8 +16,10 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'sounds') return false;
     const person = ctx.person ?? undefined;
+    // Removing anyone's sound is an admin's own click, never an admin's task agent's.
+    const admin = isAdmin(ctx) && !byAgent(ctx);
     try {
-      if (parts.length === 2 && method === 'GET') return json(res, 200, listSounds().map(({ id, name, by, at }) => ({ id, name, by, at, mine: !!person && by === person, removable: isAdmin(ctx) || (!!person && by === person) })));
+      if (parts.length === 2 && method === 'GET') return json(res, 200, listSounds().map(({ id, name, by, at }) => ({ id, name, by, at, mine: !!person && by === person, removable: admin || (!!person && by === person) })));
       if (parts.length === 2 && method === 'POST') {
         const chunks: Buffer[] = [];
         let size = 0;
@@ -36,11 +39,12 @@ export function register(router: Router) {
         return true;
       }
       if (parts.length === 3 && method === 'DELETE') {
-        removeSound(parts[2], { person, admin: isAdmin(ctx) });
+        removeSound(parts[2], { person, admin });
         return json(res, 200, { ok: true });
       }
     } catch (e) {
-      return json(res, 400, { error: (e as Error).message });
+      const message = (e as Error).message;
+      return json(res, /^Only the person who added this sound/.test(message) ? 403 : 400, { error: message });
     }
     return json(res, 404, { error: 'Not found' });
   });
