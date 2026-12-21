@@ -21,6 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, addEvent, getEvents } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const SECURITY_STATUS = process.env.TASKDESK_SECURITY_STATUS ?? '/var/lib/taskdesk-security/status.json';
 export const SECURITY_DIR = path.join(DATA_DIR, 'security');
@@ -67,7 +68,7 @@ export function parseSecurity(text: string | null): ServerSecurity {
   } catch {
     return { installed: true };
   }
-  const str = (v: unknown, max = 600) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
+  const str = (v: unknown, max = 600) => (typeof v === 'string' && v ? clip(v, max) : undefined);
   const ms = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v * (v < 1e12 ? 1000 : 1) : undefined);
   const bool = (v: unknown) => (typeof v === 'boolean' ? v : undefined);
   const out: ServerSecurity = { installed: true };

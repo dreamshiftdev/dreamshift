@@ -40,6 +40,13 @@ test('parseSecurity: missing = not installed; odd values left out; seconds becom
   assert.equal(s.parseSecurity(JSON.stringify({ network: 'tailscale' })).network, undefined, 'only the Dreamshift network');
 });
 
+test('parseSecurity keeps long messages and port fields whole at their limits', () => {
+  const p = s.parseSecurity(JSON.stringify({ state: 'failed', message: `${'x'.repeat(599)}\u{1F600}tail`, ports: [{ proto: 'tcp', port: 22, addr: `${'a'.repeat(63)}\u{1F600}tail`, exposure: 'open', what: `${'w'.repeat(63)}\u{1F600}tail` }] }));
+  assert.equal(p.message, 'x'.repeat(599));
+  assert.equal(p.ports?.[0]?.addr, 'a'.repeat(63));
+  assert.equal(p.ports?.[0]?.what, 'w'.repeat(63));
+});
+
 test('securityRequest and securityDone', () => {
   assert.equal(s.securityRequest({ action: 'apply' }), 'apply');
   assert.equal(s.securityRequest({ action: 'apply', closeSsh: true }), 'apply-close-ssh');
