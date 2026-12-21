@@ -13,6 +13,13 @@ export type MetaPart = { key: string; vars?: Record<string, string | number> } |
 /** The longest summary a step keeps. */
 export const SUB_SUMMARY_MAX = 400;
 
+/** Cut to `max` UTF-16 units without splitting a surrogate pair. */
+function clipSummary(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const c = s.charCodeAt(max - 1);
+  return s.slice(0, max > 0 && c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
+}
+
 /** A duration in short words that read the same in every language ("4s", "1m 4s", "1h 5m"); at least 1s. */
 export function stepTime(ms: number): string {
   const s = Math.max(1, Math.round(ms / 1000));
@@ -54,7 +61,7 @@ export const SUB_KEYS = ['Running', 'Failed', 'Stopped', '1 tool use', '{n} tool
 
 /** A subagent of the task (server store.ts Subagent) as its step's `sub`: only the fields a step shows, the summary cut. */
 export function stepSubOf(a: { status: SubStatus; toolUses?: number; tokens?: number; summary?: string; startedAt?: number; endedAt?: number }): StepSub {
-  const summary = typeof a.summary === 'string' ? a.summary.trim().slice(0, SUB_SUMMARY_MAX) : '';
+  const summary = typeof a.summary === 'string' ? clipSummary(a.summary.trim(), SUB_SUMMARY_MAX) : '';
   return {
     status: a.status,
     ...(typeof a.toolUses === 'number' ? { toolUses: a.toolUses } : {}),
