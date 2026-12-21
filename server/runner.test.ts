@@ -1506,6 +1506,13 @@ test('keyRefused: another provider refusing its key, not ordinary text or other 
   assert.ok(notABug(error));
 });
 
+test('keyRefused keeps a long provider error whole at 200 characters', async () => {
+  const { keyRefused } = await import('./runner.ts');
+  const prefix = 'API Error: 401 ';
+  const head = prefix + 'x'.repeat(199 - prefix.length);
+  assert.equal(keyRefused([`${head}\u{1F600}tail invalid api key`]), head);
+});
+
 test('removed provider: matched, never a bug report (#1369)', async () => {
   const { REMOVED_PROVIDER } = await import('./runner.ts');
   const { notABug } = await import('./bugreport.ts');

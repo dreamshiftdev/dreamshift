@@ -638,7 +638,7 @@ const KEY_REFUSED =
 export function keyRefused(texts: (string | null | undefined)[]): string | null {
   for (const t of texts) {
     const line = t?.trim().split('\n')[0]?.trim();
-    if (line && KEY_ERROR_START.test(line) && KEY_REFUSED.test(line)) return line.slice(0, 200);
+    if (line && KEY_ERROR_START.test(line) && KEY_REFUSED.test(line)) return clip(line, 200);
   }
   return null;
 }
