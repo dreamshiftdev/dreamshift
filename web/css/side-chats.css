@@ -20,3 +20,7 @@
 .side-chat-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .side-chat-pane > .side-tabs { padding: 0 6px; }
 .side-chat-pane > .chat { flex: 1; min-height: 0; height: auto; }
+
+/* Two chats on screen: the one that has the input (chatowner.ts) shows a line on top, so ↵ and ⇧← / ⇧→ are no guess. */
+[data-chat-owner="main"] main.center { box-shadow: inset 0 2px 0 var(--ink); }
+[data-chat-owner="side"] .side-chat-pane { box-shadow: inset 0 2px 0 var(--ink); }
