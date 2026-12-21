@@ -8,6 +8,14 @@ import { DEFAULT_SERVICE, getItem, touchMeta } from './secrets.mjs'
 
 export const CHECKS = path.join(CONFIG_DIR, 'secret-checks.json')
 
+/** Cut to whole characters: a limit inside an emoji never keeps half a surrogate pair. */
+const clip = (s, n) => {
+  const text = String(s ?? '')
+  if (text.length <= n) return text
+  const c = text.charCodeAt(n - 1)
+  return text.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
+}
+
 /** Built-in checks by prefix: a GET (or tiny POST) that needs the key and changes nothing. */
 const BUILTIN = [
   { re: /^(sk|rk)_(live|test)_/, what: 'Stripe', url: 'https://api.stripe.com/v1/balance', auth: 'bearer', forbiddenOk: true },
@@ -74,7 +82,7 @@ export function headersFor(c, value) {
  */
 export function verdict(c, status, j) {
   const why = c.slack ? j?.error : (j?.errors?.[0]?.message ?? (typeof j?.error === 'string' ? j.error : j?.error?.message) ?? (typeof j?.message === 'string' ? j.message : null))
-  const code = `${status}${why ? `: ${String(why).slice(0, 120)}` : ''}`
+  const code = `${status}${why ? `: ${clip(why, 120)}` : ''}`
   if (status === 429 || status >= 500) return { ok: null, detail: `${c.what} could not check it now (${code}); try again later` }
   let ok
   if (c.slack) ok = status >= 200 && status < 300 && j?.ok === true

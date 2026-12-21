@@ -138,6 +138,11 @@ test('verdict: what an answer says about a key, the same for the kit and the ser
   assert.deepEqual(chk.unreachable(stripe, Object.assign(new Error('t'), { name: 'TimeoutError' })), { ok: null, detail: 'Stripe not reachable (timeout)' })
 })
 
+test('verdict keeps a long provider reason whole at 120 characters', () => {
+  const v = chk.verdict({ what: 'Acme' }, 400, { error: `${'e'.repeat(119)}\u{1F600}tail` })
+  assert.equal(v.detail, `Acme refused it (400: ${'e'.repeat(119)})`)
+})
+
 test('login state: a failed renewal is kept on the login and shown until it works again', async () => {
   const dir = fs.mkdtempSync(path.join(root, 'p-'))
   fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ 'taskdesk': {} }))
