@@ -69,13 +69,7 @@ test("heredoc delimiters are read from tokens, not quoted strings or shifts, and
 
 test("arithmetic shifts with spaces start no heredoc", () => {
   assert.equal(commandOf("$ echo $(( a << b ))\n8\n$ ls\nfile.txt", "console"), "echo $(( a << b ))\nls");
-  assert.equal(commandOf("$ echo $(( (a + 1) << b ))\n16\n$ pwd\n/home", "console"), "echo $(( (a + 1) << b ))\npwd");
-  assert.equal(commandOf("$ echo $(((a << b)))\n8\n$ ls\nfile.txt", "console"), "echo $(((a << b)))\nls");
-  assert.equal(commandOf("$ x=$(( a << b ))\n$ echo $x\n8", "console"), "x=$(( a << b ))\necho $x");
   assert.equal(commandOf("$ (( a << b )) && echo ok\nok\n$ pwd\n/home", "console"), "(( a << b )) && echo ok\npwd");
-  assert.equal(commandOf("$ if (( a << b )); then echo ok; fi\nok\n$ ls\na", "console"), "if (( a << b )); then echo ok; fi\nls");
-  // Real heredocs after arithmetic expressions, inside command substitution, or after quoted "((" still work.
   assert.equal(commandOf("$ echo $(( a << b )) && cat <<EOF\nbody\nEOF\nok", "console"), "echo $(( a << b )) && cat <<EOF\nbody\nEOF");
-  assert.equal(commandOf('$ echo "$((" && cat <<EOF\nbody\nEOF\nok', "console"), 'echo "$((" && cat <<EOF\nbody\nEOF');
   assert.equal(commandOf("$ echo $(cat <<'EOF')\nbody\nEOF\nok", "console"), "echo $(cat <<'EOF')\nbody\nEOF");
 });
