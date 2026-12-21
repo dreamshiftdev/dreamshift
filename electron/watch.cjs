@@ -6,6 +6,14 @@
 // quietAway, needsPerson, and a teammate's task offered to the person, offeredTo), written again here for CommonJS and
 // run against web/view.cases.json (watch.test.cjs).
 
+/** Cut to whole characters: a limit inside an emoji never keeps half a surrogate pair. */
+function clip(s, n) {
+  const text = String(s ?? '');
+  if (text.length <= n) return text;
+  const c = text.charCodeAt(n - 1);
+  return text.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+}
+
 /** The task waits for the person: an open card, or a stop not yet put away (web/view.ts needsYou). */
 const needsYou = (t) => !!t.asking || (!t.busy && t.status !== 'working' && !!t.pending && t.pending !== 'reply');
 
@@ -65,7 +73,7 @@ function notifyText(server, fresh, L = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) 
   const why =
     t.pending === 'ask' || t.asking ? L('Has a question') : t.pending === 'done' ? L('Is done') : t.pending === 'limit' ? L('Hit a usage limit') : t.pending === 'error' ? L('Stopped with an error') : t.pending === 'stopped' ? L('Stopped') : L('Needs you');
   const more = fresh.length > 1 ? ` ${L('(+{n} more)', { n: fresh.length - 1 })}` : '';
-  return { title: `${server}: ${String(t.title || L('A chat')).slice(0, 120)}`, body: `${why}${more}` };
+  return { title: `${server}: ${clip(t.title || L('A chat'), 120)}`, body: `${why}${more}` };
 }
 
 /**

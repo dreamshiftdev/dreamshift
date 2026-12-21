@@ -65,6 +65,11 @@ test('notifyText: the server, the task and what it waits for', () => {
   assert.deepEqual(W.notifyText('Office', [{ id: 'a', title: 'X', pending: 'done' }, { id: 'b' }, { id: 'c' }]).body, 'Is done (+2 more)');
 });
 
+test('notifyText keeps a long task title whole at 120 characters', () => {
+  const n = W.notifyText('Office', [{ id: 'a', title: `${'t'.repeat(119)}\u{1F600}tail`, pending: 'ask' }]);
+  assert.equal(n.title, `Office: ${'t'.repeat(119)}`);
+});
+
 test('watchPlan: every saved server but the current; this computer only beside a server and with its window closed', () => {
   const list = [{ id: 'local' }, { id: 'https://a.example.com' }, { id: 'net:192.0.2.10' }];
   assert.deepEqual(W.watchPlan(list, 'https://a.example.com').map((e) => e.id), ['net:192.0.2.10']);
