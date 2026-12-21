@@ -276,3 +276,8 @@ test('needsYou + onlyWorking: the catalog calls only working connectors "Connect
   ]);
   assert.equal(L.onlyWorking(entries, new Set()), entries);
 });
+
+test('noteSignin keeps a long sign-in error whole at 300 characters', () => {
+  L.noteSignin('alice-long-error', 'conn', `${'e'.repeat(299)}\u{1F600}tail`, new Date(1000));
+  assert.equal(L.signinFailedOf('alice-long-error', 'conn')?.error, 'e'.repeat(299));
+});

@@ -14,6 +14,7 @@ import { KIT_SERVICE, gatewayStatus, secretItems } from './kit.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, broadcast } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { publicHosts } from './mode.ts';
 import { PHONE_ACCOUNTS_UNTIL, accountsOf, settleMoved, syncKitAsks, type Account } from './vault.ts';
@@ -264,7 +265,7 @@ function loadFailed(): Failed {
 export function noteSignin(person: string, name: string, error: string | null, now = new Date()): void {
   const all = loadFailed();
   const mine = { ...all[person] };
-  if (error) mine[name] = { error: error.slice(0, 300), at: now.toISOString() };
+  if (error) mine[name] = { error: clip(error, 300), at: now.toISOString() };
   else if (!mine[name]) return;
   else delete mine[name];
   if (Object.keys(mine).length) all[person] = mine;
