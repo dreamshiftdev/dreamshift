@@ -79,6 +79,12 @@ test("recipientsProblem and lastPart: a semicolon separates like a comma, as Out
   assert.deepEqual(composePayload({ ...emptyDraft("work"), to: "a@example.com; ", cc: "b@example.com;", bcc: "c@example.com, " }).body, { to: "a@example.com", cc: "b@example.com", bcc: "c@example.com", subject: "", text: "" });
 });
 
+test("composePayload strips a whole run of trailing separators", () => {
+  assert.deepEqual(composePayload({ ...emptyDraft("work"), to: "a@example.com,;", cc: "b@example.com;;", bcc: "c@example.com, ; " }).body, {
+    to: "a@example.com", cc: "b@example.com", bcc: "c@example.com", subject: "", text: "",
+  });
+});
+
 test("sendingSource: the draft's channel, else the filtered one, else the first mail channel; isBlank", () => {
   const s = (id: string, channel = "email", connector: string | undefined = "g") => ({ id, channel, connector, account: id, level: 1, addedAt: 0, styleState: "none" }) as InboxSource;
   const sources = [s("slack1", "slack"), s("m1"), s("m2"), s("m3", "email", "")];
