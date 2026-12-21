@@ -27,6 +27,7 @@ import { cleanName, nameFree, type PersonId } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { secretsDir } from './tokenstore.ts';
 import { canonicalLink } from '../web/deeplink.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const PEOPLE_STATUS = process.env.TASKDESK_PEOPLE_STATUS ?? '/var/lib/taskdesk-people/status.json';
 export const PEOPLE_DIR = path.join(DATA_DIR, 'people');
@@ -178,7 +179,7 @@ export function parseAddStatus(text: string | null): AddStatus {
     return { installed: true };
   }
   const out: AddStatus = { installed: true };
-  const str = (v: unknown, max: number) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
+  const str = (v: unknown, max: number) => (typeof v === 'string' && v ? clip(v, max) : undefined);
   const rid = str(raw.rid, 32);
   if (rid && /^[0-9a-f]{8,32}$/.test(rid)) out.rid = rid;
   if (raw.kind === 'add' || raw.kind === 'remove') out.kind = raw.kind;
