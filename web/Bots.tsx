@@ -180,6 +180,76 @@ function BotLine({ b, sub, pill, gear, onOpen, onSettings, query }: { b: BotStat
   );
 }
 
+type ArchiveRow = { token: string; bot: string; name: string; other: string; count: number; state: "available" | "sent" | "incoming" };
+
+/** Archived chats a past Bot handover left with the former owner. One offer, then the current owner's own click.
+ *  Pass `botId` in that Bot's chat; Manage Bots shows every offer. */
+export function ArchiveTransfers({ botId }: { botId?: string }) {
+  const tr = useT();
+  const [rows, setRows] = useState<ArchiveRow[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isMultiplayer()) return;
+    let live = true;
+    api.botArchives().then((list) => {
+      if (live) setRows(botId ? list.filter((r) => r.bot === botId) : list);
+    }).catch(() => {
+      if (live) setRows([]);
+    });
+    return () => {
+      live = false;
+    };
+  }, [botId]);
+  if (!rows?.length) return null;
+  const act = async (token: string, action: "offer" | "cancel" | "accept" | "decline") => {
+    setBusy(token);
+    setErr(null);
+    try {
+      const list = await api.botArchiveAct(action, token);
+      setRows(botId ? list.filter((r) => r.bot === botId) : list);
+    } catch (e) {
+      setErr((e as Error).message);
+      const list = await api.botArchives().catch(() => [] as ArchiveRow[]);
+      setRows(botId ? list.filter((r) => r.bot === botId) : list);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const line = (row: ArchiveRow) => {
+    const person = personName(row.other);
+    const n = row.count;
+    const name = row.name;
+    if (row.state === "sent") return tr(n === 1 ? "Waiting for {person} to take {n} archived chat of {name}." : "Waiting for {person} to take {n} archived chats of {name}.", { person, n, name });
+    if (row.state === "incoming") return tr(n === 1 ? "{person} offers you {n} archived chat of {name}. It stays archived." : "{person} offers you {n} archived chats of {name}. They stay archived.", { person, n, name });
+    return tr(n === 1 ? "{n} archived chat of {name} is still yours. Offer it to {person}: it stays archived." : "{n} archived chats of {name} are still yours. Offer them to {person}: they stay archived.", { n, name, person });
+  };
+  return (
+    <div className="bots-archive" data-testid="bot-archives">
+      {rows.map((row) => (
+        <div className="bots-archive-row" key={row.bot}>
+          <span className="bot-hint">{line(row)}</span>
+          <div className="bot-chips">
+            {row.state === "available" && (
+              <Button size="sm" variant="primary" disabled={busy === row.token} onClick={() => void act(row.token, "offer")}>{tr("Offer")}</Button>
+            )}
+            {row.state === "sent" && (
+              <Button size="sm" disabled={busy === row.token} onClick={() => void act(row.token, "cancel")}>{tr("Take the offer back")}</Button>
+            )}
+            {row.state === "incoming" && (
+              <>
+                <Button size="sm" variant="primary" disabled={busy === row.token} onClick={() => void act(row.token, "accept")}>{tr("Take them")}</Button>
+                <Button size="sm" disabled={busy === row.token} onClick={() => void act(row.token, "decline")}>{tr("No")}</Button>
+              </>
+            )}
+          </div>
+        </div>
+      ))}
+      {err && <span className="bot-error">{err}</span>}
+    </div>
+  );
+}
+
 /** All Bots: one card per Bot; with none yet, the templates to start from. */
 /** The folder actions of the Bots page's headings (the sidebar's, web/BotFolders.tsx); paths "Project / Sub". */
 export type BotFolderActions = { folders: string[]; add: (parent: string, name: string) => void; rename: (path: string, name: string) => void; remove: (path: string) => void };
@@ -273,6 +343,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
         <Button variant="primary" onClick={() => onHire()} tip={tr("Hire a Bot · ⇧N")} kbd="⇧N">
           <I.plus /> {tr("Hire a Bot")}</Button>
       </header>
+      {isMultiplayer() && <ArchiveTransfers />}
       {(bots.length > 0 || archived.length > 0) && (
         <div className="bots-filter-bar">
           <SearchField

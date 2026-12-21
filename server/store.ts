@@ -134,6 +134,7 @@ export type Task = {
   ownerOffer?: { to: string; from: string; at: number; /** taken with its Bot while it worked: moves when its turn ends */ taken?: boolean; /** a child moving with its Bot stays archived */ withBot?: boolean; /** the Bot itself was taken while it worked */ bot?: boolean; /** whether Bot questions move to the new owner or stay as before */ routeQuestions?: 'owner' | 'keep' } | null;
   /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
    *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
+  archiveOffer?: { from: string; to: string; batch: string; id: string } | null;
   ownerFrom?: { person: string; cwd: string } | null;
   /** Claude Code could not resume the session: the next turn starts a new one with a handover (runner.ts). */
   lostSession?: boolean | null;

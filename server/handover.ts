@@ -1,6 +1,7 @@
 // Hand a task or Bot over on a shared Dreamshift. Two clicks of two people: the owner offers it and only the recipient's
 // own click takes it. Then it runs as their Linux user with their accounts, connectors and logins; the old owner's
 // approvals end and scheduled jobs pause for review. Never an agent: a text an agent reads must not transfer ownership.
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
@@ -251,6 +252,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null, mode?: 
     place,
     macWait: null,
     ownerOffer: null,
+    archiveOffer: null,
     ownerFrom: { person: from, cwd: oldCwd },
     // Sessions live in the old owner's home: the next turn and every scheduled run start new ones.
     sessionId: null,
@@ -344,4 +346,66 @@ export function answerTakeover(ctx: Ctx, task: Task, cardId: string, choice: str
     return { status: r.status, body: { error: r.error } };
   }
   return { status: 200, body: { ok: true, ...r } };
+}
+
+// Older Bot handovers skipped archived descendants. ownerFrom disappears on the next turn,
+// so match the recorded takeover card against the current owner. Never cross another
+// person's branch or include a live chat in a transfer of archived conversations.
+function archiveBatches(person: string) {
+  const groups = new Map<Task, Task[]>();
+  for (const chat of listTasks()) {
+    if (chat.status !== 'archived' || !chat.owner || chat.bot || chat.channel || chat.sideOf || chat.incognito ||
+        chat.ownerOffer || chat.busy || isRunning(chat.id) || isPlacing(chat.id)) continue;
+    const seen = new Set([chat.id]);
+    let parent = chat;
+    while (parent.createdBy && parent.createdBy.kind !== 'person') {
+      const next = getTask(parent.createdBy.taskId);
+      if (!next || seen.has(next.id) || next.incognito || next.channel) break;
+      seen.add(next.id);
+      if (next.bot) {
+        if (next.owner && next.owner !== chat.owner && (chat.owner === person || next.owner === person && next.archiveOffer)) {
+          const group = groups.get(next) ?? [];
+          group.push(chat);
+          groups.set(next, group);
+        }
+        break;
+      }
+      if (next.owner !== chat.owner && next.ownerFrom?.person !== chat.owner) break;
+      parent = next;
+    }
+  }
+  return [...groups].flatMap(([bot, chats]) => {
+    const to = bot.owner!;
+    const card = getEvents(bot.id).findLast(e => e.kind === 'ask' && e.proposal?.kind === 'takeover' && e.answered && e.proposal.to === to);
+    if (card?.kind !== 'ask' || card.proposal?.kind !== 'takeover') return [];
+    const from = card.proposal.from;
+    const items = chats.filter(c => c.owner === from && c.createdAt <= card.at);
+    if (!items.length || !getPerson(from) || !getPerson(to)) return [];
+    const batch = createHash('sha256').update(JSON.stringify([bot.id, card.id, from, to, items.map(c => c.id).sort()])).digest('hex');
+    const offer = bot.archiveOffer;
+    const pending = offer?.batch === batch && offer.from === from && offer.to === to;
+    if (person !== from && !(person === to && pending)) return [];
+    const state = person === to ? 'incoming' : pending ? 'sent' : 'available';
+    return [{ bot, items, from, to, batch, row: { token: pending ? offer.id : batch, bot: bot.id, name: botTitle(bot.bot!), other: person === to ? from : to, count: items.length, state } }];
+  });
+}
+
+export function archiveTransfers(ctx: Ctx, body?: Record<string, unknown>) {
+  if (!isMultiplayer() || !ctx.person || !byHand(ctx)) return fail(403, 'Only a person can transfer archived chats.');
+  const batches = archiveBatches(ctx.person);
+  if (!body) return batches.map(b => b.row);
+  const match = batches.find(b => b.row.token === body.token);
+  if (!match) return fail(409, 'The archived chats or offer changed. Refresh and try again.');
+  const { bot, items, from, to, batch, row } = match;
+  const action = body.action;
+  if (action === 'offer' && row.state === 'available') {
+    updateTask(bot.id, { archiveOffer: { from, to, batch, id: randomUUID() } });
+    void notifyPersonTask(to, bot.id, 'Archived chats offered', 'Open Manage Bots to review the offer.').catch(() => {});
+  } else if (action === 'cancel' && row.state === 'sent' || action === 'decline' && row.state === 'incoming') {
+    updateTask(bot.id, { archiveOffer: null });
+  } else if (action === 'accept' && row.state === 'incoming') {
+    updateTask(bot.id, { archiveOffer: null });
+    for (const chat of items) moveTask(chat, from, to, ctx, 'withBot');
+  } else return fail(403, 'This action is not available for this offer.');
+  return archiveBatches(ctx.person).map(b => b.row);
 }

@@ -625,3 +625,61 @@ test('changing a Bot’s team or manager updates the followers of the tasks it a
     for (const id of [grandchild.id, child.id, t.id]) store.deleteTask(id);
   }
 });
+
+const archives = (person: string, action?: string, token?: string) =>
+  callApi(ctx(person), action ? 'POST' : 'GET', '/api/bots/archives', action ? { action, token } : {});
+async function oldTransfer() {
+  const t = bot();
+  const child = (parent: string) => store.createTask({ prompt: 'old', cwd: t.cwd, model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: parent } });
+  const a = child(t.id);
+  const b = child(a.id);
+  const live = child(t.id);
+  await offer(ctx('ann'), t.id, 'bob');
+  await take(ctx('bob'), t.id);
+  // Reproduce the persisted state of a pre-fix handover after the Bot ran again.
+  store.updateTask(t.id, { ownerFrom: null });
+  for (const chat of [a, b]) store.updateTask(chat.id, { owner: 'ann', status: 'archived' });
+  store.updateTask(live.id, { owner: 'ann', status: 'input' });
+  const r = await archives('ann');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const row = (r.body as { count: number; token: string; bot: string }[]).find(x => x.bot === t.id)!;
+  assert.equal(row.count, 2);
+  return { t, a, b, live, token: row.token };
+}
+
+test('older Bot transfer requires two personal clicks and keeps the archive intact', async () => {
+  const { t, a, b, live, token } = await oldTransfer();
+  assert.deepEqual((await archives('bob')).body, []);
+  assert.equal((await callApi(agentOf('ann', a.id), 'POST', '/api/bots/archives', { action: 'offer', token })).status, 403);
+  assert.equal((await archives('ann', 'offer', token)).status, 200);
+  assert.equal(store.getTask(a.id)?.owner, 'ann');
+  const pending = store.getTask(t.id)!.archiveOffer!.id;
+  assert.equal((await archives('ann', 'accept', pending)).status, 403);
+  assert.deepEqual((await archives('cid')).body, []);
+  assert.equal((await archives('bob', 'accept', pending)).status, 200);
+  for (const chat of [a, b]) {
+    assert.equal(store.getTask(chat.id)?.owner, 'bob');
+    assert.equal(store.getTask(chat.id)?.status, 'archived');
+  }
+  assert.equal(store.getTask(live.id)?.owner, 'ann');
+  assert.equal((await archives('bob', 'accept', pending)).status, 409);
+});
+
+test('withdrawn, declined or stale archive offers cannot transfer chats', async () => {
+  const { t, a, b, token } = await oldTransfer();
+  assert.equal(store.getTask(t.id)!.archiveOffer ?? null, null, 'no offer stored before the loop');
+  for (const action of ['cancel', 'decline', 'reopen', 'change']) {
+    const offered = await archives('ann', 'offer', token);
+    assert.equal(offered.status, 200, JSON.stringify(offered.body));
+    const id = store.getTask(t.id)!.archiveOffer!.id;
+    if (action === 'change') store.updateTask(t.id, { owner: 'cid' });
+    else if (action === 'reopen') store.updateTask(b.id, { status: 'input' });
+    else assert.equal((await archives(action === 'cancel' ? 'ann' : 'bob', action, id)).status, 200);
+    assert.equal((await archives('bob', 'accept', id)).status, 409);
+    assert.equal(store.getTask(a.id)?.owner, 'ann');
+    if (action === 'reopen') {
+      store.updateTask(b.id, { status: 'archived' });
+      assert.equal((await archives('ann', 'cancel', id)).status, 200);
+    }
+  }
+});
