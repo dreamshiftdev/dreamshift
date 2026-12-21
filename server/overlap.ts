@@ -431,6 +431,7 @@ function load(): State {
   }
   return state;
 }
+let retryTimer: NodeJS.Timeout | null = null;
 function save(now: number) {
   const s = load();
   for (const [k, at] of Object.entries(s.told)) if (now - at > RETENTION) delete s.told[k];
@@ -448,8 +449,24 @@ function save(now: number) {
     else delete s.named[id];
   }
   const tmp = `${STATE_FILE()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(s));
-  fs.renameSync(tmp, STATE_FILE());
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(s));
+    fs.renameSync(tmp, STATE_FILE());
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  } catch (e) {
+    // Overlap persistence is advisory: an unwritable data folder (disk full, permissions, a blocked temp file) must
+    // never abort a turn start or task creation. The names stay in memory and the next change (or this retry) saves.
+    console.error(`[overlap] could not save: ${(e as Error).message}`);
+    if (!retryTimer) {
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        save(Date.now());
+      }, 10_000).unref();
+    }
+  }
 }
 
 /** A pair is told again at most this often (ms). */
@@ -558,6 +575,10 @@ export function startOverlap() {
 /** For tests: forget what is in memory (the file stays). */
 export function resetOverlap() {
   state = null;
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
   pending.clear();
   toldNotes.clear();
   heard.clear();
