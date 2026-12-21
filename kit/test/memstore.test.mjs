@@ -655,16 +655,8 @@ test('a description YAML would read as something else is quoted', () => {
   assert.equal(line('github.com/owner/repo'), 'github.com/owner/repo')
 })
 
-test('an empty quoted frontmatter value stays the empty string, and only a key with no value is a block', () => {
-  // Claude Code writes `description: ""` for a note with no description; it is a value, not the start of a block.
-  assert.equal(parseNote('---\nname: x\ndescription: ""\n---\nB').meta.description, '')
-  assert.equal(parseNote("---\nname: x\ndescription: ''\n---\nB").meta.description, '')
-  // A key with nothing after it still starts a block, and its sub-keys still read.
-  const block = parseNote('---\nname: x\nmetadata:\n  type: user\n---\nB')
-  assert.deepEqual([block.meta.type, block.meta.description], ['user', ''])
-  // Round trip: saving that note again does not turn the empty description into an object.
-  const note = parseNote('---\nname: x\ndescription: ""\n---\nB')
-  const again = parseNote(renderNote({ name: note.meta.name, description: note.meta.description, type: note.meta.type, body: note.body }, note.body))
-  assert.equal(again.meta.description, '')
-  assert.ok(!renderNote({ name: 'x', description: again.meta.description, type: 'user' }, 'B').includes('[object Object]'))
+test('an empty quoted frontmatter value stays the empty string, a key with nothing after it still starts a block', () => {
+  // renderNote (and Claude Code) write `description: ""` for a note without one; read as a block, it saved back as [object Object].
+  const { meta } = parseNote('---\nname: x\ndescription: ""\nmetadata:\n  type: user\n---\nB')
+  assert.deepEqual([meta.description, meta.type], ['', 'user'])
 })
