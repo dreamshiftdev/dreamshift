@@ -20,3 +20,17 @@
 .side-chat-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .side-chat-pane > .side-tabs { padding: 0 6px; }
 .side-chat-pane > .chat { flex: 1; min-height: 0; height: auto; }
+/* The small badge on a row's mark (TaskRow.tsx): what its side chats do, the most urgent one (asks you, working,
+   finished). It looks like a Bot face's state badge (BotFace.tsx StateBadge), but bottom right so a chat never reads as a Bot: a disc cut out of the row's
+   background, the outline mark in a ring; working gets the same ring around the wave. The count beside it takes the
+   same colour. */
+.srow > .srow-markbox { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 20px; }
+.srow-markbox > .smark.srow-side-mark { position: absolute; right: -1px; bottom: -5px; width: 14px; height: 14px; border-radius: 50%; background: var(--sidebar); box-shadow: 0 0 0 1.5px var(--sidebar); }
+/* design-lint: allow the Bot face badge size (BotFace.tsx StateBadge), so both badges match */
+.srow-markbox > .smark.srow-side-mark > svg { width: 14px; height: 14px; stroke-width: 2.25; }
+.srow-markbox > .smark.srow-side-mark[data-state="working"]::before { content: ""; position: absolute; inset: 1.75px; border: 1.35px solid currentColor; border-radius: 50%; }
+.srow-markbox > .smark.srow-side-mark[data-state="working"] > svg { transform: scale(0.62); }
+.srow:hover .srow-side-mark { background: var(--sidebar-hover); box-shadow: 0 0 0 1.5px var(--sidebar-hover); }
+.srow.sel:not(.prio, .offer) .srow-side-mark { background: var(--sidebar-sel); box-shadow: 0 0 0 1.5px var(--sidebar-sel); }
+.srow-sides-asks { color: var(--info); }
+.srow-sides-works { color: var(--live); }

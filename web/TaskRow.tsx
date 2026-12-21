@@ -18,6 +18,7 @@ import { nextRunText } from "./Panel.tsx";
 import { isPinned, PINNED_HEAD, REST_HEAD } from "./pins.ts";
 import { isPriority, priorityLeft } from "./priority.ts";
 import { nextRunOf, ROW_WORD_TEXT, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
+import { sideMark, type SideStates } from "./sidechats.ts";
 import { jumpLabel } from "./sidejump.ts";
 import { NO_FOLDER } from "./sidesort.ts";
 import { OFFER_HEAD, offeredToMe } from "./takeover.ts";
@@ -132,6 +133,8 @@ export type TaskRowProps = {
   inbox?: { channel: string; connector?: string; account?: string };
   /** How many side chats the row stands for. */
   sides: number;
+  /** What those side chats do (the small badge on the row's mark), when any asks, works or finished. */
+  sideStates?: SideStates;
   now: number;
   mp: boolean;
   botsMode: boolean;
@@ -147,6 +150,21 @@ export type TaskRowProps = {
   modHold: boolean;
   on: RowActions;
 };
+
+/** The side chat badge's mark: the same outline set as the row's own (asks you, working, finished). */
+const SIDE_MARK_STATE = { asks: "question", works: "working", done: "ok" } as const;
+
+/** The count beside the row for the badge's state: "1 asking", "2 working", "3 done". */
+function sideCountText(side: keyof SideStates, n: number) {
+  return side === "asks" ? tr("{n} asking", { n }) : side === "works" ? tr("{n} working", { n }) : tr("{n} done", { n });
+}
+
+/** The row's hover: every side chat state and the keys that open them. */
+function sideTip(sides: number, s: SideStates | undefined) {
+  const open = tr("{n} chats: open one with ⇧← / ⇧→", { n: sides + 1 });
+  const mix = s ? (["asks", "works", "done"] as const).filter((k) => s[k]).map((k) => sideCountText(k, s[k])) : [];
+  return mix.length ? `${mix.join(" · ")} · ${open}` : open;
+}
 
 const dropPos = (e: DragEvent<HTMLElement>) => {
   const r = e.currentTarget.getBoundingClientRect();
@@ -174,6 +192,8 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
   const jumpN = p.jumpN;
   const offered = offeredToMe(t, myId());
   const prio = isPriority(t, now);
+  const side = sideMark(p.sideStates);
+  const sideText = side && p.sideStates ? sideCountText(side, p.sideStates[side]) : null;
   const prioLeft = prio ? priorityLeft(t, now) : null;
   const moreMenu = (e: MouseEvent<HTMLElement>) => {
     e.stopPropagation();
@@ -263,7 +283,12 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
               rowHover
             />
           </span>
-        ) : offered ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
+        ) : offered ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : side ? (
+          <span className="srow-markbox">
+            <StatusMark className="row-mark" state={mark} label={markText} title={markText} />
+            <StatusMark className="srow-side-mark" state={SIDE_MARK_STATE[side]} label={sideText} />
+          </span>
+        ) : <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
         <span className="srow-text">
           <span className="srow-title fade-text">
             {prio && (
@@ -296,7 +321,11 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
             <InboxBadge channel={p.inbox.channel} connector={p.inbox.connector} account={p.inbox.account} small />
           </span>
         )}
-        {p.sides > 0 && <span className="srow-sides" title={tr("{n} chats: open one with ⇧← / ⇧→", { n: p.sides + 1 })}>{tr("{n} chats", { n: p.sides + 1 })}</span>}
+        {p.sides > 0 && (
+          <span className={`srow-sides ${side ? `srow-sides-${side}` : ""}`} title={sideTip(p.sides, p.sideStates)}>
+            {sideText ?? tr("{n} chats", { n: p.sides + 1 })}
+          </span>
+        )}
         {drawer && v === "reminders" && t.remindAt && (
           // Draft: a Later row shows when it comes back; a click changes the time (the remind picker, H).
           <span

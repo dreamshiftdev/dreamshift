@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forLists, linkTarget, mainOf, readSidePicks, rollUp, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide, type SideTask } from './sidechats.ts';
+import { forLists, linkTarget, mainOf, readSidePicks, rollUp, shownSide, sideChatCounts, sideChatsOf, sideMark, sideRedirect, sideStates, stepChat, stepSide, type SideTask } from './sidechats.ts';
 import { viewOf } from './view.ts';
 
 const t = (id: string, more: Partial<SideTask> = {}): SideTask => ({ id, createdAt: 0, status: 'input', busy: false, pending: null, ...more });
@@ -114,4 +114,29 @@ test('badge counts match the tabs for open, archived and unrelated tasks', () =>
     ...['m', 'a'].flatMap(sideOf => [t(sideOf + '1', { sideOf }), t(sideOf + '2', { sideOf, status: 'archived' })])];
   const count = sideChatCounts(all);
   for (const main of all) assert.equal(count(main), sideChatsOf(main, all).length);
+});
+
+test('the row badge counts what the open side chats do and shows the most urgent', () => {
+  const main = t('m', { pending: 'ask', asking: true });
+  const all = [
+    main,
+    t('w1', { sideOf: 'm', busy: true }),
+    t('w2', { sideOf: 'm', status: 'working' }),
+    t('d', { sideOf: 'm', pending: 'done' }),
+    t('idle', { sideOf: 'm' }),
+    t('gone', { sideOf: 'm', status: 'archived', pending: 'ask', asking: true }),
+  ];
+  const of = sideStates(all);
+  assert.deepEqual(of(main), { asks: 0, works: 2, done: 1 });
+  assert.equal(sideMark(of(main)), 'works');
+  const asking = sideStates([...all, t('q', { sideOf: 'm', pending: 'error' })]);
+  assert.deepEqual(asking(main), { asks: 1, works: 2, done: 1 });
+  assert.equal(sideMark(asking(main)), 'asks');
+  assert.equal(sideMark(sideStates([main, t('d', { sideOf: 'm', pending: 'done' })])(main)), 'done');
+});
+
+test('no badge without side chats in a state, and none on an archived main task', () => {
+  assert.equal(sideMark(sideStates([t('m'), t('idle', { sideOf: 'm' })])(t('m'))), null);
+  const archived = t('m', { status: 'archived' });
+  assert.equal(sideStates([archived, t('w', { sideOf: 'm', busy: true })])(archived), undefined);
 });

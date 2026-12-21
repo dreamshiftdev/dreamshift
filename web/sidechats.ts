@@ -37,15 +37,41 @@ export function sideChatCounts(all: readonly SideTask[]) {
 /** The main task's row: it needs the person when one of its open side chats does, and works while one works. While
  *  the main chat works, a side chat that only finished (a reply to read) leaves the row in Working; an open card, a
  *  stop, an error or a limit still brings it to Needs you. */
+// At work also between a side chat's own turns (status working: before its first turn, the orchestrator deciding).
+const works = (s: ViewTask) => s.busy || (s.status === 'working' && !needsYou(s));
+// Finished with a reply to read: no card, no stop, error or limit.
+const onlyDone = (s: ViewTask) => !s.asking && s.pending === 'done';
+
 export function rollUp<T extends SideTask>(main: T, sides: readonly T[]): T {
   if (main.status === 'archived' || !sides.length) return main;
-  // At work also between a side chat's own turns (status working: before its first turn, the orchestrator deciding).
-  const works = (s: T) => s.busy || (s.status === 'working' && !needsYou(s));
-  const onlyDone = (s: T) => !s.asking && s.pending === 'done';
   const calls = (s: T) => needsYou(s) && !(works(main) && onlyDone(s));
   if (!main.asking && sides.some(calls)) return { ...main, asking: true };
   if (!needsYou(main) && !works(main) && sides.some(works)) return { ...main, busy: true };
   return main;
+}
+
+/** What a row's open side chats do, for the small badge on its mark (TaskRow.tsx): how many ask the person (a card,
+ *  a stop, an error, a limit), work, or finished with a reply to read. */
+export type SideStates = { asks: number; works: number; done: number };
+
+/** The one state the badge shows: the most urgent (asks, then works, then done), or null when none. */
+export function sideMark(s: SideStates | undefined): keyof SideStates | null {
+  return !s ? null : s.asks ? 'asks' : s.works ? 'works' : s.done ? 'done' : null;
+}
+
+/** Side chat states per main task in one pass (open side chats only, like the row's roll-up). */
+export function sideStates(all: readonly SideTask[]) {
+  const ids = new Set(all.map((t) => t.id));
+  const states = new Map<string, SideStates>();
+  for (const t of all) {
+    if (!t.sideOf || !ids.has(t.sideOf) || t.status === 'archived') continue;
+    const kind = works(t) ? 'works' : !needsYou(t) ? null : onlyDone(t) ? 'done' : 'asks';
+    if (!kind) continue;
+    let s = states.get(t.sideOf);
+    if (!s) states.set(t.sideOf, s = { asks: 0, works: 0, done: 0 });
+    s[kind]++;
+  }
+  return (main: SideTask) => (main.status === 'archived' ? undefined : states.get(main.id));
 }
 
 /** The tasks the lists show: no side chat of a main task that is still there, and each main task rolled up. */

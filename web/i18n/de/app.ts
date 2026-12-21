@@ -530,6 +530,8 @@ export const DE_APP: Record<string, string> = {
   'Bot': 'Bot',
   '{n} chats: open one with ⇧← / ⇧→': '{n} Chats: öffne einen mit ⇧← / ⇧→',
   '{n} chats': '{n} Chats',
+  '{n} asking': '{n} mit Frage',
+  '{n} working': '{n} in Arbeit',
   'Not reachable · click to reconnect': 'Nicht erreichbar · klicken zum Neuverbinden',
   'Update': 'Aktualisieren',
   'Copied: run it once as root on the server': 'Kopiert: führe es einmal als root auf dem Server aus',

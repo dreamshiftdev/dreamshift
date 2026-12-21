@@ -526,6 +526,8 @@ export const ES_APP: Record<string, string> = {
   "Bot": "Bot",
   "{n} chats: open one with ⇧← / ⇧→": "{n} chats: abre uno con ⇧← / ⇧→",
   "{n} chats": "{n} chats",
+  "{n} asking": "{n} con pregunta",
+  "{n} working": "{n} en curso",
   "Not reachable · click to reconnect": "No accesible · clic para reconectar",
   "Update": "Actualizar",
   "Copied: run it once as root on the server": "Copiado: ejecútalo una vez como root en el servidor",
