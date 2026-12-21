@@ -71,6 +71,11 @@
       "electron",
       "electron-winstaller",
       "esbuild"
+    ],
+    "ignoredBuiltDependencies": [
+      "baileys",
+      "koffi",
+      "protobufjs"
     ]
   },
   "scripts": {
