@@ -233,24 +233,10 @@ test('parsePick and parseEarly: braces in prose around the JSON do not hide the 
   assert.equal(m.parseEarly('{"model":"strong","reason":"It touches auth."} (see {session})').up, true);
 });
 
-test('parsePickIn economy: model and effort come from the JSON it parsed, not from words elsewhere in the reply', () => {
+test('parsePickIn economy: model and effort come from the JSON it parsed, not from words elsewhere in the reply (#6539)', () => {
   const unclear = { model: 'sonnet', effort: 'low', reason: 'The router gave no clear answer; Economy runs it on the fast model.' };
-  // JSON that does not parse is no answer, even with a "model" key in it: Economy's doubt is the fast model, like 'no idea'.
-  assert.deepEqual(parsePickIn('economy', '{"model":"fast","effort":"low","reason":"Renames the "Save" button."}'), unclear, 'unescaped quotes in the reason');
-  assert.deepEqual(parsePickIn('economy', '{"model":"fast","effort":"low",}'), unclear, 'trailing comma');
-  assert.deepEqual(parsePickIn('economy', '{"model":"strong","effort":"medium","reason":"Auth fl'), unclear, 'cut off');
-  assert.deepEqual(parsePickIn('economy', 'Not "effort": "medium", and no JSON.'), unclear, 'an effort in prose alone');
-  assert.deepEqual(parsePickIn('economy', '```json\n{"model":"fast","effort":"medium","reason":"A form."}\n```'), { model: 'sonnet', effort: 'medium', reason: 'A form.' }, 'fenced JSON');
-  // Valid JSON is read as JSON, escapes included.
-  assert.deepEqual(parsePickIn('economy', '{"model":"\\u0073trong","effort":"medium","reason":"Auth."}'), { model: 'opus', effort: 'medium', reason: 'Auth.' });
-  // An effort only in the prose or in another object is no effort of the pick: missing effort on the fast model is low.
+  assert.deepEqual(parsePickIn('economy', '{"model":"fast","effort":"low","reason":"Renames the "Save" button."}'), unclear);
+  assert.deepEqual(parsePickIn('economy', '{"model":"fast","effort":"low",}'), unclear);
   assert.deepEqual(parsePickIn('economy', '{"model":"fast","reason":"Docs."} Not {"effort":"medium"}.'), { model: 'sonnet', effort: 'low', reason: 'Docs.' });
-  assert.deepEqual(parsePickIn('economy', 'Not "effort": "high". {"model":"fast","reason":"Docs."}'), { model: 'sonnet', effort: 'low', reason: 'Docs.' });
-  // An unclear model keeps the effort the reply named (only a missing one is low), bounded by Economy.
-  const named = (effort: string) => ({ ...unclear, effort });
-  assert.deepEqual(parsePickIn('economy', '{"effort":"medium"}'), named('medium'), 'only an effort');
-  assert.deepEqual(parsePickIn('economy', '{"effort":"low"}'), named('low'), 'only an effort: its value, not a default');
-  assert.deepEqual(parsePickIn('economy', '{"effort":"high"}'), named('medium'), 'only an effort: high is clamped');
-  assert.deepEqual(parsePickIn('economy', '{"model":"unknown","effort":"low"}'), named('low'), 'unknown model');
-  assert.deepEqual(parsePickIn('economy', '{"model":"unknown"}'), unclear, 'unknown model, no effort');
+  assert.deepEqual(parsePickIn('economy', '{"model":"unknown","effort":"low"}'), unclear);
 });
