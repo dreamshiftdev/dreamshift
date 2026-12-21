@@ -960,12 +960,19 @@ const PURPOSES = {
   'signin-openrouter': 'Dreamshift wants to open OpenRouter’s sign-in page in your browser here, for your server. Nothing on this computer changes.',
 };
 const PREVIEW_CHARS = 140;
+/** Cut to n UTF-16 units without splitting a surrogate pair. */
+const clipText = (s, n) => {
+  s = String(s ?? '');
+  if (s.length <= n) return s;
+  const c = s.charCodeAt(n - 1);
+  return s.slice(0, n > 0 && c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+};
 
 /** The command, short: its first line (cut at PREVIEW_CHARS) and how many lines follow. `cut`: there is more to show. */
 function commandPreview(command) {
   const lines = String(command || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const first = lines[0] || '';
-  const head = first.length > PREVIEW_CHARS ? `${first.slice(0, PREVIEW_CHARS)}…` : first;
+  const head = first.length > PREVIEW_CHARS ? `${clipText(first, PREVIEW_CHARS)}…` : first;
   const more = lines.length - 1;
   return { text: more > 0 ? `${head}\n${L(more === 1 ? '(1 more line)' : '({n} more lines)', { n: more })}` : head, cut: more > 0 || first.length > PREVIEW_CHARS };
 }
@@ -982,7 +989,7 @@ function confirmText({ task, command, kind, purpose }) {
   return {
     message,
     detail: `${who}\n\n${p.text}\n\n${L('A yes counts for this chat for {hours} hours.', { hours: GRANT_MS / 3_600_000 })}`,
-    full: p.cut ? (command.length > 20_000 ? `${command.slice(0, 20_000)}…` : command) : null,
+    full: p.cut ? (command.length > 20_000 ? `${clipText(command, 20_000)}…` : command) : null,
   };
 }
 
