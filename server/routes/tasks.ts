@@ -892,6 +892,8 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       keepSeparate(task, card);
       return { status: 200, body: { ok: true } };
     }
+    // Merging archives this chat and hands its work to another one: only the person's own click, never an agent (#6242).
+    if (personOnly(ctx)) return { status: 403, body: { error: 'Only the person merges chats, by their own click.' } };
     const into = getTask(p.other);
     if (!into || into.status === 'archived') {
       patchEvent(task.id, card.id, { answered: true });
@@ -932,6 +934,8 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     keepTogether(task, card);
     return { status: 200, body: { ok: true } };
   }
+  // Agents start no chats on their own: Split is the person's own click (merge-split-proposals, #6242).
+  if (personOnly(ctx)) return { status: 403, body: { error: 'Only the person splits a chat, by their own click.' } };
   if (!can(ctx, task, 'archive')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
   if (!fs.existsSync(task.cwd)) return { status: 400, body: { error: 'The folder of this chat does not exist any more.' } };
   patchEvent(task.id, card.id, { answered: true });
