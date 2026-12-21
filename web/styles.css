@@ -996,9 +996,6 @@ div.out-row { cursor: default; }
 .team-keyform input:first-child:not(.plain) { font-family: var(--font-mono); font-size: var(--fs-xs); }
 .team-keyform input:focus { box-shadow: 0 0 0 1.5px var(--action); }
 .team-keyform .btn { height: var(--control-h); }
-/* Rename on a connector row: the account field with its buttons, the new name on its own line under it. */
-.logins-rename { display: flex; flex-direction: column; gap: 6px; }
-.logins-rename .team-keyform input { min-width: 8em; }
 .set-group > .team-keyform { padding: 10px 14px; }
 
 .team-acct { grid-template-columns: 22px 1fr; cursor: default; }
