@@ -548,7 +548,8 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
   onFolder: (p: string) => void;
 }) {
   const tr = useT();
-  const { data, error, reload } = useLoad<FileList | FileText>(() => api.files(taskId, path), [taskId, path]);
+  const [edits] = useState(() => new FileEdits(taskId, path));
+  const { data, error, reload } = useLoad<FileList | FileText>(() => edits.read(() => api.files(taskId, path)), [taskId, path]);
   const file = data?.kind === "file" ? data : null;
   const md = isMarkdown(path);
   const [mode, setMode] = useState<"view" | "source" | "edit">(md && !line ? "view" : "source");
@@ -566,23 +567,22 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
   const [saveError, setSaveError] = useState("");
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const edits = useRef(new FileEdits());
   useEffect(() => {
-    if (file?.text != null && edits.current.pending === null) {
+    if (file?.text != null && edits.pending === null) {
       setText(file.text);
-      edits.current.mtime = file.mtime;
+      edits.mtime = file.mtime;
       setSave("idle");
     }
-  }, [file]);
+  }, [file, edits]);
 
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (edits.current.pending === null) return;
+    if (edits.pending === null) return;
     setSave("saving");
     try {
-      await edits.current.flush((body, since) => api.saveFile(taskId, path, body, since));
-      if (edits.current.pending === null) {
+      await edits.flush((body, since) => api.saveFile(taskId, path, body, since));
+      if (edits.pending === null) {
         setSave("saved");
         setSaveError("");
       }
@@ -590,13 +590,13 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
       setSave("error");
       setSaveError(e instanceof Error ? e.message : String(e));
     }
-  }, [taskId, path]);
+  }, [taskId, path, edits]);
   // Leaving the file (another tab, closing the pane) saves what is still waiting.
   useEffect(() => () => void flush(), [flush]);
 
   const edit = (v: string) => {
     setText(v);
-    edits.current.pending = withLineEnds(v, file?.text ?? "");
+    edits.pending = withLineEnds(v, file?.text ?? "");
     setSave("idle");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), 700);
@@ -634,8 +634,8 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
         <IconButton
           onClick={() => {
             // After a refused save: drop the unsaved text and read the file again.
-            if (save === "error") edits.current.pending = null;
-            if (edits.current.pending === null) reload();
+            if (save === "error") edits.pending = null;
+            if (edits.pending === null) reload();
           }}
           tip={save === "error" ? tr("Reload from disk (drops your unsaved edit)") : tr("Reload from disk")} label={tr("Reload from disk")}
         >

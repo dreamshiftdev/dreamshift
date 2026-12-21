@@ -94,36 +94,59 @@ test('unmerged paths show Conflict, including both-added and both-deleted paths'
   assert.equal(statusWord('MD'), 'Deleted');
 });
 
-test('blur and closing a file during autosave write the latest edit once with the new disk time', async () => {
-  const edits = new FileEdits();
+test('reopening during autosave reads the final edit after blur and close, without delaying other files', async () => {
+  const edits = new FileEdits('task', 'a.txt');
   edits.mtime = 1000;
   edits.pending = 'first';
+  let release!: () => void;
+  let started!: () => void;
+  const writing = new Promise<void>((resolve) => { started = resolve; });
+  const reply = new Promise<void>((resolve) => { release = resolve; });
   const writes: [string, number][] = [];
   const write = async (text: string, since: number) => {
     writes.push([text, since]);
+    if (text === 'first') {
+      started();
+      await reply;
+    }
     return { mtime: since + 1000 };
   };
   const saving = edits.flush(write);
-  edits.pending = 'final draft';
-  const blur = edits.flush(write);
-  const close = edits.flush(write);
+  await writing;
   assert.deepEqual(writes, [['first', 1000]]);
+  edits.pending = 'second';
+  const blur = edits.flush(write);
+  edits.pending = 'final draft';
+  const close = edits.flush(write);
+  assert.equal(close, saving);
+  const reopened = new FileEdits('task', 'a.txt').read(async () => writes.at(-1)?.[0]);
+  assert.equal(await new FileEdits('task', 'b.txt').read(async () => 'other file'), 'other file');
+  assert.equal(await new FileEdits('another', 'a.txt').read(async () => 'other task'), 'other task');
+  assert.deepEqual(writes, [['first', 1000]]);
+  release();
+  assert.equal(await reopened, 'final draft');
   await Promise.all([saving, blur, close]);
   assert.deepEqual(writes, [['first', 1000], ['final draft', 2000]]);
   assert.equal(edits.pending, null);
   assert.equal(edits.mtime, 3000);
 });
 
-test('a refused autosave keeps the latest edit and does not retry over a change on disk', async () => {
-  const edits = new FileEdits();
+test('a refused autosave keeps the latest edit and stops the queued save', async () => {
+  const edits = new FileEdits('task', 'a.txt');
   edits.mtime = 1000;
   edits.pending = 'first';
-  const saving = edits.flush(async () => { throw new Error('changed on disk'); });
-  edits.pending = 'still typing';
-  await edits.flush(async () => assert.fail('the queued save must wait'));
-  await assert.rejects(saving, /changed on disk/);
+  const writes: string[] = [];
+  const write = async (text: string) => {
+    writes.push(text);
+    edits.pending = 'still typing';
+    void edits.flush(write);
+    throw new Error('changed on disk');
+  };
+  await assert.rejects(edits.flush(write), /changed on disk/);
+  assert.deepEqual(writes, ['first']);
   assert.equal(edits.pending, 'still typing');
   assert.equal(edits.mtime, 1000);
+  assert.equal(await new FileEdits('task', 'a.txt').read(async () => 'external edit'), 'external edit');
 });
 
 test('withLineEnds: a CRLF file stays CRLF after an edit in a textarea', () => {

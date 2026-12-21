@@ -103,19 +103,38 @@ export function splitDiff(diff: string): FileDiff[] {
   return files;
 }
 
-/** One file editor. Blur and closing the tab can both ask for a save while the autosave is still
- *  waiting for its new disk time. Use that time for the latest edit, even after the editor closes. */
+// A new editor for the same file must not read the intermediate version as the old editor closes.
+const savingFiles = new Map<string, Promise<void>>();
+
 export class FileEdits {
   mtime = 0;
   pending: string | null = null;
-  private saving = false;
+  private readonly key: string;
+  private saving: Promise<void> | null = null;
   private requested = false;
 
-  async flush(write: (text: string, since: number) => Promise<{ mtime: number }>) {
+  constructor(taskId: string, path: string) {
+    this.key = JSON.stringify([taskId, path]);
+  }
+
+  async read<T>(load: () => Promise<T>): Promise<T> {
+    await savingFiles.get(this.key);
+    return load();
+  }
+
+  /** Blur and closing the tab can both ask for a save while autosave waits for the new disk time. */
+  flush(write: (text: string, since: number) => Promise<{ mtime: number }>) {
     this.requested = true;
-    if (this.saving) return;
-    this.saving = true;
+    if (this.saving) return this.saving;
+    this.saving = this.drain(write);
+    savingFiles.set(this.key, this.saving);
+    return this.saving;
+  }
+
+  private async drain(write: (text: string, since: number) => Promise<{ mtime: number }>) {
     try {
+      // Other Files panes keep their own disk time, so a conflicting edit is still refused.
+      await savingFiles.get(this.key);
       while (this.requested && this.pending !== null) {
         this.requested = false;
         const body = this.pending;
@@ -123,7 +142,8 @@ export class FileEdits {
         if (this.pending === body) this.pending = null;
       }
     } finally {
-      this.saving = false;
+      if (savingFiles.get(this.key) === this.saving) savingFiles.delete(this.key);
+      this.saving = null;
     }
   }
 }
