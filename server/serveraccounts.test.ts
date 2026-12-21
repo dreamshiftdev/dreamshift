@@ -274,6 +274,12 @@ test('accountProblem: what Claude Code ends a failed turn with when the account 
   assert.equal(accountProblem([`Your organization has disabled Claude subscription access ${'x'.repeat(700)}`]), null, 'only a short message');
 });
 
+test('accountProblem keeps a long reason whole at 200 characters', () => {
+  const prefix = 'API Error: 401 OAuth ';
+  const head = prefix + 'x'.repeat(199 - prefix.length);
+  assert.equal(accountProblem([`${head}\u{1F600}tail`])?.reason, head);
+});
+
 test('an account with a problem is skipped until a turn on it works or it is checked again', () => {
   const r = regOf();
   regMarkProblem(r, 'bob', 'Your organization has disabled Claude subscription access for Claude Code', NOW);

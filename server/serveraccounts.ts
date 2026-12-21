@@ -186,7 +186,7 @@ export function accountProblem(texts: (string | null | undefined)[]): { reason: 
     if (!t || t.length > 600 || !ACCOUNT_MESSAGE.test(t)) continue;
     const hit = ACCOUNT_PROBLEMS.find((p) => p.re.test(t));
     if (!hit) continue;
-    const reason = t.split(/\s+·\s+|\n/)[0].replace(/\s+/g, ' ').slice(0, 200);
+    const reason = clip(t.split(/\s+·\s+|\n/)[0].replace(/\s+/g, ' '), 200);
     return { reason, auth: !!hit.auth };
   }
   return null;
