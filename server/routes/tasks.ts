@@ -199,7 +199,8 @@ export function promoteSideChat(main: Task): Task | null {
   const open = listTasks().filter((s) => s.sideOf === main.id && s.status !== 'archived').sort((a, b) => a.createdAt - b.createdAt);
   if (!open.length) return null;
   const [next, ...rest] = open;
-  updateTask(next.id, { sideOf: null, promotedFrom: main.id });
+  updateTask(main.id, { promotedSideChatId: next.id });
+  updateTask(next.id, { sideOf: null });
   for (const s of rest) updateTask(s.id, { sideOf: next.id });
   const owner = main.owner ?? currentPerson();
   const sidebar = getSettings(owner).sidebar;
@@ -216,13 +217,12 @@ export function promoteSideChat(main: Task): Task | null {
   return getTask(next.id) ?? next;
 }
 
-/** Unarchive or Undo of an archive that promoted a side chat: it is a side chat of `mainId` again, and so are the side
- *  chats it holds now. */
-export function demoteSideChat(mainId: string) {
-  const promoted = listTasks().find((t) => t.promotedFrom === mainId && !t.sideOf && t.status !== 'archived');
-  if (!promoted) return;
+/** Only Undo restores the previous main chat and its open tabs. */
+function demoteSideChat(mainId: string, promotedId: string) {
+  const promoted = getTask(promotedId);
+  if (!promoted || promoted.sideOf || promoted.status === 'archived') return;
   for (const s of listTasks()) if (s.sideOf === promoted.id && s.status !== 'archived') updateTask(s.id, { sideOf: mainId });
-  updateTask(promoted.id, { sideOf: mainId, promotedFrom: null });
+  updateTask(promoted.id, { sideOf: mainId });
 }
 
 /** Archive and Merge put a task's open side chats away with it. Bringing them back is `updateTask`'s: it does it
@@ -1967,9 +1967,7 @@ export function register(router: Router) {
           const card = task.status !== 'archived' && standingBot(task) && reopenDone(task.id);
           // Restore Bot starts the kept routines only for whoever may change the schedule: they run as the owner.
           const maySchedule = standingBot(task) && (can(ctx, task, 'schedule') || isAdmin(ctx));
-          const wasArchived = task.status === 'archived';
           updateTask(task.id, { status: 'input', pending: card ? 'done' : 'reply', remindAt: null, ...(maySchedule ? keptJobsBack(task, Date.now()) : {}) });
-          if (wasArchived) demoteSideChat(task.id);
           if (task.status !== 'archived' && standingBot(task)) undoBackToBots(task.id);
           activity(task.id, 'unarchive', 'Unarchived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -2009,14 +2007,14 @@ export function register(router: Router) {
             ? { reply: rawThen.reply, ...(askId ? { askId } : {}), ...(by ? { by } : {}) }
             : null;
           // The state before the undo, read before updateTask changes the task.
-          const was = { status: task.status, remindAt: task.remindAt };
+          const was = { status: task.status, remindAt: task.remindAt, promotedId: task.promotedSideChatId };
           // Undo of Restore Bot ends the Bot again, as End Bot does, for whoever may change the schedule.
           const endAgain = standingBot(task) && body.status === 'archived' && was.status !== 'archived' && !!task.workflow?.jobs.length && (can(ctx, task, 'schedule') || isAdmin(ctx));
           updateTask(task.id, { status, pending, remindAt, remindThen, ...(body.jobs === true ? keptJobsBack(task, Date.now()) : {}), ...(endAgain ? { workflow: null, endedJobs: task.workflow?.jobs } : {}) });
           if (pending === 'done' && standingBot(task)) reopenDone(task.id);
           if (standingBot(task) && was.status !== 'archived' && status !== 'archived') undoBackToBots(task.id);
           if (body.status === 'archived' && was.status !== 'archived' && !promoteSideChat(task)) archiveSideChats(task);
-          if (was.status === 'archived' && body.status !== 'archived') demoteSideChat(task.id);
+          if (was.status === 'archived' && body.status !== 'archived' && was.promotedId) demoteSideChat(task.id, was.promotedId);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });

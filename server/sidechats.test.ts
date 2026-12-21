@@ -1,5 +1,5 @@
 // Side chats (web/sidechats.ts): a task holds more chats as tabs. The agent opens one with open_side_chat, the person
-// with N; archiving the main task makes its oldest open side chat the main task, and unarchive or undo puts it back.
+// with N; archiving the main task makes its oldest open side chat the main task, and only Undo puts it back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -78,7 +78,7 @@ test('archive of a main chat makes its oldest open side chat the main chat; the 
   const promoted = store.getTask(a.newTaskId)!;
   assert.equal(promoted.sideOf, null);
   assert.equal(promoted.status, 'input');
-  assert.equal(promoted.promotedFrom, main.id);
+  assert.equal(store.getTask(main.id)!.promotedSideChatId, a.newTaskId);
   assert.equal(store.getTask(b.newTaskId)!.sideOf, a.newTaskId);
   assert.equal(store.getTask(b.newTaskId)!.status, 'input');
   // The one closed before stays with the old main chat, in Archive.
@@ -95,7 +95,7 @@ test('a main chat without open side chats archives as before', async () => {
   assert.equal(store.getTask(s.newTaskId)!.sideOf, main.id);
 });
 
-test('unarchive of the old main chat makes the promoted chat and its side chats side chats of it again', async () => {
+test('unarchive leaves the promoted main chat and its tabs independent', async () => {
   const main = newTask();
   const a = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'first' })).body as { newTaskId: string };
   const b = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'second' })).body as { newTaskId: string };
@@ -103,9 +103,15 @@ test('unarchive of the old main chat makes the promoted chat and its side chats 
   const c = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${a.newTaskId}/side`, { title: 'opened later' })).body as { newTaskId: string };
   assert.equal(store.getTask(c.newTaskId)!.sideOf, a.newTaskId);
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/unarchive`, {});
-  assert.deepEqual(sides(main.id).map((t) => t.title).sort(), ['first', 'opened later', 'second']);
-  assert.equal(store.getTask(a.newTaskId)!.promotedFrom, null);
-  assert.equal(store.getTask(b.newTaskId)!.sideOf, main.id);
+  assert.equal(store.getTask(main.id)!.status, 'input');
+  assert.equal(store.getTask(main.id)!.promotedSideChatId, undefined);
+  assert.equal(store.getTask(a.newTaskId)!.sideOf, null);
+  assert.equal(store.getTask(b.newTaskId)!.sideOf, a.newTaskId);
+  assert.equal(store.getTask(c.newTaskId)!.sideOf, a.newTaskId);
+  // Undoing a subsequent archive must not undo the original promotion.
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input' });
+  assert.equal(store.getTask(a.newTaskId)!.sideOf, null);
 });
 
 test('undo of an archive (restore) puts the promoted side chat back under the main chat', async () => {
@@ -125,7 +131,7 @@ test('archiving the promoted main chat promotes its own oldest side chat in turn
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${a.newTaskId}/archive`, {});
   assert.equal(store.getTask(b.newTaskId)!.sideOf, null);
-  assert.equal(store.getTask(b.newTaskId)!.promotedFrom, a.newTaskId);
+  assert.equal(store.getTask(a.newTaskId)!.promotedSideChatId, b.newTaskId);
 });
 
 test("the promoted chat takes the old main chat's project along", async () => {

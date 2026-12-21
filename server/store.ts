@@ -285,9 +285,8 @@ export type Task = {
   parentTaskId?: string | null;
   /** A side chat (sidechats.ts): the main task it belongs to. It shows as a tab of that task, not in the lists. */
   sideOf?: string | null;
-  /** A side chat that became the main chat when its main chat was archived (promoteSideChat): that chat's id. Unarchive
-   *  or Undo of that archive makes it a side chat of it again. */
-  promotedFrom?: string | null;
+  /** Only Undo of this archive can put the promoted chat back under this task. */
+  promotedSideChatId?: string;
   /** The last entry of the session's conversation Dreamshift saw (a Claude Code message uuid): the parent of the next message. */
   lastUuid?: string | null;
   /** Rewound: the next turn resumes the session at this entry (`resumeSessionAt`), dropping what came after. */
@@ -852,7 +851,10 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   } else if ('remindThen' in patch) delete task.endedRemindThen;
   if (task.status === 'archived') {
     if (!wasArchived) task.archivedAt = now;
-  } else delete task.archivedAt;
+  } else {
+    delete task.archivedAt;
+    delete task.promotedSideChatId;
+  }
   // Archiving a task with a schedule puts its open cards away: the person decided, and an archived workflow with an
   // open card would stay under Needs input (viewOf in push.ts, the apps' `view`). A card a later run puts up still shows.
   const closing = !wasArchived && task.status === 'archived' && !!task.workflow?.jobs?.length;
