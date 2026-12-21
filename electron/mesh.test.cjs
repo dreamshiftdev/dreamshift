@@ -79,6 +79,10 @@ test('the helper\'s first line and its errors', () => {
   assert.match(m.errorText('meshclient: joining the mesh: tsnet.Up: context deadline exceeded', 1), /cannot reach the server’s network in time/);
 });
 
+test('errorText keeps a long helper error whole at 300 characters', () => {
+  assert.equal(m.errorText(`${'e'.repeat(299)}\u{1F600} tail`, 1), `${'e'.repeat(299)}\u2026`);
+});
+
 /** A fake helper process: records stdin, answers what the test says. */
 function fakeSpawn(answer) {
   const calls = [];

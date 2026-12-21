@@ -329,6 +329,14 @@ function parseReady(line) {
   }
 }
 
+/** Cut to whole characters: a limit inside an emoji never keeps half a surrogate pair. */
+function clip(s, n) {
+  const text = String(s ?? '');
+  if (text.length <= n) return text;
+  const c = text.charCodeAt(n - 1);
+  return text.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+}
+
 /** The helper's last error line, as a sentence for the start page. */
 function errorText(stderr, code) {
   const lines = String(stderr || '')
@@ -343,7 +351,7 @@ function errorText(stderr, code) {
   if (/context deadline exceeded/i.test(last)) return 'This computer cannot reach the server’s network in time. Check its network, firewall or VPN.';
   if (/invalid key|authkey|auth key|expired|not valid|key.*(used|unknown)/i.test(last)) return 'The invite link is used up or expired (they hold 30 minutes). Make a new one in Settings › Environments › Add › Add computer.';
   if (/address already in use|bind/i.test(last)) return 'The port of the Dreamshift network is taken on this computer.';
-  return last.length > 300 ? `${last.slice(0, 300)}…` : last;
+  return last.length > 300 ? `${clip(last, 300)}…` : last;
 }
 
 /**
