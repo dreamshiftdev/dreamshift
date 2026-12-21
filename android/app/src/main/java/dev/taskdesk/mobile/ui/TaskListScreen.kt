@@ -285,7 +285,7 @@ fun TaskListScreen(
     val segments = if (workingChip) listOf(Segment.ACTIVE, Segment.WORKING) else emptyList()
     val sub = segment in SUB_VIEWS
     // Screenshots (`--ez demoSyncing true`): the Chats list opens with its search field, where the sync mark shows.
-    var searching by remember(segment) { mutableStateOf(pick == null && !sub && dev.taskdesk.mobile.ListStatus.demo == dev.taskdesk.mobile.ListStatus.Show.SYNC) }
+    var searching by remember(segment) { mutableStateOf(false) }
     var query by remember(segment) { mutableStateOf("") }
     var renamingTask by remember { mutableStateOf<TaskItem?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -364,6 +364,9 @@ fun TaskListScreen(
             ) else TopAppBar(
                 title = { if (servers != null) ServerSwitcher(servers) else Text(tr("Chats"), fontWeight = FontWeight.SemiBold) },
                 actions = {
+                    // A slow update while the search field is closed (Android opens it with this button; the iPhone's is
+                    // always there): the mark first in the bar. The small title leaves room for it here.
+                    if (!searching && listShow == dev.taskdesk.mobile.ListStatus.Show.SYNC) SyncMark()
                     IconButton(onClick = { if (searching) closeSearch() else searching = true }) {
                         Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, tr("Search chats"), tint = if (searching) p.info else p.inkMuted)
                     }
@@ -1376,7 +1379,8 @@ private fun FilterItem(label: String, on: Boolean, pick: () -> Unit) {
 }
 
 /** The list updates and it takes a while (ListStatus `SYNC`): the update mark, quiet and still, with the shimmer of things
- *  that load, at the end of the list's search field (SearchField `syncing`). Not a button (the iPhone's SyncMark). */
+ *  that load, at the end of the list's search field while it is open (SearchField `syncing`), else first in the top bar's
+ *  actions. Not a button (the iPhone's SyncMark). */
 @Composable
 fun SyncMark() {
     val p = LocalPalette.current
