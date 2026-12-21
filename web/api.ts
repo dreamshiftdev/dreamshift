@@ -598,6 +598,8 @@ async function change(method: string, url: string, body: unknown, timeoutMs: num
     let failure: Failure;
     let status: number | undefined;
     let last: string;
+    // Known before the try: a device that went offline while the request was out may still have sent it.
+    const online = browserOnline();
     try {
       const res = await fetch(url, {
         method,
@@ -605,7 +607,11 @@ async function change(method: string, url: string, body: unknown, timeoutMs: num
         body: body ? JSON.stringify(body) : undefined,
         ...(tryMs ? { signal: AbortSignal.timeout(tryMs) } : {}),
       });
-      const data = await res.json().catch(() => ({}));
+      // An empty or non-JSON body is an answer; a body cut off by the network or the try's time is none.
+      const data = await res.json().catch((e) => {
+        if (failureOfError(e)) throw e;
+        return {};
+      });
       const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
       const f = failureOfAnswer(res.status, res.headers.get('x-taskdesk-net-error'), typeof payload.error === 'string');
       // This device left the Dreamshift network: no try gets through again (the desktop app shows its own page).
@@ -616,7 +622,7 @@ async function change(method: string, url: string, body: unknown, timeoutMs: num
       }
       [failure, status, last] = [f, res.status, `HTTP ${res.status}`];
     } catch (e) {
-      const f = failureOfError(e, browserOnline());
+      const f = failureOfError(e, online);
       if (!f) throw e;
       [failure, status, last] = [f, undefined, (e as Error).message];
     }

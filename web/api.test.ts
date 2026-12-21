@@ -134,3 +134,38 @@ test("a change without a key: the Dreamshift network's 'unreachable' goes out ag
     assert.equal(seen.length, 1);
   });
 });
+
+test('an answer whose body the network cut off is no answer: a keyed send goes out again', async () => {
+  const cut = () => new Response(new ReadableStream({ start(c) { c.error(new TypeError('network error')); } }), { status: 200 });
+  await withFetch([cut, ok], async (seen) => {
+    assert.deepEqual(await api.reply('t1', 'hi', 'continue', undefined, undefined, 'web-k4'), { ok: true });
+    assert.deepEqual(seen.map((s) => s.key), ['web-k4', 'web-k4']);
+  });
+  // An empty body is an answer, not a failure.
+  await withFetch([() => new Response(null, { status: 204 })], async (seen) => {
+    assert.deepEqual(await api.rename('t1', 'x'), {});
+    assert.equal(seen.length, 1);
+  });
+});
+
+test('a change without a key that was out when the network went away is not sent twice', async () => {
+  const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const state = { onLine: true };
+  Object.defineProperty(globalThis, 'navigator', { value: state, configurable: true });
+  try {
+    // Online when the try started, offline once it failed: it may have reached the service.
+    await withFetch([() => { state.onLine = false; throw new TypeError('Failed to fetch'); }, ok], async (seen) => {
+      await assert.rejects(api.rename('t1', 'x'), (e: Error) => e.name === 'LostError');
+      assert.equal(seen.length, 1);
+    });
+    // Offline already when it started: nothing left this device, it goes out again.
+    state.onLine = false;
+    await withFetch([() => { state.onLine = true; throw new TypeError('Failed to fetch'); }, ok], async (seen) => {
+      assert.deepEqual(await api.rename('t1', 'x'), { ok: true });
+      assert.equal(seen.length, 2);
+    });
+  } finally {
+    if (nav) Object.defineProperty(globalThis, 'navigator', nav);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+  }
+});
