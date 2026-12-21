@@ -23,23 +23,31 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BEFORE } from './merge-needs-green.mjs'
 
 export const MIN_DAYS = Number(process.env.TASKDESK_KIT_MIN_RELEASE_DAYS ?? 3)
 
 // Start of a command: line start, after ; & | ( or a shell keyword, with optional sudo/env/timeout prefixes.
-const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:sudo(?:\s+-\S+)*|command|exec|nohup|env|\w+=\S*|timeout\s+\S+)\s+)*`
+const AT = String.raw`(?<=(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*${BEFORE})`
 
-/** The words after a matched command up to the next shell separator. */
+/** The words after a matched command up to the next shell separator (the & of a redirection, 2>&1 or &>, is none). */
 function argsAfter(cmd, index) {
   const rest = cmd.slice(index)
-  const end = rest.search(/[;&|\n)]/)
+  const end = rest.search(/[;|\n)]|(?<!>)&(?!>)/)
   return (end < 0 ? rest : rest.slice(0, end)).trim().split(/\s+/).filter(Boolean)
 }
 const PKG_OPTS_WITH_VALUE = new Set(['--registry', '--prefix', '-C', '--dir', '--cache', '--python', '-p', '--from', '--with', '--index-url', '-i', '--extra-index-url', '--package'])
-/** The package words (not options, not values of options) of an install command. */
+// A redirection (2>&1, >/dev/null, > log, &>> log, < in): the operator and its target, attached or the next word.
+const REDIRECT = /^(?:\d+|&)?(?:>>|>&|<&|<<<|<<|<>|>|<)(.*)$/
+/** The package words (not options, not values of options, not redirections) of an install command. */
 function packages(words) {
   const out = []
   for (let i = 0; i < words.length; i++) {
+    const redirect = REDIRECT.exec(words[i])
+    if (redirect) {
+      if (!redirect[1]) i++
+      continue
+    }
     const w = words[i].replace(/^['"]|['"]$/g, '')
     if (PKG_OPTS_WITH_VALUE.has(w)) {
       i++
@@ -158,7 +166,7 @@ export async function tooYoung(pinned, now = Date.now(), lookup = publishedAt) {
   return young
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   let call = {}
   try {

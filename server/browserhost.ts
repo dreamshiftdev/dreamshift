@@ -18,10 +18,12 @@
 // only a change to this file, browserproxy.ts (the one module it uses) or its unit restarts it, which ends the browsers.
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SiteProxy, type ProxyConfig } from './browserproxy.ts';
+import { homeData } from './datahome.ts';
 
 type Ensure = { op: 'ensure'; name: string; bin: string; dir: string; args: string[]; env?: Record<string, string>; xvfb?: string | null };
 type Exit = { code: number | null; signal: string | null; at: number; stderr: string[] };
@@ -90,7 +92,7 @@ class Display {
 }
 
 /** One profile's Chrome over the pipe, and the service connection that uses it now. */
-class Browser {
+export class Browser {
   proc: ChildProcess | null = null;
   display: string | null = null;
   startedAt = 0;
@@ -116,7 +118,22 @@ class Browser {
     return !!this.proc && this.proc.exitCode === null && this.proc.signalCode === null;
   }
 
-  async ensure(req: Ensure): Promise<{ adopted: boolean }> {
+  // Keep the alive check, display setup and spawn together. A stop waits for a pending
+  // launch, and a reconnect waits for the old Chrome to exit before checking for adoption.
+  private lifecycle: Promise<void> = Promise.resolve();
+
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.lifecycle.then(operation);
+    // Report failures to the caller while allowing the next request to retry.
+    this.lifecycle = result.then(() => {}, () => {});
+    return result;
+  }
+
+  ensure(req: Ensure) {
+    return this.enqueue(() => this.startOrAdopt(req));
+  }
+
+  private async startOrAdopt(req: Ensure): Promise<{ adopted: boolean }> {
     if (this.alive()) return { adopted: true };
     if (req.xvfb) {
       this.screen ??= new Display(req.xvfb);
@@ -147,7 +164,8 @@ class Browser {
     out.on('error', () => {});
     const inp = proc.stdio[4] as NodeJS.ReadableStream;
     inp.on('error', () => {});
-    inp.on('data', (d: Buffer) => this.fromChrome(d));
+    inp.setEncoding('utf8');
+    inp.on('data', (d: string) => this.fromChrome(d));
     await new Promise<void>((resolve, reject) => {
       proc.once('spawn', () => resolve());
       proc.once('error', (e) => reject(e));
@@ -171,8 +189,8 @@ class Browser {
     out.write(s + '\0');
   }
 
-  private fromChrome(d: Buffer) {
-    this.buf += d.toString('utf8');
+  private fromChrome(d: string) {
+    this.buf += d;
     let i: number;
     while ((i = this.buf.indexOf('\0')) >= 0) {
       const s = this.buf.slice(0, i);
@@ -221,10 +239,11 @@ class Browser {
     this.detach();
     const gen = ++this.gen;
     this.client = sock;
+    const decoder = new StringDecoder('utf8');
     let buf = '';
     const onData = (d: Buffer) => {
       if (this.gen !== gen) return;
-      buf += d.toString('utf8');
+      buf += decoder.write(d);
       let i: number;
       while ((i = buf.indexOf('\0')) >= 0) {
         const s = buf.slice(0, i);
@@ -273,7 +292,11 @@ class Browser {
     this.toChrome(JSON.stringify({ id: ++this.seq, method, params }));
   }
 
-  async stop() {
+  stop() {
+    return this.enqueue(() => this.stopChrome());
+  }
+
+  private async stopChrome() {
     this.detach();
     const proc = this.proc;
     if (!proc || !this.alive()) return;
@@ -284,6 +307,7 @@ class Browser {
     proc.kill('SIGTERM');
     if (await Promise.race([exited.then(() => true), sleep(5_000).then(() => false)])) return;
     proc.kill('SIGKILL');
+    await Promise.race([exited, sleep(2_000)]);
   }
 
   status() {
@@ -301,7 +325,7 @@ const log = (s: string) => console.log(`[browser-host] ${s}`);
 /** The host's socket: next to the profiles (the service finds it there). */
 export function hostSocket(env: NodeJS.ProcessEnv = process.env): string {
   if (env.TASKDESK_BROWSER_HOST_SOCKET) return env.TASKDESK_BROWSER_HOST_SOCKET;
-  const data = env.TASKDESK_DATA ?? path.join(env.HOME ?? '/tmp', '.taskdesk');
+  const data = env.TASKDESK_DATA ?? homeData(env.HOME ?? '/tmp');
   return path.join(data, 'browser', 'host.sock');
 }
 
@@ -398,4 +422,4 @@ export function startHost(sockPath = hostSocket()) {
   return { server, browsers, proxy: () => proxy };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) startHost();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) startHost();

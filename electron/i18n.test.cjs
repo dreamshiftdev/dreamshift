@@ -9,7 +9,6 @@ const connect = require('./connect.cjs');
 const netcheck = require('./netcheck.cjs');
 const serverVersion = require('./serverversion.cjs');
 const computerAgent = require('./computeragent.cjs');
-const { setupPage } = require('./setuppage.cjs');
 const install = require('./install.cjs');
 
 const marks = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
@@ -34,12 +33,12 @@ test('German keeps every placeholder of its English key', () => {
 });
 
 test('tr: German, English fallback, placeholders filled', () => {
-  assert.equal(i18n.tr('de', 'Change Server…'), 'Server wechseln …');
-  assert.equal(i18n.tr('en', 'Change Server…'), 'Change Server…');
-  assert.equal(i18n.tr('fr', 'Change Server…'), 'Change Server…');
+  assert.equal(i18n.tr('de', 'Add Server…'), 'Server hinzufügen …');
+  assert.equal(i18n.tr('en', 'Add Server…'), 'Add Server…');
+  assert.equal(i18n.tr('xx', 'Add Server…'), 'Add Server…');
   assert.equal(i18n.tr('de', 'Not a known key {x}', { x: 1 }), 'Not a known key 1');
-  assert.equal(i18n.tr('de', 'Join {host}', { host: 'example.com' }), 'example.com beitreten');
-  assert.equal(i18n.tr('en', 'Join {host}', {}), 'Join {host}');
+  assert.equal(i18n.tr('de', 'Connect to {host}', { host: 'example.com' }), 'Mit example.com verbinden');
+  assert.equal(i18n.tr('en', 'Connect to {host}', {}), 'Connect to {host}');
   assert.equal(i18n.langOf('de'), 'de');
   assert.equal(i18n.langOf('xx'), 'en');
   assert.equal(i18n.esc('<a href="x">&</a>'), '&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;');
@@ -89,7 +88,7 @@ test('the start page, the network check and the dialogs come out in German', () 
     const { en, de } = both(() => netcheck.textOf(verdict));
     translated(en, de, verdict);
   }
-  for (const reason of ['tailscale', 'name', 'timeout', 'refused', 'tls', 'http', 'mesh', 'unknown']) {
+  for (const reason of ['name', 'timeout', 'refused', 'tls', 'http', 'mesh', 'unknown']) {
     const { en, de } = both(() => netcheck.textOf('server', { reason, status: 502 }));
     translated(en, de, reason);
   }
@@ -105,17 +104,63 @@ test('the start page, the network check and the dialogs come out in German', () 
     const { en, de } = both(() => computerAgent.confirmText({ task: { id: 't1' }, command, kind }));
     translated(en, de, command);
   }
+  for (const purpose of Object.keys(computerAgent.PURPOSES)) {
+    const { en, de } = both(() => computerAgent.confirmText({ task: { id: 't1' }, command: 'a\nb', kind: 'run', purpose }));
+    translated({ message: en.message, detail: en.detail }, { message: de.message, detail: de.detail }, purpose);
+  }
 });
 
 test('the pages: English as before, German in German', () => {
   const state = connect.pageState({ url: 'https://example.com', reason: { kind: 'unreachable' }, mac: false });
   const html = (url) => decodeURIComponent(url.slice(url.indexOf(',') + 1));
-  const pages = both(() => ({ start: html(connect.offlinePage(state)), setup: html(setupPage({ mode: 'start' })) }));
+  const pages = both(() => ({ start: html(connect.offlinePage(state)) }));
   assert.match(pages.en.start, /Retry now/);
   assert.match(pages.en.start, /'Trying again in \{n\} s'|"Trying again in \{n\} s"/);
-  assert.match(pages.en.setup, /Make a setup token/);
   assert.match(pages.de.start, /Jetzt erneut versuchen/);
   assert.match(pages.de.start, /<html lang="de">/);
-  assert.match(pages.de.setup, /Einrichtungs-Token erstellen/);
-  assert.doesNotMatch(pages.de.setup, /Make a setup token/);
+});
+
+// keysUsed sees only literals passed to L()/h(): a template string in main.cjs never reaches it. The menu items and
+// dialogs about a server this app created and the setup watch's notification were English in German that way (#1400).
+test('main.cjs: menu items, dialogs and notifications go through L(), no English template of their own', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const raw = [...src.matchAll(/\b(?:label|message|detail|title|body):\s*(['"`])([A-Z][a-z]+ [a-z][^'"`]*)\1?/g)].map((m) => m[2]);
+  assert.deepEqual(raw, []);
+  const buttons = [...src.matchAll(/\bbuttons:\s*\[\s*['"`]/g)].map((m) => src.slice(m.index, m.index + 60));
+  assert.deepEqual(buttons, []);
+});
+
+test('a server this app created: its menu items and dialogs in German', () => {
+  const de = (key, vars) => i18n.tr('de', key, vars);
+  assert.equal(de('Delete This Server at {provider}…', { provider: 'Hetzner' }), 'Diesen Server bei Hetzner löschen …');
+  assert.equal(de('Server at {provider} Not Joined ({server})…', { provider: 'Hetzner', server: 'taskdesk' }), 'Server bei Hetzner nicht verbunden (taskdesk) …');
+  assert.match(de('Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.', { time: '1.1.2027', id: '42', provider: 'Hetzner' }), /Datei › Neuen Server einrichten …/);
+  assert.equal(de('Your Dreamshift server is ready'), 'Dein Dreamshift-Server ist bereit');
+});
+
+test('Spanish keeps every placeholder and covers every key the app uses', () => {
+  const marks = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
+  for (const [en, es] of Object.entries(i18n.ES)) assert.equal(marks(es), marks(en), en);
+  const used = keysUsed();
+  const missing = used.filter((u) => !(u.key in i18n.ES)).map((u) => `${u.file}: ${u.key}`);
+  assert.deepEqual([...new Set(missing)], []);
+  assert.equal(i18n.langOf('es'), 'es');
+  assert.equal(i18n.tr('es', 'Settings…'), 'Ajustes…');
+});
+
+test('French keeps every placeholder and covers every key the app uses', () => {
+  const marks = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
+  for (const [en, fr] of Object.entries(i18n.FR)) assert.equal(marks(fr), marks(en), en);
+  const used = keysUsed();
+  const missing = used.filter((u) => !(u.key in i18n.FR)).map((u) => `${u.file}: ${u.key}`);
+  assert.deepEqual([...new Set(missing)], []);
+  assert.equal(i18n.langOf('fr'), 'fr');
+  assert.equal(i18n.tr('fr', 'Settings…'), 'Paramètres…');
+});
+
+test('the Hostinger cleanup note names the setup script as Hostinger lists it, in every language', () => {
+  // cloudcreate.cjs names the post-install script "Dreamshift setup <request>"; a translation with another name sends
+  // the person looking for a script (holding a setup token) that is not there.
+  const key = 'Its setup script “Dreamshift setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.';
+  for (const lang of ['de', 'es', 'fr']) assert.match(i18n.tr(lang, key), /Dreamshift setup/, lang);
 });

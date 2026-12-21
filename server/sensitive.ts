@@ -1,6 +1,6 @@
-// Sensitive sites in the server browser: production dashboards (DNS, servers, payments, phone numbers, the tailnet,
+// Sensitive sites in the server browser: production dashboards (DNS, servers, payments, phone numbers, VPN admin,
 // Google admin, mail, and what an admin adds, e.g. the product's own admin) never stay signed in. The agent signs in with `login_fill` (or the
-// person in the live view), works, and afterwards Taskdesk wipes the site's cookies and storage: at the end of a
+// person in the live view), works, and afterwards Dreamshift wipes the site's cookies and storage: at the end of a
 // turn, after 30 minutes without an open tab on the site, and once at startup. Never while a tab on the site is open
 // (the person may be signing in right now), nor while a sign-in to it is in progress: a tab that left it for its
 // identity provider (SiteTrail) or the person's open sign-in card (cardHolds). Always on, for every profile (no switch).
@@ -10,7 +10,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { siteHost } from './browserproxy.ts';
 import { bareHost, type Cookie } from './sitefilter.ts';
+import { setAside } from './setaside.ts';
+import { homeData } from './datahome.ts';
 
 /** The default list: each entry covers the host and all its subdomains. A server adds its own product's admin
  *  (for example app.example.com) to the list in its data file (POST /api/browser/sensitive, admins). */
@@ -36,8 +39,6 @@ export const IDLE_WIPE_MS = 30 * 60_000;
 /** The storage Storage.clearDataForOrigin clears (cookies go separately, by exact domain). */
 export const STORAGE_TYPES = 'local_storage,indexeddb,cache_storage,service_workers,file_systems';
 
-const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
 /** A site pattern the person may type ("https://Dash.Cloudflare.com/x" → "dash.cloudflare.com"), or null. Keeps
  *  subdomains (admin.google.com stays itself), drops a leading "*." or ".". */
 export function normPattern(input: string): string | null {
@@ -48,8 +49,7 @@ export function normPattern(input: string): string | null {
   } catch {
     return null;
   }
-  h = h.replace(/[/:?#].*$/, '').replace(/^\*?\./, '').replace(/\.$/, '');
-  return HOST.test(h) ? h : null;
+  return siteHost(h.replace(/[/:?#].*$/, '').replace(/^\*?\./, '').replace(/\.$/, ''));
 }
 
 /** The pattern a host belongs to (the pattern itself or a subdomain of it), or null. KEEP_HOSTS never match. */
@@ -75,7 +75,7 @@ export function sensitiveSiteOfUrl(url: string, sites: string[]): string | null 
 export type SensitiveConf = { sites: string[] };
 
 export function sensitiveFile(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'browser', 'sensitive-sites.json');
+  return path.join(env.TASKDESK_DATA ?? homeData(), 'browser', 'sensitive-sites.json');
 }
 
 /** The list (the default when the file has none). Always on for every profile; an old `on` map in the file is ignored. */
@@ -84,7 +84,10 @@ export function loadSensitive(env: NodeJS.ProcessEnv = process.env): SensitiveCo
     const raw = JSON.parse(fs.readFileSync(sensitiveFile(env), 'utf8')) as { sites?: unknown };
     const sites = Array.isArray(raw.sites) ? [...new Set(raw.sites.map((s) => normPattern(String(s))).filter((s): s is string => !!s))] : [...DEFAULT_SENSITIVE];
     return { sites };
-  } catch {
+  } catch (e) {
+    // Only a missing file is the default list; one that does not read is kept aside (setaside.ts), so the next save
+    // does not write the defaults over the person's own sites.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(sensitiveFile(env), e);
     return { sites: [...DEFAULT_SENSITIVE] };
   }
 }
@@ -109,8 +112,9 @@ export function saveSensitive(change: { sites?: string[] }, env: NodeJS.ProcessE
   }
   const file = sensitiveFile(env);
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file + '.tmp', JSON.stringify(conf, null, 2), { mode: 0o600 });
-  fs.renameSync(file + '.tmp', file);
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(conf, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file);
   return conf;
 }
 
@@ -178,7 +182,11 @@ export function planWipe(a: { cookies: Cookie[]; tabs: string[]; held?: string[]
     a.noTabSince.delete(site);
     // The site's own origins always, plus every host that had a cookie or storage on it.
     const hosts = new Set([site, `www.${site}`, ...e.hosts]);
-    plan.wipe.push({ site, cookies: e.cookies, origins: [...hosts].filter((h) => !h.startsWith('www.www.')).map((h) => `https://${h}`) });
+    plan.wipe.push({
+      site,
+      cookies: e.cookies,
+      origins: [...hosts].filter((h) => !h.startsWith('www.www.')).flatMap((h) => [`https://${h}`, `http://${h}`]),
+    });
   }
   return plan;
 }
@@ -267,7 +275,7 @@ function localStorageHosts(profileDir: string): string[] {
     for (const f of fs.readdirSync(dir)) {
       if (!/\.(log|ldb)$/.test(f)) continue;
       const text = fs.readFileSync(path.join(dir, f)).toString('latin1');
-      for (const m of text.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,63})/gi)) out.add(m[1].toLowerCase());
+      for (const m of text.matchAll(/https?:\/\/([a-z0-9.-]+\.(xn--[a-z0-9-]+|[a-z]{2,63}))/gi)) out.add(m[1].toLowerCase());
     }
   } catch {}
   return [...out];

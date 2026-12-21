@@ -2,26 +2,30 @@
 // Usage: node scripts/i18n-phone-scan.mjs [ios|android] [--missing] [files...]; exits 1 when it finds any.
 // --missing lists keys passed to tr("…") that have no German in that app's dictionaries.
 // A string on a line with `i18n-ignore` (or right below such a line) is skipped: names, code, key caps.
-// It reads lines, not a syntax tree: it finds the common UI calls (Text("…"), Button("…"), title = "…", …).
+// It reads lines, not a syntax tree: it finds the common UI calls (Text("…"), Button("…"), title = "…", …) and a
+// fallback after ?? (Swift) or ?: (Kotlin), which most often stands in for text the server did not send.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+// A pull request that changes a file of the phone apps runs the tests that scan them (scripts/affected-tests.mjs).
+// scans: ios/** android/**
 export const APPS = {
-  ios: { dirs: ['ios/Taskdesk', 'ios/TaskdeskShare', 'ios/TaskdeskAutoFill', 'ios/TaskdeskNotify'], ext: '.swift', dict: 'ios/Taskdesk/i18n', prefix: 'i18n-de-' },
+  ios: { dirs: ['ios/Dreamshift', 'ios/DreamshiftShare', 'ios/DreamshiftAutoFill', 'ios/DreamshiftNotify'], ext: '.swift', dict: 'ios/Dreamshift/i18n', prefix: 'i18n-de-' },
   android: { dirs: ['android/app/src/main/java'], ext: '.kt', dict: 'android/app/src/main/assets/i18n', prefix: 'de-' },
 };
 
 // What comes right before a literal the person reads.
-const SWIFT = /(?:\b(?:Text|Button|Label|Toggle|Section|TextField|SecureField|Picker|Menu|Link|LabeledContent|Stepper|DatePicker|ProgressView|ContentUnavailableView|GroupBox|DisclosureGroup|ShareLink|NavigationLink|Tab)\(\s*|\.(?:navigationTitle|alert|confirmationDialog|help|accessibilityLabel|accessibilityHint|accessibilityValue|badge|searchable)\((?:[^()"]*?(?:text|prompt):\s*)?\s*|\b(?:title|message|label|placeholder|prompt|subtitle|hint|detail|note|caption|header|footer|text|body|reason|explain|empty|heading|summary|tip|why|what|how|lead|question|action|cta|button|confirm|status|line|error):\s*)$/;
-const KOTLIN = /(?:\b(?:Text|Button|Toast\.makeText\([^"]*|setContentTitle|setContentText|setTicker|setSubText|showSnackbar|addAction\([^"]*|setTitle|setMessage|setNegativeButton|setPositiveButton|setDescription|NotificationChannel\([^"]*)\(\s*|\b(?:text|title|label|placeholder|contentDescription|message|subtitle|hint|detail|note|caption|header|footer|body|reason|explain|empty|heading|summary|tip|why|what|how|lead|question|action|cta|button|confirm|status|line|error|supportingText|onClickLabel)\s*=\s*(?:\{\s*Text\(\s*)?|\berror\.value\s*=\s*|\bflash\(\s*|\btoast\(\s*)$/;
+const SWIFT = /(?:\b(?:Text|Button|Label|Toggle|Section|TextField|SecureField|Picker|Menu|Link|LabeledContent|Stepper|DatePicker|ProgressView|ContentUnavailableView|GroupBox|DisclosureGroup|ShareLink|NavigationLink|Tab)\(\s*|\.(?:navigationTitle|alert|confirmationDialog|help|accessibilityLabel|accessibilityHint|accessibilityValue|badge|searchable)\((?:[^()"]*?(?:text|prompt):\s*)?\s*|\b(?:title|message|label|placeholder|prompt|subtitle|hint|detail|note|caption|header|footer|text|body|reason|explain|empty|heading|summary|tip|why|what|how|lead|question|action|cta|button|confirm|status|line|error|done):\s*|\?\?\s*)$/;
+const KOTLIN = /(?:\b(?:Text|Button|Toast\.makeText\([^"]*|setContentTitle|setContentText|setTicker|setSubText|showSnackbar|addAction\([^"]*|setTitle|setMessage|setNegativeButton|setPositiveButton|setDescription|NotificationChannel\([^"]*)\(\s*|\b(?:text|title|label|placeholder|contentDescription|message|subtitle|hint|detail|note|caption|header|footer|body|reason|explain|empty|heading|summary|tip|why|what|how|lead|question|action|cta|button|confirm|status|line|error|supportingText|onClickLabel|done)\s*=\s*(?:\{\s*Text\(\s*)?|\?:\s*|\berror\.value\s*=\s*|\bflash\(\s*|\btoast\(\s*)$/;
 
 // Any call of a capitalised name (a view, a composable, a row part) takes UI text too, but these never show it.
 const NOT_UI = /\b(?:Log|Regex|Uri|URL|URLRequest|URLComponents|URLQueryItem|Color|Locale|Date|DateFormatter|Data|UUID|Notification\.Name|NSPredicate|NSRegularExpression|Image|AsyncImage|SystemImage|Font|Bundle|UserDefaults|Logger|File|FileManager|JSONObject|JSONArray|Json|Intent|ComponentName|Pattern|SimpleDateFormat|DateTimeFormatter|MediaType|Request|Builder|Key|KeyGenParameterSpec|SecretKeySpec|Cipher|Signature|MessageDigest|Mac|CharSet|Charset|Paint|Icon|ImageVector|PathParser|Path|Base64|Process|ProcessBuilder|Thread|Exception|IllegalStateException|IllegalArgumentException|IOException|NSError|Error|Selector|NSPredicate|URLSessionConfiguration|NWEndpoint|NWConnection|WKWebView|WKUserScript|JSContext|SHA256|HKDF|SymmetricKey|AES|P256|Pair|Triple|Regex)\(\s*$/;
 const ANY_UI_CALL = /\b[A-Z][A-Za-z0-9]*\(\s*$/;
-const SAME = /^(Taskdesk|GitHub|Google|Microsoft|Apple|Slack|Telegram|Discord|WhatsApp|Linear|Claude|Claude Code|Codex|OpenRouter|Ollama|LM Studio|Chrome|Safari|Tailscale|iPhone|iPad|Android|Mac|Windows|Linux|OK|ID|URL|API|PR|CI|SSH|Opus|Sonnet|Haiku|Antigravity|Google Antigravity|OpenAI|E-?[Mm]ail|Bots?|Workflows?|To-dos?|Inbox|Passkey|Passkeys|Face ID|Touch ID|1Password|Bitwarden|KeePassXC|Gmail|Admin|admin|Beta|Stable|Edge|Status|Team|Workflow|Flows|Limit|Live|Online|Offline|offline|online|Name|Tags?|Labels?|Backlog|Board|Details|Chat|Agent|Agents|Server|Browser|Terminal|Login|Logins|Token|Tokens|Cache|Push|Web Push|Taskdesk network|Demo|Markdown|JSON|PDF|QR|Cua Driver|Xcode|TestFlight)$/;
+const SAME = /^(Dreamshift|GitHub|Google|Microsoft|Apple|Slack|Telegram|Discord|WhatsApp|Linear|Claude|Claude Code|Codex|OpenRouter|Ollama|LM Studio|Chrome|Safari|Tailscale|iPhone|iPad|Android|Mac|Windows|Linux|OK|ID|URL|API|PR|CI|SSH|Opus|Sonnet|Haiku|Antigravity|Google Antigravity|OpenAI|E-?[Mm]ail|Bots?|Workflows?|To-dos?|Inbox|Passkey|Passkeys|Face ID|Touch ID|1Password|Bitwarden|KeePassXC|Gmail|Admin|admin|Beta|Stable|Edge|Status|Team|Workflow|Flows|Limit|Live|Online|Offline|offline|online|Name|Tags?|Labels?|Backlog|Board|Details|Chat|Agent|Agents|Server|Browser|Terminal|Login|Logins|Token|Tokens|Cache|Push|Web Push|Dreamshift network|Demo|Markdown|JSON|PDF|QR|Cua Driver|Xcode|TestFlight)$/;
 
 const letters = (s) => /[A-Za-z]{2,}/.test(s);
 export function flagged(text) {
@@ -113,20 +117,43 @@ export function scanApp(app, files) {
   return list.flatMap((f) => scanSource(app, f, readFileSync(join(root, f), 'utf8')));
 }
 
-/** The app's German, per file: { file: { key: german } }. */
-export function dictFiles(app) {
+/** The app's dictionary for `lang` (default 'de'), per file: { file: { key: translation } }. */
+export function dictFiles(app, lang = 'de') {
   const a = APPS[app];
   const dir = join(root, a.dict);
+  const prefix = app === 'ios' ? `i18n-${lang}-` : `${lang}-`;
   const out = {};
-  for (const n of readdirSync(dir)) if (n.startsWith(a.prefix) && n.endsWith('.json')) out[join(a.dict, n)] = JSON.parse(readFileSync(join(dir, n), 'utf8'));
+  for (const n of readdirSync(dir)) if (n.startsWith(prefix) && n.endsWith('.json')) out[join(a.dict, n)] = JSON.parse(readFileSync(join(dir, n), 'utf8'));
   return out;
 }
 
+export function dictOf(app, lang = 'de') {
+  return Object.assign({}, ...Object.values(dictFiles(app, lang)));
+}
+
 export function german(app) {
-  return Object.assign({}, ...Object.values(dictFiles(app)));
+  return dictOf(app, 'de');
 }
 
 /** Every literal key passed to tr("…") (interpolation-free). */
+/**
+ * The keys Create my server's engine sends as `busyKey`, `errorKey` and a VPS's `specKey` (electron/createflow.cjs,
+ * electron/cloudcreate.cjs): the literals after `busy:`, `error:`, `onStep(`, `ProviderError(kind, ` and `SPEC`, and every
+ * variant `plainError` builds. The apps pass them to tr() at run time, so the literal-key scan cannot see them.
+ */
+export function engineKeys() {
+  const cc = createRequire(import.meta.url)(join(root, 'electron/cloudcreate.cjs'));
+  const keys = new Set();
+  for (const f of ['electron/createflow.cjs', 'electron/cloudcreate.cjs']) {
+    const src = readFileSync(join(root, f), 'utf8');
+    const re = /(?:\bbusy: |\berror: |onStep\(|ProviderError\('\w+', |const SPEC = )'((?:[^'\\]|\\.)+)'/g;
+    for (const m of src.matchAll(re)) keys.add(m[1].replace(/\\'/g, "'"));
+  }
+  const bodies = [{}, { message: 'x' }, { error: { code: 'limit_exceeded' } }, { error: { code: 'resource_unavailable' } }, { error: { code: 'payment_required' } }, { error: { code: 'resource_limit_exceeded', message: 'Primary IP limit exceeded' } }];
+  for (const p of Object.keys(cc.PROVIDERS)) for (const st of [0, 401, 403, 412, 429, 500]) for (const b of bodies) keys.add(cc.plainError(p, st, b).key);
+  return [...keys].sort();
+}
+
 export function keysUsed(app, files) {
   const list = files?.length ? files : appFiles(app);
   const out = [];
@@ -136,7 +163,7 @@ export function keysUsed(app, files) {
     let m;
     while ((m = re.exec(src))) {
       if (/\\\(|\$\{|\$[a-zA-Z]/.test(m[1])) { out.push({ file, key: m[1], interpolated: true }); continue; }
-      out.push({ file, key: m[1].replace(/\\"/g, '"').replace(/\\n/g, '\n').replace(/\\\\/g, '\\') });
+      out.push({ file, key: m[1].replace(/\\(["n\\])/g, (_, c) => (c === 'n' ? '\n' : c)) });
     }
   }
   return out;

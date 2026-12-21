@@ -1,4 +1,4 @@
-// The subscription order in the Models page's provider list (DragList.tsx): the order while an item is dragged or moved with
+// The subscription chips of the Models page (SubChips.tsx): the order while a chip is dragged or moved with
 // ⌥← ⌥→, and the live order of "Most room left" (the same rule as server/fallback.ts roomOf/byRoom). Pure, tested.
 
 /** `ids` with the item at `from` moved to index `to` (clamped). */
@@ -27,11 +27,17 @@ export function dropIndex(slots: { x: number; y: number; w: number; h: number }[
   return best;
 }
 
-/** Room left of a plan in percent (100 minus its fullest window that has not reset); null when unknown. */
-export function roomOf(windows: { pct: number; resetsAt?: number | null }[] | null | undefined, now = Date.now()): number | null {
+/** Room left of a plan in percent (100 minus its fullest window that has not reset; with several model groups like
+ *  Antigravity's Gemini vs Claude and GPT, the group with the most room left, matching vendors.ts providerLimit); null when unknown. */
+export function roomOf(windows: { group?: string; pct: number; resetsAt?: number | null }[] | null | undefined, now = Date.now()): number | null {
   const live = (windows ?? []).filter((w) => typeof w.pct === 'number' && !(w.resetsAt && w.resetsAt <= now));
   if (!live.length) return windows?.length ? 100 : null;
-  return Math.max(0, 100 - Math.max(...live.map((w) => w.pct)));
+  const byGroup = new Map<string, number>();
+  for (const w of live) {
+    const g = w.group ?? '';
+    byGroup.set(g, Math.max(byGroup.get(g) ?? 0, w.pct));
+  }
+  return Math.max(0, 100 - Math.min(...byGroup.values()));
 }
 
 /** Most room first; unknown room after the known ones; ties keep the given order. */

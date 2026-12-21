@@ -5,9 +5,7 @@ import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.OwnTodo
 import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.json
-import dev.taskdesk.mobile.ui.modelChoices
 import dev.taskdesk.mobile.ui.NewTask
-import dev.taskdesk.mobile.api.Model
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +67,10 @@ class Phase3Test {
         assertEquals("Today", TodoRules.bucket("2026-12-06T18:00", now))
         assertEquals("Next 7 days", TodoRules.bucket("2026-12-10", now))
         assertEquals("Later", TodoRules.bucket("2026-12-30", now))
+        // By calendar day, like the label: a day is under one heading, whatever its time and the time now.
+        assertEquals("Next 7 days", TodoRules.bucket("2026-12-12T23:00", now))
+        assertEquals("Later", TodoRules.bucket("2026-12-13T08:00", now))
+        assertEquals("Later", TodoRules.bucket("2026-12-13T18:00", now))
         assertEquals("No date", TodoRules.bucket(null, now))
         assertEquals(null, TodoRules.date("2026-02-30"))
     }
@@ -119,9 +121,9 @@ class Phase3Test {
         val t = json.decodeFromString(TaskItem.serializer(), """{"id":"t","placeWait":{"since":1,"reason":"the server is busy","text":"x","mode":"wait"}}""")
         assertEquals("the server is busy", t.placeWait?.reason)
         assertEquals(null, json.decodeFromString(TaskItem.serializer(), """{"id":"t"}""").placeWait)
-        assertEquals("No task runs on your computer: close it whenever you like.", dev.taskdesk.mobile.vault.closingText(0, 0))
-        assertEquals("Moving 1 task to the server.", dev.taskdesk.mobile.vault.closingText(1, 0))
-        assertEquals("Moving 3 tasks to the server: working ones finish their step, push and go on there (up to a minute).", dev.taskdesk.mobile.vault.closingText(3, 2))
+        assertEquals("No chat runs on your computer: close it whenever you like.", dev.taskdesk.mobile.vault.closingText(0, 0))
+        assertEquals("Moving 1 chat to the server.", dev.taskdesk.mobile.vault.closingText(1, 0))
+        assertEquals("Moving 3 chats to the server: working ones finish their step, push and go on there (up to a minute).", dev.taskdesk.mobile.vault.closingText(3, 2))
     }
 
     @Test fun `bots group by company like the iPhone`() {
@@ -133,10 +135,8 @@ class Phase3Test {
         assertEquals("Needs you", Bots.state(bot("n").copy(needsYou = true)))
     }
 
-    @Test fun `model choices - default, automatic, then provider models`() {
-        val c = modelChoices(listOf(Model("claude", "opus", "Opus")))
-        assertEquals(listOf("Default", "Automatic", "claude · Opus"), c.map { it.second })
-        val n = NewTask("p", "/w", null, c[2].first, emptyList(), null)
+    @Test fun `new task model - default, automatic, or a provider's model`() {
+        val n = NewTask("p", "/w", null, "claude\u0000opus", emptyList(), null)
         assertEquals("claude" to "opus", n.provider to n.modelId)
         val a = NewTask("p", "/w", null, "auto", emptyList(), null)
         assertEquals("auto" to "auto", a.provider to a.modelId)

@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
 
 export type ContextUsage = { used: number; capacity: number };
 
@@ -15,7 +16,7 @@ export function codexUsage(params: Record<string, unknown> | undefined, threadId
 /** A manual compaction the person asked for: `/compact`, alone or with instructions after it (what to keep). null: a
  *  plain message ("/compacting is slow" is not a command). */
 export function compactRequest(message: string): { instructions: string } | null {
-  const m = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/);
+  const m = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
   return m ? { instructions: (m[1] ?? '').trim() } : null;
 }
 
@@ -34,18 +35,21 @@ type Operation =
   | { kind: 'fork'; lastTurnId: string }
   | { kind: 'revert'; beforeTurnId: string };
 
-type Result = { usage?: ContextUsage; id?: string };
+type Result = { usage?: ContextUsage; id?: string; rollout?: string; completed?: boolean };
 
 export async function readCodexContext(child: ChildProcess, threadId: string) {
   return (await threadOperation(child, threadId, { kind: 'context' }))?.usage;
 }
 
-export async function compactCodexThread(child: ChildProcess, threadId: string, signal: AbortSignal) {
-  return threadOperation(child, threadId, { kind: 'compact', signal });
+/** `auth`: a teammate's shared sign-in (codextokens.ts); compacting is a model call. */
+export async function compactCodexThread(child: ChildProcess, threadId: string, signal: AbortSignal, auth?: CodexAuth) {
+  return threadOperation(child, threadId, { kind: 'compact', signal }, auth);
 }
 
+/** The thread's newest turn, however it ended. Only a `completed` one is a rewind point. */
 export async function lastCodexTurn(child: ChildProcess, threadId: string) {
-  return (await threadOperation(child, threadId, { kind: 'lastTurn' }))?.id;
+  const result = await threadOperation(child, threadId, { kind: 'lastTurn' });
+  return result?.id ? { id: result.id, rollout: result.rollout, completed: !!result.completed } : undefined;
 }
 
 export async function forkCodexThread(child: ChildProcess, threadId: string, lastTurnId: string) {
@@ -56,7 +60,7 @@ export async function revertCodexThread(child: ChildProcess, threadId: string, b
   return !!await threadOperation(child, threadId, { kind: 'revert', beforeTurnId });
 }
 
-async function threadOperation(child: ChildProcess, threadId: string, operation: Operation): Promise<Result | undefined> {
+async function threadOperation(child: ChildProcess, threadId: string, operation: Operation, auth?: CodexAuth): Promise<Result | undefined> {
   const compact = operation.kind === 'compact' ? operation.signal : undefined;
   const { stdin, stdout, stderr } = child;
   if (!stdin || !stdout) {
@@ -69,6 +73,7 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     let finished = false;
     let usage: ContextUsage | undefined;
     let compactTurn: string | undefined;
+    let rollout: string | undefined;
     const abort = () => finish();
     const finish = (result?: Result) => {
       if (finished) return;
@@ -76,8 +81,9 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
       compact?.removeEventListener('abort', abort);
       clearTimeout(timer);
       lines.close();
-      child.kill();
-      resolve(result);
+      // thread/resume makes this app server the thread's writer until its process is gone: the turn that comes right
+      // after (`codex exec resume`) would fail with "thread … already has an active writer" while it still stops.
+      void stopAppServer(child).then(() => resolve(result));
     };
     // Revert rewrites Codex's stored history, and a turn lookup decides a rewind point: give them time to answer (a
     // slow start through the run-as wrapper), so we never give up after Codex already changed the thread.
@@ -89,8 +95,16 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     lines.on('line', (line) => {
       try {
         const m = JSON.parse(line);
-        if (m.id === 1 && m.result) {
+        if (auth && isTokenRefresh(m)) {
+          void tokenRefreshAnswer(m, auth).then((a) => !finished && send(a));
+        } else if (auth && m.method === 'account/login/completed' && m.params?.success === false) {
+          finish();
+        } else if (m.id === 1 && m.result && auth) {
+          // A shared sign-in: Codex takes the owner's token first (account/login/start), then the operation goes on.
           send({ method: 'initialized' });
+          auth.tokens(compact).then((t) => !finished && send({ id: 9, method: 'account/login/start', params: loginParams(t) }), () => finish());
+        } else if ((m.id === 1 && m.result && !auth) || (m.id === 9 && m.result)) {
+          if (m.id === 1) send({ method: 'initialized' });
           if (operation.kind === 'fork') {
             send({ id: 3, method: 'thread/fork', params: { threadId, lastTurnId: operation.lastTurnId, excludeTurns: true } });
           } else {
@@ -99,6 +113,7 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
         } else if (m.id === 2 && m.result && compact) {
           send({ id: 3, method: 'thread/compact/start', params: { threadId } });
         } else if (m.id === 2 && m.result && operation.kind === 'lastTurn') {
+          if (m.result.thread?.id === threadId && typeof m.result.thread.path === 'string') rollout = m.result.thread.path;
           send({ id: 3, method: 'thread/turns/list', params: { threadId, limit: 1 } });
         } else if (m.id === 2 && m.result && operation.kind === 'revert') {
           send({ id: 3, method: 'thread/revert', params: { threadId, beforeTurnId: operation.beforeTurnId } });
@@ -106,9 +121,9 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
           finish(m.result.thread?.id === threadId ? {} : undefined);
         } else if (m.id === 3 && m.result && (operation.kind === 'lastTurn' || operation.kind === 'fork')) {
           const turn = m.result.data?.[0];
-          const id = operation.kind === 'fork' ? m.result.thread?.id : turn?.status === 'completed' ? turn.id : null;
-          finish(typeof id === 'string' && id && id !== threadId ? { id } : undefined);
-        } else if (m.error && (m.id === 1 || m.id === 2 || m.id === 3)) {
+          const id = operation.kind === 'fork' ? m.result.thread?.id : turn?.id;
+          finish(typeof id === 'string' && id && id !== threadId ? { id, completed: turn?.status === 'completed', ...(rollout && { rollout }) } : undefined);
+        } else if (m.error && (m.id === 1 || m.id === 2 || m.id === 3 || m.id === 9)) {
           finish();
         } else if (m.method === 'thread/tokenUsage/updated') {
           const report = codexUsage(m.params, threadId);
@@ -130,6 +145,25 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     });
     compact?.addEventListener('abort', abort, { once: true });
     if (compact?.aborted) return finish();
-    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '1' }, capabilities: null } });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '1' }, capabilities: auth ? { experimentalApi: true } : null } });
+  });
+}
+
+/** Ends a Codex app server and waits until its process is gone: Codex lets go of a thread's writer lock only then.
+ *  One that ignores the stop is killed hard after `graceMs`; a process that never started, or a wrapper that never says
+ *  it ended, lets go after one second more, so a helper never holds up the turn for long. */
+export function stopAppServer(child: ChildProcess, graceMs = 2000): Promise<void> {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(hard);
+      clearTimeout(cap);
+      child.off('exit', done);
+      resolve();
+    };
+    const hard = setTimeout(() => child.kill('SIGKILL'), graceMs);
+    const cap = setTimeout(done, graceMs + 1000);
+    child.once('exit', done);
+    child.kill();
   });
 }

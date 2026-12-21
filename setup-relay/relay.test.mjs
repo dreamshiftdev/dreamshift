@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fakeD1 } from './fake-d1.mjs';
-import relay, { checkPut, LIMITS, MAX_BODY, TTL_MS } from './src/index.js';
+import relay, { checkPut, DEFAULT_ORIGINS, LIMITS, MAX_BODY, TTL_MS } from './src/index.js';
 import { run as report, deriveKeys } from '../scripts/server/setup-report.mjs';
 
 const claim = createRequire(import.meta.url)('../electron/setupclaim.cjs');
@@ -115,6 +115,26 @@ test('CORS: the website may only read, other origins get no headers', async () =
   assert.equal(pre.headers.get('access-control-allow-headers'), null);
 });
 
+test('CORS: the website on dreamshift.dev and its old address taskdesk.dev may both read, by default and as deployed', async () => {
+  const SITE = ['https://dreamshift.dev', 'https://www.dreamshift.dev', 'https://taskdesk.dev', 'https://www.taskdesk.dev'];
+  const toml = fs.readFileSync(new URL('./wrangler.toml', import.meta.url), 'utf8');
+  const deployed = /^ORIGINS = "([^"]*)"$/m.exec(toml)?.[1];
+  assert.deepEqual(deployed?.split(','), SITE, 'wrangler.toml ORIGINS');
+  assert.deepEqual(DEFAULT_ORIGINS.split(','), SITE, 'DEFAULT_ORIGINS');
+  for (const ORIGINS of [deployed, undefined]) {
+    const e = env(fakeD1(), { ORIGINS });
+    await req(e, 'PUT', ID, { body: { seq: 1, sealed: SEALED }, write: KEYS.write });
+    for (const origin of SITE) {
+      const r = await req(e, 'GET', ID, { origin });
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('access-control-allow-origin'), origin, `${origin} (ORIGINS ${ORIGINS ?? 'default'})`);
+    }
+    for (const origin of ['https://dreamshift.dev.evil.example.com', 'http://dreamshift.dev', 'https://help.dreamshift.dev', 'https://evil-dreamshift.dev']) {
+      assert.equal((await req(e, 'GET', ID, { origin })).headers.get('access-control-allow-origin'), null, origin);
+    }
+  }
+});
+
 test('limits: new setups per address and hour, reads through the rate limiting binding', async () => {
   const e = env(fakeD1());
   let last;
@@ -129,9 +149,17 @@ test('limits: new setups per address and hour, reads through the rate limiting b
   assert.equal((await req(limited, 'GET', ID)).status, 404);
   assert.equal((await req(limited, 'GET', ID)).status, 429);
   // Without the binding the same limit counts in the database.
+  // The database counts per clock minute: hold the clock inside one minute so a minute change cannot split the count.
   const plain = env(fakeD1(), { IP_SALT: 'test-salt' });
+  const realNow = Date.now;
+  const frozen = Math.floor(realNow() / 60000) * 60000 + 1000;
+  Date.now = () => frozen;
   let st = 0;
-  for (let i = 0; i <= LIMITS.getPerMinute; i++) st = (await req(plain, 'GET', ID, { ip: '192.0.2.77' })).status;
+  try {
+    for (let i = 0; i <= LIMITS.getPerMinute; i++) st = (await req(plain, 'GET', ID, { ip: '192.0.2.77' })).status;
+  } finally {
+    Date.now = realNow;
+  }
   assert.equal(st, 429);
   assert.equal((await req(plain, 'GET', ID, { ip: '192.0.2.78' })).status, 404);
   // The counters hold no plain or plainly hashed address.
@@ -146,7 +174,7 @@ test('paused: no reads or writes', async () => {
   assert.equal(info.paused, true);
 });
 
-test('end to end: the server reports through the relay, the desktop app opens each step and the join code', async () => {
+test('end to end: the server reports through the relay, the desktop app opens each step and the invite link', async () => {
   const e = env(fakeD1());
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-setup-'));
   const files = { TASKDESK_CLAIM_FILE: path.join(dir, 'claim'), TASKDESK_SETUP_STATE: path.join(dir, 'state.json'), TASKDESK_SETUP_LOG: path.join(dir, 'log'), TASKDESK_SETUP_RELAY: 'https://relay.example.com/api/taskdesk-setup/v1' };
@@ -196,4 +224,26 @@ test('end to end: the server reports through the relay, the desktop app opens ea
   await report(['delete'], files, deps);
   assert.equal(await read(), null);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('expired setup returns 410 on PUT instead of resurrecting, and DELETE is rate-limited', async () => {
+  const db = fakeD1();
+  const e = env(db);
+  const put1 = await req(e, 'PUT', ID, { write: KEYS.write, body: { seq: 1, sealed: SEALED }, ip: '198.51.100.10' });
+  assert.equal(put1.status, 200);
+  // Age the row past TTL_MS before the cron runs.
+  await db.prepare('UPDATE setups SET created = ? WHERE id = ?').bind(Date.now() - TTL_MS - 1000, ID).run();
+  const putExpired = await req(e, 'PUT', ID, { write: KEYS.write, body: { seq: 2, sealed: SEALED }, ip: '198.51.100.10' });
+  assert.equal(putExpired.status, 410);
+  const getAfter = await req(e, 'GET', ID, { ip: '198.51.100.10' });
+  assert.equal(getAfter.status, 404);
+
+  // DELETE is rate-limited per IP.
+  const e2 = env(fakeD1());
+  let lastStatus = 200;
+  for (let i = 0; i <= LIMITS.putPerHour; i++) {
+    const r = await req(e2, 'DELETE', ID, { write: KEYS.write, ip: '198.51.100.11' });
+    lastStatus = r.status;
+  }
+  assert.equal(lastStatus, 429);
 });

@@ -10,7 +10,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { SiteProxy, isLocalHost, splitHostPort } from './browserproxy.ts';
+import { until } from './testuntil.ts';
+import { SiteProxy, isLocalHost, proxyPort, splitHostPort } from './browserproxy.ts';
 import { browserNetworkArgs, proxyConfig } from './browsernet.ts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browserproxy-test-'));
@@ -155,14 +156,23 @@ const waitFor = async (ok: () => boolean, ms = 5_000) => {
   return ok();
 };
 
+test('proxyPort falls back to default ports stripped by WHATWG URL', () => {
+  assert.equal(proxyPort(new URL('http://host:80')), 80);
+  assert.equal(proxyPort(new URL('https://host:443')), 443);
+  assert.equal(proxyPort(new URL('http://host:8080')), 8080);
+  assert.equal(proxyPort(new URL('https://host:8443')), 8443);
+  assert.equal(proxyPort(new URL('socks5://host:1080')), 1080);
+  assert.equal(proxyPort(new URL('socks5://host')), 1080);
+});
+
 test('host names, CONNECT targets and local hosts', () => {
   assert.deepEqual(splitHostPort('example.com:443'), { host: 'example.com', port: 443 });
   assert.deepEqual(splitHostPort('[2001:db8::1]:443'), { host: '2001:db8::1', port: 443 });
   assert.equal(splitHostPort('example.com'), null);
   assert.equal(splitHostPort('a b:1'), null);
   assert.equal(splitHostPort('x.com:70000'), null);
-  for (const h of ['localhost', '127.0.0.1', '10.1.2.3', '192.168.1.1', '100.64.0.11', 'myserver.tail0000.ts.net', 'printer.local', '[::1]']) assert.equal(isLocalHost(h), true, h);
-  for (const h of ['example.com', '8.8.8.8', '100.63.1.1', '172.16.0.1']) assert.equal(isLocalHost(h), false, h); // private-scan: allow range boundary
+  for (const h of ['localhost', '127.0.0.1', '10.1.2.3', '192.168.1.1', '100.64.0.11', '172.16.0.0', '172.17.0.2', '172.31.255.255', 'printer.local', '[::1]']) assert.equal(isLocalHost(h), true, h);
+  for (const h of ['example.com', '8.8.8.8', '100.63.1.1', '172.15.255.255', '172.32.0.0', '10.example.com']) assert.equal(isLocalHost(h), false, h); // private-scan: allow range boundary
 });
 
 test('the exit per host: default, env routes, the routes file (subdomains too), local hosts direct', () => {
@@ -178,8 +188,15 @@ test('the exit per host: default, env routes, the routes file (subdomains too), 
     assert.equal(p.upstreamFor('env-routed.test'), CAREFUL, 'a run-time move wins over the environment');
     assert.equal(p.upstreamFor('nowhere.test'), SOCKS, 'an exit that is not configured has no effect');
     assert.equal(p.upstreamFor('localhost'), '');
-    assert.equal(p.upstreamFor('myserver.tail0000.ts.net'), '');
     assert.equal(p.upstreamFor('100.64.0.12'), '');
+    // Sites on a non-Latin domain: routes name them in Unicode or punycode, Chrome asks for the punycode host.
+    writeRoutes({ 'госуслуги.рф': 'careful', 'xn--80abap1arsf.xn--p1ai': 'careful', 'a.xn--': 'careful' });
+    p.configure({ ...config(), routes: [{ proxy: CAREFUL, sites: ['*.gov.cn.xn--fiqs8s'] }] });
+    assert.equal(p.upstreamFor('www.xn--c1aapkosapc.xn--p1ai'), CAREFUL);
+    assert.equal(p.upstreamFor('online.xn--80abap1arsf.xn--p1ai'), CAREFUL);
+    assert.equal(p.upstreamFor('www.gov.cn.xn--fiqs8s'), CAREFUL);
+    assert.equal(p.upstreamFor('a.xn--'), SOCKS, 'a bad punycode label is left out');
+    assert.equal(p.upstreamFor('xn--p1ai'), SOCKS);
     p.configure({ ...config(), fallback: null });
     assert.equal(p.upstreamFor('example.com'), '', 'no default exit: direct');
     p.configure({ ...config(), fallback: 'file:///etc/passwd' });
@@ -295,7 +312,7 @@ test('browsernet: the proxy settings and the fixed Chrome flag', () => {
   assert.ok(proxyConfig({ TASKDESK_DATA: TMP, TASKDESK_BROWSER_EXITS: `careful=${CAREFUL}` }), 'exits alone: the proxy runs, so a move needs no restart');
   const a = browserNetworkArgs(env, { 'careful.test': 'careful' }, 41234);
   assert.equal(a[0], '--proxy-server=http://127.0.0.1:41234');
-  assert.match(a[1], /^--proxy-bypass-list=.*\*\.ts\.net/);
+  assert.match(a[1], /^--proxy-bypass-list=.*100\.64\.0\.0\/10/);
   assert.equal(a.some((x) => x.startsWith('--proxy-pac-url')), false, 'no PAC: nothing in the flags changes with the routes');
   assert.deepEqual(browserNetworkArgs(env, {}, 41234).slice(0, 2), a.slice(0, 2));
   assert.match(browserNetworkArgs(env, { 'careful.test': 'careful' }, null)[0], /^--proxy-pac-url=/, 'without the local proxy: the PAC as before');
@@ -377,4 +394,19 @@ test('Chrome switches a site to another exit without a restart', { skip: BIN ? f
     await exited;
     p.close();
   }
+});
+
+test('an upgrade client that drops before reading the refusal does not end the process', async () => {
+  const proxy = new SiteProxy();
+  const port = await proxy.listen();
+  const server = (proxy as unknown as { server: http.Server }).server;
+  let held: import('node:stream').Duplex | undefined;
+  server.on('upgrade', (_req, sock) => (held = sock));
+  const c = net.connect(port, '127.0.0.1', () => c.write('GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'));
+  c.on('error', () => {});
+  await until('the refusal is written', () => held?.writableEnded, 5_000);
+  c.resetAndDestroy();
+  await until('the proxy sees the reset', () => held?.destroyed, 5_000);
+  server.closeAllConnections();
+  server.close();
 });

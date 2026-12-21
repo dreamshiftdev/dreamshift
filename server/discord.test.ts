@@ -3,6 +3,7 @@
 // text rules.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -12,6 +13,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-dc-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 process.env.TASKDESK_DATA = path.join(dir, 'data');
+// Bot tokens are vault secrets (docs/secrets.md): a vault's token file goes here, never to the server's /srv path.
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
@@ -25,6 +28,8 @@ const calls: { method: string; route: string; body: unknown }[] = [];
 const frames: { op: number; d?: unknown }[] = [];
 let sock: WebSocket | null = null;
 let seq = 0;
+/** The direct message as Discord keeps it, oldest first. */
+const history: { id: string; [k: string]: unknown }[] = [];
 const api = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => (raw += d));
@@ -42,12 +47,16 @@ const api = http.createServer((req, res) => {
       res.statusCode = status;
       res.end(j === undefined ? '' : JSON.stringify(j));
     };
+    if (req.url === '/gone') return send(404);
     if (auth !== `Bot ${TOKEN}`) return send(401, { message: '401: Unauthorized', code: 0 });
     if (route === '/users/@me') return send(200, { id: BOT_ID, username: 'taskdesk', bot: true });
     if (route === '/applications/@me') return send(200, { id: '500000000000000001' });
     if (req.method === 'PUT' && /\/commands$/.test(route)) return send(200, []);
     if (/\/callback$/.test(route)) return send(204);
     if (route === '/users/@me/channels') return send(200, { id: DM });
+    // Discord gives the messages right after the id, at most 100, newest first.
+    const after = new RegExp(`^/channels/${DM}/messages\\?after=(\\d+)&limit=100$`).exec(route)?.[1];
+    if (after) return send(200, history.filter((m) => BigInt(m.id) > BigInt(after)).slice(0, 100).reverse());
     return send(200, { id: '600000000000000001' });
   });
 });
@@ -78,13 +87,6 @@ after(() => {
   api.close();
 });
 
-const until = async (ok: () => boolean, ms = 3000) => {
-  const end = Date.now() + ms;
-  while (!ok()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 20));
-  }
-};
 let n = 0;
 const event = (t: string, d: unknown) => sock!.send(JSON.stringify({ op: 0, s: ++seq, t, d }));
 const dm = (user: string, content: string, extra: Record<string, unknown> = {}) =>
@@ -104,13 +106,13 @@ test('connect, register commands, link with a code, then only the linked user is
   assert.match(st.invite ?? '', /client_id=500000000000000001&scope=bot\+applications\.commands/);
   const identify = frames.find((f) => f.op === 2) as { d: { intents: number } };
   assert.equal(identify.d.intents, (1 << 12) | (1 << 9) | (1 << 0), 'direct messages, servers and their messages without content');
-  const cmds = calls.find((c) => c.method === 'PUT')!.body as { name: string; contexts: number[] }[];
+  const cmds = calls.find((c) => c.method === 'PUT')!.body as { name: string; contexts: number[]; description_localizations: Record<string, string> }[];
   assert.deepEqual(
-    cmds.map((c) => [c.name, c.contexts]),
+    cmds.map((c) => [c.name, c.contexts, c.description_localizations]),
     [
-      ['new', [1]],
-      ['stop', [1]],
-      ['help', [1]],
+      ['new', [1], { de: 'Einen neuen Chat starten', 'es-ES': 'Iniciar un chat nuevo', 'es-419': 'Iniciar un chat nuevo', fr: 'Démarrer une nouvelle discussion' }],
+      ['stop', [1], { de: 'Stoppen, was der Agent gerade tut', 'es-ES': 'Detener lo que está haciendo el agente', 'es-419': 'Detener lo que está haciendo el agente', fr: 'Arrêter ce que l’agent est en train de faire' }],
+      ['help', [1], { de: 'Was du hier schreiben kannst', 'es-ES': 'Qué puedes escribir aquí', 'es-419': 'Qué puedes escribir aquí', fr: 'Ce que vous pouvez écrire ici' }],
     ],
   );
   assert.equal(dc.discordChannel.live(null), false, 'not live without a linked user');
@@ -129,8 +131,8 @@ test('connect, register commands, link with a code, then only the linked user is
   assert.match(link.code!, /^TD-[0-9A-F]{8}$/);
   assert.equal(link.link, `https://discord.com/users/${BOT_ID}`);
   dm(ADA, link.code!);
-  await until(() => dc.discordStatus(null).allow.length === 1);
-  await until(() => posted().some((c) => /Linked/.test((c.body as { content: string }).content)));
+  await until('discord user allowed', () => dc.discordStatus(null).allow.length === 1, 3000);
+  await until('linked reply posted', () => posted().some((c) => /Linked/.test((c.body as { content: string }).content)), 3000);
   assert.equal(dc.discordStatus(null).names[ADA], 'Ada Lovelace');
   assert.equal(dc.discordChannel.live(null), true);
 
@@ -154,6 +156,13 @@ test('buttons carry their card, five to a row; no mentions ever ping', async () 
   assert.deepEqual(body.components[0].components[0], { type: 2, style: 2, custom_id: 'abc123:1', label: '1. Option 1' });
 });
 
+test('button labels keep emoji whole at the 80-character limit', async () => {
+  calls.length = 0;
+  await dc.discordChannel.send(null, { parts: ['Pick one'], media: [], choices: [{ label: `${'a'.repeat(76)}😀` }], card: 'abc123' } as never);
+  const body = posted().at(-1)!.body as { components: { components: { label: string }[] }[] };
+  assert.equal(body.components[0].components[0].label, `1. ${'a'.repeat(76)}`);
+});
+
 test('a server message to the bot (a mention, or in a small private server) gets one DM pointer; others get nothing', async () => {
   calls.length = 0;
   const G = { guild_id: '800000000000000001', channel_id: '810000000000000001' };
@@ -163,7 +172,7 @@ test('a server message to the bot (a mention, or in a small private server) gets
   assert.equal(calls.length, 0, 'nothing for a stranger, nothing for a message in a busy server that is not to the bot');
   dm(ADA, '', { ...G, mentions: [{ id: BOT_ID }] });
   dm(ADA, '', { ...G, mentions: [{ id: BOT_ID }] });
-  await until(() => posted().length === 1);
+  await until('discord message posted', () => posted().length === 1, 3000);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(calls.find((c) => c.route === '/users/@me/channels')!.body, { recipient_id: ADA });
   assert.equal(posted().length, 1, 'one hint, not one per message');
@@ -173,13 +182,13 @@ test('a server message to the bot (a mention, or in a small private server) gets
 test('a button press takes the buttons off; strangers and servers get a private no', async () => {
   calls.length = 0;
   event('INTERACTION_CREATE', { id: '110000000000000001', token: 'itok', type: 3, channel_id: DM, user: { id: ADA }, data: { custom_id: 'abc123:2' }, message: { id: '1' } });
-  await until(() => calls.some((c) => /\/interactions\/110000000000000001\/itok\/callback$/.test(c.route)));
+  await until('interaction callback', () => calls.some((c) => /\/interactions\/110000000000000001\/itok\/callback$/.test(c.route)), 3000);
   assert.deepEqual(calls.find((c) => /callback$/.test(c.route))!.body, { type: 7, data: { components: [] } });
 
   calls.length = 0;
   event('INTERACTION_CREATE', { id: '110000000000000002', token: 'itok2', type: 2, channel_id: DM, user: { id: ZED }, data: { name: 'new' } });
   event('INTERACTION_CREATE', { id: '110000000000000003', token: 'itok3', type: 2, guild_id: '800000000000000001', channel_id: '1', member: { user: { id: ADA } }, data: { name: 'new' } });
-  await until(() => calls.filter((c) => /callback$/.test(c.route)).length === 2);
+  await until('second interaction callback', () => calls.filter((c) => /callback$/.test(c.route)).length === 2, 3000);
   assert.deepEqual(calls.find((c) => /itok2\/callback$/.test(c.route))!.body, { type: 4, data: { content: 'This bot answers only its owner, in a direct message.', flags: 64 } });
   assert.deepEqual(calls.find((c) => /itok3\/callback$/.test(c.route))!.body, { type: 4, data: { content: 'I answer only in a direct message: I opened one for you.', flags: 64 } });
 });
@@ -187,9 +196,42 @@ test('a button press takes the buttons off; strangers and servers get a private 
 test('a slash command from the owner shows as their line and runs', async () => {
   calls.length = 0;
   event('INTERACTION_CREATE', { id: '110000000000000004', token: 'itok4', type: 2, channel_id: DM, user: { id: ADA }, data: { name: 'help' } });
-  await until(() => calls.some((c) => /itok4\/callback$/.test(c.route)));
+  await until('itok4 callback', () => calls.some((c) => /itok4\/callback$/.test(c.route)), 3000);
   assert.deepEqual(calls.find((c) => /itok4\/callback$/.test(c.route))!.body, { type: 4, data: { content: '/help' } });
-  await until(() => posted().some((c) => /new/.test((c.body as { content: string }).content)));
+  await until('new task reply posted', () => posted().some((c) => /new/.test((c.body as { content: string }).content)), 3000);
+});
+
+test('a file that does not load is said so, and the message still counts', async () => {
+  // Over the limit, refused, and a connection that breaks.
+  for (const a of [{ size: 150_000_000, url: 'http://127.0.0.1:1/big' }, { url: `http://127.0.0.1:${port}/gone` }, { url: 'http://127.0.0.1:1/broken' }]) {
+    calls.length = 0;
+    dm(ADA, 'new', { attachments: [{ id: '1', filename: 'shot.png', ...a }] });
+    const sent = (re: RegExp) => posted().some((c) => re.test((c.body as { content: string }).content));
+    await until('both replies sent', () => sent(/could not load a file/) && sent(/fresh chat/), 3000);
+  }
+});
+
+test('direct messages sent while Dreamshift was away run on the next session, in order and once', async () => {
+  calls.length = 0;
+  sock!.terminate();
+  const HOUR = 3_600_000;
+  const missed = (from: string, content: string, age: number) => {
+    const m = { id: String(800000000000000000n + BigInt(history.length)), channel_id: DM, author: { id: from, bot: from === BOT_ID }, content, type: 0, timestamp: new Date(Date.now() - age).toISOString() };
+    history.push(m);
+    return m;
+  };
+  missed(ADA, 'help', 25 * HOUR);
+  for (let i = 0; i < 100; i++) missed(BOT_ID, 'a report', 2 * HOUR);
+  missed(ADA, 'stop', HOUR);
+  const last = missed(ADA, 'new', 0);
+  await dc.setToken(null, TOKEN);
+  // The last one also comes live, while Dreamshift fetches the missed ones.
+  event('MESSAGE_CREATE', last);
+  const texts = () => posted().map((c) => (c.body as { content: string }).content);
+  await until('the last message answered', () => texts().some((t) => /fresh chat/.test(t)), 10_000);
+  dm(ADA, 'help', { id: '900000000000000000' });
+  await until('the next live message answered', () => texts().some((t) => /Numbers answer/.test(t)), 3000);
+  assert.deepEqual(texts().slice(0, -1), ['Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.', 'Stopped.', 'OK, the next message starts a fresh chat.']);
 });
 
 test('the allowlist takes user ids only', () => {
@@ -204,7 +246,7 @@ test('Disconnect forgets the token, who may write and open link codes', async ()
   assert.deepEqual(st.allow, []);
   assert.throws(() => dc.discordLink(null), /token first/);
   await dc.setToken(null, TOKEN);
-  await until(() => !!sock && sock.readyState === 1);
+  await until('gateway socket open', () => !!sock && sock.readyState === 1, 3000);
   dm(ZED, code!);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(dc.discordStatus(null).allow, []);
@@ -213,7 +255,39 @@ test('Disconnect forgets the token, who may write and open link codes', async ()
 
 test('markdown out, readable text in', () => {
   assert.equal(dc.toDiscord('#### Deep\n**bold**'), '**Deep**\n**bold**');
+  assert.equal(dc.toDiscord('Write `![alt](https://example.com/a.png)` in Markdown'), 'Write `![alt](https://example.com/a.png)` in Markdown');
+  assert.equal(dc.toDiscord('#### **Summary**'), '**Summary**');
   assert.equal(dc.fromDiscord(`hi <@${ADA}> and <@!${ZED}>`, { [ADA]: 'Ada Lovelace' }), `hi @Ada Lovelace and @${ZED}`);
   assert.ok(dc.isBotToken(TOKEN));
   assert.ok(!dc.isBotToken('xoxb-1'));
+});
+
+test('heartbeat interval starts after initial jitter so high jitter does not double-beat and drop', async () => {
+  const realRandom = Math.random;
+  Math.random = () => 0.95;
+  try {
+    await dc.setToken(null, TOKEN);
+    await until('gateway socket open', () => !!sock && sock.readyState === 1, 3000);
+    const beatTimes: number[] = [];
+    const origListeners = sock!.listeners('message');
+    sock!.removeAllListeners('message');
+    sock!.on('message', (m) => {
+      const f = JSON.parse(String(m)) as { op: number };
+      if (f.op === 1) {
+        beatTimes.push(Date.now());
+        setTimeout(() => {
+          if (sock && sock.readyState === 1) sock.send(JSON.stringify({ op: 11 }));
+        }, 25);
+        return;
+      }
+      for (const fn of origListeners) (fn as (d: unknown) => void)(m);
+    });
+    sock!.send(JSON.stringify({ op: 10, d: { heartbeat_interval: 80 } }));
+    await until('two heartbeats sent', () => beatTimes.length >= 2, 1000);
+    assert.ok(beatTimes[1] - beatTimes[0] >= 55, `expected >= 55ms between beats, got ${beatTimes[1] - beatTimes[0]}ms`);
+    assert.equal(sock!.readyState, 1);
+  } finally {
+    Math.random = realRandom;
+    dc.discordUnlink(null);
+  }
 });

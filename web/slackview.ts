@@ -1,3 +1,6 @@
+import type { SlackView } from "../kit/lib/slackview.mjs";
+import { rankBy, terms } from "./search.ts";
+
 // Slack's message format for the Inbox's Slack view (docs/inbox.md, "Reading Slack"; pure, tested in slackview.test.ts).
 // Slack sends "mrkdwn": *bold*, _italic_, ~strike~, `code`, ```code blocks```, "> " quotes, and its own <…> entities
 // for mentions (<@U1>), channels (<#C1|general>), @here, user groups, dates and links (<https://x|label>), with
@@ -11,7 +14,7 @@ export type Inline =
   | { k: "user"; id: string; label?: string }
   | { k: "channel"; id: string; name?: string }
   | { k: "special"; label: string }
-  | { k: "emoji"; name: string; skin?: number };
+  | { k: "emoji"; name: string; skin?: number; /** as written, shown when no emoji has the name */ text: string };
 export type Block = { k: "p"; kids: Inline[] } | { k: "pre"; text: string } | { k: "quote"; kids: Block[] };
 
 const unescape = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -20,7 +23,8 @@ const SAFE_LINK = /^(https?:|mailto:)/i;
 /** One <…> entity of Slack's format. */
 export function entity(body: string): Inline {
   const [head, ...rest] = body.split("|");
-  const label = rest.length ? unescape(rest.join("|")) : undefined;
+  const rawLabel = rest.length ? rest.join("|") : undefined;
+  const label = rawLabel !== undefined ? unescape(rawLabel) : undefined;
   if (head.startsWith("@")) return { k: "user", id: head.slice(1), ...(label ? { label: label.replace(/^@/, "") } : {}) };
   if (head.startsWith("#")) return { k: "channel", id: head.slice(1), ...(label ? { name: label } : {}) };
   if (head.startsWith("!")) {
@@ -31,7 +35,7 @@ export function entity(body: string): Inline {
     return { k: "text", text: label ?? `@${what}` };
   }
   const href = unescape(head);
-  if (SAFE_LINK.test(href)) return { k: "link", href, kids: label ? inline(label, true) : [{ k: "text", text: href.replace(/^mailto:/i, "") }] };
+  if (SAFE_LINK.test(href)) return { k: "link", href, kids: rawLabel ? inline(rawLabel, true) : [{ k: "text", text: href.replace(/^mailto:/i, "") }] };
   return { k: "text", text: label ?? href };
 }
 
@@ -49,12 +53,14 @@ const TOKENS: [Inline["k"] | "ent", RegExp][] = [
 /** Inline text → nodes. `escaped`: the text is still in Slack's escaped form (it always is, except link labels). */
 export function inline(text: string, escaped = true): Inline[] {
   const out: Inline[] = [];
-  const push = (t: string) => {
-    if (!t) return;
-    const s = escaped ? unescape(t) : t;
+  const pushRaw = (s: string) => {
+    if (!s) return;
     const last = out.at(-1);
     if (last?.k === "text") last.text += s;
     else out.push({ k: "text", text: s });
+  };
+  const push = (t: string) => {
+    if (t) pushRaw(escaped ? unescape(t) : t);
   };
   let rest = text;
   for (let guard = 0; rest && guard < 5000; guard++) {
@@ -68,10 +74,10 @@ export function inline(text: string, escaped = true): Inline[] {
     push(rest.slice(0, m.index));
     if (k === "ent") {
       const e = entity(m[1]);
-      if (e.k === "text") push(e.text);
+      if (e.k === "text") pushRaw(e.text);
       else out.push(e);
     } else if (k === "code") out.push({ k: "code", text: codeText(m[1]) });
-    else if (k === "emoji") out.push({ k: "emoji", name: m[1].toLowerCase(), ...(m[2] ? { skin: Number(m[2]) } : {}) });
+    else if (k === "emoji") out.push({ k: "emoji", name: m[1].toLowerCase(), ...(m[2] ? { skin: Number(m[2]) } : {}), text: m[0] });
     else out.push({ k: k as "b" | "i" | "s", kids: inline(m[1], escaped) });
     rest = rest.slice(m.index + m[0].length);
   }
@@ -100,10 +106,10 @@ export function parseMrkdwn(text: string): Block[] {
 
 function lines(src: string): Block[] {
   const out: Block[] = [];
-  const tri = src.indexOf("&gt;&gt;&gt;");
-  if (tri >= 0 && (tri === 0 || src[tri - 1] === "\n")) {
-    out.push(...lines(src.slice(0, tri)));
-    const q = lines(src.slice(tri + 12).replace(/^\s*\n?/, ""));
+  const tri = /(?:^|\n)&gt;&gt;&gt;/.exec(src);
+  if (tri) {
+    out.push(...lines(src.slice(0, tri.index)));
+    const q = lines(src.slice(tri.index + tri[0].length).replace(/^\s*\n?/, ""));
     if (q.length) out.push({ k: "quote", kids: q });
     return out;
   }
@@ -185,26 +191,23 @@ export const QUICK_REACTIONS = ["white_check_mark", "eyes", "raised_hands", "+1"
 /** Emoji whose name matches what the person typed: name starts first, then words inside, then anywhere; the
  *  workspace's own emoji among them. At most `limit`. */
 export function searchEmoji(map: Record<string, string> | null, custom: Record<string, string>, q: string, limit = 40): string[] {
-  const s = q.trim().toLowerCase().replace(/^:|:$/g, "");
-  const names = [...Object.keys(custom), ...Object.keys(map ?? {})].filter((n) => !n.startsWith("skin-tone-"));
-  if (!s) return QUICK_REACTIONS.slice(0, limit);
-  const seen = new Set<string>();
-  const out: string[] = [];
-  const take = (ok: (n: string) => boolean) => {
-    for (const n of names) {
-      if (out.length >= limit) return;
-      if (!seen.has(n) && ok(n)) seen.add(n), out.push(n);
-    }
-  };
-  take((n) => n.startsWith(s));
-  take((n) => n.split(/[_-]/).some((w) => w.startsWith(s)));
-  take((n) => n.includes(s));
-  return out;
+  const query = q.trim().replace(/^:|:$/g, "");
+  if (!terms(query).length) return QUICK_REACTIONS.slice(0, limit);
+  const names = [...new Set([...Object.keys(custom), ...Object.keys(map ?? {})])].filter((n) => !n.startsWith("skin-tone-"));
+  return rankBy(names, query, (name) => [name, name.replace(/[_-]/g, " ")]).slice(0, limit);
 }
 
 // ---- Compose (the reply box of a Slack conversation, SlackCompose.tsx) ----
 
 export type Member = { id: string; name: string; full?: string; avatar?: string };
+
+/** Offer and resolve the same people, with conversation members first when names collide. */
+export function mentionPool(view: SlackView | null, members: Member[] | null): Member[] {
+  const here = Object.entries(view?.people ?? {})
+    .filter(([id, p]) => id !== view?.me && !p.bot)
+    .map(([id, p]) => ({ id, name: p.name, full: p.full, avatar: p.avatar }));
+  return [...here, ...(members ?? []).filter((m) => m.id !== view?.me && !here.some((h) => h.id === m.id))];
+}
 
 /** The @word the caret is in: where its @ starts and what is typed after it; null when the caret is not in one. */
 export function mentionQuery(text: string, caret: number): { start: number; q: string } | null {
@@ -236,18 +239,21 @@ export function toSlackText(text: string, people: Member[]): string {
   for (const p of people) for (const n of [p.name, p.full]) if (n && !names.has(n.toLowerCase())) names.set(n.toLowerCase(), p.id);
   const sorted = [...names.keys()].sort((a, b) => b.length - a.length);
   const keep: string[] = [];
-  // Slack's own <…> forms stay as they are; everything else is escaped.
-  let out = text.replace(/<(@[UW][A-Z0-9]+|#[CG][A-Z0-9]+(\|[^<>]*)?|!(here|channel|everyone)|https?:[^<>\s]+)>/g, (all) => `\u0000${keep.push(all) - 1}\u0000`);
-  out = out.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // Match names before escaping the text. Keep Slack markup intact through that final escape.
+  const preserve = (value: string) => `\u0000${keep.push(value) - 1}\u0000`;
+  let out = text.replace(/<(@[UW][A-Z0-9]+|#[CG][A-Z0-9]+(\|[^<>]*)?|!(here|channel|everyone)|https?:[^<>\s]+)>/g, preserve);
   // The lookbehind reads the text itself, so "@Ana and @Bo" finds both.
+  // Protect only the @ signs in bare URLs so the rest of the URL still gets normal Slack escaping.
+  out = out.replace(/https?:\/\/[^\s<>]+/gi, (url) => url.replace(/@/g, () => `\u0000${keep.push("@") - 1}\u0000`));
   out = out.replace(/(?<![\p{L}\p{N}_@.])@([\p{L}\p{N}][^\n@]{0,80})/gu, (all, rest: string) => {
     const low = rest.toLowerCase();
     const hit = sorted.find((n) => low.startsWith(n) && !/[\p{L}\p{N}_]/u.test(rest.charAt(n.length)));
-    if (hit) return `<@${names.get(hit)}>${rest.slice(hit.length)}`;
+    if (hit) return preserve(`<@${names.get(hit)}>`) + rest.slice(hit.length);
     const special = /^(here|channel|everyone)(?![\p{L}\p{N}_])/u.exec(low);
-    if (special) return `<!${special[1]}>${rest.slice(special[1].length)}`;
+    if (special) return preserve(`<!${special[1]}>`) + rest.slice(special[1].length);
     return all;
   });
+  out = out.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   // "> " at a line start stays a quote.
   out = out.replace(/(^|\n)&gt; /g, "$1> ");
   return out.replace(/\u0000(\d+)\u0000/g, (_, i: string) => keep[Number(i)]);

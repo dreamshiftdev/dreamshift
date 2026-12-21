@@ -1,4 +1,4 @@
-// "Install what Taskdesk needs" (installer.ts): the pinned GitHub CLI, the checksum check, the progress rules.
+// "Install what Dreamshift needs" (installer.ts): the pinned GitHub CLI, the checksum check, the progress rules.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -136,9 +136,9 @@ test("the main Install leaves Apple's tools out; the item says it is optional", 
   inst.resetInstall();
   const clt = inst.installStatus('darwin').items.find((i) => i.id === 'clt')!;
   assert.equal(clt.optional, true);
-  // Not a Mac here: never "present" (xcode-select is only asked on macOS).
-  assert.equal(clt.state, 'missing');
-  assert.match(clt.about, /^Optional: git for agents/);
+  // Not a Mac: never "present" (xcode-select is only asked on macOS; on a Mac it depends on what is installed).
+  if (process.platform !== 'darwin') assert.equal(clt.state, 'missing');
+  assert.match(clt.about, /^Optional\. Agents need git/);
   assert.deepEqual(inst.installStatus('darwin').items.filter((i) => i.optional).map((i) => i.id), ['cua', 'clt']);
 });
 
@@ -184,5 +184,5 @@ test('the Mac app installs Cua Driver for the tour: request file, then its resul
   // Failed: its error comes through.
   await assert.rejects(inst.installCuaViaApp({ dir: d, now, sleep: async () => { t += 1000; result({ request: asked(), state: 'failed', error: 'checksum' }); } }), /did not install: checksum/);
   // No app picks it up: a clear error once the wait for its answer is over.
-  await assert.rejects(inst.installCuaViaApp({ dir: d, now, sleep: async () => { t += 5000; }, ackMs: 30_000 }), /Open the Taskdesk app/);
+  await assert.rejects(inst.installCuaViaApp({ dir: d, now, sleep: async () => { t += 5000; }, ackMs: 30_000 }), /Open the Dreamshift app/);
 });

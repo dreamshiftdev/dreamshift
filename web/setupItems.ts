@@ -2,7 +2,7 @@
 // the counts, and when the sidebar shows the checklist. The items themselves are coded in server/setupitems.ts.
 import type { SetupChecklist, SetupItemView } from "./api.ts";
 import type { ClientOs } from "./device.ts";
-import { t } from "./i18n.ts";
+import { t, whenAt } from "./i18n.ts";
 
 export const SETUP_ITEMS_EVENT = "taskdesk:setup-items";
 
@@ -45,7 +45,7 @@ export function progress(items: SetupItemView[]): { done: number; total: number;
   return {
     done: counted.filter((i) => i.state === "done").length,
     total: counted.length,
-    open: counted.filter((i) => i.state === "todo").length,
+    open: counted.filter((i) => i.state === "todo" || i.state === "running").length,
     skipped: counted.filter((i) => i.state === "skipped").length,
     declined: items.filter((i) => i.state === "declined").length,
   };
@@ -58,7 +58,8 @@ export function progress(items: SetupItemView[]): { done: number; total: number;
  */
 export function railGroups(items: SetupItemView[]): { open: SetupItemView[]; finished: SetupItemView[] } {
   const shown = items.filter((i) => i.state !== "na");
-  return { open: shown.filter((i) => i.state === "todo"), finished: shown.filter((i) => i.state !== "todo") };
+  const isOpen = (i: SetupItemView) => i.state === "todo" || i.state === "running";
+  return { open: shown.filter(isOpen), finished: shown.filter((i) => !isOpen(i)) };
 }
 
 /** "3 of 8 done · 2 later · 1 not wanted" */
@@ -97,10 +98,16 @@ export function stateLine(i: SetupItemView): string {
   // The detail comes from the server's checks (server/routes/setup.ts): its fixed texts have German, names stay.
   const d = i.detail ? ` · ${t(i.detail)}` : "";
   if (i.state === "done") return `${i.by === "agent" ? t("Done by the setup agent") : i.by === "person" ? t("Done by you") : t("Done")}${d}`;
+  if (i.state === "running") return `${t("Running in background")}${d}`;
   if (i.state === "skipped") return t("Later: skipped for now");
   if (i.state === "declined") return t("Not wanted");
   if (i.state === "na") return `${t("Not available here")}${d}`;
   return i.optional ? t("Optional") : t("To do");
+}
+
+/** A failed Cua Driver install on Windows (server/setupitems.ts `serverCuaState`): why, and when it tries again by itself. */
+export function cuaFailedLine(detail: string, retryAt: number, now = Date.now()): string {
+  return retryAt > now ? `${t(detail)} ${t("Dreamshift tries again on its own: {when}.", { when: whenAt(retryAt, now) })}` : t(detail);
 }
 
 /** The next item to look at after a change: the first open one after `from`, else the first open one. */

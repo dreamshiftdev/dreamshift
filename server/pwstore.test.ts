@@ -1,4 +1,4 @@
-// Taskdesk's own password manager (pwstore.ts): vault levels, sealed fields, the website-login wiring, agent changes.
+// Dreamshift's own password manager (pwstore.ts): vault levels, sealed fields, the website-login wiring, agent changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,6 +11,7 @@ process.env.TASKDESK_SECRETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pw-
 const sl = await import('./sitelogins.ts');
 const sealed = await import('./sealed.ts');
 const pw = await import('./pwstore.ts');
+const { parseImport } = await import('./pwimport.ts');
 const { managerFor, managerOfToken } = await import('./pwmanagers.ts');
 const { readLoginToken } = await import('./tokenstore.ts');
 
@@ -125,7 +126,7 @@ test('a name a connected vault uses already is refused', () => {
   assert.throws(() => pw.createVault(P, { name: 'Work', level: 'free' }), /connected vault/);
 });
 
-test("another manager's vault never takes a Taskdesk vault's name, and the Taskdesk vault keeps working", () => {
+test("another manager's vault never takes a Dreamshift vault's name, and the Dreamshift vault keeps working", () => {
   const v = pw.createVault(P, { name: 'Shared', level: 'free' });
   assert.throws(() => sl.putVault(P, { name: 'Shared', account: 'x', tier: 'free', token: `ops_${'S'.repeat(60)}` }), /already set up/);
   assert.equal(sl.vaultsOf(P).find((x) => x.slug === v.slug)?.manager, 'taskdesk');
@@ -167,7 +168,7 @@ test("an agent's import only adds: an item already there stays as it is", () => 
   assert.equal(pw.revealItem(P, v.slug, pw.itemsOf(P, v.slug)[0].id).password, 'one');
 });
 
-test("the Mac's item-vault sync never takes a Taskdesk vault's name", () => {
+test("the Mac's item-vault sync never takes a Dreamshift vault's name", () => {
   pw.createVault(P, { name: 'Family', level: 'never' });
   assert.ok(!sl.vaultsOf(P).some((x) => x.slug === 'family'), 'a never vault is not a website-login vault');
   sl.syncItemVaults(P, [{ name: 'Family', account: 'x', index: [] }]);
@@ -219,7 +220,7 @@ test('the phone reads and changes a vault itself: its keep copy opens the key, i
   assert.throws(() => pw.setLevel(P, v.slug, 'free'), /Only your phone/);
   assert.equal(pw.setLevel(P, v.slug, 'free', token).level, 'free');
   assert.equal(pw.revealItem(P, v.slug, it.id).password, NEW);
-  // The cases the iPhone's own tests open with CryptoKit (ios/TaskdeskTests/PasswordVaultTests.swift).
+  // The cases the iPhone's own tests open with CryptoKit (ios/DreamshiftTests/PasswordVaultTests.swift).
 });
 
 test('pwfield.cases.json (opened by the iPhone tests): the keep box gives the token, its key opens the field', () => {
@@ -260,4 +261,84 @@ test('a vault key with a leading zero byte still opens (node drops it in getPriv
   const padded = pw._tokenOf(P, v.slug, e.getPrivateKey());
   assert.equal(Buffer.from(JSON.parse(Buffer.from(padded.slice(4), 'base64url').toString()).k, 'base64url').length, 32);
   assert.equal(pw._keyOfToken(padded).vault.slug, v.slug);
+});
+
+test('overviewOf: a keep vault sealed to the old phone key is not on the new phone', () => {
+  const Q = 'dana';
+  const gen = () => { const e = createECDH('prime256v1'); e.generateKeys(); return e.getPublicKey().toString('base64'); };
+  sl.setPhoneKey(Q, gen(), undefined);
+  const bank = pw.createVault(Q, { name: 'Bank', level: 'approval' });
+  sl.setPhoneKey(Q, gen(), undefined, true);
+  pw.resealForPhone(Q);
+  assert.equal(pw.overviewOf(Q).find((v) => v.slug === bank.slug)!.onPhone, false);
+});
+
+test('entries in one file sharing a source key all arrive and re-importing adds no copies', () => {
+  const v = pw.createVault(P, { name: 'Alike', level: 'free' });
+  const items = [
+    { kind: 'login' as const, title: 'App', urls: ['https://app.example.com'], username: 'alice', password: 'pass-1' },
+    { kind: 'login' as const, title: 'App', urls: ['https://app.example.com'], username: 'alice', password: 'pass-2' },
+  ];
+  assert.equal(pw.importItems(P, v.slug, items, 'chrome-csv').added, 2);
+  assert.deepEqual(pw.itemsOf(P, v.slug).map((it) => pw.revealItem(P, v.slug, it.id).password).sort(), ['pass-1', 'pass-2']);
+  assert.equal(pw.importItems(P, v.slug, items, 'chrome-csv').added, 0);
+  assert.equal(pw.itemsOf(P, v.slug).length, 2);
+});
+
+test('re-import and move keep fields the source lacks, while manual clear removes them', () => {
+  const added = { otp: 'JBSWY3DPEHPK3PXP', notes: 'recovery 1111' };
+  const items = [{ kind: 'login' as const, title: 'Shop', urls: [], username: 'alice', password: 'one' }];
+  const v = pw.createVault(P, { name: 'Import again', level: 'free' });
+  pw.importItems(P, v.slug, items, 'chrome-csv');
+  const id = pw.itemsOf(P, v.slug)[0].id;
+  pw.putItem(P, v.slug, { id, ...added, urls: ['https://shop.example.com'], folder: 'Work' });
+  pw.importItems(P, v.slug, [{ ...items[0], password: 'two' }], 'chrome-csv');
+  assert.deepEqual(pw.revealItem(P, v.slug, id), { username: 'alice', password: 'two', ...added });
+  assert.deepEqual([pw.itemsOf(P, v.slug)[0].urls, pw.itemsOf(P, v.slug)[0].folder], [['https://shop.example.com'], 'Work']);
+  pw.putItem(P, v.slug, { id, notes: '' });
+  assert.equal(pw.revealItem(P, v.slug, id).notes, undefined);
+});
+
+test('keep in sync: a password changed in Dreamshift stays until that field changes in the connected vault', async () => {
+  const { _setManager } = await import('./pwmanagers.ts');
+  const meta = { id: 'a'.repeat(26), title: 'Shop', hosts: ['shop.example.com'] };
+  const secrets: Record<string, string> = { username: 'ann', password: 'old' };
+  _setManager('onepassword', { id: 'onepassword', label: '1Password', listItems: async () => [meta], getItem: async () => ({ meta, secrets: { ...secrets } }), listCards: async () => [], getCard: async () => ({ meta: null, secrets: null }) } as never);
+  try {
+    sl.putVault(P, { name: 'Connected', account: 'x', tier: 'free', token: `ops_${'C'.repeat(60)}` });
+    const v = pw.createVault(P, { name: 'Synced', level: 'free' });
+    await pw.copyConnected(P, 'connected', v.slug, true);
+    const id = pw.itemsOf(P, v.slug)[0].id;
+    pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: id, fields: { password: 'new-at-the-site' } });
+    const sync = async (hours: number) => {
+      assert.equal(await pw.syncDue(Date.now() + hours * 3600_000), 1);
+      return pw.revealItem(P, v.slug, id).password;
+    };
+    assert.equal(await sync(7), 'new-at-the-site');
+    assert.equal(pw.itemsOf(P, v.slug)[0].versions, 1);
+    secrets.otp = 'JBSWY3DPEHPK3PXP';
+    assert.equal(await sync(14), 'new-at-the-site');
+    secrets.password = 'newer';
+    assert.equal(await sync(21), 'newer');
+  } finally {
+    _setManager('onepassword', null);
+  }
+});
+
+test('import: a card with a short number (a library card, the last 4 digits) is kept, not dropped', () => {
+  const file = JSON.stringify({ encrypted: false, folders: [], items: [
+    { id: 'c1', type: 3, name: 'Visa', notes: null, fields: [], card: { cardholderName: 'Ann', number: '4111111111111111', expMonth: '4', expYear: '2029', code: '123' } },
+    { id: 'c2', type: 3, name: 'Library card', notes: 'PIN 2468', fields: [], card: { cardholderName: 'Ann', number: '29876543', expMonth: null, expYear: null, code: null } },
+  ] });
+  const r = parseImport('bitwarden_export.json', Buffer.from(file));
+  const v = pw.createVault('', { name: 'Imported', level: 'free' });
+  const done = pw.importItems('', v.slug, r.items, r.format);
+  const lib = pw.itemsOf('', v.slug).find((i) => i.title === 'Library card');
+  assert.ok(lib, `the Library card is gone: ${JSON.stringify(done)}`);
+  assert.equal(lib.kind, 'note');
+  assert.equal(pw.itemsOf('', v.slug).find((i) => i.title === 'Visa')?.kind, 'card');
+  const s = JSON.stringify(pw.revealItem('', v.slug, lib.id));
+  assert.ok(s.includes('29876543') && s.includes('PIN 2468'), s);
+  assert.equal(done.failed, 0);
+  assert.deepEqual(pw.importItems('', v.slug, r.items, r.format), { added: 0, updated: 2, failed: 0 });
 });

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
 import fs from 'node:fs';
-import { proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf } from './dock.ts';
+import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf, fieldTabTarget } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -29,6 +29,18 @@ test('a proposal shows only without open questions; an archived task has no dock
   assert.equal(both.proposal, null);
   assert.equal(both.asks[0].id, q.id);
   assert.deepEqual(dockOf([user('a'), q], false), { asks: [], proposal: null, done: null });
+
+  // A takeover offered to me stays: its owner may archive the task after offering it, and the card is my only way in.
+  const offer = ask('Take over X?', { proposal: { kind: 'takeover', to: 'ben', from: 'ana' } });
+  assert.equal(dockOf([user('a'), q, offer], false, 'ben').proposal?.id, offer.id);
+  assert.equal(dockOf([user('a'), q, offer], false, 'ana').proposal, null);
+  assert.equal(dockOf([user('a'), q, offer], false).proposal, null);
+});
+
+test('a done card closed by Back to Bots is no open card (its button must not stay)', () => {
+  const d = done({ closed: 'Back to Bots' });
+  assert.equal(openDoneOf([user('a'), d]), null);
+  assert.equal(dockOf([user('a'), d], true).done, null);
 });
 
 test('the done card stays through side questions and Explain, and folds on a normal reply or a chosen step', () => {
@@ -41,8 +53,8 @@ test('the done card stays through side questions and Explain, and folds on a nor
   assert.equal(openDoneOf([user('a'), d, user('Now do Y', { hidden: 'rewound' })])?.id, d.id);
   // A system note (a restart) does not fold it.
   assert.equal(openDoneOf([user('a'), d, user('restarted', { by: 'system' })])?.id, d.id);
-  // The person merged another task into this one: Taskdesk's handover note moves the work on like their message.
-  assert.equal(openDoneOf([user('a'), d, user('[Taskdesk: the person merged …]', { by: 'system', handover: true })]), null);
+  // The person merged another task into this one: Dreamshift's handover note moves the work on like their message.
+  assert.equal(openDoneOf([user('a'), d, user('[Dreamshift: the person merged …]', { by: 'system', handover: true })]), null);
   // A question in the reply box the agent only answered (the service stamps it `asks`): the done card stays.
   assert.equal(openDoneOf([user('a'), d, user('Why X?', { asks: true }), ev({ kind: 'assistant', text: 'Because.' })])?.id, d.id);
 });
@@ -66,6 +78,15 @@ test('Archive under the last text whenever the agent is idle and no card shows',
   assert.equal(replyArchiveOf(events, dock, { status: 'working', pending: null }, 0), null);
   assert.equal(replyArchiveOf(events, dock, t('ask'), 1), null);
   assert.equal(replyArchiveOf([...events, user('more')], dock, t('reply'), 0), null, 'the last word is the person\'s');
+  // A quiet scheduled run (system prompt + hidden quiet line) after an earlier reply keeps Archive / Back to Bots visible.
+  const afterQuiet = [
+    ...events,
+    user('[scheduled run]', { by: 'system' }),
+    ev({ kind: 'assistant', text: 'Quiet: nothing new', hidden: 'cancelled' }),
+  ];
+  assert.equal(replyArchiveOf(afterQuiet, dockOf(afterQuiet, true), t('reply'), 0), said.id);
+  const afterOrch = [...events, user('Continue', { by: 'orchestrator' })];
+  assert.equal(replyArchiveOf(afterOrch, dockOf(afterOrch, true), t('reply'), 0), said.id);
   // A reply that asks the person something ("Which demo do you mean?") still gets Archive: the person may just end it.
   const asking = [user('Try the demo'), ev({ kind: 'assistant', text: 'Which demo do you mean?' })];
   assert.equal(replyArchiveOf(asking, dockOf(asking, true), t('reply'), 0), asking[1].id);
@@ -85,7 +106,10 @@ test('a new card lets go of the empty reply box, also after a send kept it open 
   // Text the person typed while the agent worked stays where it is.
   assert.equal(letGoOfBox(open(sent), open(next), 'half a sentence'), false);
   assert.equal(letGoOfBox(open(sent), open(next), '  \n'), true, 'blank text is no text');
-  // The same card staying open (an Explain, a question with Q) or a card going away: nothing to do.
+  // A voice message being recorded (or still written down) holds the box like typed text: the card never takes it.
+  assert.equal(letGoOfBox(open(sent), open(next), '', true), false, 'a card must never close the box of a recording');
+  assert.equal(letGoOfBox(open([first]), open(next), '', true), false, 'nor a card that replaces the open one');
+  // The same card staying open (an Explain, a question the agent only answers) or a card going away: nothing to do.
   assert.equal(letGoOfBox(open(next), open(next), ''), false);
   assert.equal(letGoOfBox(open(next), open(sent), ''), false);
   assert.equal(letGoOfBox(null, null, ''), false);
@@ -117,6 +141,9 @@ test('done steps: first plain step on the main row, the rest under More steps, r
   assert.deepEqual(s.remind, [0]);
   assert.deepEqual(s.keys, [1, 2, 3]);
   assert.equal(doneSteps([]).primary, null);
+  assert.equal(s.main, 'step');
+  assert.equal(doneSteps([{ label: 'Later', kind: 'remind', at: '+1w' }]).main, 'remind');
+  assert.equal(doneSteps([]).main, 'archive');
 });
 
 test('labels', () => {
@@ -130,7 +157,7 @@ test('a pick with a note: the reply, then the note on its own paragraph', () => 
   assert.equal(withNote('Use the EU region', undefined), 'Use the EU region');
 });
 
-type FoldCases = { sent: { name: string; card: string; n: number; events: unknown[] }[]; folded: { name: string; card: string; sent: number; fold: string | null; opened: { id: string; n: number } | null; folded: boolean }[] };
+type FoldCases = { line: { name: string; card: unknown; answer: { picked: number[]; note: string } | null; line: unknown }[]; sent: { name: string; card: string; n: number; events: unknown[] }[]; folded: { name: string; card: string; sent: number; fold: string | null; opened: { id: string; n: number } | null; folded: boolean }[] };
 const cases = JSON.parse(fs.readFileSync(new URL('./cardfold.cases.json', import.meta.url), 'utf8')) as FoldCases;
 
 test('the open card folds to its line once the person sends something while it stays open (cardfold.cases.json)', () => {
@@ -139,7 +166,17 @@ test('the open card folds to its line once the person sends something while it s
   assert.deepEqual(NO_FOLD, { fold: null, opened: null });
   assert.equal(foldLineText(done({ summary: '**Shipped** the fix.\n\nMore text.' }) as never), 'Done · Shipped the fix.');
   assert.equal(foldLineText(ask('Which `region`?') as never), 'Which region?');
-  assert.equal(foldLineText(ask('Merge with X?', { proposal: { kind: 'merge' } }) as never), 'Taskdesk suggests · Merge with X?');
+  assert.equal(foldLineText(ask('Merge with X?', { proposal: { kind: 'merge' } }) as never), 'Dreamshift suggests · Merge with X?');
+  assert.equal(foldLineText(ask('Sign in anyway?', { proposal: { kind: 'risky-login' } }) as never), 'Dreamshift warns · Sign in anyway?');
+});
+
+test("the open card's folded line keeps the underscores of names, and a # or > inside the text", () => {
+  assert.equal(foldLineText(done({ summary: 'Fixed the `parse_date` helper in date_utils.ts.\n\n3 tests fixed.' }) as never), 'Done · Fixed the parse_date helper in date_utils.ts.');
+  assert.equal(foldLineText(ask('Should I rename `user_id` to `account_id` in MAX_RETRIES?') as never), 'Should I rename user_id to account_id in MAX_RETRIES?');
+  assert.equal(foldLineText(ask('#4512 is merged: close it if a > b?') as never), '#4512 is merged: close it if a > b?');
+  // The marks still go: emphasis, and a heading's # or a quote's > at the start of a line.
+  assert.equal(foldLineText(done({ summary: '## _Shipped_ the __fix__\n\nMore text.' }) as never), 'Done · Shipped the fix');
+  assert.equal(foldLineText(ask('> **Sign in** again?') as never), 'Sign in again?');
 });
 
 test('an answered card shows what the person picked and their note, or what they wrote', () => {
@@ -162,6 +199,11 @@ test('an answered card shows what the person picked and their note, or what they
   assert.deepEqual(a.q, { evId: 'u', text: 'Send', picked: [0], note: '' });
   assert.equal(a.q2, undefined, 'a closed card has no answer');
   assert.deepEqual(a.q3, { evId: 'u3', text: 'Wait for Bob', picked: [], note: '' }, 'an Explain click is no answer');
+  const byTd = cardAnswers([
+    { id: 'o', at: 1, kind: 'ask', question: 'Name it?', options: opts, links: [], commands: [], answered: true, byOrchestrator: true },
+    { id: 'u', at: 2, kind: 'user', text: 'Send', by: 'person', mode: 'continue' },
+  ] as ChatEvent[]);
+  assert.equal(byTd.o, undefined, 'a card the orchestrator answered: no later message of the person is its answer');
 });
 
 test('a past done card knows the message that picked its step and the note with it', () => {
@@ -194,15 +236,23 @@ test('a voice message on its way answers the card before it at once: it leaves t
   assert.deepEqual([...answeredBelow([a, user('', { explain: true, voice: { id: 'w', seconds: 1, state: 'pending' } })])], []);
 });
 
+test('a voice message in which nothing was said does not close the done card', () => {
+  const d = done();
+  assert.equal(dockOf([user('a'), d, user('', { voice: { id: 'v', seconds: 1, state: 'empty' } })], true).done?.id, d.id);
+  // A voice message on its way moves on, as it answers a question card before it.
+  assert.equal(dockOf([user('a'), d, user('', { voice: { id: 'v', seconds: 1, state: 'pending' } })], true).done, null);
+  assert.equal(dockOf([user('a'), d, user('more')], true).done, null);
+});
+
 test('any message of the person below an open card takes the card off the screen at once (also Q and side questions)', () => {
   const a = ask('Hosting: what next?', { options: [{ label: 'Hetzner' }, { label: 'OVH' }] });
-  // Sent without the card's id (a question with Q, no focused card), the service has not marked it yet.
+  // Sent without the card's id (a question the agent only answers, no focused card), the service has not marked it yet.
   for (const m of [user('What does OVH cost?', { mode: 'wait' }), user('Something else first'), user('typed', { local: true })]) {
     assert.deepEqual(dockOf([a, m], true).asks, [], m.id);
     assert.deepEqual([...answeredBelow([a, m])], [a.id]);
   }
-  // Taskdesk's own messages, an agent's, and an Explain click keep it.
-  for (const m of [user('run', { by: 'system' }), user('go on', { by: 'orchestrator' }), user('from a Bot', { by: 'agent' }), user('?', { explain: true })])
+  // Dreamshift's own messages (also another task's agent's note) and an Explain click keep it.
+  for (const m of [user('run', { by: 'system' }), user('go on', { by: 'orchestrator' }), user('?', { explain: true })])
     assert.equal(dockOf([a, m], true).asks[0]?.id, a.id, m.id);
   // A card the agent puts up again after the message is open.
   const again = ask('Hosting: what next?');
@@ -252,4 +302,23 @@ test('the answers of a card with several questions close it, though they repeat 
   assert.equal(sideQuestion(card, text), false);
   // A typed question on the same card still keeps it open.
   assert.equal(sideQuestion(card, 'What does the cap cost?'), true);
+});
+
+test('done steps: a reminder that is already set is not offered again', () => {
+  const steps = [{ label: 'Later', kind: 'remind' as const, at: '+1d' }, { label: 'Soon', kind: 'remind' as const, at: '+1h' }];
+  assert.deepEqual(doneSteps(steps, [0]).remind, [1]);
+  assert.equal(doneSteps(steps, [0, 1]).main, 'archive');
+});
+
+test('a folded card shows its icon, title and answer on one line (cardfold.cases.json "line")', () => {
+  for (const c of cases.line) assert.deepEqual(foldLine(c.card as never, c.answer), c.line, c.name);
+});
+
+test('Tab in a card form field goes to the next field, Shift+Tab to the previous; at the ends the page goes on (#5733)', () => {
+  assert.equal(fieldTabTarget(0, 3, false), 1);
+  assert.equal(fieldTabTarget(1, 3, false), 2);
+  assert.equal(fieldTabTarget(2, 3, false), null);
+  assert.equal(fieldTabTarget(2, 3, true), 1);
+  assert.equal(fieldTabTarget(0, 3, true), null);
+  assert.equal(fieldTabTarget(0, 1, false), null);
 });

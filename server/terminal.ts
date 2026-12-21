@@ -20,8 +20,12 @@ type Term = {
   /** Multiplayer: the person it runs as and its systemd unit. */
   person: string | null;
   unit: string | null;
+  /** Opened by the person's own click (not an agent's call): its processes call the API as the person (localcaller.ts). */
+  byPerson: boolean;
   proc: pty.IPty;
   buffer: string;
+  // Only for a terminal newly opened by the phone, never a web or provider sign-in terminal.
+  phone?: { token: string; secret: boolean; hide: boolean };
   exitCode: number | null;
   sockets: Set<WebSocket>;
   /** Runs out while no client is attached: then the terminal is killed. */
@@ -49,11 +53,43 @@ function armIdle(term: Term) {
 // On the Mac the CLI reads the Keychain.
 export const shellEnv = () => cleanEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', ...(isServer() ? claudeLoginEnv() : {}) });
 
-/** Start a shell, or run one command in an interactive shell (the terminal closes when it exits). */
+/** The shell a terminal runs: Windows has no /bin/zsh (cmd.exe, ComSpec), a systemd service has no SHELL (bash on a
+ *  server), else the person's own login shell. */
+export const terminalShell = (): string =>
+  process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || (isServer() ? '/bin/bash' : '/bin/zsh');
+
+/** What that shell runs `command` with: `-lic` for a POSIX login shell; cmd.exe takes one command line instead
+ *  (`/d /s /c`), and strips the first and last quote of what follows it, so a command that starts quoted is wrapped
+ *  once more (a kit command line does: kitcmd.ts `kitCommandLine`). A string goes to node-pty verbatim as the command
+ *  line; an array it builds itself, which escapes the inner quotes cmd.exe needs (server/terminal.test.ts). */
+export function shellArgs(command: string | undefined): string[] | string {
+  if (process.platform !== 'win32') return command ? ['-lic', command] : ['-l'];
+  if (!command) return [];
+  return `/d /s /c ${command.startsWith('"') ? `"${command}"` : command}`;
+}
+
+/** node-pty on Windows stops a ConPTY's worker thread only when the pty is killed, never when its process ended by
+ *  itself: every sign-in, card command or shell that ran to the end would leave a thread behind, and a process (the
+ *  service, `node --test`) that never exits. Dispose what the pty's agent still holds — its own field, guarded, and
+ *  only where there is one. */
+function releasePty(proc: pty.IPty): void {
+  if (process.platform !== 'win32') return;
+  try {
+    (proc as unknown as { _agent?: { _conoutSocketWorker?: { dispose?: () => void } } })._agent?._conoutSocketWorker?.dispose?.();
+  } catch {
+    // another node-pty layout: nothing of ours to release
+  }
+}
+
+/** Start a shell, or run one command in an interactive shell (the terminal closes when it exits). `person`: the
+ *  person opened it (their click, not an agent's call); only then do its processes call the API as the person. */
 export function openTerminal(opts: {
   cwd: string;
   taskId?: string;
   command?: string;
+  person?: boolean;
+  /** Shared server: another sign-in of Codex or Antigravity for this terminal (the wrapper's --account). */
+  account?: string;
   onExit?: (code: number, output: string) => void;
 }): string {
   const id = randomUUID().slice(0, 8);
@@ -64,21 +100,21 @@ export function openTerminal(opts: {
     person = terminalPerson(opts.taskId);
     unit = `td-term-${id}`;
     // The wrapper runs `bash -l` with these arguments; it sets HOME, PATH and the rest itself.
-    const cmd = runAsCommand(person, 'pty', opts.command ? ['-i', '-c', opts.command] : [], { cwd: opts.cwd, env: { TERM: 'xterm-256color', COLUMNS: '100', LINES: '24' }, unit, ...(opts.taskId ? { tmp: tmpKeyForTask(opts.taskId) } : {}) });
+    const cmd = runAsCommand(person, 'pty', opts.command ? ['-i', '-c', opts.command] : [], { cwd: opts.cwd, env: { TERM: 'xterm-256color', COLUMNS: '100', LINES: '24' }, unit, ...(opts.taskId ? { tmp: tmpKeyForTask(opts.taskId) } : {}), ...(opts.account ? { account: opts.account } : {}) });
     proc = pty.spawn(cmd.file, cmd.args, { name: 'xterm-256color', cols: 100, rows: 24, cwd: '/', env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: process.env.LANG || 'C.UTF-8', TERM: 'xterm-256color' } });
   } else {
-    // A systemd service has no SHELL: bash on a server.
-    const shell = process.env.SHELL || (isServer() ? '/bin/bash' : '/bin/zsh');
-    const args = opts.command ? ['-lic', opts.command] : ['-l'];
-    proc = pty.spawn(shell, args, { name: 'xterm-256color', cols: 100, rows: 24, cwd: opts.cwd, env: shellEnv() });
+    proc = pty.spawn(terminalShell(), shellArgs(opts.command), { name: 'xterm-256color', cols: 100, rows: 24, cwd: opts.cwd, env: shellEnv() });
   }
-  const term: Term = { id, taskId: opts.taskId ?? null, person: person?.id ?? null, unit, proc, buffer: '', exitCode: null, sockets: new Set(), idle: null, onExit: opts.onExit };
+  const term: Term = { id, taskId: opts.taskId ?? null, person: person?.id ?? null, unit, byPerson: opts.person === true, proc, buffer: '', exitCode: null, sockets: new Set(), idle: null, onExit: opts.onExit };
   if (opts.command) term.buffer = `\x1b[2m$ ${opts.command}\x1b[0m\r\n`;
   proc.onData((d) => {
+    // After typing a secret, even an echoing program must not put it in scrollback or the command result.
+    if (term.phone?.hide) return;
     term.buffer = (term.buffer + d).slice(-MAX_BUFFER);
     for (const s of term.sockets) s.send(JSON.stringify({ type: 'data', data: d }));
   });
   proc.onExit(({ exitCode }) => {
+    releasePty(proc);
     term.exitCode = exitCode;
     armIdle(term);
     const note = `\r\n\x1b[2m[exited with code ${exitCode}]\x1b[0m\r\n`;
@@ -92,9 +128,22 @@ export function openTerminal(opts: {
   return term.id;
 }
 
+export const MAX_COLS = 500;
+export const MAX_ROWS = 200;
+
+/** Validate and clamp terminal resize dimensions to finite positive integers within safe PTY bounds. */
+export function clampResize(cols: unknown, rows: unknown): { cols: number; rows: number } | null {
+  if (typeof cols !== 'number' || typeof rows !== 'number') return null;
+  if (!Number.isFinite(cols) || !Number.isFinite(rows)) return null;
+  const c = Math.floor(cols);
+  const r = Math.floor(rows);
+  if (c < 1 || r < 1) return null;
+  return { cols: Math.min(c, MAX_COLS), rows: Math.min(r, MAX_ROWS) };
+}
+
 export function attachTerminal(id: string, ws: WebSocket) {
   const term = terms.get(id);
-  if (!term) {
+  if (!term || term.phone) {
     ws.send(JSON.stringify({ type: 'data', data: '\x1b[2m[terminal not found]\x1b[0m\r\n' }));
     ws.close();
     return;
@@ -109,7 +158,10 @@ export function attachTerminal(id: string, ws: WebSocket) {
       if (term.exitCode !== null) return;
       if (msg.type === 'stop') killTerminal(id);
       else if (msg.type === 'input') term.proc.write(msg.data);
-      else if (msg.type === 'resize' && msg.cols > 0 && msg.rows > 0) term.proc.resize(msg.cols, msg.rows);
+      else if (msg.type === 'resize') {
+        const size = clampResize(msg.cols, msg.rows);
+        if (size) term.proc.resize(size.cols, size.rows);
+      }
     } catch {
       // ignore bad frames
     }
@@ -118,6 +170,47 @@ export function attachTerminal(id: string, ws: WebSocket) {
     term.sockets.delete(ws);
     armIdle(term);
   });
+}
+
+/** Open a phone session. The token stays in request bodies, never a URL, chat event, or log. */
+export function phoneSession(id: string, secret: boolean) {
+  const term = terms.get(id);
+  if (!term?.byPerson || !term.taskId || term.phone || term.sockets.size) throw new Error('Invalid terminal');
+  term.phone = { token: randomUUID(), secret, hide: false };
+  return { token: term.phone.token, secret };
+}
+
+/** The route checks the current task permissions too. After a handover even a valid key cannot reach the old owner. */
+export function phoneIO(person: string | null, taskId: string, token: unknown, input?: string | null) {
+  if (typeof token !== 'string' || !token) return null;
+  const term = [...terms.values()].find(t => t.taskId === taskId && t.person === person && t.phone?.token === token);
+  if (!term?.phone) return null;
+  armIdle(term);
+  if (input === undefined) return { output: plainTail(term.buffer, 32000), exitCode: term.exitCode };
+  if (input === null) killTerminal(term.id);
+  else {
+    if (term.exitCode !== null) return null;
+    if (term.phone.secret) term.phone.hide = true;
+    term.proc.write(input);
+  }
+  return { ok: true };
+}
+
+/** A terminal's output so far and whether it ended, for a reader without a WebSocket (the phone app's GitHub sign-in,
+ *  routes/setup.ts; the caller checks `canAttachTerminal` first). null: no such terminal. */
+export function terminalOutput(id: string): { output: string; exitCode: number | null } | null {
+  const term = terms.get(id);
+  if (!term || term.phone) return null;
+  return { output: term.buffer, exitCode: term.exitCode };
+}
+
+/** Types into a running terminal, for a reader without a WebSocket (the phone apps' provider sign-in sends the code
+ *  Google shows, routes/accounts.ts; the caller checks who may). false: no such terminal, or it ended. */
+export function writeTerminal(id: string, data: string): boolean {
+  const term = terms.get(id);
+  if (!term || term.phone || term.exitCode !== null) return false;
+  term.proc.write(data);
+  return true;
 }
 
 export function killTerminal(id: string) {
@@ -150,7 +243,7 @@ onChange((msg) => {
 });
 
 /** A terminal's output so far (with colour codes), for a flow that reads a code from it (movedsignin.ts); null when gone. */
-export const terminalBuffer = (id: string): string | null => terms.get(id)?.buffer ?? null;
+export const terminalBuffer = (id: string): string | null => terms.get(id)?.phone ? null : terms.get(id)?.buffer ?? null;
 
 /** Multiplayer: who a terminal runs as. The task's owner (also when a teammate opens it), else the person in scope. */
 function terminalPerson(taskId?: string): Person {
@@ -160,6 +253,12 @@ function terminalPerson(taskId?: string): Person {
   return person;
 }
 
+/** Shell pids of the running terminals the person opened (localcaller.ts: the API's callers below them are the person). */
+export const personTerminalPids = (): Set<number> => new Set([...terms.values()].filter((t) => t.byPerson && t.exitCode === null).map((t) => t.proc.pid));
+
+/** Did the person open this terminal? An agent may not attach to (type into) one of these. */
+export const isPersonTerminal = (id: string): boolean => terms.get(id)?.byPerson === true;
+
 /** The person a terminal runs as (multiplayer), null in single-user mode or for an unknown id. */
 export const terminalOwner = (id: string): string | null => terms.get(id)?.person ?? null;
 
@@ -168,8 +267,8 @@ export function plainTail(output: string, maxChars = 2000): string {
   const plain = output
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strip ANSI escapes
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip OSC sequences
-    .replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip OSC sequences, each up to its own end (BEL or ESC \)
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
     .replace(/\r/g, '');
   return plain.length > maxChars ? plain.slice(-maxChars) : plain;
 }

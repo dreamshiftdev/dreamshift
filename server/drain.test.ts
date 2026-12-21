@@ -4,6 +4,7 @@
 // that speaks the SDK's stream-json (no root, no systemd, no Claude).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -91,10 +92,6 @@ const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (what: string, ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
-  assert.fail(`timed out: ${what}`);
-};
 const events = (unit: string) => (fs.existsSync(path.join(log, `${unit}.events`)) ? fs.readFileSync(path.join(log, `${unit}.events`), 'utf8').trim().split('\n') : []);
 const stops = () => (fs.existsSync(path.join(log, 'stop')) ? fs.readFileSync(path.join(log, 'stop'), 'utf8').trim().split('\n') : []);
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
@@ -130,7 +127,9 @@ test('drain: ends sessions after their tool call, cuts off one past the limit, k
   // A message for a task without a session while the service stops: it waits for the start.
   await send(idle.id, 'later please', 'continue', 'person', undefined, { person: 'sam' });
   assert.ok(!fs.existsSync(path.join(log, `${unitForTask(idle.id)}.pid`)), 'no new session starts');
-  assert.deepEqual(store.getTask(idle.id)!.queue, [{ text: 'later please', mode: 'continue' }]);
+  // With its chat row, so the turn after the start marks it queued and then read.
+  const later = store.getEvents(idle.id).findLast((e) => e.kind === 'user')!;
+  assert.deepEqual(store.getTask(idle.id)!.queue, [{ text: 'later please', mode: 'continue', evIds: [later.id] }]);
   assert.equal(store.getTask(idle.id)!.busy, true);
 
   // An option click on a question card while the service stops: the card is answered now (it does not stay open

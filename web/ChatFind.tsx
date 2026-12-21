@@ -5,7 +5,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
-import { OPEN_FIND, findCount, matchesIn, stepMatch } from "./find.ts";
+import { useOwns } from "./chatowner.ts";
+import { IconButton, Shimmer } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { OPEN_FIND, findCount, keepMatch, matchRanges, stepMatch } from "./find.ts";
 
 const ALL = "taskdesk-find";
 const NOW = "taskdesk-find-now";
@@ -14,22 +17,25 @@ type HL = { set(name: string, h: unknown): void; delete(name: string): void };
 const highlights = (): HL | null => (globalThis.CSS as unknown as { highlights?: HL } | undefined)?.highlights ?? null;
 const Highlight = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
 
+const SKIP = "script,style,textarea,input,.chat-find";
+/** How long new events wait before the matches are found again: a busy agent sent one every few ms, and each search
+ *  walked the whole drawn chat and made every match again (~150 ms per event with 3,400 matches). */
+const REFIND_MS = 400;
+
 /** Every match of `query` in the text under `root`, as DOM ranges in reading order. */
 function rangesIn(root: HTMLElement, query: string): Range[] {
   const out: Range[] = [];
-  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => {
-      const p = n.parentElement;
-      if (!p || p.closest("script,style,textarea,input,.chat-find")) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    },
+  // Elements too, so a part that is not searched is skipped whole (one test per element, not a `closest` per text).
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) =>
+      n.nodeType !== Node.ELEMENT_NODE ? NodeFilter.FILTER_ACCEPT : (n as Element).matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP,
   });
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const text = n.nodeValue ?? "";
-    for (const i of matchesIn(text, query)) {
+    for (const [start, end] of matchRanges(text, query)) {
       const r = document.createRange();
-      r.setStart(n, i);
-      r.setEnd(n, i + query.length);
+      r.setStart(n, start);
+      r.setEnd(n, end);
       out.push(r);
     }
   }
@@ -41,18 +47,33 @@ export function ChatFind(props: {
   scrollRef: RefObject<HTMLDivElement | null>;
   /** Changes when the chat's content changes (new events): the matches are found again. */
   version: unknown;
+  /** True while older pages of the chat are still loading or being drawn into the DOM. */
+  loading?: boolean;
+  /** True when loading older pages failed and some older messages are still missing. */
+  incomplete?: boolean;
+  onRetry?: () => void;
+  /** Called right after jumping to a match so the chat's scroll anchor updates synchronously. */
+  onJump?: () => void;
   onClose: () => void;
 }) {
   const tr = useT();
   const [query, setQuery] = useState("");
-  const [current, setCurrent] = useState(-1);
-  const [ranges, setRanges] = useState<Range[]>([]);
+  const [state, setState] = useState<{
+    ranges: Range[];
+    current: number;
+    query: string;
+    whileLoading: boolean;
+  }>({ ranges: [], current: -1, query: "", whileLoading: !!props.loading });
   const input = useRef<HTMLInputElement>(null);
+  const onJumpRef = useRef(props.onJump);
+  onJumpRef.current = props.onJump;
 
+  const mine = useOwns();
   useEffect(() => {
     input.current?.focus();
     input.current?.select();
     const again = () => {
+      if (!mine()) return;
       input.current?.focus();
       input.current?.select();
     };
@@ -64,13 +85,42 @@ export function ChatFind(props: {
     };
   }, []);
 
-  // Find again when the text or the chat changes; keep the current match where it was, as far as it goes.
+  // Find again when the text changes (at once), when loading finishes (at once, so "No results" never flashes), or
+  // when the chat changes (after REFIND_MS, once for a burst of events). Keep the current match anchored even when
+  // older matches are prepended in front. Only the person's own step or new text scrolls to the match: a new event
+  // must not pull the chat back to it.
+  const goTo = useRef(true);
+  const lastQuery = useRef(query);
+  const lastLoading = useRef(!!props.loading);
   useEffect(() => {
-    const root = props.scrollRef.current;
-    const found = root && query.trim() ? rangesIn(root, query) : [];
-    setRanges(found);
-    setCurrent((c) => (found.length === 0 ? -1 : c < 0 ? found.length - 1 : Math.min(c, found.length - 1)));
-  }, [query, props.version, props.scrollRef]);
+    const loading = !!props.loading;
+    const find = () => {
+      const root = props.scrollRef.current;
+      const found = root && query.trim() ? rangesIn(root, query) : [];
+      setState((prev) => {
+        const current =
+          prev.query === query
+            ? keepMatch(prev.ranges, prev.current, found, (a, b) => a.startContainer === b.startContainer && a.startOffset === b.startOffset)
+            : found.length === 0
+              ? -1
+              : found.length - 1;
+        return { ranges: found, current, query, whileLoading: loading };
+      });
+    };
+    const queryChanged = lastQuery.current !== query;
+    const loadingFinished = lastLoading.current && !loading;
+    lastQuery.current = query;
+    lastLoading.current = loading;
+    if (queryChanged) {
+      goTo.current = true;
+      return find();
+    }
+    if (loadingFinished) return find();
+    const t = window.setTimeout(find, REFIND_MS);
+    return () => clearTimeout(t);
+  }, [query, props.version, props.loading, props.scrollRef]);
+
+  const { ranges, current } = state;
 
   // Mark all matches, mark the current one stronger and bring it into view.
   useEffect(() => {
@@ -83,7 +133,8 @@ export function ChatFind(props: {
       else hl.delete(NOW);
     }
     const now = ranges[current];
-    if (!now) return;
+    if (!now || !goTo.current) return;
+    goTo.current = false;
     const el = now.startContainer.parentElement;
     const folded = el?.closest("details:not([open])");
     if (folded) (folded as HTMLDetailsElement).open = true;
@@ -91,27 +142,46 @@ export function ChatFind(props: {
     const rect = now.getBoundingClientRect();
     if (box && rect.height) {
       const view = box.getBoundingClientRect();
-      if (rect.top < view.top + 60 || rect.bottom > view.bottom - 40)
+      if (rect.top < view.top + 60 || rect.bottom > view.bottom - 40) {
         box.scrollTop += rect.top - view.top - view.height / 3;
-    } else el?.scrollIntoView({ block: "center" });
+        onJumpRef.current?.();
+      }
+    } else if (el) {
+      el.scrollIntoView({ block: "center" });
+      onJumpRef.current?.();
+    }
   }, [ranges, current, props.scrollRef]);
 
-  const step = (s: 1 | -1) => setCurrent((c) => stepMatch(c, ranges.length, s));
-  const count = findCount(current, ranges.length, query);
-  // find.ts gives the English counter ("3 of 12", "No results"); shown in the person's language.
-  const countOf = /^(\d+) of (\d+)$/.exec(count);
-  const shownCount = count === "No results" ? tr("No results") : countOf ? tr("{n} of {count}", { n: countOf[1], count: countOf[2] }) : count;
+  const step = (s: 1 | -1) => {
+    goTo.current = true;
+    setState((prev) => ({ ...prev, current: stepMatch(prev.current, prev.ranges.length, s) }));
+  };
+  const busy = !!props.loading || (query.trim() !== "" && (state.query !== query || state.whileLoading));
+  const count = findCount(current, ranges.length, query, busy);
+  // find.ts gives the English counter ("3 of 12", "3 of 12…", "Searching…", "Loading…", "No results"); shown in the person's language.
+  const countOf = /^(\d+) of (\d+)(…)?$/.exec(count);
+  const shownCount =
+    count === "No results"
+      ? tr("No results")
+      : count === "Searching…"
+        ? tr("Searching…")
+        : count === "Loading…"
+          ? tr("Loading…")
+          : countOf
+            ? `${tr("{n} of {count}", { n: countOf[1], count: countOf[2] })}${countOf[3] ?? ""}`
+            : count;
 
   return (
     <div className="chat-find" role="search">
       <span className="chat-find-icon">
         <I.search />
       </span>
-      <input
+      <Input
+        bare
         ref={input}
         value={query}
-        placeholder={tr("Find in this task")}
-        aria-label={tr("Find in this task")}
+        placeholder={tr("Find in this chat")}
+        aria-label={tr("Find in this chat")}
         spellCheck={false}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
@@ -129,20 +199,27 @@ export function ChatFind(props: {
           }
         }}
       />
-      <span className={`chat-find-count${count === "No results" ? " none" : ""}`}>{shownCount}</span>
-      <button className="icon-btn" disabled={!ranges.length} onClick={() => step(-1)} data-tip={tr("Older · ↵")} aria-label={tr("Older match")}>
+      <span className={`chat-find-count${count === "No results" ? " none" : ""}`} role={busy ? "status" : undefined} aria-busy={busy || undefined}>
+        {busy ? <Shimmer>{shownCount}</Shimmer> : shownCount}
+      </span>
+      {props.incomplete && !busy && props.onRetry && (
+        <IconButton onClick={props.onRetry} tip={tr("Earlier messages did not load")} label={tr("Try again")}>
+          <I.refresh />
+        </IconButton>
+      )}
+      <IconButton disabled={!ranges.length} onClick={() => step(-1)} tip={tr("Older · ↵")} label={tr("Older match")}>
         <span className="chat-find-up">
           <I.chevron />
         </span>
-      </button>
-      <button className="icon-btn" disabled={!ranges.length} onClick={() => step(1)} data-tip={tr("Newer · ⇧↵")} aria-label={tr("Newer match")}>
+      </IconButton>
+      <IconButton disabled={!ranges.length} onClick={() => step(1)} tip={tr("Newer · ⇧↵")} label={tr("Newer match")}>
         <span className="chat-find-down">
           <I.chevron />
         </span>
-      </button>
-      <button className="icon-btn" onClick={props.onClose} data-tip={tr("Close · esc")} aria-label={tr("Close find")}>
+      </IconButton>
+      <IconButton onClick={props.onClose} tip={tr("Close · esc")} label={tr("Close find")}>
         <I.close />
-      </button>
+      </IconButton>
     </div>
   );
 }

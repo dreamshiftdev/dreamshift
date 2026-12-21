@@ -1,25 +1,27 @@
 // Care: every install keeps itself healthy in the background (docs/care.md). One process per person, managed in
-// Settings › Care:
+// Settings › Maintenance:
 //   1. Detect: what fails goes into the person's failure log (<data>/care/<person>.json): a scheduled run that ends
-//      with `Failed:`, a gate that errors or times out, a job Taskdesk paused, a stuck Bot, a turn that ended in an
+//      with `Failed:`, a gate that errors or times out, a job Dreamshift paused, a stuck Bot, a turn that ended in an
 //      error. GET /api/care reads it.
 //   2. Repair at once: the first failure of a scheduled job (per job and day) starts a repair turn in that task
 //      (`startRepairs` in runner.ts, `careRepairPrompt`), no card. Setting `careRepair`, on by default.
 //   3. Nightly care: the nightly retro job (retro.ts) also checks updates, sweeps the failure log and reports
 //      upstream (`careNightlyNote`, added when the run starts).
-//   4. Upstream reports: failures whose cause is in Taskdesk itself become a GitHub issue in the Taskdesk repo
-//      (setting `careReports`: `issue` by default, `issue+pr`, `off`); without a GitHub login the private report
+//   4. Upstream reports: failures whose cause is in Dreamshift itself become a GitHub issue in the Dreamshift repo
+//      (setting `careReports`: `issue` by default, or `off`); without a GitHub login the private report
 //      endpoint (bugreport.ts). Masked like every bug report.
 // The pure parts are tested in care.test.ts.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 
-export type CareReports = 'issue' | 'issue+pr' | 'off';
-export const CARE_REPORTS: CareReports[] = ['issue', 'issue+pr', 'off'];
+export type CareReports = 'issue' | 'off';
+// Accept issue+pr from older clients through at least June 2027, as issue-only.
+export const CARE_REPORTS = ['issue', 'issue+pr', 'off'] as const;
 /** The upstream report setting; anything unknown is the default, `issue`. */
-export const careReportsOf = (v: unknown): CareReports => (v === 'issue+pr' || v === 'off' ? v : 'issue');
+export const careReportsOf = (v: unknown): CareReports => (v === 'off' ? v : 'issue');
 
 export type FailureKind = 'run-failed' | 'gate-error' | 'gate-timeout' | 'paused' | 'stuck' | 'turn-error';
 export type Cause = 'taskdesk' | 'own' | 'outside' | 'unknown';
@@ -58,6 +60,8 @@ const MAX = 500;
 const DEDUPE_MS: Record<FailureKind, number> = { 'run-failed': 6 * 3600_000, 'gate-error': 6 * 3600_000, 'gate-timeout': 6 * 3600_000, paused: 6 * 3600_000, stuck: 24 * 3600_000, 'turn-error': 6 * 3600_000 };
 /** A queued repair that found no free moment in this time is dropped (the nightly run sweeps it). */
 export const REPAIR_WAIT_MS = 2 * 3600_000;
+/** Immediate repairs per person and day (each is an agent turn). */
+export const REPAIRS_PER_DAY = 3;
 /** Kinds that start an immediate repair (a scheduled job's own failure). */
 const REPAIRABLE: FailureKind[] = ['run-failed', 'gate-error', 'gate-timeout', 'paused', 'turn-error'];
 
@@ -72,7 +76,8 @@ const sig = (f: Pick<Failure, 'task' | 'job' | 'kind' | 'text'>) => `${f.task}|$
 
 /** Adds a failure (pure): the same one within its window counts up; old rows go. Returns the row. */
 export function addFailure(file: CareFile, input: FailureInput, now = Date.now()): Failure {
-  const text = input.text.trim().slice(0, 2000) || '(no text)';
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const text = clip(input.text.trim(), 2000) || '(no text)';
   const s = sig({ ...input, text });
   const same = file.failures.find((f) => !f.fixedAt && sig(f) === s && now - f.last < DEDUPE_MS[input.kind]);
   if (same) {
@@ -92,7 +97,10 @@ export function addFailure(file: CareFile, input: FailureInput, now = Date.now()
  *  and that job had no repair today. */
 export function wantsRepair(file: CareFile, f: Failure, on: boolean, now = Date.now()): boolean {
   if (!on || !f.job || !REPAIRABLE.includes(f.kind) || f.repair) return false;
-  return file.repairs[`${f.task}:${f.job}`] !== dayOf(now);
+  const today = dayOf(now);
+  // A few a day per person: more failures than that wait for the nightly care run (one turn for all of them).
+  if (Object.values(file.repairs).filter((d) => d === today).length >= REPAIRS_PER_DAY) return false;
+  return file.repairs[`${f.task}:${f.job}`] !== today;
 }
 
 /** Marks a failure's repair as queued (pure; call when wantsRepair said yes). */
@@ -200,7 +208,7 @@ export function patchFailure(file: CareFile, id: string, body: Record<string, un
     if (!['taskdesk', 'own', 'outside', 'unknown'].includes(body.cause as string)) return 'cause must be taskdesk, own, outside or unknown';
     f.cause = body.cause as Cause;
   }
-  if (typeof body.note === 'string') f.note = body.note.trim().slice(0, 500);
+  if (typeof body.note === 'string') f.note = clip(body.note.trim(), 500);
   if (body.fixed === true) f.fixedAt = f.fixedAt ?? now;
   if (body.fixed === false) delete f.fixedAt;
   const r = body.report as Record<string, unknown> | undefined;

@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { CdpCaller, CdpMux as CdpMuxT } from './cdpmux.ts';
 import type { ServerBrowser as ServerBrowserT } from './browser.ts';
+import { until } from './testuntil.ts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-tabfreeze-test-'));
 process.env.TASKDESK_DATA = path.join(TMP, 'data');
@@ -63,12 +64,34 @@ test('which tabs freeze: idle web pages only; never a kept, busy, frozen or blan
 
 class FakeChrome extends EventEmitter {
   sent: { method: string; sessionId?: string }[] = [];
+  /** How long Chrome takes to apply a tab switch after it answered (Infinity: never); until then the tab reads hidden. */
+  applyMs = 0;
+  shown: string | null = null;
+  switches: string[] = [];
+  /** Switches that came while one before was not applied yet. */
+  early = 0;
+  private applying = 0;
   send(s: string) {
-    const m = JSON.parse(s) as { id: number; method: string; sessionId?: string };
+    const m = JSON.parse(s) as { id: number; method: string; sessionId?: string; params?: { targetId?: string; frameId?: string; contextId?: number } };
     this.sent.push({ method: m.method, sessionId: m.sessionId });
-    const p = (JSON.parse(s) as { params?: { targetId?: string } }).params;
-    const result = m.method === 'Target.getTargets' ? { targetInfos: ['tab-a', 'tab-b'].map((targetId) => ({ targetId, type: 'page' })) } : m.method === 'Browser.getWindowForTarget' ? { windowId: 1 } : m.method === 'Target.attachToBrowserTarget' ? { sessionId: `browser-${this.sent.length}` } : m.method === 'Target.attachToTarget' ? { sessionId: `s-${p?.targetId}` } : {};
-    setImmediate(() => this.emit('message', JSON.stringify({ id: m.id, result, ...(m.sessionId ? { sessionId: m.sessionId } : {}) })));
+    const p = m.params;
+    const tab = p?.targetId ?? p?.frameId ?? (m.sessionId?.startsWith('s-') ? m.sessionId.slice(2) : undefined);
+    const reply = (body: object) => setImmediate(() => this.emit('message', JSON.stringify({ id: m.id, ...body, ...(m.sessionId ? { sessionId: m.sessionId } : {}) })));
+    if (m.method === 'Target.activateTarget' && p?.targetId) this.activate(p.targetId);
+    const result = m.method === 'Target.getTargets' ? { targetInfos: ['tab-a', 'tab-b'].map((targetId) => ({ targetId, type: 'page' })) } : m.method === 'Browser.getWindowForTarget' ? { windowId: 1 } : m.method === 'Target.attachToBrowserTarget' ? { sessionId: `browser-${this.sent.length}` } : m.method === 'Target.attachToTarget' ? { sessionId: `s-${p?.targetId}` } : m.method === 'Page.createIsolatedWorld' ? { executionContextId: 1 } : m.method === 'Runtime.evaluate' && p?.contextId !== undefined ? { result: { value: this.shown === tab ? 'visible' : 'hidden' } } : {};
+    reply({ result });
+  }
+  private activate(targetId: string) {
+    this.switches.push(targetId);
+    if (this.applying > 0) this.early++;
+    if (this.applyMs === 0) this.shown = targetId;
+    else if (Number.isFinite(this.applyMs)) {
+      this.applying++;
+      setTimeout(() => {
+        this.applying--;
+        this.shown = targetId;
+      }, this.applyMs);
+    }
   }
 }
 
@@ -81,7 +104,7 @@ test('the mux: a message for a frozen tab waits for the thaw, the order stays, o
   const attach = (c: typeof agent, targetId: string) => c.send(JSON.stringify({ id: 100, method: 'Target.attachToTarget', params: { targetId, flatten: true } }));
   attach(agent, 'tab-a');
   attach(agent, 'tab-b');
-  await sleep(20);
+  await until('the agent holds a session of both tabs', () => agent.sessions.has('s-tab-a') && agent.sessions.has('s-tab-b'));
   freezer.sessions.add('s-f');
   mux.targets.set('s-f', 'tab-a');
   let thawed = false;
@@ -95,11 +118,11 @@ test('the mux: a message for a frozen tab waits for the thaw, the order stays, o
   // a frame of tab-a, attached under its session, belongs to tab-a too
   chrome.emit('message', JSON.stringify({ method: 'Target.attachedToTarget', sessionId: 's-tab-a', params: { sessionId: 's-frame', targetInfo: { targetId: 'frame-1', type: 'iframe' } } }));
   assert.equal(mux.tabOf('s-frame'), 'tab-a');
-  await sleep(20);
+  await sleep(20); // allow: the agent's calls must still wait here; the freezer's went out as it was sent
   assert.deepEqual(sent(), ['Page.setWebLifecycleState@s-f'], 'the agent waits for the thaw (also its call on another tab, to keep its order); the freezer does not');
   assert.ok(mux.isFrozen('tab-a'));
   release();
-  await sleep(20);
+  await until("the agent's two calls reached Chrome", () => sent().length >= 3);
   assert.ok(thawed);
   assert.equal(mux.isFrozen('tab-a'), false);
   assert.deepEqual(sent().slice(1), ['Runtime.evaluate@s-tab-a', 'Page.navigate@s-tab-b'], 'then in order');
@@ -108,9 +131,9 @@ test('the mux: a message for a frozen tab waits for the thaw, the order stays, o
   let again = false;
   mux.markFrozen('tab-b', async () => void (again = true));
   agent.send(JSON.stringify({ id: 4, method: 'Target.activateTarget', params: { targetId: 'tab-b' } }));
-  await sleep(20);
+  // The mux shows the thawed tab once more first (redraw), then sends the agent's own call.
+  await until("the agent's switch reached Chrome", () => sent().at(-1) === `Target.activateTarget@${agent.browserSession}`, 10_000, { detail: () => sent().join(', ') });
   assert.ok(again);
-  assert.equal(sent().at(-1), `Target.activateTarget@${agent.browserSession}`);
 });
 
 
@@ -153,6 +176,21 @@ test('the mux: a tab thawed in the background is shown once more before a client
   view.client.close();
 });
 
+test('the mux: redraw sends each tab switch only after Chrome applied the one before', async () => {
+  // Given: a Chrome that applies a switch 100 ms after it answered (a loaded machine), and a tab thawed in the background
+  const chrome = new FakeChrome();
+  chrome.applyMs = 100;
+  const mux = new CdpMux(chrome);
+  const view = await mux.caller('view');
+  mux.markFrozen('tab-a', async () => {});
+  await view.cdp.call('Runtime.evaluate', {}, (await view.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: 'tab-a', flatten: true })).sessionId);
+  // When
+  await view.cdp.call('Target.activateTarget', { targetId: 'tab-a' });
+  // Then
+  assert.deepEqual({ switches: chrome.switches, early: chrome.early }, { switches: ['tab-a', 'tab-b', 'tab-a'], early: 0 });
+  view.client.close();
+});
+
 /** A windowed Chrome on its own Xvfb display (the server browser's way: a real window, background throttling off). */
 async function windowed(): Promise<CdpMuxT> {
   if (browser?.mux && !browser.mux.dead) return browser.mux;
@@ -171,6 +209,23 @@ async function windowed(): Promise<CdpMuxT> {
   browser = new ServerBrowser({ name: 'default', bin: BIN!, dir: path.join(TMP, 'profile'), sandbox: process.env.CI ? false : undefined, headless: false, display });
   const mux = await browser.start();
   assert.ok(mux, `Chrome did not start: ${browser.error}`);
+  // Wait for Chrome's Xvfb window/compositor to produce a frame before background-tab tests start:
+  // on loaded Linux CI runners, activating a never-painted background tab before the window has painted
+  // can leave requestAnimationFrame stalled even for tabs that were never frozen.
+  const init = await mux.caller('internal');
+  init.client.exempt = true;
+  try {
+    const { targetInfos } = await init.cdp.call<{ targetInfos: { targetId: string; type: string }[] }>('Target.getTargets', {});
+    const page = targetInfos.find((t) => t.type === 'page');
+    if (page) {
+      await init.cdp.call('Target.activateTarget', { targetId: page.targetId }).catch(() => {});
+      const { sessionId } = await init.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true });
+      await init.cdp.call('Runtime.evaluate', { expression: 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))', awaitPromise: true }, sessionId, 5_000).catch(() => {});
+      void init.cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  } finally {
+    init.client.close();
+  }
   return mux;
 }
 const url = () => `http://127.0.0.1:${(site.address() as { port: number }).port}/`;

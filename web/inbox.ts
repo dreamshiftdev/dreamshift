@@ -7,6 +7,24 @@ export function upNext<T extends { id: string; updatedAt: number }>(needsYou: T[
   return best;
 }
 
+/**
+ * An Inbox conversation's session whose conversation is done in the Inbox (archived, not snoozed) has nothing for the
+ * person while no card waits: it never opens as the next task (#1597). The ids of those sessions.
+ */
+export function doneInInbox(threads: readonly { task?: string; state: string; snoozeUntil?: number }[] | undefined, now = Date.now()): Set<string> {
+  const ids = new Set<string>();
+  for (const t of threads ?? []) if (t.task && t.state === "done" && !(t.snoozeUntil && t.snoozeUntil > now)) ids.add(t.task);
+  return ids;
+}
+
+/**
+ * A GET /api/inbox answer the Inbox can show: a body that was not JSON (the service restarting) reaches the app as {},
+ * and keeping that crashed every page on `threads.length`.
+ */
+export function inboxLoaded(d: unknown): boolean {
+  const x = d as { threads?: unknown; sources?: unknown } | null;
+  return !!x && Array.isArray(x.threads) && Array.isArray(x.sources);
+}
 
 /**
  * J/K right after a decision in the Active list: the decided task moved down into Working, but J/K go on from the place

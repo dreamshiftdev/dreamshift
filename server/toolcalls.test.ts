@@ -14,9 +14,9 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { transcript } = await import('./runner.ts');
-const { argsLine, noteToolCall, toolCallsOf, forgetToolCalls } = await import('./toolcalls.ts');
+const { argsLine, noteToolCall, toolCallsOf, forgetToolCalls, clearToolCallsCache } = await import('./toolcalls.ts');
 
 test('argsLine: one short line', () => {
   assert.equal(argsLine({ title: 'Hi' }), '{"title":"Hi"}');
@@ -42,7 +42,7 @@ test('ask_user and report_done are not kept (their own events show them); the li
 test('a set_title call shows in the orchestrator transcript, in its place by time', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   store.addEvent(t.id, { kind: 'user', text: 'Set the title, then report done.', by: 'person', mode: 'continue' } as never);
-  const setTitle = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'set_title')!;
+  const setTitle = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'set_title')!;
   const r = await setTitle.handler({ title: 'Engine test' });
   assert.ok(!r.isError);
   await new Promise((ok) => setTimeout(ok, 5));
@@ -51,4 +51,46 @@ test('a set_title call shows in the orchestrator transcript, in its place by tim
   const at = lines.findIndex((l) => l.startsWith('[agent tool] taskdesk set_title {"title":"Engine test"}'));
   assert.ok(at > 0, lines.join('\n'));
   assert.ok(lines[at + 1].startsWith('[agent reports done]'), 'before the done report');
+});
+
+test('tool calls persist durably across a service restart and scrub secrets', async () => {
+  const t = store.createTask({ prompt: 'restart test', cwd: dir, model: 'opus' });
+  const now = Date.now();
+  store.addEvent(t.id, { kind: 'user', text: 'Run checks', by: 'person', mode: 'continue' } as never);
+  noteToolCall(t.id, 'schedule', { cron: '0 9 * * *', token: 'super-secret-value', note: 'Bearer abcdef1234567890' }, false, now + 1);
+  // Simulate service restart: drop in-memory cache without touching disk.
+  clearToolCallsCache();
+  const restored = toolCallsOf(t.id);
+  assert.equal(restored.length, 1);
+  assert.equal(restored[0].name, 'schedule');
+  assert.ok(!restored[0].args.includes('super-secret-value'), 'secret key scrubbed');
+  assert.ok(!restored[0].args.includes('abcdef1234567890'), 'bearer token scrubbed');
+  assert.ok(restored[0].args.includes('[hidden]'), 'redaction marker shown');
+  const tr = transcript(t.id);
+  assert.ok(tr.includes('[agent tool] taskdesk schedule'), 'restored tool call appears in transcript');
+  // Deleting the task cleans up the persisted toolcalls file too.
+  const file = path.join(dir, 'data', 'toolcalls', `${t.id}.jsonl`);
+  assert.ok(fs.existsSync(file), 'toolcalls file written to disk');
+  store.deleteTask(t.id);
+  assert.ok(!fs.existsSync(file), 'toolcalls file removed on deleteTask');
+});
+
+test('argsLine scrubs OAuth-style keys and secrets at any nesting depth', () => {
+  const access = argsLine({ access_token: 'abc123', refresh_token: 'def456', client_secret: 's3cr3t', 'x-api-key': 'k9', title: 'Keep me' });
+  assert.ok(!access.includes('abc123'));
+  assert.ok(!access.includes('def456'));
+  assert.ok(!access.includes('s3cr3t'));
+  assert.ok(!access.includes('k9'));
+  assert.ok(access.includes('"title":"Keep me"'));
+  const deep = argsLine({ a: { b: { c: { d: { e: { password: 'hunter2' } } } } }, t: 'x' });
+  assert.ok(!deep.includes('hunter2'));
+  assert.ok(deep.includes('"t":"x"'));
+});
+
+test('argsLine hides one-time-code secrets in login fields', () => {
+  for (const otp of ['otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP', 'JBSWY3DPEHPK3PXP']) {
+    const line = argsLine({ op: 'edit', fields: { title: 'GitHub', otp } });
+    assert.ok(!line.includes('JBSWY3DPEHPK3PXP'), line);
+    assert.match(line, /"otp":"\[hidden\]"/);
+  }
 });

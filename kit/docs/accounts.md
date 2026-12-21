@@ -25,7 +25,7 @@ taskdesk use 2
 - Only the Claude login is swapped. MCP logins, settings, sessions and connectors stay as they are.
 - Before a switch, the previous login item is kept in the Keychain (`taskdesk-login-backup`), and the result is checked.
 - Running `claude` sessions keep their old login until you restart them. `claude --continue` resumes the conversation.
-- Saved logins stay fresh: every 15 minutes the watcher renews each saved login whose access token ends within 2 hours, the same way Claude Code does (new access and refresh token). Only accounts you are not on are renewed; the active one is Claude Code's own to refresh, and it is saved fresh when you switch away. `taskdesk account renew` does it now. If a renewal is refused (for example after a password change), a notification says so once; add that account again.
+- Saved logins stay fresh: every 15 minutes the watcher renews each saved login whose access token ends within 2 hours, the same way Claude Code does (new access and refresh token). Only accounts you are not on are renewed; the active one is Claude Code's own to refresh, and it is saved fresh when you switch away. A switch saves it under the account Anthropic names for it, not simply the one you used last: a login made outside taskdesk (Claude Code's own `claude auth login --console` or `--sso`, which the app runs for Console and SSO, or `/login`) is saved as its own account. If its access token has run out (no Claude Code request for 8 hours), the switch first renews it, as Claude Code would. When Anthropic cannot be asked, it is saved only if it is the login already saved for that account; otherwise `use` says so, and it stays only in `taskdesk-login-backup` until the next switch. `taskdesk account renew` does it now. If a renewal is refused (for example after a password change), a notification says so once; add that account again.
 
 ## Desktop app
 
@@ -141,7 +141,7 @@ What happens to each setting when you switch accounts. `~/Library/Application Su
 | Remote Control default for new sessions, this Mac's device name | `claude_desktop_config.json` |
 | Browser: Claude in Chrome on/off, preferred browser, browser-pane tools on/off, allowed sites, sign-ins in the pane | `claude_desktop_config.json`, the pane's own storage |
 | Scheduled tasks on/off (Code and Cowork), Cowork web search, Cowork files folder | `claude_desktop_config.json` |
-| Dev-server configs for the preview | `.claude/launch.json` in each project |
+| Dev-server configs for the local browser | `.claude/launch.json` in each project |
 
 **Kept per account on your Mac, carried over by `taskdesk sync`** (runs in the background; by hand: `taskdesk sync --apply`):
 

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gate-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
@@ -20,6 +21,10 @@ test('gate skip marker takes precedence over timeout', () => {
     gateFailure(r(null, 'TASKDESK_SKIP nothing', '', true)),
     null
   );
+  // The run decision agrees with the log: a gate that said skip and then hung starts no run.
+  assert.deepEqual(gateDecision(r(null, 'checked\nTASKDESK_SKIP nothing\n', '', true)), { run: false });
+  // Without the marker a timeout still starts the run, so a broken gate never hides one.
+  assert.equal(gateDecision(r(null, 'checking…', '', true)).run, true);
 });
 
 test('exit 1 or a TASKDESK_SKIP line skips; exit 0 runs with the output; other exits run with a note', () => {
@@ -37,12 +42,22 @@ test('exit 1 or a TASKDESK_SKIP line skips; exit 0 runs with the output; other e
   assert.equal(gateDecision(r(0, 'no TASKDESK_SKIP here')).run, true);
 });
 
+test('a timed-out gate whose shell exited 1 counts as a timeout, as it starts the run', () => {
+  assert.equal(gateDecision(r(1, '', '', true)).run, true);
+  assert.equal(gateFailure(r(1, '', '', true)), 'gate-timeout');
+});
+
 test('runGate runs the command in a shell with its exit code and output', async () => {
   assert.deepEqual(await runGate('echo hi; exit 0', dir, null, 't1'), { code: 0, out: 'hi\n', err: '', timedOut: false });
   assert.equal((await runGate('test -n "$TASKDESK_TASK" && exit 1', dir, null, 't1')).code, 1);
   assert.equal((await runGate('sleep 5', dir, null, 't1', 200)).timedOut, true);
   // A folder that is gone: the gate runs in the home folder.
   assert.equal((await runGate('pwd', path.join(dir, 'gone'), null, 't1')).out.trim(), os.homedir());
+});
+
+test('runGate: a TASKDESK_SKIP line survives a log longer than the output limit', async () => {
+  const skipped = await runGate(`printf 'TASKDESK_SKIP\\n%300000s' x`, dir, null, 't1');
+  assert.deepEqual(gateDecision(skipped), { run: false });
 });
 
 test('a due run whose gate says skip starts no turn and shows nothing', async () => {
@@ -59,6 +74,22 @@ test('a due run whose gate says skip starts no turn and shows nothing', async ()
   assert.equal(store.getEvents(t.id).length, before);
   assert.equal(store.getTask(t.id)?.busy, false);
   assert.equal(store.getTask(t.id)?.freshRun ?? null, null);
+});
+
+test('a due job that has waited longer takes the free slot before a newer one', async () => {
+  // The hourly run that just came due must not jump ahead of the daily report waiting since 09:00 (#5979).
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Reports' });
+  const now = Date.now();
+  const job = (id: string, cron: string, nextRunAt: number) => ({ id, cron, prompt: id, nextRunAt, gate: 'exit 1', fresh: true });
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [job('hourly', '0 * * * *', now), job('daily', '0 9 * * *', now - 3_600_000)] } });
+  tick();
+  const jobs = () => store.getTask(t.id)?.workflow?.jobs ?? [];
+  await until('a gate was checked', () => jobs().some((j) => j.lastCheckAt));
+  const daily = jobs().find((j) => j.id === 'daily');
+  const hourly = jobs().find((j) => j.id === 'hourly');
+  assert.ok(daily?.lastCheckAt, 'the daily report, due longer, was the one checked');
+  assert.equal(hourly?.lastCheckAt, undefined, 'the hourly run waits for the next free tick');
+  assert.equal(hourly?.nextRunAt, now, 'the hourly run stays due');
 });
 
 // Where a workflow task goes after a scheduled run that ended in plain text: Needs you unless the quiet end.
@@ -199,16 +230,20 @@ test('two jobs due at the same time both run: the second waits for the next free
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Two jobs' });
   const due = Date.now() - 1000;
   store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'daily', nextRunAt: due, gate: 'exit 1', fresh: true }, { id: 'b', cron: '0 9 * * 1', prompt: 'weekly', nextRunAt: due, gate: 'exit 1', fresh: true }] } });
+  const job = (id: string) => store.getTask(t.id)!.workflow!.jobs.find((j) => j.id === id)!;
   tick();
-  let jobs = store.getTask(t.id)!.workflow!.jobs;
-  assert.ok(jobs.find((j) => j.id === 'a')!.nextRunAt > Date.now(), 'the first ran and moved on');
-  assert.equal(jobs.find((j) => j.id === 'b')!.nextRunAt, due, 'the second still waits');
-  await new Promise((r) => setTimeout(r, 1500));
+  assert.ok(job('a').nextRunAt > Date.now(), 'the first ran and moved on');
+  assert.equal(job('b').nextRunAt, due, 'the second still waits');
+  // Tick again before yielding to the gate's child process, as when a gate takes longer than 30 s.
   tick();
-  jobs = store.getTask(t.id)!.workflow!.jobs;
-  assert.ok(jobs.find((j) => j.id === 'b')!.nextRunAt > Date.now(), 'then the second ran');
-  assert.equal(jobs.find((j) => j.id === 'a')!.tally?.checks, 1, 'each gate check counts');
-  assert.equal(jobs.find((j) => j.id === 'a')!.tally?.runs ?? 0, 0, 'a skipped check is no run');
+  assert.equal(job('b').nextRunAt, due, 'the second stays due while the first gate is pending');
+  await until('first gate finished', () => job('a').lastCheckAt);
+  tick();
+  await until('second gate finished', () => job('b').lastCheckAt);
+  assert.ok(job('b').nextRunAt > Date.now(), 'then the second ran');
+  assert.equal(job('a').tally?.checks, 1, 'the first gate was checked once');
+  assert.equal(job('b').tally?.checks, 1, 'the second gate was checked once');
+  assert.equal(job('a').tally?.runs ?? 0, 0, 'a skipped check is no run');
 });
 
 test('a workflow done card with nothing to decide goes back to Workflows by itself', () => {
@@ -228,4 +263,32 @@ test('a quiet scheduled end hides its own chat line, and nothing else', () => {
   assert.equal(quietLineToHide(evs, 'Quiet: nothing new.'), 'c');
   assert.equal(quietLineToHide(evs, 'Found a new mail.'), null);
   assert.equal(quietLineToHide(evs, ''), null);
+});
+
+test('runGate: a timed-out pipeline ends as a whole and does not keep the caller waiting', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-pipe-'));
+  const t0 = Date.now();
+  const r = await runGate('sleep 30 | cat', dir, null, 't1', 300);
+  assert.equal(r.timedOut, true);
+  assert.ok(Date.now() - t0 < 5_000);
+});
+
+test('a pending gate cannot start a paused, deleted or reconfigured routine', async () => {
+  const { gated } = await import('./runner.ts');
+  const job = { id: 'one', cron: '0 9 * * *', prompt: 'check', gate: 'true', nextRunAt: 1 };
+  for (const edit of [null, { paused: 1 }, { prompt: 'changed' }, { gate: 'false' }, { cron: '0 10 * * *' }, { title: 'renamed' }, {}]) {
+    const task = store.createTask({ prompt: 'synthetic', cwd: dir, model: 'm' });
+    store.updateTask(task.id, { busy: false, pending: null, workflow: { jobs: [job] } });
+    let finish!: (result: ReturnType<typeof r>) => void;
+    const result = new Promise<ReturnType<typeof r>>((resolve) => { finish = resolve; });
+    const launches: (typeof job & { title?: string })[] = [];
+    const checking = gated(task, job, () => result, (_, current) => { launches.push(current as typeof job); });
+    store.updateTask(task.id, { workflow: { jobs: edit ? [{ ...job, ...edit }] : [] } });
+    finish(r(0));
+    await checking;
+    const shouldLaunch = edit !== null && Object.keys(edit).every((key) => key === 'title');
+    assert.equal(launches.length, shouldLaunch ? 1 : 0, JSON.stringify(edit));
+    if (shouldLaunch) assert.equal(launches[0].title, edit?.title);
+    store.deleteTask(task.id);
+  }
 });

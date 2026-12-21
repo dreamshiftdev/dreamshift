@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { history, undoLast } from "./undo.ts";
 import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { AT_CLICK, NO_STEP, UNDO_TABLE, withUndo } from "./undoapi.ts";
 
 const calls: string[] = [];
@@ -10,6 +11,7 @@ const raw = {
   setupItem: async (id: string, a: string) => void calls.push(`setup ${id} ${a}`),
   addPlace: async (_b: { name: string }) => ({ id: "p1" }),
   removePlace: async (id: string) => void calls.push(`remove ${id}`),
+  macAwake: async (on: boolean, mac?: string) => void calls.push(`awake ${on} ${mac ?? ""}`),
   setKey: async () => ({}),
   compact: async () => Promise.reject(new Error("busy")),
   issues: async () => [],
@@ -33,9 +35,10 @@ test("withUndo: inverses from the arguments and the answer", async () => {
   await api.action("t1", "stop");
   await api.setupItem("gh", "done");
   await api.addPlace({ name: "box" });
-  assert.equal(history.size(), 3);
-  for (let i = 0; i < 3; i++) assert.equal((await undoLast()).ok, true);
-  assert.deepEqual(calls, ["stop t1", "setup gh done", "remove p1", "setup gh undone", "resume t1"]);
+  await api.macAwake(false, "m1");
+  assert.equal(history.size(), 4);
+  for (let i = 0; i < 4; i++) assert.equal((await undoLast()).ok, true);
+  assert.deepEqual(calls, ["stop t1", "setup gh done", "awake false m1", "awake true m1", "remove p1", "setup gh undone", "resume t1"]);
 });
 
 test("withUndo: archive goes through without a step here (App.tsx records it); a failed call leaves none", async () => {
@@ -54,7 +57,7 @@ test("withUndo: every entry names a call that exists", async () => {
 // Every action adds an undo step (Tim, 09.12.2026): each change call the web makes is in the table, records its step at
 // the click (AT_CLICK) or changes nothing to take back (NO_STEP). A new call fails here until it is in one of them.
 test("every change call the web makes has an undo step", () => {
-  const dir = new URL(".", import.meta.url).pathname;
+  const dir = fileURLToPath(new URL(".", import.meta.url));
   const apiSrc = readFileSync(`${dir}api.ts`, "utf8");
   const changes = new Set([...apiSrc.matchAll(/^\s{2}(\w+):\s*\([^\n]*?call(?:<[^\n]*?>)?\(\s*["'](?:POST|DELETE|PUT|PATCH)/gm)].map((m) => m[1]));
   const used = new Set<string>();

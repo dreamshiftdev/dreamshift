@@ -3,6 +3,7 @@
 // whether recent sessions really compacted at the threshold the kit set.
 import fs from 'node:fs'
 import path from 'node:path'
+import { importRefs, importTarget } from './claudeimports.mjs'
 import { autoCompactState } from './compact.mjs'
 import { compactWindow, scanTranscript } from './context.mjs'
 import { HOOKS } from './hooks.mjs'
@@ -12,18 +13,23 @@ import { CONFIG_DIR, HOME, readJson } from './util.mjs'
 export const MAX_LINES = 200
 export const MAX_BYTES = 25 * 1024
 
-/** ~/.claude/CLAUDE.md and the files it imports (@path lines, up to 5 levels), each once. */
+/** ~/.claude/CLAUDE.md and the files it imports (`importRefs`, up to 5 levels), each once. */
 export function claudeMdFiles(home = HOME) {
   const out = []
   const seen = new Set()
   const walk = (file, depth) => {
-    if (seen.has(file) || depth > 5 || !fs.existsSync(file)) return
+    if (seen.has(file) || depth > 5) return
+    try {
+      if (!fs.statSync(file).isFile()) return
+    } catch {
+      return
+    }
     seen.add(file)
     const text = fs.readFileSync(file, 'utf8')
-    out.push({ file, lines: text.split('\n').length, bytes: Buffer.byteLength(text) })
-    for (const m of text.matchAll(/^@(\S+)\s*$/gm)) {
-      const p = m[1].replace(/^~(?=\/)/, home)
-      walk(path.isAbsolute(p) ? p : path.resolve(path.dirname(file), p), depth + 1)
+    out.push({ file, lines: text.split('\n').length - (text.endsWith('\n') ? 1 : 0), bytes: Buffer.byteLength(text) })
+    for (const { ref } of importRefs(text)) {
+      const p = importTarget(ref, file, home)
+      if (p) walk(p, depth + 1)
     }
   }
   walk(path.join(home, '.claude', 'CLAUDE.md'), 0)
@@ -35,7 +41,7 @@ export function memoryFile(cwd = process.cwd(), home = HOME) {
   const file = path.join(home, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), 'memory', 'MEMORY.md')
   if (!fs.existsSync(file)) return null
   const text = fs.readFileSync(file, 'utf8')
-  return { file, lines: text.split('\n').length, bytes: Buffer.byteLength(text) }
+  return { file, lines: text.split('\n').length - (text.endsWith('\n') ? 1 : 0), bytes: Buffer.byteLength(text) }
 }
 
 const tooBig = f => f.lines > MAX_LINES || f.bytes > MAX_BYTES
@@ -55,7 +61,9 @@ export function recentTranscripts(home = HOME, { days = 3, max = 10, now = Date.
     for (const n of names) {
       if (!n.endsWith('.jsonl')) continue
       const f = path.join(dir, n)
-      const m = fs.statSync(f).mtimeMs
+      const stat = fs.statSync(f, { throwIfNoEntry: false })
+      if (!stat?.isFile()) continue
+      const m = stat.mtimeMs
       if (now - m < days * 86400000) files.push([f, m])
     }
   }
@@ -64,9 +72,10 @@ export function recentTranscripts(home = HOME, { days = 3, max = 10, now = Date.
 
 /**
  * Sessions that went past the auto-compact threshold + 10 points without compacting: the override was
- * probably ignored there. Returns [{file, pct, limit}].
+ * probably ignored there. Returns [{file, pct, limit}]. `env`: where CLAUDE_CODE_AUTO_COMPACT_WINDOW and
+ * CLAUDE_CODE_DISABLE_1M_CONTEXT are read (tests pass their own, so the shell that runs them does not count).
  */
-export function missedCompactions(files, { pct, settings = {}, config = {} }) {
+export function missedCompactions(files, { pct, settings = {}, config = {}, env = process.env }) {
   if (!pct) return []
   const out = []
   for (const f of files) {
@@ -77,7 +86,7 @@ export function missedCompactions(files, { pct, settings = {}, config = {} }) {
       continue
     }
     if (!scan.tokens) continue
-    const window = compactWindow({ model: scan.model, settings, config })
+    const window = compactWindow({ model: scan.model, settings, env, config })
     const limit = Number(pct) + 10
     const worst = Math.max(scan.peak, ...scan.peaks)
     const reached = Math.round((worst / window) * 100)

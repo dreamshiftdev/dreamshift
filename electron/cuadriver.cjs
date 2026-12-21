@@ -1,7 +1,7 @@
 // Cua Driver (github.com/trycua/cua) on this computer, kept by the desktop app, so agents can use its apps in the
 // background: on a Windows PC `cua_pc` for the server's agents, on a Mac `cua_mac` (the server's agents through the
 // Mac's own service, server/macagent.ts) and the Mac's own tasks. Windows: started by main.cjs while the app shows a
-// Taskdesk server (computeragent.cjs). Mac: started by main.cjs in the app from the download (the disk image), which
+// Dreamshift server (computeragent.cjs). Mac: started by main.cjs in the app from the download (the disk image), which
 // has no scripts/install.sh; a Mac that runs a checkout keeps its driver with install.sh and scripts/cua-maintain.sh.
 //
 //   - Missing: installed. Present: once a day, updated to the newest stable release (`cua-driver-rs-v<x.y.z>`, the
@@ -9,7 +9,7 @@
 //     supply-chain rule), never an older one.
 //   - Windows: the release's own zip of exactly that version for this PC (`cua-driver-rs-<v>-windows-<arch>.zip`),
 //     checked against the release's SHA256SUMS and GitHub's digest of both files, unpacked by .NET's ZipFile (it
-//     refuses entries outside the folder) into a folder of Taskdesk's own (%LOCALAPPDATA%\Taskdesk\cua-driver\<version>),
+//     refuses entries outside the folder) into a folder of Dreamshift's own (%LOCALAPPDATA%\Taskdesk\cua-driver\<version>),
 //     and used only when every .exe in it carries a valid Authenticode signature of Cua AI, Inc. (as trycua's
 //     install.ps1 checks). No script of trycua runs: install.ps1 loads a helper module from the cua.ai website,
 //     unpinned and unchecked. No admin, no UAC prompt, no daemon (a bare `cua-driver mcp` owns its runtime on
@@ -30,7 +30,8 @@
 //     binary: it is stopped once no `cua-driver mcp` runs (as scripts/cua-maintain.sh does), the next session starts
 //     the new one.
 //   - Quiet: never blocks the app, never asks; one line per step in the app's log. A failed try is tried again the
-//     next day. TASKDESK_CUA=0: nothing (no install, no computer use); TASKDESK_CUA_UPDATE=0: no updates.
+//     next day; when GitHub's rate limit refused it (#5750), once that limit resets.
+//     TASKDESK_CUA=0: nothing (no install, no computer use); TASKDESK_CUA_UPDATE=0: no updates.
 //
 // Linux desktops: nothing is installed (no signed Linux installer we can run unattended); a `cua-driver` the person
 // installed themselves is found and offered all the same (`find`). Pure parts are exported for cuadriver.test.cjs.
@@ -42,7 +43,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
-const DAY = 24 * 3600_000;
+const MINUTE = 60_000;
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
 /** A release is used only once it is out this long (pnpm's minimumReleaseAge, Dependabot's cooldown). */
 const MIN_AGE_MS = 3 * DAY;
 const RELEASES = 'https://api.github.com/repos/trycua/cua/releases?per_page=100';
@@ -147,6 +150,21 @@ function checkEntries(listing, top) {
   return null;
 }
 
+/**
+ * The version in an app's Info.plist (CFBundleShortVersionString of the XML plist trycua ships), or null. The Mac reads
+ * the installed driver's version here: the check at every app start never runs anything inside /Applications/CuaDriver.app
+ * (#1425: macOS counts what Dreamshift's children do there as Dreamshift changing another developer's app).
+ */
+function plistVersion(xml) {
+  const v = /<key>\s*CFBundleShortVersionString\s*<\/key>\s*<string>\s*([^<]*?)\s*<\/string>/.exec(String(xml ?? ''))?.[1];
+  return v && parse(v) ? v : null;
+}
+
+/** After macOS refused to let Dreamshift replace the app (App Management), no automatic update for this long. */
+const BLOCKED_WAIT_MS = 30 * DAY;
+/** Whether the automatic update waits because macOS refused the last one (App Management): one notice, not one a day. */
+const updateBlocked = (state, now = Date.now()) => Number(state?.blocked) > 0 && now - Number(state.blocked) < BLOCKED_WAIT_MS && Number(state.blocked) <= now;
+
 /** codesign's check that an app is Cua AI's signed release (exit 0: it is). */
 const macVerifyArgs = (app) => ['--verify', '--deep', '--strict', '-R', `=${MAC_REQUIREMENT}`, app];
 
@@ -163,8 +181,20 @@ function linkAction(lstat, { target = null, targetExists = false, app = '', path
   return rel === '' || (!rel.startsWith('..') && !paths.isAbsolute(rel)) ? 'replace' : 'leave';
 }
 
-/** Whether the person said yes to computer use: only an explicit yes (the tour's "on", Settings › Features). */
+/** Whether the person said yes to computer use: only an explicit yes (the tour's "on", Settings › Your computer › Computer use). */
 const consented = (settings) => settings?.features?.computerUse === true;
+
+/** Cua Driver's two macOS switches out of `cua-driver permissions status --json` (read-only, never prompts); anything
+ *  else (an old version, an error text) counts as off. The welcome tour's permissions screen in the Mac app on a server
+ *  reads them here, on the person's Mac (server/macperms.ts is the same for a Mac's own service). */
+function parsePermissions(out) {
+  try {
+    const j = JSON.parse(String(out ?? ''));
+    return { accessibility: j?.accessibility === true, screenRecording: j?.screen_recording === true };
+  } catch {
+    return { accessibility: false, screenRecording: false };
+  }
+}
 
 /** The welcome tour asks the app to install (server/installer.ts on the desktop app's service): file names in ~/.taskdesk. */
 const REQUEST_FILE = 'cua-install-request.json';
@@ -175,7 +205,7 @@ function windowsBin(env = process.env) {
   return env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe') : null;
 }
 
-/** Taskdesk's own folder for the driver: one folder per version, `current` names the .exe in use. */
+/** Dreamshift's own folder for the driver: one folder per version, `current` names the .exe in use. */
 function ownRoot(env = process.env, paths = path) {
   return env.LOCALAPPDATA ? paths.join(env.LOCALAPPDATA, 'Taskdesk', 'cua-driver') : null;
 }
@@ -220,7 +250,7 @@ function unpackCommand(zip, dest, env = process.env) {
   };
 }
 
-/** Cua Driver sends no telemetry from Taskdesk's runs (as private.ts does on a Mac). */
+/** Cua Driver sends no telemetry from Dreamshift's runs (as the Mac's own service does). */
 const TELEMETRY_OFF = { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' };
 
 /** What the person turned off: TASKDESK_CUA=0 everything, TASKDESK_CUA_UPDATE=0 the updates. */
@@ -229,8 +259,23 @@ function wanted(env = process.env) {
   return { on, install: on, update: on && env.TASKDESK_CUA_UPDATE !== '0' };
 }
 
-/** A check is due once a day (from the last try, failed or not). */
-const due = (state, now = Date.now()) => !(Number(state?.checked) > 0) || now - Number(state.checked) >= DAY || Number(state.checked) > now;
+/** A check is due once a day (from the last try, failed or not); after a rate limit already at `retryAt`. */
+const due = (state, now = Date.now()) => !(Number(state?.checked) > 0) || now - Number(state.checked) >= DAY || Number(state.checked) > now || (Number(state.retryAt) > 0 && now >= Number(state.retryAt));
+
+/**
+ * When to ask GitHub again after it refused a call for its rate limit (60 calls an hour per public IP without a login,
+ * shared by everyone behind an office NAT or a VPN), or null when the answer is no rate limit. `retry-after` or
+ * `x-ratelimit-reset` plus a minute; an hour (the limit's window) when neither makes sense, e.g. with a wrong clock.
+ */
+function rateLimitedUntil(res, now = Date.now()) {
+  if (res?.status !== 403 && res?.status !== 429) return null;
+  const header = (name) => res.headers?.get?.(name) ?? null;
+  const after = Number(header('retry-after'));
+  if (after > 0) return now + Math.min(after * 1000 + MINUTE, DAY);
+  if (res.status !== 429 && header('x-ratelimit-remaining') !== '0') return null;
+  const wait = Number(header('x-ratelimit-reset')) * 1000 - now;
+  return now + (wait > 0 && wait <= HOUR ? wait + MINUTE : HOUR);
+}
 
 const readText = (p) => {
   try {
@@ -241,7 +286,7 @@ const readText = (p) => {
 };
 
 /**
- * The driver here: Windows the one Taskdesk keeps (`current`, only a path inside its own folder), else one trycua's
+ * The driver here: Windows the one Dreamshift keeps (`current`, only a path inside its own folder), else one trycua's
  * installer put there; a Mac ~/.local/bin/cua-driver (or Homebrew's) with /Applications/CuaDriver.app (as
  * server/installer.ts counts it); Linux a `cua-driver` on the PATH or in ~/.local/bin. null when none.
  */
@@ -291,11 +336,12 @@ const INSTALLS = new Set(['windows', 'mac']);
  * installed one keeps its updates). `skip()`: a reason not to run now (the Mac: the service here is not the app's).
  * `requestDir`: where the welcome tour's install request comes in (the Mac's ~/.taskdesk).
  */
-function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir(), uid = process.getuid?.(), consent = async () => true, skip = async () => null, requestDir = null } = {}) {
+function createKeeper({ platform, arch = process.arch, env = process.env, stateFile, tmpRoot = os.tmpdir(), fetchImpl = globalThis.fetch, run = runFile, exists = fs.existsSync, read = readText, log = () => {}, onChange = () => {}, now = Date.now, firstAfter = 60_000, every = 3600_000, appsDir = '/Applications', home = os.homedir(), uid = process.getuid?.(), consent = async () => true, skip = async () => null, requestDir = null, consentEvery = 0 } = {}) {
   let busy = null;
   let timer = null;
   let first = null;
   let watch = null;
+  let yes = null;
   const readState = () => {
     try {
       return JSON.parse(fs.readFileSync(stateFile, 'utf8')) || {};
@@ -312,6 +358,16 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     }
   };
   const bin = () => find({ platform, env, exists, read, home, appsDir });
+
+  /** A failed first install on Windows, for the setup checklist: whether GitHub's rate limit refused it and when the
+   *  next try by itself is (`retryAt`, else a day after the try). Null when the driver is there or nothing failed. */
+  function installStatus() {
+    if (platform !== 'windows' || !wanted(env).install || bin()) return null;
+    const state = readState();
+    if (!state.failed) return null;
+    const limited = Number(state.retryAt) > 0;
+    return { rateLimit: limited, retryAt: limited ? Number(state.retryAt) : Number(state.checked) + DAY };
+  }
 
   async function installedVersion(p) {
     const r = await run(p, ['--version'], { env: TELEMETRY_OFF, timeout: 20_000 });
@@ -337,7 +393,7 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     if (!root) throw new Error('no LOCALAPPDATA');
     const zip = await fetchChecked(pick, name);
     // A folder of its own for the checked zip; the driver goes into a fresh folder, renamed into place once checked.
-    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'taskdesk-cua-'));
+    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dreamshift-cua-'));
     fs.mkdirSync(root, { recursive: true });
     const stage = fs.mkdtempSync(path.join(root, `.stage-${pick.version}-`));
     const dest = path.join(root, pick.version);
@@ -378,6 +434,18 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
   const macBackup = () => `${macDest()}.taskdesk-old`;
   /** The driver inside the app: the Mac's installed version is read here, never from a `cua-driver` of the person's own. */
   const macAppBin = () => path.join(macDest(), 'Contents', 'MacOS', 'cua-driver');
+  /**
+   * The installed app's version without running it: its Info.plist (plutil for a binary plist). Read-only, so the check
+   * at every start changes nothing in /Applications/CuaDriver.app and starts nothing from it (#1425).
+   */
+  async function macVersion() {
+    const plist = path.join(macDest(), 'Contents', 'Info.plist');
+    const v = plistVersion(read(plist));
+    if (v) return v;
+    if (!exists(plist)) return null;
+    const r = await run('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plist], { timeout: 20_000 });
+    return r.code === 0 && parse(String(r.out).trim()) ? String(r.out).trim() : null;
+  }
   const quietRm = (p) => {
     try {
       fs.rmSync(p, { recursive: true, force: true });
@@ -446,7 +514,7 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       if (!(await signedByCua(dest))) throw new Error(`${dest} is not Cua AI's signed release: left as it is`);
     }
     const tar = await fetchChecked(pick, name);
-    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'taskdesk-cua-'));
+    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dreamshift-cua-'));
     const backup = macBackup();
     let moved = false;
     try {
@@ -466,7 +534,14 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       // start, restoreBackup, when the app quits in between).
       if (exists(backup) && !quietRm(backup)) throw new Error(`an old ${backup} is in the way`);
       if (exists(dest)) {
-        fs.renameSync(dest, backup);
+        try {
+          fs.renameSync(dest, backup);
+        } catch (e) {
+          // macOS' App Management: replacing another developer's app needs the person's switch for Dreamshift (System
+          // Settings › Privacy & Security › App Management). It refused and showed its notice: no new try every day.
+          if (e?.code === 'EPERM' || e?.code === 'EACCES') throw Object.assign(new Error(`macOS did not let Dreamshift replace ${dest} (App Management): ${e.message}`), { blocked: true });
+          throw e;
+        }
         moved = true;
       }
       // ditto keeps the bundle's metadata and links, as Apple's installer does.
@@ -514,7 +589,10 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     if (why) return { did: 'nothing', skipped: why };
     restoreBackup();
     const have = platform === 'mac' ? (exists(macAppBin()) ? macAppBin() : null) : bin();
-    const version = have ? await installedVersion(have) : null;
+    // The Mac reads the version from the app's Info.plist and runs nothing of it here (#1425).
+    const version = have ? (platform === 'mac' ? await macVersion() : await installedVersion(have)) : null;
+    // An app there whose version cannot be read is not installed over: replacing it is what App Management guards.
+    if (platform === 'mac' && have && !version) return { did: 'nothing', skipped: `${MAC_APP} has no readable version: left as it is` };
     if (platform === 'mac' && version) {
       try {
         ensureLink();
@@ -525,17 +603,23 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     const state = await restartIfIdle(readState());
     // Not there yet: only after the person's yes to computer use (an installed one keeps its updates).
     if (!version && !request && !(await consent())) return { did: 'nothing', skipped: 'no yes to computer use yet' };
-    // Installed but unreadable (a broken install): install again like a missing one.
+    // Installed but unreadable (a broken install; Windows, the Mac leaves its app above): install again like a missing one.
     // A request (the welcome tour) only installs a missing one: replacing an installed app (Cua AI's, not ours) is what
     // macOS' "App Management" guards, so its notice must not come in the middle of the tour; updates keep their day.
-    if (have && version && (!want.update || !due(state, now()))) return { did: 'nothing', version };
-    // Missing (or broken): at once, but after a failed try only the next day.
+    // macOS refused the last update (App Management): wait (BLOCKED_WAIT_MS) instead of its notice every day.
+    if (have && version && (!want.update || !due(state, now()) || updateBlocked(state, now()))) return { did: 'nothing', version };
+    // Missing (or broken): at once, but after a failed try only the next day (after a rate limit: once it resets).
     if (!version && state.failed && !request && !due(state, now())) return { did: 'nothing' };
-    writeState({ ...state, checked: now() });
+    // `retryAt` belongs to the last try only: kept, it would make every later check due.
+    const { retryAt: _last, ...rest } = state;
+    writeState({ ...rest, checked: now() });
     let pick = null;
     for (let page = 1; page <= RELEASE_PAGES && !pick; page++) {
       const res = await fetchImpl(`${RELEASES}&page=${page}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'taskdesk-desktop' }, signal: AbortSignal.timeout(15_000) });
-      if (!res.ok) throw new Error(`GitHub releases: HTTP ${res.status}`);
+      if (!res.ok) {
+        const retryAt = rateLimitedUntil(res, now());
+        throw Object.assign(new Error(`GitHub releases: HTTP ${res.status}${retryAt ? ' (rate limit)' : ''}`), retryAt ? { retryAt } : {});
+      }
       const list = await res.json();
       pick = pickRelease(list, version, now());
       // A newer stable release on a later page than an older one is not possible (newest first): the first hit wins.
@@ -556,12 +640,39 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
     busy ??= checkNow(opts)
       .catch((e) => {
         const s = readState();
-        writeState({ ...s, failed: true });
-        log(`failed: ${e?.message || e} (trying again tomorrow)`);
+        writeState({ ...s, failed: true, ...(e?.blocked ? { blocked: now() } : {}), ...(e?.retryAt ? { retryAt: e.retryAt } : {}) });
+        log(`failed: ${e?.message || e} (${e?.blocked ? 'no automatic update for 30 days; allowing Dreamshift under Privacy & Security › App Management lets the next one through' : e?.retryAt ? `trying again after ${new Date(e.retryAt).toISOString()}` : 'trying again tomorrow'})`);
         return { did: 'failed', error: String(e?.message || e) };
       })
       .finally(() => (busy = null));
     return busy;
+  }
+
+  /** Explicit install request (welcome tour): wait for any in-flight check, then run with { request: true }. */
+  async function request() {
+    await busy?.catch(() => {});
+    return check({ request: true });
+  }
+
+  // `consentEvery`: while the driver is missing, look this often for the person's yes to computer use (the settings
+  // read only, no network beyond it), so a yes installs within that time instead of at the next hourly check. A failed
+  // install waits for the next day (or the rate limit's reset), so a missing admin right never loops or
+  // polls the server.
+  let asking = false;
+  async function onYes() {
+    if (asking || busy || bin()) return false;
+    const state = readState();
+    if (state.failed && !due(state, now())) return false;
+    asking = true;
+    try {
+      if (!(await consent())) return false;
+      await check();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      asking = false;
+    }
   }
 
   // The welcome tour's install on the desktop app's service (server/installer.ts) asks the app through two files in
@@ -585,15 +696,16 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       }
     };
     write({ state: 'running' });
-    // A check already running is not the request's own: wait for it, then run the request.
-    await busy?.catch(() => {});
-    const r = await check({ request: true });
+    const r = await request();
     write({ state: r.did === 'failed' ? 'failed' : 'done', ...(r.error ? { error: r.error } : {}), ...(r.skipped ? { error: r.skipped } : {}), version: r.version ?? null });
   }
 
   return {
     check,
+    request,
     serveRequest,
+    onYes,
+    installStatus,
     /** The driver's path when it is there (and not turned off), else null. */
     path: bin,
     start() {
@@ -606,14 +718,19 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
         watch = setInterval(() => void serveRequest(), 2000);
         watch.unref?.();
       }
+      if (consentEvery > 0) {
+        yes = setInterval(() => void onYes(), consentEvery);
+        yes.unref?.();
+      }
     },
     stop() {
       clearTimeout(first);
       clearInterval(timer);
       clearInterval(watch);
-      first = timer = watch = null;
+      clearInterval(yes);
+      first = timer = watch = yes = null;
     },
   };
 }
 
-module.exports = { MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction, consented, REQUEST_FILE, RESULT_FILE };
+module.exports = { plistVersion, updateBlocked, BLOCKED_WAIT_MS, MIN_AGE_MS, newer, pickRelease, versionOf, parseSums, zipName, checkDownloads, windowsBin, ownRoot, powershellPath, unpackCommand, UNPACK, wanted, due, rateLimitedUntil, find, createKeeper, TELEMETRY_OFF, MAC_APP, MAC_REQUIREMENT, macTarName, macTop, checkEntries, macVerifyArgs, linkAction, consented, parsePermissions, REQUEST_FILE, RESULT_FILE };

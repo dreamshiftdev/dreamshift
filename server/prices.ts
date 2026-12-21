@@ -1,4 +1,4 @@
-// Model prices for Settings › Usage: what a call's tokens cost at the provider's list price, for every model (Claude,
+// Model prices for Settings › AI cost: what a call's tokens cost at the provider's list price, for every model (Claude,
 // and the models of OpenRouter, Codex with a key, custom endpoints). The list comes from OpenRouter's public model API
 // (no key; it lists Anthropic's own prices for Claude too, with the cache prices and the long-prompt surcharges),
 // fetched at start and every 12 hours, kept in `<data>/usage/prices.json` so a restart without network still has it.
@@ -79,6 +79,19 @@ export function candidates(model: string): string[] {
 /** The price of a model: from the list, else (Claude only) the built-in table; null when nobody lists it. */
 export function priceIn(list: PriceList | null, model: string): ModelPrice | null {
   if (!model) return null;
+  // Usage pages and the Bots list price tens of thousands of rows with a handful of models: look each model up once
+  // per list (a new list is a new object, so a refresh starts over).
+  let memo = lookups.get(list ?? NO_LIST);
+  if (!memo) lookups.set(list ?? NO_LIST, (memo = new Map()));
+  if (memo.has(model)) return memo.get(model)!;
+  const hit = lookup(list, model);
+  memo.set(model, hit);
+  return hit;
+}
+const NO_LIST = {};
+const lookups = new WeakMap<object, Map<string, ModelPrice | null>>();
+
+function lookup(list: PriceList | null, model: string): ModelPrice | null {
   for (const c of candidates(model)) {
     const hit = list?.models[c];
     if (hit) return hit;

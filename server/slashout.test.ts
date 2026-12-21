@@ -11,6 +11,8 @@ test('bar and tokens', () => {
   assert.equal(tok(168_000), '168k');
   assert.equal(tok(1_000_000), '1M');
   assert.equal(tok(1_500_000), '1.5M');
+  assert.equal(tok(999_499), '999k');
+  assert.equal(tok(999_600), '1M');
   assert.equal(resetIn(now + 125 * 60_000, now), 'resets in 2 h 5 min');
   assert.equal(resetIn(null, now), null);
 });
@@ -27,6 +29,7 @@ test('/context: share, window and last compaction', () => {
   assert.match(t, /Compacts at: +400k/);
   assert.match(t, /Free: +232k tokens/);
   assert.match(t, /Compacted 1× · last 3 h ago \(400k → 30k\)/);
+  assert.match(t, /Compact at: Settings › AI providers › Advanced ·/);
 });
 
 test('/status: branch and session', () => {

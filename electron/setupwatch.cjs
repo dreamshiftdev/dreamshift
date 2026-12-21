@@ -1,9 +1,9 @@
 // The desktop app watches a new server set itself up (docs/deploy.md, "Without SSH"): every 3 s it reads the server's
-// sealed report from the setup relay and opens it (setupclaim.cjs), checks from outside that the server's Taskdesk
-// network is reachable (443/tcp: Headscale's /health over https; 3478/udp: a STUN binding request), and hands the join
-// code over once it is there. The rules of what it believes are setupclaim.cjs createTracker (seq grows, the server's
-// host and IP are pinned from the first report, a 404 after a report ends it). No Electron here: main.cjs shows the
-// views (setuppage.cjs). Tested in setupwatch.test.cjs.
+// sealed report from the setup relay and opens it (setupclaim.cjs), checks from outside that the server's Dreamshift
+// network is reachable (443/tcp: Headscale's /health over https; 3478/udp: a STUN binding request), and hands the invite
+// link over once it is there. The rules of what it believes are setupclaim.cjs createTracker (seq grows, the server's
+// host and IP are pinned from the first report except for the installer's host fallback; a 404 after a report ends it).
+// No Electron here: main.cjs shows the views (the tour's setup wizard, web/ServerWizard.tsx). Tested in setupwatch.test.cjs.
 const dgram = require('node:dgram');
 const crypto = require('node:crypto');
 const claim = require('./setupclaim.cjs');
@@ -48,7 +48,7 @@ function stunCheck(host, { port = 3478, timeoutMs = 2500, tries = 3, dgramImpl =
 }
 
 /**
- * A watcher for one token. onView(view) after every poll; onJoin(code, view) once per new join code (only a code for
+ * A watcher for one token. onView(view) after every poll; onJoin(code, view) once per new invite link (only a code for
  * the pinned server, never after the setup ended); onEnd(ended, view) once when it ends ('joined', 'expired', 'gone'
  * after a 404 that follows a report, 'tampered' when a report names another server): the watcher then stops by
  * itself and the caller forgets the token. `relay` must be https (plain http only on this computer). `deps` lets the
@@ -75,16 +75,16 @@ function createWatcher({ token, relay = process.env.TASKDESK_SETUP_RELAY || clai
     const st = tracker.state;
     if (fwRunning || tracker.ended || !claim.firewallDue(st, now()) || now() - lastFw < firewallEveryMs) return;
     if (checks.tcp === 'ok' && checks.udp === 'ok') return;
-    // Only the host this setup named first (a later report cannot point the checks somewhere else).
+    // Only the pinned host (including the installer's fallback) may receive network checks.
     const host = tracker.pin.meshHost;
     if (!host || String(st.server.meshHost || '').toLowerCase() !== host) return;
     fwRunning = true;
     lastFw = now();
     if (!checks.tcp) checks = { tcp: 'checking', udp: 'checking' };
     const [tcp, udp] = await Promise.all([health(host), stun(host)]);
-    checks = { tcp: tcp ? 'ok' : 'fail', udp: udp ? 'ok' : 'fail' };
+    if (tracker.pin.meshHost === host) checks = { tcp: tcp ? 'ok' : 'fail', udp: udp ? 'ok' : 'fail' };
     fwRunning = false;
-    if (!stopped) onView(view());
+    if (!stopped && tracker.pin.meshHost === host) onView(view());
   }
 
   const view = () => tracker.view({ checks, now: now(), error });
@@ -100,7 +100,11 @@ function createWatcher({ token, relay = process.env.TASKDESK_SETUP_RELAY || clai
         tracker.gone(); // nothing yet, or (after a report) deleted after the join: the end
       } else if (r.ok) {
         const j = await r.json();
-        tracker.report(await claim.open(j.sealed, keys, t.id));
+        const host = tracker.pin.meshHost;
+        if (tracker.report(await claim.open(j.sealed, keys, t.id)) && tracker.pin.meshHost !== host) {
+          checks = {};
+          lastFw = 0;
+        }
         error = '';
       } else {
         error = `The setup relay answered ${r.status}. Trying again.`;
@@ -140,4 +144,15 @@ function createWatcher({ token, relay = process.env.TASKDESK_SETUP_RELAY || clai
   };
 }
 
-module.exports = { healthCheck, stunCheck, createWatcher };
+/**
+ * A server Dreamshift itself created at a hosting company (Create my server: the person picked it, paid for it and knows
+ * its address) joins as soon as its invite link is there, without asking again: a Cancel there would leave a new server
+ * nobody reaches. Only when the report names the provider's own IPv4 of that server (the watcher pins it too). A setup
+ * whose token came in a link, or a server set up by hand, keeps the question.
+ */
+function joinsAtOnce(made, view) {
+  const ip = made && made.ip;
+  return Boolean(ip && view && view.server && view.server.ip === ip && view.join && view.join.code);
+}
+
+module.exports = { healthCheck, stunCheck, createWatcher, joinsAtOnce };

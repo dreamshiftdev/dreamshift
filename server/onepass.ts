@@ -17,8 +17,11 @@ export type ItemMeta = { id: string; title: string; hosts: string[]; user?: stri
 /** The secrets of one item: memory only. `otp` is the otpauth URI or base32 secret of its one-time-password field. */
 export type ItemSecrets = { username?: string; password?: string; otp?: string };
 
-/** Taskdesk's id for a vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe, "Privat · geschützt" → privat-geschutzt. */
+/** Dreamshift's id for a vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe, "Privat · geschützt" → privat-geschutzt. */
 export const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
+/** Whether a vault set up as `had` is the one named `name` again, not another whose name only gives the same id
+ *  (every name in Cyrillic, Japanese, … gives "vault"). Pure. */
+export const sameVaultName = (had: string, name: string) => had.trim().toLowerCase() === name.trim().toLowerCase();
 
 const OP_BINS = ['/usr/local/bin/op', '/usr/bin/op', '/opt/homebrew/bin/op'];
 export const opBin = (): string | null => process.env.TASKDESK_OP_BIN || OP_BINS.find((b) => fs.existsSync(b)) || null;
@@ -212,8 +215,8 @@ export const runOp: OpRunner = (token, args) =>
     let out = '';
     let err = '';
     const t = setTimeout(() => p.kill('SIGKILL'), 30_000);
-    p.stdout.on('data', (d: Buffer) => (out.length < 4_000_000 ? (out += d.toString('utf8')) : undefined));
-    p.stderr.on('data', (d: Buffer) => (err.length < 20_000 ? (err += d.toString('utf8')) : undefined));
+    p.stdout.setEncoding('utf8').on('data', (d: string) => (out.length < 4_000_000 ? (out += d) : undefined));
+    p.stderr.setEncoding('utf8').on('data', (d: string) => (err.length < 20_000 ? (err += d) : undefined));
     const clean = () => {
       clearTimeout(t);
       opDirs.delete(cfg);

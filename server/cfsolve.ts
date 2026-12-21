@@ -1,7 +1,7 @@
 // Cloudflare checks in the server browser. Cloudflare rejects a "Verify you are human" click that comes over DevTools
 // (the live view and the agents both click that way), so its check loops forever in the headless server browser.
 // A real X11 click in a headed Chrome passes, and the cookie it earns works in the headless browser too (same binary,
-// user agent and IP). So when a tab shows the check, Taskdesk opens a short-lived headed Chrome on its own Xvfb display
+// user agent and IP). So when a tab shows the check, Dreamshift opens a short-lived headed Chrome on its own Xvfb display
 // (empty profile), clicks the checkbox with xdotool, and copies only the Cloudflare cookies back; then it reloads the tab.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -69,7 +69,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export type SolverOpts = { profile: string; bin: string; userAgent: string | null; sandbox: boolean; env: NodeJS.ProcessEnv; extraArgs?: string[] | (() => string[]); persona?: () => Record<string, unknown> | null;
   /** A site that shows a check and is not careful yet moves to careful mode first (true: moved; the tab then reloads
    *  through the careful exit, no browser restart: the local proxy takes the route at once, browserproxy.ts). */
-  toCareful?: (site: string) => Promise<boolean>;
+  toCareful?: (site: string, targetId?: string) => Promise<boolean>;
 };
 type Result = { ok: boolean; why: string; cookies: Cookie[] };
 
@@ -128,6 +128,7 @@ export async function solveInHeaded(url: string, o: SolverOpts): Promise<Result>
     chrome = spawn(o.bin, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env: { ...o.env, DISPLAY: x.display } });
     const transport = new PipeTransport(chrome.stdio[3] as NodeJS.WritableStream, chrome.stdio[4] as NodeJS.ReadableStream);
     const cdp = new CdpCaller((t) => transport.send(t));
+    chrome.on('error', (e) => cdp.failAll(`the helper browser did not start: ${e.message}`));
     transport.on('message', (m: string) => cdp.receive(m));
     transport.on('close', () => cdp.failAll('the helper browser exited'));
     await cdp.call('Browser.getVersion', {}, undefined, 20_000);
@@ -224,7 +225,7 @@ export class ChallengeWatcher {
     if (this.o.toCareful) {
       this.busy.add(site);
       try {
-        if (await this.o.toCareful(site)) {
+        if (await this.o.toCareful(site, targetId)) {
           console.log(`[browser ${this.o.profile}] Cloudflare check on ${site}: moved the site to careful mode`);
           await this.reload(mux, targetId);
           return;

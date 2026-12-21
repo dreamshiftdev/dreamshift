@@ -1,11 +1,14 @@
 // L: the task's important links in one list; 1–9 opens one in the default browser (the server browser on a server).
+import { ariaKeys } from './keys.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatEvent, Link } from './api.ts';
 import { I } from './icons.tsx';
 import { isServerMode, linkTarget } from './mode.ts';
 import { linkChoice, openLink, openLinkAs, previewLink } from './links.ts';
+import { trimLinkEnd, URL_RE } from './panellinks.ts';
 import { LinkChoicePopup } from './LinkChoice.tsx';
 import { useT, useTN } from './i18n.ts';
+import { Button, Dialog, Kbd, SkeletonRows } from './ui.tsx';
 
 /** Links the agent offered (newest card first), then other web links from the agent's recent messages. */
 export function taskLinks(events: ChatEvent[]): Link[] {
@@ -17,15 +20,15 @@ export function taskLinks(events: ChatEvent[]): Link[] {
     .reverse()
     .map((e) => (e.kind === 'assistant' ? e.text : e.kind === 'ask' ? `${e.question}\n${e.context ?? ''}` : e.kind === 'done' ? e.summary : ''));
   for (const text of texts) {
-    for (const m of text.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`]+)/g)) {
-      const url = (m[2] ?? m[3]).replace(/[.,;:]+$/, '');
+    for (const m of text.matchAll(URL_RE)) {
+      const url = trimLinkEnd(m[2] ?? m[3]);
       if (!out.has(url)) out.set(url, { label: m[1] ?? url.replace(/^https?:\/\//, '').slice(0, 60), url });
     }
   }
   return [...out.values()];
 }
 
-export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => void }) {
+export function LinkPicker({ links, loading = false, onClose }: { links: Link[]; /** the chat's events are not in yet: no "no links" before they are */ loading?: boolean; onClose: () => void }) {
   const tr = useT();
   const tn = useTN();
   const [active, setActive] = useState(0);
@@ -35,7 +38,7 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
   const open = (l: Link | undefined, ask = false) => {
     if (!l) return;
-    if (!ask && previewLink(l)) return onClose(); // desktop app: a tailnet or localhost page opens next to the chat
+    if (!ask && previewLink(l)) return onClose(); // desktop app: a share link or localhost page opens next to the chat
     if (server && (ask || !linkChoice())) {
       const i = links.indexOf(l);
       const el = rows.current[i];
@@ -77,11 +80,12 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
   });
 
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog links-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    <Dialog className="links-dialog" onClose={onClose}>
         <h2>{tr('Links')}</h2>
-        {links.length === 0 ? (
-          <p className="muted">{tr('This task has no links yet.')}</p>
+        {links.length === 0 && loading ? (
+          <SkeletonRows rows={3} meta={false} leading="icon" label={tr('Loading…')} />
+        ) : links.length === 0 ? (
+          <p className="muted">{tr('This chat has no links yet.')}</p>
         ) : (
           <div className="pick-list">
             {links.map((l, i) => (
@@ -91,8 +95,9 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
                 className={`pick-row ${i === active ? 'on' : ''}`}
                 onMouseEnter={() => setActive(i)}
                 onClick={(e) => open(l, e.altKey)}
+                aria-keyshortcuts={ariaKeys(i < 9 && i + 1)}
               >
-                {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
+                {i < 9 ? <Kbd hint>{i + 1}</Kbd> : <span className="kbd-space" />}
                 <span className="pick-name">{l.label}</span>
                 <span className="pick-path">{host[i]}</span>
                 <I.external />
@@ -112,22 +117,21 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
           <span className="composer-hint">
           {server ? (
             <>
-              <span className="hint-item">{tn('{range} or {enter} open', { range: <><kbd>1</kbd>–<kbd>9</kbd></>, enter: <kbd>↵</kbd> })}</span>
-              {linkChoice() ? <span className="hint-item"><kbd>⌥↵</kbd> {tr('choose again')}</span> : null}
+              <span className="hint-item">{tn('{range} or {enter} open', { range: <><Kbd>1</Kbd>–<Kbd>9</Kbd></>, enter: <Kbd>↵</Kbd> })}</span>
+              {linkChoice() ? <span className="hint-item"><Kbd>⌥↵</Kbd> {tr('choose again')}</span> : null}
             </>
           ) : (
             <>
-              <span className="hint-item">{tn('{range} open in {target}', { range: <><kbd>1</kbd>–<kbd>9</kbd></>, target: tr(linkTarget()) })}</span>
-              <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd> {tr('choose')}</span>
+              <span className="hint-item">{tn('{range} open in {target}', { range: <><Kbd>1</Kbd>–<Kbd>9</Kbd></>, target: tr(linkTarget()) })}</span>
+              <span className="hint-item"><Kbd>↑</Kbd><Kbd>↓</Kbd><Kbd>↵</Kbd> {tr('choose')}</span>
             </>
           )}
           </span>
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn ghost" onClick={onClose}>
-            {tr('Close')} <kbd>esc</kbd>
-          </button>
+          <Button variant="ghost" onClick={onClose} kbd="esc">
+            {tr('Close')}
+          </Button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

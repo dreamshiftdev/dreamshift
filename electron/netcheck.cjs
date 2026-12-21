@@ -1,4 +1,4 @@
-// Is this computer offline, or only the Taskdesk server? A browser's "online" flag (and Electron's net.isOnline) only
+// Is this computer offline, or only the Dreamshift server? A browser's "online" flag (and Electron's net.isOnline) only
 // says that some network interface is up: a Wi-Fi without internet, a hotel sign-in page or a broken DNS all count as
 // online. So when the server does not answer, the desktop app looks for itself, the way operating systems do:
 //   network  an interface is up (net.isOnline)
@@ -7,11 +7,13 @@
 //   internet an HTTP request to a connectivity check page returns its empty 204 (a sign-in page answers with something
 //            else, which is how macOS, Windows, Android and ChromeOS find captive portals)
 //   ping     ICMP to 1.1.1.1 (by IP, so it works without DNS; some networks block it, so it only decides with the rest)
-//   server   the Taskdesk server answers, and if not, exactly why: Tailscale off (no tailnet address here), its name
-//            does not resolve, no route (timeout), refused, certificate, an HTTP error, the Taskdesk network's helper
+//   server   the Dreamshift server answers, and if not, exactly why: its name does not resolve, no route (timeout),
+//            refused, certificate, an HTTP error, the Dreamshift network's helper or its route, or a firewall of this
+//            network in the way (a company Wi-Fi's Fortinet that opens TLS: `blocked`)
 // It runs only while the server does not answer (web/App.tsx asks through preload's netCheck, main.cjs for its offline
 // page), at most every few seconds, and sends nothing but these requests. Tests: netcheck.test.cjs.
 
+const net = require('node:net');
 const { t: L } = require('./i18n.cjs');
 
 const CHECK_HOST = 'connectivitycheck.gstatic.com';
@@ -48,14 +50,19 @@ const HINTS = {
 
 /** Why the server failed while the internet works: one title and hint per reason (probeServer's `reason`). */
 const SERVER = {
-  tailscale: ['Tailscale is off on this computer', 'The server is on your tailnet. Turn Tailscale on (menu bar) and Taskdesk connects by itself.'],
-  name: ['The server’s name does not resolve', 'Check the server address, or that Tailscale (or your VPN) is connected.'],
-  timeout: ['The server does not answer', 'There is no route to it: Tailscale or the VPN is not connected, or the server is down.'],
-  refused: ['The server refuses the connection', 'The machine is up, but Taskdesk is not running on it.'],
+  name: ['The server’s name does not resolve', 'Check the server address.'],
+  // No answer at all can be this network as well as the server: a company or hotel firewall drops what it does not know.
+  timeout: ['The server does not answer', 'There is no route to it: this network may block it (a company firewall: turn on your VPN or try a hotspot), or the server is down.'],
+  refused: ['The server refuses the connection', 'The machine is up, but Dreamshift is not running on it.'],
   tls: ['Secure connection to the server failed', 'Its certificate is not valid for this address.'],
   http: ['The server has a problem', 'It answered with an error; it is probably restarting after an update.'],
-  mesh: ['The Taskdesk network is not running', 'The app’s network helper did not start. Quit and open Taskdesk again.'],
-  unknown: ['Can’t reach the Taskdesk server', 'Your internet works, but the server does not answer.'],
+  mesh: ['The Dreamshift network is not running', 'The app’s network helper did not start. Quit and open Dreamshift again.'],
+  // The server is on the Dreamshift network: the helper runs, but finds no way to the server.
+  meshroute: ['The server does not answer over the Dreamshift network', 'The app’s network helper runs, but finds no way to the server. This network may block it (a company firewall: turn on your VPN or try a hotspot), or the server is down.'],
+  // A firewall of this network answers in the server's place: its own certificate instead of the server's (Fortinet,
+  // Palo Alto, Zscaler …). The server itself is probably fine.
+  blocked: ['This network blocks the server', 'A firewall on this network ({vendor}) stands between you and the server. The server itself is probably fine: turn on your VPN or use another network (a hotspot).'],
+  unknown: ['Can’t reach the Dreamshift server', 'Your internet works, but the server does not answer.'],
 };
 
 /** The texts for a verdict, with the server's reason when only the server fails, in the person's language. Pure. */
@@ -63,7 +70,7 @@ function textOf(verdict, server) {
   if (verdict !== 'server') return { title: L(TITLES[verdict]), hint: L(HINTS[verdict]) };
   const [title, hint] = SERVER[server?.reason] || SERVER.unknown;
   const status = server?.reason === 'http' && server.status ? ` (HTTP ${server.status})` : '';
-  return { title: L(title) + status, hint: L(hint) };
+  return { title: L(title) + status, hint: L(hint).replace('{vendor}', server?.firewall || 'Firewall') };
 }
 
 /** What the person reads: title, hint and one row per check. `results.server`: true, false or probeServer's answer. Pure. */
@@ -82,22 +89,9 @@ function reportOf(results, at = Date.now()) {
       { id: 'dns', label: 'DNS', state: mark(flat.dns) },
       { id: 'internet', label: 'Internet', state: mark(flat.internet) },
       { id: 'ping', label: 'Ping', state: mark(flat.ping) },
-      ...(srv && srv.tailscale != null ? [{ id: 'tailscale', label: 'Tailscale', state: mark(srv.tailscale) }] : []),
       { id: 'server', label: 'Server', state: mark(flat.server) },
     ],
   };
-}
-
-/** A tailnet address: a *.ts.net name or 100.64.0.0/10. Pure. */
-function onTailnet(host) {
-  if (/\.ts\.net$/i.test(host)) return true;
-  const m = /^100\.(\d+)\./.exec(host);
-  return !!m && +m[1] >= 64 && +m[1] <= 127;
-}
-
-/** Whether this computer has a Tailscale address (an interface in 100.64.0.0/10). Pure given the interfaces. */
-function hasTailnetAddress(ifaces = require('node:os').networkInterfaces()) {
-  return Object.values(ifaces).some((list) => (list || []).some((a) => a.family === 'IPv4' && onTailnet(a.address)));
 }
 
 /** Sort a failed request into a reason by its error code (undici puts it on `cause`). Pure. */
@@ -111,17 +105,86 @@ function reasonOfError(err) {
   return 'unknown';
 }
 
-/**
- * Ask the server, and when it fails say exactly why. `mesh`: the server is on the Taskdesk network (the app's own
- * helper; Tailscale does not matter then). Answers {ok, reason?, status?, tailscale?}.
- */
-async function probeServer({ url, headers = {}, mesh = false, ensureMesh = async () => {}, fetchFn = fetch, ifaces } = {}) {
-  let host = '';
+// Who issues the certificates of the firewalls that open TLS on company networks (their default CA names).
+const FIREWALLS = [
+  [/forti/i, 'Fortinet'],
+  [/palo ?alto/i, 'Palo Alto'],
+  [/zscaler/i, 'Zscaler'],
+  [/sophos/i, 'Sophos'],
+  [/check ?point/i, 'Check Point'],
+  [/watchguard/i, 'WatchGuard'],
+  [/barracuda/i, 'Barracuda'],
+  [/netskope/i, 'Netskope'],
+  [/cisco|umbrella/i, 'Cisco'],
+  [/sonicwall/i, 'SonicWall'],
+  [/cloudflare gateway|cloudflare for teams/i, 'Cloudflare Gateway'],
+];
+
+/** The firewall that made a certificate, from its issuer (and subject), or null. Pure. */
+function firewallOf(cert) {
+  if (!cert) return null;
+  const text = ['issuer', 'subject'].flatMap((k) => Object.values(cert[k] || {})).join(' ');
+  for (const [re, name] of FIREWALLS) if (re.test(text)) return name;
+  return null;
+}
+
+/** Where a firewall would stand: the host and port the app's own traffic goes to (the network's control, else the server, https only). Pure. */
+function tlsTarget(url, control) {
   try {
-    host = new URL(url).hostname;
-  } catch {}
-  const tailnet = !mesh && onTailnet(host);
-  const tailscale = tailnet ? hasTailnetAddress(ifaces) : null;
+    const u = new URL(control || url);
+    if (u.protocol !== 'https:') return null;
+    return { host: u.hostname, port: +u.port || 443 };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Open TLS to the server (or the network's control) and look at the certificate that comes back: a firewall that
+ * opens TLS (Fortinet's deep inspection and the like) answers with one of its own. Answers the firewall's name or
+ * null (nothing came back, or the real certificate). Sends nothing but the handshake.
+ */
+function checkFirewall(target, tls = require('node:tls')) {
+  if (!target) return Promise.resolve(null);
+  return timeout(
+    new Promise((resolve) => {
+      let sock;
+      try {
+        const opts = { host: target.host, port: target.port, rejectUnauthorized: false };
+        if (!net.isIP(target.host)) opts.servername = target.host;
+        sock = tls.connect(opts, () => {
+          const cert = sock.getPeerCertificate();
+          resolve(sock.authorized ? null : firewallOf(cert));
+          sock.destroy();
+        });
+        sock.on('error', () => resolve(null));
+        sock.setTimeout(TIMEOUT_MS, () => (sock.destroy(), resolve(null)));
+      } catch {
+        resolve(null);
+      }
+    }),
+    TIMEOUT_MS + 200,
+    null,
+  );
+}
+
+/**
+ * Ask the server, and when it fails say exactly why. `mesh`: the server is on the Dreamshift network (the app's own
+ * helper), `control` its control URL (where the helper's traffic goes). When the server does not answer, a firewall of
+ * this network that answers in its place is named (`blocked`, `firewall`). Answers {ok, reason?, status?, firewall?}.
+ */
+async function probeServer({ url, headers = {}, mesh = false, control = '', ensureMesh = async () => {}, fetchFn = fetch, firewallCheck = checkFirewall } = {}) {
+  // Both at once, so the whole check stays within runChecks' time: the handshake is only looked at when the server failed.
+  const fw = Promise.resolve()
+    .then(() => firewallCheck(tlsTarget(url, mesh ? control : '')))
+    .catch(() => null);
+  const res = await probeOnly({ url, headers, mesh, ensureMesh, fetchFn });
+  if (res.ok || !['timeout', 'meshroute', 'tls', 'unknown', 'name'].includes(res.reason)) return res;
+  const firewall = await fw;
+  return firewall ? { ...res, reason: 'blocked', firewall } : res;
+}
+
+async function probeOnly({ url, headers, mesh, ensureMesh, fetchFn }) {
   if (mesh) {
     try {
       await ensureMesh();
@@ -131,14 +194,15 @@ async function probeServer({ url, headers = {}, mesh = false, ensureMesh = async
   }
   try {
     const res = await fetchFn(`${url}/`, { headers, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (res.status >= 500) return { ok: false, reason: 'http', status: res.status, tailscale };
-    return { ok: true, tailscale };
+    // The helper's proxy answers 502 with X-Taskdesk-Net-Error when it found no way to the server (docs/mesh.md).
+    if (mesh && res.status === 502 && res.headers?.get?.('x-taskdesk-net-error')) return { ok: false, reason: 'meshroute' };
+    if (res.status >= 500) return { ok: false, reason: 'http', status: res.status };
+    return { ok: true };
   } catch (err) {
     let reason = reasonOfError(err);
-    // On a tailnet, a name that does not resolve or a dead route both mean Tailscale is off when this computer has
-    // no tailnet address at all.
-    if (tailscale === false && ['name', 'timeout', 'unknown'].includes(reason)) reason = 'tailscale';
-    return { ok: false, reason, tailscale };
+    // On the Dreamshift network no answer means the helper found no way to the server.
+    if (mesh && ['name', 'timeout', 'unknown'].includes(reason)) reason = 'meshroute';
+    return { ok: false, reason };
   }
 }
 
@@ -150,14 +214,31 @@ function timeout(promise, ms, value) {
 /**
  * How the DNS check asks (#1307). On macOS a query straight to the DNS server is local network traffic whenever that
  * server sits on the local network (the router, a link-local IPv6 address, which is the rule at home): macOS then shows
- * its "find devices on local networks" alert for Taskdesk, right when the server does not answer (after a join, while
- * the Taskdesk network still comes up). Only the system resolver (getaddrinfo → mDNSResponder) is exempt, so there the
+ * its "find devices on local networks" alert for Dreamshift, right when the server does not answer (after a join, while
+ * the Dreamshift network still comes up). Only the system resolver (getaddrinfo → mDNSResponder) is exempt, so there the
  * check asks it ('system'): a cached answer can pass while offline, but the 204 check and ping still tell offline
  * apart, and it is the same path every other request of the app takes. Elsewhere nothing asks, so the check keeps
  * asking the servers themselves ('direct'). Pure.
  */
 function dnsMode(platform = process.platform) {
   return platform === 'darwin' ? 'system' : 'direct';
+}
+
+/**
+ * Turn off Chromium's built-in DNS client on macOS (#1370, follow-up of #1307) so Chromium's network service
+ * (e.g. update checks via `net.fetch`) resolves through the system resolver (mDNSResponder) instead of sending
+ * raw DNS queries straight to the local network's DNS server. Must run before `app.whenReady()`. Merges with
+ * any existing `--disable-features` switch. Pure.
+ */
+function disableAsyncDns(commandLine, platform = process.platform) {
+  if (dnsMode(platform) !== 'system' || !commandLine) return false;
+  const existing = String(commandLine.getSwitchValue?.('disable-features') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (existing.includes('AsyncDns')) return false;
+  commandLine.appendSwitch('disable-features', [...existing, 'AsyncDns'].join(','));
+  return true;
 }
 
 async function checkDns(dns = require('node:dns'), platform = process.platform) {
@@ -196,7 +277,9 @@ function checkPing(execFile = require('node:child_process').execFile, platform =
   return timeout(
     new Promise((resolve) => {
       try {
-        execFile(cmd, args, { timeout: TIMEOUT_MS, windowsHide: true }, (err) => resolve(!err));
+        // Windows' ping also exits 0 when a router or this computer answers "Destination host unreachable" (no internet
+        // behind the Wi-Fi): only an echo reply of the address has TTL= (in every language).
+        execFile(cmd, args, { timeout: TIMEOUT_MS, windowsHide: true }, (err, stdout) => resolve(!err && (platform !== 'win32' || /TTL=/i.test(String(stdout || '')))));
       } catch {
         resolve(null);
       }
@@ -206,17 +289,21 @@ function checkPing(execFile = require('node:child_process').execFile, platform =
   );
 }
 
-/** Run every check at once (about 3 s at most). `server`: a function that resolves true when the server answers. */
-async function runChecks({ online, server, dnsCheck = checkDns, internetCheck = checkInternet, pingCheck = checkPing } = {}) {
+/**
+ * Run every check at once (about 3 s at most). `server`: a function that resolves true when the server answers.
+ * `mesh`: the server is on the Dreamshift network. A server check that runs out of time (on that network the helper's
+ * start counts too) is then `meshroute`, never `timeout`, whose text blames this network's route in general.
+ */
+async function runChecks({ online, server, mesh = false, dnsCheck = checkDns, internetCheck = checkInternet, pingCheck = checkPing } = {}) {
   const network = typeof online === 'function' ? online() : online;
   if (network === false) return reportOf({ network: false, dns: null, internet: null, ping: null, server: false });
   const [dns, internet, ping, srv] = await Promise.all([
     dnsCheck(),
     internetCheck(),
     pingCheck(),
-    server ? timeout(Promise.resolve().then(server).catch(() => false), TIMEOUT_MS + 500, { ok: false, reason: 'timeout' }) : null,
+    server ? timeout(Promise.resolve().then(server).catch(() => false), TIMEOUT_MS + 500, { ok: false, reason: mesh ? 'meshroute' : 'timeout' }) : null,
   ]);
   return reportOf({ network: true, dns, internet, ping, server: srv });
 }
 
-module.exports = { CHECK_URL, PING_IP, verdictOf, reportOf, textOf, onTailnet, hasTailnetAddress, reasonOfError, probeServer, pingArgs, dnsMode, checkDns, checkInternet, checkPing, runChecks };
+module.exports = { CHECK_URL, PING_IP, verdictOf, reportOf, textOf, reasonOfError, probeServer, firewallOf, tlsTarget, checkFirewall, pingArgs, dnsMode, disableAsyncDns, checkDns, checkInternet, checkPing, runChecks };

@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { create, missing, pickLocale, parseScore, bestScore } = require('./applespeech.cjs');
+const { until } = require('../server/testuntil.ts');
+const { create, missing, pickLocale, parseScore, bestScore, pcmToWav } = require('./applespeech.cjs');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-applespeech-app-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -79,4 +80,76 @@ test('transcribe: clear errors', async () => {
   await assert.rejects(create(fake(`[ "$1" = available ] && echo '{"value":"fr-FR"}'`)).transcribe(Buffer.alloc(8), ['de']), /does not support your language/);
   await assert.rejects(create(fake(`[ "$1" = available ] && echo '{"value":"de-DE"}' && exit 0; exit 2`)).transcribe(Buffer.alloc(8), ['de']), /does not support this language/);
   await assert.rejects(create({ platform: 'darwin', release: '24.0.0', env: {} }).transcribe(Buffer.alloc(8), ['de']), /needs macOS 26/);
+});
+
+test('startLive: streams live text lines with all detect locales and stops cleanly', async () => {
+  const argsLog = path.join(dir, 'stream-args.log');
+  const o = fake(`case "$1" in
+  available) echo '{"value":"de-DE,en-US"}' ;;
+  prepare) echo "{\\"value\\":\\"$2\\"}" ;;
+  stream)
+    shift
+    echo "$@" > ${argsLog}
+    echo '{"live":"Hallo"}'
+    cat >/dev/null
+    ;;
+esac`);
+  const a = create(o);
+  const seen = [];
+  const live = await a.startLive(['en', 'de'], ['en', 'de'], (t) => seen.push(t));
+  assert.ok(live);
+  live.push(Buffer.alloc(3200));
+  await until('Apple Speech to emit a stream transcript', () => seen.length, 10_000);
+  assert.deepEqual(seen, ['Hallo']);
+  assert.equal(fs.readFileSync(argsLog, 'utf8').trim(), 'en-US de-DE');
+  await live.stop();
+});
+
+test('startLive: falls back to periodic transcribe when an older helper has no stream', async () => {
+  const o = {
+    ...fake(`case "$1" in
+  available) echo '{"value":"de-DE,en-US"}' ;;
+  prepare) echo "{\\"value\\":\\"$2\\"}" ;;
+  transcribe) echo '{"value":"Fallback text"}' ;;
+  *) echo usage >&2; exit 1 ;;
+esac`),
+    liveFallbackMs: 40,
+  };
+  const a = create(o);
+  const seen = [];
+  const live = await a.startLive(['de'], [], (t) => seen.push(t));
+  assert.ok(live);
+  // Push >= 0.5 s of 16 kHz mono 16-bit PCM (16000 bytes).
+  live.push(Buffer.alloc(16000, 1));
+  await until('Apple Speech to emit a fallback transcript', () => seen.length, 10_000);
+  assert.deepEqual(seen, ['Fallback text']);
+  await live.stop();
+  assert.equal(pcmToWav(Buffer.alloc(8)).slice(0, 4).toString(), 'RIFF');
+});
+
+test('startLive: a UTF-8 character can span helper output chunks', async () => {
+  const o = fake(`case "$1" in
+  available) echo '{"value":"de-DE"}' ;;
+  prepare) echo '{"value":"de-DE"}' ;;
+  stream)
+    printf '{"live":"started"}\\n{"live":"caf\\303'
+    IFS= read -r next
+    printf '\\251"}\\n'
+    ;;
+esac`);
+  const a = create(o);
+  const seen = [];
+  const live = await a.startLive(['de'], [], (text) => seen.push(text));
+  assert.ok(live);
+  try {
+    // The first line and the first byte of "é" are written together. The helper
+    // waits for input before writing the next byte, forcing a chunk boundary.
+    await until('the first helper message', () => seen.length, 10_000);
+    assert.equal(seen[0], 'started');
+    live.push(Buffer.from('\n'));
+    await until('the split UTF-8 transcript', () => seen.length >= 2, 10_000);
+    assert.equal(seen[1], 'café');
+  } finally {
+    await live.stop();
+  }
 });

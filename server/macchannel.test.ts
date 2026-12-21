@@ -1,11 +1,13 @@
 // The Mac channel end to end in one process: the Mac's end (macagent.ts) connects to the server's end
-// (macchannel.ts) over a unix socket like the one `tailscale serve` forwards to, with a fake `tailscale whois`.
+// (macchannel.ts) over a unix socket like the one the network node's serve forwards to, with a fake whois.
 // Pairing needs the person's OK; a card command runs on the Mac after the click and its output reaches the agent;
 // approved while the Mac is away, it runs when the Mac is back; other devices are refused; everything is logged.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,10 +24,10 @@ process.env.SHELL = '/bin/sh';
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({
-    people: ['ann', 'bob'].map((id, i) => ({ id, name: id === 'ann' ? 'Ann' : 'Bob', logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: i === 0, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 + i }, accountOrder: [], allowAgentWake: 'no' })),
+    people: ['ann', 'bob'].map((id, i) => ({ id, name: id === 'ann' ? 'Ann' : 'Bob', linuxUser: `td-${id}`, admin: i === 0, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 + i }, accountOrder: [], allowAgentWake: 'no' })),
   }),
 );
-// Two company accounts for everyone (private sessions on the Mac get their logins from here, privatelogin.ts).
+// Two company accounts for everyone.
 process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.TASKDESK_ACCOUNT_ONE_TOKEN = `sk-ant-oat01-${'a'.repeat(40)}`;
 process.env.TASKDESK_ACCOUNT_ONE_EMAIL = 'one@example.com';
@@ -40,21 +42,21 @@ const store = await import('./store.ts');
 
 // Which device each forwarded address is.
 const devices: Record<string, { node: { id: string; name: string }; os: string; login: string }> = {
-  '100.64.0.201': { node: { id: 'nMac', name: 'anns-mac' }, os: 'macOS', login: 'ann@example.com' },
-  '100.64.0.202': { node: { id: 'nBox', name: 'myserver' }, os: 'linux', login: 'ann@example.com' },
-  '100.64.0.203': { node: { id: 'nBob', name: 'bobs-mac' }, os: 'macOS', login: 'bob@example.com' },
+  '100.64.0.201': { node: { id: 'nMac', name: 'anns-mac' }, os: 'macOS', login: 'ann@taskdesk.invalid' },
+  '100.64.0.202': { node: { id: 'nBox', name: 'myserver' }, os: 'linux', login: 'ann@taskdesk.invalid' },
+  '100.64.0.203': { node: { id: 'nBob', name: 'bobs-mac' }, os: 'macOS', login: 'bob@taskdesk.invalid' },
 };
 mc.setWhois(async (ip) => devices[ip] ?? null);
 // This server's own node: it never pairs as anyone's computer (a Linux node like a Linux desktop).
 mc.setSelfNode(async () => 'nBox');
 let from = '100.64.0.201';
-let login = 'ann@example.com';
+let login = 'ann@taskdesk.invalid';
 const { markSocketConn } = await import('./routes/router.ts');
 const server = http.createServer((_q, r) => r.end());
-// Like TASKDESK_SOCKET, the socket `tailscale serve` forwards to.
+// Like TASKDESK_SOCKET, the socket the network node's serve forwards to.
 server.on('connection', markSocketConn);
 server.on('upgrade', (req, socket, head) => {
-  // What `tailscale serve` adds.
+  // What the node's serve adds.
   req.headers['x-forwarded-for'] = from;
   const p = login.split('@')[0];
   void mc.handleMacUpgrade(req, socket, head, { person: p, actor: { kind: 'person', person: p } });
@@ -63,14 +65,6 @@ await new Promise<void>((r) => server.listen(sock, r));
 
 const heard: { taskId: string; text: string; mode: string }[] = [];
 mc.setMacNotify((taskId, text, mode) => heard.push({ taskId, text, mode }));
-
-const until = async (fn: () => boolean, what: string, ms = 8_000) => {
-  const end = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-};
 
 after(() => {
   agent.stopMacAgent();
@@ -84,21 +78,42 @@ const runsOf = (askId: string) => store.getEvents(task.id).filter((e) => e.kind 
 
 test('the first connection of a Mac only asks; the person allows it once', async () => {
   agent.startMacAgent();
-  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'pending');
+  await until('pending', () => agent.macAgentStatus().state === 'waiting-for-ok');
   assert.equal(mc.macConnected('ann'), false);
   assert.equal(mc.macStatus('ann').pending?.name, 'anns-mac');
   assert.equal(mc.macStatus('bob').pending, null);
   mc.answerPairing('ann', true);
-  await until(() => agent.macAgentStatus().state === 'connected', 'connected');
+  await until('connected', () => agent.macAgentStatus().state === 'connected');
   assert.equal(mc.macConnected('ann'), true);
   assert.equal(mc.macStatus('ann').paired?.id, 'nMac');
+});
+
+test('the computer says its keep awake in its hello: the server\'s checklist item awake reads it (a Linux service here)', async () => {
+  await until('awake in the info', () => mc.macStatus('ann').macs.some((m) => m.online && m.info?.awake));
+  const a = mc.macStatus('ann').macs.find((m) => m.online)!.info!.awake!;
+  assert.equal(typeof a.ready, 'boolean');
+  assert.equal(a.on, true, 'keep awake and "also while the server runs chats here" are on by default');
+});
+
+test("callerComputer: a web request from the paired computer is told apart from another device (the bound-key switch's prompt)", async () => {
+  const sockOf = () => {
+    const s = new net.Socket();
+    markSocketConn(s);
+    return s;
+  };
+  const req = (ip: string, socket: net.Socket = sockOf()) => ({ socket, headers: { 'x-forwarded-for': ip } }) as unknown as http.IncomingMessage;
+  assert.deepEqual(await mc.callerComputer(req('100.64.0.201'), 'ann'), { known: true, ids: ['nMac'] });
+  assert.deepEqual(await mc.callerComputer(req('100.64.0.202'), 'ann'), { known: true, ids: ['nBox'] }, 'another device: not a paired one of hers');
+  assert.deepEqual(await mc.callerComputer(req('100.64.0.250'), 'ann'), { known: false, ids: [] }, 'whois knows nothing');
+  assert.deepEqual(await mc.callerComputer({ socket: new net.Socket(), headers: { 'x-forwarded-for': '100.64.0.201' } } as unknown as http.IncomingMessage, 'ann'), { known: false, ids: [] }, 'not over serve\'s socket: X-Forwarded-For is not to be trusted');
+  assert.deepEqual(await mc.callerComputer({ headers: { 'x-forwarded-for': '100.64.0.201' } } as unknown as http.IncomingMessage, 'ann'), { known: false, ids: [] }, 'in process (an agent): no device');
 });
 
 test('the paired computer is named by the platform its hello said; without one an agent hears of no Mac at all', async () => {
   const { normPlatform } = await import('../web/device.ts');
   const { agentAppend } = await import('./prompts.ts');
   const { agentDevices } = await import('./runner.ts');
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   const plat = normPlatform(process.platform)!;
   assert.equal(mc.hasPairedMac('ann'), true);
   assert.equal(mc.computerPlatform('ann'), plat, 'kept from the hello at pairing');
@@ -107,14 +122,14 @@ test('the paired computer is named by the platform its hello said; without one a
   assert.equal(mc.computerPlatform('bob'), null);
 
   const bobTask = store.createTask({ prompt: 'no computer', cwd: dir, model: 'opus', owner: 'bob', createdBy: { kind: 'person', person: 'bob' } } as never);
-  const bobTools = taskdeskTools(bobTask.id, () => ({ ask: null, done: null }) as never);
+  const bobTools = dreamshiftTools(bobTask.id, () => ({ ask: null, done: null }) as never);
   assert.equal(bobTools.some((t) => t.name === 'run_on_mac'), false, 'no run_on_mac without a paired computer');
   const bobText = JSON.stringify(bobTools.map((t) => [t.description, z.toJSONSchema(z.object(t.shape))]));
   assert.doesNotMatch(bobText, /\bMac\b|my-mac|cua_mac/, 'no Mac in the tool texts');
   const bobPrompt = agentAppend('Bob', agentDevices(bobTask));
   assert.doesNotMatch(bobPrompt, /\bMac\b|run_on_mac|cua_mac|browser_mac/, 'no Mac line in the prompt');
 
-  const annTools = taskdeskTools(task.id, () => ({ ask: null, done: null }) as never);
+  const annTools = dreamshiftTools(task.id, () => ({ ask: null, done: null }) as never);
   const run = annTools.find((t) => t.name === 'run_on_mac');
   assert.ok(run, 'run_on_mac with a paired computer');
   const word = plat === 'mac' ? 'Mac' : plat === 'windows' ? 'PC' : 'Linux computer';
@@ -148,7 +163,7 @@ test('computer words in the prompt by platform: Mac tools only for a Mac', async
 test('a card command runs on the Mac after the click; the agent gets output and exit code', async () => {
   const ask = card('echo hello from the mac');
   assert.equal(mc.approveCardCommand(task.id, ask.id, 0, 'Ann'), 'running');
-  await until(() => runsOf(ask.id).length === 1, 'run');
+  await until('run', () => runsOf(ask.id).length === 1);
   const run = runsOf(ask.id)[0] as Extract<ReturnType<typeof store.addEvent>, { kind: 'command' }>;
   assert.equal(run.exitCode, 0);
   assert.equal(run.where, 'mac');
@@ -167,7 +182,7 @@ test('a card command runs on the Mac after the click; the agent gets output and 
 test('a card run without asking names the owner’s Mac, not the setting', async () => {
   const ask = card('echo who ran it');
   mc.approveCardCommand(task.id, ask.id, 0, mc.autoBy('ann'));
-  await until(() => heard.some((h) => h.text.includes('echo who ran it')), 'result');
+  await until('result', () => heard.some((h) => h.text.includes('echo who ran it')));
   const msg = heard.find((h) => h.text.includes('echo who ran it'))!;
   assert.doesNotMatch(msg.text, /setting\)’s Mac/, msg.text);
   assert.match(msg.text, /’s Mac ran/, msg.text);
@@ -179,6 +194,87 @@ test('a named action runs the kit without a shell', async () => {
   assert.match(r.output, /No saved logins/);
 });
 
+test('the Dreamshift Chrome from the phone app runs on the person\'s own Mac and answers its state; errors come back with why', async () => {
+  process.env.TASKDESK_CHROME_PROFILE = path.join(dir, 'chrome-profile');
+  const st = await mc.macBrowserOnMac('ann', 'status');
+  assert.equal(st.exitCode, 0, st.error);
+  const s = JSON.parse(st.output) as { running: boolean; profile: string; share: { on: boolean }; appServer: boolean };
+  assert.equal(s.running, false);
+  assert.equal(s.profile, path.join(dir, 'chrome-profile'));
+  assert.equal(s.share.on, false);
+  assert.equal(s.appServer, true, 'a login goes to the server the channel is connected to');
+  // Sending checks the site on the Mac first; the error reaches the phone, and the try is in the computer's log.
+  const bad = await mc.macBrowserOnMac('ann', 'send', { site: '' });
+  assert.notEqual(bad.exitCode, 0);
+  assert.match(bad.error ?? '', /Type a site/);
+  assert.match(fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8'), /send a login from the Dreamshift Chrome/);
+  // Sharing needs the SSH address set on the computer itself.
+  const share = await mc.macBrowserOnMac('ann', 'share', { on: true });
+  assert.notEqual(share.exitCode, 0);
+  // Another person has no Mac here: nothing reaches Ann's.
+  const bob = await mc.macBrowserOnMac('bob', 'status');
+  assert.equal(bob.offline, true);
+  // The API (routes/browser.ts): the person's call reaches the Mac; an agent's never, and the addresses stay on the Mac.
+  const { callApi } = await import('./tools.ts');
+  const ann = { person: 'ann', actor: { kind: 'person', person: 'ann' } } as const;
+  try {
+    const got = await callApi(ann as never, 'GET', '/api/macbrowser');
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+    assert.equal((got.body as { running: boolean }).running, false);
+    const asAgent = { person: 'ann', actor: { kind: 'agent', taskId: task.id } } as const;
+    for (const [m, p] of [['GET', '/api/macbrowser'], ['POST', '/api/macbrowser/send'], ['POST', '/api/macbrowser/share'], ['POST', '/api/macbrowser/open']] as const) {
+      assert.equal((await callApi(asAgent as never, m, p, { site: 'example.com', on: true })).status, 403, `${m} ${p}`);
+    }
+    assert.equal((await callApi({ ...ann, via: task.id } as never, 'POST', '/api/macbrowser/send', { site: 'example.com' })).status, 403, 'a person call made by an agent');
+    assert.equal((await callApi(ann as never, 'POST', '/api/macbrowser/settings', { server: 'https://evil.example' })).status, 400);
+  } finally {
+    // callApi boots the full router, whose routes/tasks.ts overwrites the test's setMacNotify callback.
+    mc.setMacNotify((taskId, text, mode) => heard.push({ taskId, text, mode }));
+  }
+});
+
+test('Open on my computer (phone app): the Web Store page of the extension opens in Chrome on the person\'s own computer, nothing else', async () => {
+  const opened: string[] = [];
+  agent.setStoreOpener((url) => (opened.push(url), { openedChrome: true, hasChrome: true }));
+  const ext = 'abcdefghijklmnopabcdefghijklmnop';
+  const r = await mc.openChromeStoreOnMac('ann', ext);
+  assert.equal(r.exitCode, 0, r.error);
+  assert.deepEqual(opened, [`https://chromewebstore.google.com/detail/${ext}`]);
+  assert.equal((JSON.parse(r.output) as { openedChrome: boolean }).openedChrome, true);
+  assert.match(fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8'), /open the Dreamshift extension in the Chrome Web Store/);
+  // Only an extension id goes over the channel, and the computer builds the address itself: nothing else opens.
+  assert.notEqual((await mc.openChromeStoreOnMac('ann', 'https://evil.example/')).exitCode, 0);
+  const bad = await agent.execute({ t: 'chrome-store', ext: 'https://evil.example/' });
+  assert.notEqual(bad.exitCode, 0);
+  assert.equal(opened.length, 1);
+  // Another person has no computer here.
+  assert.equal((await mc.openChromeStoreOnMac('bob', ext)).offline, true);
+  // The API (routes/browser.ts): the person's call opens the server's store item there; an agent's never.
+  const { callApi } = await import('./tools.ts');
+  const ann = { person: 'ann', actor: { kind: 'person', person: 'ann' } } as const;
+  try {
+    const st = await callApi(ann as never, 'GET', '/api/chromebridge');
+    assert.equal(st.status, 200, JSON.stringify(st.body));
+    const pc = (st.body as { computer: { name: string; online: boolean } }).computer;
+    assert.equal(pc.online, true);
+    const got = await callApi(ann as never, 'POST', '/api/chromebridge/open-store', {});
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+    assert.equal((got.body as { computer: string }).computer, pc.name, 'the page names the computer it opened on');
+    assert.equal(opened.length, 2);
+    assert.match(opened[1], /^https:\/\/chromewebstore\.google\.com\/detail\/[a-p]{32}$/);
+    const asAgent = { person: 'ann', actor: { kind: 'agent', taskId: task.id } } as const;
+    assert.equal((await callApi(asAgent as never, 'POST', '/api/chromebridge/open-store', {})).status, 403);
+    assert.equal((await callApi({ ...ann, via: task.id } as never, 'POST', '/api/chromebridge/open-store', {})).status, 403, 'a person call made by an agent');
+    assert.equal(opened.length, 2);
+    // Bob has no computer: the phone gets why, as a conflict.
+    const bob = { person: 'bob', actor: { kind: 'person', person: 'bob' } } as const;
+    assert.equal(((await callApi(bob as never, 'GET', '/api/chromebridge')).body as { computer: unknown }).computer, null);
+    assert.equal((await callApi(bob as never, 'POST', '/api/chromebridge/open-store', {})).status, 409);
+  } finally {
+    mc.setMacNotify((taskId, text, mode) => heard.push({ taskId, text, mode }));
+  }
+});
+
 test('secret output is neither returned nor kept', async () => {
   const r = await mc.runOnMac('ann', task.id, { command: 'echo s3cr3t', secret: true }, 'Ann');
   assert.equal(r.exitCode, 0);
@@ -188,14 +284,14 @@ test('secret output is neither returned nor kept', async () => {
 
 test('approved while the Mac is away, it runs when the Mac is back', async () => {
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const ask = card('echo later');
   assert.equal(mc.approveCardCommand(task.id, ask.id, 0, 'Ann'), 'queued');
   const ev = store.getEvents(task.id).find((e) => e.id === ask.id) as { mac?: Record<number, { state: string }> };
   assert.equal(ev.mac?.[0]?.state, 'queued');
   assert.equal(runsOf(ask.id).length, 0);
   agent.startMacAgent();
-  await until(() => runsOf(ask.id).length === 1, 'queued run');
+  await until('queued run', () => runsOf(ask.id).length === 1);
   assert.match((runsOf(ask.id)[0] as { output?: string }).output ?? '', /later/);
   const after = store.getEvents(task.id).find((e) => e.id === ask.id) as { mac?: Record<number, unknown> };
   assert.deepEqual(after.mac, {});
@@ -204,18 +300,18 @@ test('approved while the Mac is away, it runs when the Mac is back', async () =>
 test('the channel drops while a command runs: it goes on, and its result arrives after the reconnect', async () => {
   const mark = path.join(dir, 'ran-once.txt');
   const job = mc.runOnMac('ann', task.id, { command: `echo x >> ${mark}; sleep 1.5; echo long run done` }, 'Ann');
-  await until(() => fs.existsSync(mark), 'started');
+  await until('started', () => fs.existsSync(mark));
   agent._dropChannel();
-  await until(() => !mc.macConnected('ann'), 'dropped');
+  await until('dropped', () => !mc.macConnected('ann'));
   const r = await job;
   assert.equal(r.exitCode, 0, r.error ?? r.output);
   assert.match(r.output, /long run done/);
   assert.equal(fs.readFileSync(mark, 'utf8'), 'x\n', 'it ran once');
-  await until(() => agent._jobs.size === 0, 'the Mac forgets the acknowledged result');
+  await until('the Mac forgets the acknowledged result', () => agent._jobs.size === 0);
 });
 
 test('a Mac that stays away: the command fails after the wait, with why', async () => {
-  await until(() => mc.macConnected('ann'), 'connected');
+  await until('connected', () => mc.macConnected('ann'));
   mc.setAwayMs(300);
   const job = mc.runOnMac('ann', task.id, { command: 'sleep 3; echo late' }, 'Ann');
   await new Promise((r) => setTimeout(r, 200));
@@ -225,11 +321,11 @@ test('a Mac that stays away: the command fails after the wait, with why', async 
   assert.match(r.error ?? '', /not back within/);
   mc.setAwayMs(3 * 60_000);
   agent.startMacAgent();
-  await until(() => mc.macConnected('ann'), 'back');
+  await until('back', () => mc.macConnected('ann'));
 });
 
 test('a command that restarts the Mac’s service: the result reaches the server first, then the service restarts', async () => {
-  await until(() => mc.macConnected('ann'), 'connected');
+  await until('connected', () => mc.macConnected('ann'));
   const restarts: string[] = [];
   let resolved = false;
   agent._setRestarter((script) => {
@@ -246,11 +342,11 @@ test('a command that restarts the Mac’s service: the result reaches the server
     assert.equal(r.exitCode, 0, r.error ?? r.output);
     assert.match(r.output, /installed/);
     assert.ok(r.output.includes(agent.RESTART_NOTE), r.output);
-    await until(() => restarts.length === 1, 'restarted');
+    await until('restarted', () => restarts.length === 1);
     // A mark that names no real restart script falls back to the one of this checkout.
     assert.equal(restarts[0], `${path.resolve(import.meta.dirname, '..', 'scripts', 'restart-service.sh')} (result delivered)`);
     assert.equal(fs.existsSync(agent.restartMark()), false, 'the mark is used up');
-    await until(() => mc.macConnected('ann'), 'back after the restart');
+    await until('back after the restart', () => mc.macConnected('ann'));
     // A plain command afterwards neither restarts nor carries the note.
     const plain = await mc.runOnMac('ann', task.id, { command: 'echo plain' }, 'Ann');
     assert.equal(plain.output.trim(), 'plain');
@@ -262,18 +358,18 @@ test('a command that restarts the Mac’s service: the result reaches the server
 });
 
 test('a Mac that does not wait for the result yet: the error names the service restart, not sleep', async () => {
-  await until(() => mc.macConnected('ann'), 'connected');
+  await until('connected', () => mc.macConnected('ann'));
   mc.setAwayMs(300);
   const job = mc.runOnMac('ann', task.id, { command: 'cd ~/Source/taskdesk; sleep 3; echo ./scripts/install.sh' }, 'Ann');
   await new Promise((r) => setTimeout(r, 200));
   agent.stopMacAgent();
   const r = await job;
   assert.equal(r.exitCode, null);
-  assert.match(r.error ?? '', /restarted the Taskdesk service on the computer/);
+  assert.match(r.error ?? '', /restarted the Dreamshift service on the computer/);
   assert.doesNotMatch(r.error ?? '', /asleep with the lid closed/);
   mc.setAwayMs(3 * 60_000);
   agent.startMacAgent();
-  await until(() => mc.macConnected('ann'), 'back');
+  await until('back', () => mc.macConnected('ann'));
 });
 
 test('which commands restart the Mac’s service', () => {
@@ -304,21 +400,35 @@ test('restart-service.sh --detached hands the restart to a one-shot launchd job'
 
 test('queued while the Mac is away, it still runs when a message answered its card meanwhile', async () => {
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const ask = card('echo answered meanwhile');
   assert.equal(mc.approveCardCommand(task.id, ask.id, 0, 'Ann'), 'queued');
   store.patchEvent(task.id, ask.id, { answered: true });
   heard.length = 0;
   agent.startMacAgent();
-  await until(() => runsOf(ask.id).length === 1, 'run after reconnect');
-  await until(() => heard.some((h) => /answered meanwhile/.test(h.text)), 'the agent hears it');
+  await until('run after reconnect', () => runsOf(ask.id).length === 1);
+  await until('the agent hears it', () => heard.some((h) => /answered meanwhile/.test(h.text)));
+});
+
+test('a handover or archive drops a command queued for the away Mac: it never runs later', async () => {
+  agent.stopMacAgent();
+  await until('offline', () => !mc.macConnected('ann'));
+  const ask = card('echo old owner approved');
+  assert.equal(mc.approveCardCommand(task.id, ask.id, 0, 'Ann'), 'queued');
+  const { endTaskApprovals } = await import('./taskapprovals.ts');
+  endTaskApprovals(task.id);
+  assert.deepEqual((store.getEvents(task.id).find((e) => e.id === ask.id) as { mac?: unknown }).mac, {});
+  agent.startMacAgent();
+  await until('online', () => mc.macConnected('ann'));
+  assert.equal((await mc.runOnMac('ann', task.id, { command: 'echo after' }, 'Ann')).exitCode, 0);
+  assert.equal(runsOf(ask.id).length, 0);
 });
 
 test('the server itself, another person’s Mac and an unknown device are refused', async () => {
   for (const [ip, who] of [
-    ['100.64.0.202', 'ann@example.com'],
-    ['100.64.0.203', 'ann@example.com'],
-    ['100.64.0.209', 'ann@example.com'],
+    ['100.64.0.202', 'ann@taskdesk.invalid'],
+    ['100.64.0.203', 'ann@taskdesk.invalid'],
+    ['100.64.0.209', 'ann@taskdesk.invalid'],
   ] as const) {
     from = ip;
     login = who;
@@ -332,14 +442,14 @@ test('the server itself, another person’s Mac and an unknown device are refuse
     assert.notEqual(res, 101, `${ip} must not connect`);
   }
   from = '100.64.0.201';
-  login = 'ann@example.com';
+  login = 'ann@taskdesk.invalid';
 });
 
 test('run_on_mac: setting off (default) shows a card; Always turns it on; then it runs at once', async () => {
   process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   const outcome = { ask: null, done: null } as { ask: { id: string } | null; done: null };
-  const tool = taskdeskTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac');
+  const tool = dreamshiftTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac');
   assert.ok(tool, 'server mode has run_on_mac');
   assert.deepEqual(mc.macAuto('ann'), { on: false }, 'off by default');
 
@@ -352,11 +462,16 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
   assert.equal(runsOf(cardEv.id).length, 0);
 
   // "Always run on my computer" = the setting on: the waiting card runs by itself, the agent hears the result on the card.
-  heard.length = 0;
+  // The switch alone (Settings) runs no waiting card: only the person's click on the card's Always does.
   mc.setMacAuto('ann', true);
+  const waiting = store.getEvents(task.id).find((e) => e.id === cardEv.id) as { answered?: boolean; mac?: unknown[] };
+  assert.ok(!waiting.answered && !waiting.mac?.[0], 'the switch approves no waiting card');
+  mc.setMacAuto('ann', false);
+  heard.length = 0;
+  mc.setMacAuto('ann', true, true);
   assert.deepEqual(mc.macAuto('ann'), { on: true });
-  await until(() => runsOf(cardEv.id).length === 1, 'card run');
-  await until(() => heard.some((h) => /No saved logins/.test(h.text)), 'agent hears');
+  await until('card run', () => runsOf(cardEv.id).length === 1);
+  await until('agent hears', () => heard.some((h) => /No saved logins/.test(h.text)));
   assert.equal(heard[0].mode, 'continue');
   assert.equal((store.getEvents(task.id).find((e) => e.id === cardEv.id) as { answered?: boolean }).answered, true, 'the run answers the card');
   assert.match(mc.macLog('ann')[0].approvedBy, /without asking \(Ann’s setting\)/);
@@ -383,13 +498,13 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
 });
 
 test('run_on_mac with the setting on while the Mac is away longer than the grace: a card, it runs when the Mac is back and the card closes', async () => {
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   const outcome = { ask: null, done: null } as { ask: { id: string } | null; done: null };
-  const tool = taskdeskTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
+  const tool = dreamshiftTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
   mc.setMacAuto('ann', true);
   process.env.TASKDESK_MAC_GRACE_MS = '300';
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const started = Date.now();
   // Still away after the grace: the card comes up.
   const r = await tool.handler({ why: 'later', command: 'echo back again; exit 3' });
@@ -399,10 +514,10 @@ test('run_on_mac with the setting on while the Mac is away longer than the grace
   assert.equal(runsOf(id).length, 0);
   heard.length = 0;
   agent.startMacAgent();
-  await until(() => runsOf(id).length === 1, 'run after reconnect');
+  await until('run after reconnect', () => runsOf(id).length === 1);
   assert.match((runsOf(id)[0] as { output?: string }).output ?? '', /back again/);
   // The run answers the card, also with a failing exit code; the agent hears the result.
-  await until(() => heard.some((h) => /exit code 3/.test(h.text)), 'agent hears');
+  await until('agent hears', () => heard.some((h) => /exit code 3/.test(h.text)));
   assert.equal((store.getEvents(task.id).find((e) => e.id === id) as { answered?: boolean }).answered, true, 'the card closed by itself');
   delete process.env.TASKDESK_MAC_GRACE_MS;
   mc.setMacAuto('ann', false);
@@ -411,14 +526,14 @@ test('run_on_mac with the setting on while the Mac is away longer than the grace
 test('run_on_mac while the Mac is away only a moment (its service restarts): no card, the job runs when it is back', async () => {
   // Prior tests share this task and stub the runner that normally clears a completed card's pending state.
   store.updateTask(task.id, { pending: null });
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   const outcome = { ask: null, done: null } as { ask: { id: string } | null; done: null };
-  const tool = taskdeskTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
+  const tool = dreamshiftTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
   mc.setMacAuto('ann', true);
   process.env.TASKDESK_MAC_GRACE_MS = '20000';
-  await until(() => mc.macConnected('ann'), 'connected');
+  await until('connected', () => mc.macConnected('ann'));
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'offline');
+  await until('offline', () => !mc.macConnected('ann'));
   const asks = () => store.getEvents(task.id).filter((e) => e.kind === 'ask').length;
   const before = asks();
   const call = tool.handler({ why: 'right after an update', command: 'echo quiet wait' });
@@ -444,10 +559,10 @@ test('the setting is each person’s own', () => {
 });
 
 test('run_on_mac closes an older card that waited for the same command', async () => {
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   mc.setMacAuto('ann', true);
   const old = card('echo same command');
-  const tool = taskdeskTools(task.id, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'run_on_mac')!;
+  const tool = dreamshiftTools(task.id, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'run_on_mac')!;
   const r = await tool.handler({ why: 'Again, without the card', command: 'echo same command' });
   assert.match(r.content[0].text, /Closed the older card/);
   const ev = store.getEvents(task.id).find((e) => e.id === old.id) as { answered?: boolean; closed?: string };
@@ -465,15 +580,38 @@ test('pairing step 1: the Mac’s nonce and logins key reach the iPhone through 
   const { generateKeyPairSync } = await import('node:crypto');
   const pub = (generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'der', type: 'spki' }) as Buffer).subarray(-65).toString('base64');
   const nonce = Buffer.alloc(16, 5).toString('base64');
-  await until(() => mc.macHasCap('ann', 'guard-pair2'), 'mac connected');
+  await until('mac connected', () => mc.macHasCap('ann', 'guard-pair2'));
   const r = await mc.guardCall('ann', { t: 'guard-pair-begin', commit: sig.pairCommit(pub, nonce) }, 5_000, 'guard-pair2');
   assert.equal(r.ok, true, String(r.error));
   assert.equal(typeof r.macNonce, 'string');
   assert.ok('loginsKey' in r, 'the logins key (null without a helper) is passed on');
 });
 
+test('the person picks the paired computer’s own update channel; the computer writes it itself', async () => {
+  await until('mac connected', () => mc.macHasCap('ann', 'update-channel'));
+  const file = path.join(data, 'update-channel');
+  fs.rmSync(file, { force: true });
+  const id = mc.macStatus('ann').macs[0].id;
+  // A checkout run by hand has no channel: it stays so.
+  const none = await mc.setChannelOn('ann', id, 'beta');
+  assert.equal(none.ok, false);
+  assert.match(!none.ok ? none.error : '', /checkout by hand/);
+  fs.writeFileSync(file, 'stable\n');
+  const r = await mc.setChannelOn('ann', id, 'beta');
+  assert.deepEqual(r, { ok: true, channel: 'beta' });
+  assert.equal(fs.readFileSync(file, 'utf8').trim(), 'beta');
+  assert.equal(mc.macStatus('ann').macs[0].info?.channel, 'beta');
+  // Versions lists a Mac's service by its hello (a Windows or Linux computer is its desktop app, which reports itself).
+  const { seenDevices } = await import('./devices.ts');
+  if (process.platform === 'darwin') assert.equal(seenDevices('ann').find((d) => d.kind === 'computer' && d.id === id)?.channel, 'beta');
+  // Another person's computer is not reached.
+  const other = await mc.setChannelOn('bob', id, 'edge');
+  assert.equal(other.ok, false);
+  fs.rmSync(file, { force: true });
+});
+
 test('the Mac guard state in the hello: off and unpaired here; without the Touch ID helper the server cannot even ask to switch it', async () => {
-  await until(() => mc.macConnected('ann'), 'mac connected');
+  await until('mac connected', () => mc.macConnected('ann'));
   const g = mc.macGuardOf('ann');
   assert.deepEqual({ on: g?.on, paired: g?.paired, phone: g?.phone }, { on: false, paired: false, phone: undefined });
   assert.equal(mc.macHasCap('ann', 'guard-set'), false);
@@ -482,13 +620,36 @@ test('the Mac guard state in the hello: off and unpaired here; without the Touch
   assert.match(r.error ?? '', /too old/);
 });
 
+test('a logins helper replaced while the channel stays: the next stats carry its caps, and onMacCaps fires once', async () => {
+  await until('mac connected', () => mc.macConnected('ann'));
+  assert.equal(mc.macHasCap('ann', 'logins-mint'), false);
+  const fired: (string | null)[] = [];
+  const off = mc.onMacCaps((p) => void fired.push(p));
+  // Unchanged caps first: no hook (the channel keeps the order, so the one call below proves it).
+  await agent._sendStats();
+  // install.sh swaps the signed helper without a service restart: a new file whose pubkey says it mints.
+  const helper = path.join(dir, 'taskdesk-logins');
+  fs.writeFileSync(helper, '#!/bin/sh\necho \'{"publicKey":"x","bound":true,"canBind":false,"keep":true}\'\n', { mode: 0o755 });
+  const saved = process.env.TASKDESK_LOGINS_HELPER;
+  process.env.TASKDESK_LOGINS_HELPER = helper;
+  try {
+    await agent._sendStats();
+    await until('logins-mint in the caps', () => mc.macHasCap('ann', 'logins-mint'));
+    assert.deepEqual(fired, ['ann'], 'once, for the change only');
+  } finally {
+    off();
+    if (saved === undefined) delete process.env.TASKDESK_LOGINS_HELPER;
+    else process.env.TASKDESK_LOGINS_HELPER = saved;
+  }
+});
+
 test('while the Mac is offline the apps still see what its guard said last (display only, never for checks)', async () => {
-  await until(() => mc.macConnected('ann'), 'mac connected');
+  await until('mac connected', () => mc.macConnected('ann'));
   const live = mc.macGuardShown('ann');
   assert.equal(live?.live, true);
   const id = mc.macGuardOf('ann')?.mac;
   agent.stopMacAgent();
-  await until(() => !mc.macConnected('ann'), 'mac gone');
+  await until('mac gone', () => !mc.macConnected('ann'));
   assert.equal(mc.macGuardOf('ann'), null, 'checks see no guard while the Mac is offline');
   const last = mc.macGuardShown('ann');
   assert.deepEqual({ live: last?.live, on: last?.on, paired: last?.paired, mac: last?.mac }, { live: false, on: false, paired: false, mac: id });
@@ -513,23 +674,23 @@ test('every message the Mac\'s website-logins end sends by itself reaches the se
 });
 
 test('a second Mac pairs next to the first; both stay paired, the first stays the default; Refuse keeps one quiet; Forget per Mac', async () => {
-  devices['100.64.0.204'] = { node: { id: 'nAir', name: 'anns-air' }, os: 'macOS', login: 'ann@example.com' };
+  devices['100.64.0.204'] = { node: { id: 'nAir', name: 'anns-air' }, os: 'macOS', login: 'ann@taskdesk.invalid' };
   const reconnectFrom = async (ip: string) => {
     agent.stopMacAgent();
-    await until(() => agent.macAgentStatus().state === 'off', 'agent stopped');
+    await until('agent stopped', () => agent.macAgentStatus().state === 'off');
     from = ip;
     agent.startMacAgent();
   };
   // The first Mac is paired.
   await reconnectFrom('100.64.0.201');
-  await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'first Mac asks');
+  await until('first Mac asks', () => agent.macAgentStatus().state === 'waiting-for-ok');
   mc.answerPairing('ann', true);
-  await until(() => mc.macConnected('ann', 'nMac'), 'first Mac paired');
+  await until('first Mac paired', () => mc.macConnected('ann', 'nMac'));
   // The second Mac asks; the person allows it as another Mac.
   await reconnectFrom('100.64.0.204');
-  await until(() => mc.macStatus('ann').pending?.id === 'nAir', 'second Mac asks');
+  await until('second Mac asks', () => mc.macStatus('ann').pending?.id === 'nAir');
   mc.answerPairing('ann', true, 'nAir');
-  await until(() => mc.macConnected('ann', 'nAir'), 'second Mac paired');
+  await until('second Mac paired', () => mc.macConnected('ann', 'nAir'));
   const st = mc.macStatus('ann');
   assert.deepEqual(st.macs.map((m) => m.id).sort(), ['nAir', 'nMac']);
   assert.equal(st.paired?.id, 'nMac', 'the first Mac stays the default');
@@ -542,7 +703,7 @@ test('a second Mac pairs next to the first; both stay paired, the first stays th
   assert.equal(mc.resolveMac('ann', 'nothing-like-it').ok, false);
   // The first Mac comes back: it is still paired, without a question.
   await reconnectFrom('100.64.0.201');
-  await until(() => mc.macConnected('ann', 'nMac'), 'first Mac back');
+  await until('first Mac back', () => mc.macConnected('ann', 'nMac'));
   assert.equal(mc.macStatus('ann').pending, null, 'no new question');
   // Make the second one the default, then forget it alone: the first becomes the default again.
   mc.setPrimaryMac('ann', 'nAir');
@@ -559,7 +720,7 @@ test('a second Mac pairs next to the first; both stay paired, the first stays th
   mc.unpair('ann');
   from = '100.64.0.201';
   agent.startMacAgent();
-  await until(() => mc.macStatus('ann').pending?.id === 'nMac', 'asks again after Forget');
+  await until('asks again after Forget', () => mc.macStatus('ann').pending?.id === 'nMac');
   agent.stopMacAgent();
   mc.unpair('ann');
 });
@@ -569,52 +730,52 @@ test('a computer that joined with the person\'s own code pairs at once and takes
   mc.setPairingAskedForTest((_p, node) => asked.push(node.id));
   let own = true;
   mc.setOwnJoinForTest(async (p, id) => own && p === 'ann' && id === '9');
-  devices['100.64.0.205'] = { node: { id: '9', name: 'anns-mac-2' }, os: 'macOS', login: 'ann@example.com' };
+  devices['100.64.0.205'] = { node: { id: '9', name: 'anns-mac-2' }, os: 'macOS', login: 'ann@taskdesk.invalid' };
   const reconnectFrom = async (ip: string) => {
     agent.stopMacAgent();
-    await until(() => agent.macAgentStatus().state === 'off', 'agent stopped');
+    await until('agent stopped', () => agent.macAgentStatus().state === 'off');
     from = ip;
     agent.startMacAgent();
   };
   try {
     // Paired on its old network first (its hello's host name is kept).
     await reconnectFrom('100.64.0.201');
-    await until(() => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann', 'nMac'), 'old network');
+    await until('old network', () => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann', 'nMac'));
     if (!mc.macConnected('ann', 'nMac')) mc.answerPairing('ann', true, 'nMac');
-    await until(() => mc.macConnected('ann', 'nMac'), 'old pairing');
+    await until('old pairing', () => mc.macConnected('ann', 'nMac'));
     assert.equal(mc.macStatus('ann').primaryId, 'nMac');
     asked.length = 0;
-    // The same computer on the Taskdesk network, joined with the person's own desktop code: no question, paired, and
+    // The same computer on the Dreamshift network, joined with the person's own desktop code: no question, paired, and
     // the default now (its old name is away).
     await reconnectFrom('100.64.0.205');
-    await until(() => mc.macConnected('ann', '9'), 'paired by its own code');
+    await until('paired by its own code', () => mc.macConnected('ann', '9'));
     assert.equal(mc.macStatus('ann').pending, null);
     assert.deepEqual(asked, [], 'nobody is asked');
     assert.equal(mc.macStatus('ann').primaryId, '9');
     assert.ok(mc.macStatus('ann').macs.some((m) => m.id === 'nMac'), 'the old pairing stays (it works again on the old network)');
     // Back on the old network: that pairing still works and becomes the default again.
     await reconnectFrom('100.64.0.201');
-    await until(() => mc.macConnected('ann', 'nMac'), 'old network again');
-    await until(() => mc.macStatus('ann').primaryId === 'nMac', 'default again');
+    await until('old network again', () => mc.macConnected('ann', 'nMac'));
+    await until('default again', () => mc.macStatus('ann').primaryId === 'nMac');
     // Without its own code the same node only asks, and the person hears of it once.
     mc.unpair('ann', '9');
     own = false;
     await reconnectFrom('100.64.0.205');
-    await until(() => mc.macStatus('ann').pending?.id === '9', 'asks');
+    await until('asks', () => mc.macStatus('ann').pending?.id === '9');
     assert.deepEqual(asked, ['9']);
     // Refused: it is listed, and Allow there pairs it after all.
     mc.answerPairing('ann', false, '9');
     assert.deepEqual(mc.macStatus('ann').refused.map((r) => r.id), ['9']);
     mc.answerPairing('ann', true, '9');
     assert.deepEqual(mc.macStatus('ann').refused, []);
-    await until(() => mc.macConnected('ann', '9'), 'allowed after the refusal', 15_000);
+    await until('allowed after the refusal', () => mc.macConnected('ann', '9'), 15_000);
     // Refused again, then forgotten: it may ask again.
     mc.unpair('ann', '9');
-    await until(() => mc.macStatus('ann').pending?.id === '9', 'asks again');
+    await until('asks again', () => mc.macStatus('ann').pending?.id === '9');
     mc.answerPairing('ann', false, '9');
     mc.forgetRefused('ann', '9');
     assert.deepEqual(mc.macStatus('ann').refused, []);
-    await until(() => mc.macStatus('ann').pending?.id === '9', 'asks after Forget', 15_000);
+    await until('asks after Forget', () => mc.macStatus('ann').pending?.id === '9', 15_000);
   } finally {
     agent.stopMacAgent();
     mc.unpair('ann');
@@ -629,19 +790,19 @@ test('the first computer of a new server, joined with the person\'s setup code, 
   mc.setPairingAskedForTest((_p, node) => asked.push(node.id));
   // Only this node joined with ann's own code (mesh.ts joinedWithOwnCode; the setup code root made counts, mesh.test.ts).
   mc.setOwnJoinForTest(async (p, id) => p === 'ann' && id === '17');
-  devices['100.64.0.217'] = { node: { id: '17', name: 'anns-macbook-air' }, os: 'macOS', login: 'ann@example.com' };
+  devices['100.64.0.217'] = { node: { id: '17', name: 'anns-macbook-air' }, os: 'macOS', login: 'ann@taskdesk.invalid' };
   agent.stopMacAgent();
   mc.unpair('ann');
   try {
     assert.deepEqual(mc.macStatus('ann').macs, [], 'nothing paired before');
     from = '100.64.0.217';
     agent.startMacAgent();
-    await until(() => mc.macConnected('ann', '17'), 'paired by its setup code');
+    await until('paired by its setup code', () => mc.macConnected('ann', '17'));
     assert.equal(mc.macStatus('ann').pending, null, 'no "waits for your OK"');
     assert.deepEqual(mc.macStatus('ann').pendingList ?? [], []);
     assert.deepEqual(asked, [], 'no push, no question');
     assert.equal(mc.macStatus('ann').primaryId, '17', 'the default computer');
-    await until(() => agent.macAgentStatus().state === 'connected', 'the computer says connected');
+    await until('the computer says connected', () => agent.macAgentStatus().state === 'connected');
   } finally {
     agent.stopMacAgent();
     mc.unpair('ann');
@@ -656,35 +817,69 @@ test('one computer under two names', () => {
   assert.equal(mc.sameComputer({ name: 'janes-macbook-pro' }, { name: 'janes-macbook-pro-2', hostName: 'Janes-MacBook-Pro' }), true);
   assert.equal(mc.sameComputer({ name: 'x', hostName: 'Janes-MacBook-Pro.local' }, { name: 'janes-macbook-pro-2' }), true);
   assert.equal(mc.sameComputer({ name: 'janes-macbook-pro' }, { name: 'janes-macbook-air' }), false);
+  // The network writes a dotted host name with dashes.
+  assert.equal(mc.sameComputer({ name: 'x', hostName: 'Janes-MacBook-Pro.example.box' }, { name: 'janes-macbook-pro-example-box' }), true);
 });
 
-test('a private session on the Mac gets a login of the server; what its Mac reports moves only its own next picks', async () => {
+test('renameMac: custom name shows ahead of reported label and survives reconnect', async () => {
+  mc.unpair('ann');
   from = '100.64.0.201';
-  login = 'ann@example.com';
   agent.startMacAgent();
-  await until(() => mc.macStatus('ann').pending?.id === 'nMac' || mc.macConnected('ann'), 'hello');
-  if (!mc.macConnected('ann')) mc.answerPairing('ann', true);
-  await until(() => mc.macConnected('ann') && agent.macAgentStatus().state === 'connected', 'connected');
-  const first = await agent.askServer({ t: 'claude-login' });
-  assert.equal(first?.account, 'one');
-  assert.equal(first?.email, 'one@example.com');
-  assert.equal(first?.token, `sk-ant-oat01-${'a'.repeat(40)}`);
-  assert.ok(agent.tellServer({ t: 'claude-account', kind: 'limit', account: 'one', resetsAt: Date.now() + 3_600_000 }));
-  // The report has no answer: the next question goes out after it on the same socket, so the server has it by then.
-  const next = await agent.askServer({ t: 'claude-login' });
-  assert.equal(next?.account, 'two');
-  // A report about an account this Mac was not given changes nothing.
-  agent.tellServer({ t: 'claude-account', kind: 'limit', account: 'nope' });
-  assert.equal((await agent.askServer({ t: 'claude-login' }))?.account, 'two');
-  // A problem with the last one: no account left for this person's private sessions.
-  agent.tellServer({ t: 'claude-account', kind: 'problem', account: 'two' });
-  assert.deepEqual(Object.keys((await agent.askServer({ t: 'claude-login' })) ?? {}).sort(), ['id', 't']);
-  // The private window's list: both accounts, in pick order, out for now as the Mac reported; no tokens.
-  const list = (await agent.askServer({ t: 'claude-accounts' }))?.accounts as { id: string; name: string; state: string; until: number | null }[];
-  assert.deepEqual(list.map((a) => [a.id, a.name, a.state]), [['one', 'one@example.com', 'limited'], ['two', 'TWO', 'limited']]);
-  assert.ok(!JSON.stringify(list).includes('sk-ant-'));
-  // The Mac's word counts only there: the person's tasks on the server still get the first account.
-  const accounts = await import('./accounts.ts');
-  assert.equal((await accounts.loginFor('ann'))?.accountId, 'one');
-  agent.stopMacAgent();
+  try {
+    await until('pending', () => mc.macStatus('ann').pending?.id === 'nMac');
+    mc.answerPairing('ann', true, 'nMac');
+    await until('connected', () => mc.macConnected('ann', 'nMac'));
+    mc.renameMac('ann', 'nMac', 'Tim Office Air');
+    assert.equal(mc.macCustomName('ann', 'nMac'), 'Tim Office Air');
+    assert.equal(mc.macStatus('ann').macs.find((m) => m.id === 'nMac')?.label, 'Tim Office Air');
+    assert.equal(mc.macStatusOf('ann', 'nMac').label, 'Tim Office Air');
+  } finally {
+    agent.stopMacAgent();
+    mc.unpair('ann');
+  }
+});
+
+test('a Mac\'s Cua Driver report (hello, stats): its two switches, strict booleans; nothing when it is not there', () => {
+  assert.deepEqual(mc.cuaThereOf({ accessibility: true, screenRecording: true }), { accessibility: true, screenRecording: true });
+  assert.deepEqual(mc.cuaThereOf({ accessibility: true, screenRecording: 'yes' }), { accessibility: true, screenRecording: false });
+  assert.equal(mc.cuaThereOf(undefined), undefined, 'not installed there, or a Mac too old to say');
+  assert.equal(mc.cuaThereOf(null), undefined, 'explicitly not installed or computer use off');
+  assert.equal(mc.cuaThereOf([]), undefined, 'arrays are not valid Cua reports');
+  assert.equal(mc.cuaThereOf('ready'), undefined);
+});
+
+test('awakeThereOf: keep awake a computer reports, strict booleans', () => {
+  assert.equal(mc.awakeThereOf(undefined), undefined);
+  assert.equal(mc.awakeThereOf([true]), undefined);
+  assert.deepEqual(mc.awakeThereOf({ on: true, ready: 'yes' }), { on: true, ready: false });
+  assert.deepEqual(mc.awakeThereOf({ on: true, ready: true }), { on: true, ready: true });
+});
+
+test('setAwakeOn toggles keep awake on a paired computer over the channel and updates macStatus', async () => {
+  mc.unpair('ann');
+  from = '100.64.0.201';
+  // Offline: refused with 409.
+  const offline = await mc.setAwakeOn('ann', undefined, false);
+  assert.equal(offline.ok, false);
+  if (!offline.ok) assert.equal(offline.status, 409);
+
+  agent.startMacAgent();
+  try {
+    await until('pending', () => mc.macStatus('ann').pending?.id === 'nMac');
+    mc.answerPairing('ann', true, 'nMac');
+    await until('connected with awake cap', () => !!mc.macStatus('ann').macs.find((m) => m.id === 'nMac')?.info?.caps.includes('awake'));
+
+    const off = await mc.setAwakeOn('ann', 'nMac', false);
+    assert.equal(off.ok, true);
+    if (off.ok) assert.equal(off.awake.on, false);
+    assert.equal(mc.macStatus('ann').macs.find((m) => m.id === 'nMac')?.info?.awake?.on, false);
+
+    const on = await mc.setAwakeOn('ann', 'nMac', true);
+    assert.equal(on.ok, true);
+    if (on.ok) assert.equal(on.awake.on, true);
+    assert.equal(mc.macStatus('ann').macs.find((m) => m.id === 'nMac')?.info?.awake?.on, true);
+  } finally {
+    agent.stopMacAgent();
+    mc.unpair('ann');
+  }
 });

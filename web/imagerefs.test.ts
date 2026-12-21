@@ -1,14 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './imagerefs.ts';
-import { dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, snapSelection } from './imagerefs.ts';
+import { clip, dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection } from './imagerefs.ts';
 
 // The reply box writes labels with a no-break space (imageRef); the cases below read them with a plain one.
 const norm = <T>(v: T): T =>
   (typeof v === 'string' ? v.replaceAll('\u00A0', ' ') : Array.isArray(v) ? v.map(norm) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, norm(x)])) : v) as T;
 const insertRef = (...a: Parameters<typeof R.insertRef>) => norm(R.insertRef(...a));
 const dropRef = (...a: Parameters<typeof R.dropRef>) => norm(R.dropRef(...a));
-const deleteRef = (...a: Parameters<typeof R.deleteRef>) => norm(R.deleteRef(...a));
 const moveRef = (...a: Parameters<typeof R.moveRef>) => norm(R.moveRef(...a));
 const refParts = (t: string) => R.refParts(t).map((p) => (typeof p === 'string' ? p : { n: p.n }));
 
@@ -33,16 +32,33 @@ test('fileLine and parseFileLine round-trip, plain lines stay plain', () => {
   assert.deepEqual(parseFileLine('  - /u/my file (1).png  '), { path: '/u/my file (1).png' });
 });
 
+test('a fork puts the message into the new chat\'s reply box: text as draft, files as tiles', () => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { setItem: (k: string, v: string) => store.set(k, v) };
+  R.keepMessage('f', `Build it like [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/plan.png', 1)}\n${fileLine('/up/notes.pdf')}`);
+  assert.equal(store.get('draft:f'), 'Build it like [image\u00A0#1]');
+  assert.deepEqual(JSON.parse(store.get('files:f')!).map((f: { image: boolean; upload: { path: string } }) => [f.upload.path, f.image]), [['/up/plan.png', true], ['/up/notes.pdf', false]]);
+});
+
+test('Undo of a sent message puts its text into the box and its files back as tiles', () => {
+  const store = new Map<string, string>([['draft:u', 'typed since']]);
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+  R.takeBackSent('u', `what color is this? [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/red.png', 1)}`);
+  assert.equal(store.get('draft:u'), 'what color is this? [image\u00A0#1]\n\ntyped since');
+  assert.deepEqual(JSON.parse(store.get('files:u')!).map((f: { upload: { path: string } }) => f.upload.path), ['/up/red.png']);
+});
+
 test('refParts splits text around labels', () => {
   assert.deepEqual(refParts('see [image #1] and [image #12].'), ['see ', { n: 1 }, ' and ', { n: 12 }, '.']);
   assert.deepEqual(refParts('plain'), ['plain']);
 });
 
-test('deleteRef takes a whole label next to the cursor, else leaves the key alone', () => {
-  assert.deepEqual(deleteRef('see [image #1] x', 14, true), { text: 'see  x', caret: 4 });
-  assert.deepEqual(deleteRef('see [image #12]', 4, false), { text: 'see ', caret: 4 });
-  assert.equal(deleteRef('see [image #1] x', 15, true), null);
-  assert.equal(deleteRef('plain', 5, true), null);
+test('refNextTo finds the whole label next to the cursor, else leaves the key alone', () => {
+  assert.deepEqual(R.refNextTo('see [image #1] x', 14, true), [4, 14]);
+  assert.deepEqual(R.refNextTo('see [image\u00A0#12]', 4, false), [4, 15]);
+  assert.equal(R.refNextTo('see [image #1] x', 15, true), null);
+  assert.equal(R.refNextTo('see [image #1] x', 14, false), null);
+  assert.equal(R.refNextTo('plain', 5, true), null);
 });
 
 test('dropSpot lands on a word edge, never inside a word or a label', () => {
@@ -58,6 +74,8 @@ test('dropSpot lands on a word edge, never inside a word or a label', () => {
   assert.equal(dropSpot(t, 11), 9); // inside the label: its start
   assert.equal(dropSpot(t, 17), 19); // inside the label: its end
   assert.equal(dropSpot('a\nbc', 3), 2); // a line break is an edge too
+  // The nearer word edge can itself lie inside a label (the label's own space ended the scan): step out of it.
+  assert.equal(dropSpot('x[image #1]yyyy', 11), 11);
 });
 
 test('moveRef moves a label to another place and keeps the spaces tidy', () => {
@@ -72,6 +90,8 @@ test('moveRef moves a label to another place and keeps the spaces tidy', () => {
   assert.equal(moveRef(t, 8, t.indexOf(' the'))?.text, 'Look at and fix [image #1] the button');
   // Before it in the text.
   assert.equal(moveRef(t, 8, 4)?.text, 'Look [image #1] at and fix the button');
+  // Into a word that runs between two labels: it never lands inside one of them.
+  assert.equal(moveRef('wordé[image #2]éé[image #1]😀\n', 17, 16)?.text, 'wordé[image #2] [image #1] éé😀\n');
 });
 
 test('moveRef: no change for a drop onto itself or right next to it, or without a label', () => {
@@ -134,5 +154,17 @@ test('labels in the box never wrap: a no-break space there, a plain one when sen
   // Both spellings are labels, and the chip covers the label exactly as written.
   assert.deepEqual(R.refParts('a [image #1] b [image\u00A0#2]'), ['a ', { n: 1, raw: '[image #1]' }, ' b ', { n: 2, raw: '[image\u00A0#2]' }]);
   assert.equal(R.dropRef('a [image #1] b [image\u00A0#2]', 1), 'a b [image\u00A0#1]');
-  assert.deepEqual(R.deleteRef('x [image\u00A0#3]', 14, true), { text: 'x ', caret: 2 });
+  assert.deepEqual(R.refNextTo('x [image\u00A0#3]', 12, true), [2, 12]);
+});
+
+test('promptFirstLine strips [image #n] chips and skips image-only lines', () => {
+  assert.equal(promptFirstLine('[image #1] [image #2] Fix the bug'), 'Fix the bug');
+  assert.equal(promptFirstLine('[image\u00A0#1]\n\nFix the bug'), 'Fix the bug');
+  assert.equal(promptFirstLine('Check [image #1] here'), 'Check here');
+  assert.equal(promptFirstLine('[image #1]'), '');
+});
+
+test('clip never cuts an emoji in half', () => {
+  assert.equal(clip('ab\u{1F600}c', 3), 'ab');
+  assert.equal(clip('ab\u{1F600}c', 4), 'ab\u{1F600}');
 });

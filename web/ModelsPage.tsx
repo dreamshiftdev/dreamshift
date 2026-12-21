@@ -1,53 +1,56 @@
-// ⇧A on a shared server: Models, a two-pane page. The head (Refresh, Add provider · A), then one short card with the
-// general options (the preferred model, how Automatic leans, Your order or Most room left); below a list of the vendors
-// on the left (Claude accounts, Google, OpenAI, open source; vendors.ts): only vendors with something in them. The
-// vendors with a ready subscription come first, numbered in the order Automatic tries them, and are dragged there to
-// change it (DragList.tsx); the rest follow below a divider, Claude first, then ready ones, then by name
-// (`vendorOrder`), each with its count and a red dot while one of it is limited. The right side shows only the picked vendor (J/K or
-// ↑/↓; below 720 px the list is a column of logos). Each provider and account there is a ProviderCard, the same card as
-// on a computer (AccountSwitch): its status badge, plan, status line, usage bars and ⋯ menu (order, cap, sharing, key,
-// edit, remove). Add provider opens the wizard (ProviderWizard.tsx), Claude among the others.
+import { ProviderEmailForm } from './ProviderEmail.tsx';
+import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
+import { useCodexSignIn } from './CodexSignIn.tsx';
+// ⇧A on a shared server: Models. The head (Refresh, Add provider · A), then one short card with the general options:
+// the preferred model, how Automatic leans, and the priority of usage of the subscriptions (Your order or Most room
+// left, with the subscriptions as logo chips in that order, dragged to change it, SubChips.tsx). Below, every vendor in
+// one list (Claude accounts, Google, OpenAI, open source; vendors.ts): the ranked vendors first, in the order Automatic
+// tries them, then the rest (`vendorOrder`), each a big title and one box of low rows. Each provider and account is a
+// ProviderCard, the same card as on a computer (AccountSwitch): its status badge, plan, status line, two usage bars (the
+// 5-hour and the weekly limit, each with its reset time under it, all windows in their tooltip; LimitBars) and ⋯ menu (order, cap, sharing, key, edit, remove). Add
+// provider opens the wizard (ProviderWizard.tsx), Claude among the others.
 import { I } from './icons.tsx';
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { record } from './undo.ts';
-import { api, logoKey, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
+import { ROUTE_MODE_INFO } from './modelpicker.ts';
+import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type SessionSource, type SwitchMode, type TeamAccount, type Use } from './api.ts';
+import { Skeleton } from './components/ui/skeleton.tsx';
 import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
-import { DragList, RankMark } from './DragList.tsx';
+import { FlatProviderList } from './FlatProviderList.tsx';
+import { claudeFlatId, extractAgentOrders, orderFlatItems, type FlatSortable } from './flatorder.ts';
 import { roomOf } from './suborder.ts';
-import { KIND_INFO, UsageBars, WinBars, resetText } from './dialogs.tsx';
+import { LimitBars, claudeWins, resetText } from './dialogs.tsx';
+import { openSecret } from './secretlink.tsx';
 import { ProviderCard } from './ProviderCard.tsx';
+import { CapForm, capText } from './CapForm.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
+import { mergeProvider } from './providerwizard.ts';
+import { accountLabel, capHit, firstInOrder, statusLoader } from './provideraccount.ts';
 import { Logo } from './Logo.tsx';
+import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
 import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
-import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
-import { CloseButton, Embedded, Surface } from './surface.tsx';
+import { amAdmin, moveInOrder, myId, personName, sortByRank } from './team.ts';
+import { CloseButton, Embedded, keyAway, Surface } from './surface.tsx';
+import { inOverlay } from './typing.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
-import { t, useT } from './i18n.ts';
-import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerWins, vendorOf, vendorOrder, type Section } from './vendors.ts';
-import { Badge, Button, Chip, Dot, Notice, Segmented } from "./ui.tsx";
+import { t, uiLocale, useT } from './i18n.ts';
+import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerRank, providerWins } from './vendors.ts';
+import { Badge, Button, Dialog, Kbd, Notice, Segmented, Shimmer } from "./ui.tsx";
+import { ImportSessions } from './ImportSessions.tsx';
+import { rowsOf } from './sessionpick.ts';
 import { SetTitle } from './Settings.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Checkbox } from './components/ui/checkbox.tsx';
+import { Label } from './components/ui/label.tsx';
+import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
+import { ProviderModelsEditor } from './ProviderModelsEditor.tsx';
 
-/** Automatic's modes (server/modelroute.ts, RouteMode). */
-const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
-  economy: { label: 'Economy', tip: 'More tasks on the fast model (Sonnet, the Codex default, Gemini Flash): only clearly hard work gets the strong one' }, // i18n-ignore: translated where shown
-  balanced: { label: 'Balanced', tip: 'The fast model only when the router is sure the task is small; in doubt the strong one (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
-  quality: { label: 'Quality', tip: 'Every task on the strong model (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
-};
 
 /** claude.ai's usage page: extra usage and, when the plan has them, free limit resets (no API has either). */
 const CLAUDE_USAGE_URL = 'https://claude.ai/settings/usage';
 /** Opens it in the person's default browser (the desktop app hands window.open to the system). */
-
-// The picker opens under its button; on a narrow window it moves left just enough to stay on the page.
-function keepOnScreen(el: HTMLElement | null) {
-  if (!el) return;
-  el.style.left = '';
-  const r = el.getBoundingClientRect();
-  const over = r.right - (window.innerWidth - 8);
-  if (over > 0) el.style.left = `${-Math.min(over, Math.max(0, r.left - 8))}px`;
-}
 
 export const openClaudeUsage = () => void window.open(CLAUDE_USAGE_URL, '_blank', 'noreferrer');
 
@@ -58,7 +61,7 @@ export function extraText(x: NonNullable<TeamAccount['usage']>['extra'] | undefi
   if (x.usedMinor === null) return t('Extra usage: on');
   const money = (n: number) => {
     try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency: x.currency ?? 'USD' }).format(n / 100);
+      return new Intl.NumberFormat(uiLocale(), { style: 'currency', currency: x.currency ?? 'USD' }).format(n / 100);
     } catch {
       return `$${(n / 100).toFixed(2)}`;
     }
@@ -66,52 +69,13 @@ export function extraText(x: NonNullable<TeamAccount['usage']>['extra'] | undefi
   return x.limitMinor !== null ? t('Extra usage: {used} of {limit} used', { used: money(x.usedMinor), limit: money(x.limitMinor) }) : t('Extra usage: {used} used', { used: money(x.usedMinor) });
 }
 
-/** The text of an account's usage cap, e.g. "5 h 80 % · week 90 %"; empty when it has none. */
-const capText = (cap: TeamAccount['cap']) =>
-  [cap?.fiveHour ? `5 h ${cap.fiveHour} %` : '', cap?.sevenDay ? t('week {pct} %', { pct: cap.sevenDay }) : ''].filter(Boolean).join(' · ');
-
-/** The usage cap of a Claude account: up to how much of each window its tasks use; then they go on with the next account. */
-function CapForm({ a, onSave, onCancel }: { a: TeamAccount; onSave: (cap: { fiveHour: number | null; sevenDay: number | null }) => void; onCancel: () => void }) {
-  const tr = useT();
-  const [five, setFive] = useState(a.cap?.fiveHour ? String(a.cap.fiveHour) : '');
-  const [week, setWeek] = useState(a.cap?.sevenDay ? String(a.cap.sevenDay) : '');
-  const num = (v: string) => (v.trim() ? Number(v) : null);
-  const bad = (v: string) => !!v.trim() && !(/^\d{1,2}$/.test(v.trim()) && Number(v) >= 1);
-  const invalid = bad(five) || bad(week);
-  const save = () => !invalid && onSave({ fiveHour: num(five), sevenDay: num(week) });
-  const keys = (e: KeyboardEvent) => {
-    if (e.key === 'Enter') (e.preventDefault(), save());
-    if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), onCancel());
-  };
-  return (
-    <div className="mrow-form cap-form">
-      <span className="muted small">{tr("Stop using this account at")}</span>
-      <label>
-        <input className="plain" inputMode="numeric" autoFocus value={five} onChange={(e) => setFive(e.target.value)} onKeyDown={keys} placeholder="–" aria-label={tr("5-hour cap in percent")} />
-        {tr("% of 5 h")}
-      </label>
-      <label>
-        <input className="plain" inputMode="numeric" value={week} onChange={(e) => setWeek(e.target.value)} onKeyDown={keys} placeholder="–" aria-label={tr("Weekly cap in percent")} />
-        {tr("% of the week")}
-      </label>
-      <span className="mrow-fill" />
-      <Button variant="ghost" size="sm" onClick={onCancel}>
-        {tr("Cancel")}
-      </Button>
-      <Button variant="primary" size="sm" disabled={invalid} onClick={save} tip={tr("Empty: no cap, up to the limit")}>
-        {tr("Save")}
-      </Button>
-    </div>
-  );
-}
-
-function accountState(a: TeamAccount): { text: string; tone: '' | 'now' | 'bad' } | null {
+function accountState(a: TeamAccount, inUse: boolean): { text: string; tone: '' | 'now' | 'bad' } | null {
   if (a.expired) return { text: t('Sign-in expired'), tone: 'bad' };
   if (!a.hasToken) return { text: t('No token'), tone: 'bad' };
   if (a.problem) return { text: t('Skipped'), tone: 'bad' };
   if (a.limitedUntil) return { text: t('Limited · {reset}', { reset: resetText(a.limitedUntil) }), tone: 'bad' };
   if (a.capped) return { text: a.capped.until ? t('At its cap · {reset}', { reset: resetText(a.capped.until) }) : t('At its cap'), tone: 'bad' };
-  if (a.active) return { text: t('In use'), tone: 'now' };
+  if (inUse) return { text: t('In use'), tone: 'now' };
   return null;
 }
 
@@ -121,67 +85,324 @@ function providerState(p: ProviderStatus, limit: { resetsAt: number | null } | n
   return { text: t('Ready'), tone: 'ok' };
 }
 
+/** A provider that cannot run: one short line with a warning sign; the full text (what to do) on hover. Signed out
+ *  with a sign-in of its own (Codex, Antigravity): the line is the Sign in again button itself. */
+function NotReady({ status, onSignIn }: { status: string; onSignIn?: () => void }) {
+  const signedOut = /^not signed in/i.test(status);
+  if (signedOut && onSignIn)
+    return (
+      <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={onSignIn} tip={status}>
+        {t('Sign in again')}
+      </Button>
+    );
+  const head = status.split(':')[0].trim();
+  const text = signedOut ? t('Not signed in') : head.length <= 40 ? head : `${head.slice(0, 40)}…`;
+  return (
+    <span className="pcard-warn" data-tip={status} aria-label={status}>
+      <I.warn />
+      <span>{text}</span>
+    </span>
+  );
+}
+
+/** A row's second line in the priority list: its state (limited, at its cap, skipped) first, in its colour, then the
+ *  plan and the cap. A long state never sits next to the name: there it squeezed the name to one letter. */
+function SubLine({ state, parts }: { state?: { text: string; tone?: string }[]; parts: (string | null | undefined | false)[] }) {
+  const shown = parts.filter((x): x is string => !!x);
+  if (!state?.length && !shown.length) return null;
+  const all = [...(state ?? []).map((s) => s.text), ...shown].join(' · ');
+  return (
+    <span className="acct-line" title={all}>
+      {[
+        ...(state ?? []).map((s, i) => <span key={i} className={`acct-state ${s.tone ?? ''}`}>{s.text}</span>),
+        ...shown.map((x, i) => <span key={`p${i}`}>{x}</span>),
+      ].map((el, i) => (i ? [<span key={`d${i}`} className="acct-dot" aria-hidden="true"> · </span>, el] : el))}
+    </span>
+  );
+}
+
+/** Shimmer placeholder matching a ProviderCard inside `.mcards` while its subsection loads. */
+function ProviderCardSkeleton({ count = 1, bar = true }: { count?: number; bar?: boolean }) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="pcard pcard-skel" aria-hidden="true">
+          <span className="pcard-pick static">
+            <span className="acct-head">
+              <Skeleton shape="circle" className="pcard-skel-logo" />
+              <Skeleton className={i % 2 ? 'pcard-skel-name short' : 'pcard-skel-name'} />
+              <Skeleton className="pcard-skel-badge" />
+            </span>
+            <Skeleton className={i % 2 ? 'pcard-skel-sub wide' : 'pcard-skel-sub'} />
+            {bar && <Skeleton className="pcard-skel-bar" />}
+          </span>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** A row of the priority list whose provider is still loading: the same columns as a real row (FlatProviderList's
+ *  `pending`), shimmer in place of the name, the plan and the bars. */
+function FlatRowSkeleton({ i }: { i: number }) {
+  return (
+    <div className="pcard pcard-skel-row" aria-hidden="true">
+      <span className="pcard-pick static">
+        <span className="pcard-lead">
+          <span className="mflat-lead" />
+        </span>
+        <span className="acct-head">
+          <Skeleton shape="circle" className="pcard-skel-logo" />
+          <Skeleton className={i % 2 ? 'pcard-skel-name short' : 'pcard-skel-name'} />
+        </span>
+        <span className="acct-sub">
+          <Skeleton className={i % 2 ? 'pcard-skel-sub wide' : 'pcard-skel-sub'} />
+        </span>
+        <span className="acct-bars">
+          <Skeleton className="pcard-skel-bar" />
+          <Skeleton className="pcard-skel-bar" />
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** Shimmer placeholder for a whole vendor section before `/api/providers?fast=1` returns. */
+function VendorSectionSkeleton({ rows = 2 }: { rows?: number }) {
+  return (
+    <div className="pcards pcards-skel" aria-hidden="true">
+      <div className="acct-section pcards-vendor">
+        <span className="pcards-chev">
+          <I.chevronDown />
+        </span>
+        <Skeleton shape="circle" className="pcards-skel-logo" />
+        <Skeleton className="pcards-skel-title" />
+      </div>
+      <div className="mcards">
+        <ProviderCardSkeleton count={rows} />
+      </div>
+    </div>
+  );
+}
+
 /** `onSignIn`: opens a provider's own sign-in (Codex: ChatGPT, Antigravity: Google) in the app's terminal; it runs as
  * the person on a shared server. */
 export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void; onSaved: (message: string) => void; onSignIn?: (label: string, call: () => Promise<{ terminalId: string }>) => void }) {
   const tr = useT();
   const cached = useModels();
   const [accounts, setAccounts] = useState<TeamAccount[] | null>(null);
-  const [providers, setProviders] = useState<ProviderStatus[]>(() => cached.providers);
+  const [stubs, setStubs] = useState<ProviderStub[] | null>(() =>
+    cached.loaded ? cached.providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) })) : null,
+  );
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [loadedIds, setLoadedIds] = useState<Set<string>>(() => new Set());
+  const [preferred, setPreferred] = useState<InUse | null>();
+  const [fastSubs, setFastSubs] = useState<string[] | undefined>(undefined);
+  const [fastFallback, setFastFallback] = useState<Fallback | undefined>(undefined);
+  const [fastModes, setFastModes] = useState<Record<string, SwitchMode>>({});
+  const [metaLoaded, setMetaLoaded] = useState(false);
   const [models, setModels] = useState<Model[]>(() => cached.models);
   const [use, setUse] = useState<Use>(() => cached.use);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [accountsLoading, setAccountsLoading] = useState(true);
+  const [providersLoading, setProvidersLoading] = useState(true);
+  const loading = accountsLoading || providersLoading;
+  const [checkingIds, setCheckingIds] = useState<string[]>([]);
+  const loadSeq = useRef(0);
+  const providersRef = useRef(providers);
+  providersRef.current = providers;
+  const modelsRef = useRef(models);
+  modelsRef.current = models;
   const [sharing, setSharing] = useState<string | null>(null);
   const [capFor, setCapFor] = useState<string | null>(null);
-  const [adding, setAdding] = useState<{ again?: TeamAccount } | null>(null);
+  const [adding, setAdding] = useState<{ again?: TeamAccount; upgrade?: TeamAccount } | null>(null);
   const [addKind, setAddKind] = useState<ProviderKind | 'any' | null>(null);
-  const [picker, setPicker] = useState(false);
-  const pickerWrap = useRef<HTMLSpanElement>(null);
-  // A click or tap anywhere outside the picker (and its button) closes it.
+  const [offerImport, setOfferImport] = useState<SessionSource[] | null>(null);
+  const importOfferedRef = useRef(false);
+  const importKeyRef = useRef<((e: KeyboardEvent) => boolean) | null>(null);
+  const importDialogRef = useRef<HTMLDivElement | null>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const anyDialogOpenRef = useRef(false);
+  const mountedRef = useRef(true);
   useEffect(() => {
-    if (!picker) return;
-    const away = (e: PointerEvent) => !pickerWrap.current?.contains(e.target as Node) && setPicker(false);
-    document.addEventListener('pointerdown', away, true);
-    return () => document.removeEventListener('pointerdown', away, true);
-  }, [picker]);
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const maybeOfferImport = (wasFirstClaude: boolean) => {
+    if (!wasFirstClaude || importOfferedRef.current) return;
+    void api.sessionSources().then((r) => {
+      if (!mountedRef.current || importOfferedRef.current || anyDialogOpenRef.current) return;
+      const ownScrim = surfaceRef.current?.closest('.scrim') ?? null;
+      if (typeof document !== 'undefined' && [...document.querySelectorAll('.scrim')].some((el) => el !== ownScrim)) return;
+      if (rowsOf(r.sources).length > 0) {
+        importOfferedRef.current = true;
+        setOfferImport(r.sources);
+      }
+    }, () => {});
+  };
+  useEffect(() => {
+    if (!offerImport) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || keyAway(importDialogRef.current) || inOverlay(e)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!importKeyRef.current?.(e)) setOfferImport(null);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if ((e.key === 'Enter' || e.key === ' ') && target?.closest('button, a, [role="button"], [role="radio"]')) return;
+      if (importKeyRef.current?.(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [offerImport]);
+  // The preferred model's picker: a Popover under its button (Radix keeps it on screen, closes it on Esc or a click outside).
+  const [picker, setPicker] = useState(false);
+  const uid = useId();
+  const [emailFor, setEmailFor] = useState<string | null>(null);
   const [keyFor, setKeyFor] = useState<string | null>(null);
   const [keyValue, setKeyValue] = useState('');
-  const [edit, setEdit] = useState<{ id: string; name: string; baseUrl: string; key: string; keyless: boolean; models: string } | null>(null);
+  const [edit, setEdit] = useState<{ id: string; baseUrl: string; key: string; keyless: boolean; models: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<RouteMode>('balanced');
-  // The vendor shown on the right; kept on this device.
-  const [picked, setPicked] = useState<string | null>(() => localStorage.getItem('models-vendor'));
   const admin = amAdmin();
   const me = myId();
+  // The agents that take another account (Codex; Antigravity on a shared server): the catalog's `multi` + `account`
+  // entries, for a person who may add providers (Add account, U).
+  const [accountKinds, setAccountKinds] = useState<ProviderKind[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.providerCatalog().then((c) => live && setAccountKinds(c.canEdit ? c.entries.filter((e) => e.multi && e.account).map((e) => e.kind) : []), () => {});
+    return () => void (live = false);
+  }, []);
 
-  const loadProviders = useCallback(() => {
+  const loadProviders = useCallback((refresh?: unknown) => {
+    const force = refresh === true;
+    const seq = ++loadSeq.current;
     const rev = modelsUseRev();
-    Promise.all([api.providers(), api.models()])
-      .then(([r, m]) => {
-        setProviders(r.providers);
-        setModels(m);
-        if (rev === modelsUseRev()) setUse(r.use);
-        seedModels(m, r.providers, r.use, rev);
+    setProvidersLoading(true);
+    if (force) setLoadedIds(new Set());
+    const modelsReq = api.models().catch(() => null);
+    api
+      .providersFast()
+      .then(async (fast) => {
+        if (seq !== loadSeq.current) return;
+        setStubs(fast.providers);
+        setPreferred(fast.preferredAccount);
+        setFastSubs(fast.subscriptions ?? []);
+        setFastFallback(fast.fallback);
+        if (fast.switchModes) setFastModes(fast.switchModes);
+        if (fast.routeMode) setMode(fast.routeMode);
+        if (rev === modelsUseRev()) setUse(fast.use);
+        setMetaLoaded(true);
+
+        const validIds = new Set(fast.providers.map((p) => p.id));
+        setProviders((prev) => prev.filter((p) => validIds.has(p.id)));
+
+        // Load each vendor's providers together so every subsection transitions from skeleton to real cards as one unit.
+        const claudeStub = fast.providers.find((p) => p.id === 'claude');
+        const vendorGroups = byVendor(fast.providers.filter((p) => p.id !== 'claude'));
+        // An agent with several accounts comes folded from the whole list (provideraccount.ts statusLoader).
+        const statuses = statusLoader((id) => api.providerStatus(id, force), () => api.providers(force).then((r) => r.providers));
+        const collected = new Map<string, ProviderStatus>();
+
+        const claudeTask = claudeStub
+          ? api
+              .providerStatus(claudeStub.id, force)
+              .then((st) => {
+                if (seq !== loadSeq.current) return;
+                collected.set(st.id, st);
+                setProviders((prev) => [...prev.filter((x) => x.id !== st.id), st]);
+                setLoadedIds((prev) => new Set(prev).add(st.id));
+              })
+              .catch(() => {})
+          : Promise.resolve();
+
+        const vendorTasks = vendorGroups.map(({ providers: groupStubs }) =>
+          statuses(groupStubs)
+            .then((statuses) => {
+              if (seq !== loadSeq.current) return;
+              const ids = new Set(statuses.map((s) => s.id));
+              for (const s of statuses) collected.set(s.id, s);
+              setProviders((prev) => [...prev.filter((x) => !ids.has(x.id)), ...statuses]);
+              setLoadedIds((prev) => {
+                const next = new Set(prev);
+                for (const s of statuses) next.add(s.id);
+                return next;
+              });
+              setCheckingIds((prev) => prev.filter((id) => !ids.has(id)));
+            })
+            .catch((e) => {
+              if (seq !== loadSeq.current) return;
+              setError((e as Error).message);
+            }),
+        );
+
+        await Promise.all([claudeTask, ...vendorTasks]);
+        if (seq !== loadSeq.current) return;
+
+        const orderedProviders = fast.providers.map((p) => collected.get(p.id)).filter((p): p is ProviderStatus => !!p);
+        providersRef.current = orderedProviders;
+        setCheckingIds([]);
+        let fetchedModels = await modelsReq;
+        if (seq !== loadSeq.current) return;
+        const needAgyModels = orderedProviders.some((p) => p.kind === 'antigravity' && p.ready && !(fetchedModels ?? []).some((m) => m.provider === p.id && m.id));
+        if (needAgyModels) {
+          fetchedModels = await api.models().catch(() => fetchedModels);
+          if (seq !== loadSeq.current) return;
+        }
+        if (fetchedModels) {
+          modelsRef.current = fetchedModels;
+          setModels(fetchedModels);
+        }
+        seedModels(fetchedModels ?? modelsRef.current, orderedProviders, fast.use, rev);
       })
-      .catch((e) => setError((e as Error).message));
+      .catch(() => {
+        return Promise.all([api.providers(force), api.models()])
+          .then(([r, m]) => {
+            if (seq !== loadSeq.current) return;
+            setStubs(r.providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) })));
+            providersRef.current = r.providers;
+            setProviders(r.providers);
+            setLoadedIds(new Set(r.providers.map((p) => p.id)));
+            setCheckingIds([]);
+            setPreferred(r.preferredAccount);
+            setFastSubs(r.subscriptions ?? []);
+            setFastFallback(r.fallback);
+            if (r.switchModes) setFastModes(r.switchModes);
+            modelsRef.current = m;
+            setModels(m);
+            if (rev === modelsUseRev()) setUse(r.use);
+            setMetaLoaded(true);
+            seedModels(m, r.providers, r.use, rev);
+          })
+          .catch((e) => {
+            if (seq !== loadSeq.current) return;
+            setCheckingIds([]);
+            setError((e as Error).message);
+          });
+      })
+      .finally(() => {
+        if (seq === loadSeq.current) setProvidersLoading(false);
+      });
   }, []);
   const load = useCallback(
     (refresh?: unknown) => {
-      setLoading(true);
+      setAccountsLoading(true);
       api
         .teamAccounts(refresh === true)
         .then((a) => (setAccounts(a), setError('')))
         .catch((e) => setError((e as Error).message))
-        .finally(() => setLoading(false));
-      loadProviders();
+        .finally(() => setAccountsLoading(false));
+      loadProviders(refresh === true);
     },
     [loadProviders],
   );
   useEffect(load, [load]);
-  useEffect(() => {
-    api.settings().then((s) => setMode(s.routeMode ?? 'balanced'), () => {});
-  }, []);
   const pickMode = (m: RouteMode) => {
     if (m === mode) return;
     const was = mode;
@@ -194,77 +415,125 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   };
   const usable = sortByRank((accounts ?? []).filter((a) => a.mayUse));
   const notShared = (accounts ?? []).filter((a) => !a.mayUse);
-  const others = providers.filter((p) => p.id !== 'claude');
+  const otherStubs = (stubs ?? providers).filter((p) => p.id !== 'claude');
+  const providerById = new Map(providers.map((p) => [p.id, p]));
   // Room left on the account new tasks use (the one in use, else the first with room), for "Most room left".
-  const inUse = usable.find((a) => a.active) ?? usable.find((a) => !a.limitedUntil && !a.problem) ?? null;
-  const claudeRoom = inUse?.usage ? roomOf([inUse.usage.fiveHour, inUse.usage.sevenDay].filter((w): w is NonNullable<typeof w> => !!w)) : null;
-  // Claude first among the vendors Automatic does not rank (vendors.ts); the Claude accounts only once there is one.
-  type Shown = Section & { list: ProviderStatus[] };
-  const unordered: Shown[] = vendorOrder([
-    ...((accounts ?? []).length ? [{ id: 'claude' as const, label: 'Claude', ready: usable.length > 0, list: [] }] : []),
-    ...byVendor(others).map(({ vendor, providers: list }) => ({ id: vendor.id, label: tr(vendor.label), ready: list.some((p) => p.ready), list })),
-  ]);
+  const claudeNow = usable.find((a) => a.active) ?? usable.find((a) => !a.limitedUntil && !a.problem) ?? null;
+  const claudeRoom = claudeNow?.usage ? roomOf([claudeNow.usage.fiveHour, claudeNow.usage.sevenDay].filter((w): w is NonNullable<typeof w> => !!w)) : null;
+  const claudeLoading = accountsLoading;
   const fail = (e: unknown) => setError((e as Error).message);
-  // The subscription order lives in the provider list: the vendors with a ready subscription first, in the order
-  // Automatic tries them (dragged there), then the rest, which run only when picked.
-  const order = useSubscriptionOrder({ providers, claudeReady: usable.length > 0, rev: providers, claudeRoom, onSaved, onError: fail });
-  const vendorOfSub = (id: string) => (id === 'claude' ? 'claude' : (() => { const p = providers.find((x) => x.id === id); return p ? vendorOf(p.kind, p.agent) : null; })());
-  const ordered = order.ready.length > 1;
-  const ranked: string[] = ordered ? [...new Set(order.shown.map(vendorOfSub))].filter((v): v is NonNullable<typeof v> => !!v && unordered.some((x) => x.id === v)) : [];
-  const sections: Shown[] = [...ranked.map((v) => unordered.find((x) => x.id === v)!), ...unordered.filter((x) => !ranked.includes(x.id))];
-  const rest = sections.slice(ranked.length);
-  /** A dragged vendor order back to subscription ids: each vendor's subscriptions keep their order among themselves. */
-  const reorderVendors = (vendors: string[]) => order.reorder(vendors.flatMap((v) => order.ready.filter((id) => vendorOfSub(id) === v)));
-  const sel = sections.find((x) => x.id === picked) ?? sections[0] ?? null;
-  /** A vendor in the list; `place`: its place in the subscription order (numbered, dragged), none for the rest. */
-  const vendorItem = (sec: Shown, place?: number) => {
-    const st = vendorStatus(sec);
-    const logo = sec.id === 'claude' ? 'claude' : logoKey(sec.list[0]);
-    const on = sec.id === sel?.id;
-    const tip = place ? `${sec.label} · ${st.tip} · ${order.auto ? tr('Most room left: the order follows the usage left') : tr('Drag to reorder · ⌥↑ ⌥↓')} · J/K` : `${sec.label} · ${st.tip} · J/K`;
-    return (
-      <Chip key={sec.id} tab on={on} className={`mside-item ${place ? 'ranked' : ''}`} data-vendor={sec.id} aria-controls="mpane" aria-label={place ? `${place}. ${sec.label}` : sec.label} data-tip={tip} onClick={() => pickVendor(sec.id)}>
-        {place ? <RankMark n={place} auto={order.auto} /> : null}
-        <Logo kind={logo} size={15} />
-        <span className="mside-name">{sec.label}</span>
-        {st.off > 0 && <Dot tone="bad" size="sm" label={tr('{n} limited or not ready', { n: st.off })} />}
-        <span className="mside-n">{st.n}</span>
-      </Chip>
+  const order = useSubscriptionOrder({ providers, claudeReady: usable.length > 0, rev: providers, claudeRoom, initialSubs: fastSubs, initialFallback: fastFallback, onSaved, onError: fail });
+
+  // Build one flat hybrid list across all usable Claude accounts, all accounts of multi-account providers (Codex,
+  // Antigravity), and all single providers (Grok, OpenRouter, local models).
+  type FlatRow = FlatSortable &
+    (
+      | { rowKind: 'claude'; account: TeamAccount }
+      | { rowKind: 'provider'; parent: ProviderStatus; account: ProviderStatus; isMulti: boolean; isFirstInParent: boolean }
     );
+  const multiAgentHeads = new Map<string, string>();
+  const rawFlat: FlatRow[] = [];
+  usable.forEach((a, i) => {
+    const u = a.usage ? roomOf([a.usage.fiveHour, a.usage.sevenDay].filter((w): w is NonNullable<typeof w> => !!w)) : null;
+    rawFlat.push({
+      rowKind: 'claude',
+      id: claudeFlatId(a.id),
+      baseId: 'claude',
+      defaultRank: i,
+      ready: !!a.hasToken && !a.expired && !a.problem,
+      room: u,
+      account: a,
+    });
+  });
+  const loadedOthers = otherStubs
+    .map((s) => providerById.get(s.id))
+    .filter((p): p is ProviderStatus => !!p)
+    .sort((a, b) => providerRank(a) - providerRank(b) || a.name.localeCompare(b.name));
+  loadedOthers.forEach((p, pi) => {
+    const baseRank = (providerRank(p) + 1) * 1000 + pi * 100;
+    const accts = p.accounts && p.accounts.length > 1 ? p.accounts : [p];
+    const isMulti = accts.length > 1;
+    const baseId = p.kind === 'codex' || p.kind === 'antigravity' ? p.kind : p.id;
+    accts.forEach((a, ai) => {
+      if (isMulti) multiAgentHeads.set(a.id, p.id);
+      rawFlat.push({
+        rowKind: 'provider',
+        id: a.id,
+        baseId,
+        defaultRank: baseRank + ai,
+        ready: a.ready,
+        room: roomOf(a.usage),
+        parent: p,
+        account: a,
+        isMulti,
+        isFirstInParent: ai === 0,
+      });
+    });
+  });
+  const orderedFlat = orderFlatItems(rawFlat, order.fb.order, order.fb.by);
+  const flatIds = orderedFlat.map((x) => x.id);
+  const flatById = new Map(orderedFlat.map((x) => [x.id, x]));
+
+  // "In use": the one account across every agent that new tasks take (inuse.ts, the server's rule), worked out once
+  // every status is in; while one is still loading the last answer stays.
+  const lastInUse = useRef<InUse | null | undefined>(undefined);
+  const allIn = metaLoaded && !claudeLoading && (stubs ?? []).every((x) => loadedIds.has(x.id));
+  const curUse = use ?? cached.use;
+  if (allIn) {
+    const subOrder = flatIds.length ? flatIds : (fastSubs ?? order.ready);
+    lastInUse.current = inUseFromStatuses(providers, curUse && !isAutoPick(curUse) ? curUse : null, subOrder, order.fb.by, claudeRoom, Date.now(), preferred, { ...fastModes, ...(order.fb.modes ?? {}) });
+  }
+  const inUseNow = lastInUse.current ?? null;
+  const claudeInUse = (a: TeamAccount) => rowInUse(inUseNow, { claude: true, active: !!a.active }, !!a.active);
+  // A temporary pick leaves both saved orders intact.
+  const useForNew = (agent: string, account: string, name: string) => {
+    record(tr('New chats use {name}', { name }), async () => {
+      if (preferred) await api.useForNew(preferred.agent, preferred.account);
+      else if (curUse && !isAutoPick(curUse)) await api.use(curUse.provider, curUse.model);
+      else await api.use('auto', 'auto');
+      providersChanged();
+    });
+    api.useForNew(agent, account)
+      .then((r) => (onSaved(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${r.resumed > 1 ? tr('{n} waiting chats go on.', { n: r.resumed }) : tr('{n} waiting chat goes on.', { n: r.resumed })}` : ''}`), load(), providersChanged()))
+      .catch((e) => (fail(e), providersChanged()));
   };
-  const pickVendor = (id: string) => (setPicked(id), localStorage.setItem('models-vendor', id));
-  const stepVendor = (d: number) => {
-    if (!sections.length) return;
-    const i = sel ? sections.indexOf(sel) : -1;
-    const next = sections[Math.max(0, Math.min(sections.length - 1, i + d))];
-    pickVendor(next.id);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`.mside [data-vendor="${next.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  const useClaudeAccount = (a: TeamAccount) => {
+    useForNew('claude', a.id, a.name);
   };
-  /** A vendor's line in the list: how many accounts or providers, and how many of them are limited or not ready. */
-  const vendorStatus = (sec: Shown) => {
-    const claude = sec.id === 'claude';
-    const all = accounts ?? [];
-    const n = claude ? all.length : sec.list.length;
-    const off = claude
-      ? all.filter((a) => a.expired || !a.hasToken || a.problem || a.limitedUntil || a.capped).length
-      : sec.list.filter((p) => !p.ready || providerLimit(p) || providerGroups(p.usage).some((g) => g.limited)).length;
-    const count = claude ? (n === 1 ? tr('1 account') : tr('{n} accounts', { n })) : n === 1 ? tr('1 provider') : tr('{n} providers', { n });
-    return { n, off, tip: off ? `${count} · ${tr('{n} limited or not ready', { n: off })}` : count };
+  const useAgentAccount = (p: ProviderStatus, a: ProviderStatus) => {
+    useForNew(p.id, a.id, accountLabel(a));
   };
+  const subsPending = !metaLoaded || claudeLoading || (providersLoading && otherStubs.some((s) => !loadedIds.has(s.id)));
+  const ordered = !subsPending && orderedFlat.length > 1;
+  // Rows still to come while the page loads: each provider (or each account of a multi-account agent) whose status is
+  // not in yet, and the Claude accounts before their list arrives. They show as shimmer rows at the end of the list, so
+  // the list never looks complete while more will still appear.
+  const pendingRows = !providersLoading && !claudeLoading
+    ? 0
+    : (accounts === null && (stubs ?? []).some((s) => s.id === 'claude') ? 1 : 0) +
+      (providersLoading ? otherStubs.filter((s) => !providerById.has(s.id)).reduce((n, s) => n + Math.max(1, s.accountIds?.length ?? 1), 0) : 0);
+  const showOrderSkeleton = subsPending && ((fastSubs ?? []).length > 1 || otherStubs.length > 0);
   const current = use ?? cached.use;
   const providersChanged = () => (loadProviders(), void refreshModels());
-  const reorder = (id: string, delta: number) => {
-    const ids = moveInOrder(
-      usable.map((a) => a.id),
-      id,
-      delta,
-    );
-    if (ids.join() === usable.map((a) => a.id).join()) return;
-    const before = usable.map((a) => a.id);
-    record(tr('Changed the order of the Claude accounts'), () => api.accountOrder(before).then(() => load()));
-    setAccounts((all) => all && all.map((a) => (ids.includes(a.id) ? { ...a, rank: ids.indexOf(a.id) } : a)));
-    api.accountOrder(ids).then(() => load(), fail);
+  // Save the flat global order and keep Claude's accountOrder + each multi-account provider's accountOrder in sync.
+  const saveFlatOrder = (nextIds: string[]) => {
+    if (nextIds.join() === flatIds.join()) return;
+    order.reorderFlat(nextIds);
+    const { claudeOrder, providerOrders } = extractAgentOrders(nextIds, multiAgentHeads);
+    if (claudeOrder.length > 1 && claudeOrder.join() !== usable.map((a) => a.id).join()) {
+      setAccounts((all) => all && all.map((a) => (claudeOrder.includes(a.id) ? { ...a, rank: claudeOrder.indexOf(a.id) } : a)));
+      api.accountOrder(claudeOrder).catch(fail);
+    }
+    for (const [headId, acctIds] of providerOrders) {
+      const p = providerById.get(headId);
+      const cur = (p?.accounts ?? []).map((a) => a.id);
+      if (acctIds.length > 1 && acctIds.join() !== cur.join()) {
+        setProviders((l) => l.map((x) => (x.id === headId && x.accounts ? { ...x, accounts: acctIds.map((id) => x.accounts!.find((a) => a.id === id)).filter((a): a is ProviderStatus => !!a), accountIds: acctIds } : x)));
+        api.providerAccountOrder(headId, acctIds).catch(fail);
+      }
+    }
   };
+  const moveFlat = (id: string, delta: number) => saveFlatOrder(moveInOrder(flatIds, id, delta));
   const removeAccount = (a: TeamAccount) => {
     // Instant: the row goes at once; a failure reloads the list with the error.
     setAccounts((l) => l?.filter((x) => x.id !== a.id) ?? l);
@@ -272,6 +541,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   };
   const removeProvider = (p: ProviderStatus) => {
     setProviders((l) => l.filter((x) => x.id !== p.id));
+    setStubs((l) => l?.filter((x) => x.id !== p.id) ?? l);
     api.removeProvider(p.id).then(() => onSaved(tr('{name} removed.', { name: p.name })), fail).finally(providersChanged);
   };
   const pickDefault = (p: { provider: string; model: string }) => {
@@ -280,7 +550,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setCachedUse(p);
     api
       .use(p.provider, p.model)
-      .then((r) => (void refreshModels(), onSaved(`${tr('New tasks run on {model}.', { model: modelName(models, providers, p) })}${r.resumed ? ` ${r.resumed > 1 ? tr('{n} waiting tasks go on.', { n: r.resumed }) : tr('{n} waiting task goes on.', { n: r.resumed })}` : ''}`)))
+      .then((r) => (void refreshModels(), onSaved(`${tr('New chats run on {model}.', { model: modelName(models, providers, p) })}${r.resumed ? ` ${r.resumed > 1 ? tr('{n} waiting chats go on.', { n: r.resumed }) : tr('{n} waiting chat goes on.', { n: r.resumed })}` : ''}`)))
       .catch((e) => (void refreshModels(), fail(e)));
   };
   const saveKey = (p: ProviderStatus) => {
@@ -298,31 +568,42 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setBusy(true);
     api
       .updateProvider(edit.id, {
-        name: edit.name.trim() || undefined,
         ...(p && urlEditable(p) ? { baseUrl: edit.baseUrl.trim() } : {}),
         // The key name only when it changed: the default one comes from the address and is not saved.
         ...(p?.kind === 'anthropic' ? { keyless: edit.keyless, ...(edit.keyless || edit.key.trim() === (p.key ?? '') ? {} : { key: edit.key.trim() }) } : {}),
-        models: edit.models.split(/[\s,]+/).filter(Boolean),
+        models: edit.models,
       })
       .then(() => (setEdit(null), providersChanged()))
       .catch(fail)
       .finally(() => setBusy(false));
   };
 
+  const googleLogin = useAntigravitySignIn((provider) => {
+    onSaved(tr('{name} connected.', { name: provider.email ?? provider.name }));
+    providersChanged();
+  });
+  const codexLogin = useCodexSignIn(
+    (provider) => {
+      onSaved(tr('{name} connected.', { name: provider.email ?? provider.name }));
+      providersChanged();
+    },
+    onSignIn
+      ? (p) => onSignIn(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id, 'device'))
+      : undefined,
+  );
+  anyDialogOpenRef.current = !!(adding || addKind || emailFor || offerImport || googleLogin.dialog || codexLogin.dialog);
   useKeys((e) => {
-    if (adding || addKind) return false;
+    if (adding || addKind || emailFor || offerImport || googleLogin.dialog || codexLogin.dialog) return false;
     // An open ⋯ menu takes its own Esc (RowMenu); the page stays.
     if (e.key === 'Escape' && rowMenuOpen()) return false;
     if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
     if (typing()) return false;
-    // A (and N, its old key for a provider) opens the add-provider wizard (Claude among the others).
+    // A adds a provider; N adds an account (Claude, Codex, Antigravity alike, like "Add a Claude account" in ⇧A): both
+    // open the wizard, which asks which.
     if (e.key === 'a' || e.key === 'n') return (setAddKind('any'), true);
     if (e.key === 'm') return (setPicker(true), true);
     if (e.key === 'o') return (order.toggle(), true);
     if (e.key === 'r') return (load(true), true);
-    if (picker) return false;
-    if (e.key === 'j' || e.key === 'ArrowDown') return (stepVendor(1), true);
-    if (e.key === 'k' || e.key === 'ArrowUp') return (stepVendor(-1), true);
     return false;
   });
 
@@ -332,87 +613,214 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       .accountCap(a.id, cap)
       .then((r) => {
         load();
-        onSaved(r.cap ? tr('{name}: tasks stop using it at {cap}', { name: a.name, cap: capText(r.cap) }) : tr('{name}: no usage cap', { name: a.name }));
+        onSaved(r.cap ? tr('{name}: chats stop using it at {cap}', { name: a.name, cap: capText(r.cap) }) : tr('{name}: no usage cap', { name: a.name }));
       }, fail);
   };
 
-  const accountRow = (a: TeamAccount, pos: number) => {
+  // A Codex or Antigravity account's cap: an admin, or the person whose sign-in it is (one of its grants is theirs).
+  const managesAccount = (a: ProviderStatus) => admin || (!a.sharedFrom && !!a.accountGrants?.some((g) => g.owner === me));
+  const saveProviderCap = (a: ProviderStatus, cap: { fiveHour: number | null; sevenDay: number | null }) => {
+    setCapFor(null);
+    const name = accountLabel(a);
+    const before = { fiveHour: a.cap?.fiveHour ?? null, sevenDay: a.cap?.sevenDay ?? null };
+    record(tr('Changed the usage cap of {name}', { name }), () => api.providerCap(a.id, before).then(() => providersChanged()));
+    api.providerCap(a.id, cap).then((r) => {
+      providersChanged();
+      onSaved(r.cap ? tr('{name}: chats stop using it at {cap}', { name, cap: capText(r.cap) }) : tr('{name}: no usage cap', { name }));
+    }, fail);
+  };
+
+  const modeToggle = (id: string, fallbackId?: string) => {
+    const m = order.modeOf(id, fallbackId);
+    const ask = m === 'ask';
+    return (
+      <Button
+        size="sm"
+        variant={ask ? 'outline' : 'ghost'}
+        className={`mflat-mode ${ask ? 'ask' : 'auto'}`}
+        aria-pressed={ask}
+        tip={ask ? tr('Asks first before it is used. Click to let Dreamshift switch to it automatically.') : tr('Dreamshift switches to it automatically. Click to ask first instead.')}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => (e.stopPropagation(), order.setMode(id, ask ? 'auto' : 'ask'))}
+      >
+        {ask ? tr('Ask first') : tr('Auto')}
+      </Button>
+    );
+  };
+  const rowLead = (index: number, onHandleDown?: (e: PointerEvent<HTMLElement>) => void) => (
+    <span className="mflat-lead">
+      {!order.auto && orderedFlat.length > 1 && onHandleDown ? (
+        <span
+          className="mflat-grip"
+          data-tip={tr('Drag to reorder · ⌥↑ ⌥↓')}
+          onPointerDown={onHandleDown}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <I.grip />
+        </span>
+      ) : (
+        <span className="mflat-grip-space" aria-hidden="true" />
+      )}
+      <span className="mflat-rank">{index + 1}</span>
+    </span>
+  );
+
+  const mineWithConnectors = new Set((accounts ?? []).filter((x) => x.connectors && x.owner === me && x.email).map((x) => x.email.toLowerCase()));
+  const accountRow = (a: TeamAccount, pos: number, onHandleDown?: (e: PointerEvent<HTMLElement>) => void) => {
+    const flatId = claudeFlatId(a.id);
     const canManage = admin || a.owner === me;
-    const st = accountState(a);
+    const inUseRow = claudeInUse(a);
+    const st = accountState(a, inUseRow);
     const extra = extraText(a.usage?.extra);
+    // Subscription accounts are identified strictly by email (fallback to product label only if email is missing).
+    const displayName = a.email || 'Claude';
     const items: Item[] = [
-      ...(pos >= 0 && usable.length > 1
+      ...(pos >= 0 && !order.auto && orderedFlat.length > 1
         ? [
-            { label: tr('Move up'), icon: '↑', disabled: pos === 0, run: () => reorder(a.id, -1) },
-            { label: tr('Move down'), icon: '↓', disabled: pos === usable.length - 1, run: () => reorder(a.id, 1) },
+            { label: tr('Move up'), icon: '↑', disabled: pos === 0, run: () => moveFlat(flatId, -1) },
+            { label: tr('Move down'), icon: '↓', disabled: pos === orderedFlat.length - 1, run: () => moveFlat(flatId, 1) },
           ]
         : []),
+      ...(pos >= 0 && !inUseRow && a.hasToken && !a.expired && !a.capped && !a.limitedUntil && !a.problem ? [{ label: tr('Use for new chats'), run: () => useClaudeAccount(a) }] : []),
       ...(canManage && a.problem ? [{ label: tr('Check again'), run: () => api.accountCheck(a.id).then(() => load(), fail) }] : []),
-      ...(canManage && (a.expired || !a.hasToken) ? [{ label: tr('Sign in again'), run: () => setAdding({ again: a }) }] : []),
+      // A full login (claude.ai connectors) is signed in again only by its owner.
+      ...(canManage && (!a.connectors || a.owner === me) ? [{ label: tr('Sign in again'), run: () => setAdding({ again: a }) }] : []),
+      // An account here without the connectors: a full sign-in brings the person's claude.ai connectors (claudelogin.ts).
+      ...(!a.connectors && a.mayUse && a.email && !mineWithConnectors.has(a.email.toLowerCase()) ? [{ label: tr('Bring my claude.ai connectors'), run: () => setAdding({ upgrade: a }) }] : []),
       ...(canManage ? [{ label: a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : tr('Usage cap'), run: () => setCapFor((s) => (s === a.id ? null : a.id)) }] : []),
-      ...(admin ? [{ label: tr('Sharing'), run: () => setSharing((s) => (s === a.id ? null : a.id)) }] : []),
+      // A full login brings its owner's claude.ai connectors: it is never shared (server/claudelogin.ts).
+      ...(admin && !a.connectors ? [{ label: tr('Sharing'), run: () => setSharing((s) => (s === a.id ? null : a.id)) }] : []),
       ...(canManage && a.hasToken ? [{ label: extra ? tr('Get more usage… ({extra})', { extra }) : tr('Get more usage…'), run: openClaudeUsage }] : []),
-      ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeAccount(a) }] : []),
+      ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => removeAccount(a) }] : []),
     ];
+    const canPickClaude = pos >= 0 && !inUseRow && a.hasToken && !a.expired && !a.capped && !a.limitedUntil && !a.problem;
+    const canReSignIn = canManage && (!a.connectors || a.owner === me);
+    const needsReSignIn = a.expired || !a.hasToken || !!a.refreshRefused || !!a.expiringSoon;
+    const reSignTip = a.refreshRefused || (a.expiringSoon ? tr('Sign-in expires soon') : a.problem ?? undefined);
+    const reSignBtn = canReSignIn && needsReSignIn ? (
+      <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={() => setAdding({ again: a })} tip={reSignTip}>
+        {a.expiringSoon && !a.expired && a.hasToken && !a.refreshRefused ? tr('Sign-in expires soon') : tr('Sign in again')}
+      </Button>
+    ) : null;
+    // Keep interactive buttons outside `<button className="pcard-pick">` whenever the card itself is clickable, and keep `a.problem` visible.
+    const reSignInChildren = canPickClaude || !!a.problem;
+    const claudeNote = !reSignInChildren && reSignBtn ? reSignBtn : a.problem ?? (a.mayUse && !a.usage && a.hasToken ? tr('not checked yet') : undefined);
     return (
       <ProviderCard
         key={a.id}
         off={!a.mayUse}
-        current={!!a.active}
-        logo={<Logo kind="claude" />}
-        name={a.name}
-        badges={st ? <Badge tone={st.tone || undefined}>{st.text}</Badge> : a.mayUse ? <Badge tone="ok">{tr('Ready')}</Badge> : null}
-        sub={[a.org, a.plan, a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : ''].filter(Boolean).join(' · ')}
-        note={a.problem ?? (a.mayUse && !a.usage && a.hasToken ? tr('not checked yet') : undefined)}
-        noteBad={!!a.problem}
-        bars={a.mayUse && !a.problem && a.usage ? <UsageBars usage={a.usage} /> : undefined}
+        current={inUseRow}
+        onPick={canPickClaude ? () => useClaudeAccount(a) : undefined}
+        leading={pos >= 0 ? rowLead(pos, onHandleDown) : undefined}
+        logo={<Logo kind="claude" size={16} />}
+        name={displayName}
+        badges={st?.tone === 'now' ? <Badge tone="now">{st.text}</Badge> : undefined}
+        sub={<SubLine state={st && st.tone !== 'now' ? [st] : undefined} parts={[a.plan, a.org, a.connectors && tr('claude.ai connectors'), a.cap && tr('Usage cap ({cap})', { cap: capText(a.cap) })]} />}
+        note={claudeNote}
+        noteBad={!!a.problem || (!reSignInChildren && !!reSignBtn)}
+        bars={a.mayUse && !a.problem && a.usage ? <LimitBars checkedAt={a.usage.at} wins={claudeWins(a.usage)} noFiveHour={a.usage.noFiveHour} /> : undefined}
+        trailing={pos >= 0 ? modeToggle(flatId, 'claude') : undefined}
         items={items}
       >
+        {reSignInChildren && reSignBtn}
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveCap(a, cap)} />}
-        {admin && sharing === a.id && <Sharing a={a} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
+        {admin && sharing === a.id && <Sharing a={a} onClose={() => setSharing(null)} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
       </ProviderCard>
     );
   };
 
-  const signIn = (p: ProviderStatus) => onSignIn?.(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id));
+  const signIn = (p: ProviderStatus) => p.kind === 'antigravity' ? googleLogin.start(p) : p.kind === 'codex' ? codexLogin.start(p) : onSignIn?.(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id));
 
-  const providerRow = (p: ProviderStatus) => {
-    const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
+  const eligible = (g: ProviderAccountGrant) => g.owner === me || g.sharedWith.includes('*') || g.sharedWith.includes(me ?? '');
+  const preferAccount = (p: ProviderStatus, grant: ProviderAccountGrant) => {
+    const granted = p.accountGrants?.filter(eligible).map((g) => g.id) ?? [];
+    const others = (p.accountOrder ?? []).filter((id) => id !== grant.id && granted.includes(id));
+    api.providerAccountOrder(p.id, [grant.id, ...others]).then(loadProviders, fail);
+  };
+  /** Changes one status in the list: a provider, or one account inside its agent's `accounts`. */
+  const patchStatus = (id: string, f: (st: ProviderStatus) => ProviderStatus) =>
+    setProviders((list) => list.map((x) => (x.id === id ? f(x) : x.accounts?.some((a) => a.id === id) ? { ...x, accounts: x.accounts.map((a) => (a.id === id ? f(a) : a)) } : x)));
+  // Shared server: one person's grant of an account first; the agent's order keeps the other accounts and grants.
+  const preferGrant = (p: ProviderStatus, grant: ProviderAccountGrant) => {
+    const ids = (p.accounts ?? []).map((a) => a.id);
+    const known = [...ids, ...(p.accounts ?? []).flatMap((a) => (a.accountGrants ?? []).filter(eligible).map((g) => g.id))];
+    api.providerAccountOrder(p.id, firstInOrder(p.accountOrder ?? [], ids, grant.id, known)).then(loadProviders, fail);
+  };
+  const removeAccountOf = (p: ProviderStatus, a: ProviderStatus) => {
+    setProviders((l) => l.map((x) => (x.id === p.id && x.accounts ? { ...x, accounts: x.accounts.filter((y) => y.id !== a.id), accountIds: x.accountIds?.filter((id) => id !== a.id) } : x)));
+    api.removeProvider(a.id).then(() => onSaved(tr('{name} removed.', { name: accountLabel(a) })), fail).finally(providersChanged);
+  };
+  /** Who may use an account (admin): one Sharing form per grant of it. */
+  const grantForms = (a: ProviderStatus): ReactNode =>
+    admin && sharing === a.id
+      ? a.accountGrants?.map((g) => (
+          <div className="team-grant" key={g.id}>
+            {(a.accountGrants?.length ?? 0) > 1 && (
+              <div className="team-grant-head">
+                <span className="team-grant-label">
+                  {g.email || personName(g.source)} · {g.owner === 'company' ? tr('Company') : personName(g.owner)}
+                </span>
+              </div>
+            )}
+            <Sharing a={{ ...g, id: a.id }} onClose={() => setSharing(null)} onSaved={loadProviders} onError={setError}
+              onChange={(change) => patchStatus(a.id, (item) => ({ ...item, accountGrants: item.accountGrants?.map((grant) => grant.id === g.id ? { ...grant, ...change } : grant) }))}
+              saveGrant={(change) => api.providerAccountSharing(a.id, g.id, change)} />
+          </div>
+        ))
+      : null;
+  const addAccountItem = (p: ProviderStatus): Item[] => (accountKinds.includes(p.kind) ? [{ label: tr('Add account'), run: () => setAddKind(p.kind) }] : []);
+
+  /** Render one provider or multi-account row in the unified flat hybrid list. */
+  const flatProviderRow = (
+    p: ProviderStatus,
+    a: ProviderStatus,
+    isMulti: boolean,
+    isFirstInParent: boolean,
+    pos: number,
+    onHandleDown: (e: PointerEvent<HTMLElement>) => void,
+  ) => {
+    const canSignIn = !!(onSignIn && a.loginCommand && signsIn(a));
     const editing = edit?.id === p.id;
-    const groups = p.ready ? providerGroups(p.usage) : [];
-    const limit = p.ready ? providerLimit(p) : null;
-    const st = providerState(p, limit);
-    // The providers are shared by everyone of a server: only an admin edits or removes one; each person's key is their own.
+    const groups = a.ready ? providerGroups(a.usage) : [];
+    const limit = a.ready ? providerLimit(a) : null;
+    const capped = a.ready ? capHit(a) : null;
+    const inUseCard = rowInUse(inUseNow, { id: a.id }, use?.provider === a.id);
+    const st = inUseCard && a.ready && !limit && !capped ? { text: tr('In use'), tone: 'now' as const } : capped ? { text: tr('At cap'), tone: 'warn' as const } : providerState(a, limit);
+    // Subscription accounts (Codex, Antigravity) are identified strictly by email; never show legacy custom/numbered names.
+    const isSubKind = a.kind === 'codex' || a.kind === 'antigravity';
+    const displayName = isSubKind ? accountLabel(a) : a.name;
+    const baseFallback = isSubKind ? p.kind : p.id;
+    const showStatusBadge = a.ready && (inUseCard || !!limit || !!capped || st.tone !== 'ok');
     const items: Item[] = [
-      // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
-      ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
-      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
+      ...(!order.auto && orderedFlat.length > 1
+        ? [
+            { label: tr('Move up'), icon: '↑', disabled: pos === 0, run: () => moveFlat(a.id, -1) },
+            { label: tr('Move down'), icon: '↓', disabled: pos === orderedFlat.length - 1, run: () => moveFlat(a.id, 1) },
+          ]
+        : []),
+      ...addAccountItem(p),
+      ...(a.ready && !limit && !capped && !inUseCard ? [{ label: tr('Use for new chats'), run: () => useAgentAccount(p, a) }] : []),
+      ...(admin && a.accountGrants?.length ? [{ label: tr('Sharing'), run: () => setSharing((id) => (id === a.id ? null : a.id)) }] : []),
+      ...(a.email
+        ? [{ label: tr('Account: {email}', { email: a.email }), run: () => (a.emailReported || a.sharedFrom ? void navigator.clipboard?.writeText(a.email!).then(() => onSaved(tr('Copied'))) : setEmailFor(a.id)) }]
+        : !a.emailReported && !a.sharedFrom ? [{ label: tr('Account email'), run: () => setEmailFor(a.id) }] : []),
+      ...((a.accountGrants?.length ?? 0) > 1
+        ? (a.accountGrants ?? []).filter((g) => eligible(g) && p.accountOrder?.[0] !== g.id).map((g) => ({ label: tr('Use {name} first', { name: g.email || personName(g.source) }), run: () => (isMulti ? preferGrant(p, g) : preferAccount(p, g)) }))
+        : []),
+      ...(managesAccount(a) && a.ready && (limit || capped) ? [{ label: tr('Check again'), run: () => api.providerCheck(a.id).then(() => providersChanged(), fail) }] : []),
+      ...(managesAccount(a) && isSubKind ? [{ label: a.cap && capText(a.cap) ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : tr('Usage cap'), run: () => setCapFor((s) => (s === a.id ? null : a.id)) }] : []),
+      ...(p.key && p.kind !== 'claude' ? [{ label: tr('Key {name}', { name: p.key }), run: () => openSecret(`taskdesk/${p.key}`) }] : []),
+      ...(canSignIn ? [{ label: a.ready ? tr('Sign in again') : a.signIn ? tr('Sign in with {with}', { with: a.signIn }) : tr('Sign in'), run: () => signIn(a) }] : []),
+      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: [...p.models] }) }] : []),
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
-      ...(admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeProvider(p) }] : []),
+      ...(admin ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => (isMulti ? removeAccountOf(p, a) : removeProvider(p)) }] : []),
     ];
-    const count = models.filter((m) => m.provider === p.id).length;
-    const statusLine = [p.status, count && !/\bmodels?\b/i.test(p.status) ? (count === 1 ? tr('1 model') : tr('{n} models', { n: count })) : ''].filter(Boolean).join(' · ');
-    return (
-      <ProviderCard
-        key={p.id}
-        current={use?.provider === p.id}
-        logo={<Logo kind={logoKey(p)} />}
-        name={p.name}
-        badges={
-          <>
-            <Badge tone={st.tone}>{st.text}</Badge>
-            {groups.length > 1 && groups.filter((g) => g.limited).map((g) => <Badge key={g.group} tone="bad">{g.group} · {g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>)}
-          </>
-        }
-        sub={p.name !== kindLabel && kindLabel ? tr(kindLabel) : undefined}
-        note={statusLine}
-        noteBad={!p.ready}
-        bars={p.ready ? <WinBars wins={providerWins(p.usage)} /> : undefined}
-        items={items}
-      >
+    // Only while a form is open: an empty fragment still made the card draw its (padded) form area, a taller row.
+    const agentForms = isFirstInParent && (keyFor === p.id || editing) ? (
+      <>
         {keyFor === p.id && (
           <div className="mrow-form team-keyform">
-            <input
+            <Input
               className="plain"
               type="password"
               autoFocus
@@ -436,32 +844,31 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         )}
         {editing && (
           <div className="mrow-form models-edit">
-            <label>
-              {tr('Name')}
-              <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} spellCheck={false} />
-            </label>
             {urlEditable(p) && (
-              <label>
+              <Label htmlFor={`${uid}-url`}>
                 {tr('Address')}
-                <input value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />
-              </label>
+                <Input id={`${uid}-url`} value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />
+              </Label>
             )}
-            {/* A custom endpoint's key name (issue #874): an address on the internet always gets one; Enter key then stores the key. */}
             {p.kind === 'anthropic' && !edit.keyless && (
-              <label>
+              <Label htmlFor={`${uid}-key`}>
                 {tr('Key name')}
-                <input value={edit.key} onChange={(e) => setEdit({ ...edit, key: e.target.value.toUpperCase() })} placeholder="MY_GATEWAY_KEY" /* i18n-ignore */ spellCheck={false} />
-              </label>
+                <Input id={`${uid}-key`} value={edit.key} onChange={(e) => setEdit({ ...edit, key: e.target.value.toUpperCase() })} placeholder="MY_GATEWAY_KEY" /* i18n-ignore */ spellCheck={false} />
+              </Label>
             )}
             {p.kind === 'anthropic' && (
-              <label className="models-check">
-                <input type="checkbox" checked={edit.keyless} onChange={(e) => setEdit({ ...edit, keyless: e.target.checked })} /> {tr('No key (keyless server)')}
-              </label>
+              <span className="models-check">
+                <Checkbox id={`${uid}-keyless`} checked={edit.keyless} onCheckedChange={(c) => setEdit({ ...edit, keyless: c === true })} />
+                <Label htmlFor={`${uid}-keyless`}>{tr('No key (keyless server)')}</Label>
+              </span>
             )}
-            <label>
-              {tr('Models shown first in the model picker (space-separated)')}
-              <textarea rows={3} value={edit.models} onChange={(e) => setEdit({ ...edit, models: e.target.value })} spellCheck={false} />
-            </label>
+            <ProviderModelsEditor
+              id={`${uid}-models`}
+              selected={edit.models}
+              catalog={models.filter((m) => m.provider === p.id)}
+              loading={providersLoading}
+              onChange={(next) => setEdit({ ...edit, models: next })}
+            />
             <div className="mrow-actions">
               <Button variant="ghost" size="sm" onClick={() => setEdit(null)}>
                 {tr('Cancel')}
@@ -472,17 +879,70 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             </div>
           </div>
         )}
+      </>
+    ) : null;
+    const checking = !a.ready && checkingIds.includes(a.id);
+    const subParts = [
+      a.plan || (!isSubKind && a.key ? tr('API key') : null),
+      a.cap && capText(a.cap) ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : null,
+    ];
+    // Limited, at its cap: on the second line (SubLine); "In use" stays a badge next to the name.
+    const rowStates = [
+      ...(showStatusBadge && st.tone !== 'now' ? [st] : []),
+      ...(groups.length > 1 ? groups.filter((g) => g.limited).map((g) => ({ text: `${g.group} · ${g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}`, tone: 'bad' })) : []),
+    ];
+    const canPickProvider = a.ready && !limit && !capped && !inUseCard;
+    const refusedBtn = a.ready && a.refreshRefused && canSignIn && !a.sharedFrom ? (
+      <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={() => signIn(a)} tip={a.refreshRefused}>
+        {tr('Sign in again')}
+      </Button>
+    ) : null;
+    return (
+      <ProviderCard
+        key={a.id}
+        current={inUseCard}
+        onPick={canPickProvider ? () => useAgentAccount(p, a) : undefined}
+        leading={rowLead(pos, onHandleDown)}
+        logo={<Logo kind={logoKey(a)} size={16} />}
+        name={displayName}
+        badges={
+          checking ? (
+            <Badge><Shimmer>{tr('Checking…')}</Shimmer></Badge>
+          ) : inUseCard ? (
+            <Badge tone="now">{tr('In use')}</Badge>
+          ) : undefined
+        }
+        sub={<SubLine state={checking ? undefined : rowStates} parts={subParts} />}
+        note={
+          checking ? (
+            <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer>
+          ) : !a.ready ? (
+            <NotReady status={a.status} onSignIn={canSignIn ? () => signIn(a) : undefined} />
+          ) : !canPickProvider && refusedBtn ? (
+            refusedBtn
+          ) : undefined
+        }
+        noteBad={(!a.ready || (!canPickProvider && !!refusedBtn)) && !checking}
+        bars={a.ready ? <LimitBars checkedAt={a.checkedAt} wins={providerWins(a.usage)} /> : undefined}
+        trailing={modeToggle(a.id, baseFallback)}
+        items={items}
+      >
+        {canPickProvider && refusedBtn}
+        {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveProviderCap(a, cap)} />}
+        {grantForms(a)}
+        {emailFor === a.id && <ProviderEmailForm provider={a} onClose={() => setEmailFor(null)} onSaved={providersChanged} />}
+        {agentForms}
       </ProviderCard>
     );
   };
 
   return (
-    <Surface onClose={onClose} className="acct-dialog models-page pcards-page">
+    <Surface ref={surfaceRef} onClose={onClose} className="acct-dialog models-page pcards-page">
       {/* The head like T3 Code's provider settings: title and what the page does on the left, Refresh and the one
           primary action, Add provider (A), on the right; it wraps under the text on a narrow window. */}
-      <SetTitle title={tr('AI models')} sub={tr('New tasks run on the account or provider you pick.')}>
+      <SetTitle title={tr('AI providers')}>
         <span className="pcards-head-acts">
-          <Button variant="ghost" size="sm" className={loading ? 'busy' : undefined} icon={loading ? <span className="spin sm" /> : <I.refresh />} onClick={() => !loading && load(true)} tip={tr('Check the usage again · R')}>
+          <Button variant="ghost" size="sm" busy={loading || providersLoading} icon={<I.refresh />} onClick={() => load(true)} tip={tr('Check the usage again · R')}>
             {tr('Refresh')}
           </Button>
           <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAddKind('any')} tip={tr('Add an AI provider or agent · A')}>
@@ -493,38 +953,38 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       <div className="mtop">
         <div className="mtop-line">
-          <TopLabel label={tr('Preferred AI model')} info={tr('The model new tasks start on. Automatic picks one for each task by how hard it looks. A model you pick in a task wins there.')} />
+          <TopLabel label={tr('Preferred AI model')} info={tr('The model new chats start on. Automatic picks one for each chat by how hard it looks. A model you pick in a chat wins there.')} />
           <span className="mtop-ctl">
-            <span className="rowmenu" ref={pickerWrap}>
-              <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip={tr('Change the preferred model · M')} aria-haspopup="dialog">
-                {current && (() => {
-                  const prov = providers.find((p) => p.id === current.provider);
-                  const kind = prov ? logoKey(prov) : cached.providerKind(current.provider);
-                  return kind ? <Logo kind={kind} size={14} /> : null;
-                })()}
-                {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : tr('Model')} <span className="muted">▾</span>
-              </button>
-              {picker && (
-                <span className="mpicker" ref={keepOnScreen}>
-                  <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
-                </span>
-              )}
-            </span>
+            {!metaLoaded && !current ? (
+              <Skeleton shape="block" className="mtop-skel-ctl" />
+            ) : (
+              <Popover open={picker} onOpenChange={setPicker}>
+                <PopoverTrigger asChild>
+                <Button variant="ghost" size="sm" className="models-select" tip={tr('Change the preferred model · M')}>
+                  {current && (() => {
+                    const prov = providers.find((p) => p.id === current.provider);
+                    const kind = prov ? logoKey(prov) : cached.providerKind(current.provider);
+                    return kind ? <Logo kind={kind} size={14} /> : null;
+                  })()}
+                  {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : tr('Model')} <span className="muted"><I.chevronDown /></span>
+                </Button>
+                </PopoverTrigger>
+                <PopoverContent className="mpicker" collisionPadding={8}>
+                  <ModelPicker className="pick" auto loading={providersLoading} models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
+                </PopoverContent>
+              </Popover>
+            )}
           </span>
         </div>
         {isAutoPick(current) && (
           <div className="mtop-line">
-            <TopLabel label={tr('Automatic leans to')} info={tr('How often Automatic takes the strong model. Economy saves usage, Quality runs every task on the strong model.')} />
+            <TopLabel label={tr('Automatic choice prefers')} info={tr('How often Automatic takes the strong model. Economy saves usage, Quality runs every chat on the strong model.')} />
             <span className="mtop-ctl">
-              <Segmented as="span" label={tr('Automatic leans to')} value={mode} onChange={pickMode} options={(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => ({ value: m, label: tr(ROUTE_MODE_INFO[m].label), tip: tr(ROUTE_MODE_INFO[m].tip) }))} />
-            </span>
-          </div>
-        )}
-        {ordered && (
-          <div className="mtop-line">
-            <TopLabel label={tr('Priority of usage of subscriptions')} info={order.auto ? tr('Automatic starts on the subscription with the most usage left, and at a limit the one with the most left takes over. The list below shows the order now. Pay-per-use providers and local models only run when you pick them.') : tr('Automatic starts on the first subscription with room, and at a limit the next one takes over. Drag the providers in the list below to change the order (or ⌥↑ ⌥↓). Pay-per-use providers and local models only run when you pick them.')} />
-            <span className="mtop-ctl">
-              <OrderChoice value={order.fb.by} onChange={order.pick} />
+              {!metaLoaded ? (
+                <Skeleton shape="block" className="mtop-skel-seg" />
+              ) : (
+                <Segmented as="span" label={tr('Automatic choice prefers')} value={mode} onChange={pickMode} options={(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => ({ value: m, label: tr(ROUTE_MODE_INFO[m].label), tip: tr(ROUTE_MODE_INFO[m].tip) }))} />
+              )}
             </span>
           </div>
         )}
@@ -532,58 +992,63 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       {error && <Notice tone="danger" inline>{error}</Notice>}
 
-      {!accounts && !error && (
-        <div className="mgroup">
-          <div className="mrow skel"><span className="skel-line w40" /></div>
+      {subsPending && !orderedFlat.length && !error && (
+        <div className="mlist" role="status" aria-busy="true" aria-label={tr('Loading')}>
+          <div className="mcards">
+            <ProviderCardSkeleton count={Math.max(3, otherStubs.length + 1)} />
+          </div>
         </div>
       )}
-      {sel && (
-        <div className="msplit">
-          <div className="mside-col">
-          {ranked.length > 0 && (
-            <div className="mside-cap" data-tip={order.auto ? tr('Automatic starts on the subscription with the most usage left. Switch to Your order above to set the order yourself.') : tr('Automatic starts on number 1, and at a limit the next one takes over. Drag a provider, or ⌥↑ ⌥↓.')}>
-              <span>{order.auto ? tr('Sorted by usage left: the most first') : tr('Drag the providers into your preferred priority of usage')}</span>
+      {(orderedFlat.length > 0 || notShared.length > 0) && (metaLoaded || accounts !== null || providers.length > 0) && (
+        <div className="mlist">
+          {orderedFlat.length > 0 && (
+            <div className="pcards mflat-section">
+              <div className="mflat-head">
+                <TopLabel
+                  label={tr('Priority of usage')}
+                  info={order.auto ? tr('Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over: the one with the most usage left (your order breaks ties). It stops at one that asks first; after you approve it, it goes on in this order.') : tr('Subscriptions and API keys are equals. Automatic walks down this list, and when one runs out the next one that switches automatically takes over. It stops at one that asks first; after you approve it, it goes on in this order. Subscriptions switch automatically by default, API keys ask first.')}
+                />
+                {(ordered || showOrderSkeleton) && (
+                  showOrderSkeleton ? (
+                    <Skeleton shape="block" className="mtop-skel-order" />
+                  ) : (
+                    <span className="mflat-head-ctl td-enter">
+                      <OrderChoice value={order.fb.by} onChange={order.pick} />
+                    </span>
+                  )
+                )}
+              </div>
+              <div className="mcards td-enter">
+                <FlatProviderList
+                  ids={flatIds}
+                  auto={order.auto}
+                  label={tr('Your providers')}
+                  onOrder={saveFlatOrder}
+                  pending={pendingRows}
+                  pendingLabel={tr('Loading…')}
+                  renderPending={(i) => <FlatRowSkeleton i={i} />}
+                  renderRow={({ id, index, onHandleDown }) => {
+                    const item = flatById.get(id);
+                    if (!item) return null;
+                    return item.rowKind === 'claude'
+                      ? accountRow(item.account, index, onHandleDown)
+                      : flatProviderRow(item.parent, item.account, item.isMulti, item.isFirstInParent, index, onHandleDown);
+                  }}
+                />
+              </div>
             </div>
           )}
-          <div className="mside" role="tablist" aria-label={tr('AI providers')} aria-orientation="vertical">
-            {ranked.length > 0 && (
-              <DragList
-                ids={ranked}
-                auto={order.auto}
-                onOrder={reorderVendors}
-                label={tr('Priority of usage of subscriptions')}
-                className="mside-ranked"
-                render={(id, place) => vendorItem(sections.find((x) => x.id === id)!, place)}
-              />
-            )}
-            {ranked.length > 0 && rest.length > 0 && <div className="mside-sep">{tr('Only when you pick them')}</div>}
-            {rest.map((sec) => vendorItem(sec))}
-          </div>
-          </div>
-          <div className="mpane" id="mpane" role="tabpanel" aria-label={sel.label}>
-            {sel.id === 'claude' ? (
-              <div className="pcards">
-                <div className="acct-section pcards-vendor">
-                  <span>
-                    Claude <span className="muted">· {tr('tasks use the first account with room')}</span>
-                  </span>
-                </div>
-                <div className="mcards">
-                  {usable.map((a, i) => accountRow(a, i))}
-                  {notShared.map((a) => accountRow(a, -1))}
-                </div>
+          {notShared.length > 0 && (
+            <div className="pcards">
+              <div className="mflat-subhead">{tr('Not shared with you')}</div>
+              <div className="mcards td-enter">
+                {notShared.map((a) => accountRow(a, -1))}
               </div>
-            ) : (
-              <div className="pcards">
-                <div className="acct-section pcards-vendor">{sel.label}</div>
-                <div className="mcards">{sel.list.map(providerRow)}</div>
-                {sel.list.some((p) => p.kind === 'openrouter') && <p className="acct-note">{tr("Hosted open models run on other companies' servers. Keep customer data out of tasks on them.")}</p>}
-              </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
-      {accounts && !sections.length && (
+      {!subsPending && accounts && metaLoaded && !orderedFlat.length && !notShared.length && (
         <div className="pcard pcard-empty">
           <span className="acct-note">{tr(NO_PROVIDER)}</span>
           <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAddKind('any')}>
@@ -595,36 +1060,72 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         <AddAccount
           dialog
           again={adding.again}
+          upgrade={adding.upgrade}
           onCancel={() => setAdding(null)}
           onDone={(m) => {
+            const wasFirst = !adding.again && !adding.upgrade && accounts !== null && !accounts.some((a) => a.mayUse);
             setAdding(null);
             onSaved(m);
             load();
+            maybeOfferImport(wasFirst);
           }}
         />
       )}
 
 
       {/* The wizard opens as its own dialog over the page, also inside Settings (not at the page's end). */}
+      {googleLogin.dialog}
+      {codexLogin.dialog}
+      {offerImport && (
+        <Embedded.Provider value={false}>
+          <Dialog ref={importDialogRef} className="acct-dialog" onClose={() => setOfferImport(null)}>
+            <h2>{tr('Bring in chats')}</h2>
+            <ImportSessions
+              initialSources={offerImport}
+              bindKeys={(fn) => (importKeyRef.current = fn)}
+            />
+            <div className="dialog-bar">
+              <Button variant="ghost" size="sm" onClick={() => setOfferImport(null)}>
+                {tr('Close')}
+              </Button>
+            </div>
+          </Dialog>
+        </Embedded.Provider>
+      )}
       {addKind && (
         <Embedded.Provider value={false}>
           <ProviderWizard
             initialKind={addKind === 'any' ? undefined : addKind}
-            onClose={() => {
+            existing={providers.flatMap((p) => p.accounts ?? [p])}
+            onClose={(result) => {
+              const connectedClaude = !!(result?.connected && result.provider?.kind === 'claude');
+              const wasFirstClaude = connectedClaude && accounts !== null && !accounts.some((a) => a.mayUse);
               setAddKind(null);
-              providersChanged();
+              if (result?.provider) {
+                const updated = result.provider;
+                if (result.connected) onSaved(result.message ?? tr('{name} connected.', { name: updated.email ?? updated.name }));
+                setProviders((l) => mergeProvider(l, updated));
+                if (result.checking && !updated.ready) {
+                  setCheckingIds((ids) => (ids.includes(updated.id) ? ids : [...ids, updated.id]));
+                }
+              }
+              if (connectedClaude) {
+                load();
+                void refreshModels();
+              } else providersChanged();
+              maybeOfferImport(wasFirstClaude);
             }}
-            onAdded={providersChanged}
           />
         </Embedded.Provider>
       )}
 
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>A</kbd> {tr('add')}</span>
-          <span className="hint-item"><kbd>M</kbd> {tr('default')}</span>
-          <span className="hint-item"><kbd>O</kbd> {tr('next subscription')}</span>
-          <span className="hint-item"><kbd>J</kbd><kbd>K</kbd> {tr('provider')}</span>
+          <span className="hint-item"><Kbd>A</Kbd> {tr('add')}</span>
+          <span className="hint-item"><Kbd>N</Kbd> {tr('add account')}</span>
+          <span className="hint-item"><Kbd>M</Kbd> {tr('default')}</span>
+          <span className="hint-item"><Kbd>O</Kbd> {tr('next subscription')}</span>
+          <span className="hint-item"><Kbd>J</Kbd><Kbd>K</Kbd> {tr('provider')}</span>
         </span>
         <span className="mrow-fill" />
         <CloseButton onClose={onClose} />

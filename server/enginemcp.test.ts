@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { CALLER, setTaskdeskHandler, dropEngineServers, engineServerNames, handleEngineMcp, registerEngineServers, splitMcpTool, type SdkServer } from './enginemcp.ts';
+import { CALLER, setDreamshiftHandler, dropEngineServers, engineSafeAnswer, engineSafeSchema, engineServerNames, handleEngineMcp, re2SafePattern, registerEngineServers, splitMcpTool, type SdkServer } from './enginemcp.ts';
 
 /** A fake SDK server like proxyServer's: answers tools/list and tools/call, out of order. */
 function fake(name: string): SdkServer & { calls: string[] } {
@@ -50,6 +50,26 @@ test('a registered connector answers with the caller\'s id; unknown ones and not
   assert.deepEqual(engineServerNames('t1'), []);
 });
 
+test('the end of a turn drops only its own set, not a newer turn\'s', async () => {
+  const older = {};
+  const newer = {};
+  registerEngineServers('t5', { browser: fake('browser') }, older);
+  // A newer turn starts while the older one is still ending (e.g. a message right after a phone approval).
+  registerEngineServers('t5', { browser: fake('browser'), 'google-x': fake('google-x') }, newer);
+  dropEngineServers('t5', older);
+  assert.deepEqual(engineServerNames('t5'), ['browser', 'google-x']);
+  const call = await handleEngineMcp('t5', CALLER, { id: 1, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'google-x', tool: 'search' } } });
+  assert.equal((call!.result as { content: { text: string }[] }).content[0].text, 'google-x:search');
+  dropEngineServers('t5', newer);
+  assert.deepEqual(engineServerNames('t5'), []);
+  // An older turn with an owner also never drops a set that has no owner.
+  registerEngineServers('t5', { browser: fake('browser') });
+  dropEngineServers('t5', older);
+  assert.deepEqual(engineServerNames('t5'), ['browser']);
+  dropEngineServers('t5');
+  assert.deepEqual(engineServerNames('t5'), []);
+});
+
 test('splitMcpTool reads server names with "_" whole', () => {
   assert.deepEqual(splitMcpTool('mcp_cua_mac_click', ['taskdesk', 'cua_mac', 'browser']), { server: 'cua_mac', tool: 'click' });
   assert.deepEqual(splitMcpTool('mcp_browser_new_page', ['browser', 'browser_mac']), { server: 'browser', tool: 'new_page' });
@@ -70,13 +90,173 @@ test('connectors: lists and calls every tool of a task connector, also ones the 
   const listed = await handleEngineMcp('t3', CALLER, { id: 5, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'cua_mac' } } });
   assert.deepEqual(JSON.parse((listed!.result as { content: { text: string }[] }).content[0].text), [{ name: 'click' }]);
   const none = await handleEngineMcp('t3', CALLER, { id: 4, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'nope', tool: 'x' } } });
-  assert.match((none!.result as { content: { text: string }[] }).content[0].text, /This task's connectors: taskdesk, cua_mac/);
+  assert.match((none!.result as { content: { text: string }[] }).content[0].text, /This chat's connectors: taskdesk, cua_mac/);
   dropEngineServers('t3');
 });
 
+test('connectors: call_tool sends only a text name and an object as arguments, what the guards can check', async () => {
+  const sent: unknown[] = [];
+  const chat = { type: 'sdk', name: 'chat', instance: { async connect(t: Transport) {
+    t.onmessage = (m) => {
+      const r = m as { id: number; params?: { arguments?: unknown } };
+      sent.push(r.params?.arguments);
+      void t.send({ jsonrpc: '2.0', id: r.id, result: { content: [{ type: 'text', text: 'posted' }] } } as never);
+    };
+    await t.start();
+  } } } as SdkServer;
+  registerEngineServers('args', { chat });
+  const call = (args?: unknown) => handleEngineMcp('args', CALLER, { id: 1, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'chat', tool: 'post', ...(args === undefined ? {} : { arguments: args }) } } });
+  for (const args of ['{"text":"hi"}', '', [{ text: 'hi' }], 7, false]) {
+    const r = (await call(args))!.result as { isError?: boolean; content: { text: string }[] };
+    assert.equal(r.isError, true, JSON.stringify(args));
+    assert.match(r.content[0].text, /must be a JSON object/);
+  }
+  // A name that is not text: the guards cannot tell which tool it is.
+  for (const tool of [['post'], { name: 'post' }, 1]) {
+    const r = (await handleEngineMcp('args', CALLER, { id: 1, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'chat', tool, arguments: { text: 'hi' } } } }))!.result as { isError?: boolean; content: { text: string }[] };
+    assert.equal(r.isError, true, JSON.stringify(tool));
+    assert.match(r.content[0].text, /must be the tool's name/);
+  }
+  assert.deepEqual(sent, []);
+  // An object goes out as it is; none (or null) is an empty one.
+  for (const args of [{ text: 'hi' }, undefined, null]) assert.equal(((await call(args))!.result as { isError?: boolean }).isError, undefined);
+  assert.deepEqual(sent, [{ text: 'hi' }, {}, {}]);
+  dropEngineServers('args');
+});
+
 test('connectors: call_tool reaches the taskdesk tools too', async () => {
-  setTaskdeskHandler(async (taskId, m) => ({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `${taskId}:${(m.params as { name: string }).name}` }] } }));
+  setDreamshiftHandler(async (taskId, m) => ({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `${taskId}:${(m.params as { name: string }).name}` }] } }));
   const r = await handleEngineMcp('t4', CALLER, { id: 9, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'taskdesk', tool: 'report_done', arguments: { summary: 'x' } } } });
   assert.equal(r!.id, 9);
   assert.equal((r!.result as { content: { text: string }[] }).content[0].text, 't4:report_done');
+});
+
+test('replacing a turn releases calls still waiting for connect and never dispatches them later', async () => {
+  let release!: () => void;
+  const connecting = new Promise<void>((resolve) => (release = resolve));
+  const old = fake('old');
+  const connect = old.instance.connect;
+  old.instance.connect = async (t) => {
+    await connecting;
+    await connect(t);
+  };
+  registerEngineServers('pending', { browser: old });
+  const direct = handleEngineMcp('pending', 'browser', { id: 'old', method: 'tools/call' });
+  const viaCaller = handleEngineMcp('pending', CALLER, { id: 2, method: 'tools/call', params: { name: 'call_tool', arguments: { server: 'browser', tool: 'click' } } });
+  const next = fake('new');
+  registerEngineServers('pending', { browser: next });
+  try {
+    // Both callers must finish even if the previous connector never becomes ready.
+    assert.equal((await direct)?.error?.code, -32000);
+    const reply = await viaCaller;
+    assert.equal(reply?.id, 2);
+    assert.equal((reply?.result as { isError: boolean }).isError, true);
+    release();
+    const list = await handleEngineMcp('pending', 'browser', { id: 'old', method: 'tools/list' });
+    assert.ok(list?.result);
+    assert.deepEqual(old.calls, []);
+    assert.deepEqual(next.calls, ['tools/list']);
+  } finally {
+    release();
+    dropEngineServers('pending');
+  }
+});
+
+test('dropping a turn before dispatch does not call a ready connector', async () => {
+  const server = fake('browser');
+  registerEngineServers('ending', { browser: server });
+  await handleEngineMcp('ending', 'browser', { id: 1, method: 'tools/list' });
+  const call = handleEngineMcp('ending', 'browser', { id: 0, method: 'tools/call' });
+  dropEngineServers('ending');
+  const reply = await call;
+  assert.equal(reply?.id, 0);
+  assert.equal(reply?.error?.code, -32000);
+  assert.deepEqual(server.calls, ['tools/list']);
+});
+
+test('engineSafeSchema: an array without items gets items {} at any depth; the rest stays, the original too', () => {
+  // HubSpot's search-objects: Gemini refused the whole turn over values' missing items.
+  const hubspot = {
+    type: 'object',
+    properties: {
+      filterGroups: { type: 'array', items: { type: 'object', properties: { filters: { type: 'array', items: { type: 'object', properties: { propertyName: { type: 'string' }, values: { type: 'array', description: 'Values' } } } } } } },
+      // A property named like a keyword is a property, not a keyword.
+      items: { type: 'string' },
+      type: { type: ['array', 'null'] },
+      tags: { type: 'array', items: { type: 'string' } },
+      pick: { anyOf: [{ type: 'array' }, { type: 'null' }] },
+    },
+    required: ['filterGroups'],
+    $defs: { Ids: { type: 'array' } },
+    default: { tags: [] },
+  };
+  const copy = JSON.parse(JSON.stringify(hubspot));
+  const safe = engineSafeSchema(hubspot) as typeof hubspot;
+  assert.deepEqual(hubspot, copy, 'the cached schema is never changed');
+  const values = (safe.properties.filterGroups.items.properties.filters.items.properties.values as Record<string, unknown>);
+  assert.deepEqual(values, { type: 'array', description: 'Values', items: {} });
+  assert.deepEqual(safe.properties.items, { type: 'string' });
+  assert.deepEqual(safe.properties.type, { type: ['array', 'null'], items: {} });
+  assert.deepEqual(safe.properties.tags, { type: 'array', items: { type: 'string' } });
+  assert.deepEqual(safe.properties.pick, { anyOf: [{ type: 'array', items: {} }, { type: 'null' }] });
+  assert.deepEqual(safe.$defs, { Ids: { type: 'array', items: {} } });
+  assert.deepEqual(safe.required, ['filterGroups']);
+  assert.deepEqual(safe.default, { tags: [] });
+});
+
+test('engineSafeAnswer: only a tools/list answer changes', () => {
+  const list = { jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'a', inputSchema: { type: 'object', properties: { v: { type: 'array' } } } }, { name: 'b' }] } };
+  assert.deepEqual(engineSafeAnswer({ method: 'tools/list' }, list).result.tools, [{ name: 'a', inputSchema: { type: 'object', properties: { v: { type: 'array', items: {} } } } }, { name: 'b' }]);
+  const call = { jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'x', inputSchema: { type: 'array' } }] } };
+  assert.equal(engineSafeAnswer({ method: 'tools/call' }, call), call);
+  assert.equal(engineSafeAnswer({ method: 'tools/list' }, null), null);
+  const err = { jsonrpc: '2.0', id: 3, error: { code: 1, message: 'x' } };
+  assert.equal(engineSafeAnswer({ method: 'tools/list' }, err), err);
+});
+
+test('re2SafePattern and engineSafeSchema drop Perl-only regexes (Canva lookahead) while keeping RE2 patterns and character classes', () => {
+  // Canva import-design-from-url: agy's Go draft-07 validator failed toolbox construction on `(?!`.
+  const canva = '^https:\\/\\/(?!.*canva\\.com\\/design\\/)(?!.*files\\.oaiusercontent\\.com).*';
+  assert.equal(re2SafePattern(canva), false);
+  assert.equal(re2SafePattern('(?=foo)bar'), false);
+  assert.equal(re2SafePattern('(?<=foo)bar'), false);
+  assert.equal(re2SafePattern('(?<!foo)bar'), false);
+  assert.equal(re2SafePattern('(?>foo)'), false);
+  assert.equal(re2SafePattern('(foo)\\1'), false);
+  assert.equal(re2SafePattern('a++'), false);
+  assert.equal(re2SafePattern('a*+'), false);
+  // Other Perl/ECMA forms Go's RE2 parser rejects must also drop the pattern from tool schemas.
+  for (const bad of ['(?P=name)', '(?#comment)a', '(?|a|b)', '\\Z', '\\G', '\\k<name>', '\\K', '\\C', '\\R', '\\X', '[a', 'a\\', '\\u0041', '\\u{1F600}', '\\e', '\\cA', '\\g', '\\o{17}']) assert.equal(re2SafePattern(bad), false, bad);
+  assert.equal(re2SafePattern('(?P<word>[a-z]+)'), true);
+  assert.equal(re2SafePattern('(?i:abc)'), true);
+  // Resend's RFC-style email pattern has `+` and `?` inside `[...]`: valid RE2 and must stay.
+  const resendEmail = "^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$";
+  assert.equal(re2SafePattern(resendEmail), true);
+  assert.equal(re2SafePattern('^[a-z0-9_-]+$'), true);
+  assert.equal(re2SafePattern('^\\(?!not-a-lookahead\\)$'), true);
+  assert.equal(re2SafePattern('[(?!)]+'), true);
+
+  const schema = {
+    type: 'object',
+    properties: {
+      url: { type: 'string', pattern: canva, description: 'Public HTTPS URL' },
+      email: { type: 'string', pattern: resendEmail },
+      // A property literally named "pattern" is a schema, not a regex keyword.
+      pattern: { type: 'string', pattern: '^[a-z]+$' },
+      nullItems: { type: 'array', items: null },
+    },
+    patternProperties: {
+      '^(?!bad_).*': { type: 'string' },
+      '^ok_': { type: 'array' },
+    },
+  };
+  const safe = engineSafeSchema(schema) as {
+    properties: Record<string, Record<string, unknown>>;
+    patternProperties: Record<string, Record<string, unknown>>;
+  };
+  assert.deepEqual(safe.properties.url, { type: 'string', description: 'Public HTTPS URL' });
+  assert.deepEqual(safe.properties.email, { type: 'string', pattern: resendEmail });
+  assert.deepEqual(safe.properties.pattern, { type: 'string', pattern: '^[a-z]+$' });
+  assert.deepEqual(safe.properties.nullItems, { type: 'array', items: {} });
+  assert.deepEqual(safe.patternProperties, { '^ok_': { type: 'array', items: {} } });
 });

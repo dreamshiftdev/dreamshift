@@ -2,7 +2,8 @@
 // channel a new mail goes out from.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { contactsOf, emailsIn, isBlank, emptyDraft, lastPart, matchContacts, pickInto, recipientsProblem, sendingSource } from "./mailcompose.ts";
+import { attemptKey, endAttempt } from "./sendlater.ts";
+import { composePayload, contactsOf, emailsIn, isBlank, emptyDraft, lastPart, matchContacts, pickInto, recipientsProblem, sendingSource } from "./mailcompose.ts";
 import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 
 const msg = (o: Partial<InboxThread["messages"][number]>) => ({ id: "m", from: "", at: 1, text: "x", ...o });
@@ -18,6 +19,11 @@ test("contactsOf: whom the person wrote to counts most, senders and co-recipient
   assert.equal(c[1].name, "Jane Doe");
 });
 
+test("contactsOf: the people in Cc are suggested too, mine count like the ones in To", () => {
+  const threads = [{ messages: [msg({ from: "Ann", addr: "ann@example.com", at: 5, to: "me@example.com", cc: "Bob <bob@example.com>" }), msg({ fromMe: true, at: 6, to: "ann@example.com", cc: "Cleo <cleo@example.com>, me@example.com" })] }];
+  assert.deepEqual(contactsOf(threads, ["me@example.com"]).map((x) => [x.email, x.name, x.n]), [["ann@example.com", "Ann", 4], ["cleo@example.com", "Cleo", 3], ["bob@example.com", "Bob", 1]]);
+});
+
 test("matchContacts and pickInto: start of an address or a name word first, none already in the mail", () => {
   const all = [
     { name: "Jane Doe", email: "jane@example.com", n: 2, at: 1 },
@@ -28,10 +34,34 @@ test("matchContacts and pickInto: start of an address or a name word first, none
   assert.deepEqual(matchContacts(all, "jan", new Set(["jane@example.com"])).map((c) => c.email), ["bob@example.com"]);
   assert.deepEqual(matchContacts(all, "jam").map((c) => c.email), ["info@benjamin.example"], "inside a word last");
   assert.deepEqual(matchContacts(all, " "), []);
+  const accented = [
+    { name: "José Müller", email: "jm@example.com", n: 1, at: 1 },
+  ];
+  assert.deepEqual(matchContacts(accented, "muller").map((c) => c.email), ["jm@example.com"], "typed without accents");
   assert.deepEqual(lastPart("a@example.com, Ja"), { before: "a@example.com, ", part: "Ja" });
   assert.equal(pickInto("a@example.com, Ja", all[0]), "a@example.com, Jane Doe <jane@example.com>, ");
   assert.equal(pickInto("", { name: "Doe, Max", email: "max@example.com" }), '"Doe, Max" <max@example.com>, ');
   assert.deepEqual([...emailsIn('"Doe, Max" <max@example.com>, b@example.com, nope')], ["max@example.com", "b@example.com"]);
+});
+
+test("contact suggestions replace the whole quoted name, including its commas", () => {
+  const max = { name: "Doe, Max", email: "max@example.com", n: 1, at: 1 };
+  const before = '"Smith, Bob" <bob@example.com>, ';
+  const input = before + '"Doe, Ma';
+  assert.deepEqual(lastPart(input), { before, part: '"Doe, Ma' });
+  assert.deepEqual(matchContacts([max], lastPart(input).part), [max]);
+  const to = pickInto(input, max);
+  assert.equal(to, before + '"Doe, Max" <max@example.com>, ');
+  assert.deepEqual([...emailsIn(to)], ["bob@example.com", "max@example.com"]);
+  assert.equal(recipientsProblem({ to, cc: "", bcc: "" }), null);
+});
+
+test("contact suggestions keep escaped quotes inside the name being typed", () => {
+  const max = { name: 'Doe, "Max, Jr."', email: "max@example.com", n: 1, at: 1 };
+  const input = String.raw`"Doe, \"Max, J`;
+  assert.deepEqual(lastPart(input), { before: "", part: input });
+  assert.deepEqual(matchContacts([max], lastPart(input).part), [max]);
+  assert.equal(pickInto(input, max), '"Doe, Max, Jr." <max@example.com>, ');
 });
 
 test("recipientsProblem: someone in To, every part an address", () => {
@@ -39,6 +69,13 @@ test("recipientsProblem: someone in To, every part an address", () => {
   assert.deepEqual(recipientsProblem({ to: "", cc: "a@example.com", bcc: "" }), { field: "to" });
   assert.deepEqual(recipientsProblem({ to: "jane@example.com", cc: "bob", bcc: "" }), { field: "cc", bad: "bob" });
   assert.equal(recipientsProblem({ to: '"Doe, Max" <max@example.com>', cc: "", bcc: "" }), null, "a comma inside quotes");
+});
+
+test("recipientsProblem and lastPart: a semicolon separates like a comma, as Outlook copies a list (#3037)", () => {
+  assert.equal(recipientsProblem({ to: "a@example.com; Bob <b@example.com>;", cc: "", bcc: "" }), null);
+  assert.equal(recipientsProblem({ to: '"Doe; Max" <max@example.com>', cc: "", bcc: "" }), null, "a semicolon inside quotes");
+  assert.deepEqual(recipientsProblem({ to: "a@example.com", cc: "b@example.com; bob", bcc: "" }), { field: "cc", bad: "bob" });
+  assert.deepEqual(lastPart("a@example.com; Ja"), { before: "a@example.com, ", part: "Ja" });
 });
 
 test("sendingSource: the draft's channel, else the filtered one, else the first mail channel; isBlank", () => {
@@ -52,4 +89,18 @@ test("sendingSource: the draft's channel, else the filtered one, else the first 
   assert.equal(sendingSource([s("slack1", "slack")], null, null), null);
   assert.equal(isBlank(emptyDraft("m1")), true);
   assert.equal(isBlank({ ...emptyDraft(), subject: "x" }), false);
+});
+
+test("retrying a restored new mail keeps the same reminder and send key", () => {
+  const scope = "compose-retry";
+  const draft = { ...emptyDraft("work"), to: "jane@example.com, ", text: "Hello" };
+  for (const remind of [{ after: 86400000 }, { at: 1900000000000 }]) {
+    const first = composePayload({ ...draft, remind });
+    const key = attemptKey(scope, { kind: "compose", source: "work", body: first.body, remind });
+    const retry = composePayload(JSON.parse(JSON.stringify(first.snapshot)));
+    assert.deepEqual(retry.remind, remind);
+    assert.equal(attemptKey(scope, { kind: "compose", source: "work", body: retry.body, remind: retry.remind ?? undefined }), key);
+    assert.notEqual(attemptKey(scope, { kind: "compose", source: "work", body: retry.body }), key);
+    endAttempt(scope);
+  }
 });

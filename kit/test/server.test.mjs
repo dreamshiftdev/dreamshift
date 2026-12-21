@@ -10,13 +10,13 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'dreamshift')
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckserver-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 process.env.TASKDESK_KIT_SECRETS = 'file'
 const secrets = await import('../lib/secrets.mjs')
-const { collect, SERVER_MEMORY, REMOTE, gatewayInstall, layoutFor, pickPort } = await import('../lib/export.mjs')
+const { collect, claudeServers, SERVER_MEMORY, REMOTE, gatewayInstall, layoutFor, pickPort } = await import('../lib/export.mjs')
 const { loginsOf } = await import('../lib/connectors.mjs')
 
 const mode = f => fs.statSync(f).mode & 0o777
@@ -86,6 +86,23 @@ test('collect: keys, Google files, logins, the extra servers of ~/.claude.json, 
   assert.equal(bundle.claudeMd, '# Global\n\nRules.\n\n## On the server\n')
   assert.deepEqual(bundle.marketplaces, { b: { source: { source: 'github', repo: 'o/b' } } }, 'marketplaces added by command go along, without Mac paths')
   assert.deepEqual(collect({ connectors: { 'notion-x': CONNECTORS['notion-x'] }, secret: () => null, logins: { 'notion-x|11': {} }, withLogins: false }).report.signIn, ['notion-x'])
+})
+
+test('claudeServers: user-wide first, then each project\'s; a taken name gets -2, the same setup comes once', () => {
+  const claudeJson = {
+    mcpServers: { 'stripe-y': { type: 'http', url: 'https://mcp.stripe.com' } },
+    projects: {
+      '/b': { mcpServers: { 'stripe-y': { url: 'https://mcp.stripe.com', type: 'http' }, 'notion-x': { type: 'http', url: 'https://mcp.notion.com/mcp' }, 'canva-x': { type: 'http', url: 'https://canva.example.com/mcp' }, docs: { type: 'sse', url: 'https://docs.example.com/sse' } } },
+      '/a': { mcpServers: { 'stripe-y': { type: 'http', url: 'https://other.example.com/mcp' }, local: { command: 'foo' } } },
+      '/c': 'not an object',
+    },
+  }
+  assert.deepEqual(
+    claudeServers(claudeJson, { 'notion-x': CONNECTORS['notion-x'], 'canva-x': CONNECTORS['canva-x'] }).map(([n, , o]) => [n, o]),
+    [['stripe-y', 'stripe-y'], ['stripe-y-2', 'stripe-y'], ['local', 'local'], ['canva-x-2', 'canva-x'], ['docs', 'docs']],
+    'folders sorted; the same setup (also the kit\'s at the same URL) once; a name another setup holds gets the next number',
+  )
+  assert.deepEqual(collect({ connectors: {}, claudeJson, secret: () => null }).report.extra, ['stripe-y'], 'export-to and use-server: user-wide servers only')
 })
 
 // The CLI on the "server": its own HOME, the file store, a fake `claude` that registers servers in ~/.claude.json.
@@ -191,7 +208,7 @@ test('_import: keys, connectors, Google files, logins for the gateway, CLAUDE.md
   assert.equal(mode(path.dirname(g)), 0o700)
   const registered = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers
   assert.deepEqual(Object.keys(registered).sort(), Object.keys(CONNECTORS).sort())
-  assert.match(registered.linear.headersHelper, /taskdesk' headers linear$/)
+  assert.match(registered.linear.headersHelper, /dreamshift' headers linear$/)
   assert.deepEqual(registered['slack-x'].args.slice(-2), ['run', 'slack-x'])
   assert.doesNotMatch(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), /SECRET-/, 'no key in ~/.claude.json')
   const creds = JSON.parse(fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8'))
@@ -289,16 +306,18 @@ test('export-to: the layout from --user, the port, the per-user unit', () => {
 
   assert.doesNotMatch(REMOTE.import, /people|TASKDESK_KIT_HOME/)
   const unit = gatewayInstall('td-alice', { port: 7392 })
-  assert.match(unit, /\[ -f \/etc\/systemd\/system\/taskdesk-gateway@\.service \] \|\| \{ echo .*install-server\.sh/, "Taskdesk's own unit; the Mac installs none")
+  assert.match(unit, /\[ -f \/etc\/systemd\/system\/taskdesk-gateway@\.service \] \|\| \{ echo .*install-server\.sh/, "Dreamshift's own unit; the Mac installs none")
   assert.match(unit, /sudo systemctl enable 'taskdesk-gateway@td-alice'/)
   assert.match(unit, /sudo systemctl restart 'taskdesk-gateway@td-alice'/)
   assert.match(unit, /127\.0\.0\.1:7392\/health/)
 })
 
-test("the server's kit is Taskdesk's (a link, never copied); kit skills become links; CLAUDE.md imports the addendum", async () => {
+test("the server's kit is Dreamshift's (a link, never copied); kit skills become links; CLAUDE.md imports the addendum", async () => {
   const { kitPath, SERVER_ADDENDUM } = await import('../lib/export.mjs')
   const home = fs.mkdtempSync(path.join(root, 'clone-'))
-  assert.match(REMOTE.kit, /K=\/opt\/taskdesk\/kit; \[ -x "\$K\/bin\/taskdesk" \] \|\| \{ echo .*install-server\.sh/)
+  assert.match(REMOTE.kit, /K=\/opt\/taskdesk\/kit; \[ -x "\$K\/bin\/taskdesk" \] \|\| \[ -x "\$K\/bin\/dreamshift" \] \|\| \{ echo .*install-server\.sh/)
+  // The command's name and its old one (kit/lib/cliname.mjs); a server from before the rename has only the old one.
+  assert.match(REMOTE.kit, /\[ ! -x "\$K\/bin\/dreamshift" \] \|\| ln -sfn "\$K\/bin\/dreamshift" ~\/\.local\/bin\/dreamshift/)
   assert.match(REMOTE.kit, /ln -sfn "\$K\/bin\/taskdesk" ~\/\.local\/bin\/taskdesk/)
   assert.doesNotMatch(REMOTE.kit, /tar |git pull/, 'nothing copied or pulled')
 
@@ -319,4 +338,25 @@ test("the Mac's imports of the kit's profile rules point to the server's kit", a
   assert.match(out, /^@\/opt\/taskdesk\/kit\/profiles\/acme\/CLAUDE\.md$/m)
   assert.match(out, /^@\/Users\/alice\/notes\.md$/m, 'other imports stay')
   assert.match(collect({ connectors: {}, secret: () => null, claudeMd: mac, addendum: '@x\n' }).bundle.claudeMd, /^@\/opt\/taskdesk\/kit\/profiles\/team\/CLAUDE\.md$/m)
+})
+
+test('hidden prompt: says how many characters arrived, never the value (#1827)', () => {
+  assert.equal(secrets.secretReceived('sk-abc'), '6 characters received.')
+  assert.equal(secrets.secretReceived('x'), '1 character received.')
+  assert.equal(secrets.secretReceived(''), 'Nothing received.')
+  assert.doesNotMatch(secrets.secretReceived('sk-abc'), /sk-abc/)
+})
+
+test('a second export-to leaves a sealed "Asks you" connector sealed, with no sign-in of this computer', async () => {
+  const { importBundle } = await import('../lib/export.mjs')
+  const { loadConnectors, saveConnectors } = await import('../lib/connectors.mjs')
+  const { LOGINS, loadLogins } = await import('../lib/gateway.mjs')
+  const remote = { source: 'directory', type: 'http', url: 'https://mcp.notion.com/mcp', login: 'login' }
+  saveConnectors({ sealed: { ...remote, level: 'approval', sealed: { at: 1 } } })
+  fs.mkdirSync(path.dirname(LOGINS), { recursive: true })
+  fs.writeFileSync(LOGINS, JSON.stringify({ sealed: { serverUrl: remote.url } }))
+  const bundle = { person: 'alice', port: 4711, agents: false, connectors: { sealed: remote }, logins: { sealed: { serverUrl: remote.url, accessToken: 'old' } } }
+  importBundle(bundle, { plugins: false })
+  assert.deepEqual(loadConnectors().sealed.sealed, { at: 1 })
+  assert.equal(loadLogins().sealed.accessToken, undefined)
 })

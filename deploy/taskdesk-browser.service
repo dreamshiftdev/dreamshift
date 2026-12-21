@@ -6,8 +6,8 @@
 # No secrets: it does not read /etc/taskdesk/env.
 
 [Unit]
-Description=Taskdesk server browser (keeps Chrome running through service restarts)
-Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/SETUP.md
+Description=Dreamshift server browser (keeps Chrome running through service restarts)
+Documentation=https://github.com/dreamshiftdev/dreamshift/blob/master/SETUP.md
 After=network-online.target
 Wants=network-online.target
 
@@ -26,6 +26,10 @@ RestartSec=3
 TimeoutStopSec=30
 LimitNOFILE=65536
 TasksMax=8192
+# Out of memory (the whole machine, or the ceiling limits.sh sets): the kernel kills one process, usually a tab's
+# renderer. Without this, systemd's default (stop) then ended the whole unit, so every person's Chrome and tabs went
+# with it. A Chrome that dies is started again by the service (browserhost.ts, its exit handler).
+OOMPolicy=continue
 
 # Same limits as taskdesk.service, where Chrome ran before.
 NoNewPrivileges=yes

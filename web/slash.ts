@@ -1,5 +1,5 @@
 // Slash commands in the reply box, like Claude Code's: "/" opens a list of commands. Claude Code's own commands that
-// have a Taskdesk button run that (the model picker for /model, Rewind for /rewind, …); every other command, the
+// have a Dreamshift button run that (the model picker for /model, Rewind for /rewind, …); every other command, the
 // project's and the person's own commands and skills included, goes to the agent as the message, where Claude Code
 // runs it. The list comes from the task's session (`Task.commands`, Claude Code's supportedCommands, kept by
 // server/runner.ts); before a session has one, the built-in list below. Pure, tested in slash.test.ts; shared with
@@ -14,18 +14,18 @@ export type SlashRun = { kind: "command"; id: string } | { kind: "clear" } | { k
 
 export type Slash = { name: string; description: string; argumentHint?: string; aliases?: string[]; run: SlashRun; own?: boolean };
 
-/** Claude Code's commands that are a button in Taskdesk. With arguments, /compact goes to the agent (custom instructions). */
+/** Claude Code's commands that are a button in Dreamshift. With arguments, /compact goes to the agent (custom instructions). */
 const MAPPED: Record<string, { run: SlashRun; description: string; aliases?: string[] }> = {
   compact: { run: { kind: "command", id: "compact" }, description: "Compact the conversation; add instructions to say what to keep" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  model: { run: { kind: "command", id: "model" }, description: "Pick the model of this task" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  clear: { run: { kind: "clear" }, description: "Start a new conversation in this task (the chat stays)", aliases: ["reset", "new"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  context: { run: { kind: "output" }, description: "How much of the context window this task uses" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  status: { run: { kind: "output" }, description: "Model, account, folder, branch, session and context of this task" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  model: { run: { kind: "command", id: "model" }, description: "Pick the model of this chat" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  clear: { run: { kind: "clear" }, description: "Start a new conversation in this chat (its messages stay)", aliases: ["reset", "new"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  context: { run: { kind: "output" }, description: "How much of the context window this chat uses" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  status: { run: { kind: "output" }, description: "Model, account, folder, branch, session and context of this chat" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   todos: { run: { kind: "output" }, description: "The agent's step list" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  agents: { run: { kind: "output" }, description: "Subagents of this task" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  usage: { run: { kind: "output" }, description: "Claude limits of the account and what this task used", aliases: ["cost", "stats"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  agents: { run: { kind: "output" }, description: "Subagents of this chat" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  usage: { run: { kind: "output" }, description: "The provider's limits and what this chat used", aliases: ["cost", "stats"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   rewind: { run: { kind: "command", id: "rewind" }, description: "Go back to an earlier message (code and/or conversation)", aliases: ["checkpoint", "undo"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  resume: { run: { kind: "command", id: "search" }, description: "Find another task", aliases: ["continue"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  resume: { run: { kind: "command", id: "search" }, description: "Find another chat", aliases: ["continue"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   mcp: { run: { kind: "command", id: "connectors" }, description: "Connectors (MCP servers)" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   login: { run: { kind: "command", id: "account" }, description: "AI accounts and providers" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   logout: { run: { kind: "command", id: "account" }, description: "AI accounts and providers" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
@@ -35,12 +35,12 @@ const MAPPED: Record<string, { run: SlashRun; description: string; aliases?: str
   help: { run: { kind: "command", id: "help" }, description: "Keyboard shortcuts and help" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   bug: { run: { kind: "command", id: "report-bug" }, description: "Report a bug", aliases: ["feedback"] }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   doctor: { run: { kind: "command", id: "setup" }, description: "Check the setup" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
-  terminal: { run: { kind: "command", id: "terminal" }, description: "A terminal in the task's folder" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  terminal: { run: { kind: "command", id: "terminal" }, description: "A terminal in the chat's folder" }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
 };
 
 /** Before a session lists its commands (a new task, another engine): Claude Code's commands that run in the agent. */
 const AGENT_DEFAULTS: SessionCommand[] = [
-  { name: "init", description: "Write a CLAUDE.md with instructions for this codebase", builtin: true }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
+  { name: "init", description: "Write the agent's instructions file for this codebase", builtin: true }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   { name: "review", description: "Review a pull request", argumentHint: "[PR number]", builtin: true }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   { name: "security-review", description: "Security review of the pending changes on this branch", builtin: true }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
   { name: "pr-comments", description: "Get the comments of a GitHub pull request", builtin: true }, // i18n-ignore: English kept (search, server); SlashMenu shows it translated
@@ -67,7 +67,7 @@ export function shownCommands(list: SessionCommand[], terminal: string[] = []): 
   return out;
 }
 
-/** Every command for the menu: Taskdesk's buttons first, then the session's (or the defaults), A–Z within each. */
+/** Every command for the menu: Dreamshift's buttons first, then the session's (or the defaults), A–Z within each. */
 export function slashList(session: SessionCommand[] | null | undefined): Slash[] {
   const out: Slash[] = [];
   const names = new Set<string>();
@@ -115,21 +115,23 @@ export function parseSlash(text: string): { name: string; args: string } | null 
   return m ? { name: m[1], args: (m[2] ?? "").trim() } : null;
 }
 
-/** What sending `text` does: a Taskdesk action (with its command), or null (it goes to the agent as typed). */
+/** What sending `text` does: a Dreamshift action (with its command), or null (it goes to the agent as typed). */
 export function slashAction(text: string, list: Slash[]): { slash: Slash; args: string } | null {
   const p = parseSlash(text);
   if (!p) return null;
-  const slash = list.find((s) => s.name === p.name || s.aliases?.includes(p.name));
+  const name = p.name.toLowerCase();
+  const slash = list.find((s) => s.name.toLowerCase() === name || s.aliases?.some((a) => a.toLowerCase() === name));
   if (!slash || slash.run.kind === "agent") return null;
   // /compact with instructions: Claude Code compacts with them (the message goes to the agent).
   if (slash.name === "compact" && p.args) return null;
   return { slash, args: p.args };
 }
 
-/** Is this message a command of the session's Claude Code (so Taskdesk adds nothing in front of it or after it)?
+/** Is this message a command of the session's Claude Code (so Dreamshift adds nothing in front of it or after it)?
  *  Only a name the session knows: "/tmp is full" stays a message. */
 export function isAgentCommand(text: string, session: SessionCommand[] | null | undefined): boolean {
   const p = parseSlash(text);
   if (!p) return false;
-  return (session?.length ? session : AGENT_DEFAULTS).some((c) => c.name === p.name || c.aliases?.includes(p.name)) || p.name === "compact";
+  const name = p.name.toLowerCase();
+  return (session?.length ? session : AGENT_DEFAULTS).some((c) => c.name.toLowerCase() === name || c.aliases?.some((a) => a.toLowerCase() === name)) || name === "compact";
 }

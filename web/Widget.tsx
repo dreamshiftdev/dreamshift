@@ -4,13 +4,18 @@
 // Full screen has Comment (C): click an element, write a note, and "Add to reply" puts all notes into the reply box.
 // A button in the HTML that calls taskdesk.prompt() puts its text into the reply box too. Never sent by itself.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api.ts";
 import { I } from "./icons.tsx";
+import { previewLink } from "./links.ts";
 import { PublishButton } from "./Publish.tsx";
 import { ago } from "./md.tsx";
 import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme, type WidgetVersion } from "./widget.ts";
 import { isTyping } from "./typing.ts";
 import { useT } from "./i18n.ts";
-import { Button, IconButton } from "./ui.tsx";
+import { isDark, useIsDark } from "./theme.ts";
+import { Count, Button, IconButton, Select } from "./ui.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
+import { Dialog, DialogContent, DialogPortal, DialogTitle } from "./components/ui/dialog.tsx";
 
 function theme(): WidgetTheme {
   const cs = getComputedStyle(document.documentElement);
@@ -25,7 +30,7 @@ function theme(): WidgetTheme {
     add: v("--add", "#15803d"),
     del: v("--del", "#b42318"),
     font: getComputedStyle(document.body).fontFamily || "system-ui, sans-serif",
-    dark: matchMedia("(prefers-color-scheme: dark)").matches,
+    dark: isDark(),
   };
 }
 
@@ -40,7 +45,8 @@ function Frame({ html, id, taskId, fill, picking, onPick, frameRef }: FrameProps
   const own = useRef<HTMLIFrameElement>(null);
   const ref = frameRef ?? own;
   const [height, setHeight] = useState(120);
-  const doc = useMemo(() => widgetDoc(html, id, theme()), [html, id]);
+  const dark = useIsDark();
+  const doc = useMemo(() => widgetDoc(html, id, theme()), [html, id, dark]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
   useEffect(() => {
@@ -56,7 +62,7 @@ function Frame({ html, id, taskId, fill, picking, onPick, frameRef }: FrameProps
     return () => window.removeEventListener("message", on);
   }, [id, taskId, ref]);
   useEffect(() => {
-    ref.current?.contentWindow?.postMessage({ taskdeskWidget: id, pick: !!picking }, "*");
+    ref.current?.contentWindow?.postMessage({ dreamshiftWidget: id, pick: !!picking }, "*");
   }, [picking, id, ref]);
   return (
     <iframe
@@ -92,7 +98,7 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
   const [open, setOpen] = useState<{ n: number; label: string; x: number; y: number } | null>(null);
   const [text, setText] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
-  const tell = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ taskdeskWidget: id, ...m }, "*");
+  const tell = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ dreamshiftWidget: id, ...m }, "*");
   const save = () => {
     if (!open) return;
     if (text.trim()) setComments((cs) => [...cs.filter((c) => c.n !== open.n), { n: open.n, label: open.label, text: text.trim() }]);
@@ -130,24 +136,26 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
     return () => window.removeEventListener("keydown", key, true);
   });
   return (
-    <div className="wdg-full" role="dialog" aria-label={title}>
+    // shadcn's Dialog (Radix): focus stays inside, the app under it is inert. Esc is this view's own (the window
+    // listener above: a note, then commenting, then the view).
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <DialogPortal>
+    <DialogContent className="wdg-full" aria-describedby={undefined} onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()}>
       <div className="wdg-full-head">
-        <span className="wdg-full-title">{title}</span>
+        <DialogTitle asChild>
+          <span className="wdg-full-title">{title}</span>
+        </DialogTitle>
         {versions.length > 1 ? (
-          <select className="wdg-ver" value={cur.id} onChange={(e) => { tell({ unpinAll: true }); setComments([]); setOpen(null); setId(e.target.value); }} aria-label={tr("Version")}>
-            {versions.map((v, i) => (
-              <option key={v.id} value={v.id}>{i === versions.length - 1 ? tr("Latest") : `v${i + 1}`}</option>
-            ))}
-          </select>
+          <Select className="wdg-ver" value={cur.id} onChange={(v) => { tell({ unpinAll: true }); setComments([]); setOpen(null); setId(v); }} ariaLabel={tr("Version")} options={versions.map((v, i) => ({ value: v.id, label: i === versions.length - 1 ? tr("Latest") : `v${i + 1}` }))} />
         ) : (
           <span className="wdg-ver-one">{tr("Latest")}</span>
         )}
         <span className="wdg-made">{ago(cur.at) === tr("now") ? (latest ? tr("Created just now") : tr("Made just now")) : latest ? tr("Created {t} ago", { t: ago(cur.at) }) : tr("Made {t} ago", { t: ago(cur.at) })}</span>
         <span className="wdg-spacer" />
         <PublishButton taskId={taskId} title={title} event={cur.id} />
-        <button type="button" className={`icon-btn${picking ? " on" : ""}`} onClick={() => setPicking((p) => !p)} aria-pressed={picking} data-tip={picking ? tr("Commenting: click an element · C") : tr("Comment on an element · C")} aria-label={tr("Comment")}>
+        <IconButton on={picking} className={picking ? "on" : undefined} onClick={() => setPicking((p) => !p)} tip={picking ? tr("Commenting: click an element · C") : tr("Comment on an element · C")} label={tr("Comment")}>
           <I.message />
-        </button>
+        </IconButton>
         <IconButton onClick={() => download(title, html)} tip={tr("Download")} label={tr("Download")}>
           <I.download />
         </IconButton>
@@ -173,7 +181,9 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
         {open && (
           <div className="wdg-note" style={{ left: open.x, top: open.y }}>
             <div className="wdg-note-label">{open.n} · {open.label}</div>
-            <textarea
+            <Textarea
+              bare
+              aria-label={tr("What should change here?")}
               autoFocus
               rows={2}
               value={text}
@@ -194,7 +204,7 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
             <ol>
               {comments.map((c) => (
                 <li key={c.n}>
-                  <span className="wdg-pin">{c.n}</span>
+                  <Count size="step" className="wdg-pin">{c.n}</Count>
                   <span className="wdg-c-text"><b>{c.label}</b> {c.text}</span>
                   <IconButton size="sm" onClick={() => drop(c.n)} label={tr("Delete")}><I.close /></IconButton>
                 </li>
@@ -204,11 +214,20 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
           </div>
         )}
       </div>
-    </div>
+    </DialogContent>
+    </DialogPortal>
+    </Dialog>
   );
 }
 
-export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versions }: { id: string; taskId: string; title: string; html: string; folded?: boolean; aspect?: string; at?: number; versions?: WidgetVersion[] }) {
+/** Opens a widget page in the local browser beside the chat (its own address, server/widgetpreview.ts). */
+async function openInPreview(taskId: string, id: string, title: string, url: string | undefined) {
+  // Asked each time: the server's address stays the same, but a stored one may be gone (an old token).
+  const u = (await api.widgetLocalBrowser(taskId, id).then((r) => r.url, () => null)) ?? url;
+  if (u) previewLink({ label: title, url: u });
+}
+
+export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versions, url }: { id: string; taskId: string; title: string; html: string; folded?: boolean; aspect?: string; at?: number; versions?: WidgetVersion[]; url?: string }) {
   const all = versions?.some((v) => v.id === id) ? versions : [...(versions ?? []), { id, at: at ?? Date.now(), html }];
   const n = all.findIndex((v) => v.id === id);
   const tr = useT();
@@ -219,11 +238,14 @@ export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versio
     <div className={`wdg${shape ? " wdg-page" : ""}`}>
       <div className="wdg-card">
         <div className="wdg-head">
-          <button type="button" className="wdg-open" onClick={() => setFull(true)} data-tip={tr("Open full screen")}>
+          <Button variant="ghost" className="wdg-open" onClick={() => setFull(true)} tip={tr("Open full screen")}>
             <I.artifact />
             <span className="wdg-title">{title}</span>
             {all.length > 1 && <span className="wdg-vtag">{n === all.length - 1 ? tr("Latest") : `v${n + 1}`}</span>}
-          </button>
+          </Button>
+          <Button size="sm" variant="primary" className="wdg-preview" onClick={() => void openInPreview(taskId, id, title, url)} tip={tr("Open in the local browser")}>
+            {tr("Open in the local browser")}
+          </Button>
           <IconButton size="sm" onClick={() => download(title, html)} tip={tr("Download")} label={tr("Download")}>
             <I.download />
           </IconButton>
@@ -250,7 +272,8 @@ export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versio
 export function WidgetThumb({ id, html }: { id: string; html: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.2);
-  const doc = useMemo(() => widgetDoc(html, `${id}-thumb`, theme()), [html, id]);
+  const dark = useIsDark();
+  const doc = useMemo(() => widgetDoc(html, `${id}-thumb`, theme()), [html, id, dark]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = box.current;
     if (!el) return;

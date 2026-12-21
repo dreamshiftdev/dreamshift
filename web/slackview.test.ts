@@ -40,13 +40,21 @@ test("inline: Slack's entities", () => {
 test("inline: emoji with skin tones", () => {
   assert.deepEqual(inline("ok :thumbsup::skin-tone-3: :party-parrot:"), [
     { k: "text", text: "ok " },
-    { k: "emoji", name: "thumbsup", skin: 3 },
+    { k: "emoji", name: "thumbsup", skin: 3, text: ":thumbsup::skin-tone-3:" },
     { k: "text", text: " " },
-    { k: "emoji", name: "party-parrot" },
+    { k: "emoji", name: "party-parrot", text: ":party-parrot:" },
   ]);
   const map = { wave: "👋", "skin-tone-3": "🏼" };
   assert.equal(emojiChar(map, "wave", 3), "👋🏼");
   assert.equal(emojiChar(map, "nope"), null);
+});
+
+test("inline: a :Word: that is no emoji keeps its text as written", () => {
+  // Looked up in lower case, shown as written when nothing has the name ("Foo::Bar::Baz.new" stays as it is).
+  const kids = inline("Call Foo::Bar::Baz.new or :Thumbsup:");
+  assert.deepEqual(kids[1], { k: "emoji", name: "bar", text: ":Bar:" });
+  assert.deepEqual(kids.at(-1), { k: "emoji", name: "thumbsup", text: ":Thumbsup:" });
+  assert.equal(kids.map((x) => (x.k === "emoji" ? x.text : x.k === "text" ? x.text : "")).join(""), "Call Foo::Bar::Baz.new or :Thumbsup:");
 });
 
 test("parseMrkdwn: code blocks, quotes and paragraphs", () => {
@@ -80,6 +88,15 @@ test("emojify: known shortcodes in plain text", async () => {
   assert.equal(emojify(":rocket:", null), ":rocket:");
 });
 
+test("compose: a bot or my own name cannot take the mention I picked", async () => {
+  const { mentionPool, insertMention, toSlackText } = await import("./slackview.ts");
+  const view = { me: "U1", ok: true, people: { U0: { name: "Sam", bot: true }, U1: { name: "Sam" }, U2: { name: "Sam" } } };
+  const pool = mentionPool(view, [{ id: "U1", name: "Sam" }, { id: "U3", name: "Sam" }]);
+  assert.deepEqual(pool.map((p) => p.id), ["U2", "U3"]);
+  const { text } = insertMention("@Sa", 0, 3, pool[0].name);
+  assert.equal(toSlackText(text, pool), "<@U2> ");
+});
+
 test("toggleReaction and searchEmoji", async () => {
   const { toggleReaction, searchEmoji } = await import("./slackview.ts");
   const list = [{ name: "eyes", count: 2, users: ["U1", "U2"], mine: false }];
@@ -95,6 +112,14 @@ test("toggleReaction and searchEmoji", async () => {
   assert.deepEqual(searchEmoji(map, {}, "cat"), ["smiley_cat"]);
   assert.equal(searchEmoji(map, {}, "").length, 8);
   assert.deepEqual(searchEmoji(map, {}, "skin"), []);
+});
+
+test("compose: a picked name with an ampersand takes precedence over a shorter name", async () => {
+  const { insertMention, toSlackText } = await import("./slackview.ts");
+  const people = [{ id: "U1", name: "Sam" }, { id: "U2", name: "Sam (R&D)" }];
+  const picked = insertMention("@sa", 0, 3, "Sam (R&D)");
+  assert.equal(toSlackText(picked.text + "& @Sam", people), "<@U2> &amp; <@U1>");
+  assert.equal(toSlackText("@Sam (R&D) 1 < 2", people.slice(1)), "<@U2> 1 &lt; 2");
 });
 
 test("compose: mention query, match, insert, Slack's form, wrap", async () => {
@@ -114,4 +139,56 @@ test("compose: mention query, match, insert, Slack's form, wrap", async () => {
   assert.deepEqual(wrapSelection("make *bold*", 6, 10, "*"), { text: "make bold", s: 5, e: 9 });
   assert.equal(hasMarkup("plain words"), false);
   assert.equal(hasMarkup("a *b*"), true);
+});
+
+test("compose: keep @ in pasted URLs while converting nearby Slack mentions", async () => {
+  const { toSlackText } = await import("./slackview.ts");
+  const people = [{ id: "U3", name: "Alex" }];
+  assert.equal(toSlackText("@Alex see https://example.com/@Alex/docs", people), "<@U3> see https://example.com/@Alex/docs");
+  assert.equal(toSlackText("https://example.com/@channel/42 @here", people), "https://example.com/@channel/42 <!here>");
+  assert.equal(toSlackText("HTTP://example.com/?tag=@Alex&team=@here", people), "HTTP://example.com/?tag=@Alex&amp;team=@here");
+  assert.equal(toSlackText("<https://example.com/@Alex|profile> @Alex", people), "<https://example.com/@Alex|profile> <@U3>");
+});
+
+test("inline: link labels and text entities unescape once without re-parsing angle brackets", () => {
+  assert.deepEqual(inline("<https://docs.example.com|Array&lt;string&gt;>"), [
+    { k: "link", href: "https://docs.example.com", kids: [{ k: "text", text: "Array<string>" }] },
+  ]);
+  assert.deepEqual(inline("<https://example.com|use &lt;@U1&gt;>"), [
+    { k: "link", href: "https://example.com", kids: [{ k: "text", text: "use <@U1>" }] },
+  ]);
+  assert.deepEqual(inline("<https://example.com|a &amp;lt; b>"), [
+    { k: "link", href: "https://example.com", kids: [{ k: "text", text: "a &lt; b" }] },
+  ]);
+  assert.deepEqual(inline("<!date^123^{date}|a &amp;lt; b>"), [
+    { k: "text", text: "a &lt; b" },
+  ]);
+  assert.deepEqual(inline("<https://example.com|*bold* &amp; _it_>"), [
+    {
+      k: "link",
+      href: "https://example.com",
+      kids: [
+        { k: "b", kids: [{ k: "text", text: "bold" }] },
+        { k: "text", text: " & " },
+        { k: "i", kids: [{ k: "text", text: "it" }] },
+      ],
+    },
+  ]);
+});
+
+test("parseMrkdwn: multiline >>> quote after mid-line >>>", () => {
+  assert.deepEqual(parseMrkdwn("foo &gt;&gt;&gt; bar\n&gt;&gt;&gt; first\nsecond"), [
+    { k: "p", kids: [{ k: "text", text: "foo >>> bar" }] },
+    { k: "quote", kids: [{ k: "p", kids: [{ k: "text", text: "first\nsecond" }] }] },
+  ]);
+  assert.deepEqual(parseMrkdwn("a &gt;&gt;&gt; b\nc &gt;&gt;&gt; d\n&gt;&gt;&gt;\nline 1\nline 2"), [
+    { k: "p", kids: [{ k: "text", text: "a >>> b\nc >>> d" }] },
+    { k: "quote", kids: [{ k: "p", kids: [{ k: "text", text: "line 1\nline 2" }] }] },
+  ]);
+  assert.deepEqual(parseMrkdwn("only mid-line &gt;&gt;&gt; here"), [
+    { k: "p", kids: [{ k: "text", text: "only mid-line >>> here" }] },
+  ]);
+  assert.deepEqual(parseMrkdwn("&gt;&gt;&gt; starts at line zero\nstill quoted"), [
+    { k: "quote", kids: [{ k: "p", kids: [{ k: "text", text: "starts at line zero\nstill quoted" }] }] },
+  ]);
 });

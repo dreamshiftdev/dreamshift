@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { botAway, needsYou, quietAway, viewOf, type View, type ViewTask } from './view.ts';
+import { botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewFor, viewOf, type View, type ViewTask } from './view.ts';
 
 type Case = { name: string; task: Omit<ViewTask, 'remindAt' | 'workflow'> & { remindIn?: number; workflow?: boolean; bot?: boolean }; view: string };
 const { cases } = JSON.parse(fs.readFileSync(new URL('./view.cases.json', import.meta.url), 'utf8')) as { cases: Case[] };
@@ -78,4 +78,37 @@ test('quietAway: the nightly care task is out of Needs you and Working unless it
   const err = quiet(report, { pending: 'error' });
   assert.equal(quietAway(err, viewOf(err, NOW)), false, 'a failure shows');
   assert.equal(quietAway(report, viewOf(report, NOW)), false, 'a normal task is never hidden');
+});
+
+test('needsYouShown: Scheduled does not count the nightly care task as needing the person until it has something', () => {
+  // The task as it is made on a fresh install: its intro as a report, the first run tonight (server retro.ts).
+  const report = taskOf({ status: 'input', busy: false, pending: 'done', workflow: true });
+  const quiet = (t: ViewTask, extra: Partial<ViewTask> = {}) => ({ ...t, ...extra, quiet: true });
+  assert.equal(needsYouShown(quiet(report), NOW), false, 'the quiet report');
+  assert.equal(needsYouShown(quiet(report, { pending: 'ask', asking: true }), NOW), true, 'the morning card');
+  assert.equal(needsYouShown(quiet(report, { pending: 'error' }), NOW), true, 'a failure');
+  assert.equal(needsYouShown(report, NOW), true, 'any other workflow with a report');
+});
+
+test('a fixed Bot (assistant, Inbox manager) has a row only while it works or needs the person', () => {
+  const NOW = 1_800_000_000_000;
+  const jobs = { jobs: [{ nextRunAt: NOW + 60_000 }] } as ViewTask['workflow'];
+  const idle: ViewTask = { status: 'input', busy: false, pending: null, workflow: jobs };
+  assert.equal(fixedBotListed(idle, NOW), false, 'idle between its routines');
+  assert.equal(fixedBotListed({ ...idle, pending: 'reply' }, NOW), false, 'a reply: read in the messenger or the Inbox');
+  assert.equal(fixedBotListed({ ...idle, status: 'working', busy: true }, NOW), true, 'at work');
+  assert.equal(fixedBotListed({ ...idle, pending: 'ask', asking: true }, NOW), true, 'an open card');
+  assert.equal(fixedBotListed({ ...idle, pending: 'error' }, NOW), true, 'an error');
+  assert.equal(fixedBotListed({ ...idle, workflow: undefined, pending: 'reply' }, NOW), false, 'the Inbox manager after a round');
+});
+
+test('viewFor: a teammate’s task offered to me is in my Needs you, wherever it is for its owner', () => {
+  const base = { owner: 'ana', status: 'archived', busy: false, pending: null } as const;
+  const offered = { ...base, ownerOffer: { to: 'ben' } };
+  assert.equal(viewFor(offered as never, 'ben'), 'input');
+  assert.equal(viewFor(offered as never, 'ana'), 'archived', 'the owner sees it where it is');
+  assert.equal(viewFor({ ...offered, status: 'working', busy: true } as never, 'ben'), 'input');
+  assert.equal(viewFor({ ...offered, status: 'input', remindAt: Date.now() + 60_000 } as never, 'ben'), 'input');
+  assert.equal(viewFor({ ...base, ownerOffer: { to: 'ben', taken: true } } as never, 'ben'), 'archived', 'taken: it moves soon');
+  assert.equal(viewFor(offered as never, null), 'archived', 'single-user');
 });

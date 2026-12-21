@@ -3,6 +3,7 @@
 // sudo, a fake run-as wrapper and a fake Claude Code that speaks the SDK's stream-json (no root, no systemd, no Claude).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until as pollUntil } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +17,7 @@ process.env.TASKDESK_DATA = data;
 process.env.HOME = dir;
 process.env.TASKDESK_PEOPLE_HOME = log;
 process.env.TASKDESK_MODE = 'server';
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.TASKDESK_ACCOUNT_USAGE = 'off';
 process.env.TASKDESK_ACCOUNT_TEST_TOKEN = 'tok-test-123';
 process.env.TASKDESK_ACCOUNT_TEST_EMAIL = 'team@example.com';
@@ -57,12 +59,15 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     const mode = fs.readFileSync(L + '/judge-mode', 'utf8').trim();
     if (mode === 'card') setTimeout(() => out(result(JSON.stringify({ action: 'escalate', message: '', reason: 'Sam decides.', card: true }))), 200);
     if (mode === 'card') setTimeout(() => process.exit(0), 400);
+    if (mode === 'bad-message') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: ['Go on'], reason: 'not done' }))), 200);
+    if (mode === 'bad-message') setTimeout(() => process.exit(0), 400);
     if (mode === 'slow') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: 'Go on with the work.', reason: 'not done' }))), 1500);
   }
 }).on('close', () => { if (!judge) process.exit(0); });
 setInterval(() => {}, 1 << 30);
 `,
 );
+const interrupted = JSON.stringify({ action: 'continue', message: 'Keep going' });
 fs.writeFileSync(
   path.join(dir, 'taskdesk-as'),
   `#!/bin/bash
@@ -77,6 +82,20 @@ user=$1 mode=$2 unit=$3; shift 3
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
 for ((i = 0; i < n; i++)); do IFS= read -r line; done
+if [ "$mode" = codex ]; then
+  [ "$2" = exec ] || exit 0  # model list
+  cat >/dev/null
+  # The first stream drops after a continue item. The internal retry completes with no output.
+  if [[ "$*" != *'responses.process_mode="after_complete_response"'* ]]; then
+    printf '%s\\n' '${JSON.stringify({ type: 'item.completed', item: { id: 'partial', type: 'agent_message', text: interrupted } })}'
+  fi
+  if [ -f "$L/hold-exit" ]; then
+    echo '{"type":"item.completed","item":{"type":"agent_message","id":"private-id","text":"private-reply"}}'
+  fi
+  echo '{"type":"turn.completed","usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0}}'
+  if [ -f "$L/hold-exit" ]; then exec '${process.execPath}' -e 'setInterval(() => {}, 1 << 30)'; fi
+  exit 0
+fi
 echo $$ > "$L/$unit.pid"
 FAKE_UNIT=$unit FAKE_LOG=$L exec '${process.execPath}' '${fake}'
 `,
@@ -85,22 +104,27 @@ FAKE_UNIT=$unit FAKE_LOG=$L exec '${process.execPath}' '${fake}'
 process.env.TASKDESK_RUNAS_SUDO = path.join(dir, 'sudo');
 process.env.TASKDESK_RUNAS_WRAPPER = path.join(dir, 'taskdesk-as');
 process.env.TASKDESK_CLAUDE = path.join(dir, 'taskdesk-as');
+process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
 
 const person = (id: string, name: string) => ({ id, name, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: true, git: { name, email: `${id}@example.com` }, gateway: { port: 1 }, accountOrder: [], allowAgentWake: 'notify' });
 fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('sam', 'Sam')] }));
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
+fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'codex', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] }]));
 
 const store = await import('./store.ts');
-const { send, stop, isRunning, tick } = await import('./runner.ts');
+const { send, stop, isRunning, tick, orchestrate } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (what: string, ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
-  const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => [e.kind, (e as { text?: string }).text, (e as { reason?: string }).reason])]);
-  assert.fail(`timed out: ${what} ${JSON.stringify(dump)} ${fs.readdirSync(log)}`);
-};
+const until = (what: string, ok: () => boolean, ms = 10_000) =>
+  pollUntil(what, ok, ms, {
+    poll: 50,
+    detail: () => {
+      const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => [e.kind, (e as { text?: string }).text, (e as { reason?: string }).reason])]);
+      return `${JSON.stringify(dump)} ${fs.readdirSync(log)}`;
+    },
+  });
 const judgeUnits = () => fs.readdirSync(log).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).map((f) => f.slice(0, -'.events'.length));
 const stops = () => (fs.existsSync(path.join(log, 'stop')) ? fs.readFileSync(path.join(log, 'stop'), 'utf8').trim().split('\n') : []);
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
@@ -108,6 +132,34 @@ const turns = (taskId: string) => {
   const f = path.join(log, `${unitForTask(taskId)}.events`);
   return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter((l) => l === 'turn').length : 0;
 };
+
+test('an empty Codex retry cannot continue the task from an interrupted judge response', async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(task.id, { lastMode: 'continue' });
+  assert.equal(await orchestrate(task.id, 'done'), null);
+  const note = store.getEvents(task.id).find((e) => e.kind === 'orchestrator');
+  assert.equal(note?.action, 'escalate');
+  assert.equal(note?.reason, 'The orchestrator gave no clear decision.');
+  assert.equal(store.getTask(task.id)!.autoTurns, 0);
+});
+
+test('a Codex judge timeout after turn.completed logs the stage and timings without content', async (t) => {
+  const hold = path.join(log, 'hold-exit');
+  fs.writeFileSync(hold, '');
+  t.after(() => fs.rmSync(hold, { force: true }));
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const task = store.createTask({ prompt: 'private-prompt', cwd: work, model: '', provider: 'codex', owner: 'sam' });
+  store.updateTask(task.id, { lastMode: 'continue' });
+  assert.equal(await orchestrate(task.id, 'done'), null);
+  const prefix = `[${task.id}] Codex judge timed out `;
+  const lines = warnings.mock.calls.map((c) => String(c.arguments[0])).filter((s) => s.startsWith(prefix));
+  assert.equal(lines.length, 1);
+  assert.doesNotMatch(lines[0], /private-/);
+  const d = JSON.parse(lines[0].slice(prefix.length));
+  assert.equal(d.stage, 'after_turn');
+  assert.equal(d.lastEvent, 'turn.completed');
+  assert.ok(d.firstMessageMs <= d.turnCompletedMs && d.turnCompletedMs <= d.elapsedMs);
+});
 
 test('a judge that hangs ends after the timeout: the task waits for the person with a note, the judge is stopped', async () => {
   fs.writeFileSync(path.join(log, 'judge-mode'), 'hang');
@@ -121,13 +173,29 @@ test('a judge that hangs ends after the timeout: the task waits for the person w
   await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input', 8000);
   assert.ok(Date.now() - t0 >= 2000, 'not before the timeout');
   const t = store.getTask(task.id)!;
-  // The agent's text is its reply: it waits under Needs you with the note, no card from Taskdesk.
+  // The agent's text is its reply: it waits under Needs you with the note, no card from Dreamshift.
   assert.equal(t.pending, 'reply');
   assert.equal(isRunning(task.id), false);
   const note = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').at(-1);
   assert.ok(note && note.kind === 'orchestrator' && note.action === 'escalate' && /did not decide within 2 s/.test(note.reason ?? ''), JSON.stringify(note));
-  assert.deepEqual(store.getEvents(task.id).filter((e) => e.kind === 'ask'), [], 'no question card from Taskdesk');
+  assert.deepEqual(store.getEvents(task.id).filter((e) => e.kind === 'ask'), [], 'no question card from Dreamshift');
   await until('the judge unit is stopped', () => stops().includes(unit));
+  assert.equal(turns(task.id), 1, 'no new turn started');
+});
+
+test('a judge that returns a non-string message escalates: the task waits for the person instead of staying in Working', async () => {
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'bad-message');
+  const before = new Set(judgeUnits());
+  const task = newTask();
+  void send(task.id, 'look at it', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the judge starts', () => judgeUnits().some((u) => !before.has(u)));
+  await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input', 8000);
+  const t = store.getTask(task.id)!;
+  assert.equal(t.status, 'input');
+  assert.equal(t.pending, 'reply');
+  assert.equal(isRunning(task.id), false);
+  const note = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').at(-1);
+  assert.ok(note && note.kind === 'orchestrator' && note.action === 'escalate', JSON.stringify(note));
   assert.equal(turns(task.id), 1, 'no new turn started');
 });
 
@@ -167,6 +235,17 @@ test('A plain reply that waits for a decision: the agent is sent back once to pu
   const notes = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').map((e) => (e as { action: string }).action);
   assert.deepEqual(notes, ['continue', 'escalate']);
   assert.equal(store.getTask(task.id)!.pending, 'reply');
+});
+
+test('In the messenger chat a plain question is the message: no card nudge (it would send the question twice)', async () => {
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'card');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', channel: 'whatsapp', createdBy: { kind: 'person', person: 'sam' } });
+  void send(task.id, 'ship it when CI is green', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the task waits for the person', () => turns(task.id) === 1 && store.getTask(task.id)!.status === 'input' && !isRunning(task.id), 15_000);
+  await wait(1500); // allow: negative check that no second turn (a card nudge) follows
+  assert.equal(turns(task.id), 1, 'not sent back for a card');
+  const notes = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').map((e) => (e as { action: string }).action);
+  assert.deepEqual(notes, ['escalate']);
 });
 
 test('A plain answer to a question waits under Needs you at once, no orchestrator and no card', async () => {

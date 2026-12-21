@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadRetryMs, mergeLoaded, mergeSome } from './tasksync.ts';
+import { forkedTitle, loadRetryMs, mergeLoaded, mergeSome } from './tasksync.ts';
 
 const t = (id: string, createdAt: number, updatedAt: number, status = 'input') => ({ id, createdAt, updatedAt, status });
 
@@ -55,4 +55,46 @@ test('mergeSome: a page adds new tasks and replaces older copies, never a newer 
   const out = mergeSome(live, [t('a', 1, 6, 'archived'), t('b', 1, 2, 'archived'), t('c', 1, 1, 'archived')]);
   assert.deepEqual(out.map((x) => `${x.id}:${x.updatedAt}`), ['a:6', 'b:9', 'c:1']);
   assert.equal(mergeSome(live, []), live);
+});
+
+test('a slim reload at the same updatedAt keeps full archived prompt and brief', () => {
+  const fullPrompt = 'x'.repeat(900);
+  const fullBrief = 'b'.repeat(750);
+  const live = [{ ...t('a', 1, 10, 'archived'), prompt: fullPrompt, brief: fullBrief, commands: ['c'] }];
+  const slim = [{ ...t('a', 1, 10, 'archived'), prompt: fullPrompt.slice(0, 600), brief: fullBrief.slice(0, 600) }];
+
+  const afterLoaded = mergeLoaded(live, slim, 20, false)[0] as Record<string, unknown>;
+  assert.equal(afterLoaded.prompt, fullPrompt);
+  assert.equal(afterLoaded.brief, fullBrief);
+  assert.deepEqual(afterLoaded.commands, ['c']);
+
+  const afterSome = mergeSome(live, slim)[0] as Record<string, unknown>;
+  assert.equal(afterSome.prompt, fullPrompt);
+  assert.equal(afterSome.brief, fullBrief);
+
+  // When updatedAt advances, the newer server copy wins even if shorter.
+  const edited = [{ ...t('a', 1, 11, 'archived'), prompt: 'short', brief: 'short' }];
+  const afterEdit = mergeLoaded(live, edited, 20, false)[0] as Record<string, unknown>;
+  assert.equal(afterEdit.prompt, 'short');
+  assert.equal(afterEdit.brief, 'short');
+});
+
+test('mergeLoaded and mergeSome deduplicate ids including cross-list archived/loaded overlap', () => {
+  const live = [t('a', 1, 6, 'archived'), t('a', 1, 5, 'archived'), t('arch', 1, 5, 'archived'), t('arch', 1, 4, 'archived')];
+  const loaded = [t('a', 1, 10, 'input'), t('a', 1, 8, 'input'), t('b', 1, 7, 'input')];
+  const merged = mergeLoaded(live, loaded, 20, false);
+  assert.deepEqual(merged.map((x) => `${x.id}:${x.status}:${x.updatedAt}`), ['arch:archived:5', 'a:input:10', 'b:input:7']);
+
+  const paged = mergeSome([...merged, t('arch', 1, 4, 'archived')], [t('c', 1, 3, 'archived'), t('c', 1, 2, 'archived'), t('a', 1, 1, 'archived')]);
+  assert.deepEqual(paged.map((x) => `${x.id}:${x.updatedAt}`), ['arch:5', 'a:10', 'b:7', 'c:3']);
+});
+
+test('a fork keeps its marker, and a whole emoji, at the title limit', () => {
+  assert.equal(forkedTitle('Fix login'), 'Fix login (fork)');
+  // A title longer than the limit: the marker stays (at most 90 characters).
+  assert.equal(forkedTitle('a'.repeat(120)), `${'a'.repeat(83)} (fork)`);
+  // The limit inside an emoji: one character fewer, never half a surrogate pair.
+  const cut = forkedTitle(`${'a'.repeat(82)}📅rest`);
+  assert.equal(cut, `${'a'.repeat(82)} (fork)`);
+  assert.ok(!/[\uD800-\uDBFF]/.test(cut));
 });

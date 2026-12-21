@@ -6,6 +6,7 @@
 //   #/welcome                the welcome tour
 //   #/todos                  To-dos (G T); #/issues is the same page (an old name)
 //   #/inbox[/<thread id>]    the Inbox (G I), one conversation
+//   #/inbox/snippets         the Inbox's snippets (⌘K › Manage snippets)
 //   #/later                  Later: tasks put away until a time (G R)
 //   #/scheduled              Scheduled: tasks that run again on a schedule (G F); the old #/workflows still opens it
 //   #/bots                   All Bots (G B)
@@ -13,7 +14,8 @@
 //   #/bots/<task id>         a Bot's settings (⇧G)
 //   #/design                 the design system: tokens and shared parts (G D, docs/design-system.md)
 //
-// Old links (#settings=iphone) still open their section; renamed sections (iphone → phone) keep their old address.
+// Old links (#settings=iphone) still open their section; renamed sections (iphone → phone, github → connector-github)
+// keep their old address.
 
 export type Route =
   | { page: "home" }
@@ -21,17 +23,28 @@ export type Route =
   | { page: "welcome" }
   | { page: "todos" }
   | { page: "inbox"; thread?: string }
+  | { page: "snippets" }
   | { page: "later" }
   | { page: "workflows" }
   | { page: "bots" }
   | { page: "hire"; template?: string }
   | { page: "bot"; id: string }
+  | { page: "project"; id: string }
   | { page: "design" };
 
 const HOME: Route = { page: "home" };
 /** Settings sections that got a new id: the old one still opens them (links in docs, chats and older servers). */
-const RENAMED: Record<string, string> = { iphone: "phone" };
-const section = (s: string) => RENAMED[s] ?? s;
+const RENAMED: Record<string, string> = {
+  iphone: "phone",
+  // Settings › GitHub became the GitHub row's detail inside Connectors (2026-12). Its old address goes after 2027-06-30
+  // (CLAUDE.md "Renames keep the old name working"; tested in route.test.ts).
+  github: "connector-github",
+  // Settings › Agent browser › Home IP and › Network exit per site became one page, Residential IP (2026-12). Their old
+  // addresses go after 2027-06-30 (tested in route.test.ts).
+  "home-ip": "residential-ip",
+  "browser-sites": "residential-ip",
+};
+const section = (s: string) => (Object.hasOwn(RENAMED, s) ? RENAMED[s] : s);
 const word = /^[A-Za-z0-9_-]+$/;
 
 export function parseRoute(hash: string): Route {
@@ -50,8 +63,10 @@ export function parseRoute(hash: string): Route {
   if (a === "settings") return { page: "settings", section: section(b || "general") };
   if (a === "welcome" && !b) return { page: "welcome" };
   if ((a === "todos" || a === "issues") && !b) return { page: "todos" };
+  if (a === "inbox" && b === "snippets" && !c) return { page: "snippets" };
   if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };
   if (a === "later" && !b) return { page: "later" };
+  if (a === "projects" && b && parts.length === 2) return { page: "project", id: b };
   if (a === "design" && !b) return { page: "design" };
   // The page was "Workflows" until 2026-12: its old address still opens it (links in chats and docs).
   if ((a === "scheduled" || a === "workflows") && !b) return { page: "workflows" };
@@ -75,10 +90,14 @@ export function routeHash(r: Route): string {
       return "#/todos";
     case "inbox":
       return r.thread ? `#/inbox/${encodeURIComponent(r.thread)}` : "#/inbox";
+    case "snippets":
+      return "#/inbox/snippets";
     case "later":
       return "#/later";
     case "design":
       return "#/design";
+    case "project":
+      return `#/projects/${r.id}`;
     case "workflows":
       return "#/scheduled";
     case "bots":
@@ -88,6 +107,14 @@ export function routeHash(r: Route): string {
     case "bot":
       return `#/bots/${r.id}`;
   }
+}
+
+/** A link to one of Dreamshift's own Settings sections (`#/settings/<section>`, what an agent's `ui` open_artifact may
+ *  open): its section, else null. Such a link opens Settings beside the chat, never a page in the local browser. */
+export function settingsSection(url: string | undefined): string | null {
+  if (!url?.startsWith("#/settings")) return null;
+  const r = parseRoute(url);
+  return r.page === "settings" ? r.section : null;
 }
 
 export const sameRoute = (a: Route, b: Route) => routeHash(a) === routeHash(b);
@@ -103,10 +130,14 @@ export function routeTitle(r: Route): string | null {
       return "To-dos";
     case "inbox":
       return "Inbox";
+    case "snippets":
+      return "Snippets";
     case "later":
       return "Later";
     case "design":
       return "Design system";
+    case "project":
+      return "Project";
     case "workflows":
       return "Scheduled";
     case "bots":

@@ -14,7 +14,7 @@ export type OptionDescriptor =
 /** A task's picks: descriptor id → choice id or on/off. A missing id means the model's default. */
 export type Traits = Record<string, string | boolean>;
 
-const LEVEL_LABEL: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', ultrathink: 'Ultrathink' };
+const LEVEL_LABEL: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max', ultra: 'Ultra', persistent: 'Persistent', ultrathink: 'Ultrathink' };
 export const levelLabel = (id: string) => LEVEL_LABEL[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
 
 /** The ids that are the model's reasoning control (Claude `effort`, Codex `reasoningEffort`, ACP `thought_level`, …). */
@@ -23,7 +23,7 @@ export const REASONING_IDS = ['effort', 'reasoningEffort', 'reasoning', 'thought
 export const BAR_IDS = ['serviceTier', 'fastMode', 'ultracode'];
 
 const levels = (ids: string[], def: string): OptionChoice[] => ids.map((id) => ({ id, label: levelLabel(id), ...(id === def ? { isDefault: true } : {}) }));
-/** Taskdesk's recommended Claude level: Medium wherever the model has it (Tim, 2026-12-10). `native` is the model's own
+/** Dreamshift's recommended Claude level: Medium wherever the model has it (Tim, 2026-12-10). `native` is the model's own
  *  default (T3's manifest): a task without a pick gets the recommended level sent when the two differ. */
 export const CLAUDE_RECOMMENDED = 'medium';
 const reasoning = (ids: string[], native: string, injected = true): OptionDescriptor => ({
@@ -56,7 +56,7 @@ const CLAUDE: Record<string, OptionDescriptor[]> = {
 };
 const ALIAS: Record<string, string> = { opus: 'opus-5-5', sonnet: 'sonnet-5-5', haiku: 'haiku-5-5', fable: 'fable-5-2', '': 'opus-5-5' };
 
-/** Claude's options for a model id as Taskdesk stores it ('opus', 'claude-fable-5-2', 'claude-opus-4-7[1m]', …). */
+/** Claude's options for a model id as Dreamshift stores it ('opus', 'claude-fable-5-2', 'claude-opus-4-7[1m]', …). */
 export function claudeOptions(model: string | undefined): OptionDescriptor[] {
   const id = (model ?? '').replace(/\[.*\]$/, '').replace(/^claude-/, '').replace(/\./g, '-');
   return CLAUDE[ALIAS[id] ?? id] ?? CLAUDE[id.replace(/-\d{8}$/, '')] ?? [];
@@ -77,7 +77,15 @@ export function codexOptions(m: { supportedReasoningEfforts?: unknown; defaultRe
     .filter((t): t is string => !!t && t !== 'default' && t !== 'standard');
   if (tiers.length)
     out.push({ id: 'serviceTier', label: 'Service Tier', type: 'select', options: [{ id: 'default', label: 'Standard', isDefault: true }, ...[...new Set(tiers)].map((t) => ({ id: t, label: levelLabel(t) }))] }); // i18n-ignore: translated where shown
-  return out;
+  return out.map(preferMedium);
+}
+
+/** Prefer Medium on reasoning controls that offer it, including previously saved ACP descriptors. */
+export function preferMedium(d: OptionDescriptor): OptionDescriptor {
+  if (d.type !== 'select' || !(d.role === 'reasoning' || REASONING_IDS.includes(d.id))) return d;
+  const medium = d.options.find(o => o.id.toLowerCase() === 'medium' || o.label.toLowerCase() === 'medium');
+  if (!medium) return d;
+  return { ...d, options: d.options.map(o => ({ ...o, isDefault: o === medium })) };
 }
 
 /** The value in effect: the task's pick when the model offers it, else the model's default. */
@@ -96,6 +104,16 @@ export function validTraits(options: OptionDescriptor[], traits: Traits | undefi
     if (d.type === 'boolean' ? typeof v === 'boolean' : typeof v === 'string' && d.options.some((o) => o.id === v)) out[d.id] = v as string | boolean;
   }
   return out;
+}
+
+/** The picks after setting one option: a select's default and a switch's off are "no pick" (the model's default).
+ *  The picker on the web and on the phones (iOS ModelOptions.swift, Android ModelOptions.kt; web/modeloptions.cases.json). */
+export function nextTraits(options: OptionDescriptor[], traits: Traits | undefined, id: string, v: string | boolean): Traits {
+  const next: Traits = { ...validTraits(options, traits), [id]: v };
+  const d = options.find((o) => o.id === id);
+  if (d && d.type === 'select' && d.options.find((o) => o.isDefault)?.id === v) delete next[id];
+  if (v === false) delete next[id];
+  return next;
 }
 
 /** `role: 'reasoning'`: an ACP agent's thought_level option under its own id (Kiro's `effortLevel`). */

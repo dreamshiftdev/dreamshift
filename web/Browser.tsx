@@ -1,20 +1,31 @@
 // ⇧B. Server mode: the live view of the server browser (click, type, paste, address bar, tabs, "Fit" for the phone).
-// Mac mode: the Taskdesk Chrome profile: send one site's login to the server, share the profile with the server.
+// Mac mode: the Dreamshift Chrome profile: send one site's login to the server, share the profile with the server.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { agoText } from './ago.ts';
 import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
+import { attachShot, flashNote, shotFile } from './shot.ts';
+import { AreaSelect, type Rect } from './AreaSelect.tsx';
+import { PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from './Artifact.tsx';
+import type { Picked as PagePick } from './picker.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
+import { altGrText } from './keys.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
-import { Button, CloseX, Dot, IconButton, Notice } from "./ui.tsx";
-import { buttonClass } from "./ui/classes.ts";
+import { Count, Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Label } from "./components/ui/label.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
+import { Omnibox } from './Omnibox.tsx';
+import { PageDialogBox } from './PageDialog.tsx';
+import type { PageDialog } from './pagedialog.ts';
+import type { HistEntry } from './omnibox.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
-type State = { videoFit?: boolean; running: boolean; tabs: Tab[]; active: string | null; url: string; title: string; agent: boolean; agents: number; paused: boolean; manualPause: boolean; viewers: number; agentAction?: { task: string; tool: string; at: number } | null; fileChooser?: { multiple: boolean; accept: string } | null };
+type State = { videoFit?: boolean; running: boolean; tabs: Tab[]; active: string | null; url: string; title: string; agent: boolean; agents: number; paused: boolean; manualPause: boolean; viewers: number; agentAction?: { task: string; tool: string; at: number } | null; fileChooser?: { multiple: boolean; accept: string } | null; dialog?: PageDialog | null };
 const SPECIAL = ['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete', 'Home', 'End', 'PageUp', 'PageDown'];
 
 /** Sends files for the page's file chooser in pieces under the socket's 1 MB limit, then picks them. */
@@ -70,8 +81,11 @@ export function ServerBrowser({
 }) {
   const tr = useT();
   const pane = useRef<HTMLElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const parkedRef = useRef(parked);
   parkedRef.current = parked;
+  /** The page asks (PageDialogBox): its keys are the box's, never the page's or the view's. */
+  const askingRef = useRef(false);
   /** A picture of the shown tab arrived (else a spinner: never an empty pane). */
   const [framed, setFramed] = useState(false);
   const framedRef = useRef(false);
@@ -86,6 +100,10 @@ export function ServerBrowser({
   pickingRef.current = picking;
   const [picked, setPicked] = useState<Picked | null>(null);
   const [notes, setNotes] = useState<PickNote[]>([]);
+  // The screenshot button (⇧⌘S): the page in view as a PNG from the server; a note in the corner offers what to do with it.
+  const [marking, setMarking] = useState(false);
+  const [shooting, setShooting] = useState(false);
+  const [flashKey, setFlashKey] = useState(0);
   const pickAt = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   // Take over / hand back: the agents wait while the person has the tab; handing back sends an optional note.
   const [handNote, setHandNote] = useState('');
@@ -132,6 +150,11 @@ export function ServerBrowser({
   /** The element the picture is on: the video while it plays, else the image. */
   const surface = () => (videoOnRef.current && video.current ? video.current : img.current);
   const stage = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const MAX_ZOOM = 4;
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(1);
+  zoomRef.current = zoom;
   const kbd = useRef<HTMLTextAreaElement>(null);
   const addr = useRef<HTMLInputElement>(null);
   const page = useRef({ w: 1280, h: 800 });
@@ -154,7 +177,7 @@ export function ServerBrowser({
     setAgentCur((prev) => {
       const sx = typeof a.x === 'number' ? r.left - sr.left + (a.x / page.current.w) * r.width : prev?.sx ?? sr.width / 2;
       const sy = typeof a.y === 'number' ? r.top - sr.top + (a.y / page.current.h) * r.height : prev?.sy ?? sr.height / 2;
-      return { ...a, text: a.kind === 'text' ? (prev?.kind === 'text' && prev.text ? (prev.text + (a.text ?? '')).slice(-30) : a.text) : undefined, sx, sy, n: (prev?.n ?? 0) + (a.kind === 'press' ? 1 : 0) };
+      return { ...a, text: a.kind === 'text' ? (prev?.kind === 'text' && prev.text ? (prev.text + (a.text ?? '')).slice(-30).replace(/^[\uDC00-\uDFFF]/, '') : a.text) : undefined, sx, sy, n: (prev?.n ?? 0) + (a.kind === 'press' ? 1 : 0) };
     });
     if (agentTimer.current) clearTimeout(agentTimer.current);
     agentTimer.current = setTimeout(() => setAgentCur(null), 4000);
@@ -166,7 +189,7 @@ export function ServerBrowser({
     const sh = st.clientHeight;
     const { w, h } = page.current;
     if (!sw || !sh || !w || !h) return;
-    const k = Math.min(sw / w, sh / h);
+    const k = Math.min(sw / w, sh / h) * zoomRef.current;
     const W = Math.round(w * k);
     const H = Math.round(h * k);
     if (W === shown.current.w && H === shown.current.h) return;
@@ -236,6 +259,21 @@ export function ServerBrowser({
   const send = useCallback((m: object) => {
     if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(m));
   }, []);
+  // The address bar's history: the profile's own (Chrome's history on the server), asked over the live view.
+  const asks = useRef(new Map<number, (list: HistEntry[]) => void>());
+  const closedTabs = useRef<string[]>([]);
+  const shownTabs = useRef<{ id: string; url: string }[]>([]);
+  const askSeq = useRef(0);
+  const historyFor = useCallback(
+    (q: string) =>
+      new Promise<HistEntry[]>((done) => {
+        const id = ++askSeq.current;
+        asks.current.set(id, done);
+        send({ t: 'suggest', id, q });
+        setTimeout(() => asks.current.delete(id) && done([]), 3000);
+      }),
+    [send],
+  );
 
   // On a phone, Fit is the mobile site (the server browser then presents itself as phone Chrome); off is the desktop site.
   const sendFit = useCallback(
@@ -305,7 +343,7 @@ export function ServerBrowser({
           setError(null);
           if (fitRef.current) setTimeout(() => sendFit(true), 50);
           const r = stage.current?.getBoundingClientRect();
-          if (r && r.width > 0) s.send(JSON.stringify({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1 }));
+          if (r && r.width > 0) s.send(JSON.stringify({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1, zoom: zoomRef.current }));
           // Preloaded (parked): the server holds the pictures until the view shows.
           if (parkedRef.current) s.send(JSON.stringify({ t: 'park', on: true }));
           else if (!fitRef.current || videoFitRef.current) startVideo(s);
@@ -357,12 +395,20 @@ export function ServerBrowser({
               videoEndedOn.current = null;
               startVideo(s);
             }
+            // Tabs that closed (by anyone): ⌘⇧T opens them again, newest first, like a browser.
+            const before = stateRef.current?.tabs ?? [];
+            const now = new Set((m as State).tabs.map((x) => x.id));
+            for (const gone of before) if (!now.has(gone.id) && /^https?:/.test(gone.url)) closedTabs.current = [gone.url, ...closedTabs.current].slice(0, 25);
             stateRef.current = m as State;
             setState(m as State);
-            rememberUrl(taskRef.current, (m as State).url);
-            if (document.activeElement !== addr.current) setAddress(m.url === 'about:blank' ? '' : m.url);
+            setAddress(m.url === 'about:blank' ? '' : m.url);
           } else if (m.t === 'error') setError(m.text);
           else if (m.t === 'pins') setPins(m.list as Pin[]);
+          else if (m.t === 'suggest') {
+            const done = asks.current.get(m.id as number);
+            asks.current.delete(m.id as number);
+            done?.(Array.isArray(m.list) ? (m.list as HistEntry[]) : []);
+          }
           else if (m.t === 'downloads') setDownloads(m.list as Download[]);
           else if (m.t === 'file') saveFile(m.name as string, m.data as string);
           else if (m.t === 'steps') setSteps(m.steps as Step[]);
@@ -372,9 +418,23 @@ export function ServerBrowser({
           } else if (m.t === 'cursor') {
             // The remote page's pointer shape (a hand over links, a text cursor in fields), like Chrome.
             if (stage.current && typeof m.c === 'string' && /^[a-z-]+$/.test(m.c)) stage.current.style.setProperty('--bp-cursor', m.c);
+          } else if (m.t === 'shot') {
+            setShooting(false);
+            if (typeof m.data === 'string' && m.data) {
+              setFlashKey((k) => k + 1);
+              attachShot(taskRef.current, shotFile(m.data), flashNote, tr);
+            } else setError(tr('No screenshot: no page is open.'));
           } else if (m.t === 'picked') {
-            if (m.info) setPicked({ info: m.info as PickInfo, shot: (m.shot as string | null) ?? null, at: pickAt.current });
-            else setError(tr('Nothing to pick there.'));
+            if (!m.info) setError(tr('Nothing to pick there.'));
+            else {
+              // Into the reply box at once (with its picture); the note box after it is optional.
+              const info = m.info as PickInfo;
+              const shot = (m.shot as string | null) ?? null;
+              const task = taskRef.current;
+              const sent = task ? pagePick(info) : undefined;
+              if (task && sent) window.dispatchEvent(new CustomEvent<PickedDetail>(PICKED_EVENT, { detail: { taskId: task, pick: sent, file: shot ? shotFile(shot) : null } }));
+              setPicked({ info, shot, at: pickAt.current, sent });
+            }
           } else if (m.t === 'notice') {
             setError(m.text);
             setTimeout(() => setError((cur) => (cur === m.text ? null : cur)), 8000);
@@ -407,27 +467,49 @@ export function ServerBrowser({
     } else if (video && !pc.current && !parkedRef.current) startVideo(s);
   }, [fit, videoFit, startVideo, stopVideo]);
 
+  const tellSize = useCallback(
+    (z = zoomRef.current) => {
+      const r = stage.current?.getBoundingClientRect();
+      if (r && r.width > 0) send({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1, zoom: z });
+    },
+    [send],
+  );
+  const applyZoom = useCallback(
+    (next: number) => {
+      const z = next <= 1.05 ? 1 : Math.min(MAX_ZOOM, Math.round(next * 100) / 100);
+      zoomRef.current = z;
+      setZoom(z);
+      layoutPic();
+      tellSize(z);
+      if (z === 1 && viewport.current) {
+        viewport.current.scrollLeft = 0;
+        viewport.current.scrollTop = 0;
+      }
+    },
+    [layoutPic, tellSize],
+  );
+  const resetZoom = useCallback(() => applyZoom(1), [applyZoom]);
+  useEffect(() => {
+    if (zoomRef.current > 1.01) resetZoom();
+  }, [state?.active, resetZoom]);
+
   // Tell the server how big the picture is shown, so it sends frames no larger than that (much less data on a slow link).
   useEffect(() => {
     if (!stage.current) return;
     let t: ReturnType<typeof setTimeout> | undefined;
-    const tell = () => {
-      const r = stage.current?.getBoundingClientRect();
-      if (r && r.width > 0) send({ t: 'size', ack: true, w: Math.round(r.width), h: Math.round(r.height), dpr: window.devicePixelRatio || 1 });
-    };
     const ro = new ResizeObserver(() => {
       if (t) clearTimeout(t);
-      t = setTimeout(tell, 200);
+      t = setTimeout(() => tellSize(), 200);
     });
     ro.observe(stage.current);
-    const again = setInterval(tell, 10_000); // after a reconnect too
-    tell();
+    const again = setInterval(() => tellSize(), 10_000); // after a reconnect too
+    tellSize();
     return () => {
       if (t) clearTimeout(t);
       clearInterval(again);
       ro.disconnect();
     };
-  }, [send]);
+  }, [tellSize]);
 
   // Docking turns Fit on (the page then fills the pane); the resize observer below follows the size.
   const wasDocked = useRef(docked);
@@ -513,6 +595,7 @@ export function ServerBrowser({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (parkedRef.current) return; // hidden (preloaded): the app's keys are the app's
+      if (askingRef.current) return; // the page's question has the keys (Esc there is Stay, not closing the view)
       const t = e.target as HTMLElement | null;
       const inStage = !!t && (t === stage.current || t === kbd.current);
       // Full screen: the app ignores its own shortcuts while the browser is open. Docked: the app keeps its keys,
@@ -530,7 +613,7 @@ export function ServerBrowser({
       if (t?.closest?.('.bp-pickbox, .bp-overlay')) return; // the note box and the banners handle their own keys
       if (!inStage) {
         const typing = isTyping(e);
-        if (e.key === 'V' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && onDock) {
+        if (e.key === 'V' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && onDock && !docked) {
           e.preventDefault();
           onDock(!docked);
           return;
@@ -549,7 +632,7 @@ export function ServerBrowser({
       } else if (SPECIAL.includes(e.key)) {
         e.preventDefault();
         send({ t: 'key', key: e.key, shift: e.shiftKey, alt: e.altKey });
-      } else if (t === stage.current && e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
+      } else if (t === stage.current && e.key.length === 1 && !e.metaKey && (!e.ctrlKey || altGrText(e))) {
         e.preventDefault();
         send({ t: 'text', text: e.key });
       }
@@ -615,8 +698,13 @@ export function ServerBrowser({
       const dy = d.cy - e.clientY;
       if (d.moved || Math.abs(dx) + Math.abs(dy) > 8) {
         d.moved = true;
-        const r = surface()!.getBoundingClientRect();
-        send({ t: 'wheel', x: d.x, y: d.y, dx: (dx * page.current.w) / r.width, dy: (dy * page.current.h) / r.height });
+        if (zoomRef.current > 1.01 && viewport.current) {
+          viewport.current.scrollLeft += dx;
+          viewport.current.scrollTop += dy;
+        } else {
+          const r = surface()!.getBoundingClientRect();
+          send({ t: 'wheel', x: d.x, y: d.y, dx: (dx * page.current.w) / r.width, dy: (dy * page.current.h) / r.height });
+        }
         d.cx = e.clientX;
         d.cy = e.clientY;
       }
@@ -634,6 +722,23 @@ export function ServerBrowser({
     } else send({ t: 'mouse', type: 'mouseReleased', ...pos(e), button: e.button === 2 ? 'right' : 'left', clickCount: e.detail || 1 });
   };
 
+  // The screenshot button (⇧⌘S): drag over an area of the page (a click: the whole view); its picture goes into the
+  // reply box (attachShot), the server takes it sharp from Chrome.
+  const takeShot = () => {
+    if (shooting || !state?.active) return;
+    if (pickingRef.current) togglePickRef.current(false);
+    setMarking((v) => !v);
+  };
+  const shootArea = (r: Rect) => {
+    setMarking(false);
+    const a = pos({ clientX: r.x, clientY: r.y });
+    const b = pos({ clientX: r.x + r.width, clientY: r.y + r.height });
+    setShooting(true);
+    send({ t: 'shot', x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y });
+    setTimeout(() => setShooting(false), 10_000);
+  };
+  const takeShotRef = useRef(takeShot);
+  takeShotRef.current = takeShot;
   const togglePick = (on = !pickingRef.current) => {
     setPicking(on);
     setPicked(null);
@@ -671,7 +776,7 @@ export function ServerBrowser({
   togglePickRef.current = togglePick;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (parkedRef.current) return;
+      if (parkedRef.current || askingRef.current) return;
       const inPane = !!pane.current && pane.current.contains(e.target as Node);
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === '[' || e.key === ']') && (inPane || !docked)) {
         // Like Chrome: ⌘[ back, ⌘] forward, ⌘L the address bar.
@@ -683,6 +788,32 @@ export function ServerBrowser({
         e.preventDefault();
         e.stopPropagation();
         send({ t: 'closetab', id: stateRef.current.active });
+      } else if (inPane && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 't') {
+        // Like Chrome: ⌘T a new tab, ⌘⇧T the last closed tab again (only with the focus in the browser).
+        e.preventDefault();
+        e.stopPropagation();
+        const task = taskRef.current;
+        if (!e.shiftKey) send({ t: 'newtab', task });
+        else {
+          const url = closedTabs.current.shift();
+          if (url) send({ t: 'newtab', url, task });
+        }
+      } else if (inPane && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+        // Like Chrome: ⌘1–⌘8 that tab, ⌘9 the last one.
+        const list = shownTabs.current;
+        const tab = e.key === '9' ? list[list.length - 1] : list[Number(e.key) - 1];
+        if (!tab) return;
+        e.preventDefault();
+        e.stopPropagation();
+        send({ t: 'tab', id: tab.id });
+      } else if (inPane && e.ctrlKey && e.key === 'Tab') {
+        // Like Chrome: ⌃Tab the next tab, ⌃⇧Tab the one before.
+        const list = shownTabs.current;
+        if (list.length < 2) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const at = list.findIndex((x) => x.id === stateRef.current?.active);
+        send({ t: 'tab', id: list[(at + (e.shiftKey ? -1 : 1) + list.length) % list.length].id });
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'l' && (inPane || !docked)) {
         e.preventDefault();
         e.stopPropagation();
@@ -694,6 +825,10 @@ export function ServerBrowser({
         e.stopPropagation();
         if (e.key.toLowerCase() === 'y') toggleStepsRef.current();
         else toggleFilesRef.current();
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === 'KeyS' && (inPane || !docked)) {
+        e.preventDefault();
+        e.stopPropagation();
+        takeShotRef.current();
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c' && (inPane || !docked)) {
         e.preventDefault();
         e.stopPropagation();
@@ -722,6 +857,7 @@ export function ServerBrowser({
 
   // Only the open task's tabs (all tabs when no task is open); the active tab always shows.
   const tabs = (state?.tabs ?? []).filter((t) => !taskId || t.task === taskId || t.id === state?.active);
+  shownTabs.current = tabs;
   const myDownloads = downloads.filter((d) => !taskId || !d.task || d.task === taskId).reverse();
   const dlNew = myDownloads.filter((d) => !dlSeen.has(d.id)).length;
   const sendDownload = async (d: Download) => {
@@ -746,61 +882,45 @@ export function ServerBrowser({
   const toggleFilesRef = useRef(toggleFiles);
   toggleFilesRef.current = toggleFiles;
   const mySteps = steps.filter((st) => !taskId || st.task === taskId).slice(-20);
+  const pageAsks = !parked && state?.dialog ? state.dialog : null;
+  askingRef.current = !!pageAsks;
   return (
     <aside
       ref={pane}
       className={docked ? 'preview browser-dock' : 'browser-pane'}
       hidden={parked}
-      role={docked ? 'complementary' : 'dialog'}
+      role={parked ? undefined : docked ? 'complementary' : 'dialog'}
       aria-label={tr('Server browser')}
     >
       <div className="bp-bar">
         <IconButton onClick={() => send({ t: 'back' })} tip={tr('Back · ⌘[')} label={tr('Back')}>
-          ←
+          <I.back />
         </IconButton>
-        <IconButton className="hide-narrow" onClick={() => send({ t: 'forward' })} tip={tr('Forward · ⌘]')} label={tr('Forward')}>
-          →
+        <IconButton className="hide-narrow bp-fwd" onClick={() => send({ t: 'forward' })} tip={tr('Forward · ⌘]')} label={tr('Forward')}>
+          <I.forward />
         </IconButton>
         <IconButton onClick={() => send({ t: 'reload' })} tip={tr('Reload')} label={tr('Reload')}>
           ↻
         </IconButton>
-        <input
-          ref={addr}
+        <Omnibox
+          inputRef={addr}
           className="bp-address"
           value={address}
-          placeholder={tr('Search or type an address')}
-          list="bp-suggest"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          inputMode="url"
-          onChange={(e) => setAddress(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault(); // handled: not also the app's ↵ (it would open the reply box)
-              send({ t: 'nav', url: address, task: taskId });
-              stage.current?.focus({ preventScroll: true });
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              setAddress(state?.url ?? '');
-              stage.current?.focus({ preventScroll: true });
-            }
-          }}
+          tabs={tabs}
+          history={historyFor}
+          searchLabel={(q) => tr('Search DuckDuckGo for “{q}”', { q })}
+          onGo={(text, row) => send(row?.tab ? { t: 'tab', id: row.tab } : { t: 'nav', url: text, task: taskId })}
+          onForget={(url) => send({ t: 'forget', url })}
+          onDone={() => stage.current?.focus({ preventScroll: true })}
         />
-        <datalist id="bp-suggest">
-          {[...new Set([...taskHistory(taskId), ...tabs.map((t) => t.url)])]
-            .filter((u) => /^https?:/.test(u))
-            .slice(0, 20)
-            .map((u) => (
-              <option key={u} value={u} />
-            ))}
-        </datalist>
         {/* Only on touch screens: a computer has its own keyboard. */}
         {!docked && coarse && (
           <Button size="sm" onClick={() => kbd.current?.focus()} tip={tr('Open the keyboard (phone)')}>
             {tr('Keys')}
           </Button>
         )}
+        {/* The tools: on a narrow dock they give way before Full screen and Close (styles.css, #1822). */}
+        <div className="bp-tools">
         {myDownloads.length > 0 && (
           <Button
             variant={dlOpen ? 'primary' : 'outline'} size="sm" className="bp-dl-chip"
@@ -808,7 +928,7 @@ export function ServerBrowser({
             tip={tr('Files the pages downloaded: save them here or send them to the agent · ⌘⇧J')}
           >
             <span aria-hidden="true">↓</span> {myDownloads[0].state === 'progress' ? `${pct(myDownloads[0])}` : tr('Files')}
-            {dlNew > 0 && <span className="bp-count">{dlNew}</span>}
+            {dlNew > 0 && <Count className="bp-count">{dlNew}</Count>}
           </Button>
         )}
         {mySteps.length > 0 && (
@@ -817,18 +937,46 @@ export function ServerBrowser({
             onClick={toggleSteps}
             tip={tr("The agent's last steps, with a picture of the page after each · ⌘⇧Y")}
           >
-            {tr('Steps')} <span className="bp-count">{mySteps.length}</span>
+            {tr('Steps')} <Count className="bp-count">{mySteps.length}</Count>
           </Button>
         )}
-        <Button
-          variant={picking ? 'primary' : 'outline'} size="sm"
+        <IconButton
+          on={picking}
+          className={picking ? 'on' : undefined}
           onClick={() => togglePick()}
-          tip={tr('Pick an element and tell the agent what to change · ⌘⇧C')}
+          tip={picking ? tr('Stop picking · esc') : tr('Pick an element and tell the agent what to change · ⌘⇧C')}
+          label={picking ? tr('Stop picking') : tr('Pick an element')}
         >
-          {tr('Pick')}
-        </Button>
+          <I.pick />
+        </IconButton>
+        <IconButton
+          on={marking}
+          className={marking ? 'on' : undefined}
+          disabled={shooting || !state?.active}
+          onClick={takeShot}
+          tip={marking ? tr('Cancel the screenshot · esc') : tr('Screenshot of an area, into the chat · ⇧⌘S')}
+          label={tr('Screenshot')}
+        >
+          <I.camera />
+        </IconButton>
+        <IconButton
+          disabled={zoom <= 1.01}
+          onClick={() => applyZoom(zoom / 1.5)}
+          tip={tr('Zoom out')}
+          label={tr('Zoom out')}
+        >
+          −
+        </IconButton>
+        <IconButton
+          disabled={zoom >= MAX_ZOOM - 0.01}
+          onClick={() => applyZoom(zoom * 1.5)}
+          tip={tr('Zoom in')}
+          label={tr('Zoom in')}
+        >
+          +
+        </IconButton>
         <Button
-          variant={fit ? 'primary' : 'outline'} size="sm"
+          variant={fit ? 'primary' : 'outline'} size="sm" className="bp-opt"
           onClick={() => {
             setFit(!fit);
             sendFit(!fit, true);
@@ -837,7 +985,8 @@ export function ServerBrowser({
         >
           {tr(coarse ? (fit ? 'Desktop site' : 'Mobile site') : 'Fit')}
         </Button>
-        {onDock && (
+        </div>
+        {onDock && !docked && (
           <IconButton onClick={() => onDock(!docked)} tip={tr(docked ? 'Full screen · ⇧V' : 'Dock right of the chat · ⇧V')} label={tr(docked ? 'Full screen' : 'Dock')}>
             {docked ? <I.expand /> : <I.dock />}
           </IconButton>
@@ -856,29 +1005,30 @@ export function ServerBrowser({
       {(
         <div className="bp-tabs">
           {tabs.map((t) => (
-            <span key={t.id} className={`bp-tab ${t.id === state?.active ? 'on' : ''} ${t.task && t.task !== taskId ? 'other' : ''}`} title={t.task && t.task !== taskId ? tr('A tab of another task') : undefined}>
+            <span key={t.id} className={`bp-tab ${t.id === state?.active ? 'on' : ''} ${t.task && t.task !== taskId ? 'other' : ''}`} title={t.task && t.task !== taskId ? tr('A tab of another chat') : undefined}>
               {t.signin && (
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
                   className={`bp-lock ${t.signin}`}
-                  aria-label={tr(t.signin === 'filled' ? 'Login filled' : 'Sign-in page')}
-                  data-tip={tr(t.signin === 'filled' ? 'Login filled: ready to sign in' : 'Sign-in page, login not filled yet')}
+                  label={tr(t.signin === 'filled' ? 'Login filled' : 'Sign-in page')}
+                  tip={tr(t.signin === 'filled' ? 'Login filled: ready to sign in' : 'Sign-in page, login not filled yet')}
                   onClick={() => {
                     if (t.id !== state?.active) showTab(t.id);
                   }}
                 >
                   <LockIcon open={t.signin === 'empty'} />
-                </button>
+                </IconButton>
               )}
+              {/* The tab's title is the tab itself (a whole-row click target): a plain button, named by its text. */}
               <button type="button" onClick={() => showTab(t.id)} onAuxClick={(e) => e.button === 1 && send({ t: 'closetab', id: t.id })} title={t.title || t.url}>
                 {t.title || t.url || tr('New tab')}
               </button>
               <CloseX label={tr('Close tab')} tip={tr('Close tab · ⌘W')} className="bp-x" onClick={() => send({ t: 'closetab', id: t.id })} />
             </span>
           ))}
-          <button type="button" className="bp-tab" onClick={() => send({ t: 'newtab', task: taskId })} aria-label={tr('New tab')}>
+          <IconButton className="bp-tab" label={tr('New tab')} onClick={() => send({ t: 'newtab', task: taskId })}>
             +
-          </button>
+          </IconButton>
         </div>
       )}
       <div
@@ -896,25 +1046,30 @@ export function ServerBrowser({
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
+        {flashKey > 0 && <div key={flashKey} className="shot-flash" onAnimationEnd={() => setFlashKey(0)} />}
+        {/* The page waits for an answer ("Leave site?", alert, confirm, prompt): the app's confirm box asks. */}
+        <PageDialogBox dialog={pageAsks} onAnswer={(id, accept, text) => send({ t: 'dialog', id, accept, ...(text !== undefined ? { text } : {}) })} />
         {/* Over the page, never above it: a banner coming and going must not change the page's size (Fit lays it out again). */}
         <div className="bp-overlay top">
           {state?.fileChooser && (
             <div className="bp-banner">
               <span>{tr(state.fileChooser.multiple ? 'The page asks for files.' : 'The page asks for a file.')}</span>
-              <label className={buttonClass("outline", "sm")}>
+              <Button size="sm" onClick={() => fileInput.current?.click()}>
                 {tr('Choose…')}
-                <input
-                  type="file"
-                  hidden
-                  multiple={state.fileChooser.multiple}
-                  accept={state.fileChooser.accept || undefined}
-                  onChange={(e) => {
-                    const list = [...(e.currentTarget.files ?? [])];
-                    e.currentTarget.value = '';
-                    void sendFiles(send, list);
-                  }}
-                />
-              </label>
+              </Button>
+              {/* A file input stays native (the browser's own file picker); the button above opens it. */}
+              <input
+                ref={fileInput}
+                type="file"
+                hidden
+                multiple={state.fileChooser.multiple}
+                accept={state.fileChooser.accept || undefined}
+                onChange={(e) => {
+                  const list = [...(e.currentTarget.files ?? [])];
+                  e.currentTarget.value = '';
+                  void sendFiles(send, list);
+                }}
+              />
               <Button size="sm" onClick={() => send({ t: 'files', ids: [] })}>
                 {tr('Cancel')}
               </Button>
@@ -927,52 +1082,71 @@ export function ServerBrowser({
               <span className="bp-activity-text">
                 {state.paused
                   ? tr('Agents are paused')
-                  : `${tr(state.agentAction && state.agentAction.task !== taskId ? 'Agent of another task' : 'Agent')}: ${toolLabel(state.agentAction?.tool)}`}
+                  : `${tr(state.agentAction && state.agentAction.task !== taskId ? 'Agent of another chat' : 'Agent')}: ${toolLabel(state.agentAction?.tool)}`}
               </span>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 className="bp-activity-btn"
                 onClick={() => {
                   send({ t: 'pause', on: true, ...(taskId ? { task: taskId } : {}) });
                   stage.current?.focus({ preventScroll: true });
                 }}
-                data-tip={tr('Take over: the agents wait, the tab is yours until you hand it back')}
+                tip={tr('Take over: the agents wait, the tab is yours until you hand it back')}
               >
                 {tr('Take over')}
-              </button>
+              </Button>
             </div>
           )}
         </div>
-        <img
-          ref={img}
-          alt={tr('Server browser')}
-          draggable={false}
-          style={videoOn ? { display: 'none' } : undefined}
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onWheel={(e) => send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY })}
-        />
-        <video
-          ref={video}
-          className="bp-video"
-          muted
-          playsInline
-          autoPlay
-          style={videoOn ? undefined : { opacity: 0, pointerEvents: 'none' }}
-          onPlaying={() => {
-            if (videoOnRef.current) return;
-            setVideoOn(true);
-            framedRef.current = true;
-            setFramed(true);
-            send({ t: 'rtc-playing', on: true });
-          }}
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onWheel={(e) => send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY })}
-        />
-        <textarea
+        <div ref={viewport} className={`bp-viewport${zoom > 1.01 ? ' zoomed' : ''}`}>
+          <img
+            ref={img}
+            alt={tr('Server browser')}
+            draggable={false}
+            style={videoOn ? { display: 'none' } : undefined}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onWheel={(e) => {
+              if (zoomRef.current <= 1.01) send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY });
+            }}
+          />
+          <video
+            ref={video}
+            className="bp-video"
+            muted
+            playsInline
+            autoPlay
+            style={videoOn ? undefined : { opacity: 0, pointerEvents: 'none' }}
+            onPlaying={() => {
+              if (videoOnRef.current) return;
+              setVideoOn(true);
+              framedRef.current = true;
+              setFramed(true);
+              send({ t: 'rtc-playing', on: true });
+            }}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onWheel={(e) => {
+              if (zoomRef.current <= 1.01) send({ t: 'wheel', ...pos(e), dx: e.deltaX, dy: e.deltaY });
+            }}
+          />
+        </div>
+        {zoom > 1.01 && (
+          <Button
+            size="sm"
+            variant="primary"
+            className="bp-zoom-reset"
+            onClick={resetZoom}
+            tip={tr('Show the whole page')}
+          >
+            {`${zoom.toFixed(1)}×`} {tr('Whole page')}
+          </Button>
+        )}
+        <Textarea
+          bare
           ref={kbd}
           className="bp-kbd"
           autoCapitalize="off"
@@ -1004,9 +1178,7 @@ export function ServerBrowser({
               {error}
             </div>
           ) : (
-            <div className="bp-loading" aria-label={tr('Loading')}>
-              <span />
-            </div>
+            <div className="bp-loading td-shimmer" role="status" aria-label={tr('Loading')} />
           ))}
         {picked && (
           <PickBox
@@ -1015,6 +1187,14 @@ export function ServerBrowser({
             canSend={!!taskId}
             onCancel={() => setPicked(null)}
             onAdd={(note, now) => {
+              if (picked.sent && taskId) {
+                // Already in the reply box: the comment goes next to it there.
+                if (note.trim()) window.dispatchEvent(new CustomEvent<PickNoteDetail>(PICK_NOTE_EVENT, { detail: { taskId, pick: picked.sent, note } }));
+                if (note.trim()) send({ t: 'pin', task: taskId, url: picked.info.url, selector: picked.info.selector, rect: picked.info.rect, note });
+                setPicked(null);
+                stage.current?.focus({ preventScroll: true });
+                return;
+              }
               const all = [...notes, { ...picked, note }];
               setPicked(null);
               if (taskId) send({ t: 'pin', task: taskId, url: picked.info.url, selector: picked.info.selector, rect: picked.info.rect, note });
@@ -1037,7 +1217,7 @@ export function ServerBrowser({
                     <Button size="sm" onClick={() => send({ t: 'getdownload', id: d.id })} tip={tr('Save the file on this device')}>
                       {tr('Save')}
                     </Button>
-                    <Button variant="primary" size="sm" disabled={!taskId || dlSent.has(d.id)} onClick={() => void sendDownload(d)} tip={tr(taskId ? 'Tell this task’s agent where the file is' : 'Open a task first')}>
+                    <Button variant="primary" size="sm" disabled={!taskId || dlSent.has(d.id)} onClick={() => void sendDownload(d)} tip={tr(taskId ? 'Tell this chat’s agent where the file is' : 'Open a chat first')}>
                       {tr(dlSent.has(d.id) ? 'Sent' : 'Send to agent')}
                     </Button>
                   </>
@@ -1091,8 +1271,9 @@ export function ServerBrowser({
               <Dot tone="info" />
               <strong>{tr('You have the browser.')}</strong>
               <span className="bp-takeover-sub">{tr('Agents wait.')}</span>
-              <input
+              <Input
                 value={handNote}
+                aria-label={tr('Note for the agent')}
                 placeholder={tr('Note for the agent (optional): e.g. I signed in')}
                 onChange={(e) => setHandNote(e.target.value)}
                 onKeyDown={(e) => {
@@ -1102,7 +1283,7 @@ export function ServerBrowser({
                   }
                 }}
               />
-              <Button variant="primary" size="sm" onClick={handBack} tip={tr("The agents go on; your note goes to the agent's task")}>
+              <Button variant="primary" size="sm" onClick={handBack} tip={tr("The agents go on; your note goes to the agent's chat")}>
                 {tr('Hand back')}
               </Button>
             </div>
@@ -1115,11 +1296,11 @@ export function ServerBrowser({
               <span className="bp-pinlist">
                 {pagePins.map((p) => (
                   <span key={p.id} className="bp-pin" title={p.note || tr('(no note)')}>
-                    <b>{p.n}</b>
+                    <Count size="step" className="bp-pin-number">{p.n}</Count>
                     <span className="bp-pin-note">{p.note || tr('(no note)')}</span>
-                    <button type="button" aria-label={tr('Pin {n} is fixed', { n: p.n })} data-tip={tr('Fixed: remove this pin')} onClick={() => send({ t: 'unpin', id: p.id })}>
-                      ✓
-                    </button>
+                    <IconButton size="sm" label={tr('Pin {n} is fixed', { n: p.n })} tip={tr('Fixed: remove this pin')} onClick={() => send({ t: 'unpin', id: p.id })}>
+                      <I.check />
+                    </IconButton>
                   </span>
                 ))}
               </span>
@@ -1137,7 +1318,7 @@ export function ServerBrowser({
               <Button size="sm" onClick={() => setNotes([])}>
                 {tr('Clear')}
               </Button>
-              <Button variant="primary" size="sm" onClick={() => void sendNotes(notes)} disabled={!taskId} tip={tr(taskId ? 'Send them to this task’s agent · ⌘↵' : 'Open a task first')}>
+              <Button variant="primary" size="sm" onClick={() => void sendNotes(notes)} disabled={!taskId} tip={tr(taskId ? 'Send them to this chat’s agent · ⌘↵' : 'Open a chat first')}>
                 {tr('Send to agent')}
               </Button>
             </div>
@@ -1146,8 +1327,9 @@ export function ServerBrowser({
       </div>
       <div className="bp-status">
         {error && framed ? <Notice tone="danger" inline as="span">{error}</Notice> : <span>{error ? tr('Not connected') : state && !state.running ? tr('The server browser is not running.') : state?.title || tr(status)}</span>}
-        <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.')}</span>
+        <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Dreamshift.')}</span>
       </div>
+      {marking && <AreaSelect target={stage.current} onDone={shootArea} onCancel={() => setMarking(false)} />}
     </aside>
   );
 }
@@ -1164,31 +1346,6 @@ export function toolLabel(tool: string | undefined): string {
   return words[name] ? t(words[name]) : name ? name.replace(/_/g, ' ') : t('using this browser');
 }
 
-/** Addresses this task visited (newest first), for the address bar's suggestions. */
-const HISTORY_KEY = 'browserHistory';
-function taskHistory(task: string | null): string[] {
-  try {
-    const all = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as Record<string, string[]>;
-    return task ? all[task] ?? [] : [];
-  } catch {
-    return [];
-  }
-}
-function rememberUrl(task: string | null, url: string) {
-  if (!task || !/^https?:/.test(url)) return;
-  try {
-    const all = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as Record<string, string[]>;
-    const list = [url, ...(all[task] ?? []).filter((u) => u !== url)].slice(0, 30);
-    all[task] = list;
-    // Keep the 40 most recent tasks.
-    const keys = Object.keys(all);
-    for (const k of keys.slice(0, Math.max(0, keys.length - 40))) if (k !== task) delete all[k];
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(all));
-  } catch {
-    // storage full or off: no suggestions
-  }
-}
-
 /** The tab's sign-in lock: open while the login is empty, closed once filled. */
 function LockIcon({ open }: { open: boolean }) {
   return (
@@ -1200,6 +1357,8 @@ function LockIcon({ open }: { open: boolean }) {
 }
 type Pin = { id: number; task: string; url: string; selector: string; note: string; n: number };
 type Download = { id: string; name: string; url: string; task?: string; at: number; state: 'progress' | 'done' | 'canceled'; received: number; total: number; path?: string };
+/** "1 cookie" or "{n} cookies" (Send login to server: a site, its cookie names, the button). */
+const cookiesText = (n: number) => (n === 1 ? t('1 cookie') : t('{n} cookies', { n }));
 const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : bytes(d.received));
 function bytes(n: number): string {
   return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
@@ -1220,7 +1379,29 @@ type Step = { id: number; task: string; tool: string; at: number; url: string; t
 type AgentCursor = { kind: string; x?: number; y?: number; text?: string; task?: string | null };
 
 type PickInfo = { url: string; title: string; name: string; selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; viewport: { w: number; h: number } };
-type Picked = { info: PickInfo; shot: string | null; at: { x: number; y: number } };
+type Picked = { info: PickInfo; shot: string | null; at: { x: number; y: number }; sent?: PagePick };
+
+/** A server browser pick as the reply box's element (picker.ts's shape), for its "Elements picked" block. */
+export function pagePick(info: PickInfo): PagePick {
+  const m = /^([a-z0-9-]+)(?:#([^.\s]+))?((?:\.[^.\s]+)*)/i.exec(info.name) ?? [];
+  const rect = { x: info.rect.x, y: info.rect.y, width: info.rect.w, height: info.rect.h };
+  return {
+    url: info.url,
+    title: info.title,
+    tag: (m[1] ?? 'element').toLowerCase(),
+    ...(m[2] ? { id: m[2] } : {}),
+    classes: (m[3] ?? '').split('.').filter(Boolean),
+    selector: info.selector,
+    path: info.selector,
+    text: info.text,
+    html: info.html,
+    rect,
+    visible: null,
+    viewport: { width: info.viewport.w, height: info.viewport.h },
+    dpr: 1,
+    styles: {},
+  };
+}
 type PickNote = Picked & { note: string };
 
 /** The message for the agent: per element where it is, what it shows, and what the person wants changed. */
@@ -1262,11 +1443,12 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
           {picked.info.text && <span>{picked.info.text.slice(0, 80)}</span>}
         </div>
       </div>
-      <textarea
+      <Textarea
         autoFocus
         rows={3}
+        aria-label={tr('What should change here?')}
         value={note}
-        placeholder={tr('What should change here?')}
+        placeholder={picked.sent ? tr('In the chat. What should change here? (optional)') : tr('What should change here?')}
         onChange={(e) => setNote(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
@@ -1276,10 +1458,21 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
           } else if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             e.stopPropagation();
-            onAdd(note, (e.metaKey || e.ctrlKey) && canSend);
+            onAdd(note, !picked.sent && (e.metaKey || e.ctrlKey) && canSend);
           }
         }}
       />
+      {picked.sent ? (
+        <div className="bp-pickrow">
+          <Button size="sm" onClick={onCancel} tip={tr('Close; the element stays in the chat · esc')}>
+            {tr('Close')}
+          </Button>
+          <span className="spacer" />
+          <Button variant="primary" size="sm" disabled={!note.trim()} onClick={() => onAdd(note, false)} tip={tr('Add the comment · ↵')}>
+            {tr('Add the comment')}
+          </Button>
+        </div>
+      ) : (
       <div className="bp-pickrow">
         <Button size="sm" onClick={onCancel}>
           {tr('Cancel')}
@@ -1288,15 +1481,16 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
         <Button size="sm" onClick={() => onAdd(note, false)} tip={tr('Add it; pick more, then send them together · ↵')}>
           {tr('Add')}
         </Button>
-        <Button variant="primary" size="sm" disabled={!canSend} onClick={() => onAdd(note, true)} tip={tr(canSend ? 'Send to this task’s agent now · ⌘↵' : 'Open a task first')}>
+        <Button variant="primary" size="sm" disabled={!canSend} onClick={() => onAdd(note, true)} tip={tr(canSend ? 'Send to this chat’s agent now · ⌘↵' : 'Open a chat first')}>
           {tr('Send')}
         </Button>
       </div>
+      )}
     </div>
   );
 }
 
-/** Mac: the Taskdesk Chrome profile, "Send login to server" and sharing it with the server's agents. */
+/** Mac: the Dreamshift Chrome profile, "Send login to server" and sharing it with the server's agents. */
 export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
   const tr = useT();
   const [st, setSt] = useState<MacBrowserStatus | null>(null);
@@ -1356,39 +1550,39 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           }
         }}
       >
-        <h2>{tr('Taskdesk Chrome and the server')}</h2>
+        <h2>{tr('Agent browser')}</h2>
         <p className="hint">
           {tr('A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server.')}
         </p>
         <div className="fields">
-          <label>
-            {tr('Server (Taskdesk over Tailscale)')}
-            <input value={server} placeholder="https://myserver.tail0000.ts.net" onChange={(e) => setServer(e.target.value)} onBlur={() => server !== st?.server && quiet(() => api.macBrowserSettings({ server }))} />
-          </label>
+          <div className="field">
+            <Label htmlFor="mb-server">{tr('Server')}</Label>
+            <Input id="mb-server" value={server} placeholder={st?.appServer ? tr('The server the desktop app shows') : 'https://myserver.example.com'} onChange={(e) => setServer(e.target.value)} onBlur={() => server !== st?.server && quiet(() => api.macBrowserSettings({ server }))} />
+          </div>
         </div>
         <div className="row">
-          <Button size="sm" disabled={busy} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
-            {tr(st?.running ? 'Show the Taskdesk Chrome' : 'Open the Taskdesk Chrome')}
+          <Button size="sm" disabled={busy || !st} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
+            {tr(st?.running ? 'Show the Dreamshift Chrome' : 'Open the Dreamshift Chrome')}
           </Button>
-          <span className="hint">{tr(st?.running ? 'Running' : 'Not running')}</span>
+          {st ? <span className="hint">{tr(st.running ? 'Running' : 'Not running')}</span> : <Skeleton className="set-skel-val" />}
         </div>
         {st?.running && (
           <>
             <div className="fields">
-              <label>
-                {tr('Site to send')}
-                <input list="td-sites" value={site} placeholder="stripe.com" onChange={(e) => setSite(e.target.value.trim())} />
+              <div className="field">
+                <Label htmlFor="mb-site">{tr('Site to send')}</Label>
+                <Input id="mb-site" list="td-sites" value={site} placeholder="stripe.com" onChange={(e) => setSite(e.target.value.trim())} />
                 <datalist id="td-sites">
                   {sites.map((s) => (
-                    <option key={s.site} value={s.site}>{tr('{n} cookies', { n: s.cookies })}</option>
+                    <option key={s.site} value={s.site}>{cookiesText(s.cookies)}</option>
                   ))}
                 </datalist>
-              </label>
+              </div>
             </div>
             {blocked && <Notice tone="danger" inline>{blocked}</Notice>}
             {names && !blocked && (
               <div className="hint">
-                {names.length ? `${tr('{n} cookies', { n: names.length })}: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : tr('No cookies for this site in the Taskdesk Chrome.')} {tr('Values are never shown or logged.')}
+                {names.length ? `${cookiesText(names.length)}: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : tr('No cookies for this site in the Dreamshift Chrome.')} {tr('Values are never shown or logged.')}
               </div>
             )}
             <div className="row">
@@ -1398,28 +1592,30 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 onClick={() =>
                   void run(async () => {
                     const r = await api.macBrowserSend(site);
-                    onDone(tr(r.check?.signedOut ? 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.' : 'Sent {n} cookies for {site} to the server.', { n: r.cookies, site: r.site }));
+                    onDone(r.cookies === 1
+                      ? tr(r.check?.signedOut ? 'Sent 1 cookie for {site} to the server, but the site still shows a sign-in page there.' : 'Sent 1 cookie for {site} to the server.', { site: r.site })
+                      : tr(r.check?.signedOut ? 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.' : 'Sent {n} cookies for {site} to the server.', { n: r.cookies, site: r.site }));
                   })
                 }
               >
-                {tr('Send login to server')}{names?.length ? ` (${tr('{n} cookies', { n: names.length })})` : ''}
+                {tr('Send login to server')}{names?.length ? ` (${cookiesText(names.length)})` : ''}
               </Button>
             </div>
           </>
         )}
         <h2>{tr('Share with the server’s agents')}</h2>
-        <p className="hint">{tr('Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.')}</p>
+        <p className="hint">{tr('Off by default. While on, agents on the server can use this Dreamshift Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.')}</p>
         <div className="fields">
-          <label>
-            {tr('SSH to the server as')}
+          <div className="field">
+            <Label htmlFor="mb-ssh">{tr('SSH to the server as')}</Label>
             {/* i18n-ignore */}
-            <input value={ssh} placeholder="taskdesk@myserver" onChange={(e) => setSsh(e.target.value)} onBlur={() => ssh !== st?.ssh && quiet(() => api.macBrowserSettings({ ssh }))} />
-          </label>
+            <Input id="mb-ssh" value={ssh} placeholder="taskdesk@myserver" onChange={(e) => setSsh(e.target.value)} onBlur={() => ssh !== st?.ssh && quiet(() => api.macBrowserSettings({ ssh }))} />
+          </div>
         </div>
         <div className="row">
           <Button
             variant={st?.share.on ? 'primary' : 'outline'} size="sm"
-            disabled={!ssh}
+            disabled={!ssh || !st}
             onClick={() => {
               const on = !st?.share.on;
               setSt((x) => (x ? { ...x, share: { ...x.share, on, error: null } } : x));
@@ -1428,7 +1624,8 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           >
             {tr(st?.share.on ? 'Stop sharing' : 'Share with the server')}
           </Button>
-          <span className="hint">{st?.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st?.share.error ?? tr('Off')}</span>
+          {/* Not "Off" before the state is read: sharing may well be on. */}
+          {!st ? <Skeleton className="set-skel-val" /> : <span className="hint">{st.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st.share.error ?? tr('Off')}</span>}
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">

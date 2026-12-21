@@ -65,7 +65,7 @@ Effects are estimates for this setup. "Quality" is the effect on the result, not
 
 ### `taskdesk handoff --brief`
 
-Prints the first message for a fresh coordinator session, the same text every time: coordinator mode, the handoff file, `taskdesk status`, `taskdesk agents`, the working folder and the repos from the status page. `--command` prints it as one shell line (`cd … && claude '…'`), `--open` runs that in a new Terminal window.
+Prints the first message for a fresh coordinator session, the same text every time: coordinator mode, the handoff file, `taskdesk status`, `taskdesk agents`, the working folder and the repos from the status page. `--command` prints it as one shell line (`cd … && claude '…'`). On macOS, `--open` runs that command in a new Terminal window. On other platforms, `--open` prints the command with instructions to run it manually and exits with an error.
 
 ### A coordinator preset
 
@@ -87,7 +87,7 @@ Not covered: claude.ai connectors (strict mode turns those off), plugin MCP serv
 
 ### `taskdesk doctor`, "Token budget"
 
-CLAUDE.md with its imports and MEMORY.md (lines, KB, a warning above 200 lines / 25 KB), the MCP servers on and off, whether `status-reminder` and `pre-compact` are on, the auto-compact setting, and a check of the last sessions: a session that went more than 10 points past the threshold without compacting is listed, because the override was probably ignored there.
+CLAUDE.md with its imports (`@path` anywhere in the text, as Claude Code reads them, none in code) and MEMORY.md (lines, KB, a warning above 200 lines / 25 KB), the MCP servers on and off, whether `status-reminder` and `pre-compact` are on, the auto-compact setting, and a check of the last sessions: a session that went more than 10 points past the threshold without compacting is listed, because the override was probably ignored there.
 
 ### Settings
 

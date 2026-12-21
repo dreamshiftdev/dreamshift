@@ -5,7 +5,7 @@
 // On the Mac the session is the person's own Claude Code: their ~/.claude (instructions, settings, skills, hooks,
 // memory, MCP servers such as the Cua Driver), their Chrome with Claude in Chrome, their files, Keychain and logins.
 // From the server it gets the task's Claude account (a token in the spawn message, never on disk there), the
-// Taskdesk tools, and its folder: the same path below the home folder as on the server.
+// Dreamshift tools, and its folder: the same path below the home folder as on the server.
 //
 // Only the task's owner can put it there: an agent's use_place shows them a card first (routes/tasks.ts).
 import { execFile } from 'node:child_process';
@@ -16,29 +16,53 @@ import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sd
 import { DATA_DIR } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { personHome } from './authz.ts';
+import { uploadMayGo, writeUnique } from './routes/media.ts';
 import { runAs } from './runas.ts';
 import { type Place, type PlaceStatus, httpsOrigin, setMacPlaces, sq } from './places.ts';
-import { execOnMac, macCanSpawn, macStatus, spawnOnMac } from './macchannel.ts';
+import { execOnMac, macCanSpawn, macStatusOf, sameComputer, spawnOnMac } from './macchannel.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { taskVoiceFiles } from './voice.ts';
+import { type Provider, engineOf } from './providers.ts';
+import { notReadyOn } from './agentready.ts';
 
 /** The id of "my Mac" in every person's list of places (each person sees only their own). */
 export const MAC_PLACE = 'my-mac';
 
 export function macPlace(person: string | null): Place | null {
-  const st = macStatus(person);
+  const st = macStatusOf(person);
   if (!st.paired) return null;
   // A computer that runs commands only (Windows) is no place for task sessions.
   if (st.online && !macCanSpawn(person)) return null;
-  return { id: MAC_PLACE, name: st.host ?? st.paired.name, mac: true };
+  return { id: MAC_PLACE, name: st.label, mac: true };
+}
+
+/** Why `p`'s agent cannot run on the person's computer now (not installed or signed in there, as the computer said in
+ *  its stats, agentready.ts), in one line; null when it can, or the computer is offline or did not say. */
+export function macAgentProblem(p: Provider, person: string | null): string | null {
+  const st = macStatusOf(person);
+  if (!st.online) return null;
+  return notReadyOn(engineOf(p), p.agent, p.name, st.paired ? st.label : 'your computer', st.info);
+}
+
+/** The place a device of the Dreamshift network is, when it is the person's own computer that runs tasks (the same machine
+ *  under its network name), else null. Clients show such a computer once, as that place (docs/mesh.md "Devices").
+ *  The same node first: a computer that pairs over the Dreamshift network is paired under its node id, the id the
+ *  network lists it by; its paired name (the computer's own host name) and its network name may differ. */
+export function placeOfDevice(person: string | null, deviceName: string, deviceId?: string): string | null {
+  const place = macPlace(person);
+  if (!place) return null;
+  const st = macStatusOf(person);
+  if (!st.paired) return null;
+  if (deviceId && st.paired.id === deviceId) return MAC_PLACE;
+  return sameComputer({ name: st.paired.name, hostName: st.paired.hostName ?? st.host ?? undefined }, { name: deviceName }) ? MAC_PLACE : null;
 }
 
 export function macPlaceStatus(p: Place, person: string | null): PlaceStatus {
-  const st = macStatus(person);
+  const st = macStatusOf(person);
   const now = Date.now();
-  if (!st.online) return { ok: false, error: `${p.name} is offline. Open Taskdesk on it (it connects by itself while the computer is awake).`, checkedAt: now };
+  if (!st.online) return { ok: false, error: `${p.name} is offline. Open Dreamshift on it (it connects by itself while the computer is awake).`, checkedAt: now };
   const i = st.info;
-  return { ok: true, memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, load: i?.load, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, git: true, checkedAt: now };
+  return { ok: true, memTotalMb: i?.memTotalMb, memAvailableMb: i?.memAvailableMb, cpus: i?.cpus, load: i?.load, cpuPct: i?.cpuPct, diskFree: i?.diskFree, diskTotal: i?.diskTotal, git: true, checkedAt: i?.statsAt ?? 0 };
 }
 
 /** The server folder's home: the owner's Linux user (multiplayer), else the service's. */
@@ -49,7 +73,7 @@ const serverHome = (person: string | null) => {
 
 /** The folder on the Mac for a task folder on the server: the same path below the home folder (else the Mac's home). */
 export function macCwd(person: string | null, serverCwd: string): string {
-  const home = macStatus(person).info?.home;
+  const home = macStatusOf(person).info?.home;
   if (!home) throw new Error('The computer is not connected.');
   const rel = path.relative(serverHome(person), serverCwd);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return home;
@@ -100,13 +124,13 @@ export async function prepareMacFolder(person: string | null, taskId: string, se
   const origin = httpsOrigin(await serverOrigin(person, serverCwd));
   if (!origin) {
     const r = await execOnMac(person, { script: `mkdir -p ${sq(dir)}`, cwd: '~', taskId, label: `mkdir ${dir}` });
-    if (r.code !== 0) throw new Error(`Could not create ${dir} on the Mac: ${r.err.trim()}`);
-    log(`Created the empty folder ${dir} on the Mac (it was not there).`);
+    if (r.code !== 0) throw new Error(`Could not create ${dir} on your computer: ${r.err.trim()}`);
+    log(`Created the empty folder ${dir} on your computer (it was not there).`);
     return dir;
   }
-  log(`Cloning ${origin} into ${dir} on the Mac…`);
+  log(`Cloning ${origin} into ${dir} on your computer…`);
   const r = await execOnMac(person, { script: macCloneScript(origin, dir), cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000 });
-  if (r.code !== 0) throw new Error(`Could not clone ${origin} on the Mac: ${r.err.trim().slice(0, 300)}${/authentication|token|password/i.test(r.err) ? ' (sign in again to git on that computer: run `gh auth login` there, or remove the old github.com entry from its git credential store)' : ''}`);
+  if (r.code !== 0) throw new Error(`Could not clone ${origin} on your computer: ${r.err.trim().slice(0, 300)}${/authentication|token|password/i.test(r.err) ? ' (sign in again to git on that computer: run `gh auth login` there, or remove the old github.com entry from its git credential store)' : ''}`);
   return dir;
 }
 
@@ -114,7 +138,7 @@ export async function prepareMacFolder(person: string | null, taskId: string, se
 const FORWARD = /^(ANTHROPIC_MODEL|CLAUDE_CODE_(?!OAUTH_TOKEN$)[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL)$/;
 
 /** spawnClaudeCodeProcess for the SDK: the session runs on the Mac, its stdin/stdout come over the channel. */
-export function macSpawner(person: string | null, taskId: string, cwd: string, token: string | null, apiKey: string | null = null) {
+export function macSpawner(person: string | null, taskId: string, cwd: string, token: string | null, apiKey: string | null = null, onStderr?: (d: string) => void) {
   return (o: SpawnOptions): SpawnedProcess => {
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(o.env)) if (v != null && FORWARD.test(k)) env[k] = String(v);
@@ -125,6 +149,8 @@ export function macSpawner(person: string | null, taskId: string, cwd: string, t
     // The SDK reads stdout only: stderr must be read too (else it piles up here).
     p.stderr.on('data', (d: Buffer) => {
       const t = d.toString();
+      // The SDK keeps no stderr of a process it did not spawn: the turn adds it to a bare exit (stderrtail.ts).
+      onStderr?.(t);
       if (/error/i.test(t)) console.error(`[${taskId}@my-mac] ${t.trim().slice(0, 500)}`);
     });
     if (o.signal) {
@@ -144,9 +170,7 @@ export async function fetchMacFiles(person: string | null, files: string[], task
       if (!f.startsWith('/')) return f;
       const r = await execOnMac(person, { script: `cat -- ${sq(f)}`, cwd: '~', taskId, label: `copy ${f} for a card`, timeoutMs: 120_000, maxBytes: 300 << 20 });
       if (r.code !== 0) return f;
-      const to = path.join(dir, `${Date.now().toString(36)}-${path.basename(f)}`);
-      fs.writeFileSync(to, r.out);
-      return to;
+      return writeUnique(dir, `${Date.now().toString(36)}-${path.basename(f)}`, r.out);
     }),
   );
 }
@@ -156,11 +180,11 @@ export async function fetchMacFiles(person: string | null, files: string[], task
  * each one the message names is copied to the Mac's ~/tmp/taskdesk-uploads and the message points there. A file that
  * cannot be copied keeps its path (the agent then says it cannot read it).
  */
-export async function sendUploadsToMac(person: string | null, taskId: string, message: string): Promise<string> {
+export async function sendUploadsToMac(person: string | null, taskId: string, message: string, writers: readonly (string | null | undefined)[] = [person]): Promise<string> {
   const root = path.join(DATA_DIR, 'uploads') + path.sep;
-  const isFile = (p: string) => path.resolve(p).startsWith(root) && !!fs.statSync(p, { throwIfNoEntry: false })?.isFile();
+  const isFile = (p: string) => path.resolve(p).startsWith(root) && !!fs.statSync(p, { throwIfNoEntry: false })?.isFile() && uploadMayGo(p, writers);
   const files = [...uploadPaths(message, root, isFile), ...taskVoiceFiles(message, taskId)];
-  const home = macStatus(person).info?.home;
+  const home = macStatusOf(person).info?.home;
   if (!files.length || !home) return message;
   let out = message;
   for (const from of files) {

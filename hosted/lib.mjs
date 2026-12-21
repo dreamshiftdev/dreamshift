@@ -1,5 +1,5 @@
-// Taskdesk hosted pilot (docs/hosted.md): the pure parts of the provisioner (hosted/provision.mjs). One private server per
-// customer, running the unchanged open-source install: bootstrap.sh with the Taskdesk network, the update timer on the
+// Dreamshift hosted pilot (docs/hosted.md): the pure parts of the provisioner (hosted/provision.mjs). One private server per
+// customer, running the unchanged open-source install: bootstrap.sh with the Dreamshift network, the update timer on the
 // stable channel and memory limits. The customer owns their data: we keep no key, password, backup or copy of it
 // (docs/hosted.md). No network calls here: provider adapters take an injected `http(method, path, body)`, so the tests (hosted/provision.test.mjs) run them against a fake.
 //
@@ -77,7 +77,7 @@ const indent = (text, n = 6) =>
 
 /**
  * The server's user data: the same cloud-config as deploy/cloud-init.yaml, plus the setup token (so we never SSH in:
- * the join code comes back sealed through the setup relay), memory limits and the stable update channel. The
+ * the invite link comes back sealed through the setup relay), memory limits and the stable update channel. The
  * provider's metadata service, where the user data stays, answers only root on the server (taskdesk-metadata-guard),
  * and the token ends when the first device joins.
  */
@@ -90,7 +90,7 @@ export function userData({ claim, channel = 'stable', owner = null, installUrl =
   const files = [['/root/.taskdesk-bootstrap.env', env.join('\n') + '\n']];
   return [
     '#cloud-config',
-    '# Taskdesk hosted server (docs/hosted.md). Same install as deploy/cloud-init.yaml.',
+    '# Dreamshift hosted server (docs/hosted.md). Same install as deploy/cloud-init.yaml.',
     'write_files:',
     ...files.flatMap(([path, content]) => [`  - path: ${path}`, "    permissions: '0600'", '    owner: root:root', '    content: |', indent(content.replace(/\n$/, ''))]),
     // No root password and no password SSH: providers (Contabo) set a root password of their own, which would give the
@@ -179,9 +179,6 @@ export const hetzner = {
     const p = PLANS[plan].hetzner;
     const r = await http('POST', '/servers', { name, server_type: p.type, image: 'ubuntu-24.04', location: 'nbg1', user_data: ud, ssh_keys: sshKeys.map(Number), labels: { taskdesk: 'hosted' } });
     return { id: String(r.server.id), eur: p.eur + p.setupEur };
-  },
-  async reinstall() {
-    throw new Error('Hetzner has no warm pool (servers are ready in a minute): create a new one');
   },
   async get(http, id) {
     const s = (await http('GET', `/servers/${id}`)).server;

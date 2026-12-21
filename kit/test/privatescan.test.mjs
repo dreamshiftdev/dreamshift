@@ -8,7 +8,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { check, published } from '../hooks/private-scan.mjs'
-import { candidates, cleanMessage, denyLine, loadConfig, parseDenylist, parseDiff, scanDiff, scanText } from '../lib/privatescan.mjs'
+import { candidates, cleanMessage, denyLine, harmlessIp, loadConfig, mask, parseDenylist, parseDiff, scanDiff, scanText } from '../lib/privatescan.mjs'
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CLI = path.join(KIT, 'lib', 'privatescan.mjs')
@@ -51,7 +51,7 @@ test('lets placeholders and public addresses through', () => {
   for (const ok of [
     'write to alice@example.com or bob@example.org',
     'git@github.com:owner/repo.git and 12345+bot@users.noreply.github.com',
-    'Report it to security@taskdesk.dev',
+    'Report it to security@dreamshift.dev',
     'tailscale ip 100.64.0.5, DNS 100.100.100.100',
     'docs at 192.0.2.10, 198.51.100.7 and 203.0.113.9; dns 1.1.1.1; local 127.0.0.1 and 10.0.0.2',
     'https://host.tailXXXX.ts.net and box.tailnet.ts.net',
@@ -78,6 +78,33 @@ test('the denylist holds only hashes and matches parts of tokens and word pairs'
   assert.deepEqual(rules('Thanks, Zed Quorn!'), ['private-denylist'])
   assert.deepEqual(rules('Zed alone is fine'), [])
   assert.deepEqual(rules(j('x ', 'zzz-unknown')), [])
+})
+
+test('the denylist matches names with accents and names of up to three words', () => {
+  const NAME = j('Zoë ', 'Quornström')
+  const DOMAIN = j('quornström', '-gmbh.de')
+  const d = parseDenylist([denyLine(NAME, 'person'), denyLine(DOMAIN, 'company'), denyLine('Anna Maria Quorn', 'person'), denyLine('Jürgen', 'person')].join('\n'))
+  const r = text => scanText(text, { config, deny: d }).map(f => f.rule)
+  assert.deepEqual(r(`Thanks, ${NAME}!`), ['private-denylist'])
+  assert.deepEqual(r(`Thanks, ${NAME.toUpperCase()}!`), ['private-denylist'])
+  assert.deepEqual(r(`Thanks, ${NAME.normalize('NFD')}!`), ['private-denylist']) // "e" + combining accent, as macOS file names have it
+  assert.deepEqual(r(`see https://${DOMAIN}/x`), ['private-denylist'])
+  assert.deepEqual(r('Signed: Anna  Maria Quorn'), ['private-denylist'])
+  assert.deepEqual(r('Hallo Jürgen,'), ['private-denylist'])
+  assert.deepEqual(r('Zoë alone is fine, so is Anna Maria'), [])
+})
+
+test('a diff of a file whose name git quotes is read under its real name', () => {
+  // git writes docs/café.md as "b/docs/caf\303\251.md" (core.quotePath).
+  const diff = ['diff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"', '--- /dev/null', '+++ "b/docs/caf\\303\\251.md"', '@@ -0,0 +1 @@', `+mail ${STAFF_EMAIL}`].join('\n')
+  assert.deepEqual([...parseDiff(diff).keys()], ['docs/café.md'])
+  const tab = ['diff --git "a/a\\tb.txt" "b/a\\tb.txt"', '+++ "b/a\\tb.txt"', '@@ -0,0 +1 @@', '+x'].join('\n')
+  assert.deepEqual([...parseDiff(tab).keys()], ['a\tb.txt'])
+  assert.deepEqual(scanDiff(diff, { config: { ...config, ignore: ['docs/**'] }, deny: null }), [])
+  // An added line that starts with "++ " is a line, not a new file.
+  const plus = ['diff --git a/x.md b/x.md', '+++ b/x.md', '@@ -0,0 +1,2 @@', '+++ not a header', '+two'].join('\n')
+  assert.deepEqual([...parseDiff(plus).keys()], ['x.md'])
+  assert.deepEqual([...parseDiff(plus).get('x.md').values()], ['++ not a header', 'two'])
 })
 
 test('a diff is checked on its added lines only', () => {
@@ -110,6 +137,7 @@ test('the Claude hook checks commit messages, PR texts and branch names in opted
   const dir = repo()
   const env = { TASKDESK_PRIVATE_DENYLIST: path.join(dir, 'none.txt') }
   assert.ok(check(bash(`git commit -m "Fix login for ${STAFF_EMAIL}"`, dir), env).length)
+  assert.ok(check(bash(`git commit -am "Fix login for ${STAFF_EMAIL}"`, dir), env).length)
   assert.ok(check(bash(`git commit -m "$(cat <<'EOF'\nFix\n\nseen on ${FAKE_TS_IP}\nEOF\n)"`, dir), env).length)
   assert.ok(check(bash(`gh pr create --title "Fix" --body "Call ${PHONE}"`, dir), env).length)
   const dl = path.join(dir, 'deny.txt')
@@ -164,6 +192,18 @@ test('a Co-authored-by trailer is not scanned either: a squash merge adds one pe
   assert.equal(cleanMessage(msg).includes('alice@'), false)
 })
 
+test('CLI ci: a commit message line that starts with "#" is scanned, it is part of the commit', () => {
+  const dir = repo()
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: dir, encoding: 'utf8' }).trim()
+  g('commit', '-q', '--allow-empty', '-m', 'base')
+  const base = g('rev-parse', 'HEAD')
+  g('commit', '-q', '--allow-empty', '-m', 'Fix', '-m', `# Seen at ${FAKE_TS_IP}`)
+  const env = { ...process.env, TASKDESK_PRIVATE_DENYLIST: path.join(dir, 'none.txt'), BASE_SHA: base, HEAD_SHA: g('rev-parse', 'HEAD') }
+  const r = spawnSync(process.execPath, [CLI, 'ci'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /commit messages: 1 finding/)
+})
+
 test('CLI staged: a merge reports only lines new against both parents', () => {
   const dir = repo()
   const env = { ...process.env, TASKDESK_PRIVATE_DENYLIST: path.join(dir, 'none.txt') }
@@ -186,4 +226,23 @@ test('CLI staged: a merge reports only lines new against both parents', () => {
   assert.equal(r.status, 1)
   assert.match(r.stderr, /c\.txt:1/)
   assert.doesNotMatch(r.stderr, /a\.txt/)
+})
+
+test('harmlessIp: private, special and well-known addresses are harmless', () => {
+  for (const ip of ['10.0.0.5', '172.16.0.1', '172.31.255.1', '192.168.1.1', '127.0.0.1', '169.254.1.1', '192.0.2.1', '198.51.100.9', '203.0.113.7', '192.0.0.1', '192.0.0.170', '192.31.196.1', '192.52.193.1', '192.175.48.1', '198.18.0.1', '198.19.0.1', '224.0.0.1', '255.255.255.255', '8.8.8.8', '1.1.1.1', '8.8.4.4'])
+    assert.equal(harmlessIp(ip), true, ip)
+})
+
+test('harmlessIp: public addresses and the CGNAT range are not', () => {
+  // Joined at run time, like FAKE_PUBLIC_IP above, so this file stays clean for the scanner.
+  for (const ip of [j('172.', '15.0.1'), j('172.', '32.0.1'), j('198.', '20.0.1'), j('223.', '0.0.1'), j('100.', '63.0.1'), j('100.', '64.0.1'), j('100.', '127.0.1'), j('100.', '128.0.1'), j('192.', '0.1.1'), j('192.', '31.197.1'), j('192.', '52.194.1'), j('192.', '175.49.1'), j('1.', '2.3.4')])
+    assert.equal(harmlessIp(ip), false, ip)
+})
+
+test('mask: short values hide fully, longer ones keep two characters', () => {
+  assert.equal(mask(''), '****')
+  assert.equal(mask('abcd'), '****')
+  assert.equal(mask('abcde'), 'ab***')
+  assert.equal(mask('abcdefghij'), 'ab********')
+  assert.equal(mask('abcdefghijklmno'), 'ab********')
 })

@@ -9,18 +9,40 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO_KEY, REPO_FILES } from './desktop-linux.mjs';
+import { REPO_KEY, REPO_FILES, archNames, sums } from './desktop-linux.mjs';
 import { packageStanza, releaseText, aptRepo, fingerprints } from './linux-repo.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const deploy = (f) => fs.readFileSync(path.join(root, 'deploy', 'linux', f), 'utf8');
 const has = (cmd) => spawnSync('sh', ['-c', `command -v ${cmd}`]).status === 0;
 
+test('archNames maps Node architecture names to Debian, RPM and AppImage names', () => {
+  assert.deepEqual(archNames('arm64'), { deb: 'arm64', rpm: 'aarch64', appimage: 'aarch64' });
+  assert.deepEqual(archNames('x64'), { deb: 'amd64', rpm: 'x86_64', appimage: 'x86_64' });
+});
+
+test('sums returns SHA256SUMS lines with each digest and basename', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sums-'));
+  try {
+    const appImage = path.join(dir, 'Taskdesk.AppImage');
+    const deb = path.join(dir, 'taskdesk_amd64.deb');
+    const appImageBytes = Buffer.from('AppImage test contents\n');
+    const debBytes = Buffer.from('deb test contents\n');
+    fs.writeFileSync(appImage, appImageBytes);
+    fs.writeFileSync(deb, debBytes);
+    const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+    assert.equal(sums([appImage, deb]), `${digest(appImageBytes)}  Taskdesk.AppImage\n${digest(debBytes)}  taskdesk_amd64.deb\n`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the repository files point at the key and the places the release publishes to', () => {
   const sources = deploy('taskdesk.sources');
   const debKey = REPO_FILES.deb.find((f) => f.from === 'taskdesk.asc').to;
   assert.match(sources, new RegExp(`^Signed-By: ${debKey}$`, 'm'));
-  assert.match(sources, /^URIs: https:\/\/github\.com\/taskdeskdev\/taskdesk\/releases\/download\/$/m);
+  assert.match(sources, /^URIs: https:\/\/github\.com\/dreamshiftdev\/dreamshift\/releases\/download\/$/m);
   assert.match(sources, /^Suites: desktop\/$/m);
   const repo = deploy('taskdesk.repo');
   const rpmKey = REPO_FILES.rpm.find((f) => f.from === 'taskdesk.asc').to;

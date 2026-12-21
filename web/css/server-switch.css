@@ -1,0 +1,4 @@
+/* server-switch: the saved servers (ServerSwitch.tsx, .claude/rules/multi-server.md). */
+/* The browser's Add server… */
+.srv-add form { display: flex; flex-direction: column; gap: 12px; }
+.srv-add-error { margin: -4px 0 0; color: var(--danger); font-size: var(--fs-sm); }

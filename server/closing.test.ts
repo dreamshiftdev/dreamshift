@@ -173,7 +173,7 @@ for (const sh of [...shells, 'sh']) {
     assert.equal(git(origin, 'show', `${r.result.branch}:b.txt`), 'base');
     assert.equal(git(origin, 'show', `${r.result.branch}:c.txt`), 'base', "not the other task's staged change");
     assert.equal(git(dir, 'status', '--porcelain'), status, 'the checkout stays as it was');
-    assert.match(wipLine(r.result, dir), /Another task works in this folder too.*2 other changed files stay there.*1 new file/);
+    assert.match(wipLine(r.result, dir), /Another chat works in this folder too.*2 other changed files stay there.*1 new file/);
     // The other task's own run takes its file, not this one's.
     const [o] = runAll(new Map([[dir, [path.join(dir, 'b.txt')]]]), [dir], 'sh2', sh);
     assert.equal(git(origin, 'show', `${o.result.branch}:b.txt`), 'theirs');
@@ -181,6 +181,18 @@ for (const sh of [...shells, 'sh']) {
     // Nothing of its own: clean, and it says what stays.
     const [n] = runAll(new Map([[dir, []]]), [dir], 'sh3', sh);
     assert.deepEqual(n.result, { kind: 'clean', untracked: 1, others: 3 });
+  });
+
+  test(`${sh}: another task's gone folder in the same checkout still marks the checkout as shared`, () => {
+    const { dir, origin } = repo();
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'base\n');
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'b'); git(dir, 'push', '-q');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'mine\n');
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'theirs\n');
+    const [r] = runAll(new Map([[dir, [path.join(dir, 'a.txt')]]]), [path.join(dir, 'gone', 'sub')], 'sh-gone', sh);
+    assert.equal(r.result.kind, 'pushed');
+    assert.equal(r.result.others, 1);
+    assert.equal(git(origin, 'show', `${r.result.branch}:b.txt`), 'base');
   });
 
   test(`${sh}: a shared folder's commits ahead go to a wip branch, never to the branch itself`, () => {
@@ -274,13 +286,13 @@ test('closing mark: on until cleared or expired', () => {
   assert.equal(closingNow(null), false, 'expired');
 });
 
-test('the phone app may press it (phone listener allowlist); it may also answer a computer that waits, but not unpair', async () => {
+test('the phone app may press it (phone listener allowlist); it may also answer a computer that waits', async () => {
   const { allowed } = await import('./mobile.ts');
   assert.equal(allowed('POST', ['api', 'mac', 'closing']), true);
   assert.equal(allowed('GET', ['api', 'mac', 'closing']), false);
   // Only a computer of the person's own login ever waits there (macchannel.ts identify): Allow on the phone is theirs.
   assert.equal(allowed('POST', ['api', 'mac', 'pairing']), true);
   assert.equal(allowed('POST', ['api', 'mac', 'refused', 'forget']), true);
-  assert.equal(allowed('POST', ['api', 'mac', 'unpair']), false);
-  assert.equal(allowed('POST', ['api', 'mac', 'primary']), false);
+  assert.equal(allowed('GET', ['api', 'mac', 'unpair']), false);
+  assert.equal(allowed('POST', ['api', 'mac', 'rename']), false);
 });

@@ -34,3 +34,37 @@ export function echoesCard(message: string, cards: string[]): boolean {
     return shared / mw.length >= 0.8;
   });
 }
+
+/** What a turn has shown so far, for repeatsAfterCard. `earlier`: the agent's own chat texts of this turn. */
+export type TurnSoFar = {
+  ask: { question: string; context?: string } | null;
+  done: { summary: string } | null;
+  /** Texts held back cards already said (questionOnlyDone). */
+  said?: string[];
+  earlier?: string[];
+  lastText: string;
+};
+
+/** True when a chat text that comes after a card of this turn only says again what the turn showed already: the
+ *  card's text, or the answer the agent wrote before the card (#1491: Claude Code asks for visible text after the
+ *  last tool call, so after ask_user or report_done the agent often writes the answer a second time). Without a card
+ *  in this turn nothing counts as a repeat here; a text with new content after a card still shows. */
+export function repeatsAfterCard(message: string, turn: TurnSoFar): boolean {
+  const cards = [...cardTexts(turn.ask, turn.done), ...(turn.said ?? [])];
+  if (!cards.length) return false;
+  if (message.trim() && message.trim() === turn.lastText.trim()) return true;
+  if (echoesCard(message, [...cards, ...(turn.earlier ?? [])])) return true;
+  return !!turn.said?.length && restatesHeld(message, [...turn.said, ...(turn.earlier ?? [])]);
+}
+
+/** After a done card held back by questionOnlyDone the agent was told its answer is the whole reply and to end its
+ *  turn (#3002), yet some models write the answer once more in a pointer ("The answer is above: 22:39 in Tokyo").
+ *  Such a text counts as a repeat when it is short, brings no number the answer did not have, and at least 40 % of
+ *  its words are the answer's. */
+function restatesHeld(message: string, said: string[]): boolean {
+  const mw = words(message);
+  if (!mw.length || mw.length > 60) return false;
+  const sw = new Set(said.flatMap(words));
+  if (mw.some((w) => /\d/.test(w) && !sw.has(w))) return false;
+  return mw.filter((w) => sw.has(w)).length / mw.length >= 0.4;
+}

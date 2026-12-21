@@ -5,20 +5,21 @@
 #   sudo ./scripts/server/secure.sh check            # read the state and every open port, change nothing
 #   sudo ./scripts/server/secure.sh apply            # harden.sh: firewall, automatic security updates, SSH keys
 #                                                    # only, fail2ban while SSH is public; then the port check
-#   sudo ./scripts/server/secure.sh apply-close-ssh  # the same, and SSH only over the tailnet (Tailscale only)
+#   sudo ./scripts/server/secure.sh apply-close-ssh  # the same, and SSH only over the Dreamshift network
 #   sudo ./scripts/server/secure.sh undo             # open public SSH again
-#   sudo ./scripts/server/secure.sh confirm          # you got in over the tailnet: keep public SSH closed
+#   sudo ./scripts/server/secure.sh confirm          # you got in over the Dreamshift network: keep public SSH closed
 #   sudo ./scripts/server/secure.sh revert           # the lock-out guard's timer: open public SSH again unless a
-#                                                    # tailnet login came in (never from the app)
+#                                                    # Dreamshift network login came in (never from the app)
 #   sudo ./scripts/server/secure.sh --from-request DATA  # the word the service left in DATA/security/request
 #
 # Safe to run again; it reuses harden.sh (which refuses whatever would lock you out). Closing public SSH:
-# - only on the tailnet, and only when a private way in works first (harden.sh --lockdown: Tailscale up and Tailscale
-#   SSH on, or sshd on all addresses). The Taskdesk network (docs/mesh.md) has no SSH path of its own (its node runs in
-#   userspace and forwards only the web UI), so there SSH stays public with keys only and fail2ban, and the run says so.
+# - only over the Dreamshift network (the only private network, TAS-298), and only when that way in works first
+#   (harden.sh --lockdown: mesh node up, TCP 22 served to 127.0.0.1:22, and sshd listening). A system tailscaled this
+#   machine runs for anything else changes nothing.
 # - a backup of the firewall rules right before closing (/var/lib/taskdesk-security/ufw-backup), and a timer
 #   (taskdesk-security-revert, 10 minutes) that restores that backup and opens public SSH again, unless a real SSH
-#   login from the tailnet (100.64.0.0/10 in sshd's journal) came in after closing, or the person confirmed (`confirm`).
+#   login from the Dreamshift network (127.0.0.1/::1: the userspace mesh node's TCP serve hands it to sshd) came
+#   in after closing, or the person confirmed (`confirm`).
 #   A check that only sees the way in still up proves nothing about logging in, so it never disarms the timer.
 # The result for the app: /var/lib/taskdesk-security/status.json (server/serversecurity.ts reads it).
 set -euo pipefail
@@ -59,17 +60,28 @@ install -d -m 0755 "$STATE_DIR"
 exec 9>"$STATE_DIR/lock"
 flock -w 600 9 || die "another run did not end within 10 minutes"
 
+# The Dreamshift network is set up: bootstrap.sh wrote mesh into /etc/taskdesk/network, or mesh.sh put
+# TASKDESK_MESH_CONTROL into the env file. Else there is no private network (none).
 network() {
   if [ "$(head -1 /etc/taskdesk/network 2>/dev/null)" = mesh ]; then echo mesh
-  elif have tailscale && tailscale ip -4 >/dev/null 2>&1; then echo tailscale
+  elif grep -q '^TASKDESK_MESH_CONTROL=' /etc/taskdesk/env 2>/dev/null; then echo mesh
   else echo none; fi
 }
-locked() { [ -f /etc/taskdesk/harden/locked-down ]; }
+LOCKED_FILE="${TASKDESK_LOCKED_FILE:-/etc/taskdesk/harden/locked-down}"
+locked() { [ -f "$LOCKED_FILE" ]; }
+
 ssh_state() {
   if ! have ss || ! ss -Hltn 'sport = :22' 2>/dev/null | grep -q .; then
-    if have tailscale && [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = true ]; then echo private; else echo none; fi
+    echo none
   elif locked; then echo private
   else echo public; fi
+}
+# harden.sh leaves SSH as it was, passwords included, when no account here has a key (Dreamshift network).
+keys_only() {
+  # Ubuntu 24.04 starts sshd per connection (ssh.socket): /run/sshd may be missing, and sshd -T fails without it.
+  # Pass -C connection values so Match blocks (e.g. Match LocalPort or Match Address in sshd_config.d) do not make sshd -T exit 255.
+  [ -d /run/sshd ] || install -d -m 0755 /run/sshd 2>/dev/null || true
+  [ "$(sshd -T -C user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22 2>/dev/null | sed -n 's/^passwordauthentication //p')" = no ]
 }
 hardened() { [ -f "$STATE_DIR/hardened" ] && echo 1 || echo 0; }
 revert_at() { cat "$STATE_DIR/revert-at" 2>/dev/null || echo 0; }
@@ -90,14 +102,14 @@ backup_firewall() {
   [ -d /etc/ufw ] || return 0
   rm -rf "$STATE_DIR/ufw-backup.new"
   cp -a /etc/ufw "$STATE_DIR/ufw-backup.new"
-  [ -f /etc/taskdesk/harden/locked-down ] && touch "$STATE_DIR/ufw-backup.new/.was-locked-down"
+  [ -f "$LOCKED_FILE" ] && touch "$STATE_DIR/ufw-backup.new/.was-locked-down"
   rm -rf "$STATE_DIR/ufw-backup"
   mv "$STATE_DIR/ufw-backup.new" "$STATE_DIR/ufw-backup"
   chmod 0700 "$STATE_DIR/ufw-backup"
 }
 
 # A timer that runs `revert` in 10 minutes: public SSH opens again (and the firewall backup comes back) unless a login
-# over the tailnet came in by then, or the person confirmed. A failed earlier run of the unit would block the name.
+# over the Dreamshift network came in by then, or the person confirmed. A failed earlier run of the unit would block the name.
 arm_revert() {
   date +%s >"$STATE_DIR/locked-at"
   systemd_up || return 0
@@ -111,14 +123,14 @@ disarm_revert() {
   if systemd_up; then systemctl stop "$REVERT_UNIT.timer" >/dev/null 2>&1 || true; fi
   rm -f "$STATE_DIR/revert-at" "$STATE_DIR/locked-at"
 }
-# A real SSH login from the tailnet (100.64.0.0/10) since public SSH was closed, in sshd's journal. Tailscale SSH does
-# not go through sshd: there the person confirms in the app.
-tailnet_login() {
+# A real SSH login over the Dreamshift network since public SSH was closed, in sshd's journal: from 127.0.0.1 or ::1 (the
+# userspace mesh node forwards TCP 22 to 127.0.0.1:22).
+private_login() {
   local since
   since="$(cat "$STATE_DIR/locked-at" 2>/dev/null)" || return 1
   [ -n "$since" ] && have journalctl || return 1
   journalctl -q -o cat --since "@$since" -u ssh -u sshd 2>/dev/null \
-    | grep -Eq 'Accepted [a-z/-]+ for [^ ]+ from 100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+ '
+    | grep -Eq 'Accepted [a-z/-]+ for [^ ]+ from (127\.0\.0\.1|::1) '
 }
 # Back to before closing: public SSH open, the firewall rules from the backup taken right before.
 open_again() {
@@ -133,11 +145,13 @@ open_again() {
     rm -rf "$STATE_DIR/ufw-backup"
   fi
 }
-# The way in still works: Tailscale up, and Tailscale SSH or sshd listening on all addresses (so the tailnet address).
+# The way in still works: the Dreamshift network node up with TCP 22 served to 127.0.0.1:22 and sshd listening.
+MESH_SOCK=/run/taskdesk-mesh/tailscaled.sock
 private_way_in() {
-  have tailscale && tailscale ip -4 >/dev/null 2>&1 || return 1
-  [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = true ] && return 0
-  ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]):22$'
+  [ "$(network)" = mesh ] || return 1
+  have tailscale && [ -S "$MESH_SOCK" ] && tailscale --socket="$MESH_SOCK" ip -4 >/dev/null 2>&1 || return 1
+  [ -n "$(tailscale --socket="$MESH_SOCK" serve status --json 2>/dev/null | jq -r '.TCP["22"].TCPForward // empty' 2>/dev/null)" ] || return 1
+  ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]|127\.0\.0\.1|\[::1\]):22$'
 }
 
 case "$ACTION" in
@@ -155,7 +169,7 @@ case "$ACTION" in
     if [ -f "$STATE_DIR/revert-at" ]; then
       disarm_revert
       rm -rf "$STATE_DIR/ufw-backup"
-      out="$(status "done" "Confirmed: SSH only over the tailnet stays")"
+      out="$(status "done" "Confirmed: SSH only over the Dreamshift network stays")"
     else
       out="$(status "done" "Nothing to confirm")"
     fi
@@ -163,28 +177,32 @@ case "$ACTION" in
     ;;
   revert)
     [ -f "$STATE_DIR/revert-at" ] || exit 0
-    if tailnet_login; then
+    if private_login; then
       disarm_revert
       rm -rf "$STATE_DIR/ufw-backup"
-      out="$(status "done" "SSH only over the tailnet: a login over the tailnet came in, so it stays")"
+      out="$(status "done" "SSH only over the Dreamshift network: a login over it came in, so it stays")"
     else
       disarm_revert
       open_again || fail "the lock-out guard could not open public SSH again (journalctl -u taskdesk-security-revert)"
-      out="$(status reverted "No login over the tailnet within 10 minutes: public SSH is open again and the firewall as before")"
+      out="$(status reverted "No login over the Dreamshift network within 10 minutes: public SSH is open again and the firewall as before")"
     fi
     ok "$out"
     ;;
   apply | apply-close-ssh)
     "$HERE/harden.sh" || fail "harden.sh failed; nothing was closed (journalctl -u taskdesk-security)"
     touch "$STATE_DIR/hardened"
-    msg="Firewall on, automatic security updates on, SSH keys only"
+    msg="Firewall on, automatic security updates on"
+    if keys_only; then msg="$msg, SSH keys only"
+    else msg="$msg; SSH still takes passwords: no account here has an SSH key, add yours to /root/.ssh/authorized_keys and harden the server again"; fi
     if [ "$ACTION" = apply-close-ssh ]; then
-      case "$(network)" in
-        tailscale)
+      net="$(network)"
+      case "$net" in
+        mesh)
+          net_label="the Dreamshift network"
           if locked; then
-            msg="$msg; SSH already only over the tailnet"
+            msg="$msg; SSH already only over $net_label"
           else
-            private_way_in || fail "$msg; public SSH stays open: no SSH over the tailnet yet (tailscale up --ssh)"
+            private_way_in || fail "$msg; public SSH stays open: SSH over the Dreamshift network is not ready yet (run scripts/server/mesh.sh)"
             backup_firewall
             arm_revert || fail "$msg; public SSH stays open: the lock-out guard's timer did not start"
             if ! "$HERE/harden.sh" --lockdown; then
@@ -193,19 +211,19 @@ case "$ACTION" in
               fail "$msg; closing public SSH failed, it stays open"
             fi
             if private_way_in; then
-              msg="$msg; SSH only over the tailnet now. Log in over the tailnet within 10 minutes (or confirm in the app), else public SSH opens again by itself"
+              msg="$msg; SSH only over $net_label now. Log in over $net_label within 10 minutes (or confirm in the app), else public SSH opens again by itself"
             else
-              msg="$msg; SSH closed, but the tailnet way in is down: public SSH opens again by itself in 10 minutes"
+              msg="$msg; SSH closed, but the private way in is down: public SSH opens again by itself in 10 minutes"
             fi
           fi
           ;;
-        mesh) msg="$msg; SSH stays public with keys only and fail2ban: the Taskdesk network has no SSH path of its own" ;;
-        *) msg="$msg; SSH stays public with keys only and fail2ban: no tailnet on this server" ;;
+        *) msg="$msg; SSH stays public with keys only and fail2ban: the Dreamshift network is not set up on this server" ;;
       esac
     elif locked; then
-      msg="$msg; SSH only over the tailnet"
+      if [ "$(network)" = mesh ]; then msg="$msg; SSH only over the Dreamshift network"
+      else msg="$msg; public SSH closed"; fi
     else
-      msg="$msg; SSH public with keys only and fail2ban"
+      msg="$msg; SSH public with fail2ban"
     fi
     out="$(status "done" "$msg")"
     ok "$msg"

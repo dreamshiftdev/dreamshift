@@ -4,8 +4,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PACKAGE_CLIENT, microsoftClient, ms365Pin } from '../lib/msclient.mjs'
+import { envOf } from '../lib/login.mjs'
+import { CONFIG_DIR } from '../lib/util.mjs'
 
-// A Taskdesk Cloud server's file (made up ids).
+// A Dreamshift Cloud server's file (made up ids).
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'msclient-'))
 const cloud = { phone: '00000000-0000-4000-8000-000000000001', desktop: '00000000-0000-4000-8000-000000000002' }
 fs.writeFileSync(path.join(dir, 'microsoft.json'), JSON.stringify(cloud))
@@ -17,7 +19,7 @@ const env = { MS365_MCP_TOKEN_CACHE_PATH: '/tmp/x/token-cache.json' }
 const noCache = { exists: () => false, base: on }
 const signedIn = { exists: () => true, base: on }
 
-test('no Microsoft app of Taskdesk in the repository (it belongs to its publisher)', () => {
+test('no Microsoft app of Dreamshift in the repository (it belongs to its publisher)', () => {
   assert.equal(fs.existsSync(new URL('../microsoft-client.json', import.meta.url)), false)
 })
 
@@ -45,4 +47,18 @@ test('ms365Pin: its own app, a protected connector and other recipes stay as the
   assert.equal(ms365Pin(open, { ...env, MS365_MCP_CLIENT_ID: 'mine' }, noCache), null)
   assert.equal(ms365Pin({ ...open, protected: { provider: 'microsoft' } }, env, noCache), null)
   assert.equal(ms365Pin({ recipe: 'google', env: {} }, {}, noCache), null)
+})
+
+test('ms365Pin and login envOf expand ${TASKDESK_KIT_HOME} to CONFIG_DIR', () => {
+  const tpl = '${TASKDESK_KIT_HOME}/ms365/token-cache.json'
+  const expected = `${CONFIG_DIR}/ms365/token-cache.json`
+  assert.equal(envOf({ env: { MS365_MCP_TOKEN_CACHE_PATH: tpl } }).MS365_MCP_TOKEN_CACHE_PATH, expected)
+  let checkedPath = null
+  const pinned = ms365Pin(
+    { recipe: 'ms365', env: { MS365_MCP_TOKEN_CACHE_PATH: tpl } },
+    { MS365_MCP_TOKEN_CACHE_PATH: tpl },
+    { base: on, exists: (p) => { checkedPath = p; return true } },
+  )
+  assert.equal(checkedPath, expected)
+  assert.equal(pinned, null)
 })

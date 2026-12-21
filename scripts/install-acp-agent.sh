@@ -7,7 +7,7 @@
 # when that version is there).
 # Run it from the root-owned deploy checkout, so the pin file it reads is the one root deploys (never a person's clone):
 #   sudo /opt/taskdesk-deploy/scripts/install-acp-agent.sh <agent>      e.g. kiro, opencode, cursor, gemini,
-#                                                                        github-copilot-cli, pi-acp, goose, qwen-code
+#                                                                        github-copilot-cli, grok-build, pi-acp, goose, qwen-code
 # Layout: /usr/local/lib/taskdesk-agents/<agent> is a link to .store/<agent>-<version>-<stamp>; a new version is built
 # next to it and the link is swapped in one rename (atomic), one install at a time (flock).
 # A newer version: change its entry in deploy/acp-agents.json (version, published, the archive and sha256 per target or
@@ -36,11 +36,13 @@ out("checked", j.checked); out("version", a.version); out("published", a.publish
 const b = a.binary?.[target];
 if (b) { out("archive", b.archive); out("sha256", b.sha256); }
 for (const p of a.npm ?? []) out("npm", `${p.package}@${p.version} ${p.integrity}`);
-for (const b of a.pathBins ?? []) out("pathbin", b);'
-declare -A PIN=()
+for (const b of a.pathBins ?? []) out("pathbin", b);
+for (const [n, v] of Object.entries(a.settings ?? {})) out("setting", `${n} ${JSON.stringify(v)}`);
+if (a.brotli) out("brotli", a.brotli);'
+declare -A PIN=() SETTINGS=()
 NPM=() PATHBINS=()
 while IFS=$'\t' read -r k v; do
-  case "$k" in npm) NPM+=("$v") ;; pathbin) PATHBINS+=("$v") ;; *) PIN[$k]=$v ;; esac
+  case "$k" in npm) NPM+=("$v") ;; pathbin) PATHBINS+=("$v") ;; setting) SETTINGS[${v%% *}]=${v#* } ;; *) PIN[$k]=$v ;; esac
 done < <(node -e "$read_pin" "$PINS" "$id" "$TARGET")
 
 version=${PIN[version]:-} cmd=${PIN[cmd]:-} published=${PIN[published]:-} checked=${PIN[checked]:-}
@@ -56,6 +58,7 @@ age=$(( ($(date -u -d "$today" +%s) - $(date -u -d "$published" +%s)) / 86400 ))
 # npm: every package and every dependency as it was 3 days before the pin was checked.
 cutoff=$(date -u -d "$checked - 3 days" +%FT00:00:00Z)
 for b in "${PATHBINS[@]}"; do [[ $b =~ ^[A-Za-z0-9._-]{1,40}$ && $b != .* ]] || { echo "$id: bad pathBins entry" >&2; exit 1; }; done
+for s in "${!SETTINGS[@]}"; do [[ $s =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]{0,59}\.json$ ]] || { echo "$id: bad settings file name" >&2; exit 1; }; done
 
 # One install at a time (two would swap the same link).
 mkdir -p "$ROOTLIB"
@@ -64,7 +67,9 @@ exec 9>>"$ROOTLIB/.install.lock"
 flock -w 900 9 || { echo "another install-acp-agent.sh runs: try again later" >&2; exit 1; }
 
 LIB=$ROOTLIB/$id
-if [ -x "$LIB/$cmd" ] && [ "$(cat "$LIB/.version" 2>/dev/null)" = "$version" ] && { [ "$asroot" = 0 ] || [ "$(stat -c %U "$LIB/$cmd")" = root ]; }; then
+# The same version with the same settings files: nothing to do (an install from before a settings file is made again).
+same_settings() { local s; for s in "${!SETTINGS[@]}"; do [ "$(cat "$LIB/$s" 2>/dev/null)" = "${SETTINGS[$s]}" ] || return 1; done; }
+if [ -x "$LIB/$cmd" ] && [ "$(cat "$LIB/.version" 2>/dev/null)" = "$version" ] && same_settings && { [ "$asroot" = 0 ] || [ "$(stat -c %U "$LIB/$cmd")" = root ]; }; then
   echo "$id $version"
   exit 0
 fi
@@ -76,7 +81,7 @@ mkdir -p "$new"
 
 if [ -n "${PIN[archive]:-}" ]; then
   url=${PIN[archive]} sum=${PIN[sha256]:-}
-  [[ $url =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9._~/?=\&%+-]+$ ]] || { echo "$id: bad archive address" >&2; exit 1; }
+  [[ $url =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9._~/?=\&%+@-]+$ ]] || { echo "$id: bad archive address" >&2; exit 1; }
   [[ $sum =~ ^[0-9a-f]{64}$ ]] || { echo "$id: no sha256 pinned for $TARGET" >&2; exit 1; }
   curl -fsSL --proto '=https' --max-time 1800 "$url" -o "$tmp/download"
   echo "$sum  $tmp/download" | sha256sum -c --quiet -
@@ -91,6 +96,18 @@ if [ -n "${PIN[archive]:-}" ]; then
     # A plain binary (Muse): the file itself.
     *) install -m 0755 "$tmp/download" "$new/$cmd" ;;
   esac
+  # A brotli-compressed command in the archive (npm platform packages like Grok's): unpacked to cmd (node's zlib).
+  if [ -n "${PIN[brotli]:-}" ]; then
+    br=${PIN[brotli]}
+    [[ $br =~ ^[A-Za-z0-9._/-]{1,120}$ && $br != *..* && $br != /* ]] || { echo "$id: bad brotli path in the pin file" >&2; exit 1; }
+    # Its real path (no folder of it a link out of the install) before anything reads or deletes it.
+    brr=$(readlink -f -- "$new/$br") && [[ $brr == "$(readlink -f -- "$new")"/* ]] || { echo "$id: $br points out of the install" >&2; exit 1; }
+    [ -f "$brr" ] && [ ! -L "$new/$br" ] || { echo "$id: $br is not in the archive" >&2; exit 1; }
+    [ ! -e "$new/$cmd" ] || { echo "$id: $cmd is in the archive already" >&2; exit 1; }
+    node -e 'const z=require("node:zlib"),f=require("node:fs");f.writeFileSync(process.argv[2],z.brotliDecompressSync(f.readFileSync(process.argv[1])),{mode:0o755,flag:"wx"})' "$brr" "$new/$cmd"
+    chmod 0755 "$new/$cmd"
+    rm -f -- "$brr"
+  fi
 elif [ "${#NPM[@]}" -gt 0 ]; then
   command -v npm >/dev/null || { echo "npm is missing" >&2; exit 1; }
   specs=()
@@ -128,6 +145,11 @@ if [ "${#PATHBINS[@]}" -gt 0 ]; then
   done
 fi
 echo "$version" >"$new/.version"
+# Settings files for the agent (the table's env names them; Gemini CLI's updater turns off only in a settings file).
+for s in "${!SETTINGS[@]}"; do
+  [ ! -e "$new/$s" ] && [ ! -L "$new/$s" ] || { echo "$id: $s is in what was installed already" >&2; exit 1; }
+  printf '%s\n' "${SETTINGS[$s]}" >"$new/$s"
+done
 if [ "$asroot" = 1 ]; then
   chown -R root:root "$new"
 fi
