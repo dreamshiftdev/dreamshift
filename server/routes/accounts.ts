@@ -356,6 +356,12 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
     if (parts[2] === 'add' && parts[3] && parts.length === 4) return json(res, 200, addAccountStatus(ctx, parts[3]));
     if (parts[2] === 'add' && parts[3] && parts[4] === 'code') return json(res, 200, await addAccountCodeAny(ctx, parts[3], String(body.code ?? '')));
     if (parts[2] === 'add' && parts[3] && parts[4] === 'cancel') return json(res, 200, addAccountCancel(ctx, parts[3]) ?? { ok: true });
+    // Changing who owns or shares an account, its usage cap, its check/probe, its env retirement or deleting it is the
+    // person's own click (like the provider routes above), even for an admin acting through a task's agent.
+    const accountAdmin = ['sharing', 'env-removed', 'cap', 'check', 'relogin', 'delete'].includes(parts[3] ?? '');
+    if (parts[2] && accountAdmin && (ctx.actor.kind !== 'person' || ctx.via)) {
+      return json(res, 403, { error: "Only a signed-in person can change Claude accounts here." });
+    }
     if (parts[2] && parts[3] === 'sharing') return json(res, 200, { ok: true, sharedWith: setAccountSharing(ctx, parts[2], body) });
     if (parts[2] && parts[3] === 'env-removed') {
       confirmEnvRemoved(ctx, parts[2]);
