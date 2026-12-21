@@ -85,6 +85,21 @@ test('archivePage: newest archived first, pages by a cursor without gaps or repe
   assert.deepEqual(archivePage(later, { before: p1.next, limit: 2 }).tasks.map((t) => t.id), ['a4', 'a1']);
 });
 
+test('archivePage follows the viewer view like archiveCounts: archived workflows and tasks offered to the viewer stay out', () => {
+  const list = [
+    task('job', { status: 'archived', archivedAt: 5, workflow: { jobs: [{}] } }),
+    task('offer', { status: 'archived', archivedAt: 4, owner: 'bob', ownerOffer: { to: 'ann', from: 'bob', at: 1 } }),
+    task('plain', { status: 'archived', archivedAt: 3 }),
+  ];
+  const page = archivePage(list, { person: 'ann' });
+  assert.deepEqual(page.tasks.map((t) => t.id), ['plain']);
+  assert.equal(page.total, 1);
+  assert.equal(page.total, archiveCounts(list as unknown as Parameters<typeof archiveCounts>[0], 'ann', false).total, 'page total matches the Archive tile');
+  assert.deepEqual(archivePage(list, { person: 'ann', q: 'job' }).tasks, [], 'archive search hides the archived workflow');
+  assert.deepEqual(archivePage(list, { person: 'ann', q: 'offer' }).tasks, [], 'archive search hides the task offered to the viewer');
+  assert.deepEqual(archivePage(list, { person: 'bob' }).tasks.map((t) => t.id), ['offer', 'plain'], 'the owner still sees their archived task');
+});
+
 test('archivePage: limits and search', () => {
   const list = Array.from({ length: 300 }, (_, i) => task(`t${i}`, { status: 'archived', archivedAt: i, title: i === 7 ? 'Fix the Login page' : 'Other' }));
   assert.equal(archivePage(list, {}).tasks.length, 50);
