@@ -117,15 +117,13 @@ test("an empty side chat takes its first message's start as its title, like a ne
 
 // Report back: a side chat an agent opened hands its done report to the main chat's agent, which goes on from there.
 const { reportToMain, REPORTS_PER_HOUR } = await import('./sidereport.ts');
+const { until } = await import('./testuntil.ts');
 const agentSide = async (mainId: string, title: string) => {
   const tool = dreamshiftTools(mainId, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'open_side_chat')!;
   await tool.handler({ title });
   return sides(mainId).find((t) => t.title === title)!;
 };
-const reportsIn = async (mainId: string) => {
-  await new Promise((r) => setTimeout(r, 50));
-  return store.getEvents(mainId).filter((e) => e.kind === 'user' && /reported done/.test((e as { text?: string }).text ?? ''));
-};
+const reportsIn = (mainId: string) => store.getEvents(mainId).filter((e) => e.kind === 'user' && /reported done/.test((e as { text?: string }).text ?? ''));
 
 test("a side chat the agent opened reports done to the main chat: its summary reaches the main chat's agent", async () => {
   const main = newTask();
@@ -136,7 +134,8 @@ test("a side chat the agent opened reports done to the main chat: its summary re
   const done = dreamshiftTools(side.id, () => outcome as never).find((t) => t.name === 'report_done')!;
   const r = await done.handler({ summary: 'Phase 2 merged into master-dev.' });
   assert.notEqual(r.isError, true);
-  const got = await reportsIn(main.id);
+  await until('the report in the main chat', () => reportsIn(main.id).length > 0);
+  const got = reportsIn(main.id);
   assert.equal(got.length, 1);
   assert.match((got[0] as { text: string }).text, /Phase 2: Fix[\s\S]*not a message from[\s\S]*Phase 2 merged into master-dev\./);
   assert.ok(store.getEvents(main.id).some((e) => e.kind === 'activity' && (e as { act?: string }).act === 'reply'));
@@ -152,7 +151,7 @@ test('a side chat the person opened stays quiet, and so does one whose main chat
   const side = await agentSide(other.id, 'later');
   store.updateTask(other.id, { status: 'archived' });
   assert.equal(reportToMain(side.id, 'done'), false);
-  assert.equal((await reportsIn(main.id)).length + (await reportsIn(other.id)).length, 0);
+  assert.equal(reportsIn(main.id).length + reportsIn(other.id).length, 0);
 });
 
 test('one side chat reports at most a few times an hour, so two chats never ping-pong for long', async () => {
