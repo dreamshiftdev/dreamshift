@@ -26,6 +26,10 @@ test('parseStatus: no file = not set up; odd values are dropped', () => {
   assert.deepEqual(parseStatus(JSON.stringify({ running: '$(rm -rf /)', channel: 'nightly', auto: 'yes', state: 'weird' })), { installed: true });
 });
 
+test('parseStatus keeps a long message whole at 400 characters', () => {
+  assert.equal(parseStatus(JSON.stringify({ state: 'failed', message: `${'x'.repeat(399)}\u{1F600}tail` })).message, 'x'.repeat(399));
+});
+
 test('parseStatus: while it waits, the working tasks and when it updates anyway', () => {
   const w = parseStatus(JSON.stringify({ state: 'waiting', working: 3, waitUntil: 1_800_000_600 }));
   assert.equal(w.working, 3);

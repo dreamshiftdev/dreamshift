@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, listTasks } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const STATUS_FILE = process.env.TASKDESK_UPDATE_STATUS ?? '/var/lib/taskdesk-update/status.json';
 export const REQUEST_DIR = path.join(DATA_DIR, 'update');
@@ -58,7 +59,7 @@ export function parseStatus(text: string | null): ServerUpdate {
   } catch {
     return { installed: true };
   }
-  const str = (v: unknown, max = 400) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
+  const str = (v: unknown, max = 400) => (typeof v === 'string' && v ? clip(v, max) : undefined);
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v * (v < 1e12 ? 1000 : 1) : undefined);
   const out: ServerUpdate = { installed: true };
   const running = str(raw.running, 40);
