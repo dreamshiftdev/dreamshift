@@ -2303,8 +2303,16 @@ export function register(router: Router) {
           const ev = getEvents(task.id).find((e) => e.id === body.eventId);
           if (!ev || ev.kind !== 'user') return json(res, 400, { error: 'No such message.' });
           if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
+          // The app picks the fork's id so it can show it at once: the same id again is the same request (a retry after a
+          // lost answer), never a second fork with a random id and a duplicated history. Another task's id is a conflict.
+          const wanted = typeof body.id === 'string' ? body.id : undefined;
+          const existing = wanted ? getTask(wanted) : undefined;
+          if (existing) {
+            const sameFork = existing.parentTaskId === task.id && existing.cwd === task.cwd && existing.prompt === task.prompt;
+            return sameFork ? json(res, 200, { ok: true, newTaskId: existing.id, text: ev.text }) : json(res, 409, { error: 'This chat id is taken.' });
+          }
           const session = await forkAt(task.id, ev.id);
-          const next = createTask({ id: typeof body.id === 'string' ? body.id : undefined, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: forkedTitle(task.title), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
+          const next = createTask({ id: wanted, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: forkedTitle(task.title), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
           copyEvents(task.id, next.id, ev.id);
           addEvent(next.id, { kind: 'status', text: `Forked from “${task.title}” before “${ev.text.split('\n')[0].slice(0, 80)}”.` });
           updateTask(next.id, {
