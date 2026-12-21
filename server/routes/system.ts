@@ -434,8 +434,9 @@ export function register(router: Router) {
     if (parts[1] === 'system' && method === 'GET' && parts.length === 2) return json(res, 200, DEMO ? DEMO_SYSTEM : await systemStatus());
     if (parts[1] === 'system' && parts[2] === 'fix' && method === 'POST') {
       // "Let an agent fix it": one task on this Mac, in the home folder. A click while that task is not archived opens it again.
-      // Multiplayer: the server's admin only, as their task in their home folder.
-      if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin can do this.' });
+      // Multiplayer: the server's admin only, as their task in their home folder; never an agent's call (also not an
+      // admin's task agent, which would start the privileged systemFix task without the person's click).
+      if (!isAdmin(ctx) || byAgent(ctx)) return json(res, 403, { error: 'Only an admin can do this.' });
       const me = ctxPerson(ctx)?.id;
       const open = listTasks().find((t) => t.systemFix && t.status !== 'archived' && (!me || t.owner === me));
       if (open) return json(res, 200, open);
