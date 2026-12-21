@@ -741,11 +741,15 @@ export function codexItems(dir, home = os.homedir()) {
       const title = /^# Task Group:\s*(.+)$/m.exec(block)?.[1]?.trim()
       if (!title) continue
       const scope = /^scope:\s*(.+)$/m.exec(block)?.[1]?.trim()
-      const cwd = /^applies_to:.*?cwd=([^;\s]+)/m.exec(block)?.[1]
+      // Up to the ; (or the next key=, or the line's end): a folder's name can hold spaces.
+      const cwd = /^applies_to:.*?cwd=([^;\r\n]+?)(?=\s+\w+=|\s*(?:;|$))/m.exec(block)?.[1]
+      const project = cwd && path.isAbsolute(cwd) ? homeRelative(cwd, home) : null
+      // What an import before that kept of such a folder (cut at the first space): importOthers puts those notes right.
+      const cut = project && /\s/.test(cwd) ? homeRelative(cwd.split(/\s/)[0], home) : null
       const body = block.replace(/^# Task Group:.*\n?/, '').replace(/^### rollout_summary_files[\s\S]*?(?=^#{1,3} |(?![\s\S]))/gm, '').trim()
       const sub = noteName(title)
       if (!sub) continue
-      items.push({ key: `${mem.src}#${title}`, name: `codex-${sub}`, ...(sub === slugOf(title) ? {} : { title }), type: 'project', description: scope || title, body, mtime: mem.mtime, project: cwd && path.isAbsolute(cwd) ? homeRelative(cwd, home) : null })
+      items.push({ key: `${mem.src}#${title}`, name: `codex-${sub}`, ...(sub === slugOf(title) ? {} : { title }), type: 'project', description: scope || title, body, mtime: mem.mtime, project, ...(cut ? { cut } : {}) })
     }
   }
   const profile = [sum && sectionOf(sum.text, 'User Profile'), mem && sectionOf(mem.text, 'User Profile')].filter(Boolean).join('\n')
@@ -795,7 +799,8 @@ export function antigravityItems(dir) {
 /**
  * Brings Codex's and Antigravity's own memories into the store, like importClaude: a new or changed item becomes or
  * updates its note, a note forgotten after the item last changed stays forgotten, a secret never comes in, and a note the
- * store has with a newer change wins. State in .imported.json under each item's key.
+ * store has with a newer change wins. State in .imported.json under each item's key. A note that stays as it is but was
+ * scoped to a folder cut at its first space (`cut`) gets the whole folder; the rest of the note is not touched.
  */
 export function importOthers({ home = os.homedir(), store = new Store(storeDir(home), home), env = process.env, now = Date.now(), tz = null } = {}) {
   const sources = [
@@ -810,6 +815,18 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
   const stones = store.tombstones()
   const lines = store.indexLines()
   let index = store.indexText()
+  const uncut = (it) => {
+    const p = path.join(store.dir, `${it.name}.md`)
+    if (!it.cut || !fs.existsSync(p)) return false
+    const text = fs.readFileSync(p, 'utf8')
+    const { meta } = parseNote(text)
+    if (meta.source !== 'codex' || meta.project !== it.cut) return false
+    // Just newer than the same note on the other side of a memory sync, so this one wins there; any real edit still does.
+    const mtime = Math.floor(fs.statSync(p).mtimeMs) + RESTORE_MARGIN_MS
+    writeAtomic(p, text.replace(/^(\s*project:).*$/m, (_, key) => `${key} ${yamlValue(it.project)}`), mtime)
+    res.updated.push(it.name)
+    return true
+  }
   for (const s of sources) {
     let items = []
     try {
@@ -823,7 +840,7 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
       const sha = sha1(`${it.name}\n${text}`)
       const key = `${s.source}:${it.key}`
       if (state[key] === sha) {
-        res.skipped++
+        if (!uncut(it)) res.skipped++
         continue
       }
       state[key] = sha
@@ -839,7 +856,7 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
       const dest = path.join(store.dir, fname)
       const have = fs.existsSync(dest) ? { text: fs.readFileSync(dest, 'utf8'), mtime: Math.floor(fs.statSync(dest).mtimeMs) } : null
       if (have && have.mtime >= it.mtime) {
-        res.skipped++
+        if (!uncut(it)) res.skipped++
         continue
       }
       if (have) {

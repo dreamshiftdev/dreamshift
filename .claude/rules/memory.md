@@ -25,3 +25,5 @@ The Settings › Memory list shows a note's `updated` day (YYYY-MM-DD) as that c
 An import that updates a note (`importClaude` or `importOthers`) also updates its index line in `MEMORY.md`, keeping the line's title and taking the note's new description (leaving hand-written lines without `[title](file.md)` as they are, like `Store.save`).
 
 A note read from disk loses a leading byte order mark first (`parseNote`), so an editor that writes one (some on Windows) does not hide the frontmatter: the note keeps its name, description and type.
+
+A Codex group's folder (`applies_to: cwd=…`, `codexItems`) goes up to the `;`, so a name with spaces stays whole. Imports before that cut it at the first space: `importOthers` gives such a note (`cut`) its whole folder, changes only its `project` line, and dates it `RESTORE_MARGIN_MS` later so a memory sync keeps the right one.
