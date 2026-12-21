@@ -7,6 +7,7 @@
  * move between them.
  */
 import { needsYou, type ViewTask } from './view.ts';
+import { isUnread, type Seeable } from './unread.ts';
 
 export type SideTask = ViewTask & { id: string; createdAt: number; sideOf?: string | null };
 
@@ -32,6 +33,18 @@ export function sideChatCounts(all: readonly SideTask[]) {
     if (t.status !== 'archived') count.open++;
   }
   return (main: SideTask) => counts.get(main.id)?.[main.status === 'archived' ? 'total' : 'open'] ?? 0;
+}
+
+/** Side chats that finished a turn the person has not read yet, per main task: the "N chats" badge marks them. Without
+ *  it a side chat that ended while the main chat still works left no trace on the row (rollUp keeps it in Working). */
+export function sideChatNews(all: readonly (SideTask & Seeable)[], who: string) {
+  const news = new Map<string, number>();
+  for (const t of all) {
+    if (!t.sideOf || t.status === 'archived' || t.busy || t.status === 'working') continue;
+    if (!(t.asking || t.pending) || !isUnread(t, who)) continue;
+    news.set(t.sideOf, (news.get(t.sideOf) ?? 0) + 1);
+  }
+  return (main: SideTask) => (main.status === 'archived' ? 0 : news.get(main.id) ?? 0);
 }
 
 /** The main task's row: it needs the person when one of its open side chats does, and works while one works. While

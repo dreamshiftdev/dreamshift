@@ -529,6 +529,8 @@ export const DE_APP: Record<string, string> = {
   'Priority': 'Priorität',
   'Bot': 'Bot',
   '{n} chats: open one with ⇧← / ⇧→': '{n} Chats: öffne einen mit ⇧← / ⇧→',
+  '1 side chat finished': '1 Nebenchat fertig',
+  '{n} side chats finished': '{n} Nebenchats fertig',
   '{n} chats': '{n} Chats',
   'Not reachable · click to reconnect': 'Nicht erreichbar · klicken zum Neuverbinden',
   'Update': 'Aktualisieren',
