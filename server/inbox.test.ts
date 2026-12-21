@@ -858,3 +858,9 @@ test('the Inbox manager runs on the model the person picks in Channels and style
   assert.equal(getTask(mgr.id)!.model, 'opus');
   await api('POST', '/api/inbox/auto', { model: '' });
 });
+
+test('a round line keeps a long subject whole at its 120-character limit', () => {
+  const line = manager.roundLine({ id: 't1', subject: `${'s'.repeat(119)}\u{1F600}tail`, people: ['Ann'], state: 'needs', source: 's' } as never, 'email');
+  assert.ok(line.includes(`"${'s'.repeat(119)}"`), line);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(line));
+});
