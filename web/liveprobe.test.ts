@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { check, fresh, IDLE_PING_MS, PONG_DEADLINE_MS, PROBE_DEADLINE_MS, pinged, received, SILENCE_MS } from './liveprobe.ts';
+import { check, fresh, IDLE_PING_MS, PONG_DEADLINE_MS, pinged, received, SILENCE_MS } from './liveprobe.ts';
 
 const known = (now: number) => received(pinged(fresh(now), now), now, 'pong');
 
@@ -34,18 +34,14 @@ test('an older service that ignores pings: only the old rule (50 s without a mes
   assert.equal(check(pinged(fresh(0), 0), 10 * SILENCE_MS), 'ok');
 });
 
-test('a probe asks at once with a shorter deadline, and never puts off a verdict', () => {
-  const p = pinged(known(0), 2000, true);
-  assert.equal(check(p, 2000 + PROBE_DEADLINE_MS), 'ok');
-  assert.equal(check(p, 2000 + PROBE_DEADLINE_MS + 1), 'dead');
-  // A ping waits since 10 s; a probe 8 s later keeps the ping's own deadline (20 s), not 8 + 6 = 24 s.
-  const ping = pinged(known(0), 10_000);
-  const later = pinged(ping, 18_000, true);
+test('a probe asks at once with the same deadline, and never puts off a verdict', () => {
+  const p = pinged(known(0), 2000);
+  assert.equal(check(p, 2000 + PONG_DEADLINE_MS), 'ok', 'a server busy for a few seconds is not dropped');
+  assert.equal(check(p, 2000 + PONG_DEADLINE_MS + 1), 'dead');
+  // A ping waits since 10 s; a probe 8 s later keeps the ping's own time (verdict at 20 s, not 28 s).
+  const later = pinged(pinged(known(0), 10_000), 18_000);
   assert.equal(later.pingAt, 10_000);
   assert.equal(check(later, 20_001), 'dead');
-  // A probe 1 s after a ping: the verdict comes at 1 + 6 s, before the ping's own 10 s.
-  const early = pinged(ping, 11_000, true);
-  assert.equal(check(early, 17_001), 'dead');
 });
 
 test('the dead connection is found within about 20 s of going quiet (was 50 s)', () => {

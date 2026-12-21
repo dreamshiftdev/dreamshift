@@ -200,3 +200,26 @@ test('a read on a connection found dead goes out again (abortStaleReads), at mos
     globalThis.fetch = realFetch;
   }
 });
+
+test('a read whose answer is already coming is not taken back when the live connection drops', async () => {
+  const { abortStaleReads } = await import('./api.ts');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  let push: ((s: string) => void) | null = null;
+  // Headers come at once, the body slowly (a big chat on a slow link).
+  globalThis.fetch = (async () => {
+    calls += 1;
+    const body = new ReadableStream<Uint8Array>({ start(c) { push = (s) => { c.enqueue(new TextEncoder().encode(s)); c.close(); }; } });
+    return new Response(body, { status: 200 });
+  }) as typeof fetch;
+  try {
+    const q = api.tasks();
+    await new Promise((r) => setTimeout(r, 20));
+    abortStaleReads();
+    push!('[]');
+    assert.deepEqual(await q, []);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

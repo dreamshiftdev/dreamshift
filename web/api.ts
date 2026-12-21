@@ -532,7 +532,7 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
     // A change (a send, an action) follows the request rule of every app (connection.ts): a try that got no answer goes
     // out again until its budget is spent, a keyed one in short tries. Only then it counts as not sent (LostError).
     if (method !== 'GET') return (await change(method, url, body, timeoutMs, key)) as T;
-    const started = Date.now();
+    let started = Date.now();
     let again = 0;
     for (;;) {
       // A read on the live connection's dead path (the window found it dead, App.tsx): taken back and asked again
@@ -548,6 +548,8 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
           body: body ? JSON.stringify(body) : undefined,
           signal: timeoutMs ? anySignal([stale.signal, AbortSignal.timeout(timeoutMs)]) : stale.signal,
         });
+        // An answer is coming: this read works, a drop of the live connection leaves it alone (its body may be big).
+        liveReads.delete(stale);
         data = await res.json().catch((e: unknown) => {
           if (stale.signal.aborted) throw e;
           return {};
@@ -556,6 +558,8 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
         if (stale.signal.aborted && again < 2) {
           again += 1;
           await reachableAgain();
+          // The wait for the connection is no time of the service's: its restart wait starts again.
+          started = Date.now();
           continue;
         }
         throw e;

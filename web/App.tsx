@@ -2815,15 +2815,15 @@ export function App() {
       abortStaleReads();
       lost();
     };
-    // Ask the service whether this connection still carries (`probe`: now, with the shorter deadline).
-    const ping = (isProbe = false) => {
+    // Ask the service whether this connection still carries.
+    const ping = () => {
       if (ws.readyState !== WebSocket.OPEN) return;
       try {
         ws.send(JSON.stringify({ type: "ping", id: ++pingId }));
       } catch {
         return drop();
       }
-      probe = pinged(probe, Date.now(), isProbe);
+      probe = pinged(probe, Date.now());
     };
     const now = () => {
       if (closed || ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) return;
@@ -2871,7 +2871,10 @@ export function App() {
       ws.onopen = () => {
         // Reached the service once: the desktop app stops waiting to show its start page (electron/connect.cjs afterLoad).
         document.documentElement.dataset.live = "1";
-        attempt = 0;
+        // The backoff starts over only once the service answered on this connection (onmessage): a connection that
+        // opens and is found dead again and again (a stalled service) waits longer each time, never 1 s in a loop.
+        // Reads started while the window was cut off may hang on the dead path too: they go out again now (api.ts).
+        if (since !== null) abortStaleReads();
         since = null;
         // One ping at once: a service that answers it is known to answer pings on this connection (liveprobe.ts).
         probe = freshProbe(Date.now());
@@ -2905,6 +2908,7 @@ export function App() {
         const msgs = Array.isArray(data) ? data : [data];
         const kind = msgs.some((m) => m?.type === "pong") ? "pong" : msgs.some((m) => m?.type === "hb") ? "hb" : undefined;
         probe = receivedProbe(probe, Date.now(), kind);
+        attempt = 0;
         for (const msg of msgs) onMessage(msg);
       };
       // A live message as the service sends it (JSON.parse gave `any` here before, too).
@@ -3087,19 +3091,19 @@ export function App() {
       if (ws.readyState === WebSocket.OPEN && document.visibilityState === "visible") loadTasks();
     }, RESYNC_MS);
     // The network came back or went (only a hint, navigator.onLine): connect, or ask the open connection at once.
-    const online = () => (ws.readyState === WebSocket.OPEN ? ping(true) : now());
-    const offline = () => ping(true);
+    const online = () => (ws.readyState === WebSocket.OPEN ? ping() : now());
+    const offline = () => ping();
     // Back in front (the desktop app after hours in the background, a laptop that woke up): ask the connection and
     // load again, or connect.
     const visible = () => {
       if (document.visibilityState !== "visible") return;
       if (ws.readyState === WebSocket.OPEN) {
-        ping(true);
+        ping();
         loadTasks();
       } else now();
     };
     // The window gets the focus, or a send got no answer (api.ts NO_ANSWER_EVENT): ask the connection at once.
-    const ask = () => ping(true);
+    const ask = () => ping();
     window.addEventListener("online", online);
     window.addEventListener("offline", offline);
     window.addEventListener("focus", ask);
