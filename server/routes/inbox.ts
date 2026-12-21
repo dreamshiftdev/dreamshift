@@ -429,14 +429,25 @@ export function register(router: Router) {
       }
       if (parts[2] === 'sources') {
         if (parts.length === 3 && method === 'POST') {
-          const { source, created } = addSource(person, await readBody(req));
+          const body = await readBody(req);
+          // The channel's level says how much the agents may send in the person's name (0 read only ... 3 sends
+          // replies itself): only the person changes it (also not by upserting the channel). An agent's new channel
+          // gets the default level, and the agent saves its style study through /style (by: agent), not by posing as
+          // the person's edit.
+          if (by === 'agent' && body.level !== undefined) return json(res, 403, { error: "Only the person changes a channel's level." });
+          const { source, created } = addSource(person, body);
           const studying = created && autoOf(person).on && (await study(person, source));
           // Its first messages come in at once when the person added it (an agent's channel waits for the next run).
           if (created && by !== 'agent') void syncPerson(person);
           return json(res, 200, { source: readInbox(person).sources.find((s) => s.id === source.id) ?? source, created, studying });
         }
         const id = parts[3];
-        if (parts.length === 4 && method === 'POST') return json(res, 200, updateSource(person, id, await readBody(req)));
+        if (parts.length === 4 && method === 'POST') {
+          const body = await readBody(req);
+          if (by === 'agent' && body.level !== undefined) return json(res, 403, { error: "Only the person changes a channel's level." });
+          if (by === 'agent' && body.style !== undefined) return json(res, 403, { error: "Only the person edits the writing style here; save the study through /style." });
+          return json(res, 200, updateSource(person, id, body));
+        }
         if (parts.length === 4 && method === 'DELETE') {
           removeSource(person, id);
           return json(res, 200, { ok: true });
