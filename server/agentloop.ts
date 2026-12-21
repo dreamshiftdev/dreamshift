@@ -565,7 +565,10 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
   },
 ];
 
-const cut = (s: string, max = OUT_MAX) => (s.length <= max ? s : `${s.slice(0, max / 2)}\n… [${s.length - max} characters cut] …\n${s.slice(-max / 2)}`);
+const cut = (s: string, max = OUT_MAX) => (s.length <= max ? s : `${clip(s, Math.floor(max / 2))}\n… [${s.length - max} characters cut] …\n${tailText(s, Math.ceil(max / 2))}`);
+
+/** Last n UTF-16 units, never starting on the second half of an emoji. */
+const tailText = (s: string, n: number) => (s.length <= n ? s : s.slice(-n).replace(/^[\uDC00-\uDFFF]/, ''));
 
 /** Leave room for the omission note and any error prefix so delivery to the model never cuts the command a second time. */
 function commandText(out: string, dropped: number, tail = ''): string {
@@ -575,7 +578,7 @@ function commandText(out: string, dropped: number, tail = ''): string {
   const note = (count: number) => `\n… [${count} characters cut] …\n`;
   const keep = Math.min(text.length, budget - note(dropped + text.length).length);
   const split = Math.ceil(keep / 2);
-  return text.slice(0, split) + note(dropped + text.length - keep) + text.slice(text.length - (keep - split)) + tail;
+  return clip(text, split) + note(dropped + text.length - keep) + tailText(text, keep - split) + tail;
 }
 const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
 
@@ -619,7 +622,7 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
       out += d;
       if (out.length > OUT_MAX * 4) {
         dropped += out.length - OUT_MAX * 3;
-        out = `${out.slice(0, OUT_MAX)}${out.slice(-OUT_MAX * 2)}`;
+        out = `${clip(out, OUT_MAX)}${tailText(out, OUT_MAX * 2)}`;
       }
     };
     child.stdout.setEncoding('utf8').on('data', add);
@@ -766,7 +769,7 @@ function asText(messages: Msg[], max: number): string {
     return `[${m.role === 'user' ? 'person' : m.role}] ${m.content}`;
   });
   let text = parts.join('\n\n');
-  if (text.length > max) text = `[… earlier part cut …]\n${text.slice(-max)}`;
+  if (text.length > max) text = `[… earlier part cut …]\n${tailText(text, max)}`;
   return text;
 }
 
@@ -842,7 +845,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   save();
   const ext = new Map((o.tools ?? []).map((t) => [t.name, t]));
   const builtins = o.builtins === false ? [] : BUILTINS;
-  const tools = [...builtins, ...(o.tools ?? [])].map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description.slice(0, 1024), parameters: t.parameters } }));
+  const tools = [...builtins, ...(o.tools ?? [])].map((t) => ({ type: 'function' as const, function: { name: t.name, description: clip(t.description, 1024), parameters: t.parameters } }));
   const builtinNames = new Set(builtins.map((t) => t.name));
   // The part of every call compaction cannot shrink: the system prompt and the tools.
   const fixed = Math.ceil((o.system.length + JSON.stringify(tools).length) / 4);

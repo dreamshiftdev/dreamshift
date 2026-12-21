@@ -401,6 +401,13 @@ test('Bash: a child started in the background does not hold the command; it keep
   assert.equal(slow.timedOut, true);
 });
 
+test('runCommand keeps long streaming output whole at its cuts', async () => {
+  const r = await runCommand(process.execPath, ['-e', "process.stdout.write('a' + '\u{1F680}'.repeat(65000))"], { cwd: dir, timeoutMs: 20_000 });
+  assert.equal(r.timedOut, false);
+  assert.ok(r.dropped > 0);
+  assert.doesNotMatch(r.out, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+});
+
 test('Stop ends a tool call that hangs', async () => {
   const s = await fakeServer([{ calls: [{ name: 'mcp__slow__wait', args: {} }] }, { text: 'never' }]);
   const ac = new AbortController();
