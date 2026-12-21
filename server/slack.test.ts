@@ -20,8 +20,12 @@ process.env.TASKDESK_MOBILE = '0';
 const BOT = 'xoxb-1111-2222-testtesttesttesttest'; // private-scan: allow fake test token
 // Fake test tokens, built from parts so secret scanners do not take them for real ones.
 const APP = ['xapp', '1', 'A0TEST', '3333', 'testtesttesttesttesttest'].join('-');
-const calls: { method: string; body: Record<string, string> }[] = [];
+const calls: { method: string; body: Record<string, string>; at: number }[] = [];
 let sock: WebSocket | null = null;
+// Rate limits: chat.postMessage number `tooManyAt` (counted from `posts = 0`) gets Slack's 429 with this Retry-After.
+let posts = 0;
+let tooManyAt = 0;
+let retryAfter = 1;
 const api = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => (raw += d));
@@ -29,8 +33,11 @@ const api = http.createServer((req, res) => {
     const method = (req.url ?? '').replace(/^\//, '');
     const token = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
     const body = Object.fromEntries(new URLSearchParams(raw)) as Record<string, string>;
-    calls.push({ method, body });
+    calls.push({ method, body, at: Date.now() });
     const send = (j: unknown) => res.end(JSON.stringify(j));
+    if (method === 'chat.postMessage' && ++posts === tooManyAt) {
+      return void res.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(retryAfter) }).end(JSON.stringify({ ok: false, error: 'ratelimited' }));
+    }
     if (method === 'gone') return void res.writeHead(404).end();
     if (method === 'upload-refused') return void res.writeHead(500).end();
     if (method === 'files.getUploadURLExternal') return send({ ok: true, upload_url: `http://127.0.0.1:${port}/upload-refused`, file_id: 'F0UP' });
@@ -118,6 +125,44 @@ test('buttons carry their card; Slack gets form fields, blocks as JSON', async (
       ['abc123:1', '1. Tea'],
       ['abc123:2', '2. Coffee'],
     ],
+  );
+});
+
+test('a part Slack refuses as ratelimited goes again after its Retry-After; the parts after it and the buttons still go out', async () => {
+  calls.length = 0;
+  posts = 0;
+  tooManyAt = 2;
+  retryAfter = 1;
+  try {
+    await sl.slackChannel.send(null, { parts: ['one', 'two', 'three'], media: [], choices: [{ label: 'Tea' }], card: 'c1' } as never);
+  } finally {
+    tooManyAt = 0;
+  }
+  const out = posted();
+  assert.deepEqual(
+    out.map((c) => c.body.text),
+    ['one', 'two', 'two', 'three'],
+  );
+  assert.ok(out[2].at - out[1].at >= 900, 'waited the Retry-After Slack asked for');
+  assert.ok(out[3].body.blocks, 'the last part still carries the buttons');
+});
+
+test('a ratelimited answer that asks for a longer wait than a send may hold the queue fails the send at once, as before', async () => {
+  calls.length = 0;
+  posts = 0;
+  tooManyAt = 1;
+  retryAfter = 3600;
+  const started = Date.now();
+  try {
+    await assert.rejects(sl.slackChannel.send(null, { parts: ['one', 'two'], media: [] } as never), /ratelimited/);
+  } finally {
+    tooManyAt = 0;
+    retryAfter = 1;
+  }
+  assert.ok(Date.now() - started < 5_000, 'did not wait for the hour');
+  assert.deepEqual(
+    posted().map((c) => c.body.text),
+    ['one'],
   );
 });
 

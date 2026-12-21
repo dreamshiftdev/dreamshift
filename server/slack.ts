@@ -15,7 +15,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { asideUrls, botTaken, claimCode, clip, dropCodes, unbold, inOrder, inbound, keyOf, linkCode, ownWords, pairSafe, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { asideUrls, botTaken, claimCode, clip, dropCodes, unbold, inOrder, inbound, keyOf, linkCode, ownWords, pairSafe, personOfKey, registerChannel, retryRateLimited, saveFile, say, store, type Channel } from './channels.ts';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */
 type DmCursor = { channel: string; lastTs?: string };
@@ -61,12 +61,24 @@ async function call<T = Record<string, unknown>>(token: string, method: string, 
   });
   const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string } & T;
   if (!j.ok) {
-    const e = new Error(`Slack ${method}: ${j.error ?? r.status}`) as Error & { code?: string };
+    const e = new Error(`Slack ${method}: ${j.error ?? r.status}`) as Error & { code?: string; retry?: number };
     e.code = j.error;
+    // A rate limit (HTTP 429, "ratelimited") says in Retry-After how many seconds to wait.
+    if (r.status === 429 || j.error === 'ratelimited') e.retry = Math.max(1, Number(r.headers.get('retry-after')) || 1);
     throw e;
   }
   return j;
 }
+
+/** A call of `send`: refused as rate limited, it goes again after Slack's Retry-After. */
+const sendCall = <T = Record<string, unknown>>(token: string, method: string, body: Record<string, unknown>) =>
+  retryRateLimited(
+    () => call<T>(token, method, body),
+    (e) => {
+      const retry = (e as { retry?: number }).retry;
+      return retry === undefined ? undefined : retry * 1000;
+    },
+  );
 
 // ---------- text ----------
 
@@ -554,17 +566,17 @@ export const slackChannel: Channel = {
           { type: 'actions', elements: msg.choices.slice(0, 25).map((c, n) => ({ type: 'button', action_id: `pick_${n + 1}`, value: msg.card ? `${msg.card}:${n + 1}` : String(n + 1), text: { type: 'plain_text', text: clip(`${n + 1}. ${c.label}`, 75), emoji: true } })) },
         ];
       }
-      await call(sec.bot, 'chat.postMessage', body);
+      await sendCall(sec.bot, 'chat.postMessage', body);
     }
     for (const f of msg.media) {
       const data = readMediaFor(person, f, MEDIA_MAX);
       if (!data) continue;
-      const up = await call<{ upload_url: string; file_id: string }>(sec.bot, 'files.getUploadURLExternal', { filename: path.basename(f), length: data.length });
+      const up = await sendCall<{ upload_url: string; file_id: string }>(sec.bot, 'files.getUploadURLExternal', { filename: path.basename(f), length: data.length });
       // The upload itself takes the raw bytes. Slack answers 200 when it took them; anything else is a failure, and the
       // file is not completed as if it had been sent (the agent, with strict, hears that it did not go out).
       const r = await fetch(up.upload_url, { method: 'POST', body: data });
       if (!r.ok) throw new Error(`Slack did not take ${path.basename(f)}: HTTP ${r.status}`);
-      await call(sec.bot, 'files.completeUploadExternal', { files: [{ id: up.file_id, title: IMAGE.has(path.extname(f).toLowerCase()) ? '' : path.basename(f) }], channel_id: chat });
+      await sendCall(sec.bot, 'files.completeUploadExternal', { files: [{ id: up.file_id, title: IMAGE.has(path.extname(f).toLowerCase()) ? '' : path.basename(f) }], channel_id: chat });
     }
   },
   async react(person, native, emoji) {

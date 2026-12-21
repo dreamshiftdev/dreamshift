@@ -286,3 +286,24 @@ test('toChatText: an autolink keeps its address, a type in angle brackets stays,
   assert.equal(ch.toChatText('<details><summary>Log</summary>a<br/>b</details> <a href="https://example.com">x</a>'), 'Loga\nb x');
   assert.equal(ch.toChatText('After <b>this</b> and <EM>that</EM>'), 'After this and that');
 });
+
+test('retryRateLimited: a rate limit goes once more after its wait; any other error, a second refusal or a longer wait fails as it came', async () => {
+  const limited = Object.assign(new Error('Too Many Requests'), { wait: 1 });
+  const waitOf = (e: unknown) => (e as { wait?: number }).wait;
+  let n = 0;
+  assert.equal(await ch.retryRateLimited(async () => (++n === 1 ? Promise.reject(limited) : 'sent'), waitOf), 'sent');
+  assert.equal(n, 2, 'one more call after the wait');
+
+  n = 0;
+  await assert.rejects(ch.retryRateLimited(async () => (++n, Promise.reject(new Error('chat not found'))), waitOf), /chat not found/);
+  assert.equal(n, 1, 'an error that is no rate limit is not repeated');
+
+  n = 0;
+  await assert.rejects(ch.retryRateLimited(async () => (++n, Promise.reject(limited)), waitOf), /Too Many Requests/);
+  assert.equal(n, 2, 'only once more: a second refusal fails the send');
+
+  n = 0;
+  const ban = Object.assign(new Error('Too Many Requests'), { wait: ch.RATE_WAIT_MAX_MS + 1 });
+  await assert.rejects(ch.retryRateLimited(async () => (++n, Promise.reject(ban)), waitOf), /Too Many Requests/);
+  assert.equal(n, 1, 'a wait longer than a send may hold the queue is not waited for');
+});
