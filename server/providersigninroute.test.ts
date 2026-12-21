@@ -2,6 +2,7 @@
 // answers, only to whoever started it, never to an agent; a code for any other id types nothing anywhere and starts
 // no new sign-in.
 import { test, mock } from 'node:test';
+import { until } from './testuntil.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -132,7 +133,9 @@ test('a key typed in for an AI provider is a sign-in in the sign-in log, without
   const id = (added.body as { id: string }).id;
   const set = await callApi(LOCAL_CTX, 'POST', `/api/providers/${id}/key`, { value: 'sk-test-not-a-real-key' });
   assert.equal(set.status, 200, JSON.stringify(set.body));
-  const rows = readAuthEvents(before, Date.now() + 1, null).filter((r) => r.kind === 'signed_in');
-  assert.deepEqual(rows.map((r) => [r.provider, r.account, r.detail?.how]), [['codex', id, 'key']]);
-  assert.ok(!JSON.stringify(rows).includes('sk-test'), 'never the key');
+  const rows = () => readAuthEvents(before, Date.now() + 1, null).filter((r) => r.kind === 'signed_in');
+  // Written once the status check after the sign-in is back (a duplicate account's sign-in is undone, not logged).
+  await until('the signed_in row', () => rows().length > 0, 10_000);
+  assert.deepEqual(rows().map((r) => [r.provider, r.account, r.detail?.how]), [['codex', id, 'key']]);
+  assert.ok(!JSON.stringify(rows()).includes('sk-test'), 'never the key');
 });

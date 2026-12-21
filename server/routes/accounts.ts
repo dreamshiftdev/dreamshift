@@ -199,7 +199,14 @@ async function findExistingEmailAccount(
 const LOGGED_KINDS = new Set(['claude', 'codex', 'antigravity', 'acp']);
 
 function completedLogin(p: Provider, person: string | null | undefined, how: string, verifiedThrough = 0) {
-  if (LOGGED_KINDS.has(p.kind)) recordSignIn(p.kind as 'claude' | 'codex' | 'antigravity' | 'acp', p.id, person ?? null, how);
+  // Logged once the duplicate check below passed: a sign-in it undoes (an email of another account) is no sign-in.
+  let dropped = false;
+  let logged = false;
+  const logSignIn = () => {
+    if (dropped || logged) return;
+    logged = true;
+    if (LOGGED_KINDS.has(p.kind)) recordSignIn(p.kind as 'claude' | 'codex' | 'antigravity' | 'acp', p.id, person ?? null, how);
+  };
   if (verifiedThrough > 0) confirmGoogleVerification(p, person ?? null, verifiedThrough);
   if (p.kind === 'antigravity') invalidateAgyFresh(person, p.id);
   refreshSignInModels(p, person);
@@ -208,6 +215,7 @@ function completedLogin(p: Provider, person: string | null | undefined, how: str
     if (st.ready && st.email && (p.kind === 'codex' || p.kind === 'antigravity')) {
       const other = await findExistingEmailAccount(p.kind, st.email, person, p.id, { includeManual: false });
       if (other) {
+        dropped = true;
         duplicateNotices.set(loginKey(person, p.id), { email: st.email, otherName: other.name, at: Date.now() });
         forgetAccountEmail(person, p.id);
         if (mp() && person) providerShares.forget(p.id, person);
@@ -215,9 +223,14 @@ function completedLogin(p: Provider, person: string | null | undefined, how: str
         return;
       }
     }
+    logSignIn();
     if (st.ready) duplicateNotices.delete(loginKey(person, p.id));
     if (st.ready && !st.sharedFrom) asPerson(person, () => resumeAfterSignIn(p, person ?? null, st.usage, verifiedThrough));
-  }).catch((e) => console.warn('Provider sign-in status check failed', p.id, (e as Error).message));
+  }).catch((e) => {
+    // The status check failed, not the sign-in: it still counts (unless the duplicate check had dropped it).
+    logSignIn();
+    console.warn('Provider sign-in status check failed', p.id, (e as Error).message);
+  });
 }
 
 function antigravityVerifiedOutput(output: string): boolean {
