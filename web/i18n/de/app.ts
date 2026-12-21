@@ -97,6 +97,7 @@ export const DE_APP: Record<string, string> = {
   'The agent already read it.': 'Der Agent hat sie schon gelesen.',
   '{what} · Nothing else needs you': '{what} · Sonst braucht dich nichts',
   'Side chat archived': 'Nebenchat archiviert',
+  'Archived · {title} is the main chat now': 'Archiviert · {title} ist jetzt der Hauptchat',
   'Side chat': 'Nebenchat',
   "Pick a time in the main chat (H) or on the card's remind options.": 'Wähle eine Zeit im Hauptchat (H) oder über die Erinnerungs-Optionen der Karte.',
   'Moved back to Needs you': 'Zurück in „Braucht dich“',

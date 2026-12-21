@@ -188,6 +188,43 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
   void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
+/**
+ * Archive of a main chat that still has open side chats: the oldest of them becomes the main chat, the others its side
+ * chats, so they stay in the lists instead of going to Archive with it. It takes the main chat's project along. A Bot's
+ * chat keeps the old way (its side chats go away with it). Returns the new main chat, or null when there was none to
+ * promote (then archiveSideChats has nothing to do either).
+ */
+export function promoteSideChat(main: Task): Task | null {
+  if (main.sideOf || main.bot) return null;
+  const open = listTasks().filter((s) => s.sideOf === main.id && s.status !== 'archived').sort((a, b) => a.createdAt - b.createdAt);
+  if (!open.length) return null;
+  const [next, ...rest] = open;
+  updateTask(next.id, { sideOf: null, promotedFrom: main.id });
+  for (const s of rest) updateTask(s.id, { sideOf: next.id });
+  const owner = main.owner ?? currentPerson();
+  const sidebar = getSettings(owner).sidebar;
+  const project = sidebar.taskProjects[main.id];
+  if (project && !sidebar.taskProjects[next.id]) {
+    try {
+      saveSettings({ sidebar: { ...sidebar, taskProjects: { ...sidebar.taskProjects, [next.id]: project } } }, owner);
+    } catch (e) {
+      console.error('[sidechats] could not move the project to the new main chat:', e instanceof Error ? e.message : e);
+    }
+  }
+  activity(main.id, 'split', 'Side chat is the main chat now', { ref: refOf(next.id) });
+  activity(next.id, 'split', 'Main chat now (the old one was archived)', { ref: refOf(main.id) });
+  return getTask(next.id) ?? next;
+}
+
+/** Unarchive or Undo of an archive that promoted a side chat: it is a side chat of `mainId` again, and so are the side
+ *  chats it holds now. */
+export function demoteSideChat(mainId: string) {
+  const promoted = listTasks().find((t) => t.promotedFrom === mainId && !t.sideOf && t.status !== 'archived');
+  if (!promoted) return;
+  for (const s of listTasks()) if (s.sideOf === promoted.id && s.status !== 'archived') updateTask(s.id, { sideOf: mainId });
+  updateTask(promoted.id, { sideOf: mainId, promotedFrom: null });
+}
+
 /** Archive and Merge put a task's open side chats away with it. Bringing them back is `updateTask`'s: it does it
  *  whenever the main task leaves Archive. */
 export function archiveSideChats(main: Task) {
@@ -1919,16 +1956,20 @@ export function register(router: Router) {
           }
           stop(task.id);
           updateTask(task.id, { status: 'archived', pending: null, remindAt: null, ...(body.endJobs === true ? { workflow: null, endedJobs: [...(task.endedJobs ?? []), ...(task.workflow?.jobs ?? [])] } : {}) });
-          archiveSideChats(task);
           activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
-          return json(res, 200, { ok: true });
+          // Its open side chats stay: the oldest becomes the main chat (promoteSideChat).
+          const promoted = promoteSideChat(task);
+          if (!promoted) archiveSideChats(task);
+          return json(res, 200, { ok: true, ...(promoted ? { promoted: promoted.id } : {}) });
         }
         if (action === 'unarchive') {
           // The phones' Undo of Back to Bots is this call too: its done card opens again.
           const card = task.status !== 'archived' && standingBot(task) && reopenDone(task.id);
           // Restore Bot starts the kept routines only for whoever may change the schedule: they run as the owner.
           const maySchedule = standingBot(task) && (can(ctx, task, 'schedule') || isAdmin(ctx));
+          const wasArchived = task.status === 'archived';
           updateTask(task.id, { status: 'input', pending: card ? 'done' : 'reply', remindAt: null, ...(maySchedule ? keptJobsBack(task, Date.now()) : {}) });
+          if (wasArchived) demoteSideChat(task.id);
           if (task.status !== 'archived' && standingBot(task)) undoBackToBots(task.id);
           activity(task.id, 'unarchive', 'Unarchived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -1974,7 +2015,8 @@ export function register(router: Router) {
           updateTask(task.id, { status, pending, remindAt, remindThen, ...(body.jobs === true ? keptJobsBack(task, Date.now()) : {}), ...(endAgain ? { workflow: null, endedJobs: task.workflow?.jobs } : {}) });
           if (pending === 'done' && standingBot(task)) reopenDone(task.id);
           if (standingBot(task) && was.status !== 'archived' && status !== 'archived') undoBackToBots(task.id);
-          if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
+          if (body.status === 'archived' && was.status !== 'archived' && !promoteSideChat(task)) archiveSideChats(task);
+          if (was.status === 'archived' && body.status !== 'archived') demoteSideChat(task.id);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });

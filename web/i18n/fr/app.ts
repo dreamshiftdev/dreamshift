@@ -95,6 +95,7 @@ export const FR_APP: Record<string, string> = {
   "The agent already read it.": "L’agent l’a déjà lue.",
   "{what} · Nothing else needs you": "{what} · Rien d’autre ne vous attend",
   "Side chat archived": "Discussion annexe archivée",
+  "Archived · {title} is the main chat now": "Archivée · {title} est maintenant la discussion principale",
   "Side chat": "Discussion annexe",
   "Pick a time in the main chat (H) or on the card's remind options.": "Choisissez une heure dans la discussion principale (H) ou dans les options de rappel de la carte.",
   "Moved back to Needs you": "Remise dans Vous attend",
