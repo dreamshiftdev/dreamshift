@@ -105,6 +105,41 @@ test('the agent text shown in the live view is cut without half an emoji', async
   assert.equal(got[0], 'a'.repeat(39));
 });
 
+test('an agent cannot read, change or clear the profile cookies/site storage or grant browser permissions', async () => {
+  const { agentRule } = await import('./cdpmux.ts');
+  const blocked = [
+    'Storage.getCookies',
+    'Storage.setCookies',
+    'Storage.clearCookies',
+    'Storage.clearDataForOrigin',
+    'Storage.clearDataForStorageKey',
+    'DOMStorage.getDOMStorageItems',
+    'DOMStorage.setDOMStorageItem',
+    'DOMStorage.clear',
+    'IndexedDB.requestData',
+    'IndexedDB.deleteDatabase',
+    'CacheStorage.requestEntries',
+    'CacheStorage.deleteCache',
+    'Network.getAllCookies',
+    'Network.getCookies',
+    'Network.setCookie',
+    'Network.setCookies',
+    'Network.deleteCookies',
+    'Network.clearBrowserCookies',
+    'Network.clearBrowserCache',
+    'Browser.grantPermissions',
+    'Browser.setPermission',
+    'Browser.resetPermissions',
+  ];
+  for (const method of blocked) {
+    const r = agentRule(method, {});
+    assert.ok(r && 'error' in r, `${method} must be refused`);
+  }
+  for (const method of ['Network.enable', 'Network.setCacheDisabled', 'Page.navigate', 'Target.createTarget', 'Runtime.evaluate', 'Browser.getVersion']) {
+    assert.equal(agentRule(method, { url: 'https://example.com/' }), null, `${method} still works`);
+  }
+});
+
 test("an agent's auto-attach to an extension target is let to run before it is detached", async () => {
   const { CdpMux } = await import('./cdpmux.ts');
   const chrome = new FakeChrome();

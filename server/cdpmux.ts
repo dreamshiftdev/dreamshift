@@ -90,6 +90,15 @@ export class SocketTransport extends EventEmitter {
  * only Dreamshift loads extensions (its live video, livevideo.ts), and an agent may not read their storage. */
 const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol', 'Target.openDevTools']);
 /**
+ * The browser profile belongs to the person, not to one task's agent: cookies and site storage (Storage.*,
+ * DOMStorage.*, IndexedDB.*, CacheStorage.*) hold signed-in sessions of every site, including HttpOnly cookies the
+ * page's own scripts cannot read; changing or clearing them also logs the person out. Browser permission grants give a
+ * page camera, microphone, geolocation or clipboard access the person did not allow. The same rule covers the server
+ * browser and the person's Chrome on the Mac (macrules.ts calls agentRule).
+ */
+const AGENT_PRIVATE =
+  /^(?:Storage|DOMStorage|IndexedDB|CacheStorage)\.|^Network\.(?:getAllCookies|getCookies|setCookie|setCookies|deleteCookies|clearBrowserCookies|clearBrowserCache)$|^Browser\.(?:grantPermissions|setPermission|resetPermissions)$/;
+/**
  * Where downloads go is Dreamshift's setting (browserdownloads.ts). Chrome runs as the service's user, so an agent's own
  * `downloadPath` would let a page it opens write a file into any folder the service can write to. The call is answered
  * with success and never reaches Chrome, so a client that sets it while it connects (Playwright, Puppeteer) still works.
@@ -172,6 +181,7 @@ const AGENT_NAV = new Set(['Page.navigate', 'Target.createTarget', 'Fetch.contin
  */
 export function agentRule(method: string, params: Record<string, unknown> | undefined): { error: string } | { result: Record<string, never> } | null {
   if (AGENT_BLOCKED.has(method) || method.startsWith('Extensions.')) return { error: `${method} is not allowed here: Dreamshift owns this browser.` };
+  if (AGENT_PRIVATE.test(method)) return { error: `${method} is not allowed here: cookies, site storage and browser permissions belong to the person.` };
   // Flat sessions only: a non-flat one carries its calls inside Target.sendMessageToTarget, where none of these rules
   // look. Puppeteer, Playwright and chrome-devtools-mcp use flat sessions anyway.
   if (method === 'Target.sendMessageToTarget') return { error: `${method} is not allowed here: use flat sessions (flatten: true).` };
