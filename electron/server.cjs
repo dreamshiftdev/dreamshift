@@ -5,6 +5,14 @@ const servers = require('./servers.cjs');
 
 const DEFAULT_URL = 'http://127.0.0.1:5270';
 
+/** Cut to whole characters: a limit inside an emoji never keeps half a surrogate pair. */
+function clip(s, n) {
+  const text = String(s ?? '');
+  if (text.length <= n) return text;
+  const c = text.charCodeAt(n - 1);
+  return text.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+}
+
 function normalize(value) {
   const url = new URL(String(value || '').trim());
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
@@ -93,7 +101,7 @@ function writeMesh(file, { control, target, port, cloud, chromePort }) {
 /** Only the fields "Delete this server" needs, each a short plain string. */
 function cleanCloud(c) {
   if (!c || typeof c !== 'object' || !/^[a-z]+$/.test(String(c.provider || '')) || !/^[A-Za-z0-9-]{1,64}$/.test(String(c.id || ''))) return null;
-  const s = (v) => String(v || '').slice(0, 128);
+  const s = (v) => clip(v || '', 128);
   return { provider: c.provider, id: String(c.id), name: s(c.name), ip: s(c.ip) };
 }
 

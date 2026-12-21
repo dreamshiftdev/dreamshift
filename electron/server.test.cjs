@@ -83,3 +83,15 @@ test('a server this app created: provider and id stay with it (never a token), a
   writeMesh(f, { ...at, cloud: { provider: 'Bad Provider', id: '1' } });
   assert.equal(readCloud(f), null);
 });
+
+test('the saved cloud keeps a long name and IP whole at 128 characters', () => {
+  const { readCloud, writeMesh } = require('./server.cjs');
+  const f = path.join(dir, 'cloud-long', 'server.json');
+  const at = { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 };
+  writeMesh(f, {
+    ...at,
+    cloud: { provider: 'hetzner', id: '4711', name: `${'n'.repeat(127)}\u{1F600}tail`, ip: `${'i'.repeat(127)}\u{1F600}tail` },
+  });
+  assert.equal(readCloud(f).name, 'n'.repeat(127));
+  assert.equal(readCloud(f).ip, 'i'.repeat(127));
+});
