@@ -102,25 +102,30 @@ export function register(router: Router) {
       // A model too slow for this machine is not downloaded (also not by an agent's call).
       if ((action === 'download' || action === 'use') && stateOf(id).state === 'downloadable' && !fitsMachine(m, engineSupported() ? await speechTier() : undefined))
         return json(res, 400, { error: `${m.name} is too slow on this computer. Use Apple Speech on your Mac or iPhone, a smaller model, or a cloud service.` });
+      // The models are one shared folder on the machine (hundreds of MB): downloading, stopping or deleting them is a
+      // machine change, only the person's own click (an admin on a shared server), never an agent's call.
       if (action === 'download') {
-        if (isMultiplayer() && !isAdmin(ctx)) return json(res, 403, { error: 'Ask an admin to download models on this server.' });
+        if (!machineOwner) return json(res, 403, { error: isMultiplayer() && !isAdmin(ctx) ? 'Ask an admin to download models on this server.' : 'Only the person can download speech models.' });
         if (!engineSupported()) return json(res, 400, { error: 'Local speech to text does not run on this machine.' });
         void download(m).then(() => ensureSilero()).catch(() => {});
         return json(res, 200, stateOf(id));
       }
       if (action === 'cancel') {
-        if (isMultiplayer() && !isAdmin(ctx)) return json(res, 403, { error: 'Ask an admin to stop downloads on this server.' });
+        if (!machineOwner) return json(res, 403, { error: isMultiplayer() && !isAdmin(ctx) ? 'Ask an admin to stop downloads on this server.' : 'Only the person can stop speech model downloads.' });
         return json(res, 200, { cancelled: cancel(id) });
       }
       if (action === 'delete') {
-        if (isMultiplayer() && !isAdmin(ctx)) return json(res, 403, { error: 'Ask an admin to delete models on this server.' });
+        if (!machineOwner) return json(res, 403, { error: isMultiplayer() && !isAdmin(ctx) ? 'Ask an admin to delete models on this server.' : 'Only the person can delete speech models.' });
         remove(m);
         return json(res, 200, stateOf(id));
       }
       if (action === 'use') {
-        // On a shared server only an admin's pick downloads (the disk is everyone's); others use what is there.
-        if (!isMultiplayer() || isAdmin(ctx)) void download(m).catch(() => {});
-        else if (!['installed', 'downloading', 'verifying'].includes(stateOf(id).state)) return json(res, 403, { error: 'Ask an admin to download this model on this server.' });
+        // On a shared server only an admin's pick downloads (the disk is everyone's); others use what is there. An
+        // agent may still pick an installed model as the person's dictation choice, but never start a download.
+        if (machineOwner) void download(m).catch(() => {});
+        else if (!['installed', 'downloading', 'verifying'].includes(stateOf(id).state)) {
+          return json(res, 403, { error: isMultiplayer() && !isAdmin(ctx) ? 'Ask an admin to download this model on this server.' : 'Only the person can download this speech model.' });
+        }
         return json(res, 200, { prefs: setSpeechPrefs(person, { engine: 'local', model: id }) });
       }
     }
