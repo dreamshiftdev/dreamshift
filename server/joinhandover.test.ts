@@ -436,3 +436,11 @@ test('fresh server person completing join handover with a finished tour sets bra
   assert.ok(getSettings('kim').onboardedAt !== null);
   assert.equal(getSettings('kim').brandRevealed, true);
 });
+
+test('pure: checkBundle keeps long from and name fields whole at their limits', () => {
+  const b = j.checkBundle(bundle({ id: 'move-emoji-01', from: `${'f'.repeat(79)}\u{1F600}tail`, name: `${'n'.repeat(39)}\u{1F600}tail`, task: null }));
+  assert.ok(typeof b !== 'string', String(b));
+  const checked = b as import('./joinhandover.ts').Bundle;
+  assert.equal(checked.from, 'f'.repeat(79));
+  assert.equal(checked.name, 'n'.repeat(39));
+});

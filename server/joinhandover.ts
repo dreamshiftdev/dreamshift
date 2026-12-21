@@ -146,7 +146,7 @@ export function checkBundle(b: unknown): Bundle | string {
   const o = b as Record<string, unknown>;
   if (o.v !== BUNDLE_V) return `bundle.v must be ${BUNDLE_V} (update Dreamshift on your computer or on the server)`;
   if (typeof o.id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(o.id)) return 'bundle.id: 8 to 64 letters, digits, - or _';
-  const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+  const str = (v: unknown, n: number) => (typeof v === 'string' ? clip(v.trim(), n) : '');
   const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
   const task = obj(o.task);
   const logins = obj(o.logins) ?? {};
