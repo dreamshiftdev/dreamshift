@@ -225,7 +225,11 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   const { want, routed, model } = m;
   const prompt = reminderPrompt(task, then.reply, until, tz);
   // The same reminder (same follow-up, same time) that still waits is the one the person asked for: no second task.
-  const twin = listTasks().find((t) => t.parentTaskId === task.id && t.status === 'input' && t.remindAt === until && t.remindThen?.reply === prompt);
+  // A relative time ('+2h') is computed from Date.now() per request, so two clicks/retries a few ms apart differ in
+  // milliseconds; match the follow-up text (the prompt starts with it) and a close time instead of exact equality.
+  const twin = listTasks().find((t) =>
+    t.parentTaskId === task.id && t.status === 'input' && typeof t.remindAt === 'number' && Math.abs(t.remindAt - until) <= 10_000
+    && typeof t.remindThen?.reply === 'string' && t.remindThen.reply.startsWith(`${then.reply}\n\n(A reminder for `));
   if (twin) {
     if (then.askId) patchEvent(task.id, then.askId, { answered: true });
     return { newTaskId: twin.id };
