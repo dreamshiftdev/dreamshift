@@ -238,4 +238,13 @@ export const ES_BOTS: Record<string, string> = {
   "of subscription · weekly": "de suscripción · semanal",
   "{used} / ${usd} actual spend": "{used} / ${usd} de gasto real",
   "{used} / {pct}% of subscription": "{used} / {pct}% de la suscripción",
+  "Offer": "Ofrecer",
+  "Take the offer back": "Retirar la oferta",
+  "Take them": "Aceptarlos",
+  "Waiting for {person} to take {n} archived chat of {name}.": "Esperando a que {person} acepte {n} chat archivado de {name}.",
+  "Waiting for {person} to take {n} archived chats of {name}.": "Esperando a que {person} acepte {n} chats archivados de {name}.",
+  "{person} offers you {n} archived chat of {name}. It stays archived.": "{person} te ofrece {n} chat archivado de {name}. Sigue archivado.",
+  "{person} offers you {n} archived chats of {name}. They stay archived.": "{person} te ofrece {n} chats archivados de {name}. Siguen archivados.",
+  "{n} archived chat of {name} is still yours. Offer it to {person}: it stays archived.": "{n} chat archivado de {name} sigue siendo tuyo. Ofrécelo a {person}: sigue archivado.",
+  "{n} archived chats of {name} are still yours. Offer them to {person}: they stay archived.": "{n} chats archivados de {name} siguen siendo tuyos. Ofrécelos a {person}: siguen archivados.",
 };
