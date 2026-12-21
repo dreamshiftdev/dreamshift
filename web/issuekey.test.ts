@@ -6,6 +6,9 @@ test('splitIssueKey: the key at the start or end becomes a badge, the rest stays
   assert.deepEqual(splitIssueKey('LIN-39: rebase, merge and deploy'), { title: 'rebase, merge and deploy', key: 'LIN-39' });
   assert.deepEqual(splitIssueKey('[ENG-7] Fix login'), { title: 'Fix login', key: 'ENG-7' });
   assert.deepEqual(splitIssueKey('LIN-4 – new onboarding'), { title: 'new onboarding', key: 'LIN-4' });
+  assert.deepEqual(splitIssueKey('LIN-230 · In-app e-signature check'), { title: 'In-app e-signature check', key: 'LIN-230' });
+  assert.deepEqual(splitIssueKey('LIN-230 | Fix login'), { title: 'Fix login', key: 'LIN-230' });
+  assert.deepEqual(splitIssueKey('[LIN-230] • Fix login'), { title: 'Fix login', key: 'LIN-230' });
   assert.deepEqual(splitIssueKey('Fix login (LIN-12)'), { title: 'Fix login', key: 'LIN-12' });
   assert.deepEqual(splitIssueKey('Fix login [LIN-12]'), { title: 'Fix login', key: 'LIN-12' });
   assert.deepEqual(splitIssueKey('Fix login (LIN-12]'), { title: 'Fix login (LIN-12]' });

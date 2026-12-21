@@ -1,7 +1,8 @@
 // A Linear (or similar) issue key at the start or end of a task title ("LIN-39: rebase …", "Fix login (LIN-12)"):
 // the sidebar shows it as a badge next to the folder, not in the title text.
 
-const LEAD = /^\s*(?:\[([A-Z][A-Z0-9]{1,6}-\d{1,6})\]\s*[:–—-]?|([A-Z][A-Z0-9]{1,6}-\d{1,6})\s*[:–—-]?)\s+(?=\S)/;
+// A separator after the key ("LIN-39: …", "LIN-39 · …", "LIN-39 | …") goes with it, so the title never starts with one.
+const LEAD = /^\s*(?:\[([A-Z][A-Z0-9]{1,6}-\d{1,6})\]\s*[:–—·•|-]?|([A-Z][A-Z0-9]{1,6}-\d{1,6})\s*[:–—·•|-]?)\s+(?=\S)/;
 const TRAIL = /\s*(?:\(([A-Z][A-Z0-9]{1,6}-\d{1,6})\)|\[([A-Z][A-Z0-9]{1,6}-\d{1,6})\])\s*$/;
 
 export function splitIssueKey(title: string): { title: string; key?: string } {

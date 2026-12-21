@@ -4,7 +4,7 @@ import Foundation
 /// the task list shows it as a badge next to the folder, not in the title. Same rules as web/issuekey.ts.
 enum IssueKey {
     private static let key = "[A-Z][A-Z0-9]{1,6}-\\d{1,6}"
-    private static let lead = try! NSRegularExpression(pattern: "^\\s*(?:\\[(\(key))\\]\\s*[:–—-]?|(\(key))\\s*[:–—-]?)\\s+(?=\\S)")
+    private static let lead = try! NSRegularExpression(pattern: "^\\s*(?:\\[(\(key))\\]\\s*[:–—·•|-]?|(\(key))\\s*[:–—·•|-]?)\\s+(?=\\S)")
     private static let trail = try! NSRegularExpression(pattern: "\\s*(?:\\((\(key))\\)|\\[(\(key))\\])\\s*$")
 
     static func split(_ title: String) -> (title: String, key: String?) {
