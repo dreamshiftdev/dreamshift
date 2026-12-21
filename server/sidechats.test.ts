@@ -114,3 +114,52 @@ test("an empty side chat takes its first message's start as its title, like a ne
   const t = store.getTask(id)!;
   assert.deepEqual([t.prompt, t.title], ['Fix login redirect\nDetails', 'Fix login redirect']);
 });
+
+// Report back: a side chat an agent opened hands its done report to the main chat's agent, which goes on from there.
+const { reportToMain, REPORTS_PER_HOUR } = await import('./sidereport.ts');
+const agentSide = async (mainId: string, title: string) => {
+  const tool = dreamshiftTools(mainId, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'open_side_chat')!;
+  await tool.handler({ title });
+  return sides(mainId).find((t) => t.title === title)!;
+};
+const reportsIn = async (mainId: string) => {
+  await new Promise((r) => setTimeout(r, 50));
+  return store.getEvents(mainId).filter((e) => e.kind === 'user' && /reported done/.test((e as { text?: string }).text ?? ''));
+};
+
+test("a side chat the agent opened reports done to the main chat: its summary reaches the main chat's agent", async () => {
+  const main = newTask();
+  const side = await agentSide(main.id, 'Phase 2: Fix');
+  assert.equal(side.reportBack, true);
+  assert.match(side.notes?.[0] ?? '', /Dreamshift hands your summary to it/);
+  const outcome = { ask: null, done: null };
+  const done = dreamshiftTools(side.id, () => outcome as never).find((t) => t.name === 'report_done')!;
+  const r = await done.handler({ summary: 'Phase 2 merged into master-dev.' });
+  assert.notEqual(r.isError, true);
+  const got = await reportsIn(main.id);
+  assert.equal(got.length, 1);
+  assert.match((got[0] as { text: string }).text, /Phase 2: Fix[\s\S]*not a message from[\s\S]*Phase 2 merged into master-dev\./);
+  assert.ok(store.getEvents(main.id).some((e) => e.kind === 'activity' && (e as { act?: string }).act === 'reply'));
+});
+
+test('a side chat the person opened stays quiet, and so does one whose main chat is archived', async () => {
+  const main = newTask();
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'mine' });
+  const mine = (r.body as { newTaskId: string }).newTaskId;
+  assert.equal(store.getTask(mine)!.reportBack, undefined);
+  assert.equal(reportToMain(mine, 'done'), false);
+  const other = newTask();
+  const side = await agentSide(other.id, 'later');
+  store.updateTask(other.id, { status: 'archived' });
+  assert.equal(reportToMain(side.id, 'done'), false);
+  assert.equal((await reportsIn(main.id)).length + (await reportsIn(other.id)).length, 0);
+});
+
+test('one side chat reports at most a few times an hour, so two chats never ping-pong for long', async () => {
+  const main = newTask();
+  const side = await agentSide(main.id, 'busy');
+  const t0 = Date.now();
+  for (let i = 0; i < REPORTS_PER_HOUR; i++) assert.equal(reportToMain(side.id, `round ${i}`, t0 + i), true);
+  assert.equal(reportToMain(side.id, 'one more', t0 + 10), false);
+  assert.equal(reportToMain(side.id, 'an hour later', t0 + 3600_001), true);
+});

@@ -168,7 +168,9 @@ export async function openSideChat(ctx: Ctx, task: Task, p: { title?: string; br
   const next = createTask({ prompt: brief, cwd: main.cwd, provider: m.want, model: m.model, title, place: main.place, sideOf: main.id, ...(m.routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, main.owner) });
   // The agent hears what it is with its first message, also when the person writes that one.
   // It starts empty on screen, but its agent gets the main chat's conversation so far (as a task moved to a new session).
-  updateTask(next.id, { notes: [sideChatNote(main, transcript(main.id, HANDOVER_CHARS))] });
+  // A side chat an agent opened reports back: its done report wakes the main chat's agent (sidereport.ts).
+  const reportBack = byAgent(ctx);
+  updateTask(next.id, { notes: [sideChatNote(main, transcript(main.id, HANDOVER_CHARS), reportBack)], ...(reportBack ? { reportBack } : {}) });
   if (brief) {
     void sendAs(ctx, next.id, brief, 'continue');
     void summarize(next.id);

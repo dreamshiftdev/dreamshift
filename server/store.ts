@@ -285,6 +285,8 @@ export type Task = {
   parentTaskId?: string | null;
   /** A side chat (sidechats.ts): the main task it belongs to. It shows as a tab of that task, not in the lists. */
   sideOf?: string | null;
+  /** A side chat an agent opened: its done report goes to the main chat's agent (`reportToMain`, sidereport.ts). */
+  reportBack?: boolean;
   /** The last entry of the session's conversation Dreamshift saw (a Claude Code message uuid): the parent of the next message. */
   lastUuid?: string | null;
   /** Rewound: the next turn resumes the session at this entry (`resumeSessionAt`), dropping what came after. */

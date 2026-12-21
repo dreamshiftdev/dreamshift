@@ -10,6 +10,7 @@ import { stackSummary } from './stack.ts';
 import { mayRetitle } from './firsttitle.ts';
 import os from 'node:os';
 import { activity } from './activity.ts';
+import { reportToMain } from './sidereport.ts';
 import { noteToolCall, toolCallsOf } from './toolcalls.ts';
 import { readHistory, type HistoryKind } from './sessionhandover.ts';
 import { isThinking } from '../web/toolitem.ts';
@@ -731,6 +732,8 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         if (more) return text(`Not done yet. The orchestrator says:\n${more}\nContinue the work.`);
         outcome().done = ev;
         updateTask(taskId, { status: 'input', pending: 'done' });
+        // A side chat an agent opened: the main chat's agent gets the report and goes on (sidereport.ts).
+        reportToMain(taskId, args.summary);
         // The task's issue (issues.ts) is done with it.
         issuesDone(taskId);
         // Done means no question is left: open cards from before would show an outdated "Needs you" next to it.

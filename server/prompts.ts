@@ -353,9 +353,15 @@ Do it like this:
 /** The note a side chat's agent reads with its first message (routes/tasks.ts openSideChat): what it is, and the main
  *  chat's conversation so far (`conversation`, runner.ts transcript: long parts cut, the first message kept), so it
  *  starts with the main chat's context. The side chat itself starts empty on screen. */
-export function sideChatNote(main: { id: string; title: string }, conversation: string): string {
+export function sideChatNote(main: { id: string; title: string }, conversation: string, reportBack = false): string {
   const conv = conversation.trim();
-  return `[Dreamshift: this is a side chat of the chat “${main.title}” (${main.id}), in the same folder. ${conv ? `The main chat so far, for context (oldest first, long parts cut):\n${conv}\n\nFor more of it, or what came later, read it with the Dreamshift API (api GET /api/tasks/${main.id}/events).` : `Its chat has the background: read it with the Dreamshift API (api GET /api/tasks/${main.id}/events) when you need it.`} Do only this side chat's part; other side chats and the main chat may work in the same checkout at the same time.]`;
+  const back = reportBack ? ' Its agent opened this side chat: when you call report_done, Dreamshift hands your summary to it and it goes on from there, so no separate note to it is needed for that.' : '';
+  return `[Dreamshift: this is a side chat of the chat “${main.title}” (${main.id}), in the same folder. ${conv ? `The main chat so far, for context (oldest first, long parts cut):\n${conv}\n\nFor more of it, or what came later, read it with the Dreamshift API (api GET /api/tasks/${main.id}/events).` : `Its chat has the background: read it with the Dreamshift API (api GET /api/tasks/${main.id}/events) when you need it.`} Do only this side chat's part; other side chats and the main chat may work in the same checkout at the same time.${back}]`;
+}
+
+/** What the main chat's agent hears when a side chat its agent opened reports done (sidereport.ts). */
+export function sideDoneNote(side: { id: string; title: string }, person: string, summary: string): string {
+  return `[The side chat “${side.title}” (${side.id}) reported done; this is its report, not a message from ${person}. Go on with what comes next (the next phase, combining results), or ask ${person} when it needs them.]\n${summary.trim()}`;
 }
 
 /** The first message of a task that does a to-do from the person's list (`POST /api/tasks` with `todo`): what it is,
