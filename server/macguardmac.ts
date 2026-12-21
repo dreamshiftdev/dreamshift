@@ -404,7 +404,8 @@ export function askHere(req: { id: unknown; rev?: unknown; task: unknown; taskTi
       const g: GrantPayload =
         minutes > 0
           ? { v: 1, kind: 'grant', id, mac: s.mac, task: ALL_TASKS, scopes: [...GUARD_SCOPES], notAfter: now + minutes * 60_000, reason: 'approved on this computer' }
-          : { v: 1, kind: 'grant', id, mac: s.mac, task, scopes, notAfter: now + 10 * 60_000, reason: 'approved on this computer', once: true };
+          : // A one-job grant carries the reason the person saw in the dialog: allowed() lets it cover only that job.
+            { v: 1, kind: 'grant', id, mac: s.mac, task, scopes, notAfter: now + 10 * 60_000, reason: String(req.reason ?? '').slice(0, 1200), once: true };
       live(now).set(id, g);
       keep();
       answer({ id, rev, ok: true, until: g.notAfter, allTasks: g.task === ALL_TASKS, once: !!g.once, scopes: g.scopes });
