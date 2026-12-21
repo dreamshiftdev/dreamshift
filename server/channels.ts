@@ -773,6 +773,27 @@ function checkMedia(person: string | null, c: Channel, media: string[]) {
   );
 }
 
+/** The longest wait a messenger's "too many requests" may ask of a send before its call goes again. A send holds the
+ *  person's queue while it waits, so a longer one (a flood ban) fails the send at once, as before. */
+export const RATE_WAIT_MAX_MS = 30_000;
+
+/**
+ * One call of an adapter's `send`, made once more after the wait the messenger asked for when it refused the call for
+ * too many requests (Telegram's and Slack's 429). Without it the rest of a message (its later parts, the card's
+ * buttons on the last one, the media) was lost: the send failed and the event never went out again. A refused call
+ * posted nothing, so nothing arrives twice. `waitMs` reads the wait from the error: undefined when it is no rate limit.
+ */
+export async function retryRateLimited<T>(call: () => Promise<T>, waitMs: (e: unknown) => number | undefined): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    const ms = waitMs(e);
+    if (ms === undefined || ms > RATE_WAIT_MAX_MS) throw e;
+    await new Promise((r) => setTimeout(r, ms));
+    return call();
+  }
+}
+
 /** Sends markdown (and media, and a card's choices) to the person's chat, in order, on the messenger they use. */
 /** `strict`: the returned promise fails when this message did not go out (the queue goes on either way), and a file the
  *  messenger cannot send stops the whole message. */

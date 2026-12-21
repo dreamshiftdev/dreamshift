@@ -13,7 +13,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { asideUrls, botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, type Channel } from './channels.ts';
+import { asideUrls, botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, retryRateLimited, saveFile, say, store, unbold, type Channel } from './channels.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -54,6 +54,16 @@ async function call<T>(token: string, method: string, body?: Record<string, unkn
   }
   return j.result as T;
 }
+
+/** A call of `send`: refused for flood control (429), it goes again after Telegram's `retry_after` (seconds). */
+const sendCall = <T>(token: string, method: string, body: Record<string, unknown> | FormData) =>
+  retryRateLimited(
+    () => call<T>(token, method, body),
+    (e) => {
+      const err = e as { status?: number; retry?: number };
+      return err.status === 429 ? Math.max(1, Number(err.retry) || 1) * 1000 : undefined;
+    },
+  );
 
 // ---------- text ----------
 
@@ -325,11 +335,11 @@ export const telegramChannel: Channel = {
       if (i === 0 && q && String(q.chat) === chat) body.reply_parameters = { message_id: q.id, allow_sending_without_reply: true };
       if (last && msg.choices?.length) body.reply_markup = { inline_keyboard: msg.choices.map((c, n) => [{ text: clip(`${n + 1}. ${c.label}`, 60), callback_data: msg.card ? `${msg.card}:${n + 1}` : String(n + 1) }]) };
       try {
-        await call(sec.token, 'sendMessage', body);
+        await sendCall(sec.token, 'sendMessage', body);
       } catch (e) {
         // HTML the parser refuses: the same text without formatting.
         if (!/can't parse entities/i.test((e as Error).message)) throw e;
-        await call(sec.token, 'sendMessage', { ...body, text: part.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'), parse_mode: undefined });
+        await sendCall(sec.token, 'sendMessage', { ...body, text: part.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'), parse_mode: undefined });
       }
     }
     for (const f of msg.media) {
@@ -340,7 +350,7 @@ export const telegramChannel: Channel = {
       const form = new FormData();
       form.set('chat_id', chat);
       form.set(kind, new Blob([data]), path.basename(f));
-      await call(sec.token, kind === 'photo' ? 'sendPhoto' : kind === 'video' ? 'sendVideo' : 'sendDocument', form);
+      await sendCall(sec.token, kind === 'photo' ? 'sendPhoto' : kind === 'video' ? 'sendVideo' : 'sendDocument', form);
     }
   },
   typing(person) {

@@ -18,9 +18,13 @@ process.env.TASKDESK_MOBILE = '0';
 
 // The fake Bot API: one bot, updates queued by the test, every call recorded.
 const TOKEN = '123456789:AAtesttokentesttokentesttokentest01';
-const calls: { method: string; body: Record<string, unknown> }[] = [];
+const calls: { method: string; body: Record<string, unknown>; at: number }[] = [];
 let queue: unknown[] = [];
 let nextId = 1;
+// Flood control: sendMessage number `tooManyAt` (counted from `sends = 0`) is refused with 429 and this retry_after.
+let sends = 0;
+let tooManyAt = 0;
+let retryAfter = 1;
 const api = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => (raw += d));
@@ -29,7 +33,11 @@ const api = http.createServer((req, res) => {
     const send = (j: unknown) => res.end(JSON.stringify(j));
     if (!m || m[1] !== TOKEN) return (res.statusCode = 401), send({ ok: false, description: 'Unauthorized' });
     const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-    calls.push({ method: m[2], body });
+    calls.push({ method: m[2], body, at: Date.now() });
+    if (m[2] === 'sendMessage' && ++sends === tooManyAt) {
+      res.statusCode = 429;
+      return send({ ok: false, error_code: 429, description: `Too Many Requests: retry after ${retryAfter}`, parameters: { retry_after: retryAfter } });
+    }
     if (m[2] === 'getMe') return send({ ok: true, result: { id: 42, username: 'test_bot' } });
     if (m[2] === 'getUpdates') {
       const ups = queue;
@@ -105,6 +113,44 @@ test('a Telegram button label cut at 60 keeps a whole emoji', async () => {
   assert.ok(sent, 'the keyboard was sent');
   const kb = sent!.body.reply_markup as { inline_keyboard: { text: string }[][] };
   assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(kb.inline_keyboard[0][0].text), 'no half of a surrogate pair');
+});
+
+test('a part Telegram refuses with 429 goes again after its retry_after; the parts after it and the buttons still go out', async () => {
+  calls.length = 0;
+  sends = 0;
+  tooManyAt = 2;
+  retryAfter = 1;
+  try {
+    await tg.telegramChannel.send(null, { parts: ['one', 'two', 'three'], media: [], choices: [{ label: 'Tea' }], card: 'c1' } as never);
+  } finally {
+    tooManyAt = 0;
+  }
+  const out = calls.filter((c) => c.method === 'sendMessage');
+  assert.deepEqual(
+    out.map((c) => c.body.text),
+    ['one', 'two', 'two', 'three'],
+  );
+  assert.ok(out[2].at - out[1].at >= 900, 'waited the retry_after Telegram asked for');
+  assert.ok(out[3].body.reply_markup, 'the last part still carries the buttons');
+});
+
+test('a 429 that asks for a longer wait than a send may hold the queue fails the send at once, as before', async () => {
+  calls.length = 0;
+  sends = 0;
+  tooManyAt = 1;
+  retryAfter = 3600;
+  const started = Date.now();
+  try {
+    await assert.rejects(tg.telegramChannel.send(null, { parts: ['one', 'two'], media: [] } as never), /Too Many Requests/);
+  } finally {
+    tooManyAt = 0;
+    retryAfter = 1;
+  }
+  assert.ok(Date.now() - started < 5_000, 'did not wait for the hour');
+  assert.deepEqual(
+    calls.filter((c) => c.method === 'sendMessage').map((c) => c.body.text),
+    ['one'],
+  );
 });
 
 test('a file over 20 MB is said so, and its caption still counts', async () => {
