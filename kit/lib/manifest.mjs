@@ -323,7 +323,7 @@ export const UNSUPPORTED_TEXT = {
 }
 export const unsupportedText = m => `${m.title ?? m.id}: ${UNSUPPORTED_TEXT[m.unsupported] ?? `not supported (${m.unsupported})`}.`
 
-const suffixOf = label => (label ? `_${label.toUpperCase().replace(/-/g, '_')}` : '')
+export const suffixOf = label => (label ? `_${label.toUpperCase().replace(/-/g, '_')}` : '')
 
 /**
  * The connector (as connectors.json keeps it) an entry makes, without saving or asking anything:

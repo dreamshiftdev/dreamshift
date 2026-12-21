@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { resolve } from './catalog.mjs'
-import { FOREIGN_KEY_PREFIX, allManifests, builtinManifests, connectorFrom, isManifestRef, loadManifestRef, madeFrom, manifestOf, up } from './manifest.mjs'
+import { FOREIGN_KEY_PREFIX, allManifests, builtinManifests, connectorFrom, isManifestRef, loadManifestRef, madeFrom, manifestOf, suffixOf, up } from './manifest.mjs'
 import { providerOf } from './providers/index.mjs'
 import { ms365Paths } from './providers/microsoft.mjs'
 import { LOGIN_TEXT, loginMethod } from './probe.mjs'
@@ -251,6 +251,11 @@ export async function addConnector(input, { name: wanted, account, email, client
   const saved = loadConnectors()
   const accounts = Object.keys(saved).filter(n => sameService(saved[n]))
   if (!plan && !wanted && !label && accounts.length && !saved[name]) throw new Error(`${title} is connected already as ${accounts.join(', ')}. Add another account with --account <short name>, like --account work.`)
+  // An account's own keys (LINEAR_API_KEY_ACME) are its alone: an account renamed away from this name keeps them.
+  if (label) for (const k of secretsOf(c).filter(k => k.endsWith(suffixOf(label)))) {
+    const other = Object.keys(saved).find(n => n !== name && secretsOf(saved[n]).includes(k))
+    if (other) throw new Error(`${k} is the key of ${other}: add this account under another name.`)
+  }
   // A remote server whose sign-in the entry only guesses (the registry, a team entry, a pasted address): read it from
   // its metadata. Our setups say theirs.
   const guessed = !m || (m.source !== 'dreamshift' && m.auth.kind === 'oauth')

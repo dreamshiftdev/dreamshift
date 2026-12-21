@@ -95,3 +95,12 @@ test('rename by account: the name and the account follow, the keys stay as they 
   assert.equal(serviceOf('docs-a', { source: 'url', account: 'a' }), 'docs')
   assert.equal(serviceOf('weather-2', { source: 'registry' }), 'weather-2')
 })
+
+test('a new account never takes the key a renamed account still uses', async () => {
+  saveConnectors({})
+  await addConnector('linear', { account: 'acme', noPrompt: true, quiet: true })
+  renameConnector('linear-acme', 'linear-beta')
+  await assert.rejects(addConnector('linear', { account: 'acme', plan: true }), /LINEAR_API_KEY_ACME is the key of linear-beta/)
+  await assert.rejects(addConnector('linear', { account: 'acme', noPrompt: true, quiet: true }), /LINEAR_API_KEY_ACME is the key of linear-beta/)
+  assert.equal(loadConnectors()['linear-acme'], undefined)
+})
