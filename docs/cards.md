@@ -198,8 +198,8 @@ Every card that asks the person something has the decision stack's look (web `we
 - A **form** (`fields`) is a list of rows too, one per field: the label, the field itself to type into (one line, several
   lines for `kind: "long"`) and the mic (voice dictation) on its right, a check once it has a value. The chat's reply box
   stays below and writes to the same value ("Field 2 of 2 · Code from the SMS"), so a form can also be answered in one
-  prompt; it points at the first empty field when the card comes in. The first empty field takes the focus when the
-  card comes in, but only while the person is not typing somewhere else (`isTyping`), so a card never steals keys. ↵ in a
+  prompt; it points at the first empty field when the card comes in. No field takes the focus by itself when the card
+  comes in, so the single keys (J/K through the chats, the card's own keys) keep working; a click on a row starts typing. ↵ in a
   one-line field keeps the value and moves on; a long field takes ↵ as a new line (⌘↵ sends). Without options the
   card sends after the last field (and with its Send row, ⌘↵); with options a pick sends the values along, also the
   text still in the reply box for the field.

@@ -435,13 +435,13 @@ function CardFields({ task, card, fields, values, onValues, hasOptions, can, onS
     );
     if (focus) setTargetDraft(task, valuesRef.current[i] ?? "");
   };
-  // The reply box points at the first empty field once the card is there; the field itself takes the focus when nobody types.
+  // The reply box points at the first empty field once the card is there. No field takes the focus by itself: the
+  // keyboard stays with the chat list, so J/K and the other single keys go on working while a form card is open; a
+  // click on a row (or the reply box) starts typing.
   useEffect(() => {
     if (!can) return;
     const first = valuesRef.current.findIndex((v) => !v.trim());
     point(first >= 0 ? first : 0, false);
-    // The first empty field takes the focus when the card comes in, but never while the person types somewhere else.
-    if (!isTyping()) document.getElementById(`${task}-${card}-field-${first >= 0 ? first : 0}`)?.focus({ preventScroll: true });
     return () => clearCardTarget(task, card);
   }, [task, card, can]);
   useModEnter(ready && can && !hasOptions, () => send());
