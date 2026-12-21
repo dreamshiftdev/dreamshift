@@ -13,10 +13,12 @@ type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
 
 /** Keys and tokens that must never appear in handover or history tool outputs. */
-const SECRET_PATTERNS = /\b(sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[\w]{20,}|xox[baprs]-[\w-]+|AIza[0-9A-Za-z_-]{30,})|(\bBearer\s+)[\w.~+/=-]{8,}/g;
+const SECRET_PATTERNS = /\b(?:sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|[sr]k_(?:live|test)_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abceprsd][.-][A-Za-z0-9.-]+|xapp-[A-Za-z0-9.-]+|AIza[0-9A-Za-z_-]{30,}|(?:tdk|tdv|tdwh|tdai)_[A-Za-z0-9_-]{16,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|AKIA[0-9A-Z]{16})|(\bBearer\s+)[\w.~+/=-]{8,}/g;
+/** A PEM private key block: hide the whole key, not only its header line. */
+const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 
 export function scrubSecrets(text: string): string {
-  return text.replace(SECRET_PATTERNS, (_m, _key, bearer) => (bearer ? `${bearer}[hidden]` : '[hidden]'));
+  return text.replace(PRIVATE_KEY, '[hidden]').replace(SECRET_PATTERNS, (m, bearer) => (bearer ? `${bearer}[hidden]` : '[hidden]'));
 }
 
 /** Formats one card option with its label, description, reply text (when distinct), and remind info. */

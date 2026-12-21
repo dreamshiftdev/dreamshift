@@ -17,7 +17,7 @@ const store = await import('./store.ts');
 const { transcript, buildHandover, HANDOVER_CHARS } = await import('./runner.ts');
 const { dreamshiftTools } = await import('./tools.ts');
 const { noteToolCall, clearToolCallsCache } = await import('./toolcalls.ts');
-const { READ_HISTORY_MAX_CHARS, handoverSummary } = await import('./sessionhandover.ts');
+const { READ_HISTORY_MAX_CHARS, handoverSummary, scrubSecrets } = await import('./sessionhandover.ts');
 
 const toolText = (r: { content: { type: string; text: string }[] }) => r.content.map((c) => c.text).join('\n');
 
@@ -277,6 +277,28 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   const bounded = toolText(await bigTool.handler({ limit: 100 }));
   assert.ok(bounded.length <= READ_HISTORY_MAX_CHARS + 500, `bounded output: ${bounded.length}`);
   assert.ok(bounded.includes('nextOffset:'), 'reports nextOffset when truncated by char budget');
+});
+
+test('scrubSecrets hides Slack app/refresh tokens, Dreamshift keys, GitLab/npm/Stripe/AWS tokens and private keys', () => {
+  const tokens = [
+    'xapp-' + '1-A0123-1234567890-abcdef1234567890',
+    'xoxe' + '-1-abcdef1234567890-abcdef',
+    'tdk_' + 'a'.repeat(43),
+    'tdv_' + 'b'.repeat(48),
+    'tdwh_' + 'c'.repeat(43),
+    'tdai_' + 'd'.repeat(32),
+    'glpat-' + 'e'.repeat(24),
+    'npm_' + 'f'.repeat(36),
+    'sk_' + 'live_' + 'g'.repeat(24),
+    'AKIA' + 'ABCDEFGHIJKLMNOP',
+  ];
+  const key = '-----BEGIN ' + 'PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END ' + 'PRIVATE KEY-----';
+  const out = scrubSecrets(`before ${tokens.join(' ')} ${key} after`);
+  for (const tok of tokens) assert.ok(!out.includes(tok), `scrubbed ${tok.slice(0, 5)}`);
+  assert.ok(!out.includes('MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'), 'private key body scrubbed');
+  assert.ok(out.includes('before') && out.includes('after'), 'surrounding text kept');
+  assert.ok(out.includes('[hidden]'));
+  assert.ok(scrubSecrets('Bearer ' + 'tok_' + '12345678').includes('Bearer [hidden]'), 'bearer still keeps its label');
 });
 
 test('handover summary and transcript scrub API keys and bearer tokens', () => {
