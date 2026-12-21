@@ -74,6 +74,8 @@ taskdesk add linear --account acme
 
 This adds `linear-acme` next to `linear`. To give the first one a matching name, so they sort together: `taskdesk rename linear linear-work` (the login and a `max-age` limit stay; a sign-in sealed at "Asks you" stays sealed). Connectors with a key ask for their own one, stored as `LINEAR_API_KEY_ACME`; OAuth connectors get their own login under `/mcp`.
 
+Without `--account`, a Google or Microsoft 365 address other than the saved connector's gets the next free name (`ms365-2`), with its own sign-in; the first account stays as it is.
+
 ## Manage
 
 ```bash

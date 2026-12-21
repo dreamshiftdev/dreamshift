@@ -52,3 +52,17 @@ test('adding a second connector for the same service with an already-used email 
   await addConnector('linear', { account: 'second', email: 'other@example.com', noPrompt: true, quiet: true })
   assert.equal(loadConnectors()['linear-second']?.email, 'other@example.com')
 })
+
+test('a second address with no account name gets the next free name and keeps the first account', async () => {
+  // Given: one Microsoft 365 account, added with no account name
+  saveConnectors({})
+  assert.equal(await addConnector('ms365', { email: 'alice@example.com', noPrompt: true, quiet: true }), 'ms365')
+  const first = structuredClone(loadConnectors().ms365)
+  // When: another address is added, again with no account name
+  const name = await addConnector('ms365', { email: 'alice.work@example.com', noPrompt: true, quiet: true })
+  // Then: it gets ms365-2 with its own sign-in, and ms365 is as it was
+  assert.equal(name, 'ms365-2')
+  assert.deepEqual(loadConnectors().ms365, first)
+  assert.equal(loadConnectors()['ms365-2'].email, 'alice.work@example.com')
+  assert.equal(loadConnectors()['ms365-2'].env.MS365_MCP_TOKEN_CACHE_PATH, '${TASKDESK_KIT_HOME}/ms365/ms365-2/token-cache.json')
+})

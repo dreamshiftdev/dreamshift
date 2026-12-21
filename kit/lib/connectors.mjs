@@ -197,6 +197,8 @@ export async function addConnector(input, { name: wanted, account, email, client
   let note
   let m = null
   let missingVars = []
+  // The address a saved connector signs in with: its --email, or the one its entry pins (Google, Microsoft 365).
+  const addressOf = o => (o.email || (m?.account ? o.env?.[m.account.env] : '') || '').trim().toLowerCase()
   // A .json address that answers no manifest is an MCP server's address after all.
   if (isManifestRef(input)) m = await loadManifestRef(input)
   if (!m && /^https?:\/\//.test(input)) {
@@ -224,10 +226,12 @@ export async function addConnector(input, { name: wanted, account, email, client
     name = named(m.id)
     // A name nobody typed never takes the place of another service's connector: a registry server named like a
     // built-in (search lists it by its registry name, io.github.alice/slack-mcp → slack) gets the next free name.
+    // Nor of another account of the same service: a second address (ms365 is alice@, this is alice.work@) gets ms365-2.
     if (!wanted && !label) {
       const saved = loadConnectors()
       const same = o => (!!c.recipe && o.recipe === c.recipe) || (!!c.manifest && o.source === 'team' && o.manifest === c.manifest) || (!!m.registryName && o.registryName === m.registryName) || (!!m.server.url && !!o.url && bareUrl(o.url) === bareUrl(c.url))
-      for (let n = 2; saved[name] && !same(saved[name]); n++) name = `${m.id}-${n}`
+      const otherAccount = o => !!email && !!addressOf(o) && addressOf(o) !== email.trim().toLowerCase()
+      for (let n = 2; saved[name] && (!same(saved[name]) || otherAccount(saved[name])); n++) name = `${m.id}-${n}`
     }
     // A registry entry's keys carry the connector's own name (a second "Weather" saved as weather-2 reads
     // MCP_WEATHER_2_TOKEN, not MCP_WEATHER_TOKEN): two servers whose titles give the same id never share a key name,
@@ -269,7 +273,7 @@ export async function addConnector(input, { name: wanted, account, email, client
       (c.url && other.url && normUrl(c.url) === normUrl(other.url))
     for (const [otherName, other] of Object.entries(connectors)) {
       if (otherName === name || !sameService(other)) continue
-      const existingEmail = (other.email || (m?.account ? other.env?.[m.account.env] : '') || '').trim().toLowerCase()
+      const existingEmail = addressOf(other)
       if (existingEmail && existingEmail === wantEmail) {
         throw new Error(`${email} is already added as "${otherName}".`)
       }
