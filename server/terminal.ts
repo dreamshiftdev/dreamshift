@@ -110,7 +110,7 @@ export function openTerminal(opts: {
   proc.onData((d) => {
     // After typing a secret, even an echoing program must not put it in scrollback or the command result.
     if (term.phone?.hide) return;
-    term.buffer = cutTail(term.buffer + d, MAX_BUFFER);
+    term.buffer = (term.buffer + d).slice(-MAX_BUFFER).replace(/^[\uDC00-\uDFFF]/, '');
     for (const s of term.sockets) s.send(JSON.stringify({ type: 'data', data: d }));
   });
   proc.onExit(({ exitCode }) => {
@@ -262,9 +262,6 @@ export const isPersonTerminal = (id: string): boolean => terms.get(id)?.byPerson
 /** The person a terminal runs as (multiplayer), null in single-user mode or for an unknown id. */
 export const terminalOwner = (id: string): string | null => terms.get(id)?.person ?? null;
 
-/** The last `max` units, never starting on the second half of an emoji. */
-const cutTail = (text: string, max: number) => (text.length > max ? text.slice(-max).replace(/^[\uDC00-\uDFFF]/, '') : text);
-
 /** Last lines of a terminal's output without colour codes, for the agent. */
 export function plainTail(output: string, maxChars = 2000): string {
   const plain = output
@@ -273,5 +270,5 @@ export function plainTail(output: string, maxChars = 2000): string {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strip OSC sequences, each up to its own end (BEL or ESC \)
     .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
     .replace(/\r/g, '');
-  return cutTail(plain, maxChars);
+  return plain.length > maxChars ? plain.slice(-maxChars).replace(/^[\uDC00-\uDFFF]/, '') : plain;
 }
