@@ -281,7 +281,9 @@ export function carefulSites(env: NodeJS.ProcessEnv = process.env, siteRoutes: S
 export function siteOfUrl(url: string, sites: string[]): string | null {
   let host = '';
   try {
-    host = new URL(url).hostname.toLowerCase();
+    // A host written with the DNS root dot (www.example.com.) is the same site, and SiteProxy.upstreamFor routes it
+    // the same way (it strips the trailing dot too).
+    host = new URL(url).hostname.toLowerCase().replace(/\.+$/, '');
   } catch {
     return null;
   }
