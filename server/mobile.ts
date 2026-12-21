@@ -674,6 +674,7 @@ function readJson(req: http.IncomingMessage, limit = 16 * 1024): Promise<Record<
 
 /** Push notifications (push.ts): register this phone's device token, forget it (unpair), send a test. */
 async function pushRoute(ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, action: string | undefined) {
+  if (byAgent(ctx)) return json(res, 403, { error: "Only the person's phone registers push devices." });
   const body = await readJson(req);
   if (action === undefined) {
     try {
@@ -700,6 +701,7 @@ async function pushRoute(ctx: Ctx, req: http.IncomingMessage, res: http.ServerRe
  * account: the access token the phone minted after Face ID; a connector on the server: nothing), /deny, /end.
  */
 export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, method: string, parts: string[]) {
+  if (byAgent(ctx)) return json(res, 403, { error: "Only the person's phone uses the vault routes; agents use the app's tools." });
   const person = ctx.person ?? '';
   try {
     if (parts.length === 2 && method === 'GET') {
