@@ -81,11 +81,21 @@ export const MEDIA_TYPES = Object.keys(MEDIA_MIME);
 export const homeMediaRoots = (home: string) => [path.join(home, 'ui-walkthroughs'), path.join(homeData(home), 'uploads')];
 
 /** Multiplayer: the agents run as each person's own user, so their videos and images are in that person's home. Both
- *  people see all tasks, so the media of both play for both. */
+ *  people see all tasks, so the media of both play for both. A person's roots must stay inside their own home: a link
+ *  for ~/.taskdesk (or ~/.dreamshift) pointing at another person's data folder is no media root of theirs. */
+const personRoots = (home: string): string[] => {
+  let realHome: string;
+  try {
+    realHome = fs.realpathSync(home);
+  } catch {
+    return [];
+  }
+  return realRoots(homeMediaRoots(home)).filter((r) => r.startsWith(realHome + path.sep));
+};
 const mediaRoots = () => [
   path.join(os.homedir(), 'ui-walkthroughs'),
   path.join(DATA_DIR, 'uploads'),
-  ...(isMultiplayer() ? listPeople().flatMap((p) => homeMediaRoots(personHome(p))) : []),
+  ...(isMultiplayer() ? listPeople().flatMap((p) => personRoots(personHome(p))) : []),
 ];
 
 /** The real paths of media folders. A folder that is itself a symlink counts as none: a person controls their home and
@@ -225,13 +235,19 @@ const OWNERLESS_UNTIL = Date.parse('2026-12-07T21:00:00Z');
 /** Whose a file is (its real path), on a shared server: a person's home media folders and uploads folder, a task's
  *  files copied from another place (uploads/places/<task>: the task's owner). undefined: nobody's (from before owners). */
 export function fileOwner(file: string): string | undefined {
+  let real: string;
+  try {
+    real = fs.realpathSync(file);
+  } catch {
+    return undefined;
+  }
   const uploads = path.join(realRoots([path.join(DATA_DIR, 'uploads')])[0] ?? path.join(DATA_DIR, 'uploads'));
-  const rel = path.relative(uploads, file).split(path.sep);
+  const rel = path.relative(uploads, real).split(path.sep);
   if (!rel[0].startsWith('..') && rel.length > 2) {
     if (rel[0] === 'people' && getPerson(rel[1])) return rel[1];
     if (rel[0] === 'places') return getTask(rel[1])?.owner;
   }
-  for (const p of listPeople()) if (realRoots(homeMediaRoots(personHome(p))).some((r) => file.startsWith(r + path.sep))) return p.id;
+  for (const p of listPeople()) if (personRoots(personHome(p)).some((r) => real.startsWith(r + path.sep))) return p.id;
   return undefined;
 }
 
