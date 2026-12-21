@@ -16,6 +16,14 @@
 const { createECDH } = require('node:crypto');
 const { retryToken, failureText } = require('./tokenretry.cjs');
 
+/** Cut to n UTF-16 units without splitting a surrogate pair. */
+const clipText = (s, n) => {
+  const text = String(s ?? '');
+  if (text.length <= n) return text;
+  const c = text.charCodeAt(n - 1);
+  return text.slice(0, n > 0 && c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+};
+
 /** The AAD of a vault item's field (server/pwstore.ts fieldAad). */
 function fieldAad(person, vault, item, field) {
   for (const f of [person, vault, item, field]) if (typeof f !== 'string' || /[\r\n]/.test(f)) throw new Error('A field name has a line break.');
@@ -157,12 +165,12 @@ async function refresh(mint, { fetch: f = fetch, now = Date.now(), sleep } = {})
   }, sleep ? { sleep } : {});
   if (!got.ok) {
     // The provider's own words, never the request (it holds the refresh token).
-    const why = got.network ? 'no answer' : typeof got.error === 'string' ? got.error.slice(0, 60) : `${got.status}`;
+    const why = got.network ? 'no answer' : typeof got.error === 'string' ? clipText(got.error, 60) : `${got.status}`;
     throw new Error(failureText(got.kind, why));
   }
   const t = got.t;
   const life = Number(t.expires_in) > 0 ? Math.min(Number(t.expires_in), 24 * 3600) : 3600;
-  return { accessToken: t.access_token, expiresAt: now + life * 1000, ...(typeof t.scope === 'string' ? { scope: t.scope.slice(0, 4000) } : {}), ...(typeof t.refresh_token === 'string' && t.refresh_token && t.refresh_token !== mint.refreshToken ? { refreshToken: t.refresh_token } : {}) };
+  return { accessToken: t.access_token, expiresAt: now + life * 1000, ...(typeof t.scope === 'string' ? { scope: clipText(t.scope, 4000) } : {}), ...(typeof t.refresh_token === 'string' && t.refresh_token && t.refresh_token !== mint.refreshToken ? { refreshToken: t.refresh_token } : {}) };
 }
 
 /** The bundle with a new refresh token (and the access token it came with) everywhere it is kept: the mint part, the
@@ -226,7 +234,7 @@ async function mintHeld(held, { seal, fetch: f = fetch, now = Date.now() }) {
     held.moved = false;
   }
   return {
-    minted: { accessToken: got.accessToken, expiresAt: got.expiresAt, ...(got.scope ? { scope: got.scope } : m.scope ? { scope: m.scope } : {}), ...(typeof m.account === 'string' ? { account: m.account.slice(0, 200) } : {}) },
+    minted: { accessToken: got.accessToken, expiresAt: got.expiresAt, ...(got.scope ? { scope: got.scope } : m.scope ? { scope: m.scope } : {}), ...(typeof m.account === 'string' ? { account: clipText(m.account, 200) } : {}) },
     ...(typeof held.bundle.def === 'string' ? { def: held.bundle.def } : {}),
     ...(resealed ? { resealed } : {}),
   };
@@ -281,7 +289,7 @@ function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), lo
         r = await mintFromAsk({ person, mint, vaultToken, targetToken }, { open, seal, fetch: f, now: now() });
       } catch (e) {
         log(`${id}: ${e.message}`);
-        send({ t: 'logins-mint-failed', id, error: String(e.message).slice(0, 300) });
+        send({ t: 'logins-mint-failed', id, error: clipText(e.message, 300) });
         return false;
       }
       if (r.held) hold(id, r.held, minutes);
