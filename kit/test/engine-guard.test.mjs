@@ -83,3 +83,14 @@ test('as a hook: exit 2 with the reason on stderr, exit 0 otherwise and on input
   assert.equal(h.status, 2)
   assert.match(h.stderr, /no rm -rf here/)
 })
+
+test('stdin is decoded as one UTF-8 stream across chunks', async () => {
+  const { readInput } = await import('../hooks/engine-guard.mjs')
+  const line = Buffer.from(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'echo 🚀' }, cwd: tmp }), 'utf8')
+  const at = line.indexOf(Buffer.from('🚀', 'utf8')) + 2
+  async function* chunks() {
+    yield line.subarray(0, at)
+    yield line.subarray(at)
+  }
+  assert.deepEqual(JSON.parse(await readInput(chunks())).tool_input, { command: 'echo 🚀' })
+})

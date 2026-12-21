@@ -75,11 +75,18 @@ export async function guard(call, { level = '', hooks, env = process.env } = {})
   return null
 }
 
+/** Reads all of a byte stream as one UTF-8 string, so a character split across chunks stays whole. */
+export async function readInput(stream) {
+  const decoder = new TextDecoder('utf8')
+  let raw = ''
+  for await (const d of stream) raw += typeof d === 'string' ? d : decoder.decode(d, { stream: true })
+  return raw + decoder.decode()
+}
+
 const main = async () => {
   const i = process.argv.indexOf('--level')
   const level = i > 0 ? (process.argv[i + 1] ?? '') : ''
-  let raw = ''
-  for await (const d of process.stdin) raw += d
+  const raw = await readInput(process.stdin)
   let call
   try {
     call = JSON.parse(raw)
