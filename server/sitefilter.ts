@@ -1,6 +1,7 @@
 // "Send login to server": which cookies and storage belong to one site. Chrome's Storage.getCookies returns every cookie
 // of the profile (httpOnly ones too), so this filter is the only thing that keeps other sites' sessions on the Mac.
 // Used on the Mac (what to send) and again on the server (what to accept).
+import { domainToASCII } from 'node:url';
 import { getDomain, getDomainWithoutSuffix, getPublicSuffix } from 'tldts';
 
 /** Sessions that never leave the Mac by handoff (security rule 8): Google and Apple accounts, email providers. */
@@ -29,6 +30,8 @@ export function normSite(input: string): string | null {
     return null;
   }
   s = bareHost(s.split('/')[0]);
+  s = domainToASCII(s);
+  if (!s) return null;
   if (!/^[a-z0-9.-]+$/.test(s) || !s.includes('.') || s.startsWith('.') || s.includes('..')) return null;
   const site = siteOf(s);
   return getPublicSuffix(site, { allowPrivateDomains: true }) === site ? null : site; // "github.io": every site below it has its own owner
