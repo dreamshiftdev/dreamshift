@@ -4,6 +4,7 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+- After you pick an option on a card, the focus stays at that card's line in the chat, so a screen reader no longer starts again at the top of the page.
 - With a side chat open beside the chat, the chat that does not get your shortcuts and typing fades a little, so you see at once where a key lands. A click in a chat gives it the keys.
 - The local browser fills the whole side panel again while a Side chat tab is open next to it, instead of stopping halfway with the rest of the panel black.
 
