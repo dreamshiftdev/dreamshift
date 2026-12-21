@@ -385,11 +385,13 @@ class Api(private val pairing: Pairing) {
      *  `voice`: a recording from `voice()`; `text` is then only the typed part (may be empty). */
     /** `note`: "option + note", the person's own text along with a picked option (server asks.ts withNote; the iPhone's
      *  reply(note:)). The apps send none today: a pick never takes the reply box's text along (docs/cards.md).
-     *  `key`: the reply's own Idempotency-Key (the outbox, TextOutbox.kt, keeps one per message for every try). */
-    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null, note: String? = null, key: String? = null): String =
+     *  `key`: the reply's own Idempotency-Key (the outbox, TextOutbox.kt, keeps one per message for every try).
+     *  `taskVersion`: a notification button's version of the chat (server push.ts); refused once the chat moved on. */
+    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null, note: String? = null, key: String? = null, taskVersion: String? = null): String =
         // Tried again within the request only when the server says it dedups (SendKeys.serverDedups), as before.
         send("/api/tasks/$id/reply", "POST", key = key, keyedAlways = false, body = buildMap {
             put("text", text); put("mode", mode); if (askId != null) put("askId", askId); if (voice != null) put("voice", voice)
+            if (taskVersion != null) put("taskVersion", taskVersion)
             if (!note.isNullOrEmpty()) put("note", note)
             // A bug offer's Send report: the phone's versions go into the report.
             if (client != null) put("client", client)

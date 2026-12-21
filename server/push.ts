@@ -615,6 +615,7 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
     const payload = {
       aps: taskAps(alert, badgeFor(d.person), task.id, categoryOf(card), prio),
       taskId: task.id,
+      taskVersion,
       ...(prio ? { priority: true } : {}),
       ...(card?.kind === 'ask' ? { askId: card.askId, ...(card.answer ? { answer: card.answer } : {}) } : {}),
     };

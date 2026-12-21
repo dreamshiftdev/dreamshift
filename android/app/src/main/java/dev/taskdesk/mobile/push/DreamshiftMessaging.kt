@@ -97,15 +97,15 @@ class DreamshiftMessaging : FirebaseMessagingService() {
             }
             val answer = d["answer"]
             if (d["category"] == "td-ask-option" && answer != null) {
-                b.addAction(0, recommended(answer).first.take(40), action(NotificationActions.ANSWER) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.TEXT, answer) })
+                b.addAction(0, recommended(answer).first.take(40), action(NotificationActions.ANSWER) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.TEXT, answer); putExtra(NotificationActions.VERSION, d["taskVersion"]) })
             }
             val input = RemoteInput.Builder(NotificationActions.REPLY_TEXT).setLabel(dev.taskdesk.mobile.tr("Your answer")).build()
             b.addAction(
                 NotificationCompat.Action.Builder(0, dev.taskdesk.mobile.tr("Reply"), action(NotificationActions.REPLY, mutable = true) { putExtra(NotificationActions.ASK, d["askId"]) })
                     .addRemoteInput(input).setAllowGeneratedReplies(false).build(),
             )
-            b.addAction(0, dev.taskdesk.mobile.tr("Remind in 1 hour"), action(NotificationActions.REMIND) {})
-            if (d["category"] == "td-done") b.addAction(0, dev.taskdesk.mobile.tr("Archive##verb"), action(NotificationActions.ARCHIVE) {})
+            b.addAction(0, dev.taskdesk.mobile.tr("Remind in 1 hour"), action(NotificationActions.REMIND) { putExtra(NotificationActions.VERSION, d["taskVersion"]) })
+            if (d["category"] == "td-done") b.addAction(0, dev.taskdesk.mobile.tr("Archive##verb"), action(NotificationActions.ARCHIVE) { putExtra(NotificationActions.VERSION, d["taskVersion"]) })
         }
         // clipboard_set: Copy opens the app on the clip, which puts its text into the clipboard (MainActivity).
         if (d["open"] == "clipboard" && d["clip"] != null) b.addAction(0, dev.taskdesk.mobile.tr("Copy"), pi)

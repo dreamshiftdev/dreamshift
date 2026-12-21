@@ -412,6 +412,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     class NotificationTap(
         val sid: String?, val task: String?, val page: String? = null, val grant: String? = null,
         val action: String? = null, val ask: String? = null, val answer: String? = null, val reply: String? = null,
+        val version: String? = null,
     )
     val notificationTap = MutableStateFlow<NotificationTap?>(null)
 
@@ -429,7 +430,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             "todos" -> openTodos()
             else -> {
                 val id = tap.task ?: return false
-                tap.action?.let { notificationAction(it, id, tap.ask, tap.answer, tap.reply, sid) }
+                tap.action?.let { notificationAction(it, id, tap.ask, tap.answer, tap.reply, sid, tap.version) }
                 setTab(Tab.TASKS)
                 if (openTask.value == id) reloadChat() else open(id)
             }
@@ -592,10 +593,10 @@ class Store(app: Application) : AndroidViewModel(app) {
      * A notification's button of a server the app had to switch to first (DreamshiftMessaging: a Dreamshift-network server
      * that was not the current one): done here, after the switch. A reply that did not go out waits in the reply box.
      */
-    fun notificationAction(action: String, taskId: String, askId: String?, answer: String?, typed: String?, sid: String?) {
+    fun notificationAction(action: String, taskId: String, askId: String?, answer: String?, typed: String?, sid: String?, taskVersion: String?) {
         val p = pairing.value?.takeUnless { it.isDemo } ?: return
         viewModelScope.launch {
-            val r = runCatching { dev.taskdesk.mobile.push.NotificationActions.perform(Api(p), action, taskId, askId, answer, typed) }
+            val r = runCatching { dev.taskdesk.mobile.push.NotificationActions.perform(Api(p), action, taskId, askId, answer, typed, taskVersion) }
             androidx.core.app.NotificationManagerCompat.from(ctx).cancel(Push.tag(sid, taskId), 1)
             r.onFailure { e ->
                 if (!typed.isNullOrEmpty()) Drafts.restore(ctx, taskId, typed)

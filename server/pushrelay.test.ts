@@ -103,6 +103,27 @@ test('a notification reaches Apple as "A chat needs you" plus a blob only the ph
   assert.ok(!relayCalls.join('').includes('Notifications work'));
 });
 
+test('a phone notification carries the task version, so its old Archive is refused once the chat works again', async () => {
+  const { addEvent, createTask, getTask, updateTask } = await import('./store.ts');
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  // Given: a done notification on the phone
+  await registerPhone({ token: TOKEN, env: 'production', name: 'iPhone', bundle: 'com.example.taskdesk', key: KEY }, 'ann');
+  const t = createTask({ prompt: 'p', cwd: os.tmpdir(), model: 'sonnet' });
+  addEvent(t.id, { kind: 'done', summary: 'Shipped', steps: [] } as never);
+  updateTask(t.id, { status: 'input', pending: 'done' });
+  apple.length = 0;
+  await notifyTask(getTask(t.id)!);
+  const payload = open(Buffer.from(KEY, 'base64'), apple.at(-1)!.body.e!) as { taskVersion?: string };
+  assert.ok(payload.taskVersion);
+  // When: the chat works again, then the old Archive is pressed
+  updateTask(t.id, { status: 'working', pending: null });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/archive`, { taskVersion: payload.taskVersion });
+  // Then
+  assert.equal(r.status, 409);
+  assert.equal(getTask(t.id)!.status, 'working');
+});
+
 test('the test notification reads in the language of the app (Settings › App › Language)', async () => {
   const { saveSettings } = await import('./settings.ts');
   apple.length = 0;

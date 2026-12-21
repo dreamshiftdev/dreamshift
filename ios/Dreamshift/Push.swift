@@ -250,19 +250,22 @@ final class Push: NSObject, ObservableObject {
         var api = API(pairing: pairing)
         api.direct = true
         let askId = info["askId"] as? String
+        // The chat's version when the notification was sent: an old button is refused once the chat moved on (409).
+        let version = info["taskVersion"] as? String
+        let versioned: [String: Any] = version.map { ["taskVersion": $0] } ?? [:]
         do {
             switch action {
             case answerAction:
                 guard let answer = info["answer"] as? String else { return }
-                try await api.reply(id, text: answer, askId: askId)
+                try await api.reply(id, text: answer, askId: askId, taskVersion: version)
             case replyAction:
                 let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !t.isEmpty else { return }
                 try await api.reply(id, text: t, askId: askId)
             case remindAction:
-                try await api.action(id, "remind", body: ["until": remindIn(hours: 1)])
+                try await api.action(id, "remind", body: versioned.merging(["until": remindIn(hours: 1)]) { a, _ in a })
             case archiveAction:
-                try await api.action(id, "archive")
+                try await api.action(id, "archive", body: versioned)
             default:
                 return
             }
