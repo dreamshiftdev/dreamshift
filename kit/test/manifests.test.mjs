@@ -333,3 +333,14 @@ test('sameServer: the same remote address or package, nothing else', () => {
   assert.ok(!sameServer(a, { server: { url: 'https://mcp.linear.app/other' } }))
   assert.ok(sameServer({ server: { package: { type: 'pypi', name: 'Workspace_MCP' } } }, { server: { package: { type: 'pypi', name: 'workspace-mcp' } } }))
 })
+
+test('fromRegistry keeps a long description whole at 300 characters', () => {
+  const m = fromRegistry({
+    name: 'com.example/wx',
+    title: 'Weather',
+    description: `${'d'.repeat(299)}\u{1F600}tail`,
+    version: '1.0.0',
+    remotes: [{ type: 'streamable-http', url: 'https://mcp.weather.example.com/mcp' }],
+  })
+  assert.equal(m.about, 'd'.repeat(299))
+})

@@ -14,6 +14,13 @@ import { CONFIG_DIR, KIT, readJson, slug } from './util.mjs'
 import { profileDir } from './profiles.mjs'
 import { packageKey } from './popularity.mjs'
 
+/** Cut to n UTF-16 units without splitting a surrogate pair. */
+const cutText = (s, n) => {
+  if (s.length <= n) return s
+  const c = s.charCodeAt(n - 1)
+  return s.slice(0, n > 0 && c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
+}
+
 export const META = 'dev.dreamshift/connector'
 export const SCHEMA = 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json'
 /** Our setups' namespace: a setup never takes the name of the service it connects to. */
@@ -624,7 +631,7 @@ export function fromRegistry(serverJson, opts = {}) {
   const m = {
     id,
     title,
-    about: String(server.description ?? '').slice(0, 300),
+    about: cutText(String(server.description ?? ''), 300),
     publisher,
     ...(icon ? { icon } : {}),
     category: CATEGORIES.includes(meta.category)
