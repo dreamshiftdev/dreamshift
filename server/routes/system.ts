@@ -466,7 +466,10 @@ export function register(router: Router) {
       // rows; an admin's `?all=1` sees everyone's (server diagnosis). Never a secret in a row.
       const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 7 * 864e5;
       const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
-      const all = url.searchParams.get('all') === '1' && isAdmin(ctx);
+      const wantsAll = url.searchParams.get('all') === '1';
+      // Everyone's rows are for an admin's own click (diagnosis), never an agent's call.
+      if (wantsAll && byAgent(ctx)) return json(res, 403, { error: 'Only an administrator can see everyone\'s sign-in log.' });
+      const all = wantsAll && isAdmin(ctx);
       const rows = readAuthEvents(since, until, all ? null : ctx.person);
       return json(res, 200, { summary: summarizeAuthEvents(rows), events: rows });
     }
