@@ -9,6 +9,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-heavy-'));
+delete process.env.TASKDESK_TASK;
+delete process.env.BASH_ENV;
 process.env.TASKDESK_HEAVY_DIR = path.join(dir, 'slots');
 const { HEAVY_TIMEOUT_MS, heavyGitHook, heavyInput, hooksPathOf, heavyMarks, heavySlots, heavyText, heavyWaits, isHeavy, wrapHeavy } = await import('./heavy.ts');
 const SCRIPT = path.join(import.meta.dirname, '..', 'kit', 'bin', 'heavy-slot');
@@ -232,11 +234,11 @@ test('a marker that links to a file outside the folder is not read; the real one
 
 test('slot script: one slot, the second command waits, gets it when the first ends, and keeps its exit code', { skip: !hasFlock }, async () => {
   const first = sh(wrapHeavy('sleep 1.5; echo first', 1, 10, SCRIPT), { TASKDESK_TASK: 'aaaaaaaa' });
-  await new Promise((r) => setTimeout(r, 300));
+  await until('first command running', () => heavyMarks().some((m) => m.kind === 'run' && m.task === 'aaaaaaaa'));
   const marks = heavyMarks();
   assert.deepEqual(marks.map((m) => [m.kind, m.task]), [['run', 'aaaaaaaa']]);
   const second = sh(wrapHeavy('echo second; exit 3', 1, 10, SCRIPT), { TASKDESK_TASK: 'bbbbbbbb' });
-  await new Promise((r) => setTimeout(r, 400));
+  await until('second command waiting', () => heavyWaits(heavyMarks(), 1).has('bbbbbbbb'));
   const waits = heavyWaits(heavyMarks(), 1);
   assert.equal(waits.get('bbbbbbbb')?.inUse, 1);
   assert.equal(heavyText(waits.get('bbbbbbbb')!), 'Waiting for a heavy-job slot (1 of 1 in use)');
@@ -247,6 +249,30 @@ test('slot script: one slot, the second command waits, gets it when the first en
   assert.match(b.err, /waits for one/);
   assert.match(b.err, /got a heavy-job slot/);
   assert.deepEqual(heavyMarks(), [], 'markers are gone afterwards');
+});
+
+test('one heavy job per chat leaves the other two slots free for other chats', { skip: !hasFlock }, async () => {
+  const gate = path.join(dir, 'release');
+  const run = (task: string, cmd: string, wait = 0) => sh(wrapHeavy(cmd, 3, wait, SCRIPT), { TASKDESK_TASK: task });
+  const hold = `while [ ! -e "${gate}" ] && [ "$SECONDS" -lt 15 ]; do sleep 0.1; done`;
+  const jobs = [run('aaaaaaaa', hold)];
+  try {
+    await until('first chat running', () => heavyMarks().some((m) => m.task === 'aaaaaaaa'));
+    const blocked = await run('aaaaaaaa', 'echo unexpected');
+    assert.equal(blocked.code, 75);
+    assert.equal(blocked.out, '');
+    assert.match(blocked.err, /this chat already has a heavy job/);
+    jobs.push(run('aaaaaaaa', 'echo resumed', 12));
+    await until('second job waiting', () => heavyWaits(heavyMarks(), 3).get('aaaaaaaa')?.inUse === 1);
+    jobs.push(run('bbbbbbbb', hold), run('cccccccc', hold));
+    await until('three chats running', () => heavyMarks().filter((m) => m.kind === 'run').length === 3);
+    assert.equal((await run('dddddddd', 'echo unexpected')).code, 75);
+  } finally {
+    fs.writeFileSync(gate, '');
+    await Promise.all(jobs);
+  }
+  assert.equal((await jobs[1]).out.trim(), 'resumed');
+  assert.deepEqual(heavyMarks(), []);
 });
 
 test('slot script: gives up with 75 after its wait and never runs the command', { skip: !hasFlock }, async () => {
@@ -311,6 +337,10 @@ test('slot script follows no file another user planted: a symlinked slot is skip
   const victim = path.join(d, 'victim');
   fs.writeFileSync(victim, 'keep me\n');
   fs.symlinkSync(victim, path.join(slots, 'slot.1'));
+  fs.symlinkSync(victim, path.join(slots, `task.${process.getuid!()}.aaaaaaaa`));
+  const unsafe = await sh(wrapHeavy('echo unexpected', 2, 0, SCRIPT), { TASKDESK_HEAVY_DIR: slots, TASKDESK_TASK: 'aaaaaaaa' });
+  assert.equal(unsafe.code, 75);
+  assert.equal(unsafe.out, '');
   // The shell plants a symlink at its own marker name first (the name another user would guess from the pid).
   const r = await sh(`ln -s ${victim} ${slots}/run.$$; ${wrapHeavy('echo ran', 2, 5, SCRIPT)}`, { TASKDESK_HEAVY_DIR: slots });
   assert.equal(r.out.trim(), 'ran', 'slot.2 was used');
@@ -332,7 +362,7 @@ test('heavy-env (BASH_ENV): a heavy bash -c waits for a slot, keeps its exit cod
   const first = sh('vitest() { sleep 1.5; echo first; }; vitest run', engineEnv('cccccccc'));
   await until('the first holds the slot', () => heavyMarks().some((m) => m.kind === 'run' && m.task === 'cccccccc'), 3000);
   // A light command does not wait; a shell inside the heavy command (TD_HEAVY_HELD) does not take a second slot.
-  const light = await sh('echo light', engineEnv('dddddddd'));
+  const light = await sh('echo light', engineEnv('cccccccc'));
   assert.ok(light.ms < 1000, `light waited ${light.ms} ms`);
   const second = sh('tsc() { echo second; return 4; }; tsc --noEmit', engineEnv('eeeeeeee'));
   await until('the second waits', () => heavyWaits(heavyMarks(), 1).get('eeeeeeee')?.inUse === 1, 3000);
