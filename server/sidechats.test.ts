@@ -1,5 +1,5 @@
 // Side chats (web/sidechats.ts): a task holds more chats as tabs. The agent opens one with open_side_chat, the person
-// with N; archive puts them away with their main task and unarchive or undo brings them back.
+// with N; archiving the main task makes its oldest open side chat the main task, and only Undo puts it back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -66,42 +66,90 @@ test('the agent tool opens a titled side chat in its own task', async () => {
   assert.deepEqual(sides(main.id).map((t) => t.title), ['Phase 5: Test calls']);
 });
 
-test('archive puts the open side chats away with the main task; unarchive brings back only those', async () => {
+test('archive of a main chat makes its oldest open side chat the main chat; the others become its side chats', async () => {
   const main = newTask();
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'kept' });
-  const early = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'closed before' });
-  const earlyId = (early.body as { newTaskId: string }).newTaskId;
-  store.updateTask(earlyId, { status: 'archived' });
-  store.updateTask(earlyId, { archivedAt: Date.now() - 60_000 });
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
-  assert.ok(sides(main.id).every((t) => t.status === 'archived'));
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/unarchive`, {});
-  assert.deepEqual(sides(main.id).filter((t) => t.status !== 'archived').map((t) => t.title), ['kept']);
+  const a = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'first' })).body as { newTaskId: string };
+  const b = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'second' })).body as { newTaskId: string };
+  const early = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'closed before' })).body as { newTaskId: string };
+  store.updateTask(early.newTaskId, { status: 'archived' });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  assert.equal((r.body as { promoted?: string }).promoted, a.newTaskId);
+  assert.equal(store.getTask(main.id)!.status, 'archived');
+  const promoted = store.getTask(a.newTaskId)!;
+  assert.equal(promoted.sideOf, null);
+  assert.equal(promoted.status, 'input');
+  assert.equal(store.getTask(main.id)!.promotedSideChatId, a.newTaskId);
+  assert.equal(store.getTask(b.newTaskId)!.sideOf, a.newTaskId);
+  assert.equal(store.getTask(b.newTaskId)!.status, 'input');
+  // The one closed before stays with the old main chat, in Archive.
+  assert.equal(store.getTask(early.newTaskId)!.sideOf, main.id);
+  assert.equal(store.getTask(early.newTaskId)!.status, 'archived');
 });
 
-test('undo of an archive (restore) brings the side chats back too', async () => {
+test('a main chat without open side chats archives as before', async () => {
   const main = newTask();
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 's' });
+  const s = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {})).body as { newTaskId: string };
+  store.updateTask(s.newTaskId, { status: 'archived' });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  assert.equal((r.body as { promoted?: string }).promoted, undefined);
+  assert.equal(store.getTask(s.newTaskId)!.sideOf, main.id);
+});
+
+test('unarchive leaves the promoted main chat and its tabs independent', async () => {
+  const main = newTask();
+  const a = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'first' })).body as { newTaskId: string };
+  const b = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'second' })).body as { newTaskId: string };
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  const c = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${a.newTaskId}/side`, { title: 'opened later' })).body as { newTaskId: string };
+  assert.equal(store.getTask(c.newTaskId)!.sideOf, a.newTaskId);
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/unarchive`, {});
+  assert.equal(store.getTask(main.id)!.status, 'input');
+  assert.equal(store.getTask(main.id)!.promotedSideChatId, undefined);
+  assert.equal(store.getTask(a.newTaskId)!.sideOf, null);
+  assert.equal(store.getTask(b.newTaskId)!.sideOf, a.newTaskId);
+  assert.equal(store.getTask(c.newTaskId)!.sideOf, a.newTaskId);
+  // Undoing a subsequent archive must not undo the original promotion.
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input' });
+  assert.equal(store.getTask(a.newTaskId)!.sideOf, null);
+});
+
+test('undo of an archive (restore) puts the promoted side chat back under the main chat', async () => {
+  const main = newTask();
+  const a = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 's' })).body as { newTaskId: string };
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  assert.equal(store.getTask(a.newTaskId)!.sideOf, null);
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
+  assert.equal(store.getTask(a.newTaskId)!.sideOf, main.id);
   assert.equal(sides(main.id)[0].status, 'input');
 });
 
-test('a reply that reopens an archived main task brings its side chats back, not the one closed before', async () => {
+test('archiving the promoted main chat promotes its own oldest side chat in turn', async () => {
   const main = newTask();
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'kept' });
-  const early = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'closed before' });
-  const earlyId = (early.body as { newTaskId: string }).newTaskId;
-  store.updateTask(earlyId, { status: 'archived' });
-  store.updateTask(earlyId, { archivedAt: Date.now() - 60_000 });
+  const a = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'first' })).body as { newTaskId: string };
+  const b = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'second' })).body as { newTaskId: string };
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
-  assert.ok(sides(main.id).every((t) => t.status === 'archived'));
-  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/reply`, { text: 'one more thing' });
-  assert.equal(r.status, 200);
-  assert.notEqual(store.getTask(main.id)!.status, 'archived');
-  assert.deepEqual(sides(main.id).filter((t) => t.status !== 'archived').map((t) => t.title), ['kept']);
-  // Archiving the main task again takes the returned side chat along once more.
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${a.newTaskId}/archive`, {});
+  assert.equal(store.getTask(b.newTaskId)!.sideOf, null);
+  assert.equal(store.getTask(a.newTaskId)!.promotedSideChatId, b.newTaskId);
+});
+
+test("the promoted chat takes the old main chat's project along", async () => {
+  const { getSettings, saveSettings } = await import('./settings.ts');
+  const main = newTask();
+  const sb = getSettings().sidebar;
+  saveSettings({ sidebar: { ...sb, projects: [...sb.projects, { id: 'p1', name: 'P' } as never], taskProjects: { ...sb.taskProjects, [main.id]: 'p1' } } });
+  const a = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {})).body as { newTaskId: string };
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  assert.equal(getSettings().sidebar.taskProjects[a.newTaskId], 'p1');
+});
+
+test('merge still puts the open side chats away with the merged chat', async () => {
+  const main = newTask();
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 's' });
+  const { archiveSideChats } = await import('./routes/tasks.ts');
+  store.updateTask(main.id, { status: 'archived' });
+  archiveSideChats(store.getTask(main.id)!);
   assert.ok(sides(main.id).every((t) => t.status === 'archived'));
 });
 

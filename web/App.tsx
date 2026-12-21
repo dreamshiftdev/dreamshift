@@ -4195,6 +4195,14 @@ export function App() {
       await mutate(task.id, patches.archive(), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
       return;
     }
+    // A main chat with open side chats: the oldest becomes the main chat (server promoteSideChat) and opens; Z puts it back.
+    const promoted = !un && !task.sideOf && !task.bot ? sideTabs.find((s) => s.status !== "archived") : undefined;
+    if (promoted) {
+      flash(tr("Archived · {title} is the main chat now", { title: promoted.title }), { undo: true });
+      await mutate(task.id, patches.archive(task), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
+      setSelected(promoted.id);
+      return;
+    }
     if (!un) {
       // The task stays open; Undo and Next task in the toast.
       decided(task, task.bot && !task.channel ? tr("Back in Bots") : task.workflow?.jobs.length ? tr("Back in Scheduled") : tr("Archived"), true, true);
@@ -4207,7 +4215,7 @@ export function App() {
     setSelected(next?.id ?? null);
     flash(tr("Moved back to Needs you"), { undo: true });
     await mutate(task.id, patches.unarchive(), () => api.action(task.id, "unarchive")).catch((e) => flash((e as Error).message));
-  }, [task, mainTask, visibleRows, flash, remember, mutate, denied, decided]);
+  }, [task, mainTask, sideTabs, visibleRows, flash, remember, mutate, denied, decided]);
   // Unread (web/unread.ts): opening a task with news marks it read for this person; the row menu can mark it unread again.
   const markSeen = useCallback((id: string, unread = false) => {
     const who = pinWho();
