@@ -92,6 +92,7 @@ async function moveToServer(p: Person, name: string) {
  * connector that signs in is added): `body` { name, app?, redirect? }. The answer's status and body.
  */
 export async function startSignin(ctx: Ctx, req: http.IncomingMessage, p: Person, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  if (byAgent(ctx)) return { status: 403, body: { error: 'Only the person starts a connector sign-in, in Settings - Connectors.' } };
   const name = String(body.name ?? '');
   let row = (lastLogins(p.id) ?? (await refreshLogins(p, { notify: false }))).connectors.find((c) => c.name === name);
   // A phone-held account: "Sign in again on the server" (from any device) moves it first. Microsoft signs in with
@@ -161,6 +162,7 @@ export function register(router: Router) {
       // The desktop app's loopback listener got the provider's answer: only for a sign-in started for this person and
       // connector (takeSignin, single use, 15 min); the kit then checks the state and its PKCE verifier again.
       if (what === 'finish' && method === 'POST') {
+        if (byAgent(ctx)) return json(res, 403, { error: 'Only the person finishes a connector sign-in, in Settings - Connectors.' });
         const body = await readBody(req);
         const name = String(body.name ?? '');
         const cb = loopbackCallback(String(body.url ?? ''));
