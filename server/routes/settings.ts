@@ -68,14 +68,19 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
     if (!['off', 'busy', 'prefer'].includes(body.useMac)) return { status: 400, body: { error: 'useMac must be off, busy or prefer' } };
     return { status: 200, body: saveSettings({ useMac: useMacOf(body.useMac) }) };
   }
-  if (body.macTasks !== undefined) {
-    const n = body.macTasks;
-    if (n !== null && (typeof n !== 'number' || !Number.isInteger(n) || n < MAC_TASKS.min || n > MAC_TASKS.max)) {
-      return { status: 400, body: { error: `macTasks must be a whole number from ${MAC_TASKS.min} to ${MAC_TASKS.max}, or null for no limit` } };
+  if (body.macTasks !== undefined || typeof body.captchaOnComputer === 'boolean') {
+    // How much work the person's own computer takes on, and whether failed browser steps retry there, are the person's
+    // own clicks (like `useMac` above and the keep-awake switches below), never an agent's.
+    if (byAgent(ctx)) return { status: 403, body: { error: "Only the person changes how their computer is used for chats." } };
+    if (body.macTasks !== undefined) {
+      const n = body.macTasks;
+      if (n !== null && (typeof n !== 'number' || !Number.isInteger(n) || n < MAC_TASKS.min || n > MAC_TASKS.max)) {
+        return { status: 400, body: { error: `macTasks must be a whole number from ${MAC_TASKS.min} to ${MAC_TASKS.max}, or null for no limit` } };
+      }
+      return { status: 200, body: saveSettings({ macTasks: n }) };
     }
-    return { status: 200, body: saveSettings({ macTasks: n }) };
+    return { status: 200, body: saveSettings({ captchaOnComputer: body.captchaOnComputer as boolean }) };
   }
-  if (typeof body.captchaOnComputer === 'boolean') return { status: 200, body: saveSettings({ captchaOnComputer: body.captchaOnComputer }) };
   return null;
 }
 
@@ -487,6 +492,8 @@ export function register(router: Router) {
           if (Object.keys(body).length) return json(res, 403, { error: 'Only an admin can change the settings.' });
           return json(res, 200, getSettings());
         }
+        const awakeKeys = typeof body.keepAwake === 'boolean' || typeof body.awakeServer === 'boolean' || typeof body.awakeComputerUse === 'boolean';
+        if (awakeKeys && byAgent(ctx)) return json(res, 403, { error: "Only the person changes the computer's keep-awake settings." });
         const patch: Partial<ReturnType<typeof getSettings>> = {};
         if (typeof body.name === 'string') patch.name = body.name;
         if (body.onboarded === true) {

@@ -47,6 +47,28 @@ test('single-user agents cannot change agentTodos through either settings route'
   assert.equal(getSettings(null).agentTodos, 'ask');
 });
 
+test('single-user agents cannot change the computer use limits, captcha retry or keep-awake switches', async () => {
+  const agent = { ...LOCAL_CTX, via: 'task1234' };
+  await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { macTasks: 1 });
+  await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { captchaOnComputer: false });
+  await callApi(LOCAL_CTX, 'POST', '/api/settings', { keepAwake: true, awakeServer: true, awakeComputerUse: true });
+  for (const p of ['/api/settings', '/api/settings/personal']) {
+    assert.equal((await callApi(agent, 'POST', p, { macTasks: null })).status, 403, p);
+    assert.equal(getSettings(null).macTasks, 1, p);
+    assert.equal((await callApi(agent, 'POST', p, { captchaOnComputer: true })).status, 403, p);
+    assert.equal(getSettings(null).captchaOnComputer, false, p);
+  }
+  for (const key of ['keepAwake', 'awakeServer', 'awakeComputerUse'] as const) {
+    assert.equal((await callApi(agent, 'POST', '/api/settings', { [key]: false })).status, 403, key);
+    assert.equal(getSettings(null)[key], true, key);
+  }
+  // The person can still change them (control).
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { macTasks: 2 })).status, 200);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { keepAwake: false })).status, 200);
+  assert.equal(getSettings(null).macTasks, 2);
+  assert.equal(getSettings(null).keepAwake, false);
+});
+
 test('POST /api/settings/personal saves one switch at a time and answers the whole view', async () => {
   for (const key of ['smartOrder', 'bots', 'onlyMine', 'sameTask', 'quietFyi', 'fullContext'] as const) {
     const was = ((await callApi(LOCAL_CTX, 'GET', '/api/settings/personal')).body as View)[key];
