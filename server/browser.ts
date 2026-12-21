@@ -49,7 +49,7 @@ import { UaPersona } from './uapersona.ts';
 import { macConnected, macPasskeys, passkeyOnMac } from './macchannel.ts';
 import { type FillRequest, type FillResult, fillTab, pickTab } from './loginfill.ts';
 import { type CardRequest, type CardResult, fillCardTab } from './cardfill.ts';
-import { CARD_COOLDOWN_MS, CARD_HOLD_MS, cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
+import { CARD_COOLDOWN_MS, CARD_HOLD_MS, cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeCookie, type WipeReason } from './sensitive.ts';
 import { homeData } from './datahome.ts';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -3524,9 +3524,100 @@ export function sensitiveAfterTurn(person: PersonId | null) {
   for (const n of names) void wipeSensitive(n, 'turn');
 }
 
-type PageInfo = { targetId: string; type: string; url: string };
-const pageUrls = async (cdp: CdpCaller) =>
+type PageInfo = { targetId: string; type: string; url: string; browserContextId?: string };
+const pageUrls = async (cdp: Pick<CdpCaller, 'call'>) =>
   ((await cdp.call<{ targetInfos: PageInfo[] }>('Target.getTargets')).targetInfos ?? []).filter((t) => t.type === 'page');
+
+/** The profile's non-default browser contexts (agent-created isolated contexts, Target.createBrowserContext). */
+async function browserContextIds(cdp: Pick<CdpCaller, 'call'>): Promise<string[]> {
+  try {
+    const r = await cdp.call<{ browserContextIds?: unknown }>('Target.getBrowserContexts');
+    return Array.isArray(r?.browserContextIds) ? r.browserContextIds.filter((x): x is string => typeof x === 'string' && !!x) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Every cookie of the profile across the default context and all isolated contexts (Storage.getCookies without a
+ *  browserContextId reads only the default one). */
+async function profileCookies(cdp: Pick<CdpCaller, 'call'>): Promise<{ cookies: WipeCookie[]; contexts: string[] }> {
+  const contexts = await browserContextIds(cdp);
+  const cookies: WipeCookie[] = [];
+  for (const context of [undefined, ...contexts]) {
+    try {
+      const r = await cdp.call<{ cookies?: Cookie[] }>('Storage.getCookies', context ? { browserContextId: context } : {});
+      for (const c of r?.cookies ?? []) cookies.push({ ...c, ...(context ? { browserContextId: context } : {}) });
+    } catch {}
+  }
+  return { cookies, contexts };
+}
+
+/** Wipes this profile's sensitive sites over its CDP connection. Exported for tests with a fake CDP. */
+export async function wipeSensitiveOnCdp(cdp: Pick<CdpCaller, 'call'>, name: string, reason: WipeReason): Promise<void> {
+  const conf = loadSensitive();
+  const dir = path.join(BROWSER_DIR, 'profiles', name);
+  const { cookies, contexts } = await profileCookies(cdp);
+  const pages = await pageUrls(cdp);
+  let since = noTabSince.get(name);
+  if (!since) noTabSince.set(name, (since = new Map()));
+  // Storage found on disk counts at startup; turns and the timer go by cookies (a sign-in).
+  const hosts = reason === 'start' ? storageHostsOnDisk(dir) : [];
+  const plan = planWipe({ cookies, tabs: pages.map((t) => t.url), held: heldSites(name, conf.sites), hosts, sites: conf.sites, reason, now: Date.now(), noTabSince: since });
+  if (reason === 'start') {
+    if (plan.open.length) console.log(`[browser ${name}] sensitive sites left alone, a tab is open: ${plan.open.join(', ')} (${reason})`);
+    if (!plan.wipe.length) console.log(`[browser ${name}] sensitive sites: nothing to wipe (${reason})`);
+  }
+  if (!plan.wipe.length) return;
+  // Network.deleteCookies and Storage.clearDataForOrigin work only in a page's session: borrow one in the same browser
+  // context (attached without enabling anything), or open a blank background tab there when there is none. Isolated
+  // contexts keep their own cookies and storage, so each one is cleared too.
+  for (const w of plan.wipe) {
+    // A tab on the site may have opened since, or a sign-in started: then leave it (the person may be signing in right now).
+    const nowPages = await pageUrls(cdp);
+    const open = nowPages.some((t) => sensitiveSiteOfUrl(t.url, conf.sites) === w.site) || heldSites(name, conf.sites).includes(w.site);
+    if (open) {
+      console.log(`[browser ${name}] sensitive site ${w.site} left alone, a tab just opened (${reason})`);
+      continue;
+    }
+    let n = 0;
+    let o = 0;
+    const nowContexts = await browserContextIds(cdp);
+    const allContexts: (string | undefined)[] = [undefined, ...new Set([...contexts, ...nowContexts])];
+    for (const context of allContexts) {
+      const mine = w.cookies.filter((c) => (c.browserContextId ?? undefined) === context);
+      let madeId: string | undefined;
+      let sessionId: string | undefined;
+      try {
+        let targetId = nowPages.find((t) => (t.browserContextId ?? undefined) === context)?.targetId;
+        if (!targetId) {
+          targetId = (
+            await cdp.call<{ targetId: string }>('Target.createTarget', { url: 'about:blank', background: true, ...(context ? { browserContextId: context } : {}) })
+          ).targetId;
+          madeId = targetId;
+        }
+        sessionId = (await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })).sessionId;
+        for (const c of mine) {
+          try {
+            await cdp.call('Network.deleteCookies', { name: c.name, domain: c.domain, path: c.path || '/', ...(c.partitionKey ? { partitionKey: c.partitionKey } : {}) }, sessionId);
+            n++;
+          } catch {}
+        }
+        for (const origin of w.origins) {
+          try {
+            await cdp.call('Storage.clearDataForOrigin', { origin, storageTypes: STORAGE_TYPES }, sessionId);
+            o++;
+          } catch {}
+        }
+      } catch {
+        // The context may have been disposed while wiping; the others still clear.
+      } finally {
+        if (sessionId) await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
+        if (madeId) await cdp.call('Target.closeTarget', { targetId: madeId }).catch(() => {});
+      }
+    }
+    console.log(wipeLog(name, reason, w.site, n, o));
+  }
+}
 
 async function wipeNow(name: string, reason: WipeReason) {
   const conf = loadSensitive();
@@ -3545,52 +3636,7 @@ async function wipeNow(name: string, reason: WipeReason) {
   if (!mux || mux.dead) return;
   const { client, cdp } = await mux.caller();
   try {
-    const { cookies } = await cdp.call<{ cookies: Cookie[] }>('Storage.getCookies');
-    const pages = await pageUrls(cdp);
-    let since = noTabSince.get(name);
-    if (!since) noTabSince.set(name, (since = new Map()));
-    // Storage found on disk counts at startup; turns and the timer go by cookies (a sign-in).
-    const hosts = reason === 'start' ? storageHostsOnDisk(dir) : [];
-    const plan = planWipe({ cookies, tabs: pages.map((t) => t.url), held: heldSites(name, conf.sites), hosts, sites: conf.sites, reason, now: Date.now(), noTabSince: since });
-    if (reason === 'start') {
-      if (plan.open.length) console.log(`[browser ${name}] sensitive sites left alone, a tab is open: ${plan.open.join(', ')} (${reason})`);
-      if (!plan.wipe.length) console.log(`[browser ${name}] sensitive sites: nothing to wipe (${reason})`);
-    }
-    if (!plan.wipe.length) return;
-    // Network.deleteCookies and Storage.clearDataForOrigin work only in a page's session: borrow one (attached
-    // without enabling anything), or open a blank background tab when there is none.
-    let targetId = pages[0]?.targetId;
-    const made = !targetId;
-    if (made) targetId = (await cdp.call<{ targetId: string }>('Target.createTarget', { url: 'about:blank', background: true })).targetId;
-    const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-    try {
-      for (const w of plan.wipe) {
-        // A tab on the site may have opened since, or a sign-in started: then leave it (the person may be signing in right now).
-        const open = (await pageUrls(cdp)).some((t) => sensitiveSiteOfUrl(t.url, conf.sites) === w.site) || heldSites(name, conf.sites).includes(w.site);
-        if (open) {
-          console.log(`[browser ${name}] sensitive site ${w.site} left alone, a tab just opened (${reason})`);
-          continue;
-        }
-        let n = 0;
-        for (const c of w.cookies) {
-          try {
-            await cdp.call('Network.deleteCookies', { name: c.name, domain: c.domain, path: c.path || '/', ...(c.partitionKey ? { partitionKey: c.partitionKey } : {}) }, sessionId);
-            n++;
-          } catch {}
-        }
-        let o = 0;
-        for (const origin of w.origins) {
-          try {
-            await cdp.call('Storage.clearDataForOrigin', { origin, storageTypes: STORAGE_TYPES }, sessionId);
-            o++;
-          } catch {}
-        }
-        console.log(wipeLog(name, reason, w.site, n, o));
-      }
-    } finally {
-      await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {});
-      if (made) await cdp.call('Target.closeTarget', { targetId }).catch(() => {});
-    }
+    await wipeSensitiveOnCdp(cdp, name, reason);
   } finally {
     client.close();
   }

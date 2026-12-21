@@ -120,9 +120,13 @@ export function saveSensitive(change: { sites?: string[] }, env: NodeJS.ProcessE
 
 export type WipeReason = 'start' | 'turn' | 'timer';
 
+/** A profile cookie with the browser context it belongs to (undefined: the default profile context). Isolated contexts
+ *  (Target.createBrowserContext) keep their own cookie jar and storage; the wipe must read and clear each one. */
+export type WipeCookie = Cookie & { browserContextId?: string };
+
 export type WipePlan = {
   /** Sites to wipe now, with their cookies (exact domain, name, path, partition) and the https origins to clear. */
-  wipe: { site: string; cookies: Cookie[]; origins: string[] }[];
+  wipe: { site: string; cookies: WipeCookie[]; origins: string[] }[];
   /** Sites with something stored but a tab open on them: left alone this time. */
   open: string[];
   /** Sites with cookies and no tab whose 30 minutes are not up yet (timer only). */
@@ -135,11 +139,11 @@ export type WipePlan = {
  * the caller across calls; this function updates it); `held`: sites a sign-in in progress holds (they count as open). The timer only wipes a site after IDLE_WIPE_MS without a tab;
  * start, turn and on wipe every site without a tab at once.
  */
-export function planWipe(a: { cookies: Cookie[]; tabs: string[]; held?: string[]; hosts?: string[]; sites: string[]; reason: WipeReason; now: number; noTabSince: Map<string, number> }): WipePlan {
+export function planWipe(a: { cookies: WipeCookie[]; tabs: string[]; held?: string[]; hosts?: string[]; sites: string[]; reason: WipeReason; now: number; noTabSince: Map<string, number> }): WipePlan {
   // A held site (a sign-in in progress: SiteTrail, cardHolds) counts as open.
   const tabSites = new Set(a.tabs.map((u) => sensitiveSiteOfUrl(u, a.sites)).filter((s): s is string => !!s));
   const openSites = new Set([...tabSites, ...(a.held ?? [])]);
-  const bySite = new Map<string, { cookies: Cookie[]; hosts: Set<string> }>();
+  const bySite = new Map<string, { cookies: WipeCookie[]; hosts: Set<string> }>();
   const entry = (site: string) => {
     let e = bySite.get(site);
     if (!e) bySite.set(site, (e = { cookies: [], hosts: new Set() }));
