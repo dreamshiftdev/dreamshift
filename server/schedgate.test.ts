@@ -12,7 +12,7 @@ fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
 
 const { gateDecision, runGate, gateFailure, isFailedEnd, isQuietEnd, workflowEnd, quietNote, doneBackToWorkflows, quietLineToHide } = await import('./schedgate.ts');
 const store = await import('./store.ts');
-const { tick } = await import('./runner.ts');
+const { tick, runJobNow } = await import('./runner.ts');
 const { cleanEnv } = await import('./env.ts');
 const { isServer } = await import('./mode.ts');
 
@@ -291,6 +291,24 @@ test('routines a sleeping computer left hours overdue wait their turn instead of
   assert.equal(job('b').tally?.checks, 1, 'the second was checked too, not planned for tomorrow');
 });
 
+test('a due job waits while a scheduled run is in Working between turns, and is skipped behind a person turn', () => {
+  const due = Date.now() - 1000;
+  const make = (patch: Partial<Parameters<typeof store.updateTask>[1]>) => {
+    const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
+    store.updateTask(t.id, { status: 'working', pending: null, workflow: { jobs: [{ id: 'b', cron: '0 9 * * *', prompt: 'daily', nextRunAt: due, fresh: true }] }, ...patch });
+    return t.id;
+  };
+  const freshId = make({ freshRun: { jobId: 'a', sessionId: 's-a', lastUuid: null, startedAt: due } });
+  const runOnId = make({ runOn: { jobId: 'a' } });
+  const personId = make({});
+  tick();
+  assert.equal(store.getTask(freshId)!.workflow!.jobs[0].nextRunAt, due, 'waits behind a fresh scheduled run');
+  assert.equal(store.getTask(runOnId)!.workflow!.jobs[0].nextRunAt, due, 'waits behind a scheduled run in the task session');
+  assert.ok(store.getTask(personId)!.workflow!.jobs[0].nextRunAt > Date.now(), 'skipped behind a person turn');
+  assert.equal(runJobNow(personId, 'b'), 'It is busy now. Try again when this run has ended.');
+  for (const id of [freshId, runOnId, personId]) store.deleteTask(id);
+});
+
 test('a workflow done card with nothing to decide goes back to Workflows by itself', () => {
   assert.equal(doneBackToWorkflows(1, {}), true);
   assert.equal(doneBackToWorkflows(2, { nextSteps: [], todos: [] }), true);
@@ -323,7 +341,7 @@ test('a pending gate cannot start a paused, deleted or reconfigured routine', as
   const job = { id: 'one', cron: '0 9 * * *', prompt: 'check', gate: 'true', nextRunAt: 1 };
   for (const edit of [null, { paused: 1 }, { prompt: 'changed' }, { gate: 'false' }, { cron: '0 10 * * *' }, { title: 'renamed' }, {}]) {
     const task = store.createTask({ prompt: 'synthetic', cwd: dir, model: 'm' });
-    store.updateTask(task.id, { busy: false, pending: null, workflow: { jobs: [job] } });
+    store.updateTask(task.id, { status: 'input', busy: false, pending: null, workflow: { jobs: [job] } });
     let finish!: (result: ReturnType<typeof r>) => void;
     const result = new Promise<ReturnType<typeof r>>((resolve) => { finish = resolve; });
     const launches: (typeof job & { title?: string })[] = [];
