@@ -54,15 +54,14 @@ test('adding a second connector for the same service with an already-used email 
 })
 
 test('a second address with no account name gets the next free name and keeps the first account', async () => {
-  // Given: one Microsoft 365 account, added with no account name
+  // Given: one Google account, added with no account name (its OAuth client key is not set, so nothing is registered)
   saveConnectors({})
-  assert.equal(await addConnector('ms365', { email: 'alice@example.com', noPrompt: true, quiet: true }), 'ms365')
-  const first = structuredClone(loadConnectors().ms365)
+  assert.equal(await addConnector('google', { email: 'alice@example.com', noPrompt: true, quiet: true }), 'google')
+  const first = structuredClone(loadConnectors().google)
   // When: another address is added, again with no account name
-  const name = await addConnector('ms365', { email: 'alice.work@example.com', noPrompt: true, quiet: true })
-  // Then: it gets ms365-2 with its own sign-in, and ms365 is as it was
-  assert.equal(name, 'ms365-2')
-  assert.deepEqual(loadConnectors().ms365, first)
-  assert.equal(loadConnectors()['ms365-2'].email, 'alice.work@example.com')
-  assert.equal(loadConnectors()['ms365-2'].env.MS365_MCP_TOKEN_CACHE_PATH, '${TASKDESK_KIT_HOME}/ms365/ms365-2/token-cache.json')
+  const name = await addConnector('google', { email: 'alice.work@example.com', noPrompt: true, quiet: true })
+  // Then: it gets google-2 signed in with its own address, and google is as it was
+  assert.equal(name, 'google-2')
+  assert.deepEqual(loadConnectors().google, first)
+  assert.equal(loadConnectors()['google-2'].env.USER_GOOGLE_EMAIL, 'alice.work@example.com')
 })
