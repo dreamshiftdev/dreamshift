@@ -5,6 +5,7 @@
 // tests msdevice.test.ts. Only Microsoft's own sign-in pages count as the address, so a line in the output never
 // points the person elsewhere.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: strip ANSI escapes
+import { clip } from '../web/imagerefs.ts';
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: strip OSC sequences
 const OSC = /\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g;
@@ -33,7 +34,7 @@ function lastLine(text: string): string | undefined {
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('[exited with code') && !l.startsWith('$ '));
   const l = lines.pop();
-  return l ? l.slice(0, 300) : undefined;
+  return l ? clip(l, 300) : undefined;
 }
 
 export function msDeviceOf(output: string, exitCode: number | null): MsDevice {

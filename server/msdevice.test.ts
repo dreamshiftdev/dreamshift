@@ -34,3 +34,8 @@ test("msDeviceOf: an address that is not Microsoft's own is never the page", () 
     assert.equal(msDeviceOf(out, null).code, 'ABCD2345');
   }
 });
+
+test('msDeviceOf keeps a long error line whole at 300 characters', () => {
+  const r = msDeviceOf(`${'x'.repeat(299)}\u{1F600}tail\n`, 1);
+  assert.equal(r.error, 'x'.repeat(299));
+});
