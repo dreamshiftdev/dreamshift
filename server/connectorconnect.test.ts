@@ -296,3 +296,31 @@ test('the connect brief for a connector that is there already (a retry): finishe
     assert.equal((await call('alice', 'GET', `/api/connectors/prompt?id=slack&name=${encodeURIComponent(bad)}`)).status, 400, bad);
   }
 });
+
+test('connect: Add account with no name never stores its key over the first account’s key', async () => {
+  // bob's linear is connected with its key (the test above): the first account.
+  const first = state('td-bob').values.LINEAR_API_KEY;
+  assert.ok(first);
+  const sets = () => argvLog().match(/^td-bob .*-- secret set LINEAR_API_KEY --stdin$/gm)?.length ?? 0;
+  const before = sets();
+  const r = await call('bob', 'POST', '/api/connectors/connect', { id: 'linear', keys: { LINEAR_API_KEY: 'lin_api_SECOND_account' } });
+  assert.equal(r.status, 400, r.text);
+  assert.match(String(r.json.error), /^linear is connected already, with its own LINEAR_API_KEY\. To add another account, give it an account name/);
+  assert.equal(state('td-bob').values.LINEAR_API_KEY, first, 'the first account keeps its key');
+  assert.equal(sets(), before, 'no key was stored');
+  assert.doesNotMatch(r.text, /lin_api_SECOND/);
+
+  // With a name it is an account of its own; the first key is not touched by this check.
+  const named = await call('bob', 'POST', '/api/connectors/connect', { id: 'linear', account: 'work', keys: { LINEAR_API_KEY: 'lin_api_SECOND_account' } });
+  assert.equal(named.status, 200, named.text);
+  assert.equal(named.json.name, 'linear-work');
+
+  // A key stored for a connector that is not saved (a first Connect whose add failed) is set again on the retry.
+  const s = state('td-bob');
+  s.secrets.push('TENANT_KEY');
+  delete s.connectors.tenant;
+  fs.writeFileSync(path.join(dir, 'td-bob.json'), JSON.stringify(s));
+  const retry = await call('bob', 'POST', '/api/connectors/connect', { id: 'tenant', keys: { TENANT_KEY: 'k2' }, vars: { TENANT: 'acme' } });
+  assert.equal(retry.status, 200, retry.text);
+  assert.equal(state('td-bob').values.TENANT_KEY, 'k2');
+});

@@ -96,6 +96,14 @@ function inputsOf(w: Who): Promise<Inputs> {
   );
   return run;
 }
+/** The names of the person's saved connectors, read now (never the cached catalog: a connector added a moment ago
+ *  counts). */
+async function savedConnectors(w: Who): Promise<string[]> {
+  return objects(await kitJson(w.kit, ['list']), 'connectors')
+    .map((c) => c.name)
+    .filter((n): n is string => typeof n === 'string');
+}
+
 /** The person's connectors changed: the catalog reads their kit again. */
 export const forgetCatalog = (key: string) => void inputs.delete(key);
 
@@ -219,6 +227,14 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   if (missing.keys.length || missing.vars.length || missing.clientId) {
     const what = [...missing.keys, ...missing.vars, ...(missing.clientId ? ['the client id'] : [])].join(', ');
     return { status: 400, body: { error: `${plan.name} needs ${what}.`, plan, missing } };
+  }
+  // Add account with no name plans the connector that is there already, under its own key names: storing a key one of
+  // them already holds would put the new account's key in place of the first account's. Only a connector not saved yet
+  // (a first Connect, or a retry of one whose add failed) takes a stored key's name; a new key for a connected one is
+  // replaced on its own (Settings › Passwords and keys › Keys).
+  const taken = account ? [] : Object.keys(keys).filter((k) => !plan.missing.keys.includes(k));
+  if (taken.length && (await savedConnectors(w)).includes(plan.name)) {
+    throw new Bad(`${plan.name} is connected already, with its own ${taken.join(', ')}. To add another account, give it an account name (such as work); to change this one's key, replace it in Settings › Passwords and keys › Keys.`);
   }
 
   // The keys into the vault, one by one, on stdin (never argv: command lines are readable by every user).
