@@ -62,6 +62,10 @@ export type LocalBrowserAccess = boolean | 'opened';
 export function localBrowserAccess(ctx: Ctx, root: LocalBrowserRoot): LocalBrowserAccess {
   const t = getTask(root.task);
   if (!t || !can(ctx, t, 'read')) return false;
+  // A file root remembers whose home its folder came from. After a handover the task's owner changed, but the folder
+  // is still in the old owner's home: never let the new owner (or a teammate) see it through the old token. Widget
+  // roots hold the task's own pages, not a folder, so they stay with the task.
+  if (isMultiplayer() && !root.widget && root.owner && t.owner && root.owner !== t.owner) return false;
   return can(ctx, t, 'terminal') ? true : 'opened';
 }
 
