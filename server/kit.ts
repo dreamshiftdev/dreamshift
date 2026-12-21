@@ -205,11 +205,11 @@ const objects = (v: unknown, key: string): Record<string, unknown>[] => {
 };
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
-export async function gatewayStatus(person: KitPerson): Promise<GatewayStatus> {
+export async function gatewayStatus(person: KitPerson | null): Promise<GatewayStatus> {
   const j = await kitJson(person, ['gateway', 'status']);
   const o = (j && typeof j === 'object' ? j : {}) as Record<string, unknown>;
   return {
-    person: str(o.person) ?? person.id,
+    person: str(o.person) ?? person?.id ?? '',
     port: typeof o.port === 'number' ? o.port : 0,
     connectors: objects(j, 'connectors').map((c) => ({
       name: String(c.name),
@@ -426,7 +426,7 @@ export const ITEM_NAME = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,199}$/;
 export const KIT_SERVICE = 'taskdesk';
 
 /** Every stored key with its service, date and last check (names only). */
-export async function secretItems(person: KitPerson): Promise<SecretItem[]> {
+export async function secretItems(person: KitPerson | null): Promise<SecretItem[]> {
   const j = await kitJson(person, ['secret', 'list']);
   return objects(j, 'items')
     .filter((i) => typeof i.service === 'string' && typeof i.name === 'string')

@@ -28,7 +28,7 @@ import { actingPerson } from '../authz.ts';
 import { isMultiplayer, type Person } from '../people.ts';
 import { DATA_DIR } from '../store.ts';
 import { isServer } from '../mode.ts';
-import { GATEWAY_KEY, KEY_NAME, KitError, addInput, gatewayStatus, kitJson, kitText, type KitPerson } from '../kit.ts';
+import { GATEWAY_KEY, KEY_NAME, KitError, addInput, gatewayStatus, kitJson, kitText, secretItems, type KitPerson } from '../kit.ts';
 import { connectorIndex, type Manifest } from '../connectorindex.ts';
 import { githubList, type GithubEntry } from '../connectorgithub.ts';
 import { popularityData, type PopularityLookup } from '../connectorpopularity.ts';
@@ -37,7 +37,7 @@ import { findPick, howOf, type Pick } from '../connectorpicks.ts';
 import { connectPrompt } from '../connectprompt.ts';
 import { NEW_CONNECTOR_NAME } from '../kit.ts';
 import { forgetPersonServers } from '../mcp.ts';
-import { lastLogins, needsYou, onlyWorking, refreshLogins } from '../logins.ts';
+import { lastLogins, needsYou, onlyWorking, refreshLogins, summarize } from '../logins.ts';
 import { startSignin } from './logins.ts';
 import { setKitAsk } from '../vault.ts';
 import { hasDevice } from '../pwstore.ts';
@@ -337,10 +337,12 @@ async function catalogOf(w: Who): Promise<{ catalog: Catalog; indexing: boolean;
   return { catalog: inp.rows.catalog, indexing: index.indexing(), ...(inp.warning ? { warning: inp.warning } : {}) };
 }
 
-/** The person's connectors that need them (logins.ts needsYou), from the last read; none when it cannot be read. */
+/** The person's connectors that need them (logins.ts needsYou), from the last read (one person: this computer's kit); none when it cannot be read. */
 async function needsOf(w: Who): Promise<Set<string>> {
-  if (!w.person) return new Set();
-  const l = lastLogins(w.person.id) ?? (await refreshLogins(w.person, { notify: false }).catch(() => null));
+  const l = w.person
+    ? (lastLogins(w.person.id) ?? (await refreshLogins(w.person, { notify: false }).catch(() => null)))
+    : // A computer for one person: the same rule on this computer's kit, read on each request.
+      await Promise.all([gatewayStatus(null), secretItems(null)]).then(([s, k]) => summarize(s, k)).catch(() => null);
   return l ? needsYou(l) : new Set();
 }
 
