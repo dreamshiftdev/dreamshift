@@ -348,3 +348,39 @@ test('notifyPersonTask: a handover offer follows the account switch, not questio
   await notifyPersonTask('bob', 't1', 'Take over Deploy bot?', 'Ann hands this Bot over to you.');
   assert.deepEqual(pushed, ['https://fcm.googleapis.com/fcm/send/question-off']);
 });
+
+test('multiplayer: a phone or browser registered before accounts (person null) gets no teammate\'s notification', async (ctx) => {
+  const peopleFile = path.join(process.env.TASKDESK_DATA!, 'people.json');
+  const { reloadPeople } = await import('./people.ts');
+  const { addWebSub, webSubscriptions } = await import('./webpush.ts');
+  const { browsersFor, notifyTest, notifyTodo } = await import('./push.ts');
+  const person = (id: string, admin: boolean, port: number) => ({ id, name: id, linuxUser: `td-${id}`, admin, git: { name: id, email: `${id}@example.com` }, gateway: { port }, accountOrder: [], allowAgentWake: 'no' });
+  const oldToken = '7'.repeat(64);
+  registerDevice({ token: oldToken, name: 'old solo phone' }, null);
+  const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
+  const keys = { p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url') };
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/before-accounts';
+  addWebSub({ endpoint, keys }, null);
+  fs.writeFileSync(peopleFile, JSON.stringify({ people: [person('ann', true, 4100), person('zoe', false, 4101)] }));
+  reloadPeople();
+  const pushed: string[] = [];
+  ctx.mock.method(globalThis, 'fetch', async (url: string) => (pushed.push(String(url)), new Response(null, { status: 201 })));
+  try {
+    const old = { token: oldToken, env: 'development' as const, person: null, at: 0 };
+    assert.equal(devicesFor({ owner: 'zoe' }, [old]).length, 0, 'the old solo phone is not Zoe\'s');
+    assert.equal(devicesFor({ owner: 'zoe' }).some((d) => d.token === oldToken), false);
+    const oldSub = webSubscriptions().find((s) => s.endpoint === endpoint)!;
+    assert.equal(browsersFor({ owner: 'zoe' }, 'question')(oldSub), false, 'the old solo browser is not Zoe\'s');
+    assert.equal((await notifyTest('zoe')).devices, 0);
+    await notifyTodo({ person: 'zoe', key: 'k', title: 'To-do due', body: 'Pay', ref: { todo: 't1' }, fire: { before: 0 } });
+    assert.deepEqual(pushed, [], 'no notification goes to the old solo browser');
+  } finally {
+    fs.rmSync(peopleFile, { force: true });
+    reloadPeople();
+    removeDevice(oldToken);
+  }
+  // Back in single-user mode, the same phone and browser are the one person's.
+  const soloSub = addWebSub({ endpoint, keys }, null);
+  assert.equal(devicesFor({ owner: 'zoe' }, [{ token: oldToken, env: 'development', person: null, at: 0 }]).length, 1);
+  assert.equal(browsersFor({ owner: 'zoe' }, 'question')(soloSub), true);
+});

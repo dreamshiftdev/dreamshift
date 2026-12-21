@@ -32,6 +32,7 @@ import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySen
 import { onMintEvent } from './sitelogins.ts';
 import { isHiddenTask } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
+import { isMultiplayer } from './people.ts';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -260,9 +261,15 @@ export function removeDevice(token: string) {
   if (relayUrl()) for (const d of gone) if (d.relay) void relayUnregister(d.relay.url, d.relay);
 }
 
+/** Whether a phone or browser registered to `owner` gets a notification for `person`: exact in multiplayer,
+ *  where an entry with no person (registered before accounts) belongs to nobody; single-user, null means the one
+ *  person. */
+const forPerson = (owner: string | null | undefined, person: string | null) =>
+  isMultiplayer() ? person !== null && owner === person : person === null || owner === null || owner === person;
+
 /** The phones of the person a task belongs to. Single-user: every phone. */
 export function devicesFor(task: Pick<Task, 'owner'> & PeopleTask, list: Device[] = liveDevices()): Device[] {
-  return list.filter((d) => !d.muted && (d.person === null || needsPerson(task, d.person)));
+  return list.filter((d) => !d.muted && (isMultiplayer() ? d.person !== null && needsPerson(task, d.person) : d.person === null || needsPerson(task, d.person)));
 }
 
 // ---------- when to notify ----------
@@ -550,7 +557,7 @@ export function badgeFor(person: string | null): number {
 }
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
-export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask, kind?: NotifyKind) => (s: WebSub) => (s.person === null || needsPerson(task, s.person)) && (!kind || wants(s, kind));
+export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask, kind?: NotifyKind) => (s: WebSub) => (isMultiplayer() ? s.person !== null && needsPerson(task, s.person) : s.person === null || needsPerson(task, s.person)) && (!kind || wants(s, kind));
 
 /** A push text in the person's app language (Settings › App › Language): the server's own words in German from
  *  web/i18n/de/server.ts, the agent's words as they are. `message` and `previewOf` stay English (they compare). */
@@ -682,7 +689,7 @@ export async function notifyVault(person: string | null, title: string, body: st
   title = inLang(person, title);
   body = inLang(person, body);
   let sent = 0;
-  for (const d of liveDevices().filter((x) => (person === null || x.person === null || x.person === person) && wants(x, 'approval'))) {
+  for (const d of liveDevices().filter((x) => forPerson(x.person, person) && wants(x, 'approval'))) {
     if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', 'interruption-level': 'time-sensitive' }, open, grant: grantId }, `vault-${grantId}`)) sent++;
   }
   return sent;
@@ -693,12 +700,12 @@ export async function notifyVault(person: string | null, title: string, body: st
 export async function notifyTodo(n: { person: string | null; key: string; title: string; body: string; ref: { todo?: string; taskId?: string; i?: number }; fire: { before: number } }): Promise<number> {
   // The title is the server's ("To-do due in 1 day"), the body the person's own to-do: only the title is translated.
   const title = inLang(n.person, n.title);
-  const web = notifyBrowsers((s) => (n.person === null || s.person === null || s.person === n.person) && wants(s, 'todo'), { title, body: n.body, tag: `todo-${n.key}`, url: '/#/todos', urgent: n.fire.before === 0 });
+  const web = notifyBrowsers((s) => forPerson(s.person, n.person) && wants(s, 'todo'), { title, body: n.body, tag: `todo-${n.key}`, url: '/#/todos', urgent: n.fire.before === 0 });
   if (!pushConfigured()) return web;
   let sent = await web;
   const aps: Record<string, unknown> = { alert: { title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
   if (n.fire.before === 0) aps['interruption-level'] = 'time-sensitive';
-  for (const d of liveDevices().filter((x) => (n.person === null || x.person === null || x.person === n.person) && wants(x, 'todo'))) {
+  for (const d of liveDevices().filter((x) => forPerson(x.person, n.person) && wants(x, 'todo'))) {
     if (await sendTo(d, { aps, open: 'todos', ...(n.ref.todo ? { todo: n.ref.todo } : {}), ...(n.ref.taskId ? { todoTask: n.ref.taskId, todoIndex: n.ref.i ?? null } : {}) }, `todo-${n.key}`.slice(0, 64))) sent++;
   }
   return sent;
@@ -710,10 +717,10 @@ export async function notifyTodo(n: { person: string | null; key: string; title:
 export async function notifyClipboard(person: string | null, title: string, body: string, clipId: string): Promise<number> {
   title = inLang(person, title);
   body = inLang(person, body);
-  const web = notifyBrowsers((s) => person === null || s.person === null || s.person === person, { title, body, tag: `clip-${clipId}` });
+  const web = notifyBrowsers((s) => forPerson(s.person, person), { title, body, tag: `clip-${clipId}` });
   if (!pushConfigured()) return web;
   let sent = await web;
-  for (const d of liveDevices().filter((x) => (person === null || x.person === null || x.person === person) && !x.muted)) {
+  for (const d of liveDevices().filter((x) => forPerson(x.person, person) && !x.muted)) {
     if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', category: 'td-clipboard' }, open: 'clipboard', clip: clipId }, `clip-${clipId}`)) sent++;
   }
   return sent;
@@ -726,7 +733,7 @@ export async function notifyMint(person: string | null, change: 'remint' | 'forg
   if (!pushConfigured()) return 0;
   const field = change === 'remint' ? 'mintRemint' : 'mintForget';
   let sent = 0;
-  for (const d of liveDevices().filter((x) => person === null || x.person === null || x.person === person)) {
+  for (const d of liveDevices().filter((x) => forPerson(x.person, person))) {
     if (await sendTo(d, { aps: { 'content-available': 1 }, [field]: grantId }, `mint-${change}-${grantId}`, 'background')) sent++;
   }
   return sent;
@@ -734,7 +741,7 @@ export async function notifyMint(person: string | null, change: 'remint' | 'forg
 
 /** A test notification to the phones of one person (the "Send a test" button in the app). */
 export async function notifyTest(person: string | null): Promise<{ sent: number; devices: number; configured: boolean }> {
-  const devices = liveDevices().filter((d) => person === null || d.person === null || d.person === person);
+  const devices = liveDevices().filter((d) => forPerson(d.person, person));
   if (!devices.some(canDeliver) && !pushConfigured()) return { sent: 0, devices: devices.length, configured: false };
   const body = inLang(person, 'Notifications work.');
   let sent = 0;
