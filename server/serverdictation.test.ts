@@ -38,6 +38,10 @@ test('parseDictation: no file or odd values give nothing; seconds become ms; lon
   assert.equal(p.at, 1700000000000);
 });
 
+test('parseDictation keeps a long message whole at 400 characters', () => {
+  assert.equal(s.parseDictation(JSON.stringify({ state: 'failed', message: `${'x'.repeat(399)}\u{1F600}tail` })).message, 'x'.repeat(399));
+});
+
 test('dictationRequest: only install', () => {
   assert.equal(s.dictationRequest({ action: 'install' }), 'install');
   assert.notEqual(s.dictationRequest({ action: 'install; rm -rf /' }), 'install');
