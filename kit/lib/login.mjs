@@ -61,8 +61,9 @@ export function client(name, spawnChild = () => launch(name)) {
   }
   child.on('error', e => failAll(new Error(`${name}: could not start (${e.message})`)))
   child.on('exit', (code, signal) => failAll(new Error(`${name}: exited early (${signal ?? code ?? 'unknown'})`)))
+  const decoder = new TextDecoder('utf8')
   child.stdout?.on('data', d => {
-    buf += d
+    buf += typeof d === 'string' ? d : decoder.decode(d, { stream: true })
     let i
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim()
