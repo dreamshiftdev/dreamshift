@@ -737,6 +737,9 @@ export function codexItems(dir, home = os.homedir()) {
   const mem = read(INDEX)
   const sum = read('memory_summary.md')
   if (mem) {
+    // How many groups with the same title and folder came before: their keys must differ too, not only their note
+    // names, or the import state (per key) cannot tell them apart. The first keeps the plain key.
+    const seen = new Map()
     for (const block of mem.text.split(/^(?=# Task Group:)/m)) {
       const title = /^# Task Group:\s*(.+)$/m.exec(block)?.[1]?.trim()
       if (!title) continue
@@ -745,7 +748,10 @@ export function codexItems(dir, home = os.homedir()) {
       const body = block.replace(/^# Task Group:.*\n?/, '').replace(/^### rollout_summary_files[\s\S]*?(?=^#{1,3} |(?![\s\S]))/gm, '').trim()
       const sub = noteName(title)
       if (!sub) continue
-      items.push({ key: `${mem.src}#${title}`, name: `codex-${sub}`, ...(sub === slugOf(title) ? {} : { title }), type: 'project', description: scope || title, body, mtime: mem.mtime, project: cwd && path.isAbsolute(cwd) ? homeRelative(cwd, home) : null })
+      const id = `${title}\u0000${cwd ?? ''}`
+      const n = (seen.get(id) ?? 0) + 1
+      seen.set(id, n)
+      items.push({ key: `${mem.src}#${title}#${cwd ?? ''}${n > 1 ? `#${n}` : ''}`, name: `codex-${sub}`, ...(sub === slugOf(title) ? {} : { title }), type: 'project', description: scope || title, body, mtime: mem.mtime, project: cwd && path.isAbsolute(cwd) ? homeRelative(cwd, home) : null })
     }
   }
   const profile = [sum && sectionOf(sum.text, 'User Profile'), mem && sectionOf(mem.text, 'User Profile')].filter(Boolean).join('\n')
@@ -792,6 +798,13 @@ export function antigravityItems(dir) {
   return items
 }
 
+/** A short name of where an item came from (its folder, else its id), for a note name another item has already. */
+const sourceHint = (it) => {
+  const from = (typeof it.project === 'string' && it.project) || String(it.key ?? '')
+  const last = from.split(/[\\/]/).filter(Boolean).pop() ?? ''
+  return slugOf(last).slice(0, 20) || sha1(String(it.key ?? '')).slice(0, 6)
+}
+
 /**
  * Brings Codex's and Antigravity's own memories into the store, like importClaude: a new or changed item becomes or
  * updates its note, a note forgotten after the item last changed stays forgotten, a secret never comes in, and a note the
@@ -807,6 +820,9 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
   fs.mkdirSync(store.dir, { recursive: true, mode: 0o700 })
   const stateFile = path.join(store.dir, '.imported.json')
   const state = readJson(stateFile, {})
+  // Which item each note file came from (dest file → item key), as importClaude keeps it: two Codex groups or
+  // Knowledge Items with one title get two notes, and a later import finds its own file again.
+  const owners = state['\u0000owners'] ?? {}
   const stones = store.tombstones()
   const lines = store.indexLines()
   let index = store.indexText()
@@ -820,8 +836,8 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
     for (const it of items) {
       if (!it.name || !NOTE_FILE.test(`${it.name}.md`)) continue
       const text = `${it.description}\n${it.body}`
-      const sha = sha1(`${it.name}\n${text}`)
       const key = `${s.source}:${it.key}`
+      const sha = sha1(`${it.name}\n${text}`)
       if (state[key] === sha) {
         res.skipped++
         continue
@@ -831,7 +847,16 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         res.secrets.push(it.key)
         continue
       }
-      const fname = `${it.name}.md`
+      // Another item already has this note name (one title, two folders or items): its own name, with where it came
+      // from. The first item keeps the plain name, also a note imported before this.
+      let fname = `${it.name}.md`
+      if (owners[fname] && owners[fname] !== key) {
+        const hint = sourceHint(it)
+        fname = `${it.name}--${hint}.md`
+        for (let n = 2; owners[fname] && owners[fname] !== key; n++) fname = `${it.name}--${hint}-${n}.md`
+      }
+      if (!owners[fname]) owners[fname] = key
+      const note = fname.slice(0, -3)
       if (stones[fname] && stones[fname] >= it.mtime) {
         res.skipped++
         continue
@@ -848,14 +873,14 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
       }
       const description = oneLine(it.description).slice(0, LIMITS.description)
-      writeAtomic(dest, renderNote({ name: it.name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
+      writeAtomic(dest, renderNote({ name: note, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
       if (stones[fname]) delete stones[fname]
-      ;(have ? res.updated : res.imported).push(it.name)
+      ;(have ? res.updated : res.imported).push(note)
       const had = lines.get(fname)
       const kept = had ? lineTitle(had) : undefined
       if (!had || kept) {
         const title = kept || (it.title ? [...oneLine(it.title)].slice(0, 80).join('') : undefined)
-        const line = indexLine({ name: it.name, file: fname, title, description })
+        const line = indexLine({ name: note, file: fname, title, description })
         index = had ? index.replace(had, () => line) : `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
         lines.set(fname, line)
       }

@@ -654,3 +654,27 @@ test('a description YAML would read as something else is quoted', () => {
   assert.equal(line('plain words'), 'plain words')
   assert.equal(line('github.com/owner/repo'), 'github.com/owner/repo')
 })
+
+test('import: two Codex groups or Knowledge Items with one title become two notes (#6155)', () => {
+  const { home, store } = fresh()
+  const t0 = Date.parse('2026-12-01T00:00:00Z')
+  const put = (p, text, t = t0) => {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, text)
+    fs.utimesSync(p, new Date(t), new Date(t))
+  }
+  const codex = path.join(home, '.codex', 'memories_v2')
+  put(path.join(codex, 'MEMORY.md'), ['# Task Group: Deployment', `applies_to: cwd=${home}/Source/shop; reuse_rule=same repo`, '- shop deploys with fly', '# Task Group: Deployment', `applies_to: cwd=${home}/Source/blog; reuse_rule=same repo`, '- blog deploys with rsync', ''].join('\n'))
+  const kdir = path.join(home, '.gemini', 'antigravity', 'knowledge')
+  for (const [id, body] of [['ki-shop', 'shop deploys with fly'], ['ki-blog', 'blog deploys with rsync']]) {
+    put(path.join(kdir, id, 'metadata.json'), JSON.stringify({ title: 'Deployment' }))
+    put(path.join(kdir, id, 'artifacts', 'overview.md'), body)
+  }
+  const r = importOthers({ home, store, env: {}, now: t0 + 1 })
+  assert.equal(r.imported.filter((x) => x.startsWith('codex-')).length, 2, r.imported.join(', '))
+  assert.equal(r.imported.filter((x) => x.startsWith('antigravity-')).length, 2, r.imported.join(', '))
+  // Each keeps its own file: a second import changes nothing and makes no third note.
+  const again = importOthers({ home, store, env: {}, now: t0 + 2 })
+  assert.deepEqual(again.imported, [])
+  assert.equal(store.notes().filter((x) => /^(codex|antigravity)-/.test(x.name)).length, 4)
+})
