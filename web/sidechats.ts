@@ -65,7 +65,7 @@ export function sideStates(all: readonly SideTask[]) {
   const states = new Map<string, SideStates>();
   for (const t of all) {
     if (!t.sideOf || !ids.has(t.sideOf) || t.status === 'archived') continue;
-    const kind = works(t) ? 'works' : !needsYou(t) ? null : onlyDone(t) ? 'done' : 'asks';
+    const kind = needsYou(t) ? (onlyDone(t) ? 'done' : 'asks') : works(t) ? 'works' : null;
     if (!kind) continue;
     let s = states.get(t.sideOf);
     if (!s) states.set(t.sideOf, s = { asks: 0, works: 0, done: 0 });

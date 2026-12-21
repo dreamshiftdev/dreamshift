@@ -140,3 +140,15 @@ test('no badge without side chats in a state, and none on an archived main task'
   const archived = t('m', { status: 'archived' });
   assert.equal(sideStates([archived, t('w', { sideOf: 'm', busy: true })])(archived), undefined);
 });
+
+test('an open side question outranks ongoing work until answered, without changing the main chat', () => {
+  const main = t('m', { busy: true, status: 'working' });
+  const side = t('s', { sideOf: 'm', busy: true, status: 'working', asking: true, pending: 'ask' });
+  for (const asking of [true, false]) {
+    const all = [main, { ...side, asking }];
+    const [row] = forLists(all);
+    assert.equal(sideMark(sideStates(all)(row)), asking ? 'asks' : 'works');
+    assert.equal(viewOf(row), asking ? 'input' : 'working');
+    assert.equal(main.asking, undefined);
+  }
+});
