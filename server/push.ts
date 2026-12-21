@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
-import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isSuggestion, isTakeover, onChange, type Task } from './store.ts';
+import { DATA_DIR, getEvents, getTask, listTasks, isSuggestion, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
 import { chatLive, isChatTask } from './channels.ts';
@@ -641,6 +641,11 @@ export function webActions(card: Card, person: string | null): Pick<WebNote, 'ac
   return { actions, ...(recommended ? { answer: recommended.answer, askId: recommended.askId } : {}) };
 }
 
+/** The notification version of a task: when it came into Needs input (Task.viewAt), so opening the chat or a
+ *  service restart does not invalidate a button while it still waits. */
+export const taskVersionOf = (task: Pick<Task, 'viewAt' | 'updatedAt'>): string =>
+  String(task.viewAt ?? task.updatedAt);
+
 export async function notifyTask(task: Task, before?: View): Promise<number> {
   const events = getEvents(task.id);
   const kind = kindOf(task, events, before);
@@ -655,7 +660,7 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
     return { title: prio ? `⚡ ${title}` : title, body: inLang(person ?? task.owner ?? null, said.body) };
   };
   const card = cardOf(task, events);
-  const taskVersion = task.updatedAt + '/' + eventsVersion(task.id);
+  const taskVersion = taskVersionOf(task);
   const web = notifyBrowsers(browsersFor(task, kind), (s) => ({
     ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval',
     ...webActions(card, s.person ?? task.owner ?? null), taskVersion,
@@ -668,6 +673,7 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
     const payload = {
       aps: taskAps(alert, badgeFor(d.person), task.id, categoryOf(card), prio),
       taskId: task.id,
+      taskVersion,
       ...(prio ? { priority: true } : {}),
       ...(card?.kind === 'ask' ? { askId: card.askId, ...(card.answer ? { answer: card.answer } : {}) } : {}),
     };

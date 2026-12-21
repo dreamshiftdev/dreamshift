@@ -35,7 +35,9 @@ import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
 import { SKIP, waiting } from '../stack.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify, type MacState } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenCards, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, wasAtWork, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenCards, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, wasAtWork, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { taskVersionOf } from '../push.ts';
+import { viewOf } from '../../web/view.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { phonePanel } from '../phonepanel.ts';
@@ -1410,7 +1412,13 @@ export function register(router: Router) {
       // A stale notification must never answer a new question, archive a running task or put it off.
       if (body.taskVersion !== undefined && ['reply', 'archive', 'remind'].includes(action)) {
         const latest = getTask(task.id);
-        if (!latest || latest.status !== 'input' || body.taskVersion !== latest.updatedAt + '/' + eventsVersion(task.id))
+        const ask = action === 'reply' && typeof body.askId === 'string' ? found0(task.id, body.askId) : null;
+        if (
+          !latest ||
+          viewOf(latest) !== 'input' ||
+          body.taskVersion !== taskVersionOf(latest) ||
+          (ask !== null && (!ask || ask.answered || ask.closed))
+        )
           return json(res, 409, { error: 'This notification is out of date.' });
       }
       // Taken over while it works (handover.ts): it moves when this turn ends. A message now would still run in the

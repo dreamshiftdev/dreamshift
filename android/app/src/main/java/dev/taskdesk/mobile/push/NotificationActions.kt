@@ -33,17 +33,21 @@ class NotificationActions : BroadcastReceiver() {
         const val TEXT = "answer"
         /** The saved server that sent the notification (docs/multi-server-push.md); null from an older server. */
         const val SID = "sid"
+        /** The chat's version when the notification was sent (server push.ts): an old button is refused once the chat
+         *  moved on (409). Null from an older server: the button acts as before. */
+        const val VERSION = "taskVersion"
 
         /** The button's call on `api`. ANSWER and REPLY without text do nothing. */
-        suspend fun perform(api: Api, action: String?, taskId: String, askId: String?, answer: String?, typed: String?) {
+        suspend fun perform(api: Api, action: String?, taskId: String, askId: String?, answer: String?, typed: String?, taskVersion: String?) {
+            val versioned: Map<String, Any?> = if (taskVersion != null) mapOf("taskVersion" to taskVersion) else emptyMap()
             when (action) {
-                ANSWER -> api.reply(taskId, answer ?: return, askId = askId)
-                ARCHIVE -> api.action(taskId, "archive")
+                ANSWER -> api.reply(taskId, answer ?: return, askId = askId, taskVersion = taskVersion)
+                ARCHIVE -> api.action(taskId, "archive", versioned)
                 REPLY -> {
                     if (typed.isNullOrEmpty()) return
                     api.reply(taskId, typed, askId = askId)
                 }
-                REMIND -> api.action(taskId, "remind", mapOf("until" to System.currentTimeMillis() + 3_600_000))
+                REMIND -> api.action(taskId, "remind", versioned + ("until" to System.currentTimeMillis() + 3_600_000))
             }
         }
     }
@@ -58,7 +62,7 @@ class NotificationActions : BroadcastReceiver() {
         val done = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             val result = runCatching {
-                perform(Api(pairing), intent.action, taskId, intent.getStringExtra(ASK), intent.getStringExtra(TEXT), typed)
+                perform(Api(pairing), intent.action, taskId, intent.getStringExtra(ASK), intent.getStringExtra(TEXT), typed, intent.getStringExtra(VERSION))
             }
             withContext(Dispatchers.Main) {
                 // The notification goes either way after Reply (it would spin on); a reply that did not go out waits in

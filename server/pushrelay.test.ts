@@ -103,6 +103,55 @@ test('a notification reaches Apple as "A chat needs you" plus a blob only the ph
   assert.ok(!relayCalls.join('').includes('Notifications work'));
 });
 
+test('a phone notification carries the task version, so its old Archive is refused once the chat works again', async () => {
+  const { addEvent, createTask, getTask, updateTask } = await import('./store.ts');
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  // Given: a done notification on the phone
+  await registerPhone({ token: TOKEN, env: 'production', name: 'iPhone', bundle: 'com.example.taskdesk', key: KEY }, 'ann');
+  const t = createTask({ prompt: 'p', cwd: os.tmpdir(), model: 'sonnet' });
+  addEvent(t.id, { kind: 'done', summary: 'Shipped', steps: [] } as never);
+  updateTask(t.id, { status: 'input', pending: 'done' });
+  apple.length = 0;
+  await notifyTask(getTask(t.id)!);
+  const payload = open(Buffer.from(KEY, 'base64'), apple.at(-1)!.body.e!) as { taskVersion?: string };
+  assert.ok(payload.taskVersion);
+  // When: the chat works again, then the old Archive is pressed
+  updateTask(t.id, { status: 'working', pending: null });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/archive`, { taskVersion: payload.taskVersion });
+  // Then
+  assert.equal(r.status, 409);
+  assert.equal(getTask(t.id)!.status, 'working');
+});
+
+test('taskVersion allows a button while a card waits on a working chat (also after seen), and refuses an answered or closed card', async () => {
+  const { addEvent, createTask, getTask, patchEvent, updateTask } = await import('./store.ts');
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const t = createTask({ prompt: 'p', cwd: os.tmpdir(), model: 'sonnet' });
+  const ask = addEvent(t.id, { kind: 'ask', question: 'DB?', options: [{ label: 'Postgres' }] } as never);
+  const closed = addEvent(t.id, { kind: 'ask', question: 'Cache?', options: [{ label: 'Redis' }] } as never);
+  addEvent(t.id, { kind: 'ask', question: 'Region?', options: [{ label: 'EU' }] } as never);
+  updateTask(t.id, { status: 'working', busy: true, asking: true });
+  apple.length = 0;
+  await notifyTask(getTask(t.id)!);
+  const { taskVersion } = open(Buffer.from(KEY, 'base64'), apple.at(-1)!.body.e!) as { taskVersion?: string };
+  assert.ok(taskVersion);
+  // Opening the chat bumps updatedAt without changing viewAt; Remind still works while the card waits on a working chat.
+  updateTask(t.id, { seen: { '': Date.now() + 1000 } });
+  const ok = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { until: Date.now() + 3_600_000, taskVersion });
+  assert.equal(ok.status, 200);
+  // Still in Needs input with the same viewAt (another card keeps asking: true), but answered or closed cards are refused.
+  updateTask(t.id, { remindAt: null });
+  const current = String(getTask(t.id)!.viewAt);
+  patchEvent(t.id, ask.id, { answered: true });
+  patchEvent(t.id, closed.id, { closed: true });
+  const answered = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'Postgres', askId: ask.id, taskVersion: current });
+  const staleClosed = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'Redis', askId: closed.id, taskVersion: current });
+  assert.equal(answered.status, 409);
+  assert.equal(staleClosed.status, 409);
+});
+
 test('the test notification reads in the language of the app (Settings › App › Language)', async () => {
   const { saveSettings } = await import('./settings.ts');
   apple.length = 0;
