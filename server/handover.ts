@@ -127,7 +127,7 @@ export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string
   return { ...moved, waits: false };
 }
 
-/** The Bot and the open tasks it started for the old owner go to the new owner. */
+/** The Bot and the tasks it started for the old owner go to the new owner. */
 function moveBot(task: Task, from: string, to: string, ctx: Ctx | null, routeQuestions?: 'owner' | 'keep'): { owner: string; cwd: string; tasks: number; later: number } {
   const cwd = moveTask(task, from, to, ctx);
   // Bot side: the new owner leaves its team; unless the handover explicitly keeps the old question routing,
@@ -159,7 +159,7 @@ function moveBot(task: Task, from: string, to: string, ctx: Ctx | null, routeQue
   }
   updateTask(task.id, { bot });
   syncOfferCard(task.id);
-  // The open tasks the Bot started for the old owner go along, and the tasks those started; one that works now moves when its turn ends.
+  // The tasks the Bot started for the old owner go along, and the tasks those started; one that works now moves when its turn ends.
   const children = new Map<string, Task[]>();
   for (const t of listTasks()) {
     const by = t.createdBy;
@@ -179,12 +179,12 @@ function moveBot(task: Task, from: string, to: string, ctx: Ctx | null, routeQue
       seen.add(t.id);
       if (t.owner !== from) continue;
       queue.push(t.id);
-      if (t.status === 'archived') continue;
-      if (t.busy || isRunning(t.id)) {
-        updateTask(t.id, { ownerOffer: { to, from, at: Date.now(), taken: true } });
+      if (t.busy || isRunning(t.id) || isPlacing(t.id)) {
+        updateTask(t.id, { ownerOffer: { to, from, at: Date.now(), taken: true, withBot: true } });
+        syncOfferCard(t.id);
         later++;
       } else {
-        moveTask(t, from, to, ctx);
+        moveTask(t, from, to, ctx, 'withBot');
         moved++;
       }
     }
@@ -227,7 +227,7 @@ function moveSides(mainId: string, from: string, to: string, ctx: Ctx | null) {
 }
 
 /** Moves one task to another person: their folder, their user's new sessions; what the old owner approved ends. */
-function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string {
+function moveTask(task: Task, from: string, to: string, ctx: Ctx | null, mode?: 'withBot'): string {
   const oldCwd = task.cwd;
   const cwd = handoverCwd(oldCwd, from, to);
   // A task that waits for the old owner's computer (runner.ts waitForMac): the move ends that wait and nothing else would
@@ -239,10 +239,10 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   const at = Date.now();
   const jobs = task.workflow?.jobs;
   // A reminder's follow-up is the old owner's instruction to the agent: like a job, it never runs as the new owner
-  // unseen. The reminder stays and brings the task back to Needs you. An archived task comes back to Needs you now:
+  // unseen. The reminder stays and brings the task back to Needs you. Only a directly accepted archived task comes back to Needs you:
   // the new owner took it to work on it.
   const followUp = !!task.remindThen?.reply;
-  const archived = task.status === 'archived' && !task.bot && !task.sideOf;
+  const reopen = mode !== 'withBot' && !task.ownerOffer?.withBot && task.status === 'archived' && !task.bot && !task.sideOf;
   // A place is the old owner's (their Mac): the new owner's turns run here on the server.
   const place = task.place && task.place !== MAC_PLACE && listPlaces(to).some((p) => p.id === task.place) ? task.place : undefined;
   updateTask(task.id, {
@@ -268,7 +268,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     endedJobs: null,
     endedRemindThen: null,
     ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
-    ...(archived ? { status: 'input' as const, pending: 'reply' as const, remindAt: null } : {}),
+    ...(reopen ? { status: 'input' as const, pending: 'reply' as const, remindAt: null } : {}),
   });
   // The open to-dos of its done cards go with it to the new owner (a to-do someone else took stays theirs).
   moveCardTodos(task.id, from, to);
@@ -318,7 +318,7 @@ export function syncOfferCard(taskId: string): void {
   const from = getPerson(o.from)?.name ?? o.from;
   const subject = t.bot ? botTitle(t.bot) : t.title || 'task';
   const context = t.bot
-    ? `It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and ${from} leaves it. Follow-ups of its reminders end, and its routines pause until you resume them.`
+    ? `It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and ${from} leaves it. Its chats for ${from} move with it, including archived chats. Follow-ups of its reminders end, and its routines pause until you resume them.`
     : `It keeps this conversation, but its next turn runs as you, with your accounts and logins. Its prior approvals and the follow-ups of its reminders end, and scheduled jobs pause until you review them.`;
   addEvent(taskId, {
     kind: 'ask',

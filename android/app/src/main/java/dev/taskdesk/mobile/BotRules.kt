@@ -212,7 +212,7 @@ object BotRules {
 
     /** The hint under the Owner row (web Bots.tsx `Owner`). `name`: the picked person's name. */
     fun ownerHint(e: Edit, name: String): String = when {
-        e.owner != e.taskOwner -> tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.", "name" to name)
+        e.owner != e.taskOwner -> tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Its chats move too, including archived chats. Files in your home stay there.", "name" to name)
         e.ownerChoices().size > 1 -> tr("To hand it over, pick someone on its team.")
         else -> tr("To hand it over, put the person on its team first.")
     }

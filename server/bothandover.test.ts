@@ -107,7 +107,7 @@ test('the owner takes an offer back', async () => {
   assert.equal((await take(ctx('bob'), t.id)).status, 400);
 });
 
-test('the open tasks the Bot started go along; archived ones and other people’s stay', async () => {
+test('Bot chats move together and archived chats stay closed', async () => {
   const t = bot();
   const child = (extra: Partial<Parameters<typeof store.updateTask>[1]> = {}) => {
     const c = store.createTask({ prompt: 'child', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: t.id } });
@@ -117,22 +117,31 @@ test('the open tasks the Bot started go along; archived ones and other people’
   const open = child();
   const busy = child({ busy: true });
   const done = child({ status: 'archived' });
+  const placing = child({ placeWait: { place: 'mac', since: 1 } as never });
   const mine = store.createTask({ prompt: 'ann’s own', cwd: dir, model: 'opus', owner: 'ann' });
   assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
   const r = await take(ctx('bob'), t.id);
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal((r.body as { tasks: number; later: number }).tasks, 1);
-  assert.equal((r.body as { tasks: number; later: number }).later, 1);
+  assert.equal((r.body as { tasks: number; later: number }).tasks, 2);
+  assert.equal((r.body as { tasks: number; later: number }).later, 2);
   assert.equal(store.getTask(open.id)!.owner, 'bob');
   assert.equal(store.getTask(open.id)!.sessionId, null);
-  assert.equal(store.getTask(done.id)!.owner, 'ann');
+  assert.equal(store.getTask(done.id)!.owner, 'bob');
+  assert.equal(store.getTask(done.id)!.status, 'archived');
+  assert.equal(store.getTask(done.id)!.sessionId, null);
   assert.equal(store.getTask(mine.id)!.owner, 'ann');
   assert.equal(store.getTask(busy.id)!.owner, 'ann', 'it works: it moves when its turn ends');
-  store.updateTask(busy.id, { busy: false });
+  store.updateTask(busy.id, { busy: false, status: 'archived' });
   const { afterTurnHandover } = await import('./handover.ts');
   afterTurnHandover(busy.id);
   assert.equal(store.getTask(busy.id)!.owner, 'bob');
   assert.equal(store.getTask(busy.id)!.ownerOffer, null);
+  assert.equal(store.getTask(busy.id)!.status, 'archived');
+  afterTurnHandover(placing.id);
+  assert.equal(store.getTask(placing.id)!.owner, 'ann');
+  store.updateTask(placing.id, { placeWait: null });
+  afterTurnHandover(placing.id);
+  assert.equal(store.getTask(placing.id)!.owner, 'bob');
 });
 
 test('the tasks the Bot’s workers started go along too', async () => {

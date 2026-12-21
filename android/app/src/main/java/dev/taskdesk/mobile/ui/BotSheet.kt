@@ -379,7 +379,7 @@ private fun TakeOver(from: String, enabled: Boolean, busy: Boolean, onAnswer: (n
     val p = LocalPalette.current
     SheetGroup {
         Text(tr("{name} hands this Bot over to you", "name" to from), fontWeight = FontWeight.SemiBold, color = p.ink)
-        Text(tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open chats it started for {name} come along. Its routines pause: resume them after a look.", "name" to from),
+        Text(tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. Its chats for {name} move with it, including archived chats. Its routines pause: resume them after a look.", "name" to from),
             style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { onAnswer(false) }, enabled = enabled) { Text(tr("Take it over")) }

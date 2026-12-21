@@ -603,7 +603,7 @@ function Owner({ was, owner, setOwner, team }: { was: string; owner: string; set
       <Select value={owner} ariaLabel={tr("Owner")} withIcon onChange={setOwner} options={people.map((p) => ({ value: p.id, label: p.name, icon: <Avatar person={p.id} size={18} /> }))} />
       <span className="bot-hint">
         {owner !== was
-          ? tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.", { name: personName(owner) })
+          ? tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Its chats move too, including archived chats. Files in your home stay there.", { name: personName(owner) })
           : people.length > 1
             ? tr("To hand it over, pick someone on its team.")
             : tr("To hand it over, put the person on its team first.")}
@@ -642,7 +642,7 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
   return (
     <div className="bot-team">
       <span className="bot-team-label">{tr("{name} hands this Bot over to you", { name: personName(task.owner) })}</span>
-      <span className="bot-hint">{tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open chats it started for {name} come along. Its routines pause: resume them after a look.", { name: personName(task.owner) })}</span>
+      <span className="bot-hint">{tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. Its chats for {name} move with it, including archived chats. Its routines pause: resume them after a look.", { name: personName(task.owner) })}</span>
       <div className="bot-chips">
         <Button variant="primary" size="sm" disabled={busy} onClick={() => void act(false)}>
           {tr("Take it over")}
