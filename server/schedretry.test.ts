@@ -74,7 +74,7 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
 
 const store = await import('./store.ts');
-const { runJobNow } = await import('./runner.ts');
+const { runJobNow, recover, tick } = await import('./runner.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const cases = [
@@ -117,4 +117,16 @@ test("a scheduled run without fresh carries its job while it works, and only the
   const evs = () => store.getEvents(task.id);
   await until('the run ended', () => evs().some((e) => e.kind === 'assistant' && /Quiet: nothing new/.test(e.text)) && !store.getTask(task.id)!.busy, 30_000);
   assert.equal(store.getTask(task.id)!.runOn ?? null, null, 'an ended run leaves no job on the task');
+});
+
+test("a crash retry that waits keeps its turn when one of the chat's scheduled runs comes due", async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam' });
+  // As settleTurn leaves a chat whose turn crashed: Working, its next try a wake-up a moment away.
+  store.updateTask(task.id, { status: 'working', pending: null, sessionId: 's-main',
+    wakeups: { due: [{ reason: 'retry', at: Date.now() + 1000, note: 'RETRY: continue where you stopped.' }], tries: { crash: 1 } },
+    workflow: { jobs: [{ id: 'j1', cron: '0 * * * *', prompt: 'HOURLY: look around', fresh: true, nextRunAt: Date.now() - 1000 }] } });
+  recover(); // arms the retry from its record
+  tick(); // the 30 s timer, inside the wait
+  const evs = () => store.getEvents(task.id);
+  await until('the retry went on', () => evs().some((e) => e.kind === 'user' && /RETRY: continue/.test(e.text)), 30_000);
 });

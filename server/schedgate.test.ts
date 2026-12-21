@@ -278,7 +278,7 @@ test('a pending gate cannot start a paused, deleted or reconfigured routine', as
   const job = { id: 'one', cron: '0 9 * * *', prompt: 'check', gate: 'true', nextRunAt: 1 };
   for (const edit of [null, { paused: 1 }, { prompt: 'changed' }, { gate: 'false' }, { cron: '0 10 * * *' }, { title: 'renamed' }, {}]) {
     const task = store.createTask({ prompt: 'synthetic', cwd: dir, model: 'm' });
-    store.updateTask(task.id, { busy: false, pending: null, workflow: { jobs: [job] } });
+    store.updateTask(task.id, { status: 'input', busy: false, pending: null, workflow: { jobs: [job] } });
     let finish!: (result: ReturnType<typeof r>) => void;
     const result = new Promise<ReturnType<typeof r>>((resolve) => { finish = resolve; });
     const launches: (typeof job & { title?: string })[] = [];
