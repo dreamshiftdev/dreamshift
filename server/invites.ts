@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PEOPLE_DIR, PEOPLE_STATUS, addStatus, type AddStatus } from './addperson.ts';
 import { getPerson, reloadPeopleLive } from './people.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type Invited = {
   name: string;
@@ -36,7 +37,7 @@ function read(): Record<string, Invited> {
       for (const [id, v] of Object.entries(raw as Record<string, Partial<Invited>>)) {
         if (!/^[a-z][a-z0-9-]{0,29}$/.test(id) || !v || typeof v.name !== 'string' || typeof v.at !== 'number') continue;
         out[id] = {
-          name: v.name.slice(0, 60),
+          name: clip(v.name, 60),
           admin: v.admin === true,
           at: v.at,
           ...(typeof v.rid === 'string' ? { rid: v.rid } : {}),
