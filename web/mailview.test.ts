@@ -145,3 +145,12 @@ test("plain-text mail folds the standard signature separator with CRLF line endi
     rest: "-- \nExample Team",
   });
 });
+
+test("linkify: an address with = or / links in full (#6232)", () => {
+  const hrefs = (t: string) => linkify(t).filter((s) => s.href).map((s) => s.href);
+  assert.deepEqual(hrefs("write to support+case=123@example.com"), ["mailto:support+case=123@example.com"]);
+  assert.deepEqual(hrefs("or sales/uk@example.org."), ["mailto:sales/uk@example.org"]);
+  // unchanged: plain addresses and apostrophes
+  assert.deepEqual(hrefs("ana@example.com"), ["mailto:ana@example.com"]);
+  assert.deepEqual(hrefs("sean.o'brien@example.com"), ["mailto:sean.o'brien@example.com"]);
+});
