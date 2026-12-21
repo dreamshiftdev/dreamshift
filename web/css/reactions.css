@@ -22,4 +22,6 @@
 .react-n { font-variant-numeric: tabular-nums; }
 .react-add { color: var(--ink-faint); }
 .react-chips .react-pick-wrap { opacity: 0; transition: opacity 120ms; }
+/* The hidden smiley keeps its space: on my own messages it goes left, so the chips end at the bubble's right edge. */
+.msg-row.user:not(.other) > .react-chips .react-pick-wrap { order: -1; }
 .react-chips:hover .react-pick-wrap, .react-chips .react-pick-wrap:has([aria-expanded="true"]) { opacity: 1; }
