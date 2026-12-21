@@ -103,10 +103,18 @@ export const failSafePick = (mode: RouteMode, reason: string): RoutePick => ({
   reason,
 });
 
+type PickJson = { model?: unknown; effort?: unknown; reason?: unknown };
+/** The object of the start call's answer that the pick reads: the first JSON object with a `model` ({} when none). */
+const pickJson = (text: string) => (firstJsonObject(text, (j) => 'model' in j) ?? {}) as PickJson;
+
 /** The small model's answer as a pick (Balanced bounds). Anything unclear is Opus + Medium (fail safe). */
 export function parsePick(text: string): RoutePick {
+  return pickOf(pickJson(text));
+}
+
+/** `parsePick` of the object `pickJson` read. */
+function pickOf(o: PickJson): RoutePick {
   try {
-    const o = (firstJsonObject(text, (j) => 'model' in j) ?? {}) as { model?: unknown; effort?: unknown; reason?: unknown };
     const reason = typeof o.reason === 'string' ? clip(o.reason.trim().replace(/\s+/g, ' '), 160) : '';
     const effort: RouteEffort = isRouteEffort(o.effort) ? o.effort : 'medium';
     if (o.model === 'fast' || o.model === 'sonnet') return { model: 'sonnet', effort, reason: reason || 'A simpler task.' };
@@ -133,7 +141,7 @@ export function combinePicks(
 }
 
 /** A parsed pick bounded by `mode`:
- *  - Economy: clamps high → medium; unclear model falls back to Sonnet, missing effort falls back to low on Sonnet / medium on Opus.
+ *  - Economy: clamps high → medium; unclear model falls back to Sonnet with the effort it named, missing effort falls back to low on Sonnet / medium on Opus.
  *  - Quality: locks model to Opus; clamps low → medium; unclear effort falls back to high.
  *  - Balanced: low / medium / high, unclear model → Opus, unclear effort → medium. */
 export function parsePickIn(mode: RouteMode, text: string): RoutePick {
@@ -150,20 +158,25 @@ export function parsePickIn(mode: RouteMode, text: string): RoutePick {
     }
     return { model: 'opus', effort: 'high', reason: 'The router gave no clear answer; Quality runs it at high effort.' };
   }
-  const p = parsePick(text);
+  const o = pickJson(text);
+  const p = pickOf(o);
   if (mode === 'economy') {
-    const hasModel = /"model"\s*:\s*"(opus|strong|sonnet|fast)"/.test(text);
-    const hasEffort = /"effort"\s*:\s*"(low|medium|high)"/.test(text);
+    // Model and effort come from the parsed JSON, never from the raw reply: a "model" in JSON that does not parse, or
+    // an effort in the prose around it, is no answer. With no object that names a model, an object that names only an
+    // effort still gives it.
+    const hasModel = o.model === 'opus' || o.model === 'strong' || o.model === 'sonnet' || o.model === 'fast';
+    const said = 'model' in o ? o.effort : firstJsonObject(text, (j) => 'effort' in j)?.effort;
+    const effort = isRouteEffort(said) ? clampEffort('economy', said) : null;
     if (!hasModel) {
       return {
         model: 'sonnet',
-        effort: hasEffort ? clampEffort('economy', p.effort) : 'low',
+        effort: effort ?? 'low',
         reason: 'The router gave no clear answer; Economy runs it on the fast model.',
       };
     }
     return {
       model: p.model,
-      effort: hasEffort ? clampEffort('economy', p.effort) : p.model === 'sonnet' ? 'low' : 'medium',
+      effort: effort ?? (p.model === 'sonnet' ? 'low' : 'medium'),
       reason: p.reason,
     };
   }
