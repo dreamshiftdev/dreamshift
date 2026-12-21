@@ -103,7 +103,7 @@ import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } fr
 // Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
 const pinWho = () => myId() ?? "";
 import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide } from "./sidechats.ts";
-import { giveSideInput, setSideRoot, sideOwns } from "./chatowner.ts";
+import { giveMainInput, giveSideInput, setSideRoot, sideChatIsVisible, sideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, forkedTitle, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
@@ -1565,6 +1565,7 @@ export function App() {
     };
   }, []);
   const openComposer = useCallback(() => {
+    giveMainInput();
     leftComposer.current = false;
     setComposing(true);
     setTimeout(() => composerRef.current?.focus(), 0);
@@ -7093,6 +7094,18 @@ export function App() {
       // The side chat in the side panel has the input: the task keys act on it (`kt`), never on the main chat behind it.
       const sideKeys = sideOwns() && !!sideChatRef.current;
       const kt = sideKeys ? sideChatRef.current : task;
+      if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && sideTabs.length) {
+        const left = e.key === "ArrowLeft";
+        e.preventDefault();
+        if (phone || !sideChatIsVisible() || document.activeElement?.closest(".side-tabs")) {
+          stepSideChat(left ? -1 : 1);
+        } else if (left) {
+          openComposer();
+        } else {
+          openSideComposer();
+        }
+        return;
+      }
       if (composingNow() && !leftComposer.current && !sideKeys) {
         if (e.key.length === 1 || e.key === 'Enter') composerRef.current?.focus();
         return;
@@ -7212,7 +7225,6 @@ export function App() {
       else if (k === "e") act(() => void archive());
       else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
       else if (k === "z") act(() => void undo());
-      else if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && sideTabs.length) act(() => stepSideChat(e.key === "ArrowLeft" ? -1 : 1));
       else if (k === "n" && mainTask && !creating) act(() => void newSideChat());
       else if (e.key === "ArrowRight" && toastRef.current?.next && !document.querySelector(".stack-card")?.getClientRects().length) act(toastNext);
       else if (k === "h" && task && task.status !== "archived" && !sideKeys)

@@ -14,7 +14,7 @@ export function ownsInput(embedded: boolean, sideInput: boolean): boolean {
 }
 
 let root: HTMLElement | null = null;
-let lastInside = false;
+let lastInside: boolean | undefined;
 /** N asked for the input before the side chat was on screen: it gets it as soon as it mounts. */
 let wanted = false;
 
@@ -27,6 +27,16 @@ function track(e: Event) {
   if (!(t instanceof Element)) return;
   if (t.closest(OVERLAY)) return;
   lastInside = !!root && root.contains(t);
+  mark();
+}
+
+/** Marks which of the two chats has the input on <html> (data-chat-owner="main" | "side"), so the panes can show it
+ *  (css/side-chats.css). Not set while no side chat is on screen: there is nothing to tell apart. */
+function mark() {
+  if (typeof document === "undefined") return;
+  const el = document.documentElement;
+  if (sideChatIsVisible()) el.dataset.chatOwner = sideOwns() ? "side" : "main";
+  else delete el.dataset.chatOwner;
 }
 
 let tracking = false;
@@ -36,22 +46,37 @@ export function setSideRoot(el: HTMLElement | null) {
   // Mounted with the focus already inside (its reply box focuses itself before the root's ref is set) or asked for.
   if (el && (wanted || (typeof document !== "undefined" && el.contains(document.activeElement)))) lastInside = true;
   if (el) wanted = false;
-  if (!el) lastInside = false;
+  if (!el) lastInside = undefined;
+  mark();
   if (!tracking && typeof document !== "undefined") {
     tracking = true;
     document.addEventListener("pointerdown", track, true);
     document.addEventListener("focusin", track, true);
+    document.addEventListener("pointerover", () => {
+      if (lastInside === undefined && root) mark();
+    }, true);
   }
 }
 /** The side chat takes the input now (N opened it and put the cursor in its reply box). */
 export function giveSideInput() {
   if (root) lastInside = true;
   else wanted = true;
+  mark();
+}
+/** The main chat takes the input now (⇧← from the side chat put the cursor in its reply box). */
+export function giveMainInput() {
+  lastInside = false;
+  wanted = false;
+  mark();
 }
 
-/** Whether the side chat in the side panel has the input now. */
+export function sideChatIsVisible(): boolean {
+  return !!root?.isConnected;
+}
+
+/** Before the first click or focus, use the pointer to choose between the panes. */
 export function sideOwns(): boolean {
-  return sideHasInput({ mounted: !!root && root.isConnected, lastInside });
+  return sideHasInput({ mounted: sideChatIsVisible(), lastInside: lastInside ?? !!root?.matches(":hover") });
 }
 /** Whether this chat (`embedded`: the side chat) gets the app's chat keys and events now. */
 export const owns = (embedded: boolean): boolean => ownsInput(embedded, sideOwns());
