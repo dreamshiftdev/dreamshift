@@ -261,3 +261,38 @@ test('an agent asks with a card; it is shown once', () => {
   assert.deepEqual(card.options.map((o) => o.reply), ['move', 'move-always', 'stay']);
   assert.equal(streams.proposeMacMove(task, 'anns-mac').ok, false);
 });
+
+// The Move card when the computer is no longer paired: the click fails (400), so the card stays open for a later try,
+// and "Always" turns nothing on.
+test('Move card with no paired computer: the card stays open, and Always leaves macAuto off', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { getSettings } = await import('./settings.ts');
+  // Bob has no paired computer (Ann's Mac is paired by the tests above).
+  const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
+  for (const choice of ['move', 'move-always']) {
+    const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'bob', createdBy: { kind: 'person', person: 'bob' } } as never);
+    store.addEvent(task.id, { kind: 'ask', question: 'Move this chat to your Mac?', options: [{ label: 'Move to my Mac', reply: 'move' }, { label: 'Always run on my Mac', reply: 'move-always' }, { label: 'Stay here', reply: 'stay' }], links: [], commands: [], proposal: { kind: 'move', place: mp.MAC_PLACE } });
+    const card = () => store.getEvents(task.id).find((e) => e.kind === 'ask') as { id: string; answered?: boolean };
+    const r1 = await callApi(bob, 'POST', `/api/tasks/${task.id}/reply`, { text: choice, askId: card().id, mode: 'continue' });
+    assert.equal(r1.status, 400, JSON.stringify(r1.body));
+    assert.ok(!card().answered, `${choice}: the card stays open`);
+    const r2 = await callApi(bob, 'POST', `/api/tasks/${task.id}/reply`, { text: choice, askId: card().id, mode: 'continue' });
+    assert.equal(r2.status, 400, JSON.stringify(r2.body));
+    assert.equal(store.getTask(task.id)?.place, undefined);
+    store.updateTask(task.id, { status: 'archived' });
+  }
+  assert.notEqual(getSettings('bob').macAuto, true, 'Always on a failed move turns nothing on');
+});
+
+// "Stay here" still answers the card, also when no computer is paired any more.
+test('Move card: Stay here answers the card with no paired computer', async () => {
+  const { callApi } = await import('./tools.ts');
+  const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
+  const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'bob', createdBy: { kind: 'person', person: 'bob' } } as never);
+  store.addEvent(task.id, { kind: 'ask', question: 'Move this chat to your Mac?', options: [{ label: 'Move to my Mac', reply: 'move' }, { label: 'Stay here', reply: 'stay' }], links: [], commands: [], proposal: { kind: 'move', place: mp.MAC_PLACE } });
+  const card = () => store.getEvents(task.id).find((e) => e.kind === 'ask') as { id: string; answered?: boolean };
+  const r = await callApi(bob, 'POST', `/api/tasks/${task.id}/reply`, { text: 'stay', askId: card().id, mode: 'continue' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(card().answered, true);
+  store.updateTask(task.id, { status: 'archived' });
+});

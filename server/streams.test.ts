@@ -643,3 +643,21 @@ test('a side chat at work counts for its main task: its collision gets a card wh
   assert.deepEqual(cards(side.id), []);
   for (const t of [main, side, other]) store.updateTask(t.id, { status: 'archived', busy: false });
 });
+
+test('Split that cannot start (no model for the provider): the card stays open, a second click gets the same 400, no chat starts', async () => {
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'ollama', kind: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:1', models: [] }]));
+  const t = store.createTask({ prompt: 'Website and billing', cwd: repo, model: '', provider: 'ollama', title: 'Split without a model', owner: 'ann' });
+  store.updateTask(t.id, { status: 'input' });
+  store.addEvent(t.id, { kind: 'ask', question: 'Split “Billing export” into its own chat?', options: [{ label: 'Split', reply: 'split' }, { label: 'Keep together', reply: 'together' }], links: [], commands: [], proposal: { kind: 'split', title: 'Billing export', brief: 'Build the CSV export.' } });
+  const card = () => cards(t.id)[0];
+  const before = store.listTasks().length;
+  const r1 = await reply(t.id, 'split', card().id);
+  assert.equal(r1.status, 400, JSON.stringify(r1.body));
+  assert.ok(!card().answered, 'the card stays open');
+  const r2 = await reply(t.id, 'split', card().id);
+  assert.equal(r2.status, 400, JSON.stringify(r2.body));
+  assert.ok(!card().answered, 'still open after the second click');
+  assert.equal(store.listTasks().length, before, 'no chat started');
+  fs.rmSync(path.join(data, 'providers.json'));
+  store.updateTask(t.id, { status: 'archived' });
+});
