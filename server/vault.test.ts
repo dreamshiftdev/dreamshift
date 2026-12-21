@@ -70,6 +70,21 @@ test('the access ends at the shorter of the request and the token lifetime', () 
   assert.equal(v.getGrant(g.id)?.state, 'ended');
 });
 
+test('a vault request keeps long reason, task title and call detail whole at their limits', () => {
+  const acc = fresh();
+  const g = v.request({
+    person: 'alice',
+    taskId: 't1',
+    taskTitle: `${'t'.repeat(89)}\u{1F600}tail`,
+    account: acc,
+    reason: `${'r'.repeat(299)}\u{1F600}tail`,
+  });
+  assert.equal(g.reason, 'r'.repeat(299));
+  assert.equal(g.taskTitle, 't'.repeat(89));
+  v.logCall(g.id, { tool: 'list', ok: true, detail: `${'d'.repeat(199)}\u{1F600}tail` } as never);
+  assert.equal(v.grantsOf('alice').find((x) => x.id === g.id)?.calls[0]?.detail, 'd'.repeat(199));
+});
+
 test('a restart forgets every token: approved grants are over, open requests stay open', async () => {
   const acc = fresh();
   const g = v.request({ person: 'alice', taskId: 't1', taskTitle: 'x', account: acc, reason: 'read one mail' });

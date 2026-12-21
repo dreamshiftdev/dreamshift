@@ -31,6 +31,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { setAside } from './setaside.ts';
+import { clip } from '../web/imagerefs.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
 import { microsoftClient } from '../kit/lib/msclient.mjs';
 
@@ -478,7 +479,7 @@ export function pendingGrant(taskId: string, accountId: string, mode: Mode, pers
 }
 
 export function request(input: { person: string; taskId: string; taskTitle: string; account: Account; mode?: Mode; reason: string; minutes?: number; /** the person's own "Try again" (`retry`) */ again?: boolean }): Grant {
-  const reason = input.reason.trim().slice(0, 300);
+  const reason = clip(input.reason.trim(), 300);
   if (reason.length < 3) throw new Error('Say what you need the access for (reason).');
   const mode: Mode = input.mode === 'write' ? 'write' : 'read';
   if (mode === 'write' && !input.account.write) throw new Error(`${accountLabel(input.account)} may only be read: writing was not allowed when it was added on the phone. The person can add it again on the phone with writing on.`);
@@ -490,7 +491,7 @@ export function request(input: { person: string; taskId: string; taskTitle: stri
     id: id('grant'),
     person: input.person,
     taskId: input.taskId,
-    taskTitle: input.taskTitle.slice(0, 90),
+    taskTitle: clip(input.taskTitle, 90),
     account: input.account.id,
     mode,
     reason,
@@ -612,7 +613,7 @@ export function fail(person: string, grantId: string, error: unknown): Grant {
   const g = getGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
   if (g.state === 'pending') {
-    g.error = readableConnectorError(error).text.slice(0, 300);
+    g.error = clip(readableConnectorError(error).text, 300);
     finish(g, 'ended', 'error');
     save();
   }
@@ -703,7 +704,7 @@ export function renewMinted(grantId: string, minted: NonNullable<Cred['minted']>
 export function logCall(grantId: string, call: Omit<Call, 'at'>) {
   const g = getGrant(grantId);
   if (!g) return;
-  g.calls.push({ at: Date.now(), ...call, ...(call.detail ? { detail: call.detail.slice(0, 200) } : {}) });
+  g.calls.push({ at: Date.now(), ...call, ...(call.detail ? { detail: clip(call.detail, 200) } : {}) });
   if (g.calls.length > 500) g.calls.splice(0, g.calls.length - 500);
   save();
   listener(g);
