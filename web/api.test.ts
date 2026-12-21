@@ -169,3 +169,34 @@ test('a change without a key that was out when the network went away is not sent
     else delete (globalThis as { navigator?: unknown }).navigator;
   }
 });
+
+test('a read on a connection found dead goes out again (abortStaleReads), at most twice', async () => {
+  const { abortStaleReads } = await import('./api.ts');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  // Hangs until aborted, like a request on a dead path; the third try answers.
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    calls += 1;
+    if (calls === 3) return new Response(JSON.stringify({ name: 'back' }), { status: 200 });
+    return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+  }) as typeof fetch;
+  try {
+    const p = api.settings();
+    await new Promise((r) => setTimeout(r, 10));
+    abortStaleReads();
+    await new Promise((r) => setTimeout(r, 10));
+    abortStaleReads();
+    assert.deepEqual(await p, { name: 'back' });
+    assert.equal(calls, 3);
+    // A third time on the same read is its caller's error (this time the path never answers).
+    calls = 100;
+    const q = api.settings();
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      abortStaleReads();
+    }
+    await assert.rejects(q, (e: Error) => e.name === 'AbortError');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

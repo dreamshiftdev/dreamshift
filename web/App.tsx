@@ -80,7 +80,8 @@ import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
-import { nowLine, setViewOnly } from "./api.ts";
+import { abortStaleReads, NO_ANSWER_EVENT, nowLine, setViewOnly } from "./api.ts";
+import { check as checkProbe, CHECK_MS as PROBE_CHECK_MS, fresh as freshProbe, pinged, received as receivedProbe } from "./liveprobe.ts";
 import { remindAtOf, whenText } from "./when.ts";
 import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewFor, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
@@ -2782,12 +2783,14 @@ export function App() {
     let ws: WebSocket;
     let closed = false;
     // Reconnect with backoff (1 s, 2 s, 4 s … 15 s), at once when the network comes back, the window shows again
-    // or the person clicks Retry. A socket that went silent (the service sends `hb` every 20 s) is dead even when
-    // the browser still calls it open (sleep, Wi-Fi switch, VPN down): drop it and connect again.
+    // or the person clicks Retry. A socket that no longer carries is dead even when the browser still calls it open
+    // (sleep, Wi-Fi switch, VPN down): the window asks the service itself (liveprobe.ts: a ping after 10 s without a
+    // message, a probe when the window comes to the front, the network comes back or a send got no answer), drops it
+    // and connects again.
     let attempt = 0;
     let retry: ReturnType<typeof setTimeout> | null = null;
-    let lastMsg = Date.now();
-    let heartbeats = false;
+    let probe = freshProbe(Date.now());
+    let pingId = 0;
     let since: number | null = null;
     const lost = () => {
       // View only until the service is back (api.ts setViewOnly): nothing is changed or sent meanwhile.
@@ -2808,7 +2811,19 @@ export function App() {
       try {
         ws.close();
       } catch {}
+      // Reads still waiting may hang on the same dead path: they go out again once the service is back (api.ts).
+      abortStaleReads();
       lost();
+    };
+    // Ask the service whether this connection still carries (`probe`: now, with the shorter deadline).
+    const ping = (isProbe = false) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      try {
+        ws.send(JSON.stringify({ type: "ping", id: ++pingId }));
+      } catch {
+        return drop();
+      }
+      probe = pinged(probe, Date.now(), isProbe);
     };
     const now = () => {
       if (closed || ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) return;
@@ -2858,7 +2873,9 @@ export function App() {
         document.documentElement.dataset.live = "1";
         attempt = 0;
         since = null;
-        lastMsg = Date.now();
+        // One ping at once: a service that answers it is known to answer pings on this connection (liveprobe.ts).
+        probe = freshProbe(Date.now());
+        ping();
         setReconnect(null);
         setViewOnly(false);
         document.body.classList.remove("view-only");
@@ -2883,17 +2900,16 @@ export function App() {
       };
       ws.onclose = lost;
       ws.onmessage = (e) => {
-        lastMsg = Date.now();
         // `?batch=1` (server/index.ts): the messages of a few dozen ms come as one array, handled in order in one go.
         const data = JSON.parse(e.data);
-        for (const msg of Array.isArray(data) ? data : [data]) onMessage(msg);
+        const msgs = Array.isArray(data) ? data : [data];
+        const kind = msgs.some((m) => m?.type === "pong") ? "pong" : msgs.some((m) => m?.type === "hb") ? "hb" : undefined;
+        probe = receivedProbe(probe, Date.now(), kind);
+        for (const msg of msgs) onMessage(msg);
       };
       // A live message as the service sends it (JSON.parse gave `any` here before, too).
       const onMessage = (msg: any) => {
-        if (msg.type === "hb") {
-          heartbeats = true;
-          return;
-        }
+        if (msg.type === "hb" || msg.type === "pong") return;
         // The service stops in a moment (an update installs): the bar says so calmly while it is away (restartnotice.ts).
         if (msg.type === "server-restart") {
           noteRestart(msg);
@@ -3062,21 +3078,32 @@ export function App() {
     };
     connect();
     const watchdog = setInterval(() => {
-      if (heartbeats && ws.readyState === WebSocket.OPEN && Date.now() - lastMsg > 50_000) drop();
-    }, 5000);
+      if (ws.readyState !== WebSocket.OPEN) return;
+      const v = checkProbe(probe, Date.now());
+      if (v === "dead") drop();
+      else if (v === "ping") ping();
+    }, PROBE_CHECK_MS);
     const resync = setInterval(() => {
       if (ws.readyState === WebSocket.OPEN && document.visibilityState === "visible") loadTasks();
     }, RESYNC_MS);
-    const online = () => now();
-    const offline = () => ws.readyState === WebSocket.OPEN && heartbeats && Date.now() - lastMsg > 25_000 && drop();
-    // Back in front (the desktop app after hours in the background, a laptop that woke up): connect, or load again.
+    // The network came back or went (only a hint, navigator.onLine): connect, or ask the open connection at once.
+    const online = () => (ws.readyState === WebSocket.OPEN ? ping(true) : now());
+    const offline = () => ping(true);
+    // Back in front (the desktop app after hours in the background, a laptop that woke up): ask the connection and
+    // load again, or connect.
     const visible = () => {
       if (document.visibilityState !== "visible") return;
-      if (ws.readyState === WebSocket.OPEN) loadTasks();
-      else now();
+      if (ws.readyState === WebSocket.OPEN) {
+        ping(true);
+        loadTasks();
+      } else now();
     };
+    // The window gets the focus, or a send got no answer (api.ts NO_ANSWER_EVENT): ask the connection at once.
+    const ask = () => ping(true);
     window.addEventListener("online", online);
     window.addEventListener("offline", offline);
+    window.addEventListener("focus", ask);
+    window.addEventListener(NO_ANSWER_EVENT, ask);
     document.addEventListener("visibilitychange", visible);
     return () => {
       closed = true;
@@ -3086,6 +3113,8 @@ export function App() {
       clearInterval(resync);
       window.removeEventListener("online", online);
       window.removeEventListener("offline", offline);
+      window.removeEventListener("focus", ask);
+      window.removeEventListener(NO_ANSWER_EVENT, ask);
       document.removeEventListener("visibilitychange", visible);
       ws.onclose = null;
       ws.close();

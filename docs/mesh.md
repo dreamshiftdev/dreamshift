@@ -102,6 +102,14 @@ network change showed "Cannot reach the server over the Dreamshift network", a n
 "Not started" and, sent again with a new id, started twice (#984), one failed list load made the app view only, and
 each waiting request ran a failed node start again, each up to a minute.
 
+The web and desktop app's live connection (`/ws`) finds a dead path the same way the phones' stream does with its
+heartbeats, but faster: after 10 s without any message the window sends `{"type":"ping"}` and the service answers
+`{"type":"pong"}` at once (`server/index.ts`); no message within 10 s after it, the window drops the socket, makes
+itself view only and connects again (`web/liveprobe.ts`). Coming to the front, the network coming back and a send
+that got no answer ask at once with a 6 s deadline. A dropped socket also ends the reads still out on the old path
+(`abortStaleReads` in `web/api.ts`); each goes out again once the window is connected, at most twice. Before, the
+window waited 50 s of silence (its old rule, kept for a service that does not answer pings).
+
 1. **One readiness state.** The node is stopped, starting, ready or recovering (requests got no answer a moment ago,
    or the phone's network just changed; `MeshNet.state`, `MeshNode.state()`). There is one start at a time, shared by
    every request that waits for it (`MeshNet.ensure`, `MeshNode.ensure`): a start that failed fails its waiters once
