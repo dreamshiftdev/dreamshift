@@ -538,7 +538,7 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
   },
   {
     name: 'Grep',
-    description: 'Search file contents with a regular expression (ripgrep when installed, else grep -rnE). Returns file:line:text.',
+    description: 'Search file contents with a regular expression (ripgrep when installed, else a JavaScript search). Returns file:line:text.',
     parameters: { type: 'object', properties: { pattern: { type: 'string' }, path: { type: 'string' }, glob: { type: 'string', description: 'Only files matching this glob' }, ignore_case: { type: 'boolean' } }, required: ['pattern'] },
   },
   {
@@ -661,6 +661,51 @@ function binaryKind(b: Buffer): string {
 
 let hasRg: boolean | null = null;
 
+/** Grep without ripgrep. It runs in a process of its own, so a slow regular expression never blocks the service and the
+ *  timeout and Stop end it. Exit codes as rg: 0 matches, 1 none, 2 error. */
+export function grepFiles(cwd: string, where: string, pattern: string, glob: string, ignoreCase: boolean): void {
+  let found = false;
+  let failed = false;
+  const fail = (e: unknown) => ((failed = true), console.error((e as Error).message));
+  // matchesGlob's wildcards skip a leading dot, rg's do not.
+  const undot = (s: string) => s.replace(/(^|[\\/])\./g, '$1\uE000');
+  const negated = glob.startsWith('!');
+  const wanted = glob.slice(negated ? 1 : 0);
+  // As rg: a glob without a slash matches the name, one with a slash the path from the chat folder.
+  const matches = (file: string) => path.matchesGlob(undot(wanted.includes('/') ? path.relative(cwd, file) : path.basename(file)), undot(wanted.replace(/^\//, '')));
+  const search = (file: string, re: RegExp) => {
+    const bytes = fs.readFileSync(file);
+    if (bytes.subarray(0, 8000).includes(0)) return; // binary
+    for (const [i, line] of bytes.toString('utf8').replace(/\r?\n$/, '').split(/\r?\n/).entries()) {
+      if (!re.test(line)) continue;
+      found = true;
+      console.log(`${file}:${i + 1}:${line.length > 400 ? '[Omitted long matching line]' : line}`);
+    }
+  };
+  // Links and FIFOs inside a folder are neither files nor folders here, so they are never opened.
+  const walk = (dir: string, re: RegExp) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.name === '.git' || e.name === 'node_modules' || (negated && matches(p))) continue;
+      try {
+        if (e.isDirectory()) walk(p, re);
+        else if (e.isFile() && (!glob || negated || matches(p))) search(p, re);
+      } catch (err) {
+        fail(err);
+      }
+    }
+  };
+  try {
+    const re = new RegExp(pattern, ignoreCase ? 'i' : '');
+    const stat = fs.statSync(where);
+    if (stat.isDirectory()) walk(where, re);
+    else if (stat.isFile()) search(where, re);
+  } catch (e) {
+    fail(e);
+  }
+  process.exitCode = failed ? 2 : found ? 0 : 1;
+}
+
 export async function runBuiltin(name: string, a: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<ToolResult> {
   const abs = (p: unknown) => {
     const s = str(p);
@@ -739,10 +784,11 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     case 'Grep': {
       const where = a.path ? abs(a.path) : o.cwd;
       hasRg ??= (await runCommand('rg', ['--version'], { cwd: o.cwd, timeoutMs: 5000 })).code === 0;
-      const args = hasRg
-        ? ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '-e', str(a.pattern), where]
-        : ['-rnE', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
-      const r = await runCommand(hasRg ? 'rg' : 'grep', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
+      const fallback = `import { grepFiles } from ${JSON.stringify(import.meta.url)}; grepFiles(...${JSON.stringify([o.cwd, where, str(a.pattern), str(a.glob), !!a.ignore_case])});`;
+      const [cmd, args] = hasRg
+        ? ['rg', ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '-e', str(a.pattern), where]]
+        : [process.execPath, ['--no-warnings', '--input-type=module', '-e', fallback]];
+      const r = await runCommand(cmd, args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
       if (r.timedOut || r.code === null) return { text: commandText(r.out, r.dropped, `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`), isError: true };
       if (r.code === 1 && !r.out.trim()) return { text: 'No matches.' };
       return { text: commandText(r.out, r.dropped) || 'No matches.', isError: r.code > 1 };

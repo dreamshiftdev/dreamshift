@@ -67,7 +67,7 @@ and its caps, so the UI hides what the engine cannot do.
   a child started in the background (`server &`) keeps running and does not hold the call; the process group is
   killed only on timeout or Stop), `Read` (a binary file, one with a NUL byte in its first 8000 bytes as git tests it,
   is an error that names its size and kind instead of mojibake), `Write`, `Edit`
-  (exact replacement, unique unless `replace_all`), `Glob` (`fs.globSync`), `Grep` (ripgrep, else grep -rnE). Output is
+  (exact replacement, unique unless `replace_all`), `Glob` (`fs.globSync`), `Grep` (ripgrep, else a JavaScript search). Output is
   cut in the middle at 30k characters. Commands get the service's env without provider keys, plus `TASKDESK_TASK`.
 - Dreamshift tools and the task's connectors: the same set as Codex and Antigravity (`engineServers`), called in process
   (`handleMcp`, `handleEngineMcp`), no HTTP. Function names `mcp__<server>__<tool>` (made valid and at most 64
