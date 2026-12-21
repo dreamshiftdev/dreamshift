@@ -23,6 +23,7 @@ import { activity } from '../activity.ts';
 import { adoptSettings, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
 import { loadTour, saveTour, tourDeveloper } from '../onboarding.ts';
 import { featuresOf } from '../../web/features.ts';
+import { clip } from '../../web/imagerefs.ts';
 import { loadStored, saveStored } from '../setupitems.ts';
 import { claudeBin } from '../runner.ts';
 import { modelsReady } from '../modelready.ts';
@@ -110,7 +111,7 @@ export function takeHandoverKey(given: unknown, now = Date.now()): boolean {
 
 /** The move went through: remember where to, and the setup task here says where it goes on. */
 function markDone(body: Record<string, unknown>): { ok: true } {
-  const server = typeof body.server === 'string' ? body.server.slice(0, 200) : '';
+  const server = typeof body.server === 'string' ? clip(body.server, 200) : '';
   const moved = typeof body.task === 'string' && /^[\w-]{1,64}$/.test(body.task) ? body.task : null;
   fs.writeFileSync(DONE_FILE(), JSON.stringify({ server, task: moved, at: Date.now() }, null, 2));
   const id = loadStored(null).task ?? loadTour(null).task;
@@ -136,14 +137,13 @@ function lastMove(person: string | null): { id: string; at: number; result: Move
  * quoted strings). The bundle carries keys; an error that quotes one must not carry it on. Pure.
  */
 export function safeDetail(v: unknown): string {
-  return String(v ?? '')
+  return clip(String(v ?? '')
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/(["'`]).*?\1/g, '…')
     .replace(/\b([A-Za-z_][\w.-]*)\s*[=:]\s*\S+/g, '$1=…')
     .replace(/\S*(?=\S*\d)(?=\S*[A-Za-z])\S{16,}/g, '…')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 160);
+    .trim(), 160);
 }
 
 const KIT_PART: Record<string, string> = { connectors: 'connectors and their keys', memory: 'memory', claudeMd: 'your rules (CLAUDE.md)', git: 'git name and email' };
