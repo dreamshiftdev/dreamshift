@@ -64,7 +64,7 @@ import { stickToEnd } from "./stickend.ts";
 import { JumpDownButton, NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
 import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, useMe, type OwnerAction } from "./team.ts";
 import { AddAccount, Avatar } from "./Team.tsx";
-import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLine, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { askIsOpen, cardNews, letGoOfBox, cardAnswers, cardFolded, foldLine, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
 import { archiveKey, needsYou, viewOf } from "./view.ts";
 import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
@@ -2814,9 +2814,13 @@ export const Chat = memo(function Chat(props: {
   // closes (App's onLetGoComposer). ↵ or a click opens it again.
   const openCardId = openCard?.id ?? null;
   const cardBefore = useRef(openCard);
+  // A new card is read out by a screen reader (#6266): the live region below stays mounted, only its text changes.
+  const [cardNewsText, setCardNewsText] = useState("");
   useEffect(() => {
     const before = cardBefore.current;
     cardBefore.current = openCard;
+    const news = cardNews(before, openCard, tr);
+    if (news) setCardNewsText(news);
     // A recording or a text still being written down holds the box like typed text: the card never takes it (#3590).
     if (!letGoOfBox(before, openCard, draft, voiceRef.current.recording || dictation.working > 0)) return;
     keepTimers.current.forEach(clearTimeout);
@@ -3229,6 +3233,7 @@ export const Chat = memo(function Chat(props: {
   return (
     <EmbeddedChat.Provider value={embedded}>
     <div className={`chat${embedded ? " chat-embedded" : ""}${showGoal ? " chat-with-goal" : ""}`} {...files.dropProps}>
+      <div className="sr-only" role="status">{cardNewsText}</div>
       {rewindAt !== null && (
         <RewindDialog
           task={task}

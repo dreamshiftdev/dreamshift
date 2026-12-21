@@ -328,6 +328,7 @@ export const DE_CHAT: Record<string, string> = {
   'Report to Dreamshift': 'An Dreamshift melden',
   "Only the site's name, the kind of block and which address it came through.": 'Nur der Name der Website, die Art der Sperre und über welche Adresse sie kam.',
   'Dreamshift suggests · {text}': 'Dreamshift schlägt vor · {text}',
+  'New question: {text}': 'Neue Frage: {text}',
   'Dreamshift warns · {text}': 'Dreamshift warnt · {text}',
   'Done · {text}': 'Fertig · {text}',
   'Show card': 'Karte zeigen',
