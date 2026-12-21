@@ -82,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.contentDescription
@@ -303,6 +304,16 @@ fun ChatScreen(
     val dock = remember(events, dockLive, me) { Cards.dockOf(events, dockLive, me) }
     val dockCard = dock.card
     val dockCardId = dockCard?.id
+    // A screen reader hears a new asking card (#6266, web/dock.ts cardNews): someone in the reply box would not know it
+    // is there. A question or a proposal only; not the card the chat opened with, a done card or a decision stack.
+    val a11yView = LocalView.current
+    val cardBefore = remember(taskId) { mutableStateOf(dockCardId) }
+    LaunchedEffect(dockCardId) {
+        val before = cardBefore.value
+        cardBefore.value = dockCardId
+        val c = dockCard ?: return@LaunchedEffect
+        if (c.id != before && c.kind != "done" && c.kind != "stack") a11yView.announceForAccessibility(tr("New question: {text}", "text" to Cards.foldLineText(c)))
+    }
     val answers = remember(events) { Cards.cardAnswers(events) }
     val doneAnswers = remember(events) { Cards.doneAnswers(events) }
     // A message that only picked an option or a step is not shown again as a bubble: its card shows the pick.

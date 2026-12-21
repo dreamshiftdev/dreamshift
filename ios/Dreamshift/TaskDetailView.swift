@@ -509,6 +509,12 @@ struct TaskChat: View {
         // desktop app opens its pane; on one page the "Open preview" row at the bottom offers it until it is opened
         // (PreviewSeen, #1413).
         .onChange(of: taskId, initial: true) { _, id in previewOpenedAt = PreviewSeen.seen(id) }
+        // A screen reader hears a new asking card (#6266, web/dock.ts cardNews): someone in the reply box would not know it
+        // is there. A question or a proposal only; not the card the chat opened with (no `initial`), a done card or a stack.
+        .onChange(of: openCardId) { old, new in
+            guard let new, new != old, new == focusedAsk?.id || new == dockProposal?.id else { return }
+            AccessibilityNotification.Announcement(tr("New question: {text}", ["text": dockLineText])).post()
+        }
         // The agent's newest page only: a file the person opened from a path in the chat is no news (`byPerson`).
         .onChange(of: PreviewSeen.newest(task?.effectiveLocalBrowserPages ?? [])?.at, initial: true) { _, at in
             guard let t = task else { return }
