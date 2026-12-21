@@ -9276,8 +9276,10 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   bumpTally(taskId, job.id, 'runs');
   scheduledRuns.add(taskId);
   runJobs.set(taskId, job.id);
-  // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat.
-  const fresh = (!!job.fresh || !!t.bot) && !t.incognito;
+  // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat. A fixed Bot (a messenger chat)
+  // has no folder, so its routines run as the chat's own scheduled runs.
+  const bot = standingBot(t) ? t.bot : undefined;
+  const fresh = (!!job.fresh || !!bot) && !t.incognito;
   let prompt = job.prompt + gateNote + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi);
   // The nightly retro job is the nightly care run too (docs/care.md): its care steps go along, for the job's owner.
   const care = isRetroJob(job.prompt) && careForJob(job.prompt, t.owner ?? null) ? careNightlyNote({ n: ownerName(t), reports: getSettings(t.owner ?? null).careReports, server: isServer(), repo: reportRepo(), kit: retroKit() }) : '';
@@ -9286,11 +9288,11 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     // The first message is the same every run (the prompt cache holds it); the gate's output goes to run_input.
     const model = runModelOf(job, !!t.route);
     // A Bot works like a normal session: every connector (browser, Mac, the person's own), whatever its job names.
-    const connectors = t.bot ? null : jobConnectors(job.connectors);
-    const input = [gateNote.trim(), t.bot ? budgetLine(t.bot, Date.now(), personZone(t.owner)) : ''].filter(Boolean).join('\n\n');
+    const connectors = bot ? null : jobConnectors(job.connectors);
+    const input = [gateNote.trim(), bot ? budgetLine(bot, Date.now(), personZone(t.owner)) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const state = statePathOf(t, job.id, job.stateTaskId);
-    const kept = t.bot && fs.existsSync(stateFileOf(t, job.id, job.stateTaskId)) ? `This routine also has its own state file from before it joined you: ${state}. Read it first and keep it current.\n\n` : '';
+    const kept = bot && fs.existsSync(stateFileOf(t, job.id, job.stateTaskId)) ? `This routine also has its own state file from before it joined you: ${state}. Read it first and keep it current.\n\n` : '';
     const goals = metrics(t.bot);
     const current = goals.find(g => g.tracking && g.id === job.id);
     if (t.bot && current) {
@@ -9298,7 +9300,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
       updateTask(t.id, { bot: { ...t.bot, ...metricFields(goals.map(g => g === current ? run.goal : g)) } });
       prompt = botNote({ id: t.id, title: t.title, bot: { ...t.bot, job: 'Check the approved goal described below.' } }, ownerName(t), connectors, botNames(t), botPeers(t)) + run.prompt;
     } else {
-      prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
+      prompt = (bot ? botNote({ id: t.id, title: t.title, bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
     }
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: job.id } });

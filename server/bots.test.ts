@@ -17,6 +17,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 const bots = await import('./bots.ts');
 const store = await import('./store.ts');
 const { tick, botSpent, runJobNow } = await import('./runner.ts');
+const { until } = await import('./testuntil.ts');
 
 test('botFrom: name and job needed for a new Bot; defaults; a change keeps the rest', () => {
   assert.deepEqual(bots.botFrom({ job: 'x' }, null, 'abcdef12'), { error: 'Give the Bot a name.' });
@@ -472,6 +473,19 @@ test('GET /api/bots: editing a fixed Bot keeps one row', async () => {
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${chat.id}/bot`, { aiLimit: { mode: 'spend', usd: 25 } });
   const rows = (await callApi(LOCAL_CTX, 'GET', '/api/bots')).body as { id: string }[];
   assert.equal(rows.filter((b) => b.id === chat.id).length, 1);
+});
+
+test('tick: a routine of the Personal Assistant stays a scheduled run of its chat after a Bot settings save', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const chat = store.createTask({ prompt: 'whatsapp', cwd: dir, model: 'm', channel: 'whatsapp', title: 'Personal Assistant' });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${chat.id}/bot`, { name: 'My Assistant' })).status, 200);
+  store.updateTask(chat.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'm1', cron: '0 8 * * *', prompt: 'Send the morning summary.', nextRunAt: Date.now() - 1000, fresh: true }] } });
+  tick();
+  const sent = () => store.getEvents(chat.id).filter((e) => e.kind === 'user').map((e) => (e as { text: string }).text).join('\n');
+  await until('the routine run starts', () => sent().includes('Send the morning summary.'), 5000);
+  assert.doesNotMatch(sent(), /you are the Bot/);
+  assert.match(sent(), /a scheduled run of the chat/);
 });
 
 test('subscriptionPctFrom: an unpriced Bot still counts its share of the plan by tokens', () => {
