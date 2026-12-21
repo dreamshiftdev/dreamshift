@@ -75,10 +75,10 @@ export function FolderHead({
             </Label>
             <Input id="bot-folder-name" name="name" autoFocus defaultValue={edit === "rename" ? name : ""} placeholder={tr("Name")} onFocus={(e) => e.currentTarget.select()} />
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+              <Button size="sm" variant="ghost" onClick={() => setOpen(false)} kbd="esc">
                 {tr("Cancel")}
               </Button>
-              <Button size="sm" variant="primary" type="submit">
+              <Button size="sm" variant="primary" type="submit" kbd="↵">
                 {edit === "rename" ? tr("Rename") : tr("Create")}
               </Button>
             </div>
@@ -152,10 +152,10 @@ export const NewBotFolderPopover = memo(function NewBotFolderPopover({
           </Label>
           <Input id="bot-root-folder-name" name="name" autoFocus placeholder={tr("Name")} />
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={onClose}>
+            <Button size="sm" variant="ghost" onClick={onClose} kbd="esc">
               {tr("Cancel")}
             </Button>
-            <Button size="sm" variant="primary" type="submit">
+            <Button size="sm" variant="primary" type="submit" kbd="↵">
               {tr("Create")}
             </Button>
           </div>
@@ -203,10 +203,10 @@ export function NewFolderButton({
             </Label>
             <Input id="side-new-folder-name" name="name" autoFocus placeholder={tr("Name")} />
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+              <Button size="sm" variant="ghost" onClick={() => setOpen(false)} kbd="esc">
                 {tr("Cancel")}
               </Button>
-              <Button size="sm" variant="primary" type="submit">
+              <Button size="sm" variant="primary" type="submit" kbd="↵">
                 {tr("Create")}
               </Button>
             </div>
