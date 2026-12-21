@@ -14,6 +14,13 @@
 // (ItemChange). Tests: server/vaultops.test.ts.
 (function (root) {
   'use strict';
+  /** Cut to whole characters: a limit inside an emoji never keeps half a surrogate pair. */
+  const clip = (s, n) => {
+    const text = String(s ?? '');
+    if (text.length <= n) return text;
+    const c = text.charCodeAt(n - 1);
+    return text.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+  };
   const hostOf = (href) => {
     if (typeof href !== 'string' || !href.trim()) return null;
     const s = /^[a-z][a-z0-9+.-]*:\/\//i.test(href.trim()) ? href.trim() : `https://${href.trim()}`;
@@ -43,7 +50,7 @@
     const username = val(fields.find((f) => f.id === 'username')) || val(fields.find((f) => /^(username|user|email|e-mail|login)$/i.test(f.title || '')));
     const password = val(fields.find((f) => f.id === 'password')) || val(fields.find((f) => f.fieldType === 'Concealed' && /password/i.test(f.title || '')));
     const otp = val(fields.find((f) => f.fieldType === 'Totp'));
-    const meta = { id: item.id, title: String(item.title || '').slice(0, 120) || item.id, hosts: hostsOf(item.websites) };
+    const meta = { id: item.id, title: clip(item.title || '', 120) || item.id, hosts: hostsOf(item.websites) };
     if (username && username.length < 200) meta.user = username;
     // Nothing to type (a passkey-only or "Sign in with …" entry): the list says so, so nobody is asked to approve it.
     if (!username && !password && !otp) meta.fill = false;
@@ -89,13 +96,12 @@
    *  value's shape only (digits as 9, letters as x: "Ablaufdatum (MonthYear): 999999"). Shown by card_list, so a new
    *  shape can be added to the reader. */
   function expiryHint(fields) {
-    const mask = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 16).replace(/\d/g, '9').replace(/\p{L}/gu, 'x') : 'empty');
+    const mask = (v) => (typeof v === 'string' && v.trim() ? clip(v.trim(), 16).replace(/\d/g, '9').replace(/\p{L}/gu, 'x') : 'empty');
     const maybe = fields.filter((f) => f.fieldType === 'MonthYear' || f.fieldType === 'Date' || EXP_LABEL.test(label(f)) || FROM_LABEL.test(label(f)) || /dat(e|um)|bis|until|valid|gültig/i.test(label(f)));
-    return maybe
+    return clip(maybe
       .slice(0, 5)
-      .map((f) => `${String(f.title || f.id || '?').slice(0, 30).replace(/\d/g, '9')} (${String(f.fieldType || '?').slice(0, 16)}): ${mask(f.value)}`)
-      .join('; ')
-      .slice(0, 200);
+      .map((f) => `${clip(f.title || f.id || '?', 30).replace(/\d/g, '9')} (${clip(f.fieldType || '?', 16)}): ${mask(f.value)}`)
+      .join('; '), 200);
   }
 
   function cardOf(item) {
@@ -109,19 +115,19 @@
     const addrField = fields.find((f) => f.fieldType === 'Address' && f.details && f.details.content);
     const addr = addrField ? addrField.details.content : {};
     const plain = (re) => val(fields.find((f) => f.fieldType !== 'Address' && re.test(f.title || '')));
-    const pick = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : undefined);
+    const pick = (v) => (typeof v === 'string' && v.trim() ? clip(v.trim(), 200) : undefined);
     const zip = pick(addr.zip) || plain(/\b(zip|postal|post ?code|plz)\b/i);
     const address = pick(addr.street) || plain(/\b(street|address|billing address|stra(ss|ß)e)\b/i);
     const city = pick(addr.city) || plain(/\b(city|town|ort|stadt)\b/i);
     const country = pick(addr.country) || plain(/\b(country|land)\b/i);
-    const meta = { id: item.id, title: String(item.title || '').slice(0, 120) || item.id, last4: number.slice(-4) };
+    const meta = { id: item.id, title: clip(item.title || '', 120) || item.id, last4: number.slice(-4) };
     if (exp) meta.exp = `${exp.month}/${exp.year}`;
     else {
       const hint = expiryHint(fields);
       if (hint) meta.expHint = hint;
     }
     const secrets = { number };
-    if (name) secrets.name = name.slice(0, 120);
+    if (name) secrets.name = clip(name, 120);
     if (exp) Object.assign(secrets, { expMonth: exp.month, expYear: exp.year });
     if (/^\d{3,4}$/.test(cvc)) secrets.cvc = cvc;
     if (zip) secrets.zip = zip;
@@ -170,7 +176,7 @@
     const list = await client.items.list(vaultId);
     return list
       .filter((o) => o.category === 'Login' || o.category === 'CreditCard')
-      .map((o) => ({ id: o.id, title: String(o.title || '').slice(0, 120) || o.id, kind: o.category === 'Login' ? 'login' : 'card', hosts: hostsOf(o.websites), version: new Date(o.updatedAt).getTime() || 0 }));
+      .map((o) => ({ id: o.id, title: clip(o.title || '', 120) || o.id, kind: o.category === 'Login' ? 'login' : 'card', hosts: hostsOf(o.websites), version: new Date(o.updatedAt).getTime() || 0 }));
   }
 
   /** The vaults this token reads (a setup on the iPhone or the Mac shows them to pick from). */
@@ -200,7 +206,7 @@
         if (o) now[o.id] = { version: o.version, meta: r.meta, kind: r.kind, reader: r.kind === 'card' ? CARD_READER : LOGIN_READER };
       }
     } catch (e) {
-      failed = String((e && e.message) || e).slice(0, 300);
+      failed = clip((e && e.message) || e, 300);
     }
     const index = [];
     const cards = [];
@@ -287,7 +293,7 @@
       }
       return { ok: false, error: `Unknown change ${c.op}.` };
     } catch (e) {
-      return { ok: false, error: String((e && e.message) || e).slice(0, 300) };
+      return { ok: false, error: clip((e && e.message) || e, 300) };
     }
   }
 
