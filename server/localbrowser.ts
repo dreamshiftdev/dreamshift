@@ -105,6 +105,22 @@ export function refuseSecret(name: string) {
   if (secretName(name)) throw new Error(`${name} looks like a hidden or secret file; it is not shown in the local browser.`);
 }
 
+/** The part of an absolute path whose segments the secret check must see: relative to the app's data folder for its
+ *  own copies (the data folder's name is hidden: ~/.taskdesk or ~/.dreamshift), else relative to the task's home or
+ *  working folder, else the whole path. */
+function secretRel(abs: string, task?: { cwd?: string; home?: string } | null): string {
+  const p = path.resolve(abs);
+  const insideBase = (base: string) => {
+    const b = path.resolve(base);
+    return p === b || p.startsWith(b + path.sep);
+  };
+  const base = [DATA_DIR, task?.home, task?.cwd]
+    .filter((b): b is string => !!b && insideBase(b))
+    .map((b) => path.resolve(b))
+    .sort((a, b) => b.length - a.length)[0];
+  return (base ? path.relative(base, p) : p).split(path.sep).join('/');
+}
+
 /** Folders too wide to share as a root: /, a home, the data folder. Their files are shown from their own folder. */
 export function tooWide(dir: string, homes: string[]): boolean {
   const d = path.resolve(dir);
@@ -213,7 +229,9 @@ export function localBrowserUrlFor(task: { id: string; owner?: string; cwd: stri
     entry = path.basename(real);
   }
   const rel = entry;
-  refuseSecret(rel);
+  // Check the whole path, not only `entry`: the root above may be a hidden or secret folder (`.kube`, `.git`,
+  // `.config/gcloud`) that path.dirname(real) just swallowed.
+  refuseSecret(secretRel(real, task));
   const list = load();
   let hit = list.find((r) => r.task === task.id && r.root === root);
   if (!hit) {
@@ -274,6 +292,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
   const root = load().find((r) => r.token === m[1]);
   // A widget root has no folder behind it (serveLocalBrowser answers its pages itself).
   if (!root || root.widget) return { kind: 'missing' };
+  const task = getTask(root.task);
   let rel: string;
   try {
     rel = decodeURIComponent(m[2] ?? '');
@@ -289,7 +308,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
   } catch {
     return { kind: 'missing' };
   }
-  if (!inside(realRoot, file)) return { kind: 'missing' };
+  if (!inside(realRoot, file, task)) return { kind: 'missing' };
   let fd: number;
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -303,7 +322,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
     const st = fs.fstatSync(fd);
     const opened = process.platform === 'linux' ? fs.readlinkSync(`/proc/self/fd/${fd}`) : file;
     if (!ownedByOwner(st, opened, root)) return { kind: 'missing' };
-    if (!inside(realRoot, opened)) return { kind: 'missing' };
+    if (!inside(realRoot, opened, task)) return { kind: 'missing' };
     if (st.isDirectory()) return { kind: 'dir', dir: opened, root, rel };
     if (!st.isFile()) return { kind: 'missing' };
     keep = true;
@@ -315,12 +334,10 @@ export function resolveLocalBrowser(pathname: string): Resolved {
   }
 }
 
-/** Whether `file` is the root or below it, and no part of it below the root (or the root's own name, when the root is
- *  a single file) looks like a secret. */
-function inside(realRoot: string, file: string): boolean {
+/** Whether `file` is the root or below it, and no part of the root or file looks like a hidden or secret folder/file. */
+function inside(realRoot: string, file: string, task?: { cwd?: string; home?: string } | null): boolean {
   if (file !== realRoot && !file.startsWith(realRoot + path.sep)) return false;
-  const rel = file === realRoot ? path.basename(file) : path.relative(realRoot, file).split(path.sep).join('/');
-  return !secretName(rel);
+  return !secretName(secretRel(file, task));
 }
 
 /** Multiplayer: only files of the task's owner (their home's owner), and the copies made for this very task from another

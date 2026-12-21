@@ -1994,8 +1994,9 @@ export async function fileLocalBrowserUrl(taskId: string, file: string): Promise
   let local = file.replace(/^file:\/\//, '');
   if (isRemote(place) || isMacPlace(place)) {
     if (!path.isAbsolute(local)) throw new Error('This chat runs on another computer: give the absolute path of one file (HTML, PDF, image, Markdown); folders cannot be shown from there.');
-    // Before the copy: its name starts with a stamp, which hides a name like `.npmrc`.
-    refuseSecret(path.basename(local));
+    // Before the copy: its name starts with a stamp, which hides a name like `.npmrc`, and a hidden folder like
+    // `.kube` is gone from the copied path too; check every segment of the remote path as it is.
+    refuseSecret(local.replace(/\\/g, '/'));
     const [got] = await placeMedia(taskId, [local]);
     if (!got || got === local) throw new Error(`Could not copy ${local} from ${place.name}. Show it with a URL instead.`);
     local = got;
