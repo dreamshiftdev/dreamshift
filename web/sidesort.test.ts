@@ -91,6 +91,11 @@ test('project instructions cut at 8,000 keep a whole emoji', () => {
   assert.ok(!/[\uD800-\uDBFF]/.test(sb.projects[0].instructions ?? ''));
 });
 
+test('project folder cut at 1,024 keeps a whole emoji', () => {
+  const sb = sidebarOf({ sort: 'folders', projects: [{ id: 'p1', name: 'Work', cwd: `${'a'.repeat(1023)}\u{1F600}tail` }] });
+  assert.equal(sb.projects[0].cwd, 'a'.repeat(1023));
+});
+
 test('projects deduplicate case-insensitively across sidebarOf, addFolder and withGroupProjects', async () => {
   const { withGroupProjects } = await import('./sidesort.ts');
   const loaded = sidebarOf({ sort: 'folders', projects: [{ id: 'p1', name: 'Work' }, { id: 'p2', name: 'work' }] });
