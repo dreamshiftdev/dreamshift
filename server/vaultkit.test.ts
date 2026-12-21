@@ -16,6 +16,18 @@ const gw = http.createServer((req, res) => {
   req.on('end', () => {
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
     seen.push({ url: req.url ?? '', headers: req.headers, body });
+    // A server that keeps sessions (Hugging Face, gitmcp.io): initialize opens one; anything else without it is a 400.
+    if (req.url?.endsWith('/mcp/hf')) {
+      if (body.method === 'initialize') {
+        res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'sid-1' });
+        return res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'hf', version: '1' } } }));
+      }
+      if (body.id === undefined) return res.writeHead(202).end();
+      if (req.headers['mcp-session-id'] !== 'sid-1') {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Bad Request: Mcp-Session-Id header is required' } }));
+      }
+    }
     const result =
       body.method === 'tools/list'
         ? { tools: [{ name: 'list_issues', annotations: { readOnlyHint: true } }, { name: 'close_issue', annotations: {} }] }
@@ -135,4 +147,13 @@ test('the web card lists its open request as a connector the phone approves', as
   const r = _phoneOnly('ann').find((x) => x.taskId === t.id);
   assert.equal(r?.kind, 'connector');
   assert.equal(r?.what, 'linear (read and write)');
+});
+
+test('a server that keeps sessions: its tool list and an approved call go with the session it opened', async () => {
+  v.setKitAsk('ann', 'hf', true);
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+  const list = (await handleVaultMcp(t.id, 'hf', { jsonrpc: '2.0', id: 1, method: 'tools/list' })) as { result?: { tools: unknown[] } };
+  assert.equal(list.result?.tools.length, 2);
+  const [r] = await Promise.all([call(t.id, 'hf', 'list_issues', 2), answer('ann', t.id, true)]);
+  assert.equal(r.result?.content[0].text, 'ran list_issues');
 });

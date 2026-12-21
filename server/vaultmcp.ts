@@ -30,6 +30,11 @@ const keys = new Map<string, { key: string; at: number }>();
 export const _gatewayKey = (personId: string, key: string) => keys.set(personId, { key, at: Date.now() });
 /** The tool lists the gateway gave, per person and connector: which tools only read. */
 const toolLists = new Map<string, Tool[]>();
+/** The MCP session each server handed out on initialize, per gateway port, person, connector and approval ('' without
+ *  one: an approved call runs with that approval's own token): 'none' when it hands out none. Some servers refuse every
+ *  other message without it (Hugging Face, gitmcp.io); the gateway passes it both ways. */
+const sessions = new Map<string, string>();
+const INIT = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } };
 
 /** The person a task's protected connectors belong to ('' single-user). */
 export const vaultPersonOf = (taskId: string) => (isMultiplayer() ? (getTask(taskId)?.owner ?? '') : '');
@@ -128,6 +133,7 @@ onGrantChange((g) => {
     handed.delete(k);
     dropAt(g.person, Number(k.slice(0, k.indexOf('/'))), g.account, g.id);
   }
+  for (const k of sessions.keys()) if (k.endsWith(`/${g.id}`)) sessions.delete(k);
 });
 // After a restart: the approvals that ended with it may still be held by the gateway.
 setTimeout(() => {
@@ -140,7 +146,7 @@ setTimeout(() => {
 /** Primes the gateway's kept answers of a connector before its sign-in is sealed (connseal.ts): initialize and the tool
  *  list, while it can still answer them itself. */
 export async function primeTools(personId: string, connector: string): Promise<void> {
-  await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } } });
+  await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-init', method: 'initialize', params: INIT });
   const r = await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-list', method: 'tools/list' });
   const tools = (r.result as { tools?: Tool[] } | undefined)?.tools;
   if (tools) toolLists.set(`${personId}/${connector}`, tools);
@@ -171,7 +177,10 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
   return first;
 }
 
-async function gatewayCall(personId: string, port: number, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string }): Promise<Msg & { result?: unknown; error?: unknown }> {
+async function gatewayCall(personId: string, port: number, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string }, again = true): Promise<Msg & { result?: unknown; error?: unknown }> {
+  const session = `${port}/${personId}/${connector}/${grant?.id ?? ''}`;
+  if (msg.method !== 'initialize' && !sessions.has(session)) await gatewayCall(personId, port, connector, { jsonrpc: '2.0', id: 'session-init', method: 'initialize', params: INIT }, grant);
+  const sid = msg.method === 'initialize' ? undefined : sessions.get(session);
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: await gatewayKey(personId, connector) };
   if (grant) {
     headers['x-taskdesk-grant'] = grant.id;
@@ -180,11 +189,25 @@ async function gatewayCall(personId: string, port: number, connector: string, ms
     headers['x-taskdesk-grant-expires'] = String(grant.until);
     if (grant.scope) headers['x-taskdesk-grant-scopes'] = grant.scope;
   }
+  if (sid && sid !== 'none') headers['mcp-session-id'] = sid;
   const r = await fetch(`http://127.0.0.1:${port}/u/${encodeURIComponent(personId)}/mcp/${encodeURIComponent(connector)}`, { method: 'POST', headers, body: JSON.stringify(msg), signal: AbortSignal.timeout(15 * 60_000) });
   if (r.status === 403) keys.delete(personId);
+  // 404 to a kept session: the server ended it (MCP spec). Once more, on a new one.
+  if (r.status === 404 && headers['mcp-session-id'] && again) {
+    await r.body?.cancel();
+    sessions.delete(session);
+    return gatewayCall(personId, port, connector, msg, grant, false);
+  }
   const text = await r.text();
   try {
-    return parseAnswer(text, msg.id) as Msg;
+    const answer = parseAnswer(text, msg.id) as Msg & { result?: unknown };
+    // A failed initialize (a gateway that just restarted) keeps nothing, so the next message opens the session again.
+    if (msg.method === 'initialize' && answer.result) {
+      sessions.set(session, r.headers.get('mcp-session-id') ?? 'none');
+      // The client's own notification never gets here (handleVaultMcp drops messages without an id).
+      await gatewayCall(personId, port, connector, { jsonrpc: '2.0', method: 'notifications/initialized' }, grant).catch(() => {});
+    }
+    return answer;
   } catch {
     return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: `gateway ${r.status}` } } as Msg;
   }
