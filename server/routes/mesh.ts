@@ -26,6 +26,7 @@ import { viaUnixSocket } from '../identity.ts';
 import { forwardedFor, macCustomName, macStatus, renameMac, unpair } from '../macchannel.ts';
 import { createShare, deleteShare, listShares, shareDeepLink, sharePath } from '../meshshare.ts';
 import { isAdmin } from '../authz.ts';
+import { byAgent } from '../ctx.ts';
 import { isMultiplayer } from '../people.ts';
 import { mobileToken, mobileTokenFor } from '../mobile.ts';
 import { placeOfDevice } from '../macplace.ts';
@@ -142,7 +143,8 @@ export function register(router: Router) {
         return json(res, 201, { share, path: sharePath(share.id), link: shareDeepLink(share.id) });
       }
       if (method === 'DELETE' && parts[2] === 'shares' && parts.length === 4) {
-        const out = deleteShare(parts[3], ctx.person, isMultiplayer(), isAdmin(ctx));
+        // The admin override is the admin person's own click, not an admin's task agent's.
+        const out = deleteShare(parts[3], ctx.person, isMultiplayer(), isAdmin(ctx) && !byAgent(ctx));
         if (out === 'not_found') return json(res, 404, { error: 'No such share link.' });
         if (out === 'forbidden') return json(res, 403, { error: 'Only the owner or an admin can stop this share link.' });
         return json(res, 200, { ok: true });
