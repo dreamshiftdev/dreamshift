@@ -482,6 +482,9 @@ for (const t of tasks) {
   if (f.length) t.followers = f;
 }
 const events = new Map<string, ChatEvent[]>();
+/** Patches made while a chat could not be read (not in memory and readEventsText failed): applied as soon as the file
+ *  reads again, so an answer, close or tool result is not dropped for good. */
+const pendingPatches = new Map<string, { eventId: string; fields: Record<string, unknown> }[]>();
 /** When each task's event list was last read or changed (performance.now()): a list nobody used for EVENTS_IDLE_MS is
  *  dropped from memory (sweepEvents) and read from its file again when needed. The open tasks' lists alone held a
  *  few hundred MB on a busy server, and every list ever opened stayed. */
@@ -905,6 +908,7 @@ export function deleteTask(id: string) {
   unwritten.delete(id);
   broken.delete(id);
   produced.delete(id);
+  pendingPatches.delete(id);
   try {
     fs.rmSync(eventsFile(id), { force: true });
   } catch (e) {
@@ -1080,7 +1084,16 @@ function storedEvents(taskId: string, preloadedText?: string): ChatEvent[] {
   trimEvents(taskId);
   // A task from before Task.plan: its list once, after this read (not in the middle of the caller's work).
   if (getTask(taskId) && getTask(taskId)!.plan === undefined) queueMicrotask(() => syncPlan(taskId));
+  flushPendingPatches(taskId);
   return list;
+}
+
+/** Applies the patches kept while the chat could not be read, now that its list is loaded again. */
+function flushPendingPatches(taskId: string) {
+  const pending = pendingPatches.get(taskId);
+  if (!pending?.length) return;
+  pendingPatches.delete(taskId);
+  for (const p of pending) patchEvent(taskId, p.eventId, p.fields);
 }
 
 /** The size of each loaded list's file (characters read plus lines added since), and their sum: trimEvents keeps the
@@ -1413,7 +1426,16 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   if (deleted.has(taskId)) return;
   const list = storedEvents(taskId);
   const ev = list.find((e) => e.id === eventId);
-  if (!ev) return;
+  if (!ev) {
+    // A failed read leaves the chat unloaded and gives [] (not ""): keep the patch for the next successful read
+    // instead of dropping an answer, close or tool result for good. A loaded list simply has no such event.
+    if (!events.has(taskId) && !deleted.has(taskId)) {
+      const pending = pendingPatches.get(taskId) ?? [];
+      pending.push({ eventId, fields: { ...fields } });
+      pendingPatches.set(taskId, pending);
+    }
+    return;
+  }
   // Rewinding the instruction to wake the agent must also stop its timer. A newer reminder can have
   // arrived while the code was being restored, so only the last visible reminder owns the follow-up.
   if (fields.hidden === 'rewound' && ev.kind === 'activity' && ev.act === 'remind' && getTask(taskId)?.remindThen?.reply) {
