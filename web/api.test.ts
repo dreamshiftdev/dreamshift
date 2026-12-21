@@ -82,3 +82,55 @@ test('a GET after a write does not get the answer of a GET started before it', a
     globalThis.fetch = realFetch;
   }
 });
+
+// The request rule for changes (connection.ts, docs/mesh.md "Requests and the connection").
+async function withFetch(answers: (() => Response | Promise<Response>)[], fn: (seen: { key: string | null; url: string }[]) => Promise<void>) {
+  const realFetch = globalThis.fetch;
+  const seen: { key: string | null; url: string }[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    seen.push({ key: new Headers(init?.headers).get('idempotency-key'), url: String(url) });
+    const next = answers.shift();
+    if (!next) throw new Error('no more answers');
+    return next();
+  }) as typeof fetch;
+  try {
+    await fn(seen);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+const ok = () => new Response(JSON.stringify({ ok: true }), { status: 200 });
+
+test("a reply a proxy answered with 502 goes out again with the same key and counts as sent", async () => {
+  await withFetch([() => new Response('<html>502 Bad Gateway</html>', { status: 502 }), ok], async (seen) => {
+    assert.deepEqual(await api.reply('t1', 'hi', 'continue', undefined, undefined, 'web-k1'), { ok: true });
+    assert.equal(seen.length, 2);
+    assert.deepEqual(seen.map((s) => s.key), ['web-k1', 'web-k1']);
+  });
+});
+
+test('a reply whose connection broke goes out again with the same key', async () => {
+  await withFetch([() => { throw new TypeError('Failed to fetch'); }, ok], async (seen) => {
+    assert.deepEqual(await api.reply('t1', 'hi', 'continue', undefined, undefined, 'web-k2'), { ok: true });
+    assert.deepEqual(seen.map((s) => s.key), ['web-k2', 'web-k2']);
+  });
+});
+
+test("the service's own error answer is final: no second try, its text", async () => {
+  await withFetch([() => new Response(JSON.stringify({ error: 'Empty reply' }), { status: 503 })], async (seen) => {
+    await assert.rejects(api.reply('t1', ' ', 'continue', undefined, undefined, 'web-k3'), (e: Error) => e.name === 'ApiError' && e.message === 'Empty reply');
+    assert.equal(seen.length, 1);
+  });
+});
+
+test("a change without a key: the Dreamshift network's 'unreachable' goes out again (nothing left), 'broken' does not (it may have run)", async () => {
+  const net = (kind: string) => () => new Response('', { status: 502, headers: { 'x-taskdesk-net-error': kind } });
+  await withFetch([net('unreachable'), ok], async (seen) => {
+    assert.deepEqual(await api.rename('t1', 'x'), { ok: true });
+    assert.equal(seen.length, 2);
+  });
+  await withFetch([net('broken')], async (seen) => {
+    await assert.rejects(api.rename('t1', 'x'), (e: Error) => e.name === 'LostError');
+    assert.equal(seen.length, 1);
+  });
+});
