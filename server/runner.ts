@@ -7284,8 +7284,10 @@ export function stop(taskId: string, by?: ActBy) {
   const run = running.get(taskId);
   if (!run) {
     keepUnread(taskId, after);
-    // Also stop a task waiting on a crash-retry countdown or a disconnected Mac (no active run).
-    if (!judging.has(taskId) && getTask(taskId)?.status === 'working') {
+    // Also stop a task waiting on a crash-retry countdown or a disconnected Mac (no active run). A Mac wait that has
+    // passed MAC_WAIT_MS is under Needs you (status input, pending error) with macWait still set: Stop ends it there too.
+    const waiting = getTask(taskId);
+    if (!judging.has(taskId) && waiting && waiting.status !== 'archived' && (waiting.status === 'working' || !!waiting.macWait)) {
       stoppedRow(taskId);
       updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
     }
