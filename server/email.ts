@@ -409,7 +409,12 @@ export function emailLink(person: string | null): EmailStatus {
 export function setEmailAllow(person: string | null, ids: unknown): EmailStatus {
   const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x ?? '').trim());
   if (list.some((x) => !isAddress(x))) throw new Error('Type email addresses, like you@example.com.');
-  files.write(person, { allow: [...new Set(list.map(lower))] });
+  const allow = [...new Set(list.map(lower))];
+  const cfg = files.read(person);
+  // The reply address follows the list, like WhatsApp's: an address taken off it gets no more proactive mail or
+  // replies into its old thread.
+  const replyGone = !!cfg.to && !allow.includes(lower(cfg.to));
+  files.write(person, { allow, ...(replyGone ? { to: null, thread: null } : {}) });
   return emailStatus(person);
 }
 
