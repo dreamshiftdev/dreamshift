@@ -33,6 +33,7 @@ import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type 
 import { type ManagerId, ITEM_ID, isManagerId, managerFor, managerOfToken } from './pwmanagers.ts';
 import { type Sealed, isMacKeyText, isSealed, keyCode } from './sealed.ts';
 import { checkSigned } from './macguardsig.ts';
+import { clip } from '../web/imagerefs.ts';
 import { type ItemChange, CHANGE_SIGNED_MS, SIGNED_MS, changeJson, changeLines, changeSecretsOf, changeText, cleanSecrets, releaseText, signedChangeOf } from './itemlogins.ts';
 export { isMacKeyText };
 import { PAUSE_MS, limited, readableVaultError } from './vaulterrors.ts';
@@ -436,7 +437,7 @@ export function notePairing(person: string, p: { phoneKey: string; loginsKey: st
   const c = cfgOf(person);
   // A Windows PC or a Linux desktop (the computer's hello says it): its key, added by the phone without the computer's
   // own setup, still counts as that platform's (macTrusted, Your devices).
-  c.paired = { phoneKey: p.phoneKey, loginsKey: p.loginsKey, host: String(p.host || 'Mac').slice(0, 80), at: now, ...computerFacts({ platform: p.platform }), ...(p.node ? { node: p.node } : {}) };
+  c.paired = { phoneKey: p.phoneKey, loginsKey: p.loginsKey, host: clip(String(p.host || 'Mac'), 80), at: now, ...computerFacts({ platform: p.platform }), ...(p.node ? { node: p.node } : {}) };
   // The other computers stay. Only a key of the same computer (its channel id) that the new pairing does not name goes,
   // with its boxes: that computer has another key now.
   for (const m of [...(c.computers ?? [])]) if (m.publicKey !== p.loginsKey && ((p.node && m.node === p.node) || (!m.node && !p.node))) dropComputer(person, c, m.publicKey);
@@ -489,11 +490,11 @@ export function registerComputerKey(person: string, input: { publicKey: unknown;
   if (raw.length !== 65 || raw[0] !== 4) throw new Error('Not a P-256 public key.');
   keyCode(publicKey);
   const c = cfgOf(person);
-  const host = String(input.host ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80) || 'Computer';
+  const host = clip(String(input.host ?? '').replace(/[\r\n]+/g, ' ').trim(), 80) || 'Computer';
   // Bound to the signed helper is the Mac's alone (its keychain group); a Windows or Linux key never says so.
   const isMac = !computerFacts(input).platform;
   const bound = input.bound === true && isMac ? { bound: true as const } : {};
-  const node = typeof input.node === 'string' && input.node ? input.node.slice(0, 120) : undefined;
+  const node = typeof input.node === 'string' && input.node ? clip(input.node, 120) : undefined;
   const list = (c.computers ??= []);
   const same = list.find((m) => m.publicKey === publicKey);
   if (same) {
@@ -594,7 +595,7 @@ export { slugOf };
 export function putVault(person: string, input: { /** Dreamshift's own vaults (pwstore.ts): their slug, which stays after a rename */ slug?: string; name: unknown; account: unknown; tier: unknown; manager?: unknown; token?: unknown; sealed?: unknown; sealedMac?: unknown; tokenHash?: unknown; index?: unknown; cards?: unknown }): VaultCfg {
   const name = String(input.name ?? '').trim();
   if (!name || name.length > 100) throw new Error('A vault name is needed.');
-  const account = String(input.account ?? '').trim().slice(0, 200);
+  const account = clip(String(input.account ?? '').trim(), 200);
   if (input.tier !== 'free' && input.tier !== 'request') throw new Error('tier must be "free" or "request" (item vaults come from the Mac).');
   const tier = input.tier as Tier;
   const slug = input.slug !== undefined && input.manager === 'taskdesk' ? input.slug : slugOf(name);
@@ -664,14 +665,14 @@ export function renameVault(person: string, slug: string, name: string): VaultCf
   save();
   return v;
 }
-const nameOf = (s: unknown) => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ').slice(0, 100) : '');
+const nameOf = (s: unknown) => (typeof s === 'string' ? clip(s.trim().replace(/\s+/g, ' '), 100) : '');
 
 function cleanCards(list: unknown[]): CardMeta[] {
   const out: CardMeta[] = [];
   for (const raw of list.slice(0, 200)) {
     const c = raw as CardMeta;
     if (!c || typeof c.id !== 'string' || !ITEM_ID.test(c.id) || typeof c.last4 !== 'string' || !/^\d{4}$/.test(c.last4)) continue;
-    out.push({ id: c.id, title: String(c.title ?? '').slice(0, 120), last4: c.last4, ...(typeof c.exp === 'string' && /^\d{2}\/\d{4}$/.test(c.exp) ? { exp: c.exp } : typeof c.expHint === 'string' && /^[^\d]*(9[^\d]*)*$/.test(c.expHint) ? { expHint: c.expHint.slice(0, 200) } : {}) });
+    out.push({ id: c.id, title: clip(String(c.title ?? ''), 120), last4: c.last4, ...(typeof c.exp === 'string' && /^\d{2}\/\d{4}$/.test(c.exp) ? { exp: c.exp } : typeof c.expHint === 'string' && /^[^\d]*(9[^\d]*)*$/.test(c.expHint) ? { expHint: clip(c.expHint, 200) } : {}) });
   }
   return out;
 }
@@ -699,7 +700,7 @@ function cleanIndex(list: unknown[], tier: Tier): ItemMeta[] {
     const hosts = it.hosts.filter((h) => typeof h === 'string' && /^[a-z0-9.-]{1,253}$/.test(h)).slice(0, 10);
     if (!hosts.length && tier !== 'item') continue;
     // Usernames of on-request vaults stay off the server.
-    out.push({ id: it.id, title: String(it.title ?? '').slice(0, 120), hosts, ...(tier !== 'request' && typeof it.user === 'string' ? { user: it.user.slice(0, 200) } : {}), ...(it.fill === false ? { fill: false as const } : {}) });
+    out.push({ id: it.id, title: clip(String(it.title ?? ''), 120), hosts, ...(tier !== 'request' && typeof it.user === 'string' ? { user: clip(it.user, 200) } : {}), ...(it.fill === false ? { fill: false as const } : {}) });
   }
   return out;
 }
@@ -725,7 +726,7 @@ export function syncItemVaults(person: string, input: unknown): { vaults: number
     if (v && v.tier !== 'item') continue; // a free or token vault of the same name stays as it is
     if (!v && ownVaultFile(person, slug)) continue; // a Dreamshift vault (pwstore.ts) has that name: it stays the one agents change
     if (!v) {
-      v = { slug, name, account: String(r.account ?? '').slice(0, 200), tier: 'item', addedAt: Date.now() };
+      v = { slug, name, account: clip(String(r.account ?? ''), 200), tier: 'item', addedAt: Date.now() };
       c.vaults.push(v);
     }
     if (Array.isArray(r.index)) {
@@ -759,7 +760,7 @@ export function setPhoneToken(person: string, input: { name: unknown; account: u
   let v = c.vaults.find((x) => x.slug === slug);
   if (v && v.tier === 'request') throw new Error(`${v.name} is on request here: remove it first.`);
   if (!v) {
-    v = { slug, name, account: String(input.account ?? '').slice(0, 200), tier: 'item', addedAt: Date.now() };
+    v = { slug, name, account: clip(String(input.account ?? ''), 200), tier: 'item', addedAt: Date.now() };
     c.vaults.push(v);
   }
   v.sealed = input.sealed as Sealed;
@@ -941,7 +942,7 @@ export function forgetHeldItem(person: string, vault: string, id: string) {
  *  last BUNDLE_MS, else a new one. */
 export function requestLogin(input: { person: string; taskId: string; taskTitle: string; reason: string; site: string; host: string; vaults: string[]; item?: { vault: string; id: string; title: string } }, now = Date.now()): { grant: LoginGrant; joined: boolean } {
   sweep(now);
-  const reason = input.reason.trim().slice(0, 300);
+  const reason = clip(input.reason.trim(), 300);
   if (reason.length < 3) throw new Error('Say what you need the login for (reason).');
   // Item vaults hand over only named items: a site without a named item asks for its matching items there.
   const itemVaults = input.item ? [] : vaultsOf(input.person).filter((v) => v.tier === 'item' && input.vaults.includes(v.slug));
@@ -979,7 +980,7 @@ export function requestLogin(input: { person: string; taskId: string; taskTitle:
     id: gid(),
     person: input.person,
     taskId: input.taskId,
-    taskTitle: input.taskTitle.slice(0, 90),
+    taskTitle: clip(input.taskTitle, 90),
     reason,
     sites: [input.site],
     items: wants,
@@ -1008,7 +1009,7 @@ export function requestSecret(input: { person: string; taskId: string; taskTitle
   const all = [...(input.item ? [input.item] : []), ...(input.more ?? [])];
   if (!all.length && !input.mint) throw new Error('Nothing to approve.');
   const label = input.mint?.title ?? all[0].name;
-  const reason = input.reason.trim().slice(0, 300) || `uses ${label}`;
+  const reason = clip(input.reason.trim(), 300) || `uses ${label}`;
   // A sealed connector (connseal.ts) asks for its credential and its keys at once, under its own label.
   const site = input.site ?? keySite(label);
   const open = load().grants.find((g) => g.kind === 'secret' && g.person === input.person && g.taskId === input.taskId && (g.state === 'pending' || g.state === 'approving') && g.sites.includes(site));
@@ -1020,7 +1021,7 @@ export function requestSecret(input: { person: string; taskId: string; taskTitle
     id: gid(),
     person: input.person,
     taskId: input.taskId,
-    taskTitle: input.taskTitle.slice(0, 90),
+    taskTitle: clip(input.taskTitle, 90),
     reason,
     sites: [site],
     items: [...(input.mint ? [{ vault: input.mint.vault, id: input.mint.id, title: input.mint.title, host: '' }] : []), ...all.map((i) => ({ vault: i.vault, id: i.id, title: i.name, host: '' }))],
@@ -1240,9 +1241,9 @@ export const CARD_MINUTES = 10;
 /** Asks for one card fill (always on request, never bundled): the site, the card, the reason, the amount. */
 export function requestCard(input: { person: string; taskId: string; taskTitle: string; reason: string; site: string; host: string; card: { vault: string; id: string; title: string; last4: string }; amount?: string; submit: boolean }, now = Date.now()): LoginGrant {
   sweep(now);
-  const reason = input.reason.trim().slice(0, 300);
+  const reason = clip(input.reason.trim(), 300);
   if (reason.length < 3) throw new Error('Say what you pay for (reason).');
-  const amount = input.amount?.trim().slice(0, 40);
+  const amount = input.amount ? clip(input.amount.trim(), 40) : undefined;
   const openHere = load().grants.filter((g) => g.kind === 'card' && g.taskId === input.taskId && (g.state === 'pending' || g.state === 'approving') && g.sites.includes(input.site));
   // The same payment asked again (same card, amount and submit) waits for the request already shown.
   const same = openHere.find((g) => g.card?.id === input.card.id && (g.submit === true) === input.submit && (g.amount ?? '') === (amount ?? ''));
@@ -1257,7 +1258,7 @@ export function requestCard(input: { person: string; taskId: string; taskTitle: 
     id: gid(),
     person: input.person,
     taskId: input.taskId,
-    taskTitle: input.taskTitle.slice(0, 90),
+    taskTitle: clip(input.taskTitle, 90),
     reason,
     sites: [input.site],
     items: [{ vault: input.card.vault, id: input.card.id, title: `${input.card.title} •••• ${input.card.last4}`, host: input.host }],
@@ -1279,7 +1280,7 @@ export function requestCard(input: { person: string; taskId: string; taskTitle: 
 }
 
 /** The amount as a card request keeps it (what the approval showed). */
-export const cardAmount = (amount?: string) => amount?.trim().slice(0, 40) || '';
+export const cardAmount = (amount?: string) => (amount ? clip(amount.trim(), 40) : '');
 
 /** The task's approved, unused card for this site, this card and exactly the payment approved: the same amount and
  *  the same submit (a fill for another amount, or one that presses pay when the approval did not, asks again). */
@@ -1311,7 +1312,7 @@ export const CHANGE_WAIT_MS = CHANGE_SIGNED_MS;
 /** Asks for one change of an item vault (create, edit, delete, move): always its own request, never bundled. */
 export function requestChange(input: { person: string; taskId: string; taskTitle: string; reason: string; change: ItemChange }, now = Date.now()): LoginGrant {
   sweep(now);
-  const reason = input.reason.trim().slice(0, 300);
+  const reason = clip(input.reason.trim(), 300);
   if (reason.length < 3) throw new Error('Say why (reason).');
   const vaults = vaultsOf(input.person);
   const v = vaults.find((x) => x.slug === input.change.vault);
@@ -1340,7 +1341,7 @@ export function requestChange(input: { person: string; taskId: string; taskTitle
     id: gid(),
     person: input.person,
     taskId: input.taskId,
-    taskTitle: input.taskTitle.slice(0, 90),
+    taskTitle: clip(input.taskTitle, 90),
     reason,
     sites: host ? [siteOf(host)] : [],
     items: [{ vault: v.slug, ...(before ? { id: before.id } : {}), title: before?.title ?? ('fields' in input.change ? input.change.fields.title || input.change.fields.url || 'New login' : 'New login'), host }],
@@ -1423,7 +1424,7 @@ export function approvingChange(person: string, grantId: string, rev: unknown, b
 export function failChange(person: string, grantId: string, error: string): LoginGrant | null {
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person || g.kind !== 'change' || g.state !== 'pending') return null;
-  g.result = { ok: false, error: error.slice(0, 300) };
+  g.result = { ok: false, error: clip(error, 300) };
   g.error = g.result.error;
   finish(g, 'ended', 'error');
   save();
@@ -1445,7 +1446,7 @@ export function unmarkSent(grantId: string) {
 export function changeDone(person: string, grantId: string, result: { ok: boolean; item?: string; error?: string }): LoginGrant | null {
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person || g.kind !== 'change' || g.state !== 'approving') return null;
-  g.result = { ok: result.ok === true, ...(typeof result.item === 'string' ? { item: result.item.slice(0, 40) } : {}), ...(typeof result.error === 'string' ? { error: result.error.slice(0, 300) } : {}) };
+  g.result = { ok: result.ok === true, ...(typeof result.item === 'string' ? { item: clip(result.item, 40) } : {}), ...(typeof result.error === 'string' ? { error: clip(result.error, 300) } : {}) };
   delete g.signed;
   finish(g, 'ended', result.ok ? 'used' : 'error');
   if (result.ok && g.change && 'item' in g.change) forgetHeldItem(person, g.change.vault, g.change.item);
@@ -1491,7 +1492,7 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
       m = readMinted(mintBody);
       if (g.mint.reveal ? !m.revealed : !m.minted) throw new Error('The device sent nothing.');
     } catch (e) {
-      g.error = (e as Error).message.slice(0, 300);
+      g.error = clip((e as Error).message, 300);
       g.failedOn = by;
       finish(g, 'ended', 'error');
       save();
@@ -1525,7 +1526,7 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
       if (!raw || typeof raw.number !== 'string' || !meta) errors.push(`${v.name}: the card was not handed over`);
       else if (raw.number.replace(/\D/g, '').slice(-4) !== c.last4) errors.push(`${v.name}: the card's number changed since the request`);
       else {
-        const pick = (k: keyof CardSecrets) => (typeof raw[k] === 'string' ? { [k]: String(raw[k]).slice(0, 200) } : {});
+        const pick = (k: keyof CardSecrets) => (typeof raw[k] === 'string' ? { [k]: clip(String(raw[k]), 200) } : {});
         cardGot = { meta, s: { number: raw.number.replace(/\s/g, ''), ...pick('name'), ...pick('expMonth'), ...pick('expYear'), ...pick('cvc'), ...pick('zip'), ...pick('address'), ...pick('city'), ...pick('country'), ...pick('changedAt') } as CardSecrets };
       }
       continue;
@@ -1628,7 +1629,7 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
     const all = new Map([...keyGot.values()].flatMap((m) => [...m]));
     const wantsValues = g.items.some((i) => !!i.id && notMint(i));
     if (g.mint && !g.vaults.length ? false : wantsValues ? !all.size : !keyGot.size) {
-      g.error = errors.join('; ').slice(0, 300) || 'The key could not be read.';
+      g.error = clip(errors.join('; '), 300) || 'The key could not be read.';
       finish(g, 'ended', 'error');
       save();
       return g;
@@ -1643,7 +1644,7 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
   }
   if (g.kind === 'card') {
     if (!cardGot) {
-      g.error = errors.join('; ').slice(0, 300) || 'The card could not be read.';
+      g.error = clip(errors.join('; '), 300) || 'The card could not be read.';
       finish(g, 'ended', 'error');
       save();
       return g;
@@ -1659,14 +1660,14 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
     return g;
   }
   if (!got.size) {
-    g.error = errors.join('; ').slice(0, 300) || 'No matching login in the vault.';
+    g.error = clip(errors.join('; '), 300) || 'No matching login in the vault.';
     finish(g, 'ended', 'error');
     save();
     return g;
   }
   g.state = 'active';
   g.until = now + g.minutes * 60_000;
-  if (errors.length) g.error = errors.join('; ').slice(0, 300);
+  if (errors.length) g.error = clip(errors.join('; '), 300);
   secrets.set(g.id, got);
   save();
   wake(g.id);
@@ -1733,15 +1734,15 @@ export function failLogin(person: string, grantId: string, error: unknown, by: '
   // A mint request fails after its claim (the device's refresh failed).
   if (g.state !== 'pending' && !(g.mint && g.state === 'approving')) return g;
   const slugs = g.kind === 'change' && g.change ? [g.change.vault] : g.vaults;
-  const raw = String(error ?? '').slice(0, 400);
+  const raw = clip(String(error ?? ''), 400);
   const vault = slugs.length === 1 ? (vaultsOf(person).find((v) => v.slug === slugs[0])?.name ?? slugs[0]) : undefined;
   const until = limited(raw) ? pauseVaults(person, slugs, now) : undefined;
   const r = readableVaultError(raw, { ...(vault ? { vault } : {}), ...(until ? { until } : {}) });
   g.failedOn = by;
   g.retry = r.retry;
-  console.log(`[logins] ${g.id}: the approval failed on the ${by === 'phone' ? 'iPhone' : 'Mac'} (${raw.slice(0, 160)})`);
+  console.log(`[logins] ${g.id}: the approval failed on the ${by === 'phone' ? 'iPhone' : 'Mac'} (${clip(raw, 160)})`);
   if (g.kind === 'change') return failChange(person, grantId, r.text) ?? g;
-  g.error = r.text.slice(0, 300);
+  g.error = clip(r.text, 300);
   finish(g, 'ended', 'error');
   save();
   return g;
@@ -1839,7 +1840,7 @@ export function waitForLogin(id: string, ms: number): Promise<LoginGrant | undef
 export function logFill(grantId: string, f: Omit<Fill, 'at'>) {
   const g = getLoginGrant(grantId);
   if (!g) return;
-  g.fills.push({ at: Date.now(), ...f, ...(f.detail ? { detail: f.detail.slice(0, 200) } : {}) });
+  g.fills.push({ at: Date.now(), ...f, ...(f.detail ? { detail: clip(f.detail, 200) } : {}) });
   if (g.fills.length > 200) g.fills.splice(0, g.fills.length - 200);
   save();
   tell(g, 'fill');
@@ -1850,7 +1851,7 @@ export function logFill(grantId: string, f: Omit<Fill, 'at'>) {
 /** Logs a fill from a free vault (no grant): the person's list on the phone. */
 export function logFreeFill(person: string, taskId: string, taskTitle: string, vault: string, f: Omit<Fill, 'at'>) {
   const s = load();
-  (s.fills ??= []).push({ at: Date.now(), person, taskId, taskTitle: taskTitle.slice(0, 90), tier: 'free', vault, ...f });
+  (s.fills ??= []).push({ at: Date.now(), person, taskId, taskTitle: clip(taskTitle, 90), tier: 'free', vault, ...f });
   s.fills = s.fills.slice(-300);
   save();
 }
