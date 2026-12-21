@@ -28,6 +28,7 @@ import { isLocalBrowserPath, LEGACY_PREVIEW_PREFIX, localBrowserAccess, serveLoc
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { ICON_PREFIX, serveBuiltinIcon, serveIcon } from './connectoricons.ts';
 import { isServer } from './mode.ts';
+import { RESTART_HEADER, restartHeader } from './serverupdate.ts';
 import { meshConfig } from './mesh.ts';
 import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
 import { failed, jsonCached, jsonListBy, jsonVersioned, requestUrl } from './routes/router.ts';
@@ -548,7 +549,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // every change (server/routes/connectors.ts).
   if (parts[1] === 'connectors' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The catalog (read) and Connect (docs/connectors-catalog.md, routes/connectorcatalog.ts).
-  if (parts[1] === 'connectors' && parts.length === 3) return ['prompt', 'list', 'search', 'catalog'].includes(parts[2]) ? method === 'GET' : ['add', 'remove', 'connect'].includes(parts[2]) && method === 'POST';
+  if (parts[1] === 'connectors' && parts.length === 3) return ['prompt', 'list', 'search', 'catalog'].includes(parts[2]) ? method === 'GET' : ['add', 'remove', 'rename', 'connect'].includes(parts[2]) && method === 'POST';
   // Logins: the person's connector logins and keys (names only), log in again, replace or check a key, a connector's
   // level (the route refuses agents; the phone asks for Face ID before loosening it), and a Microsoft
   // account's sign-in with a code (start it, read its code; the route refuses agents and answers only its person), and
@@ -918,6 +919,9 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
         if (!ctx) return json(res, 401, { error: 'Unauthorized' });
         // Tells the phone this server dedups repeated sends (idempotency.ts), so it may send a lost one again.
         res.setHeader(IDEMPOTENT_SERVER_HEADER, '1');
+        // The service restarts in a moment (an update installs, or it stops): the app says so calmly while it is away.
+        const restart = restartHeader(isServer());
+        if (restart) res.setHeader(RESTART_HEADER, restart);
         if (!(url.pathname.startsWith('/api/push/remove'))) notePhoneSeen(ctx.person);
         // The phone app is open right now: clipboard_set sends its text there (clipboard.ts).
         notePhoneOpen(ctx.person);

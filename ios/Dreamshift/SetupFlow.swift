@@ -151,7 +151,7 @@ enum SetupFlow {
         ScreenDef(id: .command, code: "S8", phase: .server, title: "Run one command on your server", primary: "I ran the command", shown: serverShown, next: [ // i18n-ignore: a key of tr
             Edge(to: .progress),
         ]),
-        ScreenDef(id: .agent, code: "S9", phase: .server, title: "Let your coding agent set it up", primary: "I started my agent", shown: serverShown, next: [ // i18n-ignore: a key of tr
+        ScreenDef(id: .agent, code: "S9", phase: .server, title: "Let your AI agent set it up", primary: "I started my agent", shown: serverShown, next: [ // i18n-ignore: a key of tr
             Edge(to: .progress),
         ]),
         ScreenDef(id: .progress, code: "S5", phase: .server, title: "Setting up your server", primary: "Connect to my server", shown: serverShown, next: [ // i18n-ignore: a key of tr
@@ -284,6 +284,22 @@ enum SetupFlow {
         if f.at == to { return f }
         let history: [ScreenId] = commit || f.at == nil ? [] : f.history + [f.at!]
         return Flow(at: to, history: history, answers: f.answers)
+    }
+
+    /// Back to a screen behind a commit (S5's Try again after a failed rent, back to S4): Back there works as it did
+    /// before the commit, along the screens these answers lead through to it (S1 › S2 › S3 › S4). When they do not lead
+    /// there, the history starts empty (as `jump` with commit). The same as web/setupflow.ts `retrace`.
+    static func retrace(_ f: Flow, _ c: Ctx, to: ScreenId) -> Flow {
+        var history: [ScreenId] = []
+        var at = begin(c, answers: f.answers).at
+        var n = 0
+        while let s = at, s != to, n <= screens.count {
+            guard let e = edgeOf(s, c, f.answers), !e.commit, !e.connect else { break }
+            history.append(s)
+            at = firstShown(e.to, c, f.answers)
+            n += 1
+        }
+        return Flow(at: to, history: at == to ? history : [], answers: f.answers)
     }
 
     /// Back: exactly the screen shown before, with every answer kept.

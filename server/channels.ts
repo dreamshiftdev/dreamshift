@@ -288,7 +288,7 @@ export const unbold = (h: string) => h.replace(/\*\*(.+?)\*\*/g, '$1').replace(/
  *  and the punctuation that ends a sentence after it (`.`, `,`, `)` without its `(`, a closing `**`) is not part of it.
  *  The `\u0000` of a part set aside already ends it too. */
 export function asideUrls(s: string, aside: (url: string) => string): string {
-  return s.replace(/https?:\/\/[^\s<>\u0000]+/g, (m) => {
+  return s.replace(/https?:\/\/[^\s<>\u0000]+/gi, (m) => {
     let url = m;
     for (;;) {
       const end = /[.,:;!?*_~'"]+$/.exec(url);
@@ -297,7 +297,7 @@ export function asideUrls(s: string, aside: (url: string) => string): string {
       else if (url.endsWith(')') && url.split('(').length < url.split(')').length) url = url.slice(0, -1);
       else break;
     }
-    return /^https?:\/\/./.test(url) ? aside(url) + m.slice(url.length) : m;
+    return /^https?:\/\/./i.test(url) ? aside(url) + m.slice(url.length) : m;
   });
 }
 
@@ -314,8 +314,8 @@ export function toChatText(md: string): string {
     .replace(/[\r\u0000]/g, '')
     .replace(/```[\s\S]*?```/g, aside)
     .replace(/`([^`\n]+)`/g, aside)
-    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_m, url: string) => aside(url))
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => (label === url ? aside(url) : `${label} (${aside(url)})`))
+    .replace(/!\[[^\]]*\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, url: string) => aside(url))
+    .replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => (label === url ? aside(url) : `${label} (${aside(url)})`))
     // Markdown's autolinks (`<https://…>`, `<ada@example.com>`) are the address itself, not a tag to drop.
     .replace(/<((?:https?|mailto):[^\s<>]+)>/gi, (_m, url: string) => aside(url))
     .replace(/<([^\s<>@]+@[^\s<>@]+\.[a-z]{2,})>/gi, (_m, mail: string) => aside(mail));

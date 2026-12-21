@@ -46,6 +46,10 @@ const STATUS: Def[] = [
   ['Waiting for room: {reason}. This task starts by itself as soon as the server or your computer has room (on the server after {n} min at the latest), or start it now on the server (Start now in the chat).', 'info', 'clock', 'Waiting for room: {reason}.'],
   ['Waiting for room: {reason}. This chat starts by itself as soon as the server or your computer has room (on the server after {n} min at the latest), or start it now on the server (Start now in the chat).', 'info', 'clock', 'Waiting for room: {reason}.'],
   ['Waiting for room: {reason}. This chat starts automatically when memory pressure drops. You can also choose Start now in the chat.', 'info', 'clock', 'Waiting for room: {reason}.'],
+  // A chat that waited for room starts on the server after all (runner.ts, the retry of waiting chats)
+  ['Starting on this server now that memory pressure has dropped.', 'info', 'computer'],
+  ['Starting on this server: the setting changed or no computer is paired any more.', 'info', 'computer'],
+  ['Starting on this server: {reason}.', 'info', 'computer'],
   ['Not run on your computer.', 'info', 'computer'],
   // Folders and places (places.ts prepareFolder, macplace.ts prepareMacFolder, routes/tasks.ts)
   ['Cloning {origin} into {dir} on {place}…', 'info', 'folder'],
@@ -121,6 +125,10 @@ const SYSTEM: Def[] = [
   ['{to} is connected now. Dreamshift moved this task to {to}. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
   ['{to} is ready. Continue where you stopped and check which actions already completed.', 'info', 'retry', '{to} ready.'],
   ['{name} has room again, so this task is back on it. Continue where you stopped.', 'info', 'retry', 'Back on {name}.'],
+  // A chat that goes on by itself on a provider (runner.ts moveUp: it has room again; resumeAfterSignIn, resumeOnFallback: its sign-in works again)
+  ['{to} has room again, so this chat is on it now. Continue where you stopped.', 'info', 'retry', 'Moved to {to}.'],
+  ['{name} is signed in again. Continue where you stopped.', 'info', 'retry', 'Signed in again.'],
+  ['The account is signed in again. Continue where you stopped.', 'info', 'retry', 'Signed in again.'],
   ['Your computer went offline, so this task moved to {place}. Files that were not committed and pushed there are not here. Check where you stopped and continue.', 'info', 'computer', 'Moved to {place} (computer offline).'],
   ['Your computer was not connected for a moment (a restart, sleep or a network drop), so the session there stopped. Check where you stopped and continue.', 'retry', 'computer', 'Reconnected to your computer.'],
   ['You are now on {place}. Continue the task where you stopped.', 'info', 'computer', 'Now on {place}.'],
@@ -133,6 +141,9 @@ export const NOTE_PARTS = ['the server is busy', 'the server is under high memor
 const PART_DEFS: Def[] = [
   ['restored {n} files (+{added} −{removed})', 'info', 'rewind'],
   ['restored 1 file (+{added} −{removed})', 'info', 'rewind'],
+  // Why a waiting chat starts on the server (placement.ts decide, runner.ts placeDecision): the reason of "Starting on this server: {reason}."
+  ['waited {n} min for room', 'info', 'clock'],
+  ['{name} could not get the folder', 'info', 'computer'],
   ['The {engine} session of this task is gone; Dreamshift starts a new one with the conversation so far.', 'retry', 'retry'],
 ];
 

@@ -278,6 +278,8 @@ struct TaskListView: View {
                 .badge(store.brokenLogins > 0 ? Text("!") : nil)
                 .tag(MainTab.settings)
         }
+        // The demo's "Leave the demo" above the tab bar (iOS 26.1+; older systems: DemoBarOverlay).
+        .modifier(DemoTabAccessory(shown: LeaveDemoBar.wanted(inDemo: store.pairing?.isDemo == true)) { store.unpair() })
         .task(id: animateBotsTab) {
             botBlinking = false
             guard animateBotsTab else { return }
@@ -805,6 +807,10 @@ struct TaskListView: View {
     private var status: Status? {
         // The shadow rows say it already; the list's bar at the bottom shows the note after a decision instead.
         if store.shadowing || (store.flash != nil && !taskOpen) { return nil }
+        #if DEBUG
+        // Screenshots (scripts/ios-shots.sh): the server updates itself (RestartNotice), the note says so calmly.
+        if UserDefaults.standard.string(forKey: "demoRestart") != nil { return .offline(nil) }
+        #endif
         if !store.offline, let since = store.staleSince() { return .stale(since) }
         if store.updating { return slowUpdate ? .updating : nil }
         if store.offline { return .offline(store.staleSince()) }

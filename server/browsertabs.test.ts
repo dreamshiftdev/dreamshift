@@ -6,6 +6,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { BLANK_IDLE_MS, blankTab, CAP_IDLE_MS, keepTabs, keepable, LOOSE_IDLE_MS, MAX_KEPT_TABS, maxTabs, openerTask, readKept, TabActivity, TAB_IDLE_MS, tabsToBlank, tabsToClose, tabsToKeep, IDLE_TASK_MS, SCHEDULED_IDLE_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { chromeBin, withChrome } from './testchrome.ts';
+import { until } from './testuntil.ts';
 
 test('only real web pages are kept', () => {
   assert.equal(keepable('https://intranet.example.com/prompt-map'), true);
@@ -62,7 +63,7 @@ test('a fresh Chrome gets the kept tabs back with their task; the list then foll
   assert.deepEqual(created, ['https://a.example/', 'https://b.example/x']);
   assert.deepEqual(claims, [['new1', 't1'], ['new2', undefined]]);
   ev.emit('event', 'Target.targetDestroyed', { targetId: 'new2' });
-  await new Promise((r) => setTimeout(r, 1_300));
+  await until('the kept list to drop the closed tab', () => readKept(file).length === 1);
   assert.deepEqual(readKept(file), [{ url: 'https://a.example/', task: 't1', at: 1 }]);
 });
 
@@ -75,12 +76,28 @@ test('a Chrome that already shows pages is left alone; a frozen list is not over
   await keepTabs({ cdp, file, taskOf: () => ({}), claim: () => {}, frozen: () => frozen, ignore: (u) => u === 'https://www.google.com/' });
   ev.emit('event', 'Target.targetCreated', { targetInfo: { targetId: 'g', type: 'page', url: 'https://www.google.com/' } });
   assert.deepEqual(created, []);
-  await new Promise((r) => setTimeout(r, 1_300));
+  await until('the save after start', () => readKept(file)[0]?.url === 'https://running.example/');
   frozen = true;
   ev.emit('event', 'Target.targetDestroyed', { targetId: 'p' });
   await new Promise((r) => setTimeout(r, 1_300));
   // The save right after start wrote the running page; the frozen close did not empty it.
   assert.deepEqual(readKept(file).map((t) => t.url), ['https://running.example/']);
+});
+
+test('a save puts the whole list in place in one step: a reader that holds the file from before still reads a whole list', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-tabs-'));
+  const file = path.join(dir, 'open-tabs.json');
+  fs.writeFileSync(file, JSON.stringify([{ url: 'https://a.example/' }]));
+  // A fresh Chrome reads the list like this (readKept) while the Chrome before it may still save.
+  const held = fs.openSync(file, 'r');
+  const { cdp } = fakeCdp([{ targetId: 'p', type: 'page', url: 'https://running.example/' }]);
+  await keepTabs({ cdp, file, taskOf: () => ({}), claim: () => {}, frozen: () => false });
+  await until('the save after start', () => readKept(file)[0]?.url === 'https://running.example/');
+  // Written in place, the held file would be the one the save emptied and filled; moved over it, it is the old list, whole.
+  assert.deepEqual(JSON.parse(fs.readFileSync(held, 'utf8')), [{ url: 'https://a.example/' }]);
+  fs.closeSync(held);
+  assert.deepEqual(fs.readdirSync(dir), ['open-tabs.json'], 'nothing left beside it');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
 test("tabs of a done task close; a task's unused tabs close after a day, others sooner; a watched tab and the last tab stay", () => {

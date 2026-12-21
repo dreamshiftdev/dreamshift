@@ -9,6 +9,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-127.0.0.1}"; PORT="$
 # build's -demoPair (taskdesk://pair?host=127.0.0.1…, Pairing.harnessLink) goes straight to 127.0.0.1 (the only host
 # the app allows plain http to). A quick local run: SHOTS_PORT=5282, and
 # SHOTS_ONLY=remind for only the Remind me shots.
+# SHOTS_ONLY=updating for the list while the server updates itself (and the old-list note).
 # SHOTS_ONLY=dark for only the dark mode shots.
 # SHOTS_ONLY=bugreport for the bug report sheet, light and dark.
 # SHOTS_ONLY=approval or approval-de for only the approval popup shots.
@@ -28,6 +29,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-127.0.0.1}"; PORT="$
 # SHOTS_ONLY=store for the raw App Store screenshots: the in-app demo (Demo.swift, DemoLive.swift), the same story as
 # Android's. Named store-*; store/compose.py frames them.
 # SHOTS_ONLY=german for the app in German (the person's setting `language`), shots named de-*.
+# SHOTS_ONLY=pwguide for the Connect a password manager sheets with their Step by step, closed and open, English and German.
 # SHOTS_ONLY=projects for the list in projects and a project's page (on the in-app demo).
 # SHOTS_ONLY=environments for Settings › Environments as a map, and its Add computer code sheet (-demoJoinCode).
 # SHOTS_ONLY=settings for the Settings tab, its Sessions and Profile pages, and Settings in dark mode.
@@ -557,6 +559,12 @@ if [ "${SHOTS_ONLY:-}" = chat-diff ]; then
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$OUT/chat-diff.md" >> "$GITHUB_STEP_SUMMARY"; fi
   exit 0
 fi
+# SHOTS_ONLY=multi: the multi-select card before and after the first tick (its Send row must not move the options).
+if [ "${SHOTS_ONLY:-}" = multi ]; then
+  shot multi-none 10 -demoOpen demo-multi
+  shot multi-one 10 -demoOpen demo-multi -demoPick 0
+  exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = relink ]; then
   shot relink-before 8 -demoSettings 1
   kill -USR2 "$server_pid"
@@ -741,6 +749,12 @@ bot_team_shots() {
 }
 if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; bot_team_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=addbutton: New task / New to-do, top right in the Chats and To-dos bars.
+# SHOTS_ONLY=updating: the list's note while the server updates itself (RestartNotice), and the old-list note beside it.
+if [ "${SHOTS_ONLY:-}" = updating ]; then
+  shot 4h-task-list-updating 8 -demoRestart 1
+  shot 4f-task-list-stale 8 -demoStaleList 1
+  kill %1 2>/dev/null || true; exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 90-add-bar-tasks 8
   shot 91-add-bar-todos 8 -demoSection todos
@@ -870,6 +884,24 @@ if [ "${SHOTS_ONLY:-}" = connect ]; then
   kill -9 "$server_pid" 2>/dev/null || true
   exit 0
 fi
+# SHOTS_ONLY=pwguide: Settings › Passwords and keys › Connect a password manager, each manager's sheet with its Step by step
+# closed and open (ConnectGuideSection; the in-app demo's guides from web/demo.json), scrolled with -demoPwAnchor; then the
+# open guides in German (-taskdesk-lang de last: the app keeps the language it was given).
+if [ "${SHOTS_ONLY:-}" = pwguide ]; then
+  for lang in en de; do
+    lang_arg=()
+    [ "$lang" = en ] || lang_arg=(-taskdesk-lang "$lang")
+    for m in onepassword bitwarden keepassxc; do
+      if [ "$lang" = en ]; then
+        shot "pwguide/$lang-$m-closed" 14 ${lang_arg[@]+"${lang_arg[@]}"} -demoApp 1 -demoSettings 1 -demoPage passwords -demoPwConnect "$m" -demoPwAnchor bottom
+      fi
+      shot "pwguide/$lang-$m-open-center" 14 ${lang_arg[@]+"${lang_arg[@]}"} -demoApp 1 -demoSettings 1 -demoPage passwords -demoPwConnect "$m" -demoPwGuide 1 -demoPwAnchor center
+      shot "pwguide/$lang-$m-open-bottom" 14 ${lang_arg[@]+"${lang_arg[@]}"} -demoApp 1 -demoSettings 1 -demoPage passwords -demoPwConnect "$m" -demoPwGuide 1 -demoPwAnchor bottom
+    done
+  done
+  kill %1 2>/dev/null || true
+  exit 0
+fi
 # SHOTS_ONLY=lists: Settings lists with icon columns (in-app demo).
 if [ "${SHOTS_ONLY:-}" = lists ]; then
   lists_rendered() {
@@ -962,6 +994,8 @@ if full; then shot 84-preview-new 10 -demoOpen demo-preview -previewSeenSince 0;
 shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
 # The list while the app cannot reach Dreamshift yet: the note says from when the list on screen is.
 shot 4f-task-list-stale 8 -demoStaleList 1
+# The server updates itself (it said so on the push stream before it stopped): the calm note instead of "Offline".
+shot 4h-task-list-updating 8 -demoRestart 1
 # Opening on an old list: shadow rows in its place until the new list is in.
 shot 4g-task-list-shadow 8 -demoShadow 1
 if full; then voice_shots; fi
