@@ -102,6 +102,11 @@ test("cleanSnippet: a name and some text; too long is refused, never cut; no lin
   assert.match((cleanSnippet({ name: "x", body: "y", to: "a".repeat(2001) }, "s") as { error: string }).error, /too long/);
 });
 
+test("cleanSnippet strips a whole run of trailing recipient separators", () => {
+  const r = cleanSnippet({ name: "n", body: "b", to: "a@example.com,;", cc: "b@example.com;;", bcc: "c@example.com, ; " }, "id1", 1) as { snippet: { to?: string; cc?: string; bcc?: string } };
+  assert.deepEqual([r.snippet.to, r.snippet.cc, r.snippet.bcc], ["a@example.com", "b@example.com", "c@example.com"]);
+});
+
 test("firstNameOf / fullNameOf: titles and degrees are not the name", () => {
   for (const [who, first] of [
     ["Dr. Jane Smith <jane@example.com>", "Jane"],

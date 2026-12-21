@@ -53,7 +53,7 @@ export function cleanSnippet(raw: unknown, id: string, now = Date.now()): { snip
     if (v == null || v === "") continue;
     if (typeof v !== "string") return { error: `${f} must be text` };
     if (v.length > LIMITS.rcpt) return { error: `${f} is too long (at most ${LIMITS.rcpt} characters)` };
-    const clean = v.replace(/[\r\n]+/g, " ").trim().replace(/[,;]\s*$/, "");
+    const clean = v.replace(/[\r\n]+/g, " ").trim().replace(/[,;\s]+$/, "");
     if (clean) out[f] = clean;
   }
   if (!out.body && !out.subject) return { error: "The snippet has no text." };
