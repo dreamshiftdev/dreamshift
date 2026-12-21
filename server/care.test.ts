@@ -170,3 +170,10 @@ test('the API: status with the defaults, settings by person or own agent, failur
   assert.equal(n.status, 200);
   assert.equal(care.loadCare(null).nightly?.summary, 'Up to date; 1 repaired.');
 });
+
+test('patchFailure keeps a long report status whole at 40 characters', () => {
+  const file = empty();
+  const f = care.addFailure(file, { kind: 'run-failed', task: 't1', title: 'Job', text: 'x' }, T0);
+  const out = care.patchFailure(file, f.id, { report: { status: `${'s'.repeat(39)}\u{1F600}tail` } }, T0 + 1) as import('./care.ts').Failure;
+  assert.equal(out.report?.status, 's'.repeat(39));
+});

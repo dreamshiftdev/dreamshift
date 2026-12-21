@@ -214,7 +214,7 @@ export function patchFailure(file: CareFile, id: string, body: Record<string, un
   const r = body.report as Record<string, unknown> | undefined;
   if (r && typeof r === 'object') {
     const url = typeof r.url === 'string' && /^https:\/\/github\.com\//.test(r.url) ? r.url : undefined;
-    f.report = { at: now, via: url ? 'github' : (f.report?.via ?? 'github'), ...(url ? { url } : {}), ...(typeof r.status === 'string' ? { status: r.status.slice(0, 40) } : {}) };
+    f.report = { at: now, via: url ? 'github' : (f.report?.via ?? 'github'), ...(url ? { url } : {}), ...(typeof r.status === 'string' ? { status: clip(r.status, 40) } : {}) };
   }
   return f;
 }
