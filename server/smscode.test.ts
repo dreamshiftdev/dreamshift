@@ -235,3 +235,20 @@ test('smsView keeps open requests ahead of 20 newer ended ones', () => {
   assert.equal(view[0].id, open.id);
   assert.equal(view[0].state, 'pending');
 });
+
+test('requestSms and approveSms keep long request fields whole at their limits', () => {
+  const { req } = sms.requestSms({
+    person: 'alice',
+    taskId: 'long-fields-test',
+    taskTitle: `${'t'.repeat(119)}\u{1F600}tail`,
+    reason: `${'r'.repeat(199)}\u{1F600}tail`,
+    site: 'long.example',
+    host: 'login.long.example',
+    from: `${'f'.repeat(39)}\u{1F600}tail`,
+  }, 123);
+  assert.equal(req.taskTitle, 't'.repeat(119));
+  assert.equal(req.reason, 'r'.repeat(199));
+  assert.equal(req.from, 'f'.repeat(39));
+  const approved = sms.approveSms('alice', req.id, { code: '123456', sender: `${'s'.repeat(59)}\u{1F600}tail` }, 124);
+  assert.equal(approved.sender, 's'.repeat(59));
+});
