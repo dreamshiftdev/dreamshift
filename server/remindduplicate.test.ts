@@ -30,6 +30,7 @@ test('repeating the same relative reminder on a workflow chat reuses the waiting
   const w = workflowTask('Runs sequential');
   const first = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${w.id}/remind`, { at: '+2h', reply: 'Check the answer' });
   assert.equal(first.status, 200, JSON.stringify(first.body));
+  // allow: relative reminders read Date.now() per request; a few ms apart is the duplicate scenario being tested.
   await new Promise((r) => setTimeout(r, 5));
   const again = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${w.id}/remind`, { at: '+2h', reply: 'Check the answer' });
   assert.equal(again.status, 200, JSON.stringify(again.body));
