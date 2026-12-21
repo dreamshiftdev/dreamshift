@@ -41,6 +41,12 @@ test('new content after a card still shows', () => {
   assert.equal(echoesCard('Anything', []), false);
 });
 
+test('a short real answer contained in the card text still shows', () => {
+  const cards = cardTexts({ question: 'Deploy to production? Yes or no.' }, null);
+  assert.equal(echoesCard('Yes', cards), false);
+  assert.equal(echoesCard('No', cards), false);
+});
+
 // #1491: Claude Code asks for visible text after the last tool call, so after a card the agent writes its answer again.
 import { repeatsAfterCard } from './cardecho.ts';
 

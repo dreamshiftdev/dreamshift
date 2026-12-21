@@ -25,9 +25,14 @@ export function echoesCard(message: string, cards: string[]): boolean {
     const c = norm(card);
     if (!c) return false;
     if (m === c) return true;
-    // One inside the other, at about the same length (a message that adds a lot is new content).
-    if (c.includes(m) || (m.includes(c) && m.length <= c.length * 1.25 + 20)) return true;
+    // One inside the other, at about the same length (a message that adds a lot is new content; a short real answer
+    // like "Yes" or "No" contained in the card's question is not an echo).
+    const close = (shorter: string, longer: string) => longer.length <= shorter.length * 1.25 + 20;
+    if ((c.includes(m) && close(m, c)) || (m.includes(c) && close(c, m))) return true;
     // A short message (up to 60 words) whose words are nearly all the card's words, and not much longer than it.
+    // A real one- or two-word answer ("Yes", "No", "Postgres") can be a word of the card; only longer rewordings
+    // count as echoes by word overlap.
+    if (mw.length < 3) return false;
     const cw = new Set(words(card));
     if (mw.length > 60 || mw.length > cw.size * 1.5 + 3) return false;
     const shared = mw.filter((w) => cw.has(w)).length;
