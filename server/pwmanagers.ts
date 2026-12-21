@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, getCard as opGetCard, getItem as opGetItem, listCards as opListCards, listItems as opListItems, runOp } from './onepass.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type ManagerId = 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk';
 export const MANAGER_IDS: ManagerId[] = ['onepassword', 'bitwarden', 'keepassxc', 'taskdesk'];
@@ -114,7 +115,7 @@ export function runCli(bin: string, args: string[], env: NodeJS.ProcessEnv, inpu
 /** The first line of a CLI's error output worth showing (never its environment). */
 export function firstErrorLine(err: string, fallback: string): string {
   const lines = err.split('\n').map((l) => l.trim()).filter((l) => l && !/^at /.test(l) && !/could not find (dir|data file)/i.test(l));
-  return (lines[0] ?? fallback).slice(0, 200);
+  return clip(lines[0] ?? fallback, 200);
 }
 
 /** The binary of a CLI: an override from the environment, else the first one that exists. */

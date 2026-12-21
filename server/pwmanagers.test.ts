@@ -285,3 +285,7 @@ test('website logins on a Bitwarden vault: free and on request go through the ma
     pwm._setManager('bitwarden', null);
   }
 });
+
+test('firstErrorLine keeps a long error line whole at 200 characters', () => {
+  assert.equal(pwm.firstErrorLine(`${'x'.repeat(199)}\u{1F600}tail`, 'fallback'), 'x'.repeat(199));
+});
