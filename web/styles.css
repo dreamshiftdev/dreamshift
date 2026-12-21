@@ -1969,12 +1969,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-row.assistant { margin-top: 4px; border-top: 1px dashed var(--line); border-radius: 0 0 var(--radius-sm) var(--radius-sm); padding-top: 8px; }
 
 /* Bot settings: team, manager, who it asks (multiplayer). */
-/* Archived chats a past Bot handover left behind (server/handover.ts archiveTransfers). */
-.bots-archive { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; min-width: 0; }
-.chat-col > .bots-archive { margin: 8px 12px 0; }
-.bots-archive-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
-.bots-archive-row .bot-hint { color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
-
 .bot-team { display: flex; flex-direction: column; gap: 6px; }
 .bot-team-label { font-size: var(--fs-xs); color: var(--ink-muted); }
 .bot-team select { height: 30px; border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-xs); padding: 0 8px; }
