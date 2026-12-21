@@ -20,6 +20,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { setAside } from './setaside.ts';
 import { type GrantPayload, type GuardScope, ALL_TASKS, GUARD_SCOPES, isPairCommit, isPairNonce, pairCode, pairCommit, publicKeyOf, readGrant, readRevoke, readUnpairOf, scopeOf } from './macguardsig.ts';
+import { actionLabel } from './macactions.ts';
 import { homeData } from './datahome.ts';
 
 const FILE = process.env.TASKDESK_MAC_GUARD_FILE || path.join(homeData(), 'mac-guard.json');
@@ -246,16 +247,56 @@ export function forgetPhoneHere(): Promise<{ ok: boolean; error?: string }> {
 /** Ends every grant now (the person's own step on the Mac). */
 export const endAll = () => ((grants = new Map()), keep());
 
+type AllowedJob = {
+  t?: string;
+  name?: unknown;
+  args?: unknown;
+  argv?: unknown;
+  script?: unknown;
+  command?: unknown;
+  label?: unknown;
+  op?: unknown;
+  site?: unknown;
+  on?: unknown;
+  task?: { id?: unknown } | null;
+  grant?: unknown;
+};
+
+/** The reason text the server asked with for this job: a one-job grant covers only the command/action it showed. */
+function approvalText(m: AllowedJob): string | null {
+  try {
+    if (m.t === 'run') return `run_on_mac: ${typeof m.command === 'string' ? m.command : ''}`.slice(0, 1200);
+    if (m.t === 'action') {
+      const args = m.args && typeof m.args === 'object' ? (m.args as Record<string, string>) : {};
+      const label = actionLabel({ name: String(m.name ?? ''), args });
+      return (m.task?.id === 'update' ? `Settings: ${label}` : `run_on_mac: ${label}`).slice(0, 1200);
+    }
+    if (m.t === 'spawn') return typeof m.label === 'string' ? m.label : null;
+    if (m.t === 'macbrowser') {
+      const op = typeof m.op === 'string' ? m.op : '';
+      const words: Record<string, string> = { status: 'read', sites: 'list the sites of', preview: 'read the cookie names of a site in', open: 'open', send: 'send a login from', share: 'share' };
+      const what = op === 'share' && m.on === false ? 'stop sharing' : (words[op] ?? '');
+      const site = typeof m.site === 'string' && (op === 'send' || op === 'preview') ? ` (${m.site})` : '';
+      return `Settings: ${what} the Dreamshift Chrome${site}`;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
  * May this job of the server run? With the guard off: yes (as before). With it on: only a job that needs no scope,
- * or one under a live grant (Touch ID here, or signed by the paired iPhone) that covers its scope.
+ * or one under a live grant (Touch ID here, or signed by the paired iPhone) that covers its scope, its task (or every
+ * task) and, for a one-job grant, the command/action the person approved.
  */
-export function allowed(m: { t?: string; name?: unknown; argv?: unknown; script?: unknown; grant?: unknown }, now = Date.now()): { ok: true } | { ok: false; error: string; scope: GuardScope } {
+export function allowed(m: AllowedJob, now = Date.now()): { ok: true } | { ok: false; error: string; scope: GuardScope } {
   const s = load();
   const scope = scopeOf(m);
   if (!guardOn(s) || !scope) return { ok: true };
   const g = typeof m.grant === 'string' ? live(now).get(m.grant) : undefined;
-  if (g && g.scopes.includes(scope)) {
+  const taskId = typeof m.task?.id === 'string' ? m.task.id : null;
+  if (g && g.scopes.includes(scope) && (g.task === ALL_TASKS || (taskId !== null && g.task === taskId)) && (!g.once || g.reason === approvalText(m))) {
     // "Every time": the grant covers this one job.
     if (g.once) live(now).delete(g.id), keep();
     return { ok: true };

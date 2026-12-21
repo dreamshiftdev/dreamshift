@@ -86,11 +86,29 @@ test('with a paired iPhone: nothing without its signed grant, only within scope 
   const t = grantText();
   assert.equal(mac.addGrant(t.replace('"shell"', '"session"'), signText(t)).ok, false);
   assert.equal(mac.addGrant(t, signText(t)).ok, true);
-  assert.equal(mac.allowed({ t: 'run', grant: 'mac_abc' }).ok, true);
-  assert.equal(mac.allowed({ t: 'spawn', script: 'mkdir x', grant: 'mac_abc' }).ok, true);
-  assert.equal(mac.allowed({ t: 'spawn', argv: ['claude'], grant: 'mac_abc' }).ok, false, 'a session is another scope');
-  assert.equal(mac.allowed({ t: 'run', grant: 'mac_other' }).ok, false);
-  assert.equal(mac.allowed({ t: 'run', grant: 'mac_abc' }, Date.now() + 11 * 60_000).ok, false, 'over at its end');
+  assert.equal(mac.allowed({ t: 'run', grant: 'mac_abc', task: { id: 't1' } }).ok, true);
+  assert.equal(mac.allowed({ t: 'spawn', script: 'mkdir x', grant: 'mac_abc', task: { id: 't1' } }).ok, true);
+  assert.equal(mac.allowed({ t: 'spawn', argv: ['claude'], grant: 'mac_abc', task: { id: 't1' } }).ok, false, 'a session is another scope');
+  assert.equal(mac.allowed({ t: 'run', grant: 'mac_other', task: { id: 't1' } }).ok, false);
+  assert.equal(mac.allowed({ t: 'run', grant: 'mac_abc', task: { id: 't1' } }, Date.now() + 11 * 60_000).ok, false, 'over at its end');
+});
+
+test('a grant only covers its signed task, and a one-job grant only the command/action it was signed for', () => {
+  const once = grantText({ id: 'mac_once', task: 't1', once: true, reason: 'run_on_mac: echo safe' });
+  assert.equal(mac.addGrant(once, signText(once)).ok, true);
+  assert.equal(mac.allowed({ t: 'run', command: 'echo safe', task: { id: 't2' }, grant: 'mac_once' }).ok, false, 'another task');
+  assert.equal(mac.allowed({ t: 'run', command: 'rm -rf /tmp/x', task: { id: 't1' }, grant: 'mac_once' }).ok, false, 'another command');
+  // The refused attempts did not spend the one-job grant.
+  assert.equal(mac.allowed({ t: 'run', command: 'echo safe', task: { id: 't1' }, grant: 'mac_once' }).ok, true);
+  assert.equal(mac.allowed({ t: 'run', command: 'echo safe', task: { id: 't1' }, grant: 'mac_once' }).ok, false, 'spent once');
+  // A grant for every task covers another task, for a while; a one-job action checks its action text.
+  const all = grantText({ id: 'mac_all', task: '*', reason: 'all tasks' });
+  assert.equal(mac.addGrant(all, signText(all)).ok, true);
+  assert.equal(mac.allowed({ t: 'run', command: 'anything', task: { id: 't2' }, grant: 'mac_all' }).ok, true);
+  const act = grantText({ id: 'mac_act', task: 't1', once: true, reason: 'run_on_mac: read /tmp/a' });
+  assert.equal(mac.addGrant(act, signText(act)).ok, true);
+  assert.equal(mac.allowed({ t: 'action', name: 'file.read', args: { path: '/tmp/b' }, task: { id: 't1' }, grant: 'mac_act' }).ok, false, 'another action');
+  assert.equal(mac.allowed({ t: 'action', name: 'file.read', args: { path: '/tmp/a' }, task: { id: 't1' }, grant: 'mac_act' }).ok, true);
 });
 
 test('End now: a revoke the iPhone signed ends the grant on the Mac', () => {

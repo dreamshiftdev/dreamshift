@@ -1729,7 +1729,7 @@ export async function macBrowserOnMac(person: string | null, op: MacBrowserOp, a
     const id = randomUUID();
     const key = keyOf(person);
     const cid = conn.node.id;
-    const msg = { t: 'macbrowser', id, op, ...(site !== undefined ? { site } : {}), ...(op === 'share' ? { on: args.on === true } : {}) };
+    const msg = { t: 'macbrowser', id, op, ...(site !== undefined ? { site } : {}), ...(op === 'share' ? { on: args.on === true } : {}), task: { id: 'browser', title: 'Dreamshift Chrome' } };
     const scope = macGuardOf(person, cid)?.on ? scopeOf(msg) : null;
     let grant: string | null = null;
     let refused: string | null = null;
@@ -2135,7 +2135,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
   conn.procs.set(id, p);
   const started = Date.now();
   p.once('exit', (code: number | null) => log({ at: started, person: keyOf(person), taskId: o.taskId, command: o.label, mac: shownOf(conn), approvedBy: 'task on the computer', exitCode: code, ms: Date.now() - started }));
-  const msg = { t: 'spawn', id, argv: o.argv, ...(o.kind ? { kind: o.kind } : {}), ...(o.script ? { script: o.script } : {}), ...(o.purpose ? { purpose: o.purpose } : {}), cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
+  const msg = { t: 'spawn', id, argv: o.argv, ...(o.kind ? { kind: o.kind } : {}), ...(o.script ? { script: o.script } : {}), ...(o.purpose ? { purpose: o.purpose } : {}), label: o.label, cwd: o.cwd, env: o.env ?? {}, ...jobContext(person, o.taskId) };
   // Mac guard: the grant of this task for this Mac first (asked on the Mac / iPhone when there is none); stdin waits in the meantime.
   // Without a guard on that Mac it starts at once, as before.
   const scope = macGuardOf(person, macId)?.on ? scopeOf(msg) : null;
