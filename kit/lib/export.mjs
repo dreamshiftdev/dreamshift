@@ -23,6 +23,14 @@ import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, s
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
 import { connectorsFromClaude, memoryFromClaudeFiles } from './wincomputer.mjs'
 
+/** Cut to whole characters: a limit inside an emoji never keeps half a surrogate pair. */
+const clip = (s, n) => {
+  const text = String(s ?? '')
+  if (text.length <= n) return text
+  const c = text.charCodeAt(n - 1)
+  return text.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
+}
+
 /** HTTP connectors that log in with OAuth in Claude Code (no key of ours in their headers). */
 export const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).length
 
@@ -703,7 +711,7 @@ function importConnectorsPart(b) {
     try {
       register(n, all[n])
     } catch (e) {
-      failed.push(`${n} (${e.message.split('\n')[0].slice(0, 120)})`)
+      failed.push(`${n} (${clip(e.message.split('\n')[0], 120)})`)
     }
   }
   const signIn = (b.signIn ?? []).filter(n => typeof n === 'string' && added.includes(n))
@@ -753,7 +761,7 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
     try {
       parts[id] = fn()
     } catch (e) {
-      parts[id] = part('failed', String(e?.message ?? e).split('\n')[0].slice(0, 300))
+      parts[id] = part('failed', clip(String(e?.message ?? e).split('\n')[0], 300))
     }
   }
   if (b.connectors) run('connectors', () => importConnectorsPart(b.connectors))
@@ -775,7 +783,7 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
       try {
         before = fs.readFileSync(file, 'utf8')
       } catch {}
-      const from = typeof b.from === 'string' && b.from.trim() ? b.from.trim().replace(/[\r\n#]/g, ' ').slice(0, 80) : 'your computer'
+      const from = typeof b.from === 'string' && b.from.trim() ? clip(b.from.trim().replace(/[\r\n#]/g, ' '), 80) : 'your computer'
       const m = mergeClaudeMd(before, text, { from, date: now.toISOString().slice(0, 10) })
       if (!m.changed) return part('skipped', 'Already the same here')
       fs.mkdirSync(path.dirname(file), { recursive: true })
