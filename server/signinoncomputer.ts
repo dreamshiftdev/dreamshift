@@ -19,6 +19,7 @@
 // only while the computer is online, and the computer asks once before it opens anything (purpose `signin-*`; on a
 // Mac the Mac guard). The same on a Mac, Windows and Linux: `open`, `Start-Process` and `xdg-open`.
 import { tourSignIn } from '../web/tourSignIn.ts';
+import { clip } from '../web/imagerefs.ts';
 import type { ComputerPlatform } from '../web/device.ts';
 import type { MacPurpose } from './macchannel.ts';
 
@@ -84,7 +85,7 @@ export function openCommand(platform: ComputerPlatform, url: string): string {
 export function openFailure(r: { exitCode: number | null; output: string; error?: string; offline?: boolean }, computer: string): string | null {
   if (r.offline) return `${computer} is offline. Open the sign-in page here instead.`;
   if (/(^|\n)td-noopen\r?(\n|$)/.test(r.output)) return `${computer} has no default browser set (xdg-open is missing). Open the sign-in page here instead.`;
-  if (r.error) return `${computer} did not open it: ${r.error.slice(0, 200)}`;
+  if (r.error) return `${computer} did not open it: ${clip(r.error, 200)}`;
   if (r.exitCode) return `${computer} did not open it (exit ${r.exitCode}). Open the sign-in page here instead.`;
   return null;
 }

@@ -65,6 +65,11 @@ test('openFailure: offline, no xdg-open, an error, an exit code, else none', () 
   assert.equal(openFailure({ exitCode: 0, output: '' }, 'pc'), null);
 });
 
+test('openFailure keeps a long error whole at 200 characters', () => {
+  const err = `${'x'.repeat(199)}\u{1F600}tail`;
+  assert.equal(openFailure({ exitCode: null, output: '', error: err }, 'pc'), `pc did not open it: ${'x'.repeat(199)}`);
+});
+
 test('each provider names its own fixed question on the computer', () => {
   assert.ok(isSignInProvider('codex') && isSignInProvider('openrouter') && !isSignInProvider('claude') && !isSignInProvider(1));
   const { PURPOSES } = createRequire(import.meta.url)('../electron/computeragent.cjs') as { PURPOSES: Record<string, string> };
