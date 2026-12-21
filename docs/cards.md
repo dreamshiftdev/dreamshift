@@ -28,21 +28,27 @@ used 2, 1 and 2 times; only 21 % of to-dos get ticked while open to-dos blocked 
 On the web and in the desktop app a chat is **one continuous stream**: everything shows in the chat, in the order it
 happened. There is no pinned dock and no Questions column: the open card is the last thing in the stream. Only past question cards fold (below). Where §1 and §2 below describe a dock, they describe the iPhone only.
 
-- **Past cards** stay where they were in the chat. An older done card folds to the summary's first sentence and the
-  picked step(s) with the note; a click shows it whole (`DoneCard` in `web/Chat.tsx`, `doneAnswers` in `web/dock.ts`). The
-  message that picked the step is not shown again as a bubble. A past question card (so the person sees how they interacted with the cards) folds to the
-  question and how it was answered: the picked option(s) with the note, "You replied below" for a
-  written answer, or "No longer needed · reason". A click shows the whole card with its options, the pick ticked, the
-  note below (`AskCard`; `cardAnswers`/`readAnswer` in `web/dock.ts`). A message that only picked an option is not
-  shown again as a bubble; a written answer stays a message. The iPhone does the same (`FoldedCard`, `PastAnswer`).
+- **Folded cards: one line for every kind.** A past question card, a past done card, a finished decision stack and
+  the open card folded at the end of the chat all show as the same line: the kind's icon (question, ✓ done, sparkle for
+  "Dreamshift suggests", warning, lock for an approval, the list icon for a stack), the question or title on one line,
+  and on the right, muted, what came of it. A click shows the whole card. What the line says is one rule for all apps
+  (`foldLine` in `web/dock.ts`, the `"line"` cases of `web/cardfold.cases.json`, run by the web, the iPhone and Android):
+  the picked option(s) or next step(s) with the person's note ("Frankfurt · Paris · both please"), "You replied below"
+  for a written answer, "No longer needed", "Approved", "Answered by Dreamshift", "Done by itself" for a card its watch
+  answered (the step worked, so no "Command not run" either), the option picked on a proposal (the server keeps it as
+  `chosen` on the card, as the activity row after it says the same), "n to-dos open" on a done card without a picked
+  step; a stack shows its counts; the open card folded at the end shows "Show card". The line is `FoldRow` in
+  `web/DecisionLook.tsx`. Past cards stay where they were in the chat; the message that only picked an option or a step
+  is not shown again as a bubble (`cardAnswers`/`readAnswer`, `doneAnswers` in `web/dock.ts`); a written answer stays a
+  message. Unfolded, a past question card shows its options with the pick ticked and the note below (`AskCard` in
+  `web/Chat.tsx`), a done card its summary, steps and to-dos (`DoneCard`).
 - **Open cards** (the same choice as in §1: the open questions, else a proposal, else the open done card; `web/dock.ts`)
   are the last thing in the stream, right above the reply box, whole: no height limit, no scroll of their own, no fold,
   no handle, no F key (`OpenCards` in `web/Dock.tsx`). Only ever one open card shows: no tabs, no "1 of 2". The number keys and the reply box
   answer it.
 - **Questions and answers** show in the chat like every message: the person's question (tagged "question only"), what
   the agent looked at, then its answer as plain text. An Explain click shows as a short message ("Explain “EU”").
-- **The open card folds once the person sends something while it stays open** (an Explain click, a question the agent only answered on a done card): it becomes one line at the end of the stream ("Done · <first
-  line>", the question, "Dreamshift suggests · …"), and the person's message and the agent's answer show right above it,
+- **The open card folds once the person sends something while it stays open** (an Explain click, a question the agent only answered on a done card): it becomes the fold line at the end of the stream (its icon, the question or the done card's first line, "Show card"), and the person's message and the agent's answer show right above it,
   so the person sees at once that it went out and then the answer. A click on the line (or a number key) shows the card
   whole again, until the next such message folds it again; a new card comes in open. An Explain folds it at once, before
   the service has the click. `sentAfterCard`/`cardFolded` in `web/dock.ts`, `FoldedOpenCard` in `web/Dock.tsx`; the
@@ -107,8 +113,14 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
   says what to do), so a card handed to its own chat never comes back. ← and → only move between the cards.
 - **Typing for a card:** a card has no text field of its own. "Question or instructions" (⌘I, Ctrl+I) and an option's
   "?" point the chat's reply box at the card (a chip above the text says where it goes, × or esc writes a normal message
-  again, `web/cardtarget.ts`). ↵ sends the text as a question on the card (`stack-ask`): the next card shows, this one
-  comes back with the agent's answer. An option or Skip picked while text waits takes it along as the note. Once every
+  again, `web/cardtarget.ts`). ↵ sends the text with `stack-ask`. On the whole card the server reads it first, in any
+  language: the task's small model says QUESTION or DECISION, also for a text with a "?" (an instruction that quotes a
+  question to send, or adds one, is a decision); no reading within 8 s, an error or an unclear word: the server's word
+  rule, where a "?" asks (`stackTextAsks` in `server/cardqaflow.ts`). A decision or an instruction ("Ja,
+  folg deiner Empfehlung") decides the card like Skip with the text as its note (`decided: true` in the reply; the
+  clients go on like after a pick, with Undo, and never wait for this reading: the next card shows at once); a question goes to the agent: the next card shows, this one comes back
+  with the agent's answer. A question on an option ("?") always stays a question. An option or Skip picked while text
+  waits takes it along as the note. Once every
   card is decided, "Question on the stack" does the same for the stack. Older cards with `explain` and `risks` show them
   under the context.
 - **To the agent:** picks go out 5 s after the newest one (`GRACE_MS`), at most 15 s after the oldest waiting one
@@ -145,7 +157,11 @@ the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
 - **To the agent:** the person's text as a message with `explain` (it answers no card, the chat stays where it is, a
   running turn gets it live) and `cardQ {card, stackCard?, q}` on the chat event, plus a note only the agent reads with
   the question id. The chat leaves these messages out (the card shows them).
-- **The answer:** the agent calls `card_answer {question, text, media?}`; the answer shows under the option. A turn that
+- **The answer:** the agent calls `card_answer {question, text, media?}`; the answer shows under the option. On a stack
+  card the same call also says whether the card still fits: `still_fits: true`, or `update` (context, options, question,
+  links, with `why`) or `withdraw` (why) when the agent did or changed something for it; without one of them the call
+  is refused, so a card never keeps offering a draft or a step that is already done (seen 2026-12-21: "Send + start bug
+  chat" after the bug chat had started). A turn that
   ends without one (and without an error) takes the agent's chat text after the question as the answer (`fillFromChat`,
   never Claude Code's own error lines), so a card never waits forever.
 - **Stack order:** a waiting card with an open question goes to the end of the person's queue, after the skipped ones
@@ -171,8 +187,27 @@ Every card that asks the person something has the decision stack's look (web `we
   leaves it open, `sideQuestion`). A pick while text waits for the card takes it as its note.
 - The **centred foot**: Question or instructions (⌘I; "Write your answer" on a card that only wants text) and **Skip**
   (S: the card is answered with "(skipped)"). A next-step offer has no Skip (Not now is its second option); a card with
-  several questions has the stack's foot (Skip, Next / Submit, ← a tile per question →, "Question 2 of 3").
+  several questions has the stack's foot (Skip, Next / Submit, ← a tile per question →) and "2 / 3" in the corner next to the question.
+- **Card buttons** (the foot of every card: question, done, stack, several questions; the passkey card's Approve)
+  are the platform's own, the same everywhere on that platform, and only the order (the main action first) is shared:
+  - web and desktop app: the design system's `Button` (36 px, outline; the one main action `primary`), in one centred
+    row, with its key in the button.
+  - iPhone and iPad: the system's `.bordered` capsule in the regular size, the one main action `.borderedProminent`
+    (ink), medium weight (`cardFoot` / `CardFootLabel` / `CardFootGrid` in `Parts.swift`). Two side by side (the same
+    width when each fits in half), a third below them across the width (Start · Archive, then Question or
+    instructions); a pair that does not fit side by side (large text) takes a row each.
+  - Android: Material 3, the main action a filled `Button`, every other one an `OutlinedButton`, icons in the standard
+    18 dp (`CardButton` / `CardFootRow` in `DecisionLook.kt`), laid out two by two across the card like the iPhone's.
+  - Reminder and link chips belong to the content and sit above the foot's line (Android: `AssistChip`).
 - Proposals have no foot (Dreamshift asks, not the agent): every choice is a row, no ⋯ menu.
+- A **form** (`fields`) is a list of rows too, one per field: the label, the field itself to type into (one line, several
+  lines for `kind: "long"`) and the mic (voice dictation) on its right, a check once it has a value. The chat's reply box
+  stays below and writes to the same value ("Field 2 of 2 · Code from the SMS"), so a form can also be answered in one
+  prompt; it points at the first empty field when the card comes in. The first empty field takes the focus when the
+  card comes in, but only while the person is not typing somewhere else (`isTyping`), so a card never steals keys. ↵ in a
+  one-line field keeps the value and moves on; a long field takes ↵ as a new line (⌘↵ sends). Without options the
+  card sends after the last field (and with its Send row, ⌘↵); with options a pick sends the values along, also the
+  text still in the reply box for the field.
 
 ## 1. The dock
 
@@ -188,7 +223,8 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
   newest, then the next after an answer.
 - **iPhone: the dock sits between the chat and the reply box** (`ios/Dreamshift/Dock.swift`). It is as tall as its card, up to right below the navigation bar, and scrolls inside when the card is longer. The ↓ in the card's head folds the dock to one line ("Needs you · <question>", "Done · <summary>"); the ↑ on that line opens it again. A new card comes in open. The question's context and the Done summary always show whole.
 - Answered and closed cards leave the dock. In the chat they stay where they were, folded to the question and the
-  pick with the note (or "You replied below", or "No longer needed · reason"); a tap unfolds them.
+  pick with the note on the right (or "You replied below", "No longer needed"), the one fold line of every app; a tap
+  unfolds them.
 - **The reply box answers the open card** (send its `askId`), also with a side question (see "One open card").
 
 ### Question card in the dock
@@ -201,13 +237,16 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
   a passkey card, a card with `fields` or pages (there ⌘↵ sends those), nor while the reply box holds text.
 - **Option + note** (off: a pick never takes the reply box's text; it stays until it is sent or deleted. The server still reads `note`): when the reply box had text, the options read "EU + note"; a click sends `{ text: reply, note }`
   and empties the box. Without text a click sends the reply alone.
-- `multi: true`: checkboxes next to the options and "Send N" (⇧1–9, ⇧↵ on the web), as before.
-- **Explain**: a "?" next to every option and next step (web: shows on hover or focus, always on touch screens; also ⌥1–9; iPhone: always visible, also long-press). On a question card it points the reply box at the option (see "One look for every card"); the done card still opens its own field until it gets the same look.
+- `multi: true`: checkboxes next to the options and "Send N" (⇧1–9, ⇧↵ on the web), as before. Send is under the options from the start, greyed out until the first tick (web, iPhone, Android): the first tick never adds a row and moves the options, so a quick second tap lands on the option it was meant for and never on "Send 1".
+- **Explain**: a "?" next to every option and next step (web: shows on hover or focus, always on touch screens; also ⌥1–9; iPhone: always visible, also long-press). On a question card and a done card it points the reply box at the option or step (see "One look for every card").
 - **No text field inside the card.** A card with `input` (or without options) puts the reply box into answer mode: its
   placeholder becomes the card's placeholder (else "Your answer…"), the web opens and focuses the reply box.
 - Remind options: one row of small bell chips under the options ("🔔 Fri 9:35"), not big buttons.
 - Commands and the server browser are rows of the card's list (see "One look for every card"); links and media stay on the card, compact. Commands run from both clients
-  (`card-command`); secret commands only on the web (they need the terminal).
+  (`card-command`); secret commands only on the web (they need the terminal). Once each command of the card ran (its
+  last run counts, with or without an error), the agent goes on with all results and exit codes: a card without options
+  is answered by that, a card with options stays open for them and the agent only gets the results (`afterCardCommand`
+  in `server/asks.ts`). A failure no longer leaves the card waiting for a rerun.
 - **Several questions** (`more` on ask_user, web/multiask.ts; iPhone `MultiAsk.swift`, Android `MultiAsk.kt`, the same cases in web/multiask.cases.json): one question at a time, radio buttons (or tick boxes with `multi`) and Other, then the decision stack's
   foot: Skip (S), Next / Submit (⌘↵), ← a tile per question → (← and → move too) and "Question 2 of 3". Other's text
   is typed in the reply box ("Your answer · …" chip); ↵ there takes it and moves on. Number keys pick on the shown question. Nothing goes out before Submit; then one message lists each question with its
@@ -278,11 +317,17 @@ cannot sign itself; the page opens in a window of its own on the device the pers
 
 ### Done card in the dock
 
-- Head "✓ Done" (iPhone; the web has no head line). Summary clamped to 3 lines with "more".
+- The decision look ("One look for every card"): the tag "✓ Done", the summary (clamped to 3 lines with "more").
 - To-dos as a checklist (tick = `todo`). They never block anything.
-- The next steps as one list, like the classic cards: each a full-width row with its description (a step that starts
-  a new chat has the tag "New chat" and leaves this chat open: Archive stays its own click), the first one dark (the recommendation), a "?" next to each; with two or more, boxes to tick several
-  and "Send n together". **Archive** below (E on the web), dark when there are no next steps; on the web in one foot row with the reminders and links.
+- The next steps as one box of rows, like a decision's options: key 1–9 on the left, label and description (a step that
+  starts a new chat has the tag "New chat" and leaves this chat open: Archive stays its own click), a box on the right
+  to tick several, a "?" next to each. A row starts its step at once; "?" points the reply box at the step ("Question on
+  next step n · label"), the agent answers inside the card. No row is dark: the foot's first button is the main action.
+- The centred foot: **Start n steps** (⌘↵; the ticked ones, with nothing ticked "Start: <the first step's label>"
+  starts the first, recommended one; with two or more steps that row has the tag "Recommended", like a stack card's
+  first option), **Archive** (E; dark when there are no next steps) and **Question or instructions** (⌘I). The text
+  typed for the card starts the ticked steps as their note; with nothing ticked it goes out as a normal message (a
+  target's `send` answers `"message"`, `web/cardtarget.ts`). Only reminders: "Remind me …" is the first button.
 - Remind steps: bell chips. Links: chips.
 - A done card comes only when the work is shipped (Archive is on it): a question answered, a decision to build
   nothing, or the change merged and live. `report_done` refuses while a GitHub PR it names is still open
@@ -424,4 +469,4 @@ on." and the row keeps the gauge with "No model". The web opens ⇧A; the phone 
 
 ### Decision stack on the web
 
-`web/Stack.tsx` draws the stack's waiting card as the last thing in the chat (`OpenCards` in `Dock.tsx`, when no question card is open; `dockOf` in `web/dock.ts` picks it with `openStackOf`). Under the options, centred and the same on the web, the iPhone and Android: the two fixed actions "Question or instructions" (⌘I) and Skip (S) in the app's normal buttons (a decided card shows "Change answer" instead of Skip; once every card is decided only "Question on the stack"); then ← (36 px), one 28 px tile per card and → (the tiles: the number while it waits, grey once decided, yellow "…" while it runs, green ✓ done, red ! failed, a blue frame when it came back or waits for an answer, a black frame for the card on screen; a click shows that card, many tiles scroll sideways); then one status line ("Card 2 of 5 · 3 wait · 1 running"), with "Sends in 4 s" and Send now (⇧↵) while picks wait out their 5 s. Keys: 1–9 pick (the server checks `rev`), ⌘↵ the first option, ⌥1–9 a question on an option, → the next card and ← the previous one (including decided cards, wrapping at both ends), Z undoes the last pick (`record` in `web/undo.ts`), esc on a decided card goes back to the next open one. There is no Explain, no overview and no text field on the card: every text goes into the reply box. Skip moves a waiting card to the end of the queue used after a pick. The focused side-panel tabs keep their arrow navigation. Where the stack was put up, the chat shows one line with the counts (`StackRow`), a click shows every card with its answer and opens each in full. The order rules are `web/stack.ts`, with the cases in `web/stack.cases.json` that the phone apps run too.
+`web/Stack.tsx` draws the stack's waiting card as the last thing in the chat (`OpenCards` in `Dock.tsx`, when no question card is open; `dockOf` in `web/dock.ts` picks it with `openStackOf`). Under the options, centred and the same on the web, the iPhone and Android: the two fixed actions "Question or instructions" (⌘I) and Skip (S) in the app's normal buttons (a decided card shows "Change answer" instead of Skip; once every card is decided only "Question on the stack"); then ← (36 px), one 28 px tile per card and → (the tiles: the number while it waits, grey once decided, yellow "…" while it runs, green ✓ done, red ! failed, a blue frame when it came back or waits for an answer, a black frame for the card on screen; a click shows that card, many tiles scroll sideways). The count sits in the card's top right corner next to its ×: "2 / 5" (its tooltip says "Card 2 of 5 · 3 wait · 1 running"), or "Sends in 4 s" and Send now (⇧↵) while picks wait out their 5 s. Keys: 1–9 pick (the server checks `rev`), ⌘↵ the first option, ⌥1–9 a question on an option, → the next card and ← the previous one (including decided cards, wrapping at both ends), Z undoes the last pick (`record` in `web/undo.ts`), esc on a decided card goes back to the next open one. There is no Explain, no overview and no text field on the card: every text goes into the reply box. Skip moves a waiting card to the end of the queue used after a pick. The focused side-panel tabs keep their arrow navigation. Where the stack was put up, the chat shows one line with the counts (`StackRow`), a click shows every card with its answer and opens each in full. The order rules are `web/stack.ts`, with the cases in `web/stack.cases.json` that the phone apps run too.

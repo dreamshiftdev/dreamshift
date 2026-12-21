@@ -84,6 +84,7 @@ test("matchSnippets: accents do not count, in the name, the subject and the text
 test("addRecipients: each address once, the field's own first", () => {
   assert.equal(addRecipients("", "Ana <ana@example.com>"), "Ana <ana@example.com>");
   assert.equal(addRecipients("ana@example.com, ", "Ana <ana@example.com>, bo@example.com"), "ana@example.com, bo@example.com");
+  assert.equal(addRecipients("ana@example.com; ", "bo@example.com"), "ana@example.com, bo@example.com");
   assert.equal(addRecipients("x@example.com", undefined), "x@example.com");
 });
 
@@ -93,7 +94,7 @@ test("insertAt: replaces the typed ';name' and puts the cursor after the text", 
 
 test("cleanSnippet: a name and some text; too long is refused, never cut; no line breaks in headers", () => {
   assert.deepEqual(cleanSnippet({ name: "  Thanks  ", body: "Thank you\r\n" }, "s1", 5), { snippet: { id: "s1", name: "Thanks", body: "Thank you\n", at: 5 } });
-  assert.deepEqual(cleanSnippet({ name: "x", body: "y", subject: "a\nb", to: "a@example.com,\n", cc: "", bcc: " " }, "s2", 1), { snippet: { id: "s2", name: "x", body: "y", subject: "a b", to: "a@example.com", at: 1 } });
+  assert.deepEqual(cleanSnippet({ name: "x", body: "y", subject: "a\nb", to: "a@example.com,\n", cc: "b@example.com; ", bcc: " " }, "s2", 1), { snippet: { id: "s2", name: "x", body: "y", subject: "a b", to: "a@example.com", cc: "b@example.com", at: 1 } });
   assert.match((cleanSnippet({ body: "x" }, "s") as { error: string }).error, /name/);
   assert.match((cleanSnippet({ name: "x" }, "s") as { error: string }).error, /no text/);
   assert.match((cleanSnippet({ name: "x", body: "y".repeat(20_001) }, "s") as { error: string }).error, /too long/);
@@ -172,4 +173,14 @@ test("firstNameOf: names starting like titles and bare titles (#3803)", () => {
     ['"Dra." <info@example.com>', ""],
     ['"Sig.ra" <laura.bianchi@example.com>', "Laura"],
   ]) assert.equal(firstNameOf(who), first, who);
+});
+test("snippet fields may use names inherited by ordinary JavaScript objects", () => {
+  const result = fillSnippet({ body: "{constructor} for {name}", subject: "{constructor}" }, { name: "Ana" });
+  assert.deepEqual(result, { body: "{constructor} for Ana", subject: "{constructor}", fields: ["constructor"] });
+});
+
+test("snippet names preserve an escaped quote and comma in a recipient's display name", () => {
+  const to = String.raw`"Lima, Ana \"A" <ana@example.com>, bo@example.com`;
+  const { first_name, name } = varsFor(to, "");
+  assert.deepEqual({ first_name, name }, { first_name: "Ana", name: 'Ana "A Lima' });
 });

@@ -324,8 +324,25 @@ struct CardTarget {
     let label: String
     /// "<stack>:<card>" (or "<stack>:" for the whole stack), so another card on screen drops the target.
     let card: String
-    /// Sends the typed text; false keeps it in the reply box (the card shows why).
-    let send: @MainActor (String) async -> Bool
+    /// A form's field the text goes to (a question card's `fields`, CardForm in Dock.swift).
+    var field: Int? = nil
+    /// This target: a send that points the box at the next field must not lose the new target (the reply box only
+    /// takes away the one it sent to).
+    var token = UUID()
+    /// Sends the typed text: `.kept` keeps it in the reply box (the card shows why); `.message`: the card takes nothing,
+    /// the text goes out as a plain message (a done card's question or instructions with no step ticked; web
+    /// cardtarget.ts `"message"`).
+    let send: @MainActor (String) async -> CardSent
+}
+
+/// What a card did with the reply box's text (CardTarget.send).
+enum CardSent: Equatable {
+    /// Refused: the text stays in the box.
+    case kept
+    /// The card took it.
+    case taken
+    /// The card took nothing: the reply box sends it as a normal message.
+    case message
 }
 
 /// The stack's card that waits now, the last thing in the chat (web Stack.tsx StackDock). One look for every card: the
@@ -338,7 +355,8 @@ struct StackDockCard: View {
     let pick: (StackCard, Int, String?, [Int]) async throws -> StackPickOutcome
     let undo: (StackCard) async throws -> String
     /// A question on a card (the text; the option's index, nil for the whole card): the agent answers into the card.
-    let ask: (StackCard, String, Int?) async throws -> Void
+    /// True: the server read the text as instructions and decided the card with it (like a pick).
+    let ask: (StackCard, String, Int?) async throws -> Bool
     /// Flush queued picks inside the 5 s grace window immediately (`stack-flush`).
     var flush: () async throws -> Void = {}
     /// Close the stack without deciding the rest (optimistic: leaves the dock at once, rolls back on refusal).
@@ -433,10 +451,13 @@ struct StackDockCard: View {
         .onAppear { pinShown() }
     }
 
+    /// The title, and in the corner where the person is ("4 / 14"; the full status is its VoiceOver label) or, while
+    /// decisions wait to go out, when they go with Send now; then ×.
     private var header: some View {
         HStack(spacing: 8) {
             Text(event.title ?? tr("Decisions")).font(.subheadline.weight(.semibold)).lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            corner
             if inFlight.isEmpty {
                 Button { close() } label: {
                     Image(systemName: "xmark")
@@ -535,29 +556,27 @@ struct StackDockCard: View {
     /// Centred under the card: the actions, the tiles between ← and →, and one line of status.
     private var foot: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Button(monitorMode ? tr("Question on the stack") : tr("Question or instructions")) { openTarget(nil) }
-                    .buttonStyle(.bordered)
+            CardFootGrid(line: false) {
+                Button { openTarget(nil) } label: { CardFootLabel(monitorMode ? tr("Question on the stack") : tr("Question or instructions")) }
+                    .cardFoot()
                     .accessibilityAddTraits(target == key(shownId) ? .isSelected : [])
                     .accessibilityHint(tr("Type it in the reply box; an option or Skip takes it along"))
                 if !monitorMode, let c = card, Stacks.waiting(c) {
-                    Button(tr("Skip")) { skip() }
-                        .buttonStyle(.bordered)
+                    Button { skip() } label: { CardFootLabel(tr("Skip")) }
+                        .cardFoot()
                         .disabled(inFlight.contains(c.id))
                 }
                 if decidedView, let c = card, let kind = Stacks.undoKind(c) {
-                    Button(kind == "undo" ? tr("Change answer") : tr("Ask to undo")) { Task { _ = await takeBack(c) } }
-                        .buttonStyle(.bordered)
+                    Button { Task { _ = await takeBack(c) } } label: { CardFootLabel(kind == "undo" ? tr("Change answer") : tr("Ask to undo")) }
+                        .cardFoot()
                         .disabled(undoing == c.id || Stacks.decisionPhase(c, inFlight: inFlight) == "saving")
                 }
             }
-            .font(.subheadline.weight(.semibold))
             HStack(spacing: 4) {
                 navButton("chevron.left", label: tr("Previous card")) { navigate(-1) }
                 tiles
                 navButton("chevron.right", label: tr("Next card")) { navigate(1) }
             }
-            statusRow
         }
         .frame(maxWidth: .infinity)
     }
@@ -642,11 +661,26 @@ struct StackDockCard: View {
         return parts.joined(separator: " · ")
     }
 
-    /// The status line, and while decisions wait out their 5 s: when they go, with Send now. Its own view with its own
-    /// clock (`StackStatusRow`): ticking here redrew the whole card 4 times a second for the 5 s after each pick.
-    private var statusRow: some View {
-        StackStatusRow(line: statusLine, dueAt: dueAt, sending: !unsent.isEmpty, flushing: flushing,
-                       busy: flushing || !inFlight.isEmpty, sendNow: { flushNow() })
+    /// The head's corner: "4 / 14" (or All decided), its VoiceOver label the full status line; while decisions wait out
+    /// their 5 s, when they go and Send now instead.
+    @ViewBuilder private var corner: some View {
+        let busy = flushing || !inFlight.isEmpty
+        if !unsent.isEmpty {
+            StackStatusRow(line: "", dueAt: dueAt, sending: true, flushing: flushing, busy: busy, sendNow: { flushNow() })
+                .fixedSize()
+        } else {
+            Text(countText).font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                .lineLimit(1).fixedSize()
+                .accessibilityLabel(statusLine)
+        }
+    }
+
+    /// "4 / 14", or All decided.
+    private var countText: String {
+        if monitorMode { return tr("All decided") }
+        guard let c = card else { return "" }
+        let p = Stacks.position(cards, c.id)
+        return "\(p.n) / \(p.of)"
     }
 
     private func flushNow() {
@@ -692,8 +726,8 @@ struct StackDockCard: View {
         if monitorMode {
             let all = cards
             setTarget(CardTarget(label: tr("Question on the stack · {title}", ["title": event.title ?? ""]), card: key(nil)) { text in
-                guard let last = all.last(where: { $0.state != "withdrawn" }) else { return false }
-                return await askNow(last, text, nil)
+                guard let last = all.last(where: { $0.state != "withdrawn" }) else { return .kept }
+                return await askNow(last, text, nil) ? .taken : .kept
             })
             return
         }
@@ -704,7 +738,7 @@ struct StackDockCard: View {
         } else {
             label = tr("Question or instructions · {card}", ["card": c.id])
         }
-        setTarget(CardTarget(label: label, card: key(c.id)) { text in await askNow(c, text, k) })
+        setTarget(CardTarget(label: label, card: key(c.id)) { text in await askNow(c, text, k) ? .taken : .kept })
     }
 
     /// A question or instructions on the card or one of its options: it goes to the agent, and the person goes on with
@@ -713,9 +747,43 @@ struct StackDockCard: View {
         let wasWaiting = Stacks.waiting(c)
         let askedId = c.id
         error = nil
+        // The next card shows at once, before the server answers (it may first let a small model read the text, up to
+        // 8 s; web Stack.tsx `ask`). Text on the whole card without a "?" most likely decides it (Skip with the text as
+        // its note): it shows as decided (saving) meanwhile, like a pick.
+        let whole = wasWaiting && index == nil && card?.id == askedId && !inFlight.contains(askedId)
+        let likelyDecides = whole && !PastAnswer.asksSomething(text)
+        var ahead = pending
+        if likelyDecides {
+            ahead[askedId] = Stacks.PendingPick(option: Stacks.skip, label: tr("Instructions only"), note: text, skip: nil, rev: c.rev, at: Date().timeIntervalSince1970 * 1000)
+        }
+        let next = whole ? Stacks.next(Stacks.applyPendingPicks(rawCards, pending: ahead), skipped: [], from: askedId) : nil
+        let moved = whole && (likelyDecides || (next != nil && next != askedId))
+        if moved {
+            withAnimation(motion) {
+                if likelyDecides {
+                    pending = ahead
+                    inFlight.insert(askedId)
+                }
+                info = likelyDecides ? nil : (askedId, tr("The agent’s reply will appear on the card."))
+                advanceTo(next)
+            }
+        }
+        defer { if likelyDecides { inFlight.remove(askedId) } }
         do {
-            try await ask(c, text, index)
+            let decided = try await ask(c, text, index)
+            if likelyDecides { pending.removeValue(forKey: askedId) }
+            if moved {
+                // A question after all: the card waits again and gets the agent's answer. A "?" read as a decision: no note.
+                if !decided && likelyDecides { info = (askedId, tr("The agent’s reply will appear on the card.")) }
+                if decided && info?.card == askedId { info = nil }
+                return true
+            }
             guard card?.id == askedId else { return true }
+            if decided {
+                info = nil
+                withAnimation(motion) { advanceTo(Stacks.next(cards, skipped: [], from: askedId)) }
+                return true
+            }
             let next = wasWaiting ? Stacks.next(cards, skipped: [], from: askedId) : nil
             if let next, next != askedId {
                 info = (askedId, tr("The agent’s reply will appear on the card."))
@@ -726,7 +794,14 @@ struct StackDockCard: View {
             return true
         } catch {
             Haptics.error()
-            if card?.id == askedId { self.error = error.localizedDescription }
+            if likelyDecides { pending.removeValue(forKey: askedId) }
+            if moved {
+                // Back to the card, and the reply box points at it again: the caller puts the text back there.
+                info = nil
+                withAnimation(motion) { at = askedId }
+                setTarget(CardTarget(label: tr("Question or instructions · {card}", ["card": askedId]), card: key(askedId)) { t in await askNow(c, t, nil) ? .taken : .kept })
+            }
+            if moved || card?.id == askedId { self.error = error.localizedDescription }
             return false
         }
     }
@@ -838,7 +913,7 @@ struct StackStatusRow: View {
     var body: some View {
         let sec = Stacks.graceCountdownSec(dueAt, now: now)
         HStack(spacing: 6) {
-            Text(line + (sending && !(flushing || sec <= 0) ? " · " + tr("Sends in {s} s", ["s": sec]) : ""))
+            Text([line, sending && !(flushing || sec <= 0) ? tr("Sends in {s} s", ["s": sec]) : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                 .multilineTextAlignment(.center)
             if sending && (flushing || sec <= 0) {
                 ShimmerText(tr("Sending to the agent…"), font: .caption)
@@ -1014,8 +1089,8 @@ private struct PastStackCard: View {
     }
 }
 
-/// Where the stack stays in the chat once finished or closed: one line with the counts; a tap shows every card and lets
-/// the person inspect each card in full.
+/// Where the stack stays in the chat once finished or closed: one FoldRow with the counts; a tap shows every card and
+/// lets the person inspect each card in full.
 struct StackRow: View {
     let event: ChatEvent
     @State private var open = false
@@ -1024,34 +1099,41 @@ struct StackRow: View {
     private var motion: Animation? { animateLocally ? Motion.tap : nil }
     private var cards: [StackCard] { event.cards ?? [] }
     private var selected: StackCard? { selectedId.flatMap { id in cards.first { $0.id == id } } }
+    private var countsLine: String {
+        Stacks.shownLine(cards) + ((event.closed ?? "").isEmpty ? "" : " · " + (event.closed ?? ""))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(motion) {
-                    if open { selectedId = nil }
-                    open.toggle()
+        if open {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    withAnimation(motion) { selectedId = nil; open = false }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(tr("Decisions") + " · " + (event.title ?? "")).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(countsLine).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                        Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                    }
+                    .contentShape(Rectangle())
                 }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(tr("Decisions") + " · " + (event.title ?? "")).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(Stacks.shownLine(cards) + ((event.closed ?? "").isEmpty ? "" : " · " + (event.closed ?? ""))).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).foregroundStyle(Palette.ink)
-            if open {
+                .buttonStyle(.plain).foregroundStyle(Palette.ink)
+                .accessibilityLabel(tr("Fold the card"))
                 if let card = selected {
                     PastStackCard(cards: cards, card: card, onBack: { selectedId = nil }, onGo: { selectedId = $0 })
                 } else {
                     StackOverview(cards: cards, onGo: { id in withAnimation(motion) { selectedId = id } }, allowWithdrawn: true)
                 }
             }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
+        } else {
+            // Folded: the one row of every folded card (FoldRow), the stack's list icon, its title and the counts.
+            FoldRow(icon: .symbol("list.bullet"), title: tr("Decisions") + " · " + (event.title ?? ""), answer: countsLine) {
+                withAnimation(motion) { open = true }
+            }
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
     }
 }
 

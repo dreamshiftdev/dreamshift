@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AppServerMapper } from './codexturn.ts';
 import {
+  ENGINE_MISSING,
   acpFailure,
   claudeAssistantFailure,
   claudeResultFailure,
@@ -60,6 +61,10 @@ test('failureFromText: the known words only, everything else unknown', () => {
   assert.equal(kind('Claude Code is not installed here, so the agent cannot start. Install it (curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'), 'setup');
   assert.equal(kind('Unable to locate Codex CLI binaries for aarch64-unknown-linux-musl.'), 'setup');
   assert.equal(kind('Claude Code returned an error result: No conversation found with session ID: a0cfcb56-d0cb-42aa-a1c4-5fa8d64b2816'), 'session');
+  assert.equal(kind('session 01a29133-c344-7ac1-b3e9-6c3ad8ef563d is archived. Run `codex unarchive 01a29133-c344-7ac1-b3e9-6c3ad8ef563d` to unarchive it first.'), 'session');
+  assert.equal(kind('no rollout found for thread id 019b0000-0000-7000-8000-00000000abcd'), 'session');
+  assert.equal(kind('Invalid request: unknown variant `no-such-mode`, expected one of `read-only`, `workspace-write`, `danger-full-access`'), 'unknown', 'a bad request is no lost thread');
+  assert.equal(kind('invalid session id: invalid character: expected an optional prefix of `urn:uuid:` followed by [0-9a-fA-F-], found `n` at 1'), 'unknown');
   assert.equal(kind('Google Antigravity stopped answering: nothing came from it for 30 minutes, so Dreamshift ended the turn'), 'transient');
   assert.equal(kind('API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'), 'transient');
   assert.equal(kind('UNAVAILABLE (code 503): The service is currently unavailable.'), 'transient');
@@ -149,6 +154,28 @@ test('ACP: the JSON-RPC code decides; -32603 and errors without a code by their 
   assert.equal(acpFailure({ message: 'Antigravity ended (exit 1)' }).kind, 'unknown');
 });
 
+test('structured signals that replaced word patterns give the same kind', () => {
+  // A Codex steer into a compact turn: its words ("cannot steer a compact turn") never matched the old pattern; the
+  // turn error in the answer's data says it (codexturn.ts isPermanentCodexSteerError).
+  assert.equal(codexFailure({ activeTurnNotSteerable: { turnKind: 'compact' } }, 'cannot steer a compact turn')?.kind, 'session');
+  assert.equal(codexFailure({ activeTurnNotSteerable: { turnKind: 'compact' } }, '')?.code, 'activeTurnNotSteerable');
+  // Codex's sign-in, without the words CODEX_SIGNED_OUT looks for.
+  assert.equal(codexFailure('unauthorized', 'Your session ended.')?.kind, 'auth');
+  assert.equal(codexFailure({ responseStreamConnectionFailed: { httpStatusCode: 401 } }, 'stream failed')?.kind, 'auth');
+  // An ACP agent's sign-in by its code alone (acpprobe.ts read "-32000" in the words before).
+  assert.equal(acpFailure({ message: 'Request failed', code: -32000 }).kind, 'auth');
+  // The one pattern for an agent's sign-in words (agy, the ACP agents, the probe) where no code says it.
+  for (const words of ['Authentication required', 'auth required', 'Not logged in', 'not signed in', 'Please sign in', 'log in to continue', 'login required', 'Unauthorized', 'no credentials found']) {
+    assert.equal(acpFailure({ message: words }).kind, 'auth', words);
+    assert.equal(acpFailure({ message: words, code: -32603 }).kind, 'auth', `${words} (-32603)`);
+  }
+  // goose before `goose configure`: no provider yet, a setup it needs like a sign-in (#5786).
+  const goose = 'Internal error: Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER';
+  assert.equal(acpFailure({ message: goose, code: -32603 }).kind, 'auth');
+  assert.equal(acpFailure({ message: 'Internal error: Configuration value not found: GOOSE_MODEL', code: -32603 }).kind, 'auth');
+  assert.equal(acpFailure({ message: 'Internal error: Configuration value not found: GOOSE_TEMPERATURE', code: -32603 }).kind, 'unknown');
+});
+
 test('own loop: the HTTP status, a 429 a pause unless its body says the credits or the budget are gone', () => {
   const kind = (status: number, body = '{"error":{"message":"x"}}') => httpFailure(status, body).kind;
   assert.equal(kind(401), 'auth');
@@ -165,4 +192,17 @@ test('own loop: the HTTP status, a 429 a pause unless its body says the credits 
   assert.equal(retryAfterMs(new Date(Date.UTC(2030, 0, 1, 0, 1)).toUTCString(), Date.UTC(2030, 0, 1)), 60_000);
   assert.equal(retryAfterMs(null), undefined);
   assert.equal(retryAfterMs('soon'), undefined);
+});
+
+test('an engine that is missing or too old, and a setup start without a model, read in German, Spanish and French (#5763)', async () => {
+  const { serverText, setLang } = await import('../web/i18n.ts');
+  const texts = [...ENGINE_MISSING.map(([, t]) => t), 'Connect a model first: then your agent finishes the setup with you.'];
+  for (const lang of ['de', 'es', 'fr'] as const) {
+    setLang(lang);
+    try {
+      for (const t of texts) assert.notEqual(serverText(t), t, `${lang}: ${t}`);
+    } finally {
+      setLang('en');
+    }
+  }
 });

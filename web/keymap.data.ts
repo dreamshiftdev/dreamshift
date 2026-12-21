@@ -65,6 +65,7 @@ const PROJECT = 'body[data-page="project"]';
 const TODOS = '.issues-pg'; // the To-dos page, also beside a task (⇧J)
 const DISPLAY = '.is-display'; // Display options on To-dos
 const LOGINS = 'body[data-settings="logins"]'; // Connectors with several people
+const CONNECTORS = 'body[data-settings="connectors"]'; // Connectors of one person (this computer)
 const CREATING = 'body[data-creating]';
 const COMPOSER = '.composer'; // a task's reply box
 const STACK = '.stack-card'; // the decision stack
@@ -182,8 +183,10 @@ export const KEYMAP: KeyAction[] = [
   // ---------- Connectors (several people) ----------
   { id: 'connectors.reload', group: 'Connectors', label: 'Read again', keys: ['R'], where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.search', group: 'Connectors', label: 'Search the catalog', keys: ['/'], where: LOGINS, when: 'multiplayer' },
+  { id: 'connectors.search-own', group: 'Connectors', label: 'Search the catalog', keys: ['/'], where: CONNECTORS },
   { id: 'connectors.folders', group: 'Connectors', label: 'Per folder', keys: ['F'], where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.level', group: 'Connectors', label: 'Level of the row under the pointer (else the first): Fills at once, Asks you, Never for agents', keys: ['L'], where: LOGINS, when: 'multiplayer' },
+  { id: 'connectors.rename', group: 'Connectors', label: 'Rename the row under the pointer (else the first): its account name, like work', keys: ['N'], where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.level-fill', group: 'Connectors', label: 'Fills at once', keys: ['1'], note: 'level open', where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.level-ask', group: 'Connectors', label: 'Asks you', keys: ['2'], note: 'level open', where: LOGINS, when: 'multiplayer' },
   { id: 'connectors.level-never', group: 'Connectors', label: 'Never for agents', keys: ['3'], note: 'level open', where: LOGINS, when: 'multiplayer' },
@@ -327,7 +330,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'taskdesk.browser-downloads', group: 'Dreamshift', label: 'Server browser: downloaded files', keys: ['⇧⌘J'], where: BROWSER, when: 'server' },
   { id: 'taskdesk.browser-pick', group: 'Dreamshift', label: 'Server browser: pick an element', keys: ['⇧⌘C'], where: BROWSER, when: 'server' },
   { id: 'taskdesk.report', group: 'Dreamshift', label: 'Report a bug or share an idea with the Dreamshift team', keys: ['⇧Q'] },
-  { id: 'taskdesk.setup', group: 'Dreamshift', label: 'Setup chat', keys: ['⇧S'] },
+  { id: 'taskdesk.setup', group: 'Dreamshift', label: 'Setup chat (in it: show or hide the checklist)', keys: ['⇧S'] },
   { id: 'taskdesk.update', group: 'Dreamshift', label: 'Update Dreamshift', keys: ['⇧U'], feature: 'update' },
   { id: 'taskdesk.awake', group: 'Dreamshift', label: 'Keep awake', keys: ['⇧W'], feature: 'awake' },
   { id: 'taskdesk.escape', group: 'Dreamshift', label: 'Leave a field, close dialogs', keys: ['esc'], inText: true },
@@ -342,10 +345,10 @@ export const KEYMAP: KeyAction[] = [
   { id: 'settings.usage-month-before', group: 'Settings pages', label: 'Month before', keys: ['←'], note: 'AI cost, month', where: USAGE },
   { id: 'settings.usage-month-after', group: 'Settings pages', label: 'Month after', keys: ['→'], note: 'AI cost, month', where: USAGE },
   { id: 'settings.usage-this-month', group: 'Settings pages', label: 'Back to this month', keys: ['T'], note: 'AI cost, month', where: USAGE },
-  { id: 'settings.provider-add', group: 'Settings pages', label: 'Add a provider or coding agent: step by step, then sign in', keys: ['A'], note: 'AI providers', where: ACCOUNTS },
+  { id: 'settings.provider-add', group: 'Settings pages', label: 'Add a provider or agent: step by step, then sign in', keys: ['A'], note: 'AI providers', where: ACCOUNTS },
   { id: 'settings.provider-add-account', group: 'Settings pages', label: 'Add an account (Claude, Codex, Antigravity): in ⇧A to the section under the keyboard', keys: ['N'], note: 'AI providers', where: ACCOUNTS },
   { id: 'settings.wizard-search', group: 'Settings pages', label: 'Search providers and agents', keys: ['/'], note: 'Add a provider', where: WIZARD },
-  { id: 'settings.wizard-more', group: 'Settings pages', label: 'Show more: every coding agent (ACP)', keys: ['M'], note: 'Add a provider', where: WIZARD },
+  { id: 'settings.wizard-more', group: 'Settings pages', label: 'Show more: every agent (ACP)', keys: ['M'], note: 'Add a provider', where: WIZARD },
   { id: 'settings.wizard-pick', group: 'Settings pages', label: 'Pick a provider; on Sign in: a sign-in method', keys: [], fixed: '1 – 9', note: 'Add a provider' },
   { id: 'settings.wizard-next', group: 'Settings pages', label: 'Next step, start the sign-in, save the key', keys: ['↵'], note: 'Add a provider', where: WIZARD, inText: true },
   { id: 'settings.wizard-docs', group: 'Settings pages', label: "Open the provider's docs", keys: ['D'], note: 'Add a provider, Sign in', where: WIZARD },

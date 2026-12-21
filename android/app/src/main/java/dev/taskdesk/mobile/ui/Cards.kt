@@ -5,7 +5,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
@@ -57,12 +56,22 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import dev.taskdesk.mobile.MultiAsk
+import dev.taskdesk.mobile.CardParts
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import dev.taskdesk.mobile.api.ChatEvent
+import dev.taskdesk.mobile.Recorder
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
 
 /** What the open card can do (Store's actions for the open task). */
 class CardActions(
@@ -85,7 +94,7 @@ class CardActions(
     val stackPick: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, option: Int, note: String?, skip: List<Int>, done: (dev.taskdesk.mobile.Stacks.PickOutcome) -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     val stackUndo: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, done: (String?, String?) -> Unit) -> Unit = { _, _, _ -> },
     /** A question on a stack card (`index` null: the whole card); `done` receives `(ok, error)`. */
-    val stackAsk: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean, String?) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    val stackAsk: (stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean, String?, Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
     /** Flush queued picks inside the 5 s grace window immediately (`stack-flush`). */
     val stackFlush: (stack: ChatEvent, done: (Boolean, String?) -> Unit) -> Unit = { _, _ -> },
     /** Close a decision stack without deciding the rest (optimistic, rolls back on refusal). */
@@ -99,23 +108,23 @@ class CardActions(
     val pickNote: (ChatEvent, List<Int>, String) -> Unit = { card, indices, _ -> pick(card, indices) },
     /** Skip on a question card: the agent goes on without an answer; the reply box's text for the card goes along. */
     val skip: (ChatEvent, String) -> Unit = { _, _ -> },
+    /** A form field's microphone: the recording as text (like the reply box's Text button), which goes into that field. */
+    val dictate: (ByteArray, (String) -> Unit) -> Unit = { _, _ -> },
+    /** Next steps of a done card started with the reply box's text as their note (web onNextMany's note). */
+    val nextNote: (ChatEvent, List<Int>, String) -> Unit = { card, indices, _ -> next(card, indices) },
 )
 
 /** The open card folded to one line (Cards.cardFolded): the person sent something while it stays open, so their
- *  message and the agent's answer show right above it. A tap shows the whole card (iPhone DockLine, web FoldedOpenCard). */
+ *  message and the agent's answer show right above it. The one fold row of every card (FoldRow): the card's icon and
+ *  title, "Show card" on the right; a tap shows the whole card (iPhone FoldedCard, web FoldedOpenCard). */
 @Composable
-fun FoldedOpenCard(text: String, onOpen: () -> Unit) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(p.surface, RoundedCornerShape(14.dp)).border(1.dp, p.line, RoundedCornerShape(14.dp))
-            .clickable(onClickLabel = tr("Show the whole card"), onClick = onOpen).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Dot(DotTone.accent)
-        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Icon(Icons.Filled.KeyboardArrowUp, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row))
+fun FoldedOpenCard(card: ChatEvent, onOpen: () -> Unit) {
+    if (card.kind == "stack") {
+        FoldRow(STACK_ICON, tr("Decisions") + " · " + Cards.noMarks(card.title.orEmpty()), tr("Show card"), onOpen, accent = true)
+        return
     }
+    val line = Cards.foldLine(card)
+    FoldRow(foldIcon(line.icon), line.title.ifEmpty { if (card.kind == "done") tr("Done") else "" }, tr("Show card"), onOpen, ok = line.icon == "done", accent = true)
 }
 
 /** The raised card of the Mac app (Theme.swift raisedCard) with its head. */
@@ -193,7 +202,70 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
         if (l.target()?.card != key) return ""
         return l.takeDraft().also { l.clear(key) }
     }
-    fun send(indices: List<Int>) = a.pickNote(card, indices, takeNote())
+    // The form (ask_user `fields`): its values live here, not in the form, so a pick sends them too (replyWithFields).
+    // What was typed stays as a draft of this card on this device (Drafts.cardFields): leaving the task never loses it.
+    val fields = card.fields.orEmpty()
+    val labels = fields.map { it.label }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var values by rememberSaveable(card.id) {
+        mutableStateOf(dev.taskdesk.mobile.Drafts.cardFields(ctx, card.id)?.takeIf { it.size == fields.size } ?: fields.map { it.value.orEmpty() })
+    }
+    LaunchedEffect(card.id, values) { if (fields.isNotEmpty()) dev.taskdesk.mobile.Drafts.setCardFields(ctx, card.id, values.takeIf { v -> v.any { it.isNotBlank() } }) }
+    val hasOptions = choices.isNotEmpty()
+    // The form field that takes the keyboard next (a field's Enter moves on); null: none asked.
+    var focusField by remember(card.id) { mutableStateOf<Int?>(null) }
+    fun withFields(reply: String) = CardParts.replyWithFields(labels, values, reply)
+    /** Sends the form: one "label: value" line per field. */
+    fun sendForm(all: List<String> = values) {
+        if (all.none { it.isNotBlank() }) return
+        link?.clear(key)
+        a.answer(card, CardParts.fieldsReply(labels, all))
+    }
+    /** Points the reply box at field `i` ("Field 2 of 2 · Code"): its text becomes that field's value and the box moves
+     *  on to the next empty field (else the next one); after the last one a card without options sends the form.
+     *  `focus`: a tap on the row, which also puts the field's value into the box to edit. */
+    fun point(i: Int, focus: Boolean) {
+        val l = link ?: return
+        val t = CardTarget(tr("Field {n} of {of} · {label}", "n" to i + 1, "of" to fields.size, "label" to fields[i].label), key, field = i) { text, done ->
+            val all = values.mapIndexed { k, x -> if (k == i) text else x }
+            values = all
+            val next = all.indices.firstOrNull { it > i && all[it].isBlank() }
+            when {
+                next != null -> point(next, true)
+                i + 1 < fields.size -> point(i + 1, true)
+                !hasOptions -> sendForm(all)
+            }
+            done(true)
+        }
+        if (focus) { l.set(t); l.putDraft(values.getOrElse(i) { "" }) } else l.point(t)
+    }
+    // The reply box points at the first empty field once the card is there, without taking the focus.
+    LaunchedEffect(card.id, link != null) {
+        if (fields.isEmpty() || link == null) return@LaunchedEffect
+        val first = values.indexOfFirst { it.isBlank() }
+        point(if (first >= 0) first else 0, false)
+        // The first empty field takes the keyboard when the card comes in, but never while the person writes in the reply box.
+        if (link.typing()) return@LaunchedEffect
+        focusField = if (first >= 0) first else 0
+    }
+    /** An option's (or Skip's) reply goes out: while the reply box writes a form field, its text is that field's value
+     *  (not a note) and the values go in front of the reply; else the box's text for this card is the note. */
+    fun out(reply: String, plain: (note: String) -> Unit) {
+        val l = link
+        val t = l?.target()
+        if (l != null && t != null && t.card == key && t.field != null) {
+            val v = l.takeDraft()
+            l.clear(key)
+            val all = values.mapIndexed { k, x -> if (k == t.field && v.isNotEmpty()) v else x }
+            values = all
+            a.answer(card, CardParts.replyWithFields(labels, all, reply))
+            return
+        }
+        val note = takeNote()
+        if (values.any { it.isNotBlank() }) a.answer(card, withFields(reply) + (if (note.isNotEmpty()) "\n\n$note" else ""))
+        else plain(note)
+    }
+    fun send(indices: List<Int>) = out(Cards.combine(indices.map { opts[it].replyText })) { note -> a.pickNote(card, indices, note) }
     // "?" on an option: the reply box asks about it; the agent answers inside the card, nothing is picked.
     fun askOn(i: Int, n: Int, label: String) {
         val l = link ?: return a.explain(card.id, i, null)
@@ -203,13 +275,13 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
     val instructions: (() -> Unit)? = link?.let { l ->
         {
             val label = if (text) tr("Your answer · {q}", "q" to short) else tr("Question or instructions · {card}", "card" to short)
-            l.set(CardTarget(label, key) { t, done -> a.answer(card, t); done(true) })
+            l.set(CardTarget(label, key) { t, done -> a.answer(card, withFields(t)); done(true) })
         }
     }
     // Skip: the agent goes on without an answer (the text in the reply box goes along). A next-step offer
     // (card.canDismissOffer) has no Skip: its second option, Not now, is that.
     val offer = card.offer == true || card.canDismissOffer
-    val skip: (() -> Unit)? = if (paged || offer) null else ({ a.skip(card, takeNote()) })
+    val skip: (() -> Unit)? = if (paged || offer) null else ({ out(Cards.SKIPPED) { note -> a.skip(card, note) } })
     DisposableEffect(card.id) { onDispose { link?.clear(key) } }
     DecisionCard {
         when {
@@ -218,7 +290,24 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
         }
         if (!paged) Markdown(card.question.orEmpty(), card = true)
         card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
-        card.fields?.takeIf { it.isNotEmpty() }?.let { CardForm(card.id, it) { t -> a.answer(card, t) } }
+        if (fields.isNotEmpty()) {
+            val t = link?.target()
+            CardForm(
+                fields, values, at = if (t?.card == key) t.field else null, hasOptions = hasOptions,
+                onRow = { point(it, false) }, onSend = { sendForm() },
+                onValue = { i, text -> values = values.mapIndexed { k, x -> if (k == i) text else x } },
+                onEnter = { i ->
+                    val next = values.indices.firstOrNull { it > i && values[it].isBlank() } ?: (if (i + 1 < fields.size) i + 1 else null)
+                    when {
+                        next != null -> focusField = next
+                        !hasOptions -> sendForm()
+                    }
+                },
+                dictate = a.dictate,
+                focus = focusField, onFocused = { focusField = null }, autoFocus = link?.typing?.invoke() != true,
+                cardId = card.id,
+            )
+        }
         val rows = commands.isNotEmpty() || approval != null || card.browser != null || (!paged && choices.isNotEmpty())
         if (rows) DecisionRows {
             var n = 0
@@ -287,14 +376,18 @@ private fun AskCard(card: ChatEvent, a: CardActions, runSecret: ((Int) -> Unit)?
                 QuestionThread(card.qa, i)
             }
         }
-        if (multi && ticked.isNotEmpty()) Button(onClick = { send(ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Send") else tr("Send {n}", "n" to ticked.size)) }
+        // A multi card's Send is there from the start (greyed out until a tick): the first tick never adds a row and moves
+        // the options, so a quick second tap lands on the option it was meant for, not on Send.
+        if (multi) CardFootRow {
+            CardButton(if (ticked.size <= 1) tr("Send") else tr("Send {n}", "n" to ticked.size), { send(ticked); ticked = emptyList() }, primary = true, icon = Icons.AutoMirrored.Filled.Send, enabled = ticked.isNotEmpty())
+        }
         if (paged) PagedQuestions(card, link) { a.answer(card, it) }
         val reminds = opts.indices.filter { opts[it].isRemind }
         if (reminds.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             reminds.forEach { i ->
                 val o = opts[i]
                 val tag = RemindTimes.preview(o.at, o.atMs) ?: o.label
-                ActionChip(tag, onClick = { a.remindOption(card, i) }, icon = Icons.Filled.Notifications)
+                CardRemindChip(tag, onClick = { a.remindOption(card, i) })
             }
         }
         Links(card, a)
@@ -355,7 +448,7 @@ private fun MacCommandRow(c: dev.taskdesk.mobile.api.Command, onRun: () -> Unit)
         ) {
             Text(if (copied) tr("Copied") else tr("Copy"))
         }
-        if (c.secret != true) TextButton(onClick = onRun) { Text(tr("Run on computer"), fontWeight = FontWeight.SemiBold) }
+        if (c.secret != true) CardButton(tr("Run on computer"), onRun)
     }
 }
 
@@ -410,7 +503,14 @@ private fun PagedQuestions(card: ChatEvent, link: ComposerLink?, send: (String) 
     }
     DisposableEffect(card.id) { onDispose { link?.clear(key) } }
     val multi = page.multi == true
-    Markdown(page.question, card = true)
+    // The question with where the person is in the corner ("2 / 3"), like the decision stack's head.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { Markdown(page.question, card = true) }
+        Text(
+            "${at + 1} / ${pages.size}", style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
+            modifier = Modifier.padding(top = 2.dp).semantics { contentDescription = tr("Question {n} of {of}", "n" to at + 1, "of" to pages.size) },
+        )
+    }
     val otherDesc = st.other?.trim()?.takeIf { it.isNotEmpty() } ?: if (st.other != null) tr("Type it in the reply box below") else null
     DecisionRows {
         @Composable
@@ -433,11 +533,9 @@ private fun PagedQuestions(card: ChatEvent, link: ComposerLink?, send: (String) 
     }
     Column(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         RowLine()
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { next(skip = true) }, enabled = !sent) { Text(tr("Skip")) }
-            Button(onClick = { next(skip = false) }, enabled = MultiAsk.answered(st) && !sent) {
-                Text(if (sent) tr("Sent") else if (last) tr("Submit") else tr("Next##step"))
-            }
+        CardFootRow {
+            CardButton(if (sent) tr("Sent") else if (last) tr("Submit") else tr("Next##step"), { next(skip = false) }, primary = true, enabled = MultiAsk.answered(st) && !sent)
+            CardButton(tr("Skip"), { next(skip = true) }, enabled = !sent)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             IconButton(onClick = { go(at - 1) }, enabled = at > 0, modifier = Modifier.size(36.dp)) { // design-lint: allow 36 dp arrows beside the tiles, the same size on every app
@@ -468,7 +566,6 @@ private fun PagedQuestions(card: ChatEvent, link: ComposerLink?, send: (String) 
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next question"), tint = if (!last) p.inkMuted else p.inkFaint, modifier = Modifier.size(IconSize.row))
             }
         }
-        Text(tr("Question {n} of {of}", "n" to at + 1, "of" to pages.size), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, textAlign = TextAlign.Center)
     }
 }
 
@@ -590,19 +687,45 @@ private fun Links(card: ChatEvent, a: CardActions) {
     }
 }
 
-/** The open done card: the summary, the to-dos, the next steps as one list with boxes (one tap ticks, Go on sends the
- *  ticked ones together), "?" per step, reminders as bell chips, Archive below. */
+/** The open done card in the decision look (web Dock.tsx DockDone): the tag "Done", the summary, the to-dos, the next
+ *  steps as one list of option rows (a tap starts that step at once, the box on the right ticks it, "?" points the
+ *  reply box at it), reminders as bell chips, then the centred foot: Start the ticked steps (else the first), the
+ *  first reminder when there are only reminders, Archive, and Question or instructions (with ticked steps the reply
+ *  box's text starts them as their note; else it goes out as a plain message). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OpenDoneCard(card: ChatEvent, a: CardActions) {
+fun OpenDoneCard(card: ChatEvent, a: CardActions, link: ComposerLink? = null) {
     val p = LocalPalette.current
     val steps = card.nextSteps.orEmpty()
     val s = Cards.doneSteps(steps)
+    val keys = listOfNotNull(s.primary).plus(s.more)
     var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
-    var asking by rememberSaveable(card.id) { mutableStateOf<Int?>(null) }
-    RaisedCard(tr("Done"), strong = true) {
+    val key = card.id + ":"
+    val here = link?.target()?.card == key
+    val keyboard = dev.taskdesk.mobile.PhoneKeys.connected(androidx.compose.ui.platform.LocalContext.current)
+    // "?" on a step: the reply box asks about it; the agent answers inside the card, nothing starts.
+    fun askOn(i: Int, n: Int, label: String) {
+        val l = link ?: return a.explain(card.id, i, null)
+        l.set(CardTarget(tr("Question on next step {n} · {label}", "n" to n, "label" to label), key) { t, done -> a.explain(card.id, i, t); done(true) })
+    }
+    fun start() { if (ticked.isNotEmpty()) { a.next(card, ticked); ticked = emptyList() } else keys.firstOrNull()?.let { a.next(card, listOf(it)) } }
+    // Question or instructions: with ticked steps the text starts them as their note; else it goes out as a message.
+    val instructions: (() -> Unit)? = link?.let { l ->
+        {
+            l.set(CardTarget(tr("Question or instructions · {card}", "card" to tr("Done")), key, asMessage = { ticked.isEmpty() }) { t, done ->
+                a.nextNote(card, ticked, t)
+                ticked = emptyList()
+                done(true)
+            })
+        }
+    }
+    DisposableEffect(card.id) { onDispose { link?.clear(key) } }
+    // With only reminders the first one is the main button, before Archive (an archived task gets no reminder;
+    // web/dock.ts doneSteps `main`).
+    val remindMain = s.primary == null && s.remind.isNotEmpty()
+    DecisionCard {
+        CardTag(tr("Done"), Icons.Filled.Check, TagTone.info)
         Markdown(card.summary.orEmpty(), card = true)
-        Links(card, a)
         if (!card.todos.isNullOrEmpty()) Section(tr("Your to-dos"))
         card.todos.orEmpty().forEachIndexed { i, t ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -610,75 +733,76 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
                 Text(t.text, color = if (t.done == true) p.inkFaint else p.ink, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (s.primary != null) Section(tr("Next steps"))
-        val ordered = listOfNotNull(s.primary).plus(s.more)
-        if (ordered.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp))) {
-                ordered.forEachIndexed { idx, i ->
-                    val st = steps[i]
-                    val on = i in ticked
-                    val first = i == s.primary
-                    if (idx > 0 && !(idx == 1 && ordered.first() == s.primary)) {
-                        Box(Modifier.fillMaxWidth().background(p.line).heightIn(min = 0.5.dp, max = 0.5.dp))
-                    }
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .background(if (first) p.ink else if (on) p.bubble else p.surface)
-                            .clickable { ticked = if (on) ticked - i else (ticked + i).sorted() }
-                            .padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = on,
-                            onCheckedChange = { ticked = if (on) ticked - i else (ticked + i).sorted() },
-                            colors = if (first) androidx.compose.material3.CheckboxDefaults.colors(checkedColor = p.onInk, uncheckedColor = p.onInk.copy(alpha = 0.72f), checkmarkColor = p.ink) else androidx.compose.material3.CheckboxDefaults.colors(),
+        if (keys.isNotEmpty()) DecisionRows {
+            keys.forEachIndexed { k, i ->
+                if (k > 0) RowLine()
+                val st = steps[i]
+                val on = i in ticked
+                fun toggle() { ticked = if (on) ticked - i else (ticked + i).sorted() }
+                DecisionRow(
+                    first = false,
+                    picked = on,
+                    onClick = { a.next(card, listOf(i)) },
+                    leading = if (keyboard && k < 9) ({
+                        Text(
+                            "${k + 1}", style = MaterialTheme.typography.labelSmall, color = p.inkFaint,
+                            modifier = Modifier.padding(start = 8.dp, end = 8.dp).border(0.5.dp, p.line, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
                         )
-                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(recommended(st.label).first, fontWeight = FontWeight.Medium, color = if (first) p.onInk else p.ink, modifier = Modifier.weight(1f, fill = false))
-                                if (first && steps.size > 1) RecommendedTag(onDark = true)
-                            }
-                            st.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkMuted) }
-                            if (st.kind == "new") Text(tr("New chat"), style = MaterialTheme.typography.labelSmall, color = if (first) p.onInk.copy(alpha = 0.72f) else p.inkFaint)
+                    }) else null,
+                    // The first of two or more steps is the recommended one (the foot's Start; the web's dock-rec tag).
+                    end = if ((k == 0 && keys.size > 1 && !RECOMMEND.containsMatchIn(st.label)) || st.kind == "new") ({
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 6.dp)) {
+                            if (k == 0 && keys.size > 1 && !RECOMMEND.containsMatchIn(st.label)) RecommendedTag()
+                            if (st.kind == "new") Text(tr("New chat"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
                         }
-                        IconButton(onClick = { asking = if (asking == i) null else i }) { Icon(Glyphs.Help, tr("Ask about this next step"), tint = if (first) p.onInk.copy(alpha = 0.75f) else p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(IconSize.row)) }
-                    }
-                    if (asking == i) AskField(onSend = { a.explain(card.id, i, it) }, onClose = { asking = null }, placeholder = tr("Your question on this next step. Empty asks for an explanation"), key = card.id + ":" + i)
-                    QuestionThread(card.qa, i)
-                }
+                    }) else null,
+                    trailing = {
+                        // Alternatives (report_done `one_of`): no tick box, a tap starts exactly one (web Dock.tsx DockDone).
+                        if (card.oneOf != true) Checkbox(checked = on, onCheckedChange = { toggle() })
+                        IconButton(onClick = { askOn(i, k + 1, st.label) }) {
+                            Icon(Glyphs.Help, tr("Ask about this next step"), tint = p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(IconSize.row))
+                        }
+                    },
+                ) { RowText(recommended(st.label).first, st.description) }
+                QuestionThread(card.qa, i)
             }
         }
-        // With only reminders the first one is the main button, before Archive (an archived task gets no reminder;
-        // web/dock.ts doneSteps `main`).
-        val remindMain = s.primary == null && s.remind.isNotEmpty()
         val chips = if (remindMain) s.remind.drop(1) else s.remind
         if (chips.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             chips.forEach { i ->
                 val st = steps[i]
-                val tag = RemindTimes.preview(st.at, st.atMs) ?: st.label
-                ActionChip(tag, onClick = { a.remindStep(i) }, icon = Icons.Filled.Notifications)
+                CardRemindChip(RemindTimes.preview(st.at, st.atMs) ?: st.label, onClick = { a.remindStep(i) })
             }
         }
-        // Wrap between buttons first. At large font sizes the reminder itself can grow taller.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ticked.isNotEmpty()) Button(onClick = { a.next(card, ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Go on") else tr("Go on with {n}", "n" to ticked.size)) }
-            if (remindMain) Button(onClick = { a.remindStep(s.remind[0]) }) {
-                Icon(Icons.Filled.Notifications, null, Modifier.size(IconSize.inline))
+        Links(card, a)
+        CardFoot(instructions, null, here = here) {
+            if (keys.isNotEmpty()) {
+                val n = ticked.size
+                // Nothing ticked: the button names the step it starts (web Dock.tsx DockDone), not "step 1".
+                CardButton(if (n > 1) tr("Start {n} steps", "n" to n) else if (n == 1) tr("Start 1 step") else tr("Start: {step}", "step" to recommended(steps[keys[0]].label).first), { start() }, primary = true, icon = Icons.Filled.PlayArrow)
+            }
+            if (remindMain) {
                 // The time the server read when the card went up ("Remind me tomorrow 9:00"), else the agent's label.
                 val first = steps[s.remind[0]]
-                Text(" " + (RemindTimes.preview(first.at, first.atMs)?.let { tr("Remind me {when}", "when" to it) } ?: first.label), textAlign = TextAlign.Center)
+                CardButton(RemindTimes.preview(first.at, first.atMs)?.let { tr("Remind me {when}", "when" to it) } ?: first.label, { a.remindStep(s.remind[0]) }, primary = true, icon = Icons.Filled.Notifications)
             }
-            OutlinedButton(onClick = a.archive) { Text(tr("Archive##verb")) }
+            CardButton(tr("Archive##verb"), a.archive, primary = keys.isEmpty() && !remindMain, icon = Glyphs.Archive)
         }
     }
 }
 
-/** A past question card, folded to the question and how it was answered; a tap shows it whole with the pick ticked. */
+/** A past question card, folded to its one line (FoldRow: the question and how it was answered); a tap shows it whole
+ *  with the pick ticked. */
 @Composable
 fun PastAskCard(e: ChatEvent, answer: Cards.Answer?, openUrl: (String) -> Unit = {}) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val opts = e.options.orEmpty()
+    if (!open) {
+        val line = Cards.foldLine(e, answer?.let { Cards.FoldAnswer(it.picked, it.note) })
+        FoldRow(foldIcon(line.icon), line.title, foldAnswerText(line), onOpen = { open = true })
+        return
+    }
     val how = when {
         e.closed != null -> tr("Closed: {reason}", "reason" to e.closed)
         e.byOrchestrator == true -> tr("Answered by Dreamshift")
@@ -688,76 +812,78 @@ fun PastAskCard(e: ChatEvent, answer: Cards.Answer?, openUrl: (String) -> Unit =
         else -> tr("You replied below")
     }
     Column(
-        Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = !open }.padding(12.dp),
+        Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = false }.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (open) Markdown(e.question.orEmpty()) else Text(Cards.noMarks(e.question.orEmpty()), color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (open) {
-            e.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
-            QuestionThread(e.qa, null)
-            opts.forEachIndexed { i, o ->
-                if (!o.isRemind) {
-                    val picked = answer?.picked?.contains(i) == true
-                    IconLabel(icon = {
-                        if (picked) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
-                        else Spacer(Modifier.size(IconSize.inline))
-                    }, style = MaterialTheme.typography.bodyMedium) {
-                        Text(o.label, color = if (picked) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    QuestionThread(e.qa, i)
+        Markdown(e.question.orEmpty())
+        e.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+        QuestionThread(e.qa, null)
+        opts.forEachIndexed { i, o ->
+            if (!o.isRemind) {
+                val picked = answer?.picked?.contains(i) == true
+                IconLabel(icon = {
+                    if (picked) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
+                    else Spacer(Modifier.size(IconSize.inline))
+                }, style = MaterialTheme.typography.bodyMedium) {
+                    Text(o.label, color = if (picked) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
                 }
+                QuestionThread(e.qa, i)
             }
-            e.links.orEmpty().forEach { l ->
-                Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
-            }
+        }
+        e.links.orEmpty().forEach { l ->
+            Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
         }
         AnswerLine(how, arrow = answer?.picked?.isNotEmpty() == true)
         answer?.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
     }
 }
 
-/** An older done card: the summary's first sentence and the picked step(s) with the note; a tap shows it whole. */
+/** An older done card, folded to its one line (FoldRow: the summary's first line and the picked step(s) with the
+ *  note, or the open to-dos); a tap shows it whole. */
 @Composable
 fun PastDoneCard(e: ChatEvent, answer: Cards.DoneAnswer?, openUrl: (String) -> Unit = {}) {
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
+    if (!open) {
+        val line = Cards.foldLine(e, answer?.let { Cards.FoldAnswer(emptyList(), it.note) })
+        FoldRow(foldIcon(line.icon), line.title.ifEmpty { tr("Done") }, foldAnswerText(line), onOpen = { open = true }, ok = true)
+        return
+    }
     val steps = e.nextSteps.orEmpty()
     val pickedIndices = (if (!e.chosenMany.isNullOrEmpty()) e.chosenMany else listOfNotNull(e.chosen)).toSet()
     val picked = pickedIndices.mapNotNull { steps.getOrNull(it)?.label }
     Column(
-        Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = !open }.padding(12.dp),
+        Modifier.fillMaxWidth().border(0.5.dp, p.line, RoundedCornerShape(12.dp)).clickable { open = false }.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(tr("Done"), style = MaterialTheme.typography.labelMedium, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
-        if (open) Markdown(e.summary.orEmpty()) else Text(Cards.firstSentence(e.summary.orEmpty()), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Markdown(e.summary.orEmpty())
         if (picked.isNotEmpty()) AnswerLine(picked.joinToString(", "))
         answer?.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
-        if (open) {
-            QuestionThread(e.qa, null)
-            e.todos?.takeIf { it.isNotEmpty() }?.let { todos ->
-                todos.forEach { t ->
-                    val done = t.done == true
-                    IconLabel(icon = {
-                        if (done) Icon(Icons.Filled.Check, tr("Done"), Modifier.size(IconSize.inline), tint = p.ink)
-                        else Spacer(Modifier.size(IconSize.inline))
-                    }, style = MaterialTheme.typography.bodyMedium) {
-                        Text(t.text, color = if (done) p.inkMuted else p.ink, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            steps.forEachIndexed { i, st ->
-                val on = i in pickedIndices
+        QuestionThread(e.qa, null)
+        e.todos?.takeIf { it.isNotEmpty() }?.let { todos ->
+            todos.forEach { t ->
+                val done = t.done == true
                 IconLabel(icon = {
-                    if (on) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
+                    if (done) Icon(Icons.Filled.Check, tr("Done"), Modifier.size(IconSize.inline), tint = p.ink)
                     else Spacer(Modifier.size(IconSize.inline))
                 }, style = MaterialTheme.typography.bodyMedium) {
-                    Text(st.label, color = if (on) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
+                    Text(t.text, color = if (done) p.inkMuted else p.ink, style = MaterialTheme.typography.bodyMedium)
                 }
-                QuestionThread(e.qa, i)
             }
-            e.links.orEmpty().forEach { l ->
-                Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
+        }
+        steps.forEachIndexed { i, st ->
+            val on = i in pickedIndices
+            IconLabel(icon = {
+                if (on) Icon(Icons.Filled.Check, tr("Selected"), Modifier.size(IconSize.inline), tint = p.ink)
+                else Spacer(Modifier.size(IconSize.inline))
+            }, style = MaterialTheme.typography.bodyMedium) {
+                Text(st.label, color = if (on) p.ink else p.inkFaint, style = MaterialTheme.typography.bodyMedium)
             }
+            QuestionThread(e.qa, i)
+        }
+        e.links.orEmpty().forEach { l ->
+            Text(l.label, color = p.ink, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { openUrl(l.url) }.padding(vertical = 2.dp))
         }
     }
 }
@@ -784,34 +910,81 @@ private fun RecommendedTag(onDark: Boolean = false) {
     Text(tr("Recommended"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = if (onDark) p.onInk.copy(alpha = 0.72f) else p.inkFaint)
 }
 
-/** A card's form (`fields`): one box per value only the person has, Send answers the card with "label: value" lines. */
+/** A card's form (ask_user `fields`, web Dock.tsx CardFields), in the decision look: one row per field with its value,
+ *  typed in the chat's reply box ("Field 2 of 2 · Code from the SMS"). The field the box writes to (`at`) is framed; a
+ *  tap on a row moves the box there with its value to edit. A card without options gets a Send row under the fields. */
 @Composable
-private fun CardForm(cardId: String, fields: List<dev.taskdesk.mobile.api.CardFieldItem>, send: (String) -> Unit) {
+private fun CardForm(
+    fields: List<dev.taskdesk.mobile.api.CardFieldItem>, values: List<String>, at: Int?, hasOptions: Boolean,
+    onRow: (Int) -> Unit, onSend: () -> Unit, onValue: (Int, String) -> Unit, onEnter: (Int) -> Unit,
+    dictate: (ByteArray, (String) -> Unit) -> Unit, focus: Int?, onFocused: () -> Unit, autoFocus: Boolean, cardId: String,
+) {
     val p = LocalPalette.current
-    // What was typed stays as a draft of this card (Drafts.cardFields): leaving the task never loses it.
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var values by rememberSaveable(cardId) {
-        mutableStateOf(dev.taskdesk.mobile.Drafts.cardFields(ctx, cardId)?.takeIf { it.size == fields.size } ?: fields.map { it.value.orEmpty() })
-    }
-    LaunchedEffect(cardId, values) { dev.taskdesk.mobile.Drafts.setCardFields(ctx, cardId, values.takeIf { v -> v.any { it.isNotBlank() } }) }
     val ready = values.any { it.isNotBlank() }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val latest = rememberUpdatedState(values)
+    // One microphone for the form: the field it records into (null: none). It stops with the card.
+    var recording by remember(cardId) { mutableStateOf<Pair<Int, Recorder>?>(null) }
+    var working by remember(cardId) { mutableStateOf<Int?>(null) }
+    DisposableEffect(cardId) { onDispose { recording?.second?.cancel() } }
+    fun begin(i: Int) {
+        if (recording != null) return
+        val r = Recorder()
+        if (r.start()) recording = i to r
+    }
+    DecisionRows(Modifier.semantics { contentDescription = tr("Form") }) {
         fields.forEachIndexed { i, f ->
-            androidx.compose.material3.OutlinedTextField(
-                value = values.getOrElse(i) { "" },
-                onValueChange = { v -> values = values.toMutableList().also { it[i] = v } },
-                label = { Text(f.label) },
-                placeholder = f.placeholder?.let { { Text(it, color = p.inkFaint) } },
-                singleLine = f.kind != "long",
-                minLines = if (f.kind == "long") 3 else 1,
-                textStyle = if (f.kind == "code") MaterialTheme.typography.bodyLarge.copy(fontFamily = GeistMono) else MaterialTheme.typography.bodyLarge,
-                keyboardOptions = if (f.kind == "code") androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii, autoCorrectEnabled = false) else androidx.compose.foundation.text.KeyboardOptions.Default,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (i > 0) RowLine()
+            val v = values.getOrElse(i) { "" }
+            val on = at == i
+            val requester = remember(cardId, i) { FocusRequester() }
+            LaunchedEffect(focus) { if (focus == i) { runCatching { requester.requestFocus() }; onFocused() } }
+            val long = f.kind == "long"
+            Row(
+                Modifier.fillMaxWidth().background(if (on) p.bubble else p.surface).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 36.dp), // design-lint: allow the stack's row height, the same on every app
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(f.label, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = v,
+                        onValueChange = { onValue(i, it) },
+                        modifier = Modifier.fillMaxWidth().focusRequester(requester).onFocusChanged { if (it.isFocused && !on) onRow(i) },
+                        singleLine = !long,
+                        minLines = if (long) 3 else 1,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = p.ink, fontWeight = FontWeight.Medium,
+                            fontFamily = if (f.kind == "code") GeistMono else MaterialTheme.typography.bodyMedium.fontFamily,
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(p.ink),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = if (long) ImeAction.Default else ImeAction.Next),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onNext = { if (v.isNotBlank()) onEnter(i) }, onDone = { if (v.isNotBlank()) onEnter(i) }),
+                        decorationBox = { inner ->
+                            Box {
+                                if (v.isEmpty()) Text(f.placeholder?.takeIf { it.isNotBlank() } ?: tr("Field {n} of {of}", "n" to i + 1, "of" to fields.size), style = MaterialTheme.typography.bodyMedium, color = p.inkFaint)
+                                inner()
+                            }
+                        },
+                    )
+                }
+                if (v.isNotBlank() && recording?.first != i) Icon(Icons.Filled.Check, null, Modifier.padding(start = 6.dp).size(IconSize.inline), tint = p.ink)
+                val rec = recording
+                when {
+                    rec?.first == i -> IconButton(onClick = {
+                        recording = null
+                        val wav = rec!!.second.stop()
+                        if (wav != null) {
+                            working = i
+                            dictate(wav) { t -> working = null; if (t.isNotBlank()) { val now = latest.value.getOrElse(i) { "" }; onValue(i, CardParts.appendSaid(now, t)) } }
+                        }
+                    }) { Icon(Icons.Filled.Check, tr("Stop")) }
+                    working == i -> Text("…", color = p.inkFaint, modifier = Modifier.padding(horizontal = 12.dp))
+                    else -> MicButton(enabled = rec == null, recording = false, onStart = { begin(i) })
+                }
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Button(enabled = ready, onClick = { send(dev.taskdesk.mobile.CardParts.fieldsReply(fields.map { it.label }, values)) }) { Text(tr("Send")) }
+        if (!hasOptions) {
+            RowLine()
+            DecisionRow(first = true, enabled = ready, onClick = onSend) { RowText(tr("Send"), first = true, enabled = ready) }
         }
     }
 }

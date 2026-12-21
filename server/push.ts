@@ -342,9 +342,9 @@ export function cardOf(task: Pick<Task, 'pending' | 'asking'>, events: ReturnTyp
     const first = open.options.find((o) => o.kind !== 'remind');
     // A card that asks for a written answer gets no one-tap answer: its options are only suggestions.
     // Nor a card with several questions: one tap would answer only the first.
-    // Nor a merge, split or Mac proposal: Dreamshift's own question, never answered blind from the lock screen.
+    // Nor a merge, split or Mac proposal, or an agent's GitHub draft (report): never answered blind from the lock screen.
     // Nor an approval card: only the passkey on its page answers it.
-    return first && !open.input && !open.more?.length && !open.proposal && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
+    return first && !open.input && !open.more?.length && !open.proposal && !open.report && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
   }
   return task.pending === 'done' ? { kind: 'done' } : null;
 }
@@ -477,6 +477,13 @@ function post(c: Config, env: ApnsEnv, token: string, payload: object, collapseI
   });
 }
 
+/** A failure answer comes late: by then the phone may have signed up again (a new relay handle, or it moved between
+ *  the relay and its own token). Only the registration the send used may be dropped or changed. */
+function stillCurrent(d: Device): boolean {
+  const now = loadDevices().find((x) => x.token === d.token);
+  return !!now && now.relay?.handle === d.relay?.handle;
+}
+
 /** Sends to one phone. A token from the other environment (a development build vs. TestFlight) is tried there once. */
 async function sendTo(d: Device, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert'): Promise<boolean> {
   // Every push says which server it is from, and groups per server (a phone with several servers).
@@ -493,7 +500,7 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
     if (type === 'alert' && !(payload as { aps?: { alert?: unknown } }).aps?.alert) return true;
     const r = await fcmSend(f, d.token, fcmData(payload as Record<string, unknown>), collapseId);
     if (r.ok) return true;
-    if (r.gone) removeDevice(d.token);
+    if (r.gone && stillCurrent(d)) removeDevice(d.token);
     console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: FCM ${r.status} ${r.reason ?? ''}`.trim());
     return false;
   }
@@ -511,7 +518,8 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
   }
   if (r.status === 200) return true;
   // The app was deleted or the token is gone: forget the phone.
-  if (r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'))) removeDevice(d.token);
+  const gone = r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'));
+  if (gone && stillCurrent(d)) removeDevice(d.token);
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: ${r.status} ${r.reason ?? ''}`.trim());
   return false;
 }
@@ -524,9 +532,10 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
   if (!body) return true;
   const r = await relaySend(relay.url, relay, body);
   if (r.ok) return true;
-  if (r.gone) removeDevice(d.token);
+  const current = (r.gone || r.unknown) && stillCurrent(d);
+  if (r.gone && current) removeDevice(d.token);
   // The relay forgot the phone (unused for 90 days): it signs up again at the app's next start.
-  else if (r.unknown) saveDevices(loadDevices().map((x) => (x.token === d.token ? { ...x, relay: undefined } : x)));
+  else if (r.unknown && current) saveDevices(loadDevices().map((x) => (x.token === d.token ? { ...x, relay: undefined } : x)));
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: relay ${r.status} ${r.reason ?? ''}`.trim());
   return false;
 }
@@ -653,10 +662,10 @@ export async function notifyPerson(person: string | null, title: string, body: s
 export async function notifyPersonTask(person: string, taskId: string, title: string, body: string): Promise<number> {
   title = inLang(person, title);
   body = inLang(person, body);
-  const web = notifyBrowsers((s) => s.person === person && wants(s, 'question'), { title, body, tag: `offer-${taskId}`, taskId });
+  const web = notifyBrowsers((s) => s.person === person && wants(s, 'account'), { title, body, tag: `offer-${taskId}`, taskId });
   if (!pushConfigured()) return web;
   let sent = await web;
-  for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'question'))) {
+  for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'account'))) {
     if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', 'thread-id': taskId }, taskId }, `offer-${taskId}`)) sent++;
   }
   return sent;

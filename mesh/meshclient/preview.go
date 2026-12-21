@@ -33,6 +33,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -64,6 +65,7 @@ type previewListener struct {
 	cookie  string // share listeners: the cookie's name
 	jar     *cookiejar.Jar
 	mu      sync.Mutex
+	dead    atomic.Bool // Serve ended by itself (the socket was closed under it)
 	bearer  string
 	proxy   *httputil.ReverseProxy
 	handler http.Handler
@@ -87,8 +89,8 @@ func validShareID(id string) bool {
 func (p *Preview) Files(bearer string) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.files == nil {
-		l, err := p.listen("")
+	if p.files == nil || !p.files.alive() {
+		l, err := p.revive(p.files, "")
 		if err != nil {
 			return 0, err
 		}
@@ -106,8 +108,8 @@ func (p *Preview) Share(id, bearer string) (port int, token string, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	l := p.shares[id]
-	if l == nil {
-		if l, err = p.listen(id); err != nil {
+	if l == nil || !l.alive() {
+		if l, err = p.revive(l, id); err != nil {
 			return 0, "", err
 		}
 		p.shares[id] = l
@@ -145,8 +147,39 @@ func (p *Preview) Close() {
 	}
 }
 
-func (p *Preview) listen(share string) (*previewListener, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+// revive starts the listener again when the system closed its socket (iOS closes a suspended app's sockets): on the
+// same port when it is free (so the page's address, its cookie and its storage stay), else on a new one. old may be nil.
+func (p *Preview) revive(old *previewListener, share string) (*previewListener, error) {
+	if old == nil {
+		return p.listen(share, 0)
+	}
+	old.close()
+	l, err := p.listen(share, old.port)
+	if err != nil {
+		return p.listen(share, 0)
+	}
+	if share != "" {
+		l.token, l.cookie, l.jar = old.token, old.cookie, old.jar
+	}
+	return l, nil
+}
+
+// alive tells whether the listener still takes connections: Serve may have ended, or the system closed the socket
+// without a word (a dial then fails), and the web view would only show "could not connect".
+func (l *previewListener) alive() bool {
+	if l.dead.Load() {
+		return false
+	}
+	c, err := net.DialTimeout("tcp", l.addr, 500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+func (p *Preview) listen(share string, port int) (*previewListener, error) {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +197,11 @@ func (p *Preview) listen(share string) (*previewListener, error) {
 		ModifyResponse: l.modify,
 	}
 	l.srv = &http.Server{Handler: http.HandlerFunc(l.serve), ReadHeaderTimeout: 30 * time.Second}
-	go func() { _ = l.srv.Serve(ln) }()
+	go func() {
+		if err := l.srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			l.dead.Store(true)
+		}
+	}()
 	return l, nil
 }
 
@@ -340,7 +377,7 @@ func (l *previewListener) rewrite(r *httputil.ProxyRequest) {
 		p := "/s/" + l.share + in.URL.EscapedPath()
 		out.URL.Path, _ = url.PathUnescape(p)
 		out.URL.RawPath = p
-		if cs := l.jar.Cookies(upstreamCookieURL); len(cs) > 0 {
+		if cs := l.jar.Cookies(l.shareCookieURL(out.URL.Path)); len(cs) > 0 {
 			for _, c := range cs {
 				out.AddCookie(c)
 			}
@@ -360,8 +397,17 @@ func (l *previewListener) rewrite(r *httputil.ProxyRequest) {
 	}
 }
 
-// upstreamCookieURL keys a share's cookie jar: its cookies belong to the share, whatever the server's name is.
-var upstreamCookieURL = &url.URL{Scheme: "http", Host: "share.invalid", Path: "/"}
+// shareCookieURL keys a share's cookie jar: its cookies belong to the share, whatever the server's name is. upstreamPath
+// is the path of a request to the server (/s/<id>/app/x); the app knows it as /app/x, so a cookie with Path=/app
+// matches there. The scheme is https so that Secure cookies, which the loopback hop to the server does not make
+// unsafe, are sent back too.
+func (l *previewListener) shareCookieURL(upstreamPath string) *url.URL {
+	p := strings.TrimPrefix(upstreamPath, "/s/"+l.share)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return &url.URL{Scheme: "https", Host: "share.invalid", Path: p}
+}
 
 func (l *previewListener) modify(res *http.Response) error {
 	h := res.Header
@@ -376,7 +422,15 @@ func (l *previewListener) modify(res *http.Response) error {
 		}
 	}
 	if l.share != "" {
-		l.jar.SetCookies(upstreamCookieURL, res.Cookies())
+		// The server names itself 127.0.0.1:<port>, which is not the jar's host: that Domain attribute would reject the
+		// cookie, so the jar keeps it for the share's one host. Any other Domain is not this share's and stays refused.
+		cookies := res.Cookies()
+		for _, c := range cookies {
+			if strings.TrimPrefix(c.Domain, ".") == "127.0.0.1" {
+				c.Domain = ""
+			}
+		}
+		l.jar.SetCookies(l.shareCookieURL(res.Request.URL.Path), cookies) // set by ReverseProxy to the request it sent
 		// A share's page is its own origin: another page cannot read it through CORS.
 		for k := range h {
 			if strings.HasPrefix(strings.ToLower(k), "access-control-") {

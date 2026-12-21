@@ -170,32 +170,35 @@ export const MESSENGER_KEYS: Partial<Record<ChannelId, Record<string, string>>> 
 
 /** A messenger's secret: secret.json with its keys from the vaults. A key still only in secret.json (from before the
  *  vaults) moves there at this read; the file's copy is read until OLD_STORES_UNTIL, unless the vaults have that key
- *  (at a level Dreamshift itself cannot open: then the messenger waits) or it was deleted there. Pure but for the
- *  stores; tested in secrets.test.ts. */
+ *  (at a level Dreamshift itself cannot open: then the messenger waits) or it was deleted there. Null unless every key
+ *  of the messenger is there (issue #5618). Pure but for the stores; tested in secrets.test.ts. */
 export function withKeys<S extends object>(id: ChannelId, p: string | null, file: S | null): S | null {
   const map = MESSENGER_KEYS[id];
   if (!map) return file;
   const out = { ...(file ?? {}) } as Record<string, unknown>;
-  let any = !!file;
+  let complete = true;
   const who = pw(p);
   for (const [field, name] of Object.entries(map)) {
     const v = serverSecret(p, name);
     const old = file && typeof (file as Record<string, unknown>)[field] === 'string' ? ((file as Record<string, unknown>)[field] as string) : '';
     if (v) {
       out[field] = v;
-      any = true;
       continue;
     }
     delete out[field];
-    if (!old || findSecret(who, name) || archivedSecretOf(who, DEFAULT_SERVICE, name)) continue;
+    if (!old || findSecret(who, name) || archivedSecretOf(who, DEFAULT_SERVICE, name)) {
+      complete = false;
+      continue;
+    }
     try {
       putSecret(who, { name, value: old, from: 'messenger' });
     } catch {
       // not moved now: the next read tries again
     }
     if (oldStoresRead()) out[field] = old;
+    else complete = false;
   }
-  return any ? (out as S) : null;
+  return complete ? (out as S) : null;
 }
 
 /** An adapter's per-person files: config.json (allowlist and state, never a secret) and secret.json (the rest of its
@@ -285,7 +288,7 @@ export const unbold = (h: string) => h.replace(/\*\*(.+?)\*\*/g, '$1').replace(/
  *  and the punctuation that ends a sentence after it (`.`, `,`, `)` without its `(`, a closing `**`) is not part of it.
  *  The `\u0000` of a part set aside already ends it too. */
 export function asideUrls(s: string, aside: (url: string) => string): string {
-  return s.replace(/https?:\/\/[^\s<>\u0000]+/g, (m) => {
+  return s.replace(/https?:\/\/[^\s<>\u0000]+/gi, (m) => {
     let url = m;
     for (;;) {
       const end = /[.,:;!?*_~'"]+$/.exec(url);
@@ -294,7 +297,7 @@ export function asideUrls(s: string, aside: (url: string) => string): string {
       else if (url.endsWith(')') && url.split('(').length < url.split(')').length) url = url.slice(0, -1);
       else break;
     }
-    return /^https?:\/\/./.test(url) ? aside(url) + m.slice(url.length) : m;
+    return /^https?:\/\/./i.test(url) ? aside(url) + m.slice(url.length) : m;
   });
 }
 
@@ -311,8 +314,8 @@ export function toChatText(md: string): string {
     .replace(/[\r\u0000]/g, '')
     .replace(/```[\s\S]*?```/g, aside)
     .replace(/`([^`\n]+)`/g, aside)
-    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_m, url: string) => aside(url))
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => (label === url ? aside(url) : `${label} (${aside(url)})`))
+    .replace(/!\[[^\]]*\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, url: string) => aside(url))
+    .replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => (label === url ? aside(url) : `${label} (${aside(url)})`))
     // Markdown's autolinks (`<https://…>`, `<ada@example.com>`) are the address itself, not a tag to drop.
     .replace(/<((?:https?|mailto):[^\s<>]+)>/gi, (_m, url: string) => aside(url))
     .replace(/<([^\s<>@]+@[^\s<>@]+\.[a-z]{2,})>/gi, (_m, mail: string) => aside(mail));
@@ -331,11 +334,14 @@ export function toChatText(md: string): string {
 
 /** Markdown without any marks, for messengers that show none (iMessage, an email's plain part). */
 export function toPlainText(md: string): string {
+  const code: string[] = [];
+  const aside = (m: string) => `\u0000${code.push(m) - 1}\u0000`;
   return toChatText(md)
+    .replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, body: string) => aside(body))
+    .replace(/`([^`\n]+)`/g, (_m, body: string) => aside(body))
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,:;!?]|$)/g, '$1$2')
     .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,:;!?]|$)/g, '$1$2')
-    .replace(/```[a-z]*\n?/g, '')
-    .replace(/`([^`\n]+)`/g, '$1');
+    .replace(/\u0000(\d+)\u0000/g, (m, i: string) => code[Number(i)] ?? m);
 }
 
 /** The language of a code block still open at the end of the text ('' for a plain ```), or null when none is. A fence
@@ -480,7 +486,8 @@ export function cardDone(ev: DoneEv, buttons = false, lang: Language = 'en'): st
   if (steps.length) {
     lines.push('', `**${tr('Next:')}**`);
     steps.forEach((s, i) => lines.push(`${i + 1}. ${s.label}${s.description ? ` – ${s.description}` : ''}`));
-    lines.push('', `_${tr(buttons ? 'Tap a step to go on.' : 'Reply with a number (or several) to go on.')}_`);
+    // Alternatives (report_done `one_of`) take one number; other steps may go together.
+    lines.push('', `_${tr(buttons ? 'Tap a step to go on.' : ev.oneOf ? 'Reply with one number to go on.' : 'Reply with a number (or several) to go on.')}_`);
   }
   for (const l of ev.links ?? []) lines.push(linkLine(l, tr));
   return lines.join('\n');
@@ -576,7 +583,8 @@ export function routeReply(events: ChatEvent[], text: string, voice?: string): {
   if (done && !voice) {
     const steps = (done.nextSteps ?? []).map((s, i) => ({ s, i })).filter((x) => x.s.kind !== 'remind');
     const nums = picks(text, steps.length);
-    if (nums) return { action: 'next', body: { indices: nums.map((n) => steps[n - 1].i) } };
+    // Alternatives (one_of): one number starts that step; several are a plain message, like a single-choice card's.
+    if (nums && (!done.oneOf || nums.length === 1)) return { action: 'next', body: { indices: nums.map((n) => steps[n - 1].i) } };
   }
   return { action: 'reply', body: { text, ...(voice ? { voice } : {}) } };
 }

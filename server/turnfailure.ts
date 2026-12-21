@@ -49,8 +49,10 @@ export const failurePolicy = (kind: FailureKind): FailurePolicy => POLICY[kind];
 
 /** Tries per failed turn on the same provider before the task waits for the person (then the Resume button) or moves on. */
 export const CRASH_RETRIES = Number(process.env.TASKDESK_CRASH_RETRIES ?? 3);
-/** Claude Code cannot resume the task's session: its transcript is gone (another user or machine, a cleaned folder). */
-export const SESSION_LOST = /No conversation found with session ID/i;
+/** The engine cannot resume the task's session: Claude Code's transcript is gone (another user or machine, a cleaned
+ *  folder), or Codex's thread was archived in Codex or its rollout file is gone. Codex says it only in words: its
+ *  -32600 is also the code of any bad request. */
+export const SESSION_LOST = /No conversation found with session ID|\bsession \S+ is archived\b|no rollout found for thread id/i;
 /** Errors of the API or the network that pass by themselves. */
 export const TRANSIENT_ERROR =
   /\b(overloaded(_error)?|API Error: (5\d\d|529)|Internal server error|Bad Gateway|Service Unavailable|Gateway Time-?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|Connection error|Request timed out|stream disconnected|not your usage limit)\b|\b(?:INTERNAL|UNAVAILABLE|DEADLINE_EXCEEDED|UNKNOWN)\s*\(code\s+(?:5\d\d|529)\)/i;
@@ -65,12 +67,16 @@ const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
 /** Errors of other providers that mean "no more credits or quota" (or "too many requests"): read where an engine
  *  reports its limit only in words (Codex exec, the ACP agents, Claude Code on another provider's endpoint). */
 export const LIMIT_ERROR = new RegExp(`${QUOTA_ERROR.source}|${RATE_LIMITED.source}`, 'i');
-/** An ACP agent asks for a sign-in. */
-export const ACP_SIGNED_OUT = /authentication required|sign in|not signed in|log in|unauthori[sz]ed/i;
-/** An ACP agent's words for a used-up quota. */
+/** An agent's words for a missing sign-in. Read only where it says nothing else: an ACP error without a code or with the
+ *  bare internal one (-32603, agy's), the process's end with its stderr, agy's in-band "⚠ …" warnings and its CLI's
+ *  output (`agy -p`). A JSON-RPC -32000 says it without words (acpFailure). goose before `goose configure` has no
+ *  provider: -32603 "Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER" (#5786). */
+export const AGENT_SIGNED_OUT = /\bauth(entication)? required|not (logged|signed) in|sign in|log in|login (first|required|to)|unauthori[sz]ed|no credentials|failed to resolve provider|configuration value not found: \w*(provider|model)\b/i;
+/** An ACP agent's words for a used-up quota: agy reports it only so (-32603 or "⚠ …"); -32003 is still unstable in ACP. */
 const ACP_LIMIT = /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i;
-/** agy refuses a prompt while the one before still waits for a permission or question answer: that session is stuck. */
-const AGY_WAITING = /running prompt is waiting for a permission or question answer/i;
+/** agy refuses a prompt while the one before still waits for a permission or question answer, as the bare -32603 with
+ *  these words (agy 1.5.21): that session is stuck. Also read by isAcpSteerBusy (antigravity.ts). */
+export const AGY_WAITING = /running prompt is waiting for a permission or question answer/i;
 
 /** The SDKs' words for an engine that is missing or too old, as one plain sentence. "is not installed" / "is too old"
  *  keep these out of bug report offers (`notABug`), and none is retried. */
@@ -227,7 +233,7 @@ function resetsAtOf(data: unknown): number | undefined {
 /** An ACP agent's words, for an error without a code that names the cause (the process ended, -32603). */
 function acpTextFailure(text: string): TurnFailure {
   if (AGY_WAITING.test(text)) return fromText('session', text);
-  if (ACP_SIGNED_OUT.test(text)) return fromText('auth', text);
+  if (AGENT_SIGNED_OUT.test(text)) return fromText('auth', text);
   if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text) || ACP_LIMIT.test(text)) return fromText('quota', text);
   return failureFromText(text);
 }

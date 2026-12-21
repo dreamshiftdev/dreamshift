@@ -767,9 +767,12 @@ which the extension in the person's own Chrome does not reach as targets of thei
   isolated world there. Inside each frame the function checks its own address and the top page's
   (`location.ancestorOrigins`, all https, the top on the site, and every frame in between on the site or a processor: a third-party frame on the shop's page never gets the card; a checkout hosted by another company inside the shop opens as its own top page and is approved for its own site) again. Fields by `autocomplete` (cc-name, cc-number,
   cc-exp, cc-exp-month/-year, cc-csc, postal-code, address-line1, address-level2) and then by name/id/placeholder/
-  data attributes (Stripe, Braintree, Adyen, Recurly); a field with any other `autocomplete` (tel, email, one-time-code)
-  never gets card data, and a bare "number" counts only inside a processor's frame. MM/YY or MM/YYYY in one field, month and year as fields or
-  selects. A field that formats its value away or takes only real typing gets the digits typed (`Input.insertText`).
+  data attributes (Stripe, Braintree, Adyen, Recurly); a field with any other `autocomplete` (address-line2,
+  address-level1, tel, email, organization, one-time-code) never gets card data, a bare "number" counts only inside a
+  processor's frame and never next to address words (apartment, suite, unit, line, street, …), and the number and code
+  go only into a text-like input long enough for them. MM/YY or MM/YYYY in one field, month and year as fields or
+  selects. A field that formats its value away or takes only real typing gets the digits typed (`Input.insertText`),
+  after select all and Backspace as real keys, so the text replaces what the field had (never in front of or after it); checked after typing and typed once more after a short pause when it still does not hold the value. The fill turns on focus emulation for its own sessions, so a tab without focus (another tab in front, a busy machine) still takes the typing.
   A billing address block (Stripe's Address Element and the like: `billing name`, a `country` select matched by code or
   name, an address search combobox) is filled the same way; address, ZIP, city and name that a combobox threw away are
   typed with the focus in the field itself, so a page's keyboard shortcuts (x.com) never see the keys.
@@ -928,6 +931,20 @@ a vault is read differs:
 
 Tests: `server/pwmanagers.test.ts` (tokens, the parsers, a fake `bw` that fails on a secret in argv, a real `.kdbx`
 through keepassxc-cli, the logins flow on a Bitwarden vault).
+
+## Connect a password manager step by step
+
+The person sees these guides as "Step by step" under the Connect form (web, iPhone, Android, translated), and the agent
+leads the person through connecting 1Password, Bitwarden / Vaultwarden or KeePassXC with the same guides in
+`server/pwguides.ts` (`connectGuides` of `GET /api/passwords`; the Passwords setup item and `login_list` point there).
+Each guide has what the person needs, the steps in their order, the pitfalls and links, plus shared rules (one step
+per card, never a credential in the chat, `login_list` as the check). The order matters most in 1Password: a new vault
+of its own first (a service account can never get the built-in Private, Personal or Employee vault, nor a family's
+default Shared vault), then the logins moved or copied into it, then the read-only service account for that vault (its
+vaults cannot change after it is made), then the token into Dreamshift. Bitwarden: best a separate agents account in a
+free organization with one collection (the member must be confirmed; items moved into an organization cannot move
+back), an EU account needs the server field. KeePassXC: best a separate `.kdbx` with a password (no hardware key), the
+file on the server, the group name exact. Change the guides there when a manager changes its menus.
 
 ## Setup (once per person)
 

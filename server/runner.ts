@@ -23,7 +23,7 @@ import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type 
 import { z } from 'zod';
 import { loadLedgerRows, loadRows, observeAntigravityTurn, observeUsage, recordCodexUsage, type UsageKind } from './usagelog.ts';
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
-import { aiLimitText, botChatNote, botTitle, botNote, budgetLine, familyOf, monthStart, paidSpentOf, spentOf, statsOf, subscriptionPctOf, weekStart } from './bots.ts';
+import { aiLimitText, backToBots, botChatNote, botTitle, botNote, budgetLine, familyOf, monthStart, paidSpentOf, spentOf, standingBot, statsOf, subscriptionPctOf, weekStart } from './bots.ts';
 import { nonBotScheduleNote } from './straycron.ts';
 import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, STEP_LIST_NOTE, stepListReminder, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
@@ -104,11 +104,12 @@ import { findSecret, pw } from './secrets.ts';
 import { summarize as summarizeLogins, withSeal, withVaultLevels } from './logins.ts';
 import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
-import { WATCH_EVERY_MS, stalledFor, stalledText } from './turnwatch.ts';
+import { WATCH_EVERY_MS, stalledFor, stalledText, turnClock } from './turnwatch.ts';
 import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
-import { LoopHttpError, askOnce, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { LoopHttpError, apiMessage, askOnce, holdsMessage, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
-import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
+import { claudeCodeContextProblem } from './ollamacontext.ts';
+import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
 import { kitDir } from './kitcmd.ts';
@@ -119,8 +120,9 @@ import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFol
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, acpExited, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
-import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
+import { SessionState, canSteer, claudeSessionEvents, steerDecision } from './sessionstate.ts';
+import { Acp, Updates, acpExited, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, stoppedLastTurn, AFTER_STOP_NOTE, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { agentAuthEnv, agentSpec, keyAuth, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { freshAgyBeforeCopy, freshAgyBeforeTurn } from './agyfresh.ts';
@@ -146,6 +148,7 @@ import {
   isPersonMessage,
   listTasks,
   patchEvent,
+  closeOpenDone,
   onChange,
   rawEvents,
   scanTaskRecovery,
@@ -157,8 +160,12 @@ import { uploadMayGo } from './routes/media.ts';
 import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
+import { Wakeups, stateFile, triesOf, withTries, withWake, withoutWakes, type Due, type Ladder, type Wake, type WakeReason } from './wakeups.ts';
 import { heavyEngineEnv, heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 import { flushPending, startNoteFor, takePending, topicNoteFor } from './overlap.ts';
+
+/** Where a task goes after a turn that answered the person's question (stateBefore). */
+type AnswerState = ReturnType<typeof stateBefore>;
 
 /** Claude Code for the sessions: the one shared resolver (claudebin.ts), else the name on the PATH. */
 export const claudeBin = () => resolveClaude() ?? 'claude';
@@ -221,12 +228,11 @@ type TurnOutcome = {
  * settle"). The task stays on its provider and tries again by itself instead of waiting for the person. */
 export const TRANSIENT_LIMIT = /in-flight requests|retry after in-flight/i;
 const TRANSIENT_RETRIES = 6;
-/** Tries per task after a transient limit; cleared after a turn that worked. */
-const transientTries = new Map<string, number>();
-/** Providers other than Claude that hit their quota, per person: a limited task skips them (fallback.ts). */
-const providerLimits = new LimitBook();
-/** Only a sign-in stop may be lifted before its runtime limit expires. */
-const signedOutLimits = new LimitBook();
+/** Providers that hit their quota, per person: a limited task skips them (fallback.ts). Kept on disk, so a restart does
+ *  not send a chat back to an account that is still at its limit (wakeups.ts stateFile). */
+const providerLimits = new LimitBook(stateFile<unknown>(path.join(DATA_DIR, 'provider-limits.json'), () => []));
+/** Only a sign-in stop may be lifted before its runtime limit expires. Kept on disk with the limits it belongs to. */
+const signedOutLimits = new LimitBook(stateFile<unknown>(path.join(DATA_DIR, 'provider-signed-out.json'), () => []));
 /** Short-lived cooldown for providers whose live status reported 0 % room left, so exhausted accounts ahead in the
  *  fallback order are not re-probed on every task or tick. Kept separate from `providerLimits` so UI reset times stay untouched. */
 const probeExhausted = new LimitBook();
@@ -286,7 +292,7 @@ export function noteProviderStatus(person: string | null | undefined, st: Provid
       !t.incognito &&
       !t.limitLogin &&
       !running.has(t.id) &&
-      !transientTries.has(t.id) &&
+      !triesOf(t.wakeups, 'credits') &&
       !fallbackChecking.has(t.id) &&
       (t.owner ?? null) === who &&
       ((t.provider || 'claude') !== st.id || (st.kind === 'codex' && !!t.limitSignedOut && !!st.codexSessionVerified)),
@@ -535,17 +541,91 @@ export function fitModel(p: Provider, model: string): string {
 
 // The crash retry and the kinds of a failed turn live in turnfailure.ts; these names stay here for their callers.
 export { CRASH_RETRIES, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, crashRetryDelay };
-const crashTries = new Map<string, number>();
 /** Brief startup window for an unexplained engine exit, including turns started just after boot. */
 const RESTART_WINDOW_MS = 120_000;
 export function inRestartWindow(uptimeMs = process.uptime() * 1000): boolean {
   return uptimeMs >= 0 && uptimeMs <= RESTART_WINDOW_MS;
 }
 const retryingRestart = new Set<string>();
-/** Antigravity start failures in a row per task (agyStartFailure); cleared by a turn without one. */
-const agyStartTries = new Map<string, number>();
+/** Antigravity start failures in a row per task (agyStartFailure, the `agyStart` ladder); cleared by a turn without one. */
 const AGY_START_RETRIES = 2;
-const crashTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Every wake-up of a waiting chat (wakeups.ts): the next crash retry, the end of an in-flight-credits pause, the reset
+ *  of its provider's usage limit, the way back to the provider it left. Each lives in the chat's record (Task.wakeups),
+ *  so a restart arms it again (recover) instead of dropping it. */
+const wakeups = new Wakeups((d) => onWake(d));
+
+/** Puts a wake-up into the chat's record (in place of one for the same reason) and arms it. */
+function wakeAt(taskId: string, wake: Wake) {
+  const t = getTask(taskId);
+  if (!t) return;
+  updateTask(taskId, { wakeups: withWake(t.wakeups, wake) });
+  wakeups.set(taskId, wake);
+}
+
+/** Takes the chat's wake-ups of these reasons out of its record and the scheduler. */
+function dropWakes(taskId: string, reasons: WakeReason[]) {
+  wakeups.cancel(taskId, reasons);
+  const t = getTask(taskId);
+  if (t?.wakeups?.due?.some((w) => reasons.includes(w.reason))) updateTask(taskId, { wakeups: withoutWakes(t.wakeups, reasons) });
+}
+
+/** Tries in a row on a retry ladder, kept in the chat's record across a restart. */
+const triesFor = (taskId: string, ladder: Ladder) => triesOf(getTask(taskId)?.wakeups, ladder);
+function setTries(taskId: string, ladder: Ladder, n: number | null) {
+  const t = getTask(taskId);
+  if (t && triesOf(t.wakeups, ladder) !== (n ?? 0)) updateTask(taskId, { wakeups: withTries(t.wakeups, ladder, n) });
+}
+
+/** A wake-up is due. It acts only while the chat still waits for it (its record holds it, no turn runs, the chat is
+ *  where the wake left it), so a stale one does nothing. */
+function onWake(d: Due) {
+  // The service stops: the record stays, and the next start arms it again.
+  if (draining) return;
+  const t = getTask(d.taskId);
+  const w = t?.wakeups?.due?.find((x) => x.reason === d.reason);
+  if (!t || !w || w.at !== d.at) return;
+  dropWakes(t.id, [d.reason]);
+  if (t.status === 'archived' || running.has(t.id)) return;
+  const onIt = !w.provider || (t.provider || 'claude') === w.provider;
+  if (d.reason === 'retry') {
+    if (t.status === 'working') void send(t.id, w.note ?? 'Continue where you stopped.', 'continue', 'system', undefined, { resume: true });
+  } else if (d.reason === 'credits') {
+    // Goes on by itself unless the person moved or answered it meanwhile.
+    if (t.pending !== 'limit' || !onIt || !triesOf(t.wakeups, 'credits')) return;
+    updateTask(t.id, { limitResetsAt: null });
+    void send(t.id, `The ${getProvider(t.provider).name} request failed for a short time (in-flight credits). Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
+  } else if (d.reason === 'reset') {
+    if (onIt) wakeAtReset(t, w);
+  } else void moveUp(t.id).catch((e) => console.error(`[${t.id}] return after a limit: ${String(e)}`));
+}
+
+/**
+ * The usage limit the chat waits at has reset (limitResetsAt), on every engine: it goes on on its own provider. A limit
+ * that still holds (another chat of the person hit it later) wakes it again then; one whose provider cannot run it now
+ * leaves it to the fallback as before (resumeOnFallback, also on the 30 s tick). Claude on a server: its accounts decide
+ * (resumeOnServerAccount, as on the tick). Waits that are no usage limit (a sign-in, no model, a failed turn, a removed
+ * provider) and incognito chats are left to the person.
+ */
+function wakeAtReset(t: Task, w: Wake) {
+  if (t.pending !== 'limit' || !t.limitResetsAt || t.incognito || t.limitLogin || t.limitNoModel || t.limitSignedOut || t.limitFailed || t.limitRemoved) return;
+  if (isServer() && !autoSwitchOn()) return;
+  const p = getProvider(t.provider);
+  if (p.id !== (t.provider || 'claude')) return;
+  const owner = t.owner ?? null;
+  if (p.kind === 'claude' && isServer()) return void resumeOnServerAccount();
+  const who = p.kind === 'claude' ? owner : accountSource(p, owner);
+  const later = Math.max(providerLimits.until(who, p.id) ?? 0, probeExhausted.until(who, p.id) ?? 0);
+  if (later) {
+    wakeAt(t.id, { ...w, at: later });
+    void resumeOnFallback();
+    return;
+  }
+  if (!fitsTask(p, t) || !(p.kind === 'claude' ? claudeReadyFor(owner) : looksReady(p, owner))) return void resumeOnFallback();
+  updateTask(t.id, { limitResetsAt: null });
+  activity(t.id, 'provider', `${p.name}: the usage limit is over`);
+  void send(t.id, `The usage limit of ${p.name} is over. Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
+}
 
 /** A provider other than Claude's own login (a custom Anthropic-compatible endpoint, OpenRouter, …) refused the key.
  *  Claude Code prints it as its last text ("Failed to authenticate. API Error: 401 API key is invalid, expired, or
@@ -751,15 +831,23 @@ const placing = new Map<string, Placement>();
 /** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
 export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
 
-/** Where this turn should run, or null when the placement does not apply (setting off, no computer, not on the server). */
-export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
+function placementComputer(task: Task) {
   if (!isServer() || task.place || task.incognito || task.macWait || scheduledRuns.has(task.id)) return null;
   const person = task.owner ?? null;
   const settings = getSettings(person);
   const mode = useMacOf(settings.useMac);
   if (mode === 'off') return null;
+  // Once the server has room, a memory-held "when busy" turn competes in the server queue at its own priority.
+  if (mode === 'busy' && task.placeWait?.reason === MEMORY_WAIT && !busyReason(placementDeps.load())) return null;
   const mac = macPlace(person);
-  if (!mac) return null;
+  return mac ? { person, settings, mode, mac } : null;
+}
+
+/** Where this turn should run, or null when the placement does not apply (setting off, no computer, not on the server). */
+export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
+  const computer = placementComputer(task);
+  if (!computer) return null;
+  const { person, settings, mode, mac } = computer;
   const busy = busyReason(placementDeps.load());
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
   const st = macStatusOf(person);
@@ -881,43 +969,83 @@ function serverMemoryWait(t: Task) {
   return isServer() && !t.systemFix && (!t.place || t.place === 'mac') && highMemoryPressure(placementDeps.load());
 }
 
-let retrying = false;
-/** Every 20 s (and when a computer connects): waiting turns start where there is room now, oldest first. */
+// Only serialize checks on the same computer. A clone there can take minutes.
+const retryingComputers = new Set<string | null>();
+// A late fallback must not start a second memory-held turn if another retry already started one.
+let memoryStarts = 0;
+// Memory-held turns whose computer still decides where they run (a clone can take minutes). A younger turn must not
+// take the one memory start ahead of them: they may fall back to this server and need it.
+const memoryDeciding = new Map<string, { priority: boolean; since: number }>();
+const memoryTurnAhead = (id: string, priority: boolean, since: number) =>
+  [...memoryDeciding].some(([other, o]) => other !== id && (o.priority !== priority ? o.priority : o.since < since));
+
+/** Every 20 s (and when a computer connects), retry in priority order, oldest ready turn first. */
 export async function retryPlaceWaits() {
-  if (retrying) return;
-  retrying = true;
+  const now = Date.now();
+  const waiting = listTasks()
+    .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id) && !placing.has(t.id))
+    .sort((a, b) => (isPriority(a, now) ? 0 : 1) - (isPriority(b, now) ? 0 : 1) || a.placeWait!.since - b.placeWait!.since);
+  // undefined is the server-only queue. A null owner can still have a paired computer.
+  const queues = new Map<string | null | undefined, WaitingTurn[]>();
+  for (const t of waiting) {
+    const held = t.placeWait!;
+    const mayMove = (!held.by || held.by === 'person') && !held.redelivered && !held.explain;
+    const computer = mayMove ? placementComputer(t)?.person : undefined;
+    if (computer !== undefined && retryingComputers.has(computer)) continue;
+    const priority = isPriority(t, now);
+    // Before any queue runs: the server-only queue starts its turns at once, without awaiting anything.
+    if (computer !== undefined && held.reason === MEMORY_WAIT) memoryDeciding.set(t.id, { priority, since: held.since });
+    const queue = queues.get(computer) ?? [];
+    queue.push({ id: t.id, since: held.since, priority });
+    queues.set(computer, queue);
+  }
+
+  const starts = memoryStarts;
+  await Promise.all(Array.from(queues, ([computer, queue]) => retryQueue(computer, queue, starts)));
+}
+
+type WaitingTurn = { id: string; since: number; priority: boolean };
+
+async function retryQueue(computer: string | null | undefined, queue: WaitingTurn[], starts: number) {
+  if (computer !== undefined) retryingComputers.add(computer);
   try {
-    const now = Date.now();
-    const waiting = listTasks()
-      .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id))
-      .sort((a, b) => (isPriority(a, now) ? 0 : 1) - (isPriority(b, now) ? 0 : 1) || a.placeWait!.since - b.placeWait!.since);
-    let resumedAfterPressure = false;
-    for (const t of waiting) {
-      if (!t.placeWait) continue;
-      const attempt: Placement = {};
-      placing.set(t.id, attempt);
-      const held = t.placeWait;
-      const mayMove = (!held.by || held.by === 'person') && !held.redelivered && !held.explain;
-      const d = mayMove ? await placeDecision(t, held.text).catch(() => null) : null;
-      if (placing.get(t.id) !== attempt) continue;
-      placing.delete(t.id);
-      if (!getTask(t.id)?.placeWait) continue;
-      if (d?.where !== 'mac' && serverMemoryWait(t)) {
-        if (held.reason !== MEMORY_WAIT) updateTask(t.id, { placeWait: { ...t.placeWait!, reason: MEMORY_WAIT } });
+    for (const { id, since, priority } of queue) {
+      const t = getTask(id);
+      if (!t?.placeWait || t.placeWait.since !== since || t.status === 'archived' || running.has(id) || placing.has(id)) {
+        memoryDeciding.delete(id);
+        continue;
+      }
+      let d: PlaceDecision | null = null;
+      if (computer !== undefined) {
+        const attempt: Placement = {};
+        placing.set(id, attempt);
+        d = await placeDecision(t, t.placeWait.text).catch(() => null);
+        memoryDeciding.delete(id);
+        if (placing.get(id) !== attempt) continue; // Stop or Start now won.
+        placing.delete(id);
+      }
+      const current = getTask(id);
+      if (!current?.placeWait || current.placeWait.since !== since || current.status === 'archived' || running.has(id)) continue;
+      const held = current.placeWait;
+      if (d?.where !== 'mac' && serverMemoryWait(current)) {
+        if (held.reason !== MEMORY_WAIT) updateTask(id, { placeWait: { ...held, reason: MEMORY_WAIT } });
         continue;
       }
       if (held.reason === MEMORY_WAIT && (!d || d.where === 'server')) {
-        if (resumedAfterPressure) continue;
-        resumedAfterPressure = startHeld(t.id, null, 'Starting on this server now that memory pressure has dropped.');
+        if (starts !== memoryStarts || memoryTurnAhead(id, priority, since)) continue;
+        if (startHeld(id, null, 'Starting on this server now that memory pressure has dropped.')) memoryStarts++;
         continue;
       }
-      if (!d) startHeld(t.id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
-      else if (d.where === 'mac') startHeld(t.id, d.reason);
-      else if (d.where === 'server') startHeld(t.id, null, `Starting on this server: ${d.reason}.`);
-      else if (d.reason !== t.placeWait!.reason) updateTask(t.id, { placeWait: { ...t.placeWait!, reason: d.reason } });
+      if (!d) startHeld(id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
+      else if (d.where === 'mac') startHeld(id, d.reason);
+      else if (d.where === 'server') startHeld(id, null, `Starting on this server: ${d.reason}.`);
+      else if (d.reason !== held.reason) updateTask(id, { placeWait: { ...held, reason: d.reason } });
     }
   } finally {
-    retrying = false;
+    if (computer !== undefined) {
+      retryingComputers.delete(computer);
+      for (const { id } of queue) memoryDeciding.delete(id);
+    }
   }
 }
 
@@ -1302,6 +1430,10 @@ type Run = {
   engineKind?: Engine;
   /** Whether this running turn can take queued messages mid-turn (false once closed or downgraded to next-turn queueing). */
   liveMessages?: boolean;
+  /** What the engine's session does now (sessionstate.ts), fed by the engine's edge: an ACP turn takes its client's, a
+   *  Codex app-server turn hands it to its thread, Claude Code and the own loop feed it here. Only in memory: a reattach
+   *  derives it again. */
+  session: SessionState;
   /** The engine turn has begun executing (past startup/initialization), so Send now aborts instead of deferring to openingReplies. */
   started?: boolean;
   /** The drain is letting go of this session (detach): it goes on in its relay and here after the restart. */
@@ -1359,6 +1491,9 @@ type Run = {
   /** When the engine last showed life for the silence watchdog: new or changed `assistant`/`tool` events, streamed
    *  text, an ACP agent's content updates (`markAlive`). Kept across a restart (RunSnap). */
   aliveAt?: number;
+  /** When the engine started this turn (Claude Code's query, the Codex CLI's turn, the ACP agent, the loop): the silence
+   *  watchdog counts the engine's silence from here; before it, Dreamshift's own preparation (turnwatch.ts PREP_MS). */
+  engineAt?: number;
 };
 const running = new Map<string, Run>();
 /** Tasks whose current turn is a scheduled workflow run (no orchestrator at the end). */
@@ -2102,6 +2237,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     live: new Set(),
     tools: new Set(),
     idle: false,
+    session: new SessionState(),
     compactOnly: !!compactRequest(text),
     commandOnly: !task0.incognito && by === 'person' && !explain && isAgentCommand(text, task0.commands),
     ...(by === 'person' && !redelivered ? { before, asked: explain || asksQuestion(text), askedIds: evIds } : resumed?.before ? { before: resumed.before, asked: true, askedIds: resumed.askedIds ?? [] } : {}),
@@ -2115,8 +2251,14 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // A question turn is kept on the task as well (the run is only in memory): a restart resumes it as one. An Explain
   // click resumes in the chat's own mode, which it does not change.
   const question = questionTurnOf(run, explain ? (task0.lastMode ?? 'continue') : mode);
+  // This turn is the next try a crash retry or an in-flight-credits pause waited for (or the person's message came
+  // first): their wake-ups end here. An Explain click leaves the chat where it is, so they stay.
+  const tryNow: WakeReason[] = ['retry', 'credits'];
+  const waited = !explain && !!getTask(task.id)?.wakeups?.due?.some((w) => tryNow.includes(w.reason));
+  if (waited) wakeups.cancel(task.id, tryNow);
   updateTask(task.id, {
     ...(question || getTask(task.id)?.questionTurn ? { questionTurn: question } : {}),
+    ...(waited ? { wakeups: withoutWakes(getTask(task.id)?.wakeups, tryNow) } : {}),
     busy: true,
     turnStartedAt: Date.now(),
     providerRetryAt: skipped.length ? Object.fromEntries(skipped) : null,
@@ -2321,6 +2463,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     providerOf(task);
     // A model only another provider runs (an Ollama tag on the Claude login, #1600): say so before Claude Code starts.
     if (provider.kind === 'claude' && claudeCannotRun(task.model)) throw new Error(cannotRunText(task.model!.trim(), provider));
+    // Claude Code on Ollama: Ollama would cut its prompt to the model's context without a word (#5783). Say so first.
+    if (provider.kind === 'ollama' && engineOf(provider) === 'claude' && task.model?.trim()) {
+      const ctx = await claudeCodeContextProblem(provider, task.model.trim());
+      if (ctx.stop) throw new Error(ctx.stop);
+      if (ctx.note && !getEvents(task.id).some((e) => e.kind === 'status' && e.text === ctx.note)) addEvent(task.id, { kind: 'status', text: ctx.note });
+    }
     const place = placeOf(task);
     if (task.incognito) {
       if (!incognitoAvailable()) throw new Error('Incognito chats need a shared Dreamshift server whose run-as wrapper has the incognito box.');
@@ -2393,9 +2541,7 @@ const steerDelayMs = () => {
   return Number.isFinite(n) && n >= 0 ? n : 250;
 };
 
-/** `busy`: the engine takes no steer right now (agy while it waits for our answer to a permission or a question); the
- *  messages go back in front and the next step boundary or answer (`answered`) sends them. */
-type SteerOutcome = 'ok' | 'busy' | 'declined' | 'unsupported' | 'error';
+type SteerOutcome = 'ok' | 'declined' | 'unsupported' | 'error';
 
 /**
  * Coordinates mid-turn steering for engines that accept concurrent steer RPCs (Codex app-server `turn/steer`,
@@ -2403,22 +2549,29 @@ type SteerOutcome = 'ok' | 'busy' | 'declined' | 'unsupported' | 'error';
  * running so the engine already holds the message before the current step completes and injects it into the very next
  * model step. Keeps each dispatched message in `run.inbox.unread` (with `queued: true` and `Send now` available) until
  * the engine consumes it (`ackOne` / `ackAll` at a step boundary or turn transition).
+ *
+ * The engine's session state (`session`, sessionstate.ts) says when a steer can go: while the engine waits for our
+ * answer to its own request (a permission, a question) the messages stay queued and go once it is answered; a turn that
+ * takes no steer leaves them for the next turn.
  */
-function createSteerController(
+export function createSteerController(
   taskId: string,
   run: Run,
   opts: {
     dispatch: (p: Pushed, uuid: string) => Promise<SteerOutcome>;
+    session: SessionState;
     initiallyReady?: boolean;
   },
 ) {
+  const { session } = opts;
   let turnReady = !!opts.initiallyReady;
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let flushing = false;
   let flushDone: Promise<void> = Promise.resolve();
-  /** The engine said it is busy (`busy`, `retry`): no steer until a step boundary or `answered`. */
-  let busy = false;
+  /** The engine refused a steer although its state let it go (`retry`: agy had not read our answer yet): no steer until
+   *  the next step boundary or change of its state. */
+  let refused = false;
   const awaitingAck: Array<{ uuid: string; p: Pushed }> = [];
 
   const clear = () => {
@@ -2453,7 +2606,8 @@ function createSteerController(
 
   const canFlush = () =>
     !stopped &&
-    !busy &&
+    !refused &&
+    steerDecision(session.now) === 'steer' &&
     turnReady &&
     !run.inbox.closed &&
     !run.abort.signal.aborted &&
@@ -2473,6 +2627,12 @@ function createSteerController(
           if (!batch.length) break;
           for (let i = 0; i < batch.length; i++) {
             const { uuid, p } = batch[i];
+            // The engine asked us something meanwhile (or its turn became one that takes no steer): the rest wait, still
+            // unread, in front; a change of its state or the turn's end takes them.
+            if (steerDecision(session.now) !== 'steer') {
+              run.inbox.putBack(batch.slice(i).filter((e) => run.inbox.unread.has(e.uuid)));
+              return;
+            }
             if (stopped || !turnReady || run.abort.signal.aborted || run.sendNow || run.parked || run.detaching) {
               for (const rest of batch.slice(i)) {
                 if (!run.inbox.unread.delete(rest.uuid)) continue; // a Stop or Send now took it back
@@ -2485,11 +2645,6 @@ function createSteerController(
             if (outcome === 'ok') {
               if (run.inbox.unread.has(uuid)) awaitingAck.push({ uuid, p });
               continue;
-            }
-            if (outcome === 'busy') {
-              busy = true;
-              run.inbox.putBack(batch.slice(i).filter((e) => run.inbox.unread.has(e.uuid)));
-              return;
             }
             if (outcome === 'error') {
               run.inbox.unread.delete(uuid);
@@ -2533,6 +2688,11 @@ function createSteerController(
   };
 
   run.inbox.onPush = () => schedule(false);
+  // The engine's state changed (our answer went out, its turn started): what waits goes now when it can.
+  const unsubscribe = session.subscribe(() => {
+    refused = false;
+    schedule(true);
+  });
 
   return {
     /** Call when the active turn is ready to accept steers (`turn/start` or `session/prompt` accepted). */
@@ -2543,21 +2703,16 @@ function createSteerController(
     /** Call when a tool/command step completes: ack steered messages the engine is now injecting and flush any newly queued ones immediately. */
     onStepBoundary() {
       ackAll();
-      busy = false;
+      refused = false;
       schedule(true);
     },
-    /** Call after an answer to the engine's own request (a permission, a question): a busy steer goes now. */
-    answered() {
-      if (!busy) return;
-      busy = false;
-      schedule(true);
-    },
-    /** The engine refused a dispatched steer for now (busy): it never read it, so it is unread again, back in front. */
+    /** The engine refused a dispatched steer for now (it still waited for our answer): it never read it, so it is
+     *  unread again, back in front. */
     retry(uuid: string, p: Pushed) {
       const idx = awaitingAck.findIndex((e) => e.uuid === uuid);
       if (idx >= 0) awaitingAck.splice(idx, 1);
       if (!run.inbox.unread.has(uuid)) return; // the person deleted it meanwhile
-      busy = true;
+      refused = true;
       if (stopped || !turnReady) {
         // Between turns or at the end: the next prompt takes it, as a refused steer.
         run.inbox.unread.delete(uuid);
@@ -2583,6 +2738,7 @@ function createSteerController(
     async stop(failed = false) {
       stopped = true;
       turnReady = false;
+      unsubscribe();
       clear();
       if (run.inbox.onPush) run.inbox.onPush = undefined;
       await flushDone.catch(() => {});
@@ -2634,6 +2790,9 @@ async function prepareReuseTurn(latest: Task, run: Run, provider: Provider): Pro
 async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Promise<void>) {
   run.engineKind = engineOf(provider);
   setLiveMessages(task.id, run, can(run.engineKind, 'liveMessages') && !run.compactOnly);
+  // A stop (Stop, Send now, the watchdog) asks the engine to end its turn, whatever engine runs it (sessionstate.ts).
+  const cancel = () => run.session.on({ type: 'cancel' });
+  run.abort.signal.addEventListener('abort', cancel, { once: true });
   const watch = watchSilence(task.id, run, provider);
   try {
     await go();
@@ -2659,6 +2818,7 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
     }
   } finally {
     clearInterval(watch);
+    run.abort.signal.removeEventListener('abort', cancel);
     // The watchdog ended the turn: an error (the next subscription or the crash retry takes over), not a Stop.
     if (run.stalled !== undefined && !run.sendNow) {
       run.outcome.aborted = false;
@@ -2718,8 +2878,9 @@ function watchSilence(taskId: string, run: Run, provider: Provider): ReturnType<
       pausedAt = Date.now();
       return;
     }
-    const since = run.reattached ? Math.min(start, t.turnStartedAt ?? start) : start;
-    const quiet = stalledFor(rawEvents(taskId), { since, now: Date.now(), lastMsgAt: Math.max(run.aliveAt ?? 0, pausedAt) });
+    // Until the engine starts (Run.engineAt), the time is Dreamshift's own preparation, not the engine's silence.
+    const { since, silenceMs } = turnClock({ start, engineAt: run.engineAt, ...(run.reattached ? { reattachedFrom: t.turnStartedAt ?? start } : {}) });
+    const quiet = stalledFor(rawEvents(taskId), { since, now: Date.now(), lastMsgAt: Math.max(run.aliveAt ?? 0, pausedAt), silenceMs });
     if (quiet === null) return;
     run.stalled = quiet;
     console.error(`[${taskId}] ${provider.name} sent nothing for ${Math.round(quiet / 1000)} s and did not end its turn: ending it`);
@@ -2761,7 +2922,10 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
  *  the turn's, not a queued one: it is not sent again, only the messages it carried (`Run.waited`). */
 function takeLeft(run: Run): Pushed[] {
   // Claude Code's first message is in the inbox until it is read, or until a drain moves it whole to the task's queue.
-  const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read;
+  // The own loop saved its message (with the ones it carried) in its session before the model read it: they reach the
+  // agent from there, so they wait in Task.unread no more, else the agent reads them twice, or after a Delete.
+  const loopHolds = !!run.loopMessage && holdsMessage(run.loopMessage.file, run.loopMessage.text);
+  const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read && !loopHolds;
   const left = [...(unreadFirst ? (run.waited ?? []) : []), ...run.inbox.left(run.firstUuid ?? undefined)];
   run.waited = undefined; // a second Stop must not take them again
   run.inbox.unread.clear();
@@ -3086,6 +3250,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     // step), before any line sent while the turn started. Its uuid: the CLI's acknowledgement marks it read.
     run.firstUuid = run.inbox.open(first, evIds);
   }
+  run.engineAt ??= Date.now();
   const q = query({
     prompt: run.inbox,
     options: {
@@ -3185,6 +3350,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     } else handleMessage(task.id, m, run, toolEvents, true, run.account ?? null);
     trackSubagents(task.id, m, run);
     trackTools(run.tools, m);
+    for (const e of claudeSessionEvents(m)) run.session.on(e);
     // The service stops: end the session as soon as no tool call runs (its result is in the session). A session under
     // the relay is not ended: the drain lets go of it (detach) and it goes on after the restart.
     if (draining && !detachable(run) && !run.tools.size) {
@@ -3212,13 +3378,15 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     // A turn ended. Close the session unless a message is still unread or a background subagent still works
     // (its result starts another turn).
     if (m.type === 'result') {
-      // At a usage limit, failed sign-in, another provider's 402 or server account problem no new turn can work:
+      // At a usage limit, failed sign-in, another provider's 402 or refused key, the model's image limit, or server account problem no new turn can work:
       // the background tasks end too, or they keep the session open and the stop is never shown or handled.
       if (m.is_error && !run.inbox.unread.size) {
         const cannotGoOn =
           run.outcome.limit ||
           claudeLoginFailed(provider, run.outcome) ||
           !!providerOutOfCredits(provider, run.outcome) ||
+          !!providerKeyRefused(provider, run.outcome) ||
+          imageLimit([run.outcome.lastText, run.outcome.error]) !== null ||
           (provider.kind === 'claude' && isServer() && isMultiplayer() && !!run.account && !!accountProblem([run.outcome.lastText, run.outcome.error]));
         if (cannotGoOn) {
           for (const id of run.live) q.stopTask(id).catch(() => {});
@@ -3445,7 +3613,9 @@ function noteSignedOut(task: Task, reason: string) {
   }
 }
 
-/** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). */
+/** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). Read only where
+ *  Codex says nothing structured: `codex exec`'s error items and a bare exit's stderr; the app-server's `codexErrorInfo`
+ *  (`unauthorized`, a 401 status) wins (codexStreamFailure). */
 export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authentication|Not logged in/i;
 export const codexSignedOut = (p: Provider, name: string) =>
   `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.`;
@@ -3455,10 +3625,10 @@ export const codexSignedOutThere = (placeName: string) => `Codex is not signed i
 
 /** Codex reports provider failures in JSONL. Its process can then exit 1 with only its stdin banner on stderr. The
  *  app-server says the kind too (`codexErrorInfo`): it wins over the words, which exec gives alone. */
-export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'failure' | 'codexSignedOut'>, text: string, info?: unknown) {
+export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'failure' | 'codexSignedOut'>, text: string, info?: unknown, tz?: string) {
   const failure = info === undefined ? null : codexFailure(info, text);
   if (failure ? failure.kind === 'quota' : LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text)) {
-    const ms = resetsIn(text);
+    const ms = resetsIn(text, tz);
     outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
     outcome.error = null;
     delete outcome.failure;
@@ -3471,10 +3641,13 @@ export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' 
   }
 }
 
-export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut' | 'codexBareExit'>, exit: string, provider: Provider, name: string): string | null {
+export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut' | 'codexBareExit' | 'failure'>, exit: string, provider: Provider, name: string): string | null {
   if (outcome.limit) return null;
   const details = codexExitDetails(exit);
-  if (outcome.codexSignedOut || CODEX_SIGNED_OUT.test(outcome.error ?? '') || CODEX_SIGNED_OUT.test(details?.stderr ?? exit)) return codexSignedOut(provider, name);
+  if (outcome.codexSignedOut) return codexSignedOut(provider, name);
+  // A kind the app-server named (a 5xx, a bad request) is not read again from the words or the stderr's log lines.
+  const named = outcome.failure?.source === 'structured' && outcome.failure.kind !== 'unknown';
+  if (!named && (CODEX_SIGNED_OUT.test(outcome.error ?? '') || CODEX_SIGNED_OUT.test(details?.stderr ?? exit))) return codexSignedOut(provider, name);
   if (outcome.error) return outcome.error;
   outcome.codexBareExit = details?.stderr === '';
   return formatCodexExit(exit, details);
@@ -3698,6 +3871,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     const activeTools = new Set<string>();
     let seenInitialUserMsg = false;
     let steerer: ReturnType<typeof createSteerController> | null = null;
+    // One state per app-server process (sessionstate.ts): `turn/started`, `turn/completed`, its requests, a refused steer.
+    run.session = new SessionState();
     const as = viaAppServer
       ? appServerThread(() => spawn(asLaunch.bin!, ['app-server', '--listen', 'stdio://'], { env: asLaunch.env, stdio: ['pipe', 'pipe', 'pipe'] }), {
           ...(brokered ? { auth: brokered.auth } : {}),
@@ -3712,6 +3887,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
             web_search: 'live',
             ...(reasoningEffort ? { model_reasoning_effort: reasoningEffort } : {}),
           },
+          session: run.session,
           onTurnReady: () => {
             seenInitialUserMsg = false;
             steerer?.ready();
@@ -3731,9 +3907,11 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       : null;
     if (as) {
       steerer = createSteerController(task.id, run, {
+        session: run.session,
         dispatch: async (p, uuid) => {
           const r = await as.steer(p.text, uuid);
           if (r.ok) return 'ok';
+          // No turn/steer at all, or a turn that takes none (`activeTurnNotSteerable`): the rest go to the next turn.
           return r.permanent ? 'unsupported' : 'declined';
         },
       });
@@ -3747,6 +3925,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     // Before its first event the CLI may not run yet (nothing to let go): such a turn drains the old way.
     if (relayed) run.engine = { snap: () => (seen ? { kind: 'codex', lines: as ? as.lines : lines, metered, home, ...(as ? { proto: 'appserver' as const } : {}), ...(as && brokered ? { from: selected.sharedFrom } : {}) } : null) };
     try {
+      run.engineAt ??= Date.now();
       const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
       for await (const e of events) {
         if (!as) recordRawEvent('codex', e);
@@ -3782,6 +3961,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         console.error(`[${task.id}] codex app-server unavailable, using exec: ${exit.slice(0, 300)}`);
         markAppServerDown(where);
         viaAppServer = false;
+        // The app-server never ran the turn: until exec starts it, this is still preparation (turnwatch.ts PREP_MS).
+        run.engineAt = undefined;
         closeToNextTurn();
         if (shared && !away) await stopRunAs(run.unit).catch(() => {});
         // exec copies the shared sign-in (--shared-from): renew the owner's first, as for any copy (codexfresh.ts).
@@ -3791,6 +3972,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       const failure = codexExitFailure(run.outcome, exit, provider, ownerName(task));
       // There it is that machine's own sign-in, not the one Dreamshift keeps here.
       const signedOutThere = away && failure === codexSignedOut(provider, ownerName(task));
+      if (signedOutThere) run.outcome.placeSetup = true;
       return { metered, history, reused, ...(failure && { failed: new Error(signedOutThere ? codexSignedOutThere(away.place.name) : failure) }) };
     } finally {
       if (steerer) await steerer.stop();
@@ -3937,10 +4119,10 @@ async function refreshCodexContext(task: Task, provider: Provider, selected?: Co
 // Codex exec ends with totals for the whole thread. Each response of the thread's newest turn has its own
 // token counts and actual model in the rollout. On a shared server only the owner's kit reads that file.
 // The turn counts however it ended; its id comes back only when it completed (the point Rewind takes).
-async function completedCodexTurn(task: Task, provider: Provider, selected: CodexAccount, threadId: string, kind: UsageKind, opts: { previous?: string; metered?: boolean; replay?: boolean }) {
+async function completedCodexTurn(task: Task, provider: Provider, selected: CodexAccount, threadId: string, kind: UsageKind, opts: { previous?: string; metered?: boolean; replay?: boolean; operation?: string }) {
   let turn: Awaited<ReturnType<typeof lastCodexTurn>>;
   try {
-    const child = await codexAppServer(task, provider, 'completed', selected);
+    const child = await codexAppServer(task, provider, opts.operation ?? 'completed', selected);
     turn = child && await lastCodexTurn(child, threadId);
     if (!turn || turn.id === opts.previous) return;
     if (turn.rollout) {
@@ -3955,6 +4137,14 @@ async function completedCodexTurn(task: Task, provider: Provider, selected: Code
     // An older kit or missing history must not change how the turn ended.
   }
   return turn?.completed ? turn.id : undefined;
+}
+
+/** Counts the model calls of a finished one-shot (the orchestrator, a small call). It ran on a thread of its own, on this
+ *  machine also for a task on another place. The lookup gets its own unit, as the task's own turn can end meanwhile. */
+async function countCodexOneShot(task: Task, provider: Provider, selected: CodexAccount, threadId: string | null | undefined, o: { small?: boolean; metered?: boolean }) {
+  if (!threadId || task.incognito) return;
+  const history = { owner: selected.owner, key: null, ...codexTurnHome(selected) };
+  await completedCodexTurn({ ...task, place: undefined }, provider, history, threadId, o.small ? 'taskdesk' : 'orchestrator', { metered: o.metered, operation: `oneshot-${randomUUID().slice(0, 8)}` });
 }
 
 async function compactCodex(task: Task, run: Run, provider: Provider, instructions: string) {
@@ -4034,15 +4224,15 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
 
 /** An event the service before the restart already handled: only what it says about the turn's outcome counts again
  *  (the chat and tool events are there already). */
-function replayCodexOutcome(outcome: TurnOutcome, e: CodexTurnEvent) {
+function replayCodexOutcome(outcome: TurnOutcome, e: CodexTurnEvent, tz: string | undefined) {
   if (e.type === 'turn.started') outcome.codexStarted = true;
   if (e.type !== 'thread.started') outcome.read = true;
   if (e.type === 'turn.completed') {
     outcome.error = outcome.limit = null;
     delete outcome.failure;
   }
-  if (e.type === 'error') codexStreamFailure(outcome, e.message, e.codexErrorInfo);
-  if (e.type === 'turn.failed') codexStreamFailure(outcome, e.error.message, e.error.codexErrorInfo);
+  if (e.type === 'error') codexStreamFailure(outcome, e.message, e.codexErrorInfo, tz);
+  if (e.type === 'turn.failed') codexStreamFailure(outcome, e.error.message, e.error.codexErrorInfo, tz);
   if (e.type === 'item.completed' && e.item.type === 'error' && CODEX_SIGNED_OUT.test(e.item.message)) outcome.codexSignedOut = true;
 }
 
@@ -4112,7 +4302,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
           if (reply) writeChild(reply);
           for (const e of mapper.feed(m)) {
             if (fresh) handleCodexEvent(task.id, provider, e, run.outcome, toolEvents, codexChangeCounts(task, run), live);
-            else replayCodexOutcome(run.outcome, e);
+            else replayCodexOutcome(run.outcome, e, sessionZoneEnv(task).TZ);
           }
           if (fresh && mapper.ended) child.stdin.end();
           continue;
@@ -4124,7 +4314,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
           continue;
         }
         if (lines <= eng.lines) {
-          replayCodexOutcome(run.outcome, e);
+          replayCodexOutcome(run.outcome, e, sessionZoneEnv(task).TZ);
           continue;
         }
         handleCodexEvent(task.id, provider, e, run.outcome, toolEvents, codexChangeCounts(task, run));
@@ -4236,6 +4426,12 @@ function loopTarget(task: Task, provider: Provider, model = task.model || provid
   return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
 }
 
+/** The window of a loop turn: the model's (loopWindow), or the smaller one the person picked for the chat. */
+async function loopTaskWindow(task: Task, provider: Provider, target: { model: string; apiKey: string | null }): Promise<number> {
+  const raw = await loopWindow(provider, target.model, target.apiKey);
+  return task.contextWindow ? Math.min(raw, task.contextWindow) : raw;
+}
+
 function loopUsage(task: Task, kind: 'task' | 'workflow' | 'orchestrator' | 'taskdesk', provider: Provider) {
   return (u: LoopUsage) => {
     observeUsage({ task: task.id, person: task.owner, kind, provider: provider.kind }, { type: 'assistant', message: { id: u.id || randomUUID(), model: u.model, usage: { input_tokens: Math.max(0, u.prompt - u.cached), output_tokens: u.completion, cache_read_input_tokens: u.cached } } });
@@ -4252,6 +4448,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
   for (const id of evIds) patchEvent(task.id, id, { queued: false, sendingNow: false });
   for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
   run.started = true;
+  run.engineAt ??= Date.now();
   try {
     const target = loopTarget(task, provider);
     const own = task.sessionId?.startsWith('loop-') && (task.sessionProvider ?? '') === provider.id;
@@ -4270,8 +4467,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
     const system = loopIntro(task.cwd, ownerName(task), personZone(task.owner)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
-    const rawWindow = await loopWindow(provider, target.model, target.apiKey);
-    const window = task.contextWindow ? Math.min(rawWindow, task.contextWindow) : rawWindow;
+    const window = await loopTaskWindow(task, provider, target);
     const env = loopEnv(task);
     const sessionFile = path.join(DATA_DIR, 'loop', `${sessionId}.json`);
     const opts: LoopOptions = {
@@ -4286,12 +4482,15 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       // and on a server the heavy-job slots (loophooks.ts).
       guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input, undefined, undefined, task.cwd) : null) : undefined }),
       takeMessages: () => {
-        if (run.abort.signal.aborted || run.sendNow) return [];
+        // Between tool batches the loop's turn reads what came, unless it is being stopped (Send now stops it too).
+        if (!canSteer(run.session.now)) return [];
         const next = run.inbox.takeUnsent();
         for (const p of next) markTaken(task.id, p);
         return next.map((p) => p.text);
       },
       contextWindow: window,
+      // Ollama gets the window as its num_ctx: else it runs the model with its default (often 4k) and cuts the prompt.
+      ...(provider.kind === 'ollama' ? { ollamaContext: window } : {}),
       onText: (text) => {
         recordRawEvent('loop', { type: 'text', text });
         addEvent(task.id, { kind: 'assistant', text });
@@ -4332,7 +4531,9 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       },
     };
     run.loopMessage = { file: sessionFile, text: message };
-    const r = await runLoop(opts, message, sessionId);
+    // The loop's turn runs from here until runLoop returns (its own state, like the other engines').
+    run.session.on({ type: compactRequest(message) ? 'compact' : 'prompt' });
+    const r = await runLoop(opts, message, sessionId).finally(() => run.session.on({ type: 'turnEnd' }));
     run.outcome.lastText = r.lastText;
     if (r.stopped === 'aborted' || run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else if (r.stopped === 'max_steps') addEvent(task.id, { kind: 'status', text: `Stopped after ${r.steps} model calls in one turn.` });
@@ -4343,12 +4544,19 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     }
     const text = (e as Error).message;
     // The API's status says what failed; a 429 is a pause on the same provider, not an hour-long quota (turnfailure.ts).
-    const failure = e instanceof LoopHttpError ? httpFailure(e.status, e.body, e.retryAfterMs) : (localFailure(e, text) ?? failureFromText(text));
+    let failure = e instanceof LoopHttpError ? httpFailure(e.status, e.body, e.retryAfterMs) : (localFailure(e, text) ?? failureFromText(text));
     if (failure.kind === 'quota') {
       const ms = resetsIn(text);
       run.outcome.limit = { text: `${provider.name}: ${text}`.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
     } else {
-      run.outcome.error = failure.kind === 'auth' && e instanceof LoopHttpError ? `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › AI providers.` : text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
+      // A local server's 5xx (a model that does not fit, a load timeout, a crashed runner) does not pass by itself:
+      // the chat shows it at once with the server's words, no silent retries (#5784).
+      const onLocal = provider.kind === 'ollama' || provider.kind === 'lmstudio';
+      const local = e instanceof LoopHttpError && e.status >= 500 && onLocal;
+      if (local) failure = { ...failure, kind: 'request' };
+      run.outcome.error = failure.kind === 'auth' && e instanceof LoopHttpError ? `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › AI providers.`
+        : e instanceof LoopHttpError && onLocal ? loopHttpText(provider, e.status, apiMessage(e.body), local)
+        : text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
       run.outcome.failure = failure;
     }
   } finally {
@@ -4359,7 +4567,9 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
 /** One question on the loop engine without tools or a kept session (the orchestrator, summaries). */
 async function loopOneShot(task: Task, p: Provider, o: { system: string; prompt: string; small?: boolean; abort?: AbortController }): Promise<string> {
   const target = loopTarget(task, p);
-  return askOnce({ ...target, signal: o.abort?.signal, maxTokens: 4000, onUsage: loopUsage(task, o.small ? 'taskdesk' : 'orchestrator', p) }, o.system, o.prompt);
+  // The same num_ctx as the chat's turns: another one would make Ollama load the model again for each question.
+  const ollama = p.kind === 'ollama' ? { ollamaContext: await loopTaskWindow(task, p, target) } : {};
+  return askOnce({ ...target, ...ollama, signal: o.abort?.signal, maxTokens: 4000, onUsage: loopUsage(task, o.small ? 'taskdesk' : 'orchestrator', p) }, o.system, o.prompt);
 }
 
 /** One turn of a task, per engine (engines.ts says what each can do). A new engine is one entry here. */
@@ -4429,8 +4639,10 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
   // A failed turn read nothing; any other turn event means Codex took the message.
   if (e.type !== 'turn.failed' && e.type !== 'error') outcome.read = true;
   if (e.type === 'turn.failed' || e.type === 'error') {
-    if (e.type === 'error') codexStreamFailure(outcome, e.message, e.codexErrorInfo);
-    else codexStreamFailure(outcome, e.error.message, e.error.codexErrorInfo);
+    // Codex words its reset in the zone it was started with.
+    const tz = sessionZoneEnv(getTask(taskId) ?? {}).TZ;
+    if (e.type === 'error') codexStreamFailure(outcome, e.message, e.codexErrorInfo, tz);
+    else codexStreamFailure(outcome, e.error.message, e.error.codexErrorInfo, tz);
     return;
   }
   // The agent's text as it is written (app-server): to the apps, like Claude Code's text pieces. The message itself
@@ -4477,7 +4689,8 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
       upsert({
         kind: 'tool',
         name: 'Bash',
-        summary: item.command.split('\n')[0].slice(0, 160),
+        // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+        summary: clip(item.command.split('\n')[0], 160),
         input: JSON.stringify({ command: item.command }, null, 2).slice(0, 4000),
         ...(done ? { result: item.aggregated_output.slice(-4000), isError: item.status === 'failed' || (item.exit_code ?? 0) !== 0 } : {}),
         // The item's status and exit code as Codex says them (shared/items/chatitem.ts).
@@ -4700,8 +4913,9 @@ async function remoteAcp(task: Task, place: Place, flavor: AcpFlavor, provider: 
 
 /** How an ACP agent starts on another machine: agy, or the agent's own command (its `bin`), with the provider's key. */
 function agentCommand(task: Task, flavor: AcpFlavor, provider: Provider) {
-  const key = { ...sessionZoneEnv(task), ...(agentKeyEnv(provider, task.owner ?? null) ?? {}) };
   const spec = flavor.spec;
+  const env = agentKeyEnv(provider, task.owner ?? null);
+  const key = { ...sessionZoneEnv(task), ...(spec ? agentAuthEnv(spec, env) : env) };
   return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp'], env: key };
 }
 
@@ -4843,7 +5057,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
         run.outcome.limit = { text: warn.message.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
       } else if (warn.kind === 'verification' || warn.kind === 'signed_out') {
         const place = placeOf(task);
-        if (isMacPlace(place)) {
+        if (isMacPlace(place) || isRemote(place)) {
           run.outcome.placeSetup = true;
           run.outcome.error = `${provider.name} is not signed in on ${place.name}. Install it and sign in on that computer, then press Resume, or move this chat to ${hubName()} (⌘K → Run this chat on…).`;
         } else {
@@ -4875,7 +5089,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     const place = placeOf(task);
     const signedOut = failure.kind === 'auth' || (flavor === AGY && GOOGLE_VERIFICATION.test(text));
     const missing = /\bexit 127\b|\bspawn .+ ENOENT\b/.test(text);
-    if (isMacPlace(place) && (signedOut || missing)) {
+    if ((isMacPlace(place) && (signedOut || missing)) || (isRemote(place) && signedOut)) {
       run.outcome.placeSetup = true;
       run.outcome.error = `${provider.name} is not ${signedOut ? 'signed in' : 'installed'} on ${place.name}. Install it and sign in on that computer, then press Resume, or move this chat to ${hubName()} (⌘K → Run this chat on…).`;
     } else if (signedOut) {
@@ -4984,6 +5198,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   }
   const cwd = incog ? INCOGNITO_HOME : (away?.cwd ?? task.cwd);
   const start = (): AcpProc => (away ? away.spawn() : flavor.process(task, run));
+  run.engineAt ??= Date.now();
   let child = start();
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
@@ -4992,6 +5207,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   let loading = false;
   const guard = acpGuard(task, !!away);
   let acp = acpClient(child, updates, flavor.name, () => loading, guard);
+  run.session = acp.session;
   let sessionId: string | null = null;
   // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
   let promptId: number | null = null;
@@ -5027,8 +5243,11 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       await stopRunAs(run.unit).catch(() => {});
       child = start();
       acp = acpClient(child, updates, flavor.name, () => loading, guard);
+      run.session = acp.session;
       initRes = await init();
     }
+    const auth = keyAuth(spec, agentKeyEnv(provider, task.owner ?? null));
+    if (auth) await acp.request('authenticate', auth);
     const token = !incog && !away && requiresMcpToken() ? mcpTokenFor(task.id) : null;
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     // On another place: `node` there, and the address goes through its socket or computer service with this turn's token.
@@ -5069,6 +5288,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: placeOf(task).id, reportedContext: undefined });
       if (spec && !incog) message = withInstructions(append, message);
     }
+    // The agent's session still holds the request the person stopped: say it ended, or the agent runs it again (#5785).
+    if (resumed && !compact && stoppedLastTurn(getEvents(task.id))) message = `${AFTER_STOP_NOTE}\n\n${message}`;
     const sid = sessionId!;
     const call = async (c: AcpCall) => {
       const r = await acp.request<{ configOptions?: unknown }>(c.method, c.params);
@@ -5130,9 +5351,10 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
         const steered: Promise<void>[] = [];
         if (canSteer && !run.inbox.closed) {
           steerer = createSteerController(task.id, run, {
+            // agy takes no prompt while it waits for our answer to its permission request or question: its session
+            // state holds the steer until then.
+            session: acp.session,
             dispatch: async (p, uuid) => {
-              // agy takes no prompt while it waits for our answer to its permission request or question.
-              if (acp.answering) return 'busy';
               const req = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: p.text }] });
               const steeredId = acp.lastId;
               inFlightSteered.add(steeredId);
@@ -5146,7 +5368,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
                   (err) => {
                     inFlightSteered.delete(steeredId);
                     if (run.abort.signal.aborted || run.parked) return;
-                    // Busy (it asked us something just before it read this): the same message goes once answered.
+                    // Refused as busy although our answer was out (agy had not read it yet): the same message goes
+                    // again at the next step boundary or change of its state.
                     if (isAcpSteerBusy(err)) {
                       steerer?.retry(uuid, p);
                       return;
@@ -5169,7 +5392,6 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
             },
           });
           updates.onStepBoundary = () => steerer?.onStepBoundary();
-          acp.onAnswered = () => steerer?.answered();
         }
         const prompt = acp.request<AcpPromptResult>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: currentMessage }] });
         const thisPromptId = acp.lastId;
@@ -5271,6 +5493,7 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
     const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents, run.outcome);
     updates.restore(eng.text);
     const acp = acpClient(child, updates, flavor.name, undefined, acpGuard(task, isRemote(placeOf(task)) || isMacPlace(placeOf(task))));
+    run.session = acp.session;
     const hasPrimary = typeof eng.promptId === 'number';
     let primaryPending = hasPrimary;
     const prompt = hasPrimary
@@ -5348,6 +5571,8 @@ async function acpOneShot(task: Task, prompt: string, flavor: AcpFlavor, signal?
   signal?.addEventListener('abort', kill, { once: true });
   try {
     await acp.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    const auth = keyAuth(flavor.spec, agentKeyEnv(getProvider(task.provider), task.owner ?? null));
+    if (auth) await acp.request('authenticate', auth);
     const s = await acp.request<AcpSession & { sessionId: string }>('session/new', { cwd: task.incognito ? INCOGNITO_HOME : task.cwd, mcpServers: [] });
     // Read only: a read-only mode when the session has one, and non-read permission requests are rejected (above).
     if (flavor !== AGY) for (const c of readOnlyCalls(s, s.sessionId)) await acp.request(c.method, c.params).catch(() => null);
@@ -5508,6 +5733,13 @@ function claudeLoginFailed(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'la
 function providerOutOfCredits(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'>): string | undefined {
   if (p.kind === 'claude' || !outcome.error) return undefined;
   return [outcome.lastText, outcome.error].find((t) => t && /^API Error:/.test(t.trim()) && LIMIT_ERROR.test(t));
+}
+
+/** Another provider refused its key (401/403, see `keyRefused`): no turn of this session can work until it is fixed.
+ *  Only with an error: without one, the same text is the agent's answer. */
+function providerKeyRefused(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'>): string | null {
+  if (p.kind === 'claude' || !outcome.error) return null;
+  return keyRefused([outcome.lastText, outcome.error]);
 }
 
 /** How long an idle session may keep a message from before a restart unacknowledged before it counts as lost. Claude
@@ -6046,7 +6278,7 @@ async function settleTurn(taskId: string, run: Run) {
       await runTurn(task, text, 'continue', 'system');
       return;
     }
-    crashTries.delete(taskId);
+    setTries(taskId, 'crash', null);
     accountHandled = true;
     outcome.limit = { text: `${hit.from} cannot be used: ${problem!.reason.replace(/[.!]?$/, '.')}`, resetsAt: null };
     outcome.error = null;
@@ -6064,7 +6296,7 @@ async function settleTurn(taskId: string, run: Run) {
   }
   // Another machine's setup says nothing about the server's account or quota, and moving could leave unpushed work.
   if (outcome.placeSetup && outcome.error && !outcome.aborted) {
-    crashTries.delete(taskId);
+    setTries(taskId, 'crash', null);
     addEvent(taskId, { kind: 'error', text: outcome.error });
     updateTask(taskId, { status: 'input', pending: 'error' });
     return;
@@ -6078,10 +6310,10 @@ async function settleTurn(taskId: string, run: Run) {
   }
   // Another provider refused its key (a custom endpoint, OpenRouter, …): no crash to retry and no Dreamshift bug.
   // Say so at once and where to fix it, like Dreamshift's own agent loop does for a 401/403 (runLoopTurn).
-  if (outcome.error && !outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude') {
-    const refused = keyRefused([outcome.lastText, outcome.error]);
+  if (!outcome.limit && !outcome.aborted) {
+    const refused = providerKeyRefused(getProvider(task.provider), outcome);
     if (refused) {
-      crashTries.delete(taskId);
+      setTries(taskId, 'crash', null);
       outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › AI providers.`;
       outcome.failure = { kind: 'auth', text: outcome.error, source: 'text' };
     }
@@ -6090,29 +6322,25 @@ async function settleTurn(taskId: string, run: Run) {
   const transientFallback = transientLimit ? await pickSubscription(task, getProvider(task.provider).id) : null;
   if (transientLimit && turnSuperseded(taskId, run)) return;
   if (transientLimit && !transientFallback && outcome.limit) {
-    const tries = (transientTries.get(taskId) ?? 0) + 1;
+    const tries = triesFor(taskId, 'credits') + 1;
     if (tries <= TRANSIENT_RETRIES) {
-      transientTries.set(taskId, tries);
+      setTries(taskId, 'credits', tries);
       const secs = 20 * tries;
       retryNote(taskId, tries, `${getProvider(task.provider).name}: ${outcome.limit.text} Trying again in ${secs} s (${tries}/${TRANSIENT_RETRIES}).`);
-      // Waits like at a limit (also after a restart), but goes on by itself unless the person moved or answered it.
-      updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: Date.now() + secs * 1000 });
+      // Waits like at a limit, but goes on by itself (onWake, also after a restart) unless the person moved or answered it.
+      const at = Date.now() + secs * 1000;
+      updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: at });
       run.keepFresh = true;
       goOn();
-      setTimeout(() => {
-        const t = getTask(taskId);
-        if (!t || t.status === 'archived' || running.has(taskId) || t.pending !== 'limit' || t.provider !== task.provider || transientTries.get(taskId) !== tries) return;
-        updateTask(taskId, { limitResetsAt: null });
-        void send(taskId, `The ${getProvider(t.provider).name} request failed for a short time (in-flight credits). Continue where you stopped.`, 'continue', 'system', undefined, { resume: true });
-      }, secs * 1000).unref();
+      wakeAt(taskId, { reason: 'credits', at, provider: task.provider || 'claude' });
       return;
     }
-    transientTries.delete(taskId);
+    setTries(taskId, 'credits', null);
   } else if (!outcome.error && !outcome.limit) {
-    transientTries.delete(taskId);
+    setTries(taskId, 'credits', null);
     providerLimits.clear(accountSource(getProvider(task.provider), task.owner ?? null), task.provider || 'claude');
   }
-  if (!outcome.error) crashTries.delete(taskId);
+  if (!outcome.error) setTries(taskId, 'crash', null);
   // Multiplayer: no account of the owner was usable when the turn started (all limited or broken). Treat it like a
   // Claude limit so the task moves to another ready subscription right away (and back to Claude later);
   // without a ready fallback it waits in pending: 'limit' and resumes as soon as a Claude account works again.
@@ -6120,7 +6348,7 @@ async function settleTurn(taskId: string, run: Run) {
   // (#1336).
   let noAccount = false;
   if (onServerClaude && isMultiplayer() && !outcome.limit && outcome.error?.endsWith(NO_ACCOUNT)) {
-    crashTries.delete(taskId);
+    setTries(taskId, 'crash', null);
     accountHandled = true;
     noAccount = !hasClaudeAccount(task.owner ?? null);
     outcome.limit = { text: noAccount ? NO_MODEL_TEXT : 'No Claude account is usable right now (all limited, past their usage cap or broken).', resetsAt: null };
@@ -6167,6 +6395,8 @@ async function settleTurn(taskId: string, run: Run) {
         if (turnSuperseded(taskId, run)) return;
         const back = backOf(cur, from, to, from.kind === 'claude' && !isServer() ? until : undefined);
         updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
+        // Back up once the limit it left is over (moveUp checks it has room); the 30 s tick still catches an earlier one.
+        if (back) wakeAt(taskId, { reason: 'return', at: until });
         if (!cur.brief) void summarize(taskId);
         const why = outcome.limit.signedOut ? 'is signed out' : 'is out of quota';
         const home = back ? getProvider(back.provider).name : null;
@@ -6182,6 +6412,8 @@ async function settleTurn(taskId: string, run: Run) {
     }
     const noModel = noAccount || !!failure?.noModel;
     updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel, limitSignedOut: !!outcome.limit.signedOut && !noModel, googleVerificationAt: outcome.googleVerification && !noModel && !task.incognito ? Date.now() : null });
+    // A known reset wakes the chat then, whatever its engine (wakeAtReset).
+    if (outcome.limit.resetsAt && !noModel && !loginFailed && !outcome.limit.signedOut) wakeAt(taskId, { reason: 'reset', at: outcome.limit.resetsAt, provider: task.provider || 'claude' });
     addEvent(taskId, {
       kind: 'status',
       text: noModel ? outcome.limit.text : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.`,
@@ -6210,7 +6442,7 @@ async function settleTurn(taskId: string, run: Run) {
   // The task's folder is gone (a removed worktree, a deleted clone): Claude Code cannot start there, retrying does
   // not help and it is no Dreamshift bug to report. Say so and how to go on.
   if (outcome.error && !task.place && task.cwd && !fs.existsSync(task.cwd)) {
-    crashTries.delete(taskId);
+    setTries(taskId, 'crash', null);
     addEvent(taskId, { kind: 'error', text: `The folder ${task.cwd} does not exist any more, so the agent cannot start there. Start a new chat in another folder, or make the folder again and reply.` });
     updateTask(taskId, { status: 'input', pending: 'error' });
     return;
@@ -6219,7 +6451,7 @@ async function settleTurn(taskId: string, run: Run) {
   // hint like a task without a model; the task waits (no error state, no retry, no report offer) until the person
   // picks another model, unless a close replacement exists (replaceRemoved).
   if (outcome.error && REMOVED_PROVIDER.test(outcome.error)) {
-    crashTries.delete(taskId);
+    setTries(taskId, 'crash', null);
     if (await replaceRemoved(taskId)) {
       if (turnSuperseded(taskId, run)) return;
       const text = 'Your provider was removed, so Dreamshift moved this chat to the closest one. Continue where you stopped.';
@@ -6261,10 +6493,10 @@ async function settleTurn(taskId: string, run: Run) {
   const startFailure = !outcome.aborted && !outcome.ask && !outcome.done && !run.compactOnly && engineOf(provider) === 'antigravity'
     ? (agyStartFailure(outcome.error ? `⚠ ${outcome.error}` : undefined) ?? (!outcome.error ? agyStartFailure(outcome.lastText) : null))
     : null;
-  if (!startFailure) agyStartTries.delete(taskId);
-  else if ((agyStartTries.get(taskId) ?? 0) < AGY_START_RETRIES) {
-    const n = (agyStartTries.get(taskId) ?? 0) + 1;
-    agyStartTries.set(taskId, n);
+  if (!startFailure) setTries(taskId, 'agyStart', null);
+  else if (triesFor(taskId, 'agyStart') < AGY_START_RETRIES) {
+    const n = triesFor(taskId, 'agyStart') + 1;
+    setTries(taskId, 'agyStart', n);
     run.keepFresh = true;
     const freshInput = run.fresh && run.first ? [run.first.text] : [];
     const note = `${provider.name} failed before it answered (${startFailure}). Answer the last message now.`;
@@ -6274,7 +6506,7 @@ async function settleTurn(taskId: string, run: Run) {
     await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system');
     return;
   } else {
-    agyStartTries.delete(taskId);
+    setTries(taskId, 'agyStart', null);
     outcome.error = startFailure;
   }
   // What failed decides what happens (failurePolicy, turnfailure.ts): the engine's own fields, else its words. Only a
@@ -6284,7 +6516,7 @@ async function settleTurn(taskId: string, run: Run) {
   const failed = outcome.error ? (outcome.failure ?? failureFromText(outcome.error)) : null;
   const policy = failed ? failurePolicy(failed.kind) : null;
   const modelRefused = !!(outcome.error && /^Claude Code cannot run the model /.test(outcome.error));
-  const tries = (crashTries.get(taskId) ?? 0) + 1;
+  const tries = triesFor(taskId, 'crash') + 1;
   // The session is gone (or holds more images than the model takes): the next turn starts a new one.
   const lost = !!outcome.error && (failed?.kind === 'session' || SESSION_LOST.test(outcome.error) || images !== null);
   const retryIn = (error: string) => (images !== null ? (tries > CRASH_RETRIES ? null : tries === 1 ? 2 : 30 * tries) : run.compactOnly && !lost ? null : retryDelay(failed!, error, tries));
@@ -6307,8 +6539,11 @@ async function settleTurn(taskId: string, run: Run) {
     const cur = getTask(taskId);
     if (!cur || cur.status === 'archived' || cur.provider !== previousProvider || turnSuperseded(taskId, run)) return;
     if (to && model !== null) {
-      crashTries.delete(taskId);
-      updateTask(taskId, { providerRetryAt, provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: backOf({ ...task, providerRetryAt }, from, to, retryAt) });
+      setTries(taskId, 'crash', null);
+      const back = backOf({ ...task, providerRetryAt }, from, to, retryAt);
+      updateTask(taskId, { providerRetryAt, provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: back });
+      // Back once its cooldown is over (moveUp checks it has room); the 30 s tick still runs as before.
+      if (back && passes) wakeAt(taskId, { reason: 'return', at: retryAt });
       activity(taskId, 'provider', `Moved from ${from.name} to ${to.name} after a failed turn`);
       const text = `${from.name} could not finish the turn. Continue where you stopped and check which actions already completed.`;
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
@@ -6329,25 +6564,19 @@ async function settleTurn(taskId: string, run: Run) {
     const secs = retryIn(outcome.error);
     const most = images ? `at most ${images} images` : 'only a few images';
     if (secs !== null) {
-      crashTries.set(taskId, tries);
+      setTries(taskId, 'crash', tries);
       run.keepFresh = true;
       goOn();
       const engine = capsOf(engineOf(getProvider(getTask(taskId)?.provider))).label;
       const why = images !== null ? `The model takes ${most} per request and the session held more; Dreamshift starts a new one with the conversation so far.` : lost ? `The ${engine} session of this chat is gone; Dreamshift starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
       retryNote(taskId, tries, `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).`);
       updateTask(taskId, { status: 'working', pending: null });
-      clearTimeout(crashTimers.get(taskId));
-      const timer = setTimeout(() => {
-        crashTimers.delete(taskId);
-        const t = getTask(taskId);
-        if (!t || t.status === 'archived' || running.has(taskId) || t.status !== 'working') return;
-        void send(taskId, images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system', undefined, { resume: true });
-      }, secs * 1000);
-      timer.unref();
-      crashTimers.set(taskId, timer);
+      // The next try is a wake-up of the chat (onWake): a restart before it arms it again instead of dropping it.
+      const note = images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`;
+      wakeAt(taskId, { reason: 'retry', at: Date.now() + secs * 1000, note });
       return;
     }
-    crashTries.delete(taskId);
+    setTries(taskId, 'crash', null);
     const report = (error: string) => {
       // Care (care.ts): into the failure log; a scheduled run's error also starts the repair.
       if (!notABug(error)) {
@@ -6365,7 +6594,8 @@ async function settleTurn(taskId: string, run: Run) {
       const { from, reason } = failedProviderRetry;
       // Skips the failed provider for good, and ends an in-flight-credit series before it (its timer, resumeOnFallback).
       updateTask(taskId, { providerRetryAt: { ...task.providerRetryAt, [from.id]: null }, status: 'input', pending: 'limit', limitResetsAt: null, limitFailed: from.name });
-      transientTries.delete(taskId);
+      dropWakes(taskId, ['credits']);
+      setTries(taskId, 'credits', null);
       addEvent(taskId, { kind: 'status', text: `${from.name} could not finish the turn: ${reason} Dreamshift goes on when another subscription has room.` });
       run.keepFresh = true;
       goOn();
@@ -6402,8 +6632,10 @@ async function settleTurn(taskId: string, run: Run) {
     // click), so the person hears from it again only when there is something to decide. An open card still waits.
     const jobs = getTask(taskId)?.workflow?.jobs.length ?? 0;
     if (outcome.done && !outcome.ask && !openAsks(taskId).length && doneBackToWorkflows(jobs, outcome.done)) {
-      updateTask(taskId, { status: 'archived', pending: null, remindAt: null });
-      activity(taskId, 'archive', 'Back to Scheduled: nothing left to decide');
+      const bot = standingBot(getTask(taskId) ?? {});
+      if (bot) closeOpenDone(taskId, 'Back to Bots');
+      updateTask(taskId, bot ? backToBots() : { status: 'archived', pending: null, remindAt: null });
+      activity(taskId, 'archive', bot ? 'Back to Bots' : 'Back to Scheduled: nothing left to decide');
       return;
     }
     updateTask(taskId, { status: 'input', pending: outcome.done && !paused ? 'done' : 'ask' });
@@ -6426,7 +6658,17 @@ async function settleTurn(taskId: string, run: Run) {
       if (ev?.kind === 'user' && !ev.explain) patchEvent(taskId, id, { asks: true });
     }
     const back = stateBefore(run.before);
-    updateTask(taskId, back.status !== 'input' || !back.pending || (back.pending === 'ask' && !openAsks(taskId).length) ? { status: 'input', pending: 'reply' } : back);
+    const to: AnswerState = back.status !== 'input' || !back.pending || (back.pending === 'ask' && !openAsks(taskId).length) ? { status: 'input', pending: 'reply' } : back;
+    // The question came in the middle of work (no card or done card was waiting: "How far are you?", "Why did you stop?
+    // Can you fix it?") and the agent worked on in this turn: an answer that ends on the next step ("I check X now")
+    // must not end the work. Seen 2026-12-19 with Grok, which ends its turn after every answer: each status question
+    // stopped the chat. The orchestrator looks at the stop as at any other; when the agent only answered, the task goes
+    // back quietly. A plain answer without any tool call still goes back at once, with no orchestrator.
+    if (run.before.pending !== 'ask' && run.before.pending !== 'done' && workedAfter(getEvents(taskId), run.askedIds ?? [])) {
+      await judgeStop(taskId, undefined, to);
+      return;
+    }
+    updateTask(taskId, to);
     return;
   }
   // The person is chatting ("reply and wait"): the answer stays with them.
@@ -6467,14 +6709,26 @@ async function settleTurn(taskId: string, run: Run) {
   await judgeStop(taskId);
 }
 
+/** The agent called a tool after the person's message (`askedIds`): it worked in the turn, not only answered. Plan
+ *  updates and thoughts are no work. */
+export function workedAfter(events: readonly ChatEvent[], askedIds: readonly string[]): boolean {
+  const from = events.findLastIndex((e) => askedIds.includes(e.id));
+  if (from < 0) return false;
+  return events.slice(from + 1).some((e) => {
+    if (e.kind !== 'tool' || e.hidden) return false;
+    const t = e as unknown as { name?: string; quiet?: boolean };
+    return !t.quiet && t.name !== 'Thinking' && t.name !== 'TodoWrite';
+  });
+}
+
 /** Runs the post-turn orchestrator check for a plain-text stop, keeping `Task.judgingStop` on disk so a restart in the
  *  middle repeats the check instead of leaving the chat waiting. */
-async function judgeStop(taskId: string, resumedAt?: number) {
+async function judgeStop(taskId: string, resumedAt?: number, quietBack?: AnswerState) {
   const judgeStarted = Date.now();
   updateTask(taskId, { judgingStop: resumedAt ?? judgeStarted });
   // Service is already shutting down: skip spawning a new judge now; recover() will run this check after the restart.
   if (draining) return;
-  const message = await orchestrate(taskId, 'stop').catch((err) => {
+  const message = await orchestrate(taskId, 'stop', !!quietBack).catch((err) => {
     console.error(`[${taskId}] orchestrate failed:`, err instanceof Error ? err.message : String(err));
     return null;
   });
@@ -6496,8 +6750,9 @@ async function judgeStop(taskId: string, resumedAt?: number) {
     return;
   }
   if (!message) {
-    // The agent's text is its reply; no question card from Dreamshift. An open card of the agent stays.
-    updateTask(taskId, { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'reply', judgingStop: null });
+    // The agent's text is its reply; no question card from Dreamshift. An open card of the agent stays. An answer to
+    // the person's question goes back where the task was (quietBack).
+    updateTask(taskId, { ...(quietBack ?? { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'reply' }), judgingStop: null });
     return;
   }
   updateTask(taskId, { judgingStop: null });
@@ -6506,11 +6761,14 @@ async function judgeStop(taskId: string, resumedAt?: number) {
 }
 
 /** Ask the orchestrator about a stop. Returns the text for the agent, or null when the person must act (logged either way). */
-export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 'stop'): Promise<string | null> {
+/** `quiet`: the stop answered the person's question (settleTurn's question path): only a `continue` shows; an escalation
+ *  leaves no row, the answer is the person's to read. */
+export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 'stop', quiet = false): Promise<string | null> {
   const task = getTask(taskId);
   if (!task) return null;
   if (task.lastMode === 'wait') return null;
   if (task.autoTurns >= MAX_AUTO_TURNS) {
+    if (quiet) return null;
     addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `The agent stopped ${MAX_AUTO_TURNS} times in a row without you. Please look.` });
     return null;
   }
@@ -6534,6 +6792,7 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
     // The person answered, rewound or stopped while the orchestrator thought: their action wins.
     if (intervened()) return null;
     if (decision.action === 'escalate' || !decision.message.trim()) {
+      if (quiet) return null;
       // A plain reply that waits for the person's decision gets a card: the agent puts the question on one (once in a
       // row; when it stops with plain text again, the task just waits). Not in the messenger chat: there the plain
       // question already is the message (whatsappNote) and the person answers by writing; a card would send it twice.
@@ -6553,7 +6812,7 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[${taskId}] orchestrate failed:`, msg);
     try {
-      if (!(draining && situation === 'stop') && !intervened()) addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `Orchestrator failed: ${msg}` });
+      if (!quiet && !(draining && situation === 'stop') && !intervened()) addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `Orchestrator failed: ${msg}` });
     } catch {
       // Secondary logging failure must not keep the turn stuck on Working.
     }
@@ -6600,7 +6859,9 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       try {
         o.judge?.starting('app-server');
         const { events } = await as.runStreamed(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
-        return await codexOneShotText(events, 'app-server', o.judge);
+        const text = await codexOneShotText(events, 'app-server', o.judge);
+        void countCodexOneShot(task, p, selected, as.threadId, { small: o.small });
+        return text;
       } catch (e) {
         // An app-server that cannot run it: exec below with a fresh unit, on a copy kept young (codexfresh.ts).
         if (!(e instanceof AppServerUnavailable) || as.started) throw e;
@@ -6610,13 +6871,17 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       }
     } else if (selected.sharedFrom) await freshBeforeCopy(p, selected.sharedFrom);
     o.abort?.signal.throwIfAborted();
-    const thread = codexClient(task, p, config, execUnit, false, selected).client.startThread({ model, workingDirectory: task.incognito ? INCOGNITO_HOME : task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
+    const { client, metered } = codexClient(task, p, config, execUnit, false, selected);
+    const thread = client.startThread({ model, workingDirectory: task.incognito ? INCOGNITO_HOME : task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
     if (o.judge) {
       o.judge.starting('sdk');
       const { events } = await thread.runStreamed(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
-      return codexOneShotText(events, 'sdk', o.judge);
+      const text = await codexOneShotText(events, 'sdk', o.judge);
+      void countCodexOneShot(task, p, selected, thread.id, { small: o.small, metered });
+      return text;
     }
     const r = await thread.run(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });
+    void countCodexOneShot(task, p, selected, thread.id, { small: o.small, metered });
     return r.finalResponse;
   }
   const model = o.model ?? (o.small && p.kind === 'claude' ? 'haiku' : task.model);
@@ -7009,13 +7274,9 @@ export function stop(taskId: string, by?: ActBy) {
   // A voice message still transcribing (#1301): its transcription ends now (the engine stops, as with Cancel), and
   // `send` hands it to no session (stoppedSince); the bubble says Stopped and offers Transcribe again.
   for (const e of getEvents(taskId)) if (e.kind === 'user' && e.voice?.state === 'pending') cancelVoice(e.voice.id, STOPPED);
-  const retry = crashTimers.get(taskId);
-  if (retry) {
-    clearTimeout(retry);
-    crashTimers.delete(taskId);
-  }
-  crashTries.delete(taskId);
-  agyStartTries.delete(taskId);
+  dropWakes(taskId, ['retry']);
+  setTries(taskId, 'crash', null);
+  setTries(taskId, 'agyStart', null);
   const activeJudge = judging.get(taskId);
   activeJudge?.abort.abort();
   if (draining && (getTask(taskId)?.busy || getTask(taskId)?.judgingStop || activeJudge?.kind === 'stop')) return stopInDrain(taskId, after);
@@ -7374,9 +7635,9 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
       // found by its place among the person's messages, not by its text: ``same'' twice would cut at the first one.
       const people = getEvents(task.id).filter((e): e is Extract<ChatEvent, { kind: 'user' }> => e.kind === 'user');
       const place = people.findIndex((e) => e.id === ev.id);
-      // Which of the identical texts this message is (the 1st, 2nd…): the cut lands on that one in the session, or
-      // before nothing when it is not there, so a later message's text never leaks into the fork.
-      const ord = place < 0 ? -1 : people.slice(0, place + 1).filter((e) => e.text === ev.text).length;
+      // Which of the messages that hold this text it is (the 1st, 2nd…), by the session search's own rule: the cut lands on
+      // that one in the session, or before nothing when it is not there, so a later message's text never leaks into the fork.
+      const ord = place < 0 ? -1 : people.slice(0, place + 1).filter((e) => e.text.includes(ev.text.trim())).length;
       let seen = 0;
       const cutAt = msgs.findIndex((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(ev.text.trim()) && ++seen === ord);
       const kept = cutAt < 0 ? [] : msgs.slice(0, cutAt);
@@ -7877,6 +8138,7 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     mode: s.mode,
     live: new Set(s.live),
     idle: s.idle,
+    session: new SessionState(),
     account: s.account,
     lastUuid: s.lastUuid,
     firstUuid: s.firstUuid ?? null,
@@ -7895,6 +8157,9 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     ...(s.aliveAt ? { aliveAt: s.aliveAt } : {}),
   };
   for (const [uuid, p] of s.unread ?? []) run.inbox.restore(uuid, p);
+  // A Claude Code session that was in a turn when the service stopped is still in it (the other engines' reattach
+  // takes the state of its new client).
+  if (!s.idle) run.session.on({ type: 'prompt' });
   return run;
 }
 
@@ -8014,8 +8279,13 @@ export function neverStarted(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'pe
   return t.status === 'working' && !t.busy && !t.sessionId && !t.pending && !t.queue.length && !t.placeWait && !t.lostSession;
 }
 
-/** A task in Working whose session was lost (SESSION_LOST, too many images) and whose retry a restart cut off: the
- *  retry's timer lived only in memory. The next turn starts a new session with the conversation so far. */
+/** A task in Working waits for the next try of its crash retry (a wake-up in its record, wakeups.ts). */
+function retryWaits(t: Pick<Task, 'status' | 'busy' | 'wakeups'>): boolean {
+  return t.status === 'working' && !t.busy && !!t.wakeups?.due?.some((w) => w.reason === 'retry');
+}
+
+/** A task in Working whose session was lost (SESSION_LOST, too many images) with no retry waiting (retryWaits): a
+ *  restart cut it off before its next turn. That turn starts a new session with the conversation so far. */
 export function waitingForRetry(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'lostSession' | 'placeWait' | 'macWait'>): boolean {
   return t.status === 'working' && !t.busy && !t.sessionId && !!t.lostSession && !t.placeWait && !t.macWait;
 }
@@ -8065,6 +8335,15 @@ export function recover() {
   // after listening so the server can serve Chats and To-dos right away.
   const voiced = new Map<string, Extract<ChatEvent, { kind: 'user' }>[]>();
   const idleIds: string[] = [];
+  // The wake-ups of waiting chats (wakeups.ts) are armed again from their records: a crash retry, a limit's reset, a
+  // way back. One that came due while the service was down fires at once.
+  for (const t of listTasks()) {
+    if (t.status === 'archived') continue;
+    for (const w of t.wakeups?.due ?? []) wakeups.set(t.id, w);
+    // A chat that waits at a limit with a known reset but no record of it (it began waiting before there were records)
+    // gets the same wake from its limit fields; wakeAtReset decides at that time whether it may go on.
+    if (t.pending === 'limit' && t.limitResetsAt && !t.wakeups?.due?.some((w) => w.reason === 'reset')) wakeAt(t.id, { reason: 'reset', at: t.limitResetsAt, provider: t.provider || 'claude' });
+  }
   for (const t of listTasks()) {
     if (t.status === 'archived') continue;
     if (!needsSyncRecovery(t)) {
@@ -8088,6 +8367,8 @@ export function recover() {
     }
   for (const t of listTasks()) {
     if (voiced.has(t.id) && !t.busy) continue;
+    // Its crash retry waits for its time: the wake-up armed above goes on with it, as without the restart.
+    if (retryWaits(t)) continue;
     if (neverStarted(t) && t.ownerFrom) {
       // Moved to another person (handover.ts), with no turn or session since: it ran for its old owner before, so it is no
       // new task, and its first prompt (theirs) must not go again. It waits for its new owner.
@@ -8202,11 +8483,10 @@ function waitingQueue(taskId: string, msgs: Pushed[], mode: Mode): Task['queue']
 
 /** After a restart: the task's session ended with the old service; a new turn resumes it with a note. */
 function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
-  // On a computer the service ends together with its sessions (no drain: server/index.ts), so a message Claude Code
-  // still held in its queue never reached the agent; only its chat row, still "Queued", is left. It waits in Task.unread
-  // like one a failed turn did not read (#3033), and the turn below reads it first.
+  // A computer stops without draining, and a server can crash before it drains (#5971). Recover buffered
+  // messages whose only trace is a Queued row. notRead skips those already in waiting or Task.unread.
   const unsent = unsentLoopMessage(t);
-  if (!isServer()) keepUnread(t.id, notRead(t, waiting, unsent?.id));
+  keepUnread(t.id, notRead(t, waiting, unsent?.id));
   // They go along with the restart's own message below, so their chat rows are not queued any more.
   for (const q of waiting) for (const id of q.evIds ?? []) patchEvent(t.id, id, { queued: false, sendingNow: false });
   const queued = waiting.map((q) => q.text);
@@ -8324,6 +8604,10 @@ export function resumeAfterSignIn(p: Provider, person: string | null, usage?: { 
   }
 }
 
+/** The chat of a person who is no longer on this server (removeperson.ts): it stays, but nothing goes on in it by itself,
+ *  and reading that person's settings throws. The loops over all chats pass over it. */
+const ownerGone = (t: Task) => isMultiplayer() && !!t.owner && !getPerson(t.owner);
+
 /**
  * After a switch: tasks stopped by a usage limit go on. A Claude account switch only resumes the tasks on Claude;
  * a provider the person picks in ⇧A (move: true) also takes over the limited tasks of other providers.
@@ -8334,7 +8618,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
   // Multiplayer: a switch by a person (or their agent) only moves their own tasks.
   const person = currentPerson();
   for (const t of listTasks()) {
-    if (t.pending !== 'limit' || t.status === 'archived' || running.has(t.id)) continue;
+    if (t.pending !== 'limit' || t.status === 'archived' || running.has(t.id) || ownerGone(t)) continue;
     if (person && t.owner !== person) continue;
     if (blocksReloginProvider(t, p)) continue;
     // Server multiplayer: only tasks whose owner has a usable account now (else the turn would stop again at once).
@@ -8376,7 +8660,7 @@ export function resumeOnServerAccount(): number {
  * knows without asking the provider (moveUp does): null when it stays. `out`: providers a live check ruled out. */
 function wayUp(t: Task, out: ReadonlySet<string>): Provider | null {
   // A failed-turn wait moves on only through resumeOnFallback, with its own rules for the provider that failed.
-  if (!t.limitFrom || t.status === 'archived' || running.has(t.id) || t.limitFailed) return null;
+  if (!t.limitFrom || t.status === 'archived' || running.has(t.id) || t.limitFailed || ownerGone(t)) return null;
   const owner = t.owner ?? null;
   const back = getProvider(t.limitFrom.provider);
   if (back.id !== t.limitFrom.provider || blocksReloginProvider(t, back) || !autoSwitchOf(back, owner)) {
@@ -8494,8 +8778,8 @@ const fallbackChecking = new Set<string>();
 export async function resumeOnFallback(): Promise<number> {
   let n = 0;
   for (const t of listTasks()) {
-    if (!t.limitFailed && isServer() && !autoSwitchOn()) continue;
-    if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
+    if (ownerGone(t) || (!t.limitFailed && isServer() && !autoSwitchOn())) continue;
+    if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || triesOf(t.wakeups, 'credits') || fallbackChecking.has(t.id)) continue;
     // A task whose provider was removed moves to the closest replacement; with none close it waits for the person's pick (#1369).
     if (t.provider && getProvider(t.provider).id !== t.provider) {
       fallbackChecking.add(t.id);
@@ -8655,16 +8939,18 @@ export function tick() {
   for (const t of listTasks()) {
     const jobs = t.workflow?.jobs;
     // Archived tasks run too: Archive only puts a done card away; "End this workflow" (unschedule) stops it.
-    if (!jobs?.length) continue;
+    if (!jobs?.length || ownerGone(t)) continue;
     const due = jobs.filter((j) => j.nextRunAt <= now && !j.paused);
     if (!due.length) continue;
     // Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): skip this run, plan the
     // next one. A question card does not stop it: the run goes on in the background and the card stays (waitsWhileRun).
     const checkingGate = gating.has(t.id);
     const free = freeForRun(t) && !checkingGate;
-    // One run at a time: the first due job runs now. Other jobs due at the same time wait for the next free tick
-    // (up to 2 h) while this task's gate or scheduled run is going; busy for another reason, they are skipped.
-    const job = due[0];
+    // One run at a time: the due job that has waited longest runs now (stored order would let an hourly run that
+    // just came due jump ahead of a daily report waiting since 09:00, #5979). Other jobs due at the same time wait
+    // for the next free tick (up to 2 h) while this task's gate or scheduled run is going; busy for another reason,
+    // they are skipped.
+    const job = due.reduce((a, b) => (b.nextRunAt < a.nextRunAt ? b : a));
     const lastRun = job.lastRunAt ?? undefined;
     const limitReached = free && !!t.bot?.aiLimit && botAiLimitReached(t, now);
     const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || scheduledRuns.has(t.id)) && now - j.nextRunAt < 2 * 3_600_000;

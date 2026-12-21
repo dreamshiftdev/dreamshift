@@ -66,6 +66,12 @@ func fakeServer(t *testing.T, s *seen) *httptest.Server {
 			http.SetCookie(w, &http.Cookie{Name: "sess", Value: r.URL.Path, Path: "/"})
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			io.WriteString(w, "set")
+		case strings.HasSuffix(r.URL.Path, "/setscoped"):
+			// The server sees the share's own paths: /s/<id>/app/setscoped is /app/setscoped to the app.
+			http.SetCookie(w, &http.Cookie{Name: "scoped", Value: "1", Path: "/app"})
+			http.SetCookie(w, &http.Cookie{Name: "secure", Value: "1", Path: "/", Secure: true})
+			http.SetCookie(w, &http.Cookie{Name: "dom", Value: "1", Path: "/", Domain: "127.0.0.1"})
+			io.WriteString(w, "set")
 		case strings.HasSuffix(r.URL.Path, "/echo"):
 			b, _ := io.ReadAll(r.Body)
 			io.WriteString(w, r.Method+":"+string(b)+":"+r.Header.Get("Cookie"))
@@ -391,6 +397,32 @@ func TestShareListenersAreIsolated(t *testing.T) {
 	}
 }
 
+func TestShareKeepsCookiesWithPathSecureAndDomain(t *testing.T) {
+	var s seen
+	srv := fakeServer(t, &s)
+	p := previewFor(t, addrOf(srv))
+	base, ck := openShare(t, p, shareA)
+	c := map[string]string{"Cookie": ck.Name + "=" + ck.Value}
+	get(t, "GET", base+"/app/setscoped", c, "")
+	// A cookie of Path=/app, a Secure one and one with Domain=127.0.0.1 come back as the server's own session does.
+	_, inApp := get(t, "POST", base+"/app/echo", c, "x")
+	for _, name := range []string{"scoped=1", "secure=1", "dom=1"} {
+		if !strings.Contains(inApp, name) {
+			t.Errorf("/app/echo lost %s: %q", name, inApp)
+		}
+	}
+	// The Path=/app cookie stays out of other paths.
+	_, elsewhere := get(t, "POST", base+"/other/echo", c, "x")
+	if strings.Contains(elsewhere, "scoped=") {
+		t.Errorf("/other/echo got the Path=/app cookie: %q", elsewhere)
+	}
+	for _, name := range []string{"secure=1", "dom=1"} {
+		if !strings.Contains(elsewhere, name) {
+			t.Errorf("/other/echo lost %s: %q", name, elsewhere)
+		}
+	}
+}
+
 func TestShareForwardsBodiesMethodsAndWebSockets(t *testing.T) {
 	var s seen
 	srv := fakeServer(t, &s)
@@ -655,4 +687,51 @@ func rawGetCookie(t *testing.T, base, path string, ck *http.Cookie) (int, string
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
 	return res.StatusCode, string(b)
+}
+
+// iOS closes a suspended app's listening sockets; the web view then only says "could not connect". Asking again must
+// bring the listener back, on the same port when it is free (the share keeps its token and cookie).
+func TestListenerRevivesWhenTheSystemClosedItsSocket(t *testing.T) {
+	var s seen
+	srv := fakeServer(t, &s)
+	p := previewFor(t, addrOf(srv))
+	id := "aaaaaaaaaaaa1111"
+
+	port, _ := p.Files("b")
+	sport, tok, _ := p.Share(id, "b")
+	_ = p.files.ln.Close() // the system closes the sockets under the running servers
+	_ = p.shares[id].ln.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	port2, err := p.Files("b")
+	if err != nil || port2 != port {
+		t.Fatalf("files after the close: port %d (was %d), %v", port2, port, err)
+	}
+	if res, body := get(t, "GET", "http://127.0.0.1:"+itoa(port2)+"/local-browser/tok/a", nil, ""); res.StatusCode != 200 || body != "ok:/local-browser/tok/a" {
+		t.Fatalf("files answer after the revive: %d %q", res.StatusCode, body)
+	}
+	sport2, tok2, err := p.Share(id, "b")
+	if err != nil || sport2 != sport || tok2 != tok {
+		t.Fatalf("share after the close: %d/%q (was %d/%q), %v", sport2, tok2, sport, tok, err)
+	}
+	res, _ := get(t, "GET", "http://127.0.0.1:"+itoa(sport2)+previewOpenPath+tok2+"?to=/", nil, "")
+	if res.StatusCode != 303 {
+		t.Fatalf("share open after the revive: %d", res.StatusCode)
+	}
+
+	// A taken port: a new one, and the answer says so (the app loads the new address).
+	_ = p.files.ln.Close()
+	time.Sleep(50 * time.Millisecond)
+	hog, err := net.Listen("tcp", "127.0.0.1:"+itoa(port))
+	if err != nil {
+		t.Skip("port was taken at once")
+	}
+	defer hog.Close()
+	port3, err := p.Files("b")
+	if err != nil || port3 == port {
+		t.Fatalf("files with the port taken: %d (old %d), %v", port3, port, err)
+	}
+	if res, _ := get(t, "GET", "http://127.0.0.1:"+itoa(port3)+"/local-browser/tok/a", nil, ""); res.StatusCode != 200 {
+		t.Fatalf("files on the new port: %d", res.StatusCode)
+	}
 }

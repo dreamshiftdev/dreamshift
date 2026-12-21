@@ -76,6 +76,13 @@ test("linkify: Outlook mailto mentions become names, URLs and addresses links", 
   assert.deepEqual(linkify("Click here<https://example.com>").map((x) => x.text), ["Click ", "here"]);
 });
 
+test("linkify: mixed-case schemes keep the whole URL and its original path", () => {
+  const reset = "HTTPS://example.com/Reset?email=jane@example.com";
+  assert.deepEqual(linkify(reset), [{ text: reset, href: reset }]);
+  assert.deepEqual(linkify("Open<HtTp://example.com/Report>"), [{ text: "Open", href: "HtTp://example.com/Report" }]);
+  assert.deepEqual(linkify("<MAILTO:jane@example.com>"), [{ text: "jane@example.com", href: "MAILTO:jane@example.com" }]);
+});
+
 test("linkify: brackets that belong to an address stay in it, the ones around it do not", () => {
   const links = (text: string) => linkify(text).filter((x) => x.href).map((x) => x.href);
   const wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)";
@@ -130,4 +137,11 @@ test("proxyCss: remote url()s through Dreamshift, unknown ones emptied; matchLab
   assert.deepEqual(matchLabels(accented, "facturacion").map((l) => l.id), ["f"], "typed without accents");
   assert.deepEqual(matchLabels(accented, "FACTURACIÓN").map((l) => l.id), ["f"], "typed with accents");
   assert.deepEqual(matchLabels(accented, "muller kun").map((l) => l.id), ["m"]);
+});
+
+test("plain-text mail folds the standard signature separator with CRLF line endings", () => {
+  assert.deepEqual(trimText("Hello\r\n\r\nHere are the notes.\r\n-- \r\nExample Team\r\n"), {
+    body: "Hello\n\nHere are the notes.",
+    rest: "-- \nExample Team",
+  });
 });

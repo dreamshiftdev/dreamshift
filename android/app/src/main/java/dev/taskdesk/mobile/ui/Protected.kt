@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -524,8 +525,8 @@ private fun ConnectedManagers(vm: VaultModel, page: LoginsPage, busy: String?) {
 @Composable
 private fun LoginsSetup(vm: VaultModel, page: LoginsPage, busy: String?) {
     val p = LocalPalette.current
-    var adding by remember { mutableStateOf(false) }
-    var other by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf(ConnectGuideShot.manager == "onepassword") }
+    var other by remember { mutableStateOf(ConnectGuideShot.manager?.takeIf { it == "bitwarden" || it == "keepassxc" }) }
     val mine = LoginsKey.existing()
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!LoginsKey.supported) Text(tr("Website logins on request need Android 12 or newer on this phone. Free vaults fill without it."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
@@ -541,9 +542,11 @@ private fun LoginsSetup(vm: VaultModel, page: LoginsPage, busy: String?) {
         // Connect, as on the web: 1Password here without a paired computer (with one, the computer connects it), and
         // Bitwarden or KeePassXC: a vault that fills at once, its credential checked and kept on the server.
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (page.paired != true && page.key != null && mine == page.key.publicKey) TextButton(onClick = { adding = true }, enabled = busy == null) { Text("1Password") } // i18n-ignore: a name
-            TextButton(onClick = { other = "bitwarden" }, enabled = busy == null) { Text("Bitwarden") } // i18n-ignore: a name
-            TextButton(onClick = { other = "keepassxc" }, enabled = busy == null) { Text("KeePassXC") } // i18n-ignore: a name
+            // Each manager with its logo, as the connected vaults show it.
+            val logo: @Composable (String) -> Unit = { id -> PW_APPS.firstOrNull { it.id == id }?.let { a -> PwAppLogo(a, 16.dp); Spacer(Modifier.width(6.dp)) } }
+            if (page.paired != true && page.key != null && mine == page.key.publicKey) TextButton(onClick = { adding = true }, enabled = busy == null) { logo("1password"); Text("1Password") } // i18n-ignore: a name
+            TextButton(onClick = { other = "bitwarden" }, enabled = busy == null) { logo("bitwarden"); Text("Bitwarden") } // i18n-ignore: a name
+            TextButton(onClick = { other = "keepassxc" }, enabled = busy == null) { logo("keepassxc"); Text("KeePassXC") } // i18n-ignore: a name
         }
         if (page.paired == true) Text(tr("Your computer connects 1Password vaults (its Settings › Passwords and keys). Bitwarden and KeePassXC connect here too: a vault that fills at once."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         HelpText(if (page.paired == true) tr("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with your fingerprint or face, or on your computer; one approval covers that chat and site for {n} hours. Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline.", "n" to page.minutes / 60)
@@ -597,6 +600,7 @@ private fun OtherManagerDialog(vm: VaultModel, manager: String, onDone: () -> Un
                 } else HelpText(tr("A KeePass database (.kdbx) on this server, e.g. one you keep in sync with KeePassXC. Only entries in the group you name are ever read; the recycle bin and old versions never."), color = p.ink)
                 HelpText(tr("Put only logins there that agents may use without asking you. Passwords and keys are checked, kept on this server only, and never shown or sent back."), color = p.ink)
                 error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
+                ConnectGuide(vm, manager)
             }
         },
         confirmButton = {
@@ -650,6 +654,7 @@ private fun AddVaultDialog(vm: VaultModel, onDone: () -> Unit) {
                     }
                 }
                 error?.let { Text(it, color = LocalPalette.current.danger, style = MaterialTheme.typography.bodySmall) }
+                ConnectGuide(vm, "onepassword") // i18n-ignore: id
             }
         },
         confirmButton = {

@@ -39,7 +39,7 @@ import { knownBuilds, phoneChannels, trackReport, type Platform, type Source } f
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { noteDevice, seenDevices, type SeenDevice } from '../devices.ts';
+import { noteDevice, seenDevices, thisComputerChannel, type SeenDevice } from '../devices.ts';
 
 /** The origin of the running checkout (its own repository, so a fork compares against itself). */
 function originOf(): string | null {
@@ -60,7 +60,7 @@ export function register(router: Router) {
       return json(res, 200, { mode: isServer() ? 'server' : 'mac', ...(desktopService() ? { desktop: true } : {}), ...(channel ? { channel } : {}), ...versionInfo(channel ?? (isServer() ? undefined : 'edge')) });
     }
     if (parts[1] === 'track' && parts.length === 2 && method === 'GET') {
-      const server = (isServer() ? serverUpdate().channel : computerChannel()) ?? 'edge';
+      const server = isServer() ? (serverUpdate().channel ?? 'edge') : thisComputerChannel(ctx.person);
       const platform = url.searchParams.get('platform') === 'android' ? 'android' : url.searchParams.get('platform') === 'ios' ? 'ios' : null;
       const build = Number(url.searchParams.get('build'));
       const src = url.searchParams.get('source');
@@ -82,7 +82,7 @@ export function register(router: Router) {
         name: os.hostname().replace(/\.local$/, ''),
         ...(v.version ? { version: v.version } : {}),
         ...(v.commit ? { commit: v.commit.slice(0, 7) } : {}),
-        channel: (isServer() ? serverUpdate().channel : computerChannel()) ?? 'edge',
+        channel: isServer() ? (serverUpdate().channel ?? 'edge') : thisComputerChannel(ctx.person),
         at: Date.now(),
       };
       return json(res, 200, { devices: [self, ...seenDevices(ctx.person)] });

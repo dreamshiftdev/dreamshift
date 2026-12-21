@@ -64,6 +64,18 @@ test('Codex: CLI context lines and exec runs left out', () => {
   assert.equal(readCodex([j({ type: 'session_meta', payload: { id: 'x', originator: 'codex_sdk_ts' } }), j({ type: 'response_item', payload: { type: 'message', role: 'user', content: 'hi' } })]), null)
 })
 
+const emptyPage = '<external_codex_apps_open_page>{"page_id":null}</external_codex_apps_open_page>'
+
+test('Codex: only standalone empty page events are context', () => {
+  const meta = j({ type: 'session_meta', payload: { id: 'x' } })
+  const message = text => j({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } })
+  const snapshot = '<external_codex_apps_selected_page_part_1_of_1>Companion Page snapshot part 1 of 1: {"page_id":null,"document_view":null}</external_codex_apps_selected_page_part_1_of_1>'
+  const request = emptyPage + ' Fix the proof'
+  const populated = snapshot.replace('"document_view":null', '"document_view":{}')
+  const result = readCodex([meta, ...[emptyPage, snapshot, request, populated].map(message)])
+  assert.deepEqual(result.messages.map(m => m.text), [request, populated])
+})
+
 test('agy steps split by byte offsets (UTF-8) and own calls recognised', () => {
   assert.deepEqual(splitSteps('aöb', j([[0, 0], [2, 3]])), [{ step: 0, text: 'aö' }, { step: 2, text: 'b' }])
   assert.equal(ownAgy('You are the Dreamshift orchestrator.'), true)
@@ -133,6 +145,8 @@ test('a session whose first words come late in the file is listed: a screenshot 
   const content = [{ type: 'input_text', text: '<image name=[Image #1] path="/tmp/a.png">' }, { type: 'input_image', image_url: big }, { type: 'input_text', text: '</image>' }, { type: 'input_text', text: '[Image #1] match that' }]
   fs.writeFileSync(path.join(codex, 'rollout-x-cccccccc-3333.jsonl.zst'), zlib.zstdCompressSync(Buffer.from([
     j({ type: 'session_meta', timestamp: at, payload: { id: 'cccccccc-3333', originator: 'codex-tui' } }),
+    // The empty page must not stop the head scan before the large first request.
+    j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: emptyPage }] } }),
     j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content } }),
   ].join('\n') + '\n')))
   assert.deepEqual((await listSessions({ home })).map((s) => s.title).sort(), ['Fix the build', 'Match this', '[Image #1] match that'])
@@ -277,4 +291,48 @@ test('Codex archived_sessions and Claude Desktop claude-code-sessions are discov
   const activeCx = after.filter((s) => s.engine === 'codex' && s.id === 'cccccccc-3333')
   assert.equal(activeCx.length, 1, 'duplicate active+archived rollout is listed once')
   assert.equal(activeCx[0].title, 'Add rate limits', 'active plain rollout wins over archived copy')
+})
+
+test('Claude Code: an incomplete newer copy does not block importing a listed session', async () => {
+  const home = fakeHome()
+  const id = 'aaaaaaaa-1111'
+  const complete = path.join(home, '.claude', 'projects', '-Users-a-app', id + '.jsonl')
+  const scratch = path.join(home, '.claude', 'projects', '-scratch')
+  fs.mkdirSync(scratch)
+  const incomplete = path.join(scratch, id + '.jsonl')
+  fs.writeFileSync(incomplete, '{"type":"user"')
+  const now = Date.now()
+  fs.utimesSync(complete, new Date(now - 60000), new Date(now - 60000))
+  fs.utimesSync(incomplete, new Date(now), new Date(now))
+  assert.equal((await listSessions({ home, now })).find(s => s.id === id)?.title, 'Login page')
+  assert.equal((await showSession('claude', id, { home }))?.title, 'Login page')
+})
+
+test('a title or message cut at its limit never ends in half an emoji', async () => {
+  const at = new Date().toISOString()
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+  const codexTitle = (text) => readCodex([
+    j({ type: 'session_meta', timestamp: at, payload: { id: 'cccccccc-3333', cwd: '/x', originator: 'codex_cli_rs' } }),
+    j({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text } ] } }),
+  ]).meta.title
+  const claudeTitle = (text) => readClaude([j({ type: 'user', entrypoint: 'cli', cwd: '/x', timestamp: at, message: { role: 'user', content: text } })], 'aaaaaaaa-1111').meta.title
+  for (const title of [codexTitle, claudeTitle]) {
+    // The cut at 120 falls inside the emoji: it is left out whole.
+    assert.equal(title('a'.repeat(119) + '😀 and more'), 'a'.repeat(119) + '…')
+    // An emoji that ends at the limit stays.
+    assert.equal(title('a'.repeat(118) + '😀 and more'), 'a'.repeat(118) + '😀…')
+    // Exactly at the limit: not cut.
+    assert.equal(title('a'.repeat(118) + '😀'), 'a'.repeat(118) + '😀')
+  }
+  // A message cut at 6000 in show.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-sessions-'))
+  const proj = path.join(home, '.claude', 'projects', '-x')
+  fs.mkdirSync(proj, { recursive: true })
+  fs.writeFileSync(path.join(proj, 'aaaaaaaa-1111.jsonl'), [
+    j({ type: 'user', entrypoint: 'cli', cwd: '/x', timestamp: at, message: { role: 'user', content: 'x'.repeat(5999) + '🎉 the rest' } }),
+    j({ type: 'assistant', cwd: '/x', timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } }),
+  ].join('\n'))
+  const s = await showSession('claude', 'aaaaaaaa-1111', { home })
+  assert.equal(s.messages[0].text, 'x'.repeat(5999) + '…')
+  assert.ok(!s.messages.some((m) => lone.test(m.text)) && !lone.test(s.title))
 })

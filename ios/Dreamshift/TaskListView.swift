@@ -153,10 +153,11 @@ struct TaskListView: View {
     /// One of the tile pages (Later, Scheduled, Archived) is open instead of Chats.
     private var onTilePage: Bool { section != .input }
     private var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// The chat search (docs/search.md): every term in the title or the folder, in any order; the list keeps its order.
+    /// The chat search (docs/search.md): every term in the title, the title the row shows (a Bot's name, #6395) or the
+    /// folder, in any order; the list keeps its order.
     private var isSearching: Bool { !SearchMatch.terms(searchText).isEmpty }
     private func filterMatches(_ tasks: [TaskItem]) -> [TaskItem] {
-        isSearching ? SearchMatch.filter(tasks, searchText) { [$0.title, $0.cwd] } : tasks
+        isSearching ? SearchMatch.filter(tasks, searchText) { [$0.title, $0.rowTitle, $0.cwd] } : tasks
     }
     /// What the open page lists: Chats is Pinned, Needs you, then Working.
     private var list: [TaskItem] {
@@ -278,6 +279,8 @@ struct TaskListView: View {
                 .badge(store.brokenLogins > 0 ? Text("!") : nil)
                 .tag(MainTab.settings)
         }
+        // The demo's "Leave the demo" above the tab bar (iOS 26.1+; older systems: DemoBarOverlay).
+        .modifier(DemoTabAccessory(shown: LeaveDemoBar.wanted(inDemo: store.pairing?.isDemo == true)) { store.unpair() })
         .task(id: animateBotsTab) {
             botBlinking = false
             guard animateBotsTab else { return }
@@ -714,6 +717,7 @@ struct TaskListView: View {
             .listRowSpacing(8)
             .refreshable { await store.refresh() }
             .navigationTitle(tr("To-dos"))
+            .mainTabTitle()
             // New to-do sits where New task sits on the Tasks page: top right in the bar (on the closed iPhone Duo
             // the system moves it into the side strip), not as a row in the list.
             .toolbar {
@@ -804,6 +808,10 @@ struct TaskListView: View {
     private var status: Status? {
         // The shadow rows say it already; the list's bar at the bottom shows the note after a decision instead.
         if store.shadowing || (store.flash != nil && !taskOpen) { return nil }
+        #if DEBUG
+        // Screenshots (scripts/ios-shots.sh): the server updates itself (RestartNotice), the note says so calmly.
+        if UserDefaults.standard.string(forKey: "demoRestart") != nil { return .offline(nil) }
+        #endif
         if !store.offline, let since = store.staleSince() { return .stale(since) }
         if store.updating { return slowUpdate ? .updating : nil }
         if store.offline { return .offline(store.staleSince()) }
@@ -1308,7 +1316,7 @@ struct TaskListView: View {
             }
             .refreshable { store.projectsDue(); await store.refresh() }
             .navigationTitle(pageTitle(section))
-            .navigationBarTitleDisplayMode(onTilePage ? .inline : .large)
+            .mainTabTitle(inline: onTilePage)
             // A tile page swaps the list in place (no push), so iOS's own swipe from the left edge has nothing to pop.
             .edgeSwipeBack(enabled: onTilePage) { backToChats() }
             .toolbar {
@@ -1338,8 +1346,8 @@ struct TaskListView: View {
             }
     }
 
-    /// The server switcher (only with two or more saved servers): the current server with a chevron; its menu lists the
-    /// saved servers (the current one ticked) and Add server…. Reads `store.servers` and `store.pairing`, which change
+    /// The server switcher (only with two or more saved servers): the current server's name with a chevron; its menu lists
+    /// the saved servers (the current one ticked, each name with its host under it) and Add server…. Reads `store.servers` and `store.pairing`, which change
     /// only on a pair, switch or remove (no poll sets them).
     private var serverSwitcher: some View {
         let list = store.servers
@@ -1351,7 +1359,10 @@ struct TaskListView: View {
                 Button {
                     if s.id != current { store.switchServer(s.id) }
                 } label: {
-                    if s.id == current { Label(labels[i], systemImage: "checkmark") } else { Text(labels[i]) }
+                    // The name, the host small and grey under it (a server without a name shows only its host).
+                    Text(s.name.isEmpty ? s.host : s.name)
+                    if !s.name.isEmpty { Text(s.host) }
+                    if s.id == current { Image(systemName: "checkmark") }
                 }
             }
             Divider()
@@ -1513,7 +1524,7 @@ struct TaskListView: View {
                 } else if t.status == "archived" {
                     Button(tr("Unarchive")) { Haptics.selection(); Task { await store.run(t.id, "unarchive") } }.tint(Palette.swipeQuiet)
                 } else {
-                    Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
+                    Button(t.isStandingBot ? tr("Back to Bots") : t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
                 }
             }
             // iPad: a right click (or a long press) on a row offers what the swipes do; a pointer cannot swipe.
@@ -1547,6 +1558,20 @@ struct TaskListView: View {
                 Button(tr("Unpin"), systemImage: "pin.slash") { Haptics.selection(); Task { await store.setPin(t, false) } }
             } else {
                 Button(tr("Pin"), systemImage: "pin") { Haptics.selection(); Task { await store.setPin(t, true) } }
+            }
+        }
+        // Priority, the ⚡ the row shows: off in one tap, on with the chat menu's choices (TaskDetailView, web
+        // SessionMenu.tsx).
+        if t.bot == nil && t.status != "archived" {
+            if t.isPriority {
+                Button(tr("Priority off"), systemImage: "bolt") { setPriority(t, nil) }
+            } else {
+                Menu {
+                    Button(tr("Until I turn it off")) { setPriority(t, 0) }
+                    Button(tr("For 1 hour")) { setPriority(t, 60) }
+                    Button(tr("For 2 hours")) { setPriority(t, 120) }
+                    Button(tr("For 4 hours")) { setPriority(t, 240) }
+                } label: { Label(tr("Priority"), systemImage: "bolt") }
             }
         }
         if t.status != "archived" {
@@ -1597,11 +1622,24 @@ struct TaskListView: View {
             if t.status == "archived" {
                 Button(tr("Unarchive"), systemImage: "tray.and.arrow.up") { Task { await store.run(t.id, "unarchive") } }
             } else {
-                Button(t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
+                Button(t.isStandingBot ? tr("Back to Bots") : t.isWorkflow ? tr("To Scheduled") : tr("Archive##verb"), systemImage: "archivebox") { Task { await store.run(t.id, "archive") } }
             }
         }
         if own {
             Button(tr("Delete"), systemImage: "trash", role: .destructive) { deleting = t }.disabled(store.offline)
+        }
+    }
+
+    /// Priority on (`minutes`: 0 = until turned off) or off (nil), as the open chat's menu sets it (TaskDetailView).
+    private func setPriority(_ t: TaskItem, _ minutes: Int?) {
+        let st = store
+        var body: [String: Any] = ["on": minutes != nil]
+        if let minutes, minutes > 0 { body["minutes"] = minutes }
+        Haptics.selection()
+        Task {
+            if await st.run(t.id, "priority", body: body) {
+                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
+            }
         }
     }
 

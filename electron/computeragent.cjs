@@ -82,7 +82,11 @@ function onPath(name, env = process.env, exists = fs.existsSync, platform = proc
 function shellFor(platform, command, env = process.env, exists = fs.existsSync) {
   if (platform === 'windows') {
     const pwsh = onPath('pwsh', env, exists, 'win32');
-    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = New-Object System.Text.UTF8Encoding($false); ${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`;
+    // PowerShell 7 colours its own output (an error record, a table's header, Select-String) even into a pipe, and
+    // those escapes would reach the agent's tool result as text: plain text, as Windows PowerShell writes (#5897).
+    // $PSStyle is null in Windows PowerShell 5.1, which has no colour.
+    const plain = `if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }; `;
+    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = New-Object System.Text.UTF8Encoding($false); ${plain}${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`;
     return { bin: pwsh || 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script] };
   }
   return { bin: env.SHELL || (platform === 'mac' ? '/bin/zsh' : '/bin/bash'), args: ['-lc', command] };
@@ -288,7 +292,7 @@ function updateResult(r, ms = 0) {
   if (r === 'restarting' || r === 'downloading' || r === true) return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms };
   if (r === 'latest') return { exitCode: 0, output: JSON.stringify({ state: 'latest' }), ms };
   if (r === 'package') return { exitCode: 0, output: JSON.stringify({ state: 'package' }), ms };
-  if (r === 'off') return { exitCode: 1, output: '', ms, error: 'This copy of the Dreamshift app does not update itself: install it with TaskdeskSetup.exe, or use the AppImage, .deb or .rpm.' };
+  if (r === 'off') return { exitCode: 1, output: '', ms, error: 'This copy of the Dreamshift app does not update itself: install it with DreamshiftSetup.exe, or use the AppImage, .deb or .rpm.' };
   return { exitCode: 1, output: '', ms, error: 'Could not reach GitHub for the newest version. The app checks again by itself within 5 minutes.' };
 }
 
@@ -304,6 +308,9 @@ function updateFields(update) {
   } catch {}
   return { ...(feed && Date.now() - (Number(feed.at) || 0) < 30 * 60_000 ? { update: feed } : {}), ...(typeof available === 'boolean' ? { available } : {}) };
 }
+
+/** A failed first install of Cua Driver (cuadriver.cjs `installStatus`), for the server's setup checklist. */
+const cuaFailedOf = (f) => (f ? { cuaFailed: f } : {});
 
 /** The hello: who this computer is and what it can do. */
 function helloOf({ platform = platformName(), host = os.hostname(), label = labelHere(platform), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0, update = null, awake = null } = {}) {
@@ -343,7 +350,8 @@ function taskOf(m) {
   const t = m.task && typeof m.task === 'object' ? m.task : {};
   const env = m.env && typeof m.env === 'object' ? m.env : {};
   const id = typeof t.id === 'string' ? t.id.slice(0, 80) : typeof env.TASKDESK_TASK === 'string' ? env.TASKDESK_TASK.slice(0, 80) : '';
-  return { id, title: typeof t.title === 'string' ? t.title.slice(0, 200) : '' };
+  // By characters, not UTF-16 units: the title shown in the app never ends in half an emoji.
+  return { id, title: typeof t.title === 'string' ? [...t.title].slice(0, 200).join('') : '' };
 }
 
 /** Of the app's environment, never these into a session here (like the Mac's macagent.ts). */
@@ -421,7 +429,7 @@ function killTree(p, signal = 'SIGTERM') {
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
  */
-function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, onBusy = () => {}, toolLeaseMs = TOOL_LEASE_MS, headers = () => ({}), cua = () => null, device = null, kitPath = [], channel = null, chromePort = () => 0, agents = createAgentsCheck({ home }), update = null, awake = null } = {}) {
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, onBusy = () => {}, toolLeaseMs = TOOL_LEASE_MS, headers = () => ({}), cua = () => null, device = null, kitPath = [], channel = null, chromePort = () => 0, agents = createAgentsCheck({ home }), update = null, awake = null, cuaFailed = () => null } = {}) {
   const AGENT = randomUUID();
   const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
   const jobs = new Map();
@@ -752,7 +760,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
 
   const statsOf = () => {
     const ch = channel ? channelNow(channel) : null;
-    return { t: 'stats', caps: capsFor(platform, !!cua(), !!device, !!channel, !!update, !!awake), ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home), ...agentsOf(agents), ...chromePortOf(chromePort()), ...updateFields(update), ...awakeFields(awake) };
+    return { t: 'stats', caps: capsFor(platform, !!cua(), !!device, !!channel, !!update, !!awake), ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home), ...agentsOf(agents), ...chromePortOf(chromePort()), ...updateFields(update), ...awakeFields(awake), ...cuaFailedOf(cuaFailed()) };
   };
 
   /**
@@ -799,7 +807,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     sock.addEventListener('open', () => {
       retry = 2_000;
       status.error = null;
-      send({ ...helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home), channel, chromePort: chromePort(), update, awake }), ...agentsOf(agents) });
+      send({ ...helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home), channel, chromePort: chromePort(), update, awake }), ...agentsOf(agents), ...cuaFailedOf(cuaFailed()) });
       // The caps go along: Cua Driver may come (or go) while the app runs.
       stats = setInterval(() => send(statsOf()), 60_000);
       beat = setInterval(() => {

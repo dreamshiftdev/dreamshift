@@ -15,13 +15,14 @@
 import './envalias.ts';
 // Then: on a Mac without Apple's Command Line Tools, no module may reach /usr/bin/git (its install dialog).
 import { startPreviewWatch } from './previewwatch.ts';
-import { AVATAR_PATH, serveAvatar } from './avatars.ts';
+import { AVATAR_PATH, OWNER_AVATAR, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
 import './codexfresh.ts';
 import './agyfresh.ts';
 import { refreshService } from './auth/refresh.ts';
 import { toWire } from './publictask.ts';
+import { streamTexts } from './streamtext.ts';
 import { toItem, type ItemEvent } from '../shared/items/chatitem.ts';
 import { handleMacUpgrade, macStatusOf } from './macchannel.ts';
 import { MAC_PLACE } from './macplace.ts';
@@ -42,6 +43,7 @@ import { handleVaultMcp } from './vaultmcp.ts';
 import { engineSafeAnswer, handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
+import { noteStopping, restartNotice } from './serverupdate.ts';
 import { hiddenRow } from '../shared/items/hiddenrows.ts';
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal, isPersonTerminal } from './terminal.ts';
@@ -72,6 +74,9 @@ import { MAIL_IMG, serveMailImage } from './mailimg.ts';
 import * as tasks from './routes/tasks.ts';
 import * as accounts from './routes/accounts.ts';
 import * as connectors from './routes/connectors.ts';
+import * as connectorCatalogRoutes from './routes/connectorcatalog.ts';
+import { ICON_PREFIX, serveIcon } from './connectoricons.ts';
+import { startConnectorIndex } from './connectorindex.ts';
 import * as logins from './routes/logins.ts';
 import { setLoginsIo, startLogins } from './logins.ts';
 import { handleKitApi } from './kitlink.ts';
@@ -161,7 +166,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, clipboardRoutes, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes, secretRoutes, approvalRoutes]) m.register(router);
+for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, clipboardRoutes, settings, mac, connectorCatalogRoutes, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes, secretRoutes, approvalRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -335,11 +340,22 @@ const onRequest: http.RequestListener = (req, res) => {
   if (url.pathname.startsWith(AVATAR_PATH) && req.method === 'GET') {
     // A person's profile picture (avatars.ts): an <img> cannot send the x-taskdesk header, so the Host check and a
     // person of this server (ctx above) are the key. Pictures are not secret among the people of the server.
-    if (!allowedHost(req) || !isMultiplayer()) {
+    // Alone there is no people list: only the owner's own picture (OWNER_AVATAR) is served.
+    if (!allowedHost(req) || (!isMultiplayer() && url.pathname !== `${AVATAR_PATH}${OWNER_AVATAR}`)) {
       res.writeHead(isMultiplayer() ? 403 : 404).end();
       return;
     }
     serveAvatar(res, url.pathname);
+    return;
+  }
+  if (url.pathname.startsWith(ICON_PREFIX) && req.method === 'GET') {
+    // A catalog entry's icon from outside Dreamshift (connectoricons.ts): an <img> cannot send the x-taskdesk header,
+    // so only the Host check, like the built-in icons in /connectors/. Only addresses the catalog named are fetched.
+    if (!allowedHost(req)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void serveIcon(res, url.pathname).catch(() => res.headersSent || res.writeHead(500).end());
     return;
   }
   if (url.pathname === '/media') {
@@ -593,16 +609,20 @@ function liveTask(msg: unknown): unknown {
   sentCommands.set(m.task.id, now);
   return now ? msg : { ...m, task: { ...m.task, commands: [] } };
 }
-onChange((msg) => {
-  // The WhatsApp chat's and an Inbox conversation's task and events reach only its owner's app.
+/** Does this window get the live message? authz.ts `visibleTo`, and the WhatsApp chat's and an Inbox conversation's
+ *  task and events reach only its owner's app. Also for the text of the moment a window gets when it connects. */
+function liveVisible(ctx: Ctx, msg: unknown): boolean {
   const m = msg as { taskId?: string; task?: { id?: string }; id?: string };
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
   const privateTo = ownerOnlyTask(hidden) ? (hidden?.owner ?? null) : undefined;
+  return visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo);
+}
+onChange((msg) => {
   if (!clients.size) return;
   const live = liveTask(msg);
   if (live === null) return;
   const data = toWire(live);
-  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
+  for (const [c, ctx] of clients) if (liveVisible(ctx, msg)) sendLive(c, data);
 });
 
 /** Windows that take their live messages in batches (`/ws?batch=1`, web/App.tsx): while agents work the service sends
@@ -722,8 +742,29 @@ function upgradeAs(ctx: Ctx, req: http.IncomingMessage, socket: import('node:str
       if (ctx.person && ctx.actor.kind === 'person') dropInvited(ctx.person);
       noteWindow(ws, ctx.person, req.headers['user-agent']);
       if (url.searchParams.get('batch') === '1') batches.set(ws, []);
+      // First, in this same tick: the text each chat's agent writes right now (streamtext.ts), so every later piece
+      // follows it. Also when there is none: the window drops text left from an answer that ended while it was away.
+      const texts = Object.fromEntries([...streamTexts()].filter(([taskId]) => liveVisible(ctx, { type: 'delta', taskId })));
+      sendLive(ws, toWire({ type: 'streams', texts }));
       alive.add(ws);
       ws.on('pong', () => alive.add(ws));
+      // The window's own check that this connection still carries (web/liveprobe.ts: browsers cannot send or see
+      // pings): `{"type":"ping","id":n}` gets `{"type":"pong","id":n}` at once, outside any batch. Anything else a
+      // window sends is ignored, as before.
+      ws.on('message', (d, binary) => {
+        if (binary || (d as Buffer).length > 100) return;
+        let m: { type?: unknown; id?: unknown };
+        try {
+          m = JSON.parse(String(d));
+        } catch {
+          return;
+        }
+        if (m?.type !== 'ping') return;
+        alive.add(ws);
+        try {
+          ws.send(JSON.stringify({ type: 'pong', id: typeof m.id === 'number' ? m.id : 0 }));
+        } catch {}
+      });
       ws.on('close', () => {
         clients.delete(ws);
         dropWindow(ws);
@@ -812,6 +853,8 @@ server.listen(PORT, '127.0.0.1', () => {
     setTimeout(tick, 120_000).unref();
     setInterval(tick, 5 * 60_000).unref();
   }
+  // The MCP Registry's index for the connector catalog (connectorindex.ts): read now, fetched in the background.
+  if (!DEMO) startConnectorIndex();
   // Model prices for Settings › AI cost, fetched again every 12 hours (prices.ts).
   startPrices(DATA_DIR);
   startPlanPrices(DATA_DIR);
@@ -894,6 +937,16 @@ if (isServer()) {
     stopping = true;
     const secs = Number(process.env.TASKDESK_DRAIN_SECONDS ?? 30);
     console.log(`${sig}: ending sessions after their current tool call (at most ${secs}s)`);
+    // The open apps hear it first, so they show "Updating your server…" (or "Dreamshift is restarting…") while it is
+    // away instead of an error (serverupdate.ts restartNotice). Out at once, not in the next batch.
+    try {
+      const notice = restartNotice();
+      noteStopping(notice);
+      broadcast(notice);
+      flushBatches();
+    } catch (e) {
+      console.error(`restart notice: ${(e as Error).message}`);
+    }
     refreshService.stop();
     void drain(Math.max(0, secs) * 1000)
       .then((r) => console.log(`Stopped: ${r.detached} session(s) keep running in their unit and are attached again after the start; ${r.parked} at a safe point, ${r.forced} in a tool call go on after the start.`))

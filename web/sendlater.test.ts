@@ -2,7 +2,7 @@
 // reminders that end on a reply.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
+import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, restoreOnScheduleUndo, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
 
 const item = (over: Partial<OutItem>): OutItem => ({ id: "k1234567", kind: "reply", thread: "t1", source: "s1", body: { text: "hi" }, createdAt: 0, sendAt: 10_000, undo: true, state: "waiting", ...over });
 
@@ -132,6 +132,9 @@ test("send keys: one per attempt, kept after a lost answer, new after an answer 
   assert.equal(isNetworkError(new Error("HTTP 502")), true, "a proxy's bare 502: the service may have it");
   assert.equal(isNetworkError(new Error("The conversation is gone.")), false);
   assert.equal(isNetworkError(new Error("HTTP 400")), false);
+  // Every try of the request rule got no answer (api.ts): the service may have the send.
+  const { LostError } = await import("./connection.ts");
+  assert.equal(isNetworkError(new LostError("Failed to fetch", "noAnswer")), true);
 });
 
 test("a late answer for one mail leaves the next mail's retry key alone", async () => {
@@ -198,4 +201,24 @@ test("Undo needs a confirmed cancellation when the send response is lost", async
     if (++calls === 1) throw new Error("No such send");
   }, Promise.reject(new Error("HTTP 504")));
   assert.equal(calls, 2);
+});
+
+test("outbox retention keeps recently finished sends regardless of when they were queued", () => {
+  const now = 30 * DAY;
+  const recent = item({ id: "recent", state: "sent", sentAt: now, createdAt: 1, sendAt: now });
+  const cancelled = item({ id: "cancelled", state: "cancelled", cancelledAt: now - 8 * DAY, sendAt: now + DAY });
+  const sending = item({ id: "sending", state: "sending" });
+  const old = Array.from({ length: 500 }, (_, i) => item({
+    id: `older-${i}`, state: "sent", sentAt: now - DAY + i,
+  }));
+  const ids = pruneItems([recent, cancelled, sending, ...old], now).map((entry) => entry.id);
+  assert.equal(ids.length, 501);
+  assert.deepEqual(ids.slice(0, 3), ["recent", "sending", "older-1"]);
+});
+
+test("Undo of Send later gives a new mail back without replacing a newer draft", () => {
+  const mail = item({ kind: "compose", thread: undefined, undo: false, state: "cancelled" });
+  assert.equal(restoreOnScheduleUndo(mail, () => null), true);
+  assert.equal(restoreOnScheduleUndo(mail, () => '{"text":"Another mail"}'), false);
+  assert.equal(restoreOnScheduleUndo(item({ undo: false, state: "cancelled" }), () => null), false);
 });

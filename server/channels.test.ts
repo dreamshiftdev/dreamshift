@@ -248,6 +248,11 @@ test('POST /api/chat/send: a message the messenger refused is an error, not { ok
 test('toPlainText: code keeps its tags and its # lines', () => {
   assert.equal(ch.toPlainText('```bash\n# install deps\necho "<b>hi</b>"\n```'), '# install deps\necho "<b>hi</b>"\n');
   assert.equal(ch.toPlainText('Use `List<String>` and **bold** here'), 'Use List<String> and bold here');
+  assert.equal(ch.toPlainText('```c++\nint x = 1;\n```'), 'int x = 1;\n');
+  assert.equal(ch.toPlainText('```TypeScript\nconst _x_ = 1;\n```'), 'const _x_ = 1;\n');
+  assert.equal(ch.toPlainText('```\n_hello_\n```'), '_hello_\n');
+  assert.equal(ch.toPlainText('Run `_private_` and _italic_'), 'Run _private_ and italic');
+  assert.equal(ch.toPlainText('Use *one* and `*glob*`'), 'Use one and *glob*');
 });
 
 test('toChatText: no mark rule runs inside an address, a link\'s or a bare one', () => {
@@ -255,6 +260,9 @@ test('toChatText: no mark rule runs inside an address, a link\'s or a bare one',
   assert.equal(ch.toChatText('Open https://example.com/pkg/__init__.py now'), 'Open https://example.com/pkg/__init__.py now');
   assert.equal(ch.toChatText('**https://example.com/a_b_c**.'), '*https://example.com/a_b_c*.');
   assert.equal(ch.toChatText('[https://example.com/__a__](https://example.com/__a__)'), 'https://example.com/__a__');
+  assert.equal(ch.toChatText('[https://example.com/Foo_(bar)](https://example.com/Foo_(bar))'), 'https://example.com/Foo_(bar)');
+  assert.equal(ch.toChatText('[Foo](https://example.com/Foo_(bar))'), 'Foo (https://example.com/Foo_(bar))');
+  assert.equal(ch.toChatText('![Mercury](https://upload.wikimedia.org/wiki/Mercury_(planet).png)'), 'https://upload.wikimedia.org/wiki/Mercury_(planet).png');
 });
 
 test('asideUrls: the address ends before the punctuation that ends a sentence', () => {
@@ -262,6 +270,8 @@ test('asideUrls: the address ends before the punctuation that ends a sentence', 
   assert.equal(set('see https://example.com/a.'), 'see [https://example.com/a].');
   assert.equal(set('(see https://example.com/a)'), '(see [https://example.com/a])');
   assert.equal(set('https://en.wikipedia.org/wiki/Foo_(bar)'), '[https://en.wikipedia.org/wiki/Foo_(bar)]');
+  assert.equal(set('HTTPS://example.com/pkg/__init__.py'), '[HTTPS://example.com/pkg/__init__.py]');
+  assert.equal(set('Https://example.com/pkg/__init__.py'), '[Https://example.com/pkg/__init__.py]');
   assert.equal(set('**https://example.com/x**, then'), '**[https://example.com/x]**, then');
   assert.equal(set('&lt;https://example.com/x&gt;'), '&lt;[https://example.com/x]&gt;');
   assert.equal(set('just https:// alone'), 'just https:// alone');

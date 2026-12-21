@@ -3,6 +3,7 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isViewOnly, sendKey, VIEW_ONLY, type ChatEvent, type Task, type VoiceMeta } from "./api.ts";
 import { chatOf, useChats } from "./eventstore.ts";
+import { clip } from "./imagerefs.ts";
 import { afterPrevious } from "./sendorder.ts";
 import { isMultiplayer, myId } from "./team.ts";
 import { isEcho, isLost, settle, type PendingMsg, type SendState } from "./unsent.ts";
@@ -14,14 +15,19 @@ const KEEP_MS = 15_000;
 
 /** The local change and what an action does on the service (server/index.ts), in one place. */
 export const patches = {
-  archive: (): TaskPatch => ({ status: "archived", pending: null, remindAt: null, remindThen: null, archivedAt: Date.now() }),
+  /** Archive; on a Bot's chat (`t`) it is Back to Bots: idle, not archived (server bots.ts backToBots). Only End Bot ends a Bot. */
+  archive: (t?: Pick<Task, "bot" | "channel" | "status">): TaskPatch =>
+    t?.bot && !t.channel && t.status !== "archived"
+      ? { status: "input", pending: null, remindAt: null, remindThen: null }
+      : { status: "archived", pending: null, remindAt: null, remindThen: null, archivedAt: Date.now() },
   unarchive: (): TaskPatch => ({ status: "input", pending: "reply", remindAt: null }),
   remind: (t: Task, until: number): TaskPatch => ({ remindAt: until, ...(t.status === "archived" ? { status: "input" } : {}) }),
   unremind: (): TaskPatch => ({ remindAt: null, remindThen: null }),
   stop: (): TaskPatch => ({ busy: false, status: "input", pending: "stopped" }),
   resume: (): TaskPatch => ({ status: "working", pending: null }),
   unschedule: (): TaskPatch => ({ workflow: null }),
-  rename: (title: string): TaskPatch => ({ title: title.slice(0, 90) }),
+  // The server's cut (clip, routes/tasks.ts rename): never half an emoji, not even until it answers.
+  rename: (title: string): TaskPatch => ({ title: clip(title, 90) }),
   reply: (mode: "wait" | "continue"): TaskPatch =>
     mode === "continue" ? { status: "working", pending: null, remindAt: null } : { status: "input", pending: "reply", remindAt: null },
   delete: (): TaskPatch => ({ deleted: true }),
@@ -173,7 +179,7 @@ export function withLocal(evs: ChatEvent[], l: { msgs: PendingMsg[]; patches: Re
         return p && Date.now() - p.at <= KEEP_MS ? ({ ...e, ...p.patch } as ChatEvent) : e;
       })
     : evs;
-  return l.msgs.length ? [...patched, ...l.msgs.map((m) => (m.state === "sending" ? m.ev : { ...m.ev, sendState: m.state }))] : patched;
+  return l.msgs.length ? [...patched, ...l.msgs.map((m) => ({ ...m.ev, sendState: m.state }))] : patched;
 }
 
 /**

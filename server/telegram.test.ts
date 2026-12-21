@@ -64,11 +64,13 @@ test('connect, link with a code, then only the linked account is let in', async 
   assert.equal(st.state, 'connected');
   assert.equal(st.bot, 'test_bot');
   assert.equal(st.linked, false, 'a bot nobody may write to is not linked yet');
-  // The command menu: once for everyone, once with the German texts for a German Telegram app.
+  // The command menu: once for everyone, then once in each of the app's other languages for a Telegram app in it.
   const menus = calls.filter((c) => c.method === 'setMyCommands').map((c) => [c.body.language_code ?? '', (c.body.commands as { description: string }[]).map((m) => m.description)]);
   assert.deepEqual(menus, [
     ['', ['Start a fresh chat', 'Stop what the agent does', 'What I can do']],
     ['de', ['Einen neuen Chat starten', 'Stoppen, was der Agent tut', 'Was ich kann']],
+    ['es', ['Iniciar un chat nuevo', 'Detener lo que hace el agente', 'Lo que puedo hacer']],
+    ['fr', ['Démarrer une nouvelle discussion', 'Arrêter ce que fait l’agent', 'Ce que je sais faire']],
   ]);
 
   // A stranger, and a stranger with a wrong code: ignored, nothing sent.
@@ -93,6 +95,16 @@ test('connect, link with a code, then only the linked account is let in', async 
   queue.push(msg(2002, `/start ${link.code}`));
   await new Promise((r) => setTimeout(r, 400));
   assert.deepEqual(tg.telegramStatus(null).allow, ['1001']);
+});
+
+test('a Telegram button label cut at 60 keeps a whole emoji', async () => {
+  calls.length = 0;
+  // "1. " before it: the 60th unit is the first half of the emoji.
+  await ch.say(null, 'Pick one', [], { choices: [{ label: `${'L'.repeat(56)}📅tail` }] });
+  const sent = calls.find((c) => c.method === 'sendMessage' && c.body.reply_markup);
+  assert.ok(sent, 'the keyboard was sent');
+  const kb = sent!.body.reply_markup as { inline_keyboard: { text: string }[][] };
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(kb.inline_keyboard[0][0].text), 'no half of a surrogate pair');
 });
 
 test('a file over 20 MB is said so, and its caption still counts', async () => {
@@ -142,12 +154,17 @@ test('Disconnect drops open link codes: an old code lets nobody in on the next b
 test('Telegram HTML: formatting kept, everything else escaped', () => {
   assert.equal(tg.toTelegram('**bold** and `a<b>` & [site](https://example.com)'), '<b>bold</b> and <code>a&lt;b&gt;</code> &amp; <a href="https://example.com">site</a>');
   assert.equal(tg.toTelegram('```js\nif (a < b) {}\n```'), '<pre>if (a &lt; b) {}</pre>');
+  assert.equal(tg.toTelegram('## **Summary**'), '<b>Summary</b>');
+  assert.equal(tg.toTelegram('## __Summary__ details'), '<b>Summary details</b>');
 });
 
 test('Telegram HTML: a link whose address has brackets links the whole address', () => {
   assert.equal(tg.toTelegram('[Foo](https://en.wikipedia.org/wiki/Foo_(bar))'), '<a href="https://en.wikipedia.org/wiki/Foo_(bar)">Foo</a>');
   assert.equal(tg.toTelegram('see [docs](https://example.com/a_(b)_c) (old)'), 'see <a href="https://example.com/a_(b)_c">docs</a> (old)');
   assert.equal(tg.toTelegram('([site](https://example.com))'), '(<a href="https://example.com">site</a>)');
+  assert.equal(tg.toTelegram('![Mercury](https://en.wikipedia.org/wiki/Mercury_(planet).png)'), 'https://en.wikipedia.org/wiki/Mercury_(planet).png');
+  assert.equal(tg.toTelegram('[docs](HTTPS://example.com)'), '<a href="HTTPS://example.com">docs</a>');
+  assert.equal(tg.toTelegram('[docs](Https://example.com)'), '<a href="Https://example.com">docs</a>');
 });
 
 test('Telegram HTML: no mark rule runs inside an address, a link\'s or a bare one', () => {
@@ -160,6 +177,7 @@ test('Telegram HTML: no mark rule runs inside an address, a link\'s or a bare on
 
 test('Telegram HTML: a star with a space next to it stays a star (a glob, a product); *word* is still bold', () => {
   assert.equal(tg.toTelegram('Add *.log and *.tmp, wait 5 * 60 * 1000 ms, *done*'), 'Add *.log and *.tmp, wait 5 * 60 * 1000 ms, <b>done</b>');
+  assert.equal(tg.toTelegram('Use _ a _ and _ b _ as blanks, _word_'), 'Use _ a _ and _ b _ as blanks, <i>word</i>');
 });
 
 test('Telegram HTML: a command keeps its first word, on a card and in a one-line ``` span', () => {
@@ -169,6 +187,11 @@ test('Telegram HTML: a command keeps its first word, on a card and in a one-line
   }
   assert.equal(tg.toTelegram('```npm run build```'), '<pre>npm run build</pre>');
   assert.equal(tg.toTelegram('```c++\nint x;\n```'), '<pre>int x;</pre>');
+});
+
+test('Telegram HTML: a message carrying the mark of a part set aside keeps its own text', () => {
+  assert.equal(tg.toTelegram('\u00000\u0000 and `secret`'), '0 and <code>secret</code>');
+  assert.equal(tg.toTelegram('x\u00009\u0000y'), 'x9y');
 });
 
 test('chunks: a code block cut in two stays a code block in both parts', () => {

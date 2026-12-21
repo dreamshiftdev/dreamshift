@@ -196,6 +196,8 @@ test('hooksPathOf reads core.hooksPath like git does', () => {
   assert.equal(hooksPathOf('[core]\n\thooksPath = a\n[remote "origin"]\n\thooksPath = b\n'), 'a');
   assert.equal(hooksPathOf('[core]\n\thooksPath = a\n[core]\n\thooksPath = b\n'), 'b');
   assert.equal(hooksPathOf('[core] hooksPath = c\n'), 'c');
+  assert.equal(hooksPathOf('[core]\n\thooksPath = "/tmp/my #1/hooks" # trailing comment\n'), '/tmp/my #1/hooks');
+  assert.equal(hooksPathOf('[core]\n\thooksPath = "/tmp/a ; b/hooks" ; trailing comment\n'), '/tmp/a ; b/hooks');
 });
 
 test('script suffixes count, watchers do not', () => {
@@ -373,4 +375,9 @@ test('heavyEngineEnv: BASH_ENV, the slots and the task on Linux, nothing when of
     if (old === undefined) delete process.env.TASKDESK_HEAVY_SLOTS;
     else process.env.TASKDESK_HEAVY_SLOTS = old;
   }
+});
+
+test('the heavy-job label is cut at 80: a whole emoji, never half of one', () => {
+  const wrapped = wrapHeavy(`${'a'.repeat(79)}📅tail`, 1, 10, SCRIPT);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(wrapped), 'no half of a surrogate pair');
 });

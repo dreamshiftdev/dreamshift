@@ -12,6 +12,8 @@ import { stepOf, stepText } from "./keymap.ts";
 import { STACK_INSTRUCTIONS_KEY } from "./keymap.data.ts";
 import { inOverlay, isTyping } from "./typing.ts";
 import { useCardTarget } from "./cardtarget.ts";
+import { I } from "./icons.tsx";
+import type { FoldIcon, FoldLine } from "./dock.ts";
 
 /** The small line above the question that says what kind of card this is. */
 export function CardTag({ icon, text, tone }: { icon?: ReactNode; text: string; tone?: "info" | "warn" | "lock" }) {
@@ -74,5 +76,31 @@ export function CardFoot({ task, card, onInstructions, onSkip, answer, children 
         </Button>
       )}
     </div>
+  );
+}
+
+const FOLD_ICON: Record<FoldIcon, () => ReactNode> = { question: () => <I.question />, done: () => <I.check />, suggest: () => <I.sparkle />, warn: () => <I.warn />, approval: () => <I.lock /> };
+
+/** The answer side of a fold line: the person's own text as is, a status translated. */
+export function foldAnswerText(l: FoldLine, tr: (k: string, v?: Record<string, string | number>) => string): string {
+  return l.answer ?? (l.answerKey ? tr(l.answerKey, l.n !== undefined ? { n: l.n } : undefined) : "");
+}
+
+/** Every folded card in the chat is this one line (docs/cards.md "Folded cards"): its icon, the question or title, and
+ *  on the right what came of it. A click shows the whole card. `icon` is a FoldIcon or the node of its own (the stack). */
+export function FoldRow({ icon, title, answer, tone, extra, onOpen, tip, data }: { icon: FoldIcon | ReactNode; title: string; answer?: string; tone?: "accent"; extra?: ReactNode; onOpen: () => void; tip?: string; data?: Record<string, string> }) {
+  const tr = useT();
+  const node = typeof icon === "string" && icon in FOLD_ICON ? FOLD_ICON[icon as FoldIcon]() : icon;
+  return (
+    // design-lint: allow a whole card line that opens, not a Button
+    <button type="button" className={`fold-row${icon === "done" ? " ok" : ""}`} onClick={onOpen} data-tip={tip ?? tr("Show the whole card")} aria-expanded={false} {...data}>
+      <span className="fold-row-icon">{node}</span>
+      <span className="fold-row-title">{title}</span>
+      {extra}
+      {answer && <span className={`fold-row-answer${tone ? ` ${tone}` : ""}`} title={answer}>{answer}</span>}
+      <span className="fold-row-chev">
+        <I.chevron />
+      </span>
+    </button>
   );
 }

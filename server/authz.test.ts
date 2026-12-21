@@ -384,6 +384,14 @@ describe('service: multiplayer', () => {
   });
   const as = (login: string | null, method: string, p: string, body?: unknown, extra?: Record<string, string>) => req({ socketPath: svc.sock }, method, p, viaServe(login, extra), body);
 
+  test('keep-awake is disabled for every test person', async () => {
+    for (const { id } of PEOPLE.people) {
+      const r = await as(`${id}@taskdesk.invalid`, 'GET', '/api/settings');
+      assert.equal(r.status, 200, r.body);
+      assert.equal(r.json().keepAwake, false, id);
+    }
+  });
+
   test('TCP is refused for people, also with a forged login header', async () => {
     const h = { host: '127.0.0.1', 'x-taskdesk': '1', 'Tailscale-User-Login': 'ann@taskdesk.invalid' };
     assert.equal((await req({ port: svc.port }, 'GET', '/api/tasks', h)).status, 403);
@@ -637,9 +645,11 @@ describe('service: multiplayer', () => {
 
   test('/api/use: the default model of the caller, not of the server', async () => {
     const before = fs.readFileSync(path.join(svc.td, 'settings.json'), 'utf8');
-    const r = await as('bob@taskdesk.invalid', 'POST', '/api/use', { provider: 'claude' });
+    const use = { provider: 'claude', model: 'sonnet' };
+    const r = await as('bob@taskdesk.invalid', 'POST', '/api/use', use);
     assert.equal(r.status, 200, r.body);
-    assert.ok(fs.existsSync(path.join(svc.td, 'people', 'bob', 'settings.json')), 'Bob\'s own settings');
+    const settings = JSON.parse(fs.readFileSync(path.join(svc.td, 'people', 'bob', 'settings.json'), 'utf8'));
+    assert.deepEqual(settings.use, use, 'Bob\'s saved default');
     assert.equal(fs.readFileSync(path.join(svc.td, 'settings.json'), 'utf8'), before, 'the server\'s settings stay');
   });
 
@@ -721,6 +731,12 @@ describe('service: server mode refuses requests from this machine', () => {
       r.on('error', () => resolve(0));
       r.end();
     });
+
+  test('/api/me names the server (hub): the phone apps show it in their server switcher instead of the host', async () => {
+    const me = (await req({ socketPath: svc.sock }, 'GET', '/api/me', serve(REMOTE))).json();
+    assert.equal(me.person, 'ann');
+    assert.equal(me.hub, "Ann's server");
+  });
 
   test('provider sharing: shared by default, admins can restrict, members can order and select only granted accounts', async (t) => {
     const as = (login: string, method: string, url: string, body?: unknown) => req({ socketPath: svc.sock }, method, url, serve(REMOTE, { 'Tailscale-User-Login': login }), body);

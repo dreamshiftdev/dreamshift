@@ -38,10 +38,27 @@ const OWN_PREFIX = /^\s*(You are the (?:Dreamshift|Taskdesk)|\[(?:Dreamshift|Tas
 /** A Codex user message that is context the CLI adds, not what the person typed. */
 const CODEX_CONTEXT = /^\s*(<environment_context>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
 
+// Codex Apps can send a page event with no page selected. Keep the whole message
+// if it contains a request, a populated field or an unrecognised payload.
+function codexContext(text) {
+  if (CODEX_CONTEXT.test(text)) return true
+  const wrapper = /^<(external_codex_apps_(?:open_page|selected_page_part_1_of_1))>([\s\S]*)<\/\1>$/.exec(text)
+  if (!wrapper) return false
+  const [, tag, body] = wrapper
+  const payload = parse(tag === 'external_codex_apps_open_page' ? body : body.replace(/^\s*Companion Page snapshot part 1 of 1:/, ''))
+  return payload?.page_id === null && Object.values(payload).every(value => value === null)
+}
+
 /** A Claude Code user line that is not the person's own words (command output, reminders, interrupt notes). */
 const CLAUDE_NOISE = /^\s*(<command-name>|<command-message>|<local-command-stdout>|<local-command-caveat>|<system-reminder>|\[Request interrupted)/
 
-const clip = (s, n = MAX_TEXT) => (s.length > n ? `${s.slice(0, n)}…` : s)
+/** `s` cut to `n` UTF-16 units with …, never between the two halves of an emoji: the half shows as a broken character
+ *  in the list and the imported chat (inboxsync.mjs `cutText` and web/imagerefs.ts `clip` are the same rule). */
+const clip = (s, n = MAX_TEXT) => {
+  if (s.length <= n) return s
+  const c = s.charCodeAt(n - 1)
+  return `${s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n)}…`
+}
 const oneLine = (s, n = 120) => clip(s.replace(/\s+/g, ' ').trim(), n)
 
 /** How far the list reads into a session for the person's first words. */
@@ -51,7 +68,7 @@ const MAX_HEAD = 32 * 1024 * 1024
 const hasWords = (e) => {
   const m = e?.type === 'user' && !e.isSidechain && !e.isMeta && !e.isCompactSummary ? e.message : e?.payload?.role === 'user' ? e.payload : null
   const text = textOf(m?.content).trim()
-  return !!text && !CLAUDE_NOISE.test(text) && !CODEX_CONTEXT.test(text)
+  return !!text && !CLAUDE_NOISE.test(text) && !codexContext(text)
 }
 
 /** The first and last `n` bytes of a file as lines (a transcript can be hundreds of MB; the list needs only its
@@ -216,7 +233,7 @@ export function readCodex(lines) {
     if (e.type !== 'response_item' || p?.type !== 'message') continue
     if (p.role !== 'user' && p.role !== 'assistant') continue
     const text = textOf(p.content).trim()
-    if (!text || (p.role === 'user' && CODEX_CONTEXT.test(text))) continue
+    if (!text || (p.role === 'user' && codexContext(text))) continue
     const prev = messages[messages.length - 1]
     if (p.role === 'assistant' && prev?.role === 'assistant') prev.text += `\n\n${text}`
     else messages.push({ role: p.role, text, at })
@@ -531,11 +548,14 @@ export async function showSession(engine, id, { home = os.homedir() } = {}) {
   if (!/^[\w-]{8,80}$/.test(id ?? '')) return null
   let r = null
   if (engine === 'claude') {
-    // The newest copy, when the desktop app copied the session into several folders.
-    const f = claudeFiles(home)
+    // A newer copy may be incomplete while an older copy still has a readable transcript.
+    const copies = claudeFiles(home)
       .filter((x) => path.basename(x, '.jsonl') === id)
-      .sort((a, b) => mtime(b) - mtime(a))[0]
-    r = f ? readClaude(readLines(f), id) : null
+      .sort((a, b) => mtime(b) - mtime(a))
+    for (const file of copies) {
+      r = readClaude(readLines(file), id)
+      if (r) break
+    }
   } else if (engine === 'codex') {
     const { byThread, byRollout } = codexThreads(home)
     const f = byThread.get(id) ?? [...byThread.values()].find((x) => rolloutStem(x).endsWith(id))

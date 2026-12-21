@@ -11,7 +11,11 @@ import dreamshiftPaths from '../lib/dreamshift-paths.cjs';
 
 const MAX = 600;
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
-const short = (s, n = MAX) => { s = oneLine(s); return s.length > n ? s.slice(0, n) + '…' : s; };
+// A forward cut never ends on the first half of an emoji (shortReply keeps both ends of a reply).
+const short = (s, n = MAX) => {
+  s = oneLine(s);
+  return s.length > n ? s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '') + '…' : s;
+};
 
 // A request can come before or after a long paste. Keep the opening and give most of the space to the end.
 function shortReply(text) {

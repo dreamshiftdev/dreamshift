@@ -46,6 +46,8 @@ import {
   type StackEv,
 } from "./stack.ts";
 import { I } from "./icons.tsx";
+import { FoldRow } from "./DecisionLook.tsx";
+import { asksSomething } from "./dock.ts";
 
 /** A number key (1–9) for the open card (App.tsx sends it; Dock.tsx exports the same name). */
 const DOCK_KEY = "taskdesk:dock-key";
@@ -202,23 +204,82 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
   };
 
   /** A question or instructions on the card or one of its options: it goes to the agent, and the person goes on with
-   *  the next card; this one comes back with the answer (web/stack.ts queueOf). */
+   *  the next card; a question comes back with the answer (web/stack.ts queueOf). Instructions on the whole card the
+   *  server decides it with (`decided`, Skip with the text as its note): like a pick, with Undo. */
   const ask = async (asked: StackCard, text: string, index?: number) => {
     const wasWaiting = waitingCard(asked);
+    const onScreen = lastShown.current === asked.id;
     setError(null);
+    // The next card shows at once, before the server answers (it may first let a small model read the text, up to
+    // 8 s; Tim, 21.12.2026: "going to the next field doesn't feel instant"). Text on the whole card without a "?" will
+    // most likely decide it (Skip with the text as its note, server cardqaflow.ts stackTextAsks): it shows as decided
+    // (saving) meanwhile, like a pick. A question goes to the agent and this card comes back with the answer.
+    const whole = wasWaiting && index === undefined && onScreen;
+    const likelyDecides = whole && !asksSomething(text);
+    const entry: PendingPick | null = likelyDecides ? { option: SKIP, label: tr("Instructions only"), note: text, rev: asked.rev, at: Date.now() } : null;
+    if (entry) {
+      setCardPending(asked.id, entry);
+      setCardInFlight(asked.id, true);
+    }
+    const ahead = { ...pendingRef.current, ...(entry ? { [asked.id]: entry } : {}) };
+    const next = whole ? nextAfter({ ...stack, cards: applyPendingPicks(stack.cards, ahead) }, [], asked.id) : null;
+    const moved = whole && (likelyDecides || (!!next && next !== asked.id));
+    if (moved) {
+      setInfo(likelyDecides ? null : { card: asked.id, text: tr("The agent’s reply will appear on the card.") });
+      advanceTo(next);
+    }
     try {
       const res = await api.stackAsk(task.id, stack.id, asked.id, text, index);
+      if (entry) setCardPending(asked.id, null);
       syncFromPayload(res);
+      if (res.decided) {
+        record(tr("Decided {card}: {label}", { card: asked.id, label: tr("Instructions only") }), async () => {
+          const u = await api.stackUndo(task.id, stack.id, asked.id);
+          syncFromPayload(u);
+          setAt(null);
+          setPin(asked.id);
+        });
+        // A "?" the server read as a decision after all: no "reply will appear" note for it.
+        if (moved) {
+          setInfo((i) => (i?.card === asked.id ? null : i));
+          return true;
+        }
+        setInfo(null);
+        if (lastShown.current === asked.id) advanceTo(nextAfter(res.stack ?? effectiveStack, [], asked.id));
+        return true;
+      }
+      // The server read it as a question: the card waits again and gets the agent's answer.
+      if (moved) {
+        if (likelyDecides) setInfo({ card: asked.id, text: tr("The agent’s reply will appear on the card.") });
+        return true;
+      }
       if (lastShown.current !== asked.id) return true;
-      const next = wasWaiting ? nextAfter(effectiveStack, [], asked.id) : null;
-      if (next && next !== asked.id) {
+      const later = wasWaiting ? nextAfter(effectiveStack, [], asked.id) : null;
+      if (later && later !== asked.id) {
         setInfo({ card: asked.id, text: tr("The agent’s reply will appear on the card.") });
-        advanceTo(next);
+        advanceTo(later);
       } else setInfo(null);
       return true;
     } catch (e) {
-      if (lastShown.current === asked.id) setError((e as Error).message);
+      if (entry) setCardPending(asked.id, null);
+      if (e instanceof ApiError && e.status === 409) syncFromPayload(e.data as { stack?: StackSnapshot; card?: StackCard });
+      if (moved) {
+        // Back to the card, and the reply box points at it again: the caller puts the text back there.
+        setInfo(null);
+        setAt(asked.id);
+        // The card counts as shown already, so the reset of a newly shown card does not drop the error below.
+        lastShown.current = asked.id;
+        setCardTarget({
+          task: task.id,
+          card: `${stack.id}:${asked.id}`,
+          label: tr("Question or instructions · {card}", { card: asked.id }),
+          send: (t) => ask(asked, t),
+        });
+      }
+      if (moved || lastShown.current === asked.id) setError((e as Error).message);
       return false;
+    } finally {
+      if (entry) setCardInFlight(asked.id, false);
     }
   };
   /** Points the chat's reply box at this card (or one of its options): the text typed there goes to the agent. */
@@ -464,6 +525,22 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
     <div ref={root} className="dock-card stack-card" aria-label={tr("Decision stack")}>
       <div className="stack-head">
         <span className="stack-title">{effectiveStack.title}</span>
+        {/* Where the person is, in the corner: "4 / 14" (the tiles show each card's state; the counts are its tooltip),
+            or the decisions that wait to go out. */}
+        <span className="stack-count" role="status" aria-live="polite" data-tip={status}>
+          {sending ? (
+            <>
+              <GraceCountdown dueAt={dueAt} flushing={flushing} />
+              <Button size="sm" variant="ghost" disabled={flushing || anyInFlight} onClick={() => void flushNow()} kbd="⇧↵" tip={tr("Send queued decisions to the agent right away")}>
+                {tr("Send now")}
+              </Button>
+            </>
+          ) : monitorMode ? (
+            tr("All decided")
+          ) : pos ? (
+            `${pos.n} / ${pos.of}`
+          ) : null}
+        </span>
         {!anyInFlight && (
           <CloseX className="stack-close" label={tr("Close decision stack")} tip={tr("Close without deciding the rest")} onClick={() => void closeStack()} />
         )}
@@ -587,20 +664,6 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
           <IconButton onClick={() => navigate(1)} label={tr("Next card")} tip={`${tr("Next card")} · →`} aria-keyshortcuts="ArrowRight">
             <I.chevron />
           </IconButton>
-        </div>
-        <div className="stack-status" role="status" aria-live="polite">
-          <span>{status}</span>
-          {sending && (
-            <>
-              <span>
-                {" · "}
-                <GraceCountdown dueAt={dueAt} flushing={flushing} />
-              </span>
-              <Button size="sm" variant="ghost" disabled={flushing || anyInFlight} onClick={() => void flushNow()} kbd="⇧↵" tip={tr("Send queued decisions to the agent right away")}>
-                {tr("Send now")}
-              </Button>
-            </>
-          )}
         </div>
       </div>
     </div>
@@ -804,20 +867,23 @@ export function StackRow({ stack }: { stack: StackEv }) {
     });
   };
   return (
-    <div className={`stack-row${open ? " open" : ""}`} data-ev={stack.id}>
-      {/* design-lint: allow a whole line that opens, like the folded past cards */}
-      <button type="button" className="stack-row-line" onClick={toggle} aria-expanded={open} data-tip={open ? tr("Fold the card") : tr("Show the whole card")}>
-        <span className="card-icon">
-          <I.listView />
-        </span>
-        <span className="stack-row-title">
-          {tr("Decisions")} · {stack.title}
-        </span>
-        <span className="stack-row-counts">{stack.closed ? `${stackLine(stack)} · ${stack.closed}` : stackLine(stack)}</span>
-        <span className={`chev${open ? " open" : ""}`}>
-          <I.chevron />
-        </span>
-      </button>
+    <div className={`stack-row${open ? " open" : " card-fold"}`} data-ev={stack.id}>
+      {open ? (
+        // design-lint: allow the open stack's head folds it again, like an open past card's head
+        <button type="button" className="stack-row-line" onClick={toggle} aria-expanded data-tip={tr("Fold the card")}>
+          <span className="card-icon">
+            <I.listView />
+          </span>
+          <span className="stack-row-title">
+            {tr("Decisions")} · {stack.title}
+          </span>
+          <span className="chev open">
+            <I.chevron />
+          </span>
+        </button>
+      ) : (
+        <FoldRow icon={<I.listView />} title={`${tr("Decisions")} · ${stack.title}`} answer={stack.closed ? `${stackLine(stack)} · ${stack.closed}` : stackLine(stack)} onOpen={toggle} />
+      )}
       {open && (selected ? <PastStackCard stack={stack} card={selected} onBack={() => setSelectedId(null)} onGo={(id) => setSelectedId(id)} /> : <Overview stack={stack} onGo={(id) => setSelectedId(id)} allowWithdrawn />)}
     </div>
   );

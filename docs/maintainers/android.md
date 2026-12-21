@@ -125,8 +125,8 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Dictation: the text from `/api/dictate` goes through `/api/dictate/cleanup` (the raw text wins when that fails).
   Live text (Android 13 and later): while recording, the phone's own speech recognizer gets the same audio through a
   pipe (`EXTRA_AUDIO_SOURCE`, on-device when the phone has it) and shows what it hears above the recording bar; only a
-  preview, the text that goes in still comes from the server. Language: German + English (the phone's language, German
-  or English), German or English. Older phones show no preview.
+  preview, the text that goes in still comes from the server. Language: the phone's language (when it is German,
+  Spanish or French, else English), German, English, Spanish or French. Older phones show no preview.
 - Usage: Claude accounts in their order with badges (In use, Limited, Skipped, Token rejected), "N chats running",
   when checked, pull to check now, "+" to add one; the other providers grouped by vendor with their model groups.
 - Offline: when the Dreamshift does not answer, the app shows what it has and sends nothing ("Offline · view only").
