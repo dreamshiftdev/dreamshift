@@ -44,3 +44,8 @@ test('only Codex and Antigravity are followed; a pasted code is one printable wo
   assert.equal(PASTE_CODE.test('4/0AbCd-efG_h'), true);
   for (const bad of ['', 'a b', 'x\ry', 'x\nrm -rf', '\x1b[2J', 'x'.repeat(513)]) assert.equal(PASTE_CODE.test(bad), false, JSON.stringify(bad));
 });
+
+test('providerSignInOf keeps a long error line whole at 300 characters', () => {
+  const r = providerSignInOf('codex', `${'x'.repeat(299)}\u{1F600}tail\n`, 1);
+  assert.equal(r.error, 'x'.repeat(299));
+});

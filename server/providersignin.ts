@@ -9,6 +9,7 @@ import { parseGoogleAuthUrl } from './agylogin.ts';
 import { linkFromTerminal } from './signinoncomputer.ts';
 import { plainTail } from './terminal.ts';
 import { tourSignIn } from '../web/tourSignIn.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type ProviderSignIn = {
   /** The provider's sign-in page, once printed; null before (or for a kind without one). */
@@ -40,7 +41,7 @@ function lastLine(output: string): string | undefined {
     .map((x) => x.trim())
     .filter((x) => x && !x.startsWith('[exited with code') && !x.startsWith('$ '))
     .pop();
-  return l ? l.slice(0, 300) : undefined;
+  return l ? clip(l, 300) : undefined;
 }
 
 export function providerSignInOf(kind: string, output: string, exitCode: number | null): ProviderSignIn {
