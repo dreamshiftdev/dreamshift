@@ -187,6 +187,11 @@ function op(args: string[]): Promise<string> {
 
 const status = await api('GET', '/api/site-logins');
 if (!status.available) fail('This Dreamshift has no website logins (server mode only).');
+// The server refuses a vault with the id of a Dreamshift vault: stop before a service account or a secret is made.
+for (const w of wants) {
+  const own = (status.vaults as { slug: string; name: string; manager: string }[] | undefined)?.find((v) => v.slug === slugOf(w.vault) && v.manager === 'taskdesk');
+  if (own) fail(`"${w.vault}": a Dreamshift vault already has that name ("${own.name}"). Rename the vault in ${labelOf(w.manager)}, then run this again. Nothing was made.`);
+}
 const person: string = status.person ?? '';
 let phoneKey: string | null = null;
 // On-request vaults need the iPhone key; item vaults work on this Mac alone (no iPhone at all). A paired iPhone gets
