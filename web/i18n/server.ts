@@ -6,6 +6,8 @@
 // untouched, and so does any text the table does not know (an agent's own words, an error message).
 // Pure (no React, no app state): the web calls it through serverText() in web/i18n.ts, the server's push texts
 // (server/push.ts) with the person's language.
+import { AR } from './ar.ts';
+import { AR_SERVER } from './ar/server.ts';
 import { DE } from './de.ts';
 import { DE_SERVER } from './de/server.ts';
 import { ES } from './es.ts';
@@ -13,11 +15,12 @@ import { ES_SERVER } from './es/server.ts';
 import { FR } from './fr.ts';
 import { FR_SERVER } from './fr/server.ts';
 
-type Lang = 'en' | 'de' | 'es' | 'fr';
+type Lang = 'en' | 'de' | 'es' | 'fr' | 'ar';
 const SERVER_DICTS: Record<Exclude<Lang, 'en'>, { server: Record<string, string>; ui: Record<string, string> }> = {
   de: { server: DE_SERVER, ui: DE },
   es: { server: ES_SERVER, ui: ES },
   fr: { server: FR_SERVER, ui: FR },
+  ar: { server: AR_SERVER, ui: AR },
 };
 
 /** The placeholders whose value is itself a server text (or a list of them, "a, b"), translated again. A place can be
@@ -29,7 +32,7 @@ type Template = { key: string; re: RegExp; names: string[] };
 /** "<name>'s" in English; German "<name>s", or "<name>'" after s, ß, x, z ("Max' Server", never "Maxs"). The one copy
  *  of the rule: the server's name (server/servername.ts), the devices' names (server/devicename.ts) and an English
  *  "Max's server" or "Alex's MacBook Pro" in a server text (below) all use it, so a row and the label say the same. */
-export const possessive = (name: string, lang: Lang = 'en') => (lang === 'de' ? `${name}${/[sßxz]$/i.test(name) ? "'" : 's'}` : `${name}'s`);
+export const possessive = (name: string, lang: Lang = 'en') => (lang === 'de' ? `${name}${/[sßxz]$/i.test(name) ? "'" : 's'}` : lang === 'ar' ? name : `${name}'s`);
 
 /** The words server/devicename.ts names a device with when its own name says no model. */
 export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; linux: string; android: string; iphone: string; ipad: string; your: string }> = {
@@ -37,6 +40,7 @@ export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; lin
   de: { computer: 'Computer', windows: 'Windows-PC', linux: 'Linux-Computer', android: 'Android-Handy', iphone: 'iPhone', ipad: 'iPad', your: 'Dein' },
   es: { computer: 'ordenador', windows: 'PC con Windows', linux: 'ordenador Linux', android: 'móvil Android', iphone: 'iPhone', ipad: 'iPad', your: 'Tu' },
   fr: { computer: 'ordinateur', windows: 'PC Windows', linux: 'ordinateur Linux', android: 'téléphone Android', iphone: 'iPhone', ipad: 'iPad', your: 'Votre' },
+  ar: { computer: 'حاسوب', windows: 'Windows PC', linux: 'حاسوب Linux', android: 'هاتف Android', iphone: 'iPhone', ipad: 'iPad', your: 'جهازك' },
 };
 
 /** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in German, Spanish or French; null for any other text. */
@@ -53,6 +57,10 @@ function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
     const model = m[2] === 'server' ? 'Serveur' : word ? DEVICE_WORDS.fr[word] : m[2];
     const ofFr = /^[aeiouyhàâéèêëîïôöùûü]/i.test(m[1]) ? `d’${m[1]}` : `de ${m[1]}`;
     return `${model} ${ofFr}${m[3] ?? ''}`;
+  }
+  if (lang === 'ar') {
+    const model = m[2] === 'server' ? 'سيرفر' : word ? DEVICE_WORDS.ar[word] : m[2];
+    return `${model} ${m[1]}${m[3] ?? ''}`;
   }
   const model = m[2] === 'server' ? 'Server' : word ? DEVICE_WORDS.de[word] : m[2];
   return `${possessive(m[1], 'de')} ${model}${m[3] ?? ''}`;
@@ -106,6 +114,7 @@ function deep(lang: Exclude<Lang, 'en'>, dict: Record<string, string>, ui: Recor
 }
 
 const caches: Record<Exclude<Lang, 'en'>, Map<string, string>> = {
+  ar: new Map(),
   de: new Map<string, string>(),
   es: new Map<string, string>(),
   fr: new Map<string, string>(),

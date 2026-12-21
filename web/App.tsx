@@ -116,7 +116,7 @@ import { LANGUAGES, getLang, langOf, serverText, setLang, t as tr, useLang, type
 import { setThemePref, themeOf, useThemePref } from "./theme.ts";
 
 // ⌘K's language commands, each written in the language it switches to (i18n-ignore: each language names itself).
-const SWITCH_TO: Record<Lang, string> = { en: "Switch to English", de: "Auf Deutsch umstellen", es: "Cambiar a español", fr: "Passer en français" };
+const SWITCH_TO: Record<Lang, string> = { en: "Switch to English", de: "Auf Deutsch umstellen", es: "Cambiar a español", fr: "Passer en français", ar: "التبديل إلى العربية" };
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, useApprovalPrompts, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";

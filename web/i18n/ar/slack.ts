@@ -1,0 +1,23 @@
+// Arabic for Slack in the Inbox (web/SlackBody.tsx and its parts; see web/i18n/ar.ts). Keys are the English source strings.
+export const AR_SLACK: Record<string, string> = {
+  "Direct message with {who}": "رسالة مباشرة مع {who}",
+  "Group DM with {who}": "رسالة جماعية مع {who}",
+  "Thread": "سلسلة",
+  "also sent to the channel": "أُرسلت إلى القناة أيضًا",
+  "Open in Slack": "فتح في Slack",
+  "(edited)": "(معدّلة)",
+  "{name} is no longer there": "{name} لم يعد موجودًا",
+  "Reacted with :{name}: in Slack": "تفاعل بـ:{name}: في Slack",
+  "Took back :{name}: in Slack": "سحب :{name}: في Slack",
+  "Search emoji": "بحث في الرموز التعبيرية",
+  "No emoji found": "لم يُعثر على رمز",
+  "Also send as a direct message": "الإرسال كرسالة مباشرة أيضًا",
+  "Also send to the group": "الإرسال إلى المجموعة أيضًا",
+  "Also send to #{channel}": "الإرسال إلى #{channel} أيضًا",
+  "Also send to the channel": "الإرسال إلى القناة أيضًا",
+  "People to mention": "أشخاص للإشارة إليهم",
+  "Loading people…": "جارٍ تحميل الأشخاص…",
+  "How it looks in Slack": "كيف يبدو في Slack",
+  "Emoji": "الرموز التعبيرية",
+  "Loading the conversation from Slack…": "جارٍ تحميل المحادثة من Slack…",
+};

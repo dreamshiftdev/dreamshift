@@ -2,6 +2,7 @@
 // Call `useT()` in React components so they re-render immediately on language change, or `t(...)` in plain modules.
 // The choice is mirrored in localStorage (instant boot, no flash) and saved per person on the server (/api/settings).
 import { Fragment, createElement, useCallback, useSyncExternalStore, type ReactNode } from 'react';
+import { AR } from './i18n/ar.ts';
 import { DE } from './i18n/de.ts';
 import { ES } from './i18n/es.ts';
 import { FR } from './i18n/fr.ts';
@@ -9,30 +10,32 @@ import { serverTextIn } from './i18n/server.ts';
 import { whenText } from './when.ts';
 import { keyText } from './keys.ts';
 
-export type Lang = 'en' | 'de' | 'es' | 'fr';
+export type Lang = 'en' | 'de' | 'es' | 'fr' | 'ar';
 
 export const LANGUAGES: readonly { code: Lang; name: string; native: string }[] = [
   { code: 'en', name: 'English', native: 'English' },
   { code: 'de', name: 'German', native: 'Deutsch' },
   { code: 'es', name: 'Spanish', native: 'Español' },
   { code: 'fr', name: 'French', native: 'Français' },
+  { code: 'ar', name: 'Arabic', native: 'العربية' },
 ];
 
 export const LANG_KEY = 'taskdesk-lang';
 
-export const langOf = (v: unknown): Lang => (v === 'de' || v === 'es' || v === 'fr' ? v : 'en');
+export const langOf = (v: unknown): Lang => (v === 'de' || v === 'es' || v === 'fr' || v === 'ar' ? v : 'en');
 
 export const DICTS: Record<Lang, Readonly<Record<string, string>>> = {
   en: {},
   de: DE,
   es: ES,
   fr: FR,
+  ar: AR,
 };
 
 function readInitial(): Lang {
   try {
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(LANG_KEY) : null;
-    if (saved === 'en' || saved === 'de' || saved === 'es' || saved === 'fr') return saved;
+    if (saved === 'en' || saved === 'de' || saved === 'es' || saved === 'fr' || saved === 'ar') return saved;
   } catch {
     // storage blocked
   }
@@ -88,7 +91,7 @@ export function subscribeLang(fn: () => void): () => void {
 }
 
 export function langLocale(lang: Lang = current): string {
-  return lang === 'de' ? 'de-DE' : lang === 'es' ? 'es-ES' : lang === 'fr' ? 'fr-FR' : 'en-GB';
+  return lang === 'de' ? 'de-DE' : lang === 'es' ? 'es-ES' : lang === 'fr' ? 'fr-FR' : lang === 'ar' ? 'ar-u-nu-latn' : 'en-GB';
 }
 
 /** The locale for dates and numbers shown in the UI; undefined in English, so English keeps the system's format. */

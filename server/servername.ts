@@ -18,6 +18,7 @@ const LABEL: Record<Language, { by: (name: string) => string; none: string }> = 
   de: { by: (name) => `${possessive(name, 'de')} Server`, none: 'Dein Server' },
   es: { by: (name) => `Servidor de ${name}`, none: 'Tu servidor' },
   fr: { by: (name) => `Serveur ${ofFr(name)}`, none: 'Votre serveur' },
+  ar: { by: (name) => `سيرفر ${name}`, none: 'سيرفرك' },
 };
 
 /** A login or service name is no person's name ("root", "taskdesk", "ubuntu"): then the label has none. */

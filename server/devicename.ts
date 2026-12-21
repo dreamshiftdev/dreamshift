@@ -81,7 +81,7 @@ export function personName(person: string | null): string | null {
 export function deviceLabel(d: DeviceHint, owner: string | null, lang: Language = 'en'): string {
   const model = deviceModel(d, lang);
   // Spanish and French have no 's: the model comes first ("MacBook Pro de Alex", "MacBook Pro d'Alex").
-  if (owner) return lang === 'es' ? `${model.charAt(0).toUpperCase()}${model.slice(1)} de ${owner}` : lang === 'fr' ? `${model} ${ofFr(owner)}` : `${possessive(owner, lang)} ${model}`;
+  if (owner) return lang === 'es' ? `${model.charAt(0).toUpperCase()}${model.slice(1)} de ${owner}` : lang === 'fr' ? `${model} ${ofFr(owner)}` : lang === 'ar' ? `${model} ${owner}` : `${possessive(owner, lang)} ${model}`;
   return `${(WORDS[lang] ?? WORDS.en).your} ${model}`;
 }
 
