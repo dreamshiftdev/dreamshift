@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api } from './api.ts';
+import { until } from '../server/testuntil.ts';
 
 test('api coalesces concurrent identical GET requests and keeps sequential GETs fresh', async () => {
   const realFetch = globalThis.fetch;
@@ -182,17 +183,17 @@ test('a read on a connection found dead goes out again (abortStaleReads), at mos
   }) as typeof fetch;
   try {
     const p = api.settings();
-    await new Promise((r) => setTimeout(r, 10));
+    await until('the read is out', () => calls === 1, 1000, { poll: 1 });
     abortStaleReads();
-    await new Promise((r) => setTimeout(r, 10));
+    await until('the read is out again', () => calls === 2, 1000, { poll: 1 });
     abortStaleReads();
     assert.deepEqual(await p, { name: 'back' });
     assert.equal(calls, 3);
     // A third time on the same read is its caller's error (this time the path never answers).
     calls = 100;
     const q = api.settings();
-    for (let i = 0; i < 3; i++) {
-      await new Promise((r) => setTimeout(r, 10));
+    for (let i = 1; i <= 3; i++) {
+      await until(`try ${i} is out`, () => calls === 100 + i, 1000, { poll: 1 });
       abortStaleReads();
     }
     await assert.rejects(q, (e: Error) => e.name === 'AbortError');
@@ -206,15 +207,23 @@ test('a read whose answer is already coming is not taken back when the live conn
   const realFetch = globalThis.fetch;
   let calls = 0;
   let push: ((s: string) => void) | null = null;
+  let res: Response | null = null;
   // Headers come at once, the body slowly (a big chat on a slow link).
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
     calls += 1;
-    const body = new ReadableStream<Uint8Array>({ start(c) { push = (s) => { c.enqueue(new TextEncoder().encode(s)); c.close(); }; } });
-    return new Response(body, { status: 200 });
+    // Like a real fetch: an abort also ends the body that is still coming.
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        push = (s) => { c.enqueue(new TextEncoder().encode(s)); c.close(); };
+        init?.signal?.addEventListener('abort', () => c.error(init.signal!.reason));
+      },
+    });
+    return (res = new Response(body, { status: 200 }));
   }) as typeof fetch;
   try {
     const q = api.tasks();
-    await new Promise((r) => setTimeout(r, 20));
+    // The headers are in and the body is being read (after the read left liveReads).
+    await until('the body is being read', () => res?.bodyUsed, 1000, { poll: 1 });
     abortStaleReads();
     push!('[]');
     assert.deepEqual(await q, []);

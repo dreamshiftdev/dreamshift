@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { until } from './testuntil.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -34,8 +35,7 @@ test('a ping on the live connection gets its pong at once; other messages are ig
   child.stdout.on('data', (d) => (log += d));
   child.stderr.on('data', (d) => (log += d));
   try {
-    for (let i = 0; i < 200 && !log.includes(`127.0.0.1:${port}`); i++) await new Promise((r) => setTimeout(r, 50));
-    assert.ok(log.includes(`127.0.0.1:${port}`), `service did not start:\n${log}`);
+    await until('the service listens', () => log.includes(`127.0.0.1:${port}`), 10_000, { detail: () => log });
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?batch=1`, { headers: { origin: `http://127.0.0.1:${port}` } });
     const frames: unknown[] = [];
     ws.on('message', (d) => frames.push(JSON.parse(String(d))));
@@ -43,7 +43,7 @@ test('a ping on the live connection gets its pong at once; other messages are ig
     const pongs = () => frames.flatMap((f) => (Array.isArray(f) ? f : [f])).filter((m) => (m as { type?: string }).type === 'pong');
     const t0 = Date.now();
     ws.send(JSON.stringify({ type: 'ping', id: 7 }));
-    while (!pongs().length && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
+    await until('the pong', () => pongs().length, 3000, { poll: 5 });
     assert.deepEqual(pongs(), [{ type: 'pong', id: 7 }]);
     assert.ok(Date.now() - t0 < 1000, 'answered at once');
     // Junk, a too-long message and another type: no answer, the connection stays.
@@ -52,7 +52,7 @@ test('a ping on the live connection gets its pong at once; other messages are ig
     ws.send(JSON.stringify({ type: 'hello' }));
     ws.send(JSON.stringify({ type: 'ping', id: 9 }));
     const t1 = Date.now();
-    while (pongs().length < 2 && Date.now() - t1 < 3000) await new Promise((r) => setTimeout(r, 10));
+    await until('the second pong', () => pongs().length >= 2, 3000, { poll: 5 });
     assert.deepEqual(pongs().map((p) => (p as { id: number }).id), [7, 9]);
     assert.equal(ws.readyState, WebSocket.OPEN);
     ws.close();
