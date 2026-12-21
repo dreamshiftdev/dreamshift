@@ -83,6 +83,11 @@ test('blockedSite: Google, Gmail and YouTube are blocked under any country suffi
   for (const site of ['notgoogle.com', 'google-analytics.com', 'googleapis.com', 'google.github.io', 'google.evil.example', 'stripe.de']) assert.equal(blockedSite(site), null, site);
 });
 
+test('blockedSite: other mail providers are blocked', () => {
+  for (const site of ['aol.com', 'login.aol.com', 'yahoo.co.jp', 'login.yahoo.co.jp', 'gmx.com', 'gmx.at', 'accounts.zoho.eu', 'passport.yandex.ru', 'mail.ru', 'tuta.com', 'tutanota.com', 'naver.com', 'qq.com', '163.com']) assert.ok(blockedSite(site), site);
+  for (const site of ['stripe.com', 'github.com']) assert.equal(blockedSite(site), null, site);
+});
+
 test('storageForSite: https origins of the site only', () => {
   const out = storageForSite(
     [
