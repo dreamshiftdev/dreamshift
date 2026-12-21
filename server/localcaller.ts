@@ -83,13 +83,18 @@ export function classifyOne(pid: number, procs: ReadonlyMap<number, ProcInfo>, r
   if (!start) return { kind: 'agent', task: null, why: 'its process could not be read', pid };
   let task: string | null = null;
   const seen = new Set<number>();
-  for (let p: ProcInfo | undefined = start, depth = 0; p && depth < MAX_DEPTH; p = procs.get(p.ppid), depth++) {
+  let p: ProcInfo | undefined = start;
+  for (let depth = 0; ; depth++) {
+    if (!p) return { kind: 'agent', task, why: 'one of its ancestors could not be read', pid };
+    if (depth >= MAX_DEPTH) return { kind: 'agent', task, why: 'its process tree is too deep to read', pid };
     if (p.pid === r.self) return { kind: 'agent', task, why: 'started by Dreamshift', pid };
     if (r.personTerminals.has(p.pid)) return { kind: 'person', pid };
     if (!task && p.task && r.knownTask(p.task)) task = p.task;
     if (agentBrowser(p.cmd, r.agentDirs)) return { kind: 'agent', task, why: 'a browser Dreamshift runs for agents', pid };
     seen.add(p.pid);
-    if (p.ppid <= 1 || seen.has(p.ppid)) break;
+    if (p.ppid <= 1) break;
+    if (seen.has(p.ppid)) return { kind: 'agent', task, why: 'its process tree has a loop', pid };
+    p = procs.get(p.ppid);
   }
   if (task) return { kind: 'agent', task, why: 'it carries the TASKDESK_TASK of a task', pid };
   if (start.cgroup && r.agentCgroups?.some((c) => inCgroup(start.cgroup as string, c))) return { kind: 'agent', task: null, why: "it runs in Dreamshift's own cgroup", pid };

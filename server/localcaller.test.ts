@@ -76,15 +76,18 @@ test('Linux: a process in the service\'s own cgroup was started by Dreamshift, e
   assert.equal(lc.serviceCgroup('0::/user.slice/user-1000.slice/session-3.scope\n'), null);
 });
 
-test('fails closed: no process, an unreadable one; several holders: the least trusted wins; the service itself', () => {
+test('fails closed: no process, an unreadable one; several holders: the least trusted wins; the service itself', async () => {
   assert.equal(lc.classify([], new Map(), rules()).kind, 'agent');
   assert.equal(lc.classify([99], new Map(), rules()).kind, 'agent');
   const t = procs({ pid: SELF, ppid: 1 }, { pid: 80, ppid: 1 }, { pid: 81, ppid: SELF });
   assert.equal(lc.classify([80, 81], t, rules()).kind, 'agent');
   assert.deepEqual(lc.classify([SELF], t, rules()), { kind: 'self' });
   assert.equal(ctxOfCaller({ kind: 'self' }), LOCAL_CTX);
-  // A loop in a broken table ends.
-  assert.equal(lc.classify([90], procs({ pid: 90, ppid: 91 }, { pid: 91, ppid: 90 }), rules()).kind, 'person');
+  // A loop in a broken table ends, and an incomplete chain fails closed instead of becoming the person.
+  assert.equal(lc.classify([90], procs({ pid: 90, ppid: 91 }, { pid: 91, ppid: 90 }), rules()).kind, 'agent');
+  assert.equal(lc.classify([600], procs({ pid: 600, ppid: 599, cmd: 'curl' }), rules()).kind, 'agent', 'a parent missing from the snapshot (left /proc) is not the person');
+  const missingParent = { platform: 'linux' as const, lookup: async () => ({ peers: [600], procs: procs({ pid: 600, ppid: 599, cmd: 'curl' }) }) };
+  assert.equal((await lc.callerOf(fakeSock(), () => rules(), missingParent)).kind, 'agent');
 });
 
 test('an agent caller gets the api tool\'s Ctx, so every "only the person" rule refuses it', () => {
