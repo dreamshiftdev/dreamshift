@@ -233,7 +233,7 @@ export class ServerBrowser {
     proc.stderr?.on('data', (d: Buffer) => {
       for (const line of d.toString('utf8').split('\n')) {
         if (!line.trim()) continue;
-        this.stderrTail.push(clipText(line, 300));
+        this.stderrTail.push(line.slice(0, 300));
         if (this.stderrTail.length > 20) this.stderrTail.shift();
       }
     });
@@ -2099,7 +2099,7 @@ export class LiveView {
       const id = node?.object?.objectId;
       if (id) {
         const r = await this.cdp.call<{ result?: { value?: string } }>('Runtime.callFunctionOn', { objectId: id, functionDeclaration: 'function () { return this.accept || ""; }', returnByValue: true }, session, INPUT_MS).catch(() => null);
-        accept = clipText(String(r?.result?.value ?? ''), 300);
+        accept = (r?.result?.value ?? '').slice(0, 300);
       }
     }
     if (this.session !== session) return;
@@ -2247,7 +2247,7 @@ export class LiveView {
         if (typeof m.task !== 'string' || typeof m.url !== 'string' || typeof m.selector !== 'string') return;
         const n = Math.max(0, ...this.pins.filter((p) => p.task === m.task && samePage(p.url, m.url)).map((p) => p.n)) + 1;
         const r = m.rect ?? {};
-        this.pins.push({ id: ++this.pinSeq, task: m.task, url: m.url, selector: clipText(m.selector, 500), note: clipText(String(m.note ?? ''), 500), n, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) } });
+        this.pins.push({ id: ++this.pinSeq, task: m.task, url: m.url, selector: m.selector.slice(0, 500), note: clipText(String(m.note ?? ''), 500), n, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) } });
         if (this.pins.length > 200) this.pins.splice(0, this.pins.length - 200);
         this.pinsChanged();
         return;
