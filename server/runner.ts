@@ -43,7 +43,7 @@ import { clampEffort, combinePicks, earlyCheckDue, earlyPrompt, earlySystem, fai
 import type { RouteMode, RoutePick } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
-import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, gateResult, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
+import { afterRun, doneBackToWorkflows, FAIL_PAUSE, gateDecision, gateFailure, gateResult, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
@@ -8518,9 +8518,8 @@ export function startRepairs(now = Date.now(), dispatch = send) {
       }
       if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || isPlacing(t.id) || t.macWait) continue;
       const job = t.workflow?.jobs.find((j) => j.id === f.job);
-      // Only countFailure's automatic pause allows Care to rerun and resume the job.
-      if (job?.paused && job.pauseReason !== 'failures') {
-        setRepair(person, f.id, 'dropped', 'the job is paused pending review');
+      if (job?.paused && (job.failures ?? 0) < FAIL_PAUSE) {
+        setRepair(person, f.id, 'dropped', 'the job was paused by hand');
         continue;
       }
       setRepair(person, f.id, 'started');
@@ -8561,7 +8560,7 @@ export function countFailure(taskId: string, jobId: string, lastText: string): b
   else careFine(t0, job.id);
   if (r.pause) careFailure(t0, { kind: 'paused', job: job.id, cron: job.cron, text: `Paused after ${r.failures} failed runs in a row: ${lastText.trim().replace(/^failed:\s*/i, '').slice(0, 500)}` });
   if (r.failures === (job.failures ?? 0) && !r.pause) return false;
-  updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, failures: r.failures, ...(r.pause ? { paused: Date.now(), pauseReason: 'failures' as const } : {}) } : j)) } });
+  updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, failures: r.failures, ...(r.pause ? { paused: Date.now() } : {}) } : j)) } });
   if (!r.pause) return false;
   activity(taskId, 'schedule', `Paused the schedule ${job.cron}: ${r.failures} failed runs in a row`);
   addEvent(taskId, {
