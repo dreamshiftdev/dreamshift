@@ -225,7 +225,9 @@ async function giveBack(person: string | null, item: OutItem, error?: string) {
     const until = item.before?.snoozeUntil;
     if (!t.snoozeUntil && until && until > clock()) fields.snoozeUntil = until;
   }
-  if (error) Object.assign(fields, { state: 'needs', unread: true, snoozeUntil: null });
+  // A forward is not an answer to the conversation: a failed or late forward only fails in the outbox, never
+  // rewrites the thread (Done -> Needs you, unread, snooze cleared) or mirrors that to Gmail.
+  if (error && item.body.mode !== 'forward') Object.assign(fields, { state: 'needs', unread: true, snoozeUntil: null });
   if (!Object.keys(fields).length) return;
   const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil };
   try {
