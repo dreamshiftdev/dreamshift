@@ -12,8 +12,13 @@
 //   POST /api/whatsapp/invite    { person } a one-time code (24 h) another person sends to the number to join → { code, until }
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
+import type { Ctx } from '../ctx.ts';
 import { invite, link, newChat, react, sendText, setAllow, status, summary, unlink, whatsappAvailable } from '../whatsapp.ts';
 import { chatSummary } from '../channels.ts';
+
+/** An agent's request, in multiplayer or single-user (`via`): linking and unlinking the person's WhatsApp, and the
+ *  live QR/pairing code in `status`, are the person's own click only. */
+const agentAsks = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -37,11 +42,18 @@ export function register(router: Router) {
       }
       if (parts.length === 2 && method === 'GET') return json(res, 200, summary(person));
       if (!whatsappAvailable()) return json(res, 404, { error: 'WhatsApp is off on this server (TASKDESK_WHATSAPP=off).' });
-      if (parts.length === 3 && parts[2] === 'status' && method === 'GET') return json(res, 200, await status(person));
+      if (parts.length === 3 && parts[2] === 'status' && method === 'GET') {
+        if (agentAsks(ctx)) return json(res, 403, { error: 'Only the person reads the WhatsApp link status (it shows the live QR and pairing code): Settings - Messenger apps - WhatsApp.' });
+        return json(res, 200, await status(person));
+      }
       if (parts.length === 3 && method === 'POST') {
         const body = await readBody(req);
-        if (parts[2] === 'link') return json(res, 200, await link(person, body.phone));
-        if (parts[2] === 'unlink') return json(res, 200, await unlink(person));
+        if (parts[2] === 'link' || parts[2] === 'unlink') {
+          // Linking replaces the linked device and its keys; the answer holds the live pairing code/QR. Never an agent.
+          if (agentAsks(ctx)) return json(res, 403, { error: 'Only the person links or unlinks WhatsApp: Settings - Messenger apps - WhatsApp.' });
+          if (parts[2] === 'link') return json(res, 200, await link(person, body.phone));
+          return json(res, 200, await unlink(person));
+        }
         if (parts[2] === 'allow') {
           // The allowlist is the door to the agent: only the person's own click changes it, never an agent.
           if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only you can change who may write to your agent: Settings › Messenger apps › WhatsApp. Suggest the number to the person on a card.' });
