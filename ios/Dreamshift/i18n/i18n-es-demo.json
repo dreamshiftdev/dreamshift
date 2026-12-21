@@ -99,5 +99,6 @@
   "Bitwarden API key": "Clave API de Bitwarden",
   "Organizations": "Organizaciones",
   "Collections": "Colecciones",
-  "KeePassXC user guide": "Guía de usuario de KeePassXC"
+  "KeePassXC user guide": "Guía de usuario de KeePassXC",
+  "Renew staging too, then tell me which hosts still use the old chain.": "Renueva también staging y dime luego qué hosts siguen usando la cadena antigua."
 }
