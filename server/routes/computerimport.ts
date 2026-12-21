@@ -28,6 +28,7 @@ import { isMultiplayer } from '../people.ts';
 import { broadcast } from '../store.ts';
 import { computerClaude, computerPlatform, resolveMac, runOnMac, spawnOnMac, type MacPurpose } from '../macchannel.ts';
 import { keyCancel, keyCode, keyFlowOf, offerOf, startKeyFlow, type KeyProc, type KeyRun } from '../claudefromcomputer.ts';
+import { clip } from '../../web/imagerefs.ts';
 import { adoptComputerAccount } from '../accounts.ts';
 import { SIGNIN_PURPOSE, isSignInProvider, linkFromTerminal, openCommand, openFailure, originLink, signInLink } from '../signinoncomputer.ts';
 import { actingPerson, canAttachTerminal } from '../authz.ts';
@@ -99,10 +100,10 @@ function shOnComputer(person: string | null, mac: string, script: string, label:
 /** Why a scan stopped: its last line that is not one of ours (an error), else a plain line. */
 export function scanFailure(out: string): string {
   const lines = out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^[a-z]+\t/.test(l));
-  return (lines.pop() ?? 'the scan stopped before its end. Try again; if it fails again, update the desktop app there.').slice(0, 200);
+  return clip(lines.pop() ?? 'the scan stopped before its end. Try again; if it fails again, update the desktop app there.', 200);
 }
 
-const reason = (r: { err?: string; error?: string; code?: number | null; exitCode?: number | null }) => ((r.err ?? r.error ?? '').trim().split('\n').pop() || `exit ${r.code ?? r.exitCode}`).slice(0, 200);
+const reason = (r: { err?: string; error?: string; code?: number | null; exitCode?: number | null }) => clip((r.err ?? r.error ?? '').trim().split('\n').pop() || `exit ${r.code ?? r.exitCode}`, 200);
 
 async function hereState(ctx: Ctx, person: string | null, platform: ComputerPlatform): Promise<HereState> {
   const [model, github] = await Promise.all([modelsReady(ctx.person, claudeBin()).catch(() => ({ ready: false, which: [] })), githubLoginSettled(isMultiplayer() ? actingPerson(ctx) : undefined).catch(() => null)]);
