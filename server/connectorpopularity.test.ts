@@ -21,3 +21,23 @@ test('the saved domain ranks keep the ranks of the list', async () => {
   await again.load();
   assert.equal(again.rank('d3.example'), 3);
 });
+
+test('stars that GitHub refused for its hourly limit wait an hour', async () => {
+  process.env.TASKDESK_DOMAIN_RANKS_URL = 'off';
+  let now = Date.parse('2026-12-01T00:00:00Z');
+  let asked = 0;
+  const limited = async () => {
+    asked++;
+    return Response.json({ message: 'API rate limit exceeded for 192.0.2.10.' }, { status: 403 });
+  };
+  const p = new PopularityData({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'td-pop-')), network: true, fetch: limited, now: () => now });
+  p.ensure({ repos: ['someone/mcp'] });
+  await p.refresh();
+  assert.equal(p.due(), false, 'not due again at once');
+  // A pass in that hour for the ranks or downloads does not ask GitHub either.
+  await p.refresh();
+  assert.equal(asked, 1);
+  now += 61 * 60_000;
+  assert.equal(p.due(), true, 'due again after the hour');
+  delete process.env.TASKDESK_DOMAIN_RANKS_URL;
+});
