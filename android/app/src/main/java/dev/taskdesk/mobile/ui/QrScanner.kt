@@ -31,6 +31,31 @@ import java.util.concurrent.Executors
 fun hasCamera(ctx: Context): Boolean = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 fun cameraAllowed(ctx: Context): Boolean = ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
+/** Guards async CameraX startup against early disposal so a closed scanner never binds or reports codes. */
+internal class QrCameraSession<P>(
+    private val bind: (P) -> Unit,
+    private val unbind: (P) -> Unit,
+    private val shutdown: () -> Unit,
+) {
+    @Volatile var disposed = false
+        private set
+    private var provider: P? = null
+
+    fun onProvider(p: P) {
+        if (disposed) return
+        provider = p
+        bind(p)
+    }
+
+    fun dispose() {
+        if (disposed) return
+        disposed = true
+        provider?.let(unbind)
+        provider = null
+        shutdown()
+    }
+}
+
 /**
  * A live camera view (CameraX) that reports every QR code it reads (ZXing core, no Play services). The CAMERA
  * permission must be granted first. `onCode` runs on the main thread; the same code is reported again only after it
@@ -48,30 +73,33 @@ fun QrScanner(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
         val reader = MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))) }
         var last: String? = null
         val future = ProcessCameraProvider.getInstance(ctx)
-        var provider: ProcessCameraProvider? = null
+        lateinit var session: QrCameraSession<ProcessCameraProvider>
+        session = QrCameraSession(
+            bind = { p ->
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+                val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                analysis.setAnalyzer(worker) { image ->
+                    val code = image.use { decode(reader, it) }
+                    if (code != last) {
+                        last = code
+                        if (code != null) main.execute { if (!session.disposed) report(code) }
+                    }
+                }
+                runCatching {
+                    p.unbindAll()
+                    p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                }.recoverCatching {
+                    p.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)  // a device with only a front camera
+                }
+            },
+            unbind = { it.unbindAll() },
+            shutdown = { worker.shutdown() },
+        )
         future.addListener({
             val p = runCatching { future.get() }.getOrNull() ?: return@addListener
-            provider = p
-            val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
-            val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-            analysis.setAnalyzer(worker) { image ->
-                val code = image.use { decode(reader, it) }
-                if (code != last) {
-                    last = code
-                    if (code != null) main.execute { report(code) }
-                }
-            }
-            runCatching {
-                p.unbindAll()
-                p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-            }.recoverCatching {
-                p.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)  // a device with only a front camera
-            }
+            session.onProvider(p)
         }, main)
-        onDispose {
-            provider?.unbindAll()
-            worker.shutdown()
-        }
+        onDispose { session.dispose() }
     }
     AndroidView(factory = { view }, modifier = modifier)
 }
