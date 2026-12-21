@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ItemMeta, ItemSecrets } from './onepass.ts';
+import { clip } from '../web/imagerefs.ts';
 import { hostOf } from './onepass.ts';
 import { type Manager, decodeToken, findBin, firstErrorLine, runCli } from './pwmanagers.ts';
 
@@ -115,7 +116,7 @@ export function inScope(e: KpxEntry, scope: string): boolean {
 
 const URL_KEY = /^(URL|KP2A_URL(_\d+)?|URL_\d+)$/i;
 const hostsOf = (e: KpxEntry) => [...new Set(Object.entries(e.fields).filter(([k]) => URL_KEY.test(k)).map(([, v]) => hostOf(v)).filter((h): h is string => !!h))];
-const titleOf = (e: KpxEntry) => (e.fields.Title ?? '').slice(0, 120) || e.id;
+const titleOf = (e: KpxEntry) => clip(e.fields.Title ?? '', 120) || e.id;
 
 /** The entry's TOTP as an otpauth URI or base32 secret: KeePassXC's `otp` field, else `TOTP Seed` + `TOTP Settings`. */
 export function totpOf(f: Record<string, string>): string | undefined {
