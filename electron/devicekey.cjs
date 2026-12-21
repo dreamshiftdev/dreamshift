@@ -23,6 +23,14 @@
 'use strict';
 
 const fs = require('node:fs');
+
+/** Cut to whole characters: a limit inside an emoji never keeps half a surrogate pair. */
+function clip(s, n) {
+  const text = String(s ?? '');
+  if (text.length <= n) return text;
+  const c = text.charCodeAt(n - 1);
+  return text.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+}
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createCipheriv, createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify } = require('node:crypto');
@@ -433,7 +441,7 @@ function runHello(mode, text, { signal, spawnImpl = spawn, hwnd = null } = {}) {
     let out = '';
     let p;
     try {
-      p = spawnImpl(POWERSHELL(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePs(helloScript(mode))], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, TASKDESK_HELLO_TEXT: String(text ?? '').slice(0, 500), ...(hwnd && /^\d+$/.test(String(hwnd)) ? { TASKDESK_HELLO_HWND: String(hwnd) } : {}) } });
+      p = spawnImpl(POWERSHELL(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePs(helloScript(mode))], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, TASKDESK_HELLO_TEXT: clip(text, 500), ...(hwnd && /^\d+$/.test(String(hwnd)) ? { TASKDESK_HELLO_HWND: String(hwnd) } : {}) } });
     } catch {
       return resolve('');
     }

@@ -184,6 +184,21 @@ test('the person\'s yes: the dialog, then Windows Hello where it is set up; Linu
   assert.ok(!seen.args.join(' ').includes('rm -rf'));
 });
 
+test('runHello keeps a long prompt text whole at 500 characters', async () => {
+  let seen;
+  const fake = (bin, args, opts) => {
+    seen = opts.env.TASKDESK_HELLO_TEXT;
+    const { EventEmitter } = require('node:events');
+    const p = new EventEmitter();
+    p.stdout = new EventEmitter();
+    p.kill = () => {};
+    setImmediate(() => (p.stdout.emit('data', Buffer.from('Verified\r\n')), p.emit('close', 0)));
+    return p;
+  };
+  await dk.runHello('ask', `${'h'.repeat(499)}\u{1F600}tail`, { spawnImpl: fake });
+  assert.equal(seen, 'h'.repeat(499));
+});
+
 test('a release: the dialog says what opens, a yes opens the box, a no and another purpose open nothing', async () => {
   for (const platform of ['windows', 'linux']) {
     const { d, asked, helloCalls } = device(platform, { hello: platform === 'windows', answers: [true, false, true] });
