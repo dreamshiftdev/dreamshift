@@ -197,16 +197,22 @@ export function personDir(person: string): string {
 const fileOf = (person: string | null) => (person ? path.join(personDir(person), 'settings.json') : FILE);
 const cache = new Map<string, Settings>();
 
-export function getSettings(person: string | null = currentPerson()): Settings {
+export function getSettings(person: string | null = currentPerson(), preset?: Partial<Settings>): Settings {
   const key = person ?? '';
   const hit = cache.get(key);
-  if (hit) return hit;
+  if (hit && preset === undefined) return hit;
   const file = fileOf(person);
-  let saved: Partial<Settings> = {};
-  try {
-    saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>;
-  } catch {
-    // first start
+  let saved: Partial<Settings> = preset ?? {};
+  let readOk = preset !== undefined;
+  if (preset === undefined) {
+    try {
+      saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>;
+      readOk = true;
+    } catch (e) {
+      // Only a missing file is a first start. Any other read error must not be cached as defaults: the next save would
+      // then overwrite the settings of a file that reads fine again (saveSettings re-reads it).
+      readOk = (e as NodeJS.ErrnoException).code === 'ENOENT';
+    }
   }
   const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
   // The welcome tour's "How will you use Dreamshift?" is the Developer switch. Its step saves the switch here too
@@ -218,7 +224,7 @@ export function getSettings(person: string | null = currentPerson()): Settings {
     if (dev !== undefined) features.developer = dev;
   }
   const s: Settings = { preferredAccount: saved.preferredAccount, providerCaps: saved.providerCaps, providerAccountOrder: saved.providerAccountOrder, providerEmails: saved.providerEmails, name, onboardedAt: saved.onboardedAt ?? null, brandRevealed: saved.brandRevealed === true, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, awakeServer: saved.awakeServer !== false, awakeComputerUse: saved.awakeComputerUse !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, defaultFolder: typeof saved.defaultFolder === 'string' && saved.defaultFolder.trim() ? saved.defaultFolder.trim() : null, sameTask: saved.sameTask === true, quietFyi: saved.quietFyi !== false, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront === true, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false, githubStar: saved.githubStar === 'dismissed' || saved.githubStar === 'starred' ? saved.githubStar : null, appsBoxClosed: saved.appsBoxClosed === true, meshSwitchSeen: typeof saved.meshSwitchSeen === 'number' ? saved.meshSwitchSeen : 0, voice: saved.voice !== false, clipboard: saved.clipboard !== false, bugOffers: saved.bugOffers !== false, agentTodos: agentTodosOf(saved.agentTodos), useMac: useMacOf(saved.useMac), macTasks: macTasksOf(saved.macTasks), captchaOnComputer: saved.captchaOnComputer !== false, memory: memoryModeOf(saved.memory), careRepair: saved.careRepair !== false, careReports: careReportsOf(saved.careReports), language: languageOf(saved.language), namesInAppLanguage: saved.namesInAppLanguage === true, fullContext: saved.fullContext === true, sidebar: sidebarOf(saved.sidebar), features, gitSeen: saved.gitSeen === true, smartOrder: saved.smartOrder === true, fallback: fallbackOf(saved.fallback), favorites: favoritesOf(saved.favorites), timeZone: typeof saved.timeZone === 'string' && saved.timeZone ? saved.timeZone : null, doneWindow: doneWindowOf(saved.doneWindow), todoStyle: todoStyleOf(saved.todoStyle), chatSteps: chatStepsOf(saved.chatSteps), keybindings: keybindingsOf(saved.keybindings) };
-  cache.set(key, s);
+  if (preset === undefined && readOk) cache.set(key, s);
   return s;
 }
 
@@ -230,21 +236,24 @@ export function legacySidebar(raw: Record<string, unknown>): unknown {
 }
 
 export function saveSettings(patch: Partial<Settings>, person: string | null = currentPerson()): Settings {
-  const next = { ...getSettings(person), ...patch };
+  const file = fileOf(person);
+  // Keep what other modules keep in the same file (serveraccounts.ts: a person's accountOrder).
+  let raw: Record<string, unknown> = {};
+  let rawRead = false;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    rawRead = true;
+  } catch (e) {
+    // Only a missing file is a first save; a file that does not read is kept aside, not saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
+  }
+  // A file that reads now is the truth: never let defaults cached from an earlier failed read overwrite its keys.
+  const next = { ...(rawRead ? getSettings(person, raw) : getSettings(person)), ...patch };
   // Choosing Preferred AI model (Automatic or a specific model) ends any temporary manual account override; changing
   // fallback order or auto/ask modes for later leaves the active override intact until its limit.
   if (patch.preferredAccount === undefined && patch.use !== undefined) next.preferredAccount = null;
   // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
   next.name = (person && getPerson(person)?.name) || clip(String(next.name ?? '').trim(), 40) || guessName();
-  const file = fileOf(person);
-  // Keep what other modules keep in the same file (serveraccounts.ts: a person's accountOrder).
-  let raw: Record<string, unknown> = {};
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-  } catch (e) {
-    // Only a missing file is a first save; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
-  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // Sidebar folders became projects (web/sidesort.ts `sidebarOf` reads the old shape the same way every time). The first
   // save in the new shape keeps the old one next to it, so nothing of the person's sidebar is lost and it can go back.
