@@ -65,6 +65,22 @@ test('a refused finish shows on the page and in the result', async () => {
   }
 });
 
+test('a long refused finish error stays whole at 200 characters', async () => {
+  const long = `${'e'.repeat(199)}\u{1F600}tail`;
+  const done = [];
+  const w = await listen({ connector: 'notion', finish: async () => ({ ok: false, error: long }), done: (r) => done.push(r) });
+  w.expect('s1');
+  try {
+    const r = await get(w.port, '/oauth/cb?code=abc&state=s1');
+    assert.equal(r.status, 400);
+    assert.ok(r.body.includes(`<p>${'e'.repeat(199)} Start the sign-in again in Dreamshift.</p>`));
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(r.body));
+    assert.deepEqual(done, [{ name: 'notion', ok: false, error: 'e'.repeat(199) }]);
+  } finally {
+    w.close();
+  }
+});
+
 test('no listener for a name that is no connector', async () => {
   await assert.rejects(listen({ connector: '../x', finish: async () => ({ ok: true }) }));
 });

@@ -12,13 +12,21 @@ const WAIT_MS = 15 * 60_000;
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** Cut to whole characters: a limit inside an emoji never keeps half a surrogate pair. */
+function clip(s, n) {
+  const text = String(s ?? '');
+  if (text.length <= n) return text;
+  const c = text.charCodeAt(n - 1);
+  return text.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
+}
+
 /** The page the browser shows at the end: how it went, in its title too. */
 function resultPage(connector, ok, error, okText) {
   const name = escapeHtml(connector);
   const title = ok ? `Signed in to ${name}` : `Sign-in to ${name} failed`;
   const detail = ok
     ? escapeHtml(okText || 'The connector is signed in. You can close this tab and go back to Dreamshift.')
-    : `${escapeHtml(String(error || 'The sign-in did not finish.').slice(0, 200))} Start the sign-in again in Dreamshift.`;
+    : `${escapeHtml(clip(error || 'The sign-in did not finish.', 200))} Start the sign-in again in Dreamshift.`;
   return `<!doctype html><meta charset="utf-8"><title>${title}</title>
 <body style="font:14px -apple-system,system-ui,sans-serif;margin:2rem"><h1 style="font-size:18px">${title}</h1><p>${detail}</p></body>`;
 }
@@ -76,7 +84,7 @@ function listen({ connector, label, okText, finish, done, waitMs = WAIT_MS, port
           r = { ok: false, error: err instanceof Error ? err.message : String(err) };
         }
         const ok = r.ok === true;
-        const error = ok ? '' : String(r.error || 'The sign-in did not finish.').slice(0, 200);
+        const error = ok ? '' : clip(r.error || 'The sign-in did not finish.', 200);
         // Closed once the page is out or if the browser tab disconnects mid-exchange.
         res.once('finish', close);
         res.once('close', close);
