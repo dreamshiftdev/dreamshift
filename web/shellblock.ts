@@ -18,29 +18,77 @@ const code = (line: string) =>
 const continues = (line: string) => (/\\+$/.exec(code(line))?.[0].length ?? 0) % 2 === 1;
 const HEREDOC_WORD = /^\\?([A-Za-z_][\w.-]*)$/;
 const HEREDOC_QUOTED = /^(?:'([A-Za-z_][\w.-]*)'|"([A-Za-z_][\w.-]*)")$/;
+const ARITH_LEAD_KW = /^(?:if|elif|while|until|then|do|else|!)$/;
 
-/** The end word of a heredoc a command line starts (`cat <<'EOF'`, `<<-END`, `<<\EOF`), if any; ignores `<<` inside
- *  quotes or comments, `<<<` here-strings, and arithmetic shifts like `$((1<<2))` or `$((a<<b))`. */
-function heredocEnd(line: string): string | undefined {
-  const toks = shellTokens(line);
-  for (let i = 0; i + 1 < toks.length; i++) {
-    if (toks[i].k !== "op" || toks[i].t !== "<" || toks[i + 1].k !== "op" || toks[i + 1].t !== "<") continue;
-    if (i > 0 && toks[i - 1].k === "op" && toks[i - 1].t === "<") continue;
-    let j = i + 2;
-    if (toks[j]?.k === "op" && toks[j].t === "<") continue;
-    if (toks[j] && toks[j].k !== "str" && toks[j].k !== "com" && toks[j].t.startsWith("-")) {
-      if (toks[j].t === "-") j++;
-      else {
-        const m = HEREDOC_WORD.exec(toks[j].t.slice(1));
-        if (m) return m[1];
+/** Tracks `$(( … ))` and command-position `(( … ))` arithmetic nesting across non-string, non-comment tokens. */
+function updateParens(parens: ("arith" | "group")[], tok: ShellTok, cmdStart: boolean): void {
+  if (tok.k === "str" || tok.k === "com") return;
+  const t = tok.t;
+  for (let p = 0; p < t.length; p++) {
+    const ch = t[p];
+    if (ch === "\\") {
+      p++;
+      continue;
+    }
+    if (ch === "(" && t[p + 1] === "(") {
+      if ((p > 0 && t[p - 1] === "$") || (p === 0 && cmdStart)) {
+        parens.push("arith");
+        p++;
         continue;
       }
     }
-    while (j < toks.length && /^\s+$/.test(toks[j].t)) j++;
-    const tok = toks[j];
-    if (!tok || tok.k === "com" || tok.k === "op" || tok.k === "var") continue;
-    const m = tok.k === "str" ? HEREDOC_QUOTED.exec(tok.t) : HEREDOC_WORD.exec(tok.t);
-    if (m) return m[1] ?? m[2];
+    if (ch === "(") {
+      parens.push("group");
+    } else if (ch === ")") {
+      const top = parens[parens.length - 1];
+      if (top === "arith" && t[p + 1] === ")") {
+        parens.pop();
+        p++;
+      } else if (top === "group") {
+        parens.pop();
+      }
+    }
+  }
+}
+
+/** The end word of a heredoc a command line starts (`cat <<'EOF'`, `<<-END`, `<<\EOF`), if any; ignores `<<` inside
+ *  quotes, comments, `<<<` here-strings, and arithmetic expressions (`$((1<<2))`, `$(( a << b ))`, `(( a << b ))`). */
+function heredocEnd(line: string): string | undefined {
+  const toks = shellTokens(line);
+  const parens: ("arith" | "group")[] = [];
+  let cmdStart = true;
+  for (let i = 0; i < toks.length; i++) {
+    const cur = toks[i];
+    if (
+      !parens.includes("arith") &&
+      i + 1 < toks.length &&
+      cur.k === "op" &&
+      cur.t === "<" &&
+      toks[i + 1].k === "op" &&
+      toks[i + 1].t === "<" &&
+      !(i > 0 && toks[i - 1].k === "op" && toks[i - 1].t === "<")
+    ) {
+      let j = i + 2;
+      if (!(toks[j]?.k === "op" && toks[j].t === "<")) {
+        if (toks[j] && toks[j].k !== "str" && toks[j].k !== "com" && toks[j].t.startsWith("-")) {
+          if (toks[j].t === "-") j++;
+          else {
+            const m = HEREDOC_WORD.exec(toks[j].t.slice(1));
+            if (m) return m[1];
+            j = toks.length;
+          }
+        }
+        while (j < toks.length && /^\s+$/.test(toks[j].t)) j++;
+        const tok = toks[j];
+        if (tok && tok.k !== "com" && tok.k !== "op" && tok.k !== "var") {
+          const m = tok.k === "str" ? HEREDOC_QUOTED.exec(tok.t) : HEREDOC_WORD.exec(tok.t);
+          if (m) return m[1] ?? m[2];
+        }
+      }
+    }
+    updateParens(parens, cur, cmdStart);
+    if (cur.k === "op") cmdStart = true;
+    else if (!/^\s+$/.test(cur.t) && cur.k !== "com") cmdStart = ARITH_LEAD_KW.test(cur.t);
   }
   return undefined;
 }
