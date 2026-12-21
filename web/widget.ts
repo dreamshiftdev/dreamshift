@@ -111,9 +111,13 @@ export function commentsText(title: string, comments: WidgetComment[]): string {
   return [`Comments on "${title}":`, ...done.map((c) => `${c.n}. ${c.label}: ${c.text.trim()}`)].join('\n');
 }
 
-/** A file name for the download: the title in lowercase words. */
+/** A file name for the download: the title in lowercase words, with the letters of every script (Latin ones without
+ *  their accents). */
 export function fileName(title: string): string {
-  const s = title.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  const plain = title.toLowerCase().normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC');
+  const words = plain.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+  // Cut by code point, never through a surrogate pair (as exportFileName does).
+  const s = Array.from(words).slice(0, 60).join('').replace(/-+$/, '');
   return `${s || 'visual'}.html`;
 }
 

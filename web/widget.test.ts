@@ -74,6 +74,13 @@ test('comments: a picked element from the frame, and the text for the reply box'
   assert.equal(fileName('***'), 'visual.html');
 });
 
+test('the download name keeps the letters of every script', () => {
+  assert.equal(fileName('مبيعات الشهر'), 'مبيعات-الشهر.html');
+  assert.equal(fileName('نتائج Q4 2026'), 'نتائج-q4-2026.html');
+  assert.equal(fileName('Продажи: йогурт'), 'продажи-йогурт.html');
+  assert.equal(fileName('𠮷'.repeat(80)), `${'𠮷'.repeat(60)}.html`);
+});
+
 test('versions: the widgets with the same title, oldest first, without rewound ones', () => {
   const ev = (id: string, at: number, title: string, extra: Record<string, unknown> = {}) => ({ id, at, kind: 'activity', act: 'widget', title, html: `<b>${id}</b>`, ...extra });
   const events = [ev('a', 1, 'Designs'), { id: 'm', at: 2, kind: 'assistant' }, ev('b', 3, 'Other'), ev('c', 4, 'Designs', { aspect: '4:3' }), ev('d', 5, 'Designs', { hidden: 'rewound' })];
