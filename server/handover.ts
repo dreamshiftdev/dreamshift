@@ -243,6 +243,9 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   // the new owner took it to work on it.
   const followUp = !!task.remindThen?.reply;
   const archived = task.status === 'archived' && !task.bot && !task.sideOf;
+  // A wait that would resume a turn by itself (crash retry, usage-limit reset or fallback, a wake-up due) belongs to
+  // the old owner and their provider accounts: it ends with the move and the task comes to the new owner's Needs you.
+  const waitEnded = !archived && !waited && (task.status === 'working' || task.pending === 'limit' || !!task.wakeups?.due?.length);
   // A place is the old owner's (their Mac): the new owner's turns run here on the server.
   const place = task.place && task.place !== MAC_PLACE && listPlaces(to).some((p) => p.id === task.place) ? task.place : undefined;
   updateTask(task.id, {
@@ -260,6 +263,18 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     freshCards: null,
     runOn: null,
     accountPin: null,
+    wakeups: null,
+    limitResetsAt: null,
+    limitFrom: null,
+    limitLogin: null,
+    limitNoModel: null,
+    limitSignedOut: null,
+    limitFailed: null,
+    limitRemoved: null,
+    googleVerificationAt: null,
+    providerRetryAt: null,
+    lostSession: null,
+    judgingStop: null,
     // A relay snapshot holds the old sessions' connector token (runner.ts restoreMcpToken): never restored after a move.
     relay: null,
     // A reminder's follow-up was written by or for the old owner: it would start a turn as the new owner unseen. The
@@ -269,6 +284,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     endedRemindThen: null,
     ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
     ...(archived ? { status: 'input' as const, pending: 'reply' as const, remindAt: null } : {}),
+    ...(waitEnded ? { status: 'input' as const, pending: 'stopped' as const } : {}),
   });
   // The open to-dos of its done cards go with it to the new owner (a to-do someone else took stays theirs).
   moveCardTodos(task.id, from, to);
@@ -293,6 +309,9 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${agent}${paused}${reminder}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);
+  if (waitEnded) {
+    addEvent(task.id, { kind: 'status', text: `This task was waiting to resume by itself for ${getPerson(from)?.name ?? from}, so that wait ended with the handover. Check where it stopped and continue.` });
+  }
   if (waited) {
     addEvent(task.id, { kind: 'status', text: `This task waited for ${getPerson(from)?.name ?? from}’s computer to connect again, so its last step there stopped. Check where it stopped and continue. Files that were not committed and pushed there are not here.` });
     const now = getTask(task.id);
