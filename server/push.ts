@@ -29,7 +29,11 @@ import { chatLive } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { notifyBrowsers, type WebNote, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
-import { onMintEvent } from './sitelogins.ts';
+import { deliver, passes, SHORT_WAITS, WAITS, type Tried } from './pushretry.ts';
+import { getLoginGrant, onMintEvent } from './sitelogins.ts';
+import { getGrant } from './vault.ts';
+import { getMacGrant } from './macguard.ts';
+import { getSms } from './smscode.ts';
 import { isHiddenTask } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
 
@@ -432,11 +436,15 @@ function session(env: ApnsEnv): http2.ClientHttp2Session {
   const have = sessions.get(env);
   if (have && !have.closed && !have.destroyed) return have;
   const s = http2.connect(HOSTS[env]);
-  s.on('error', () => sessions.delete(env));
-  s.on('close', () => sessions.delete(env));
+  s.on('error', () => forget(env, s));
+  s.on('close', () => forget(env, s));
   s.unref();
   sessions.set(env, s);
   return s;
+}
+/** The next push opens a new connection. Only this one goes: an old one may end after a newer took its place. */
+function forget(env: ApnsEnv, s: http2.ClientHttp2Session) {
+  if (sessions.get(env) === s) sessions.delete(env);
 }
 
 type Sent = { status: number; reason?: string };
@@ -444,8 +452,10 @@ type Sent = { status: number; reason?: string };
 function post(c: Config, env: ApnsEnv, token: string, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert'): Promise<Sent> {
   return new Promise((resolve) => {
     let req: http2.ClientHttp2Stream;
+    let s: http2.ClientHttp2Session;
     try {
-      req = session(env).request({
+      s = session(env);
+      req = s.request({
         ':method': 'POST',
         ':path': `/3/device/${token}`,
         authorization: `bearer ${currentJwt(c)}`,
@@ -460,7 +470,13 @@ function post(c: Config, env: ApnsEnv, token: string, payload: object, collapseI
     }
     let status = 0;
     let body = '';
-    req.setTimeout(15_000, () => req.close(http2.constants.NGHTTP2_CANCEL));
+    // No answer: the connection is dead (the computer slept, a NAT or VPN dropped it) though the system still calls it
+    // open, for minutes. Kept, it would swallow every push until then.
+    req.setTimeout(15_000, () => {
+      forget(env, s);
+      req.close(http2.constants.NGHTTP2_CANCEL);
+      s.close();
+    });
     req.on('response', (h) => (status = Number(h[':status'] ?? 0)));
     req.on('data', (d) => (body += d));
     req.on('error', (e) => resolve({ status: 0, reason: e.message }));
@@ -484,60 +500,80 @@ function stillCurrent(d: Device): boolean {
   return !!now && now.relay?.handle === d.relay?.handle;
 }
 
-/** Sends to one phone. A token from the other environment (a development build vs. TestFlight) is tried there once. */
-async function sendTo(d: Device, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert'): Promise<boolean> {
+/**
+ * Sends to one phone. An alert that cannot go now (no network, Apple, Google or the relay busy) goes again (pushretry.ts),
+ * only to the same person's phone as it is registered then. `now`: the payload at a later try, null when the person no
+ * longer needs it; without it the same payload goes again for a minute only.
+ */
+async function sendTo(d: Device, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert', now?: (d: Device) => object | null): Promise<boolean> {
+  // Silent and badge-only pushes: the next one brings the state anyway.
+  if (type !== 'alert' || !(payload as Payload).aps?.alert) return (await trySend(d, payload, collapseId, type)).ok;
+  return deliver(
+    `${d.token} ${collapseId}`,
+    async (later) => {
+      if (!later) return trySend(d, payload, collapseId, type);
+      const phone = liveDevices().find((x) => x.token === d.token && x.person === d.person);
+      const p = phone && (now ? now(phone) : payload);
+      return p ? trySend(phone, p, collapseId, type) : null;
+    },
+    now ? WAITS : SHORT_WAITS,
+  );
+}
+
+/** One try. A token from the other environment (a development build vs. TestFlight) is tried there once. */
+async function trySend(d: Device, payload: object, collapseId: string, type: 'alert' | 'background'): Promise<Tried> {
   // Every push says which server it is from, and groups per server (a phone with several servers).
   // A phone that sums its servers' badges gets the count inside the payload (forDevice).
   ({ payload, type } = forDevice(d, payload as Payload, type));
   collapseId = groupId(d.sid, collapseId);
   // The relay turned off here (TASKDESK_PUSH_RELAY=off or 0) after this phone signed up there: nothing goes that way
   // (its sign-up stays for when the relay is on again).
-  if (d.relay) return relayUrl() ? sendViaRelay(d, d.relay, payload, collapseId, type) : false;
+  if (d.relay) return relayUrl() ? sendViaRelay(d, d.relay, payload, collapseId, type) : { ok: false };
   if (d.platform === 'fcm') {
     const f = fcm();
-    if (!f) return false;
+    if (!f) return { ok: false };
     // A badge-only push (retractTask's second send) is an APNs thing: the Android app sets its count from the first.
-    if (type === 'alert' && !(payload as { aps?: { alert?: unknown } }).aps?.alert) return true;
+    if (type === 'alert' && !(payload as { aps?: { alert?: unknown } }).aps?.alert) return { ok: true };
     const r = await fcmSend(f, d.token, fcmData(payload as Record<string, unknown>), collapseId);
-    if (r.ok) return true;
+    if (r.ok) return { ok: true };
     if (r.gone && stillCurrent(d)) removeDevice(d.token);
     console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: FCM ${r.status} ${r.reason ?? ''}`.trim());
-    return false;
+    return { ok: false, again: passes(r.status), after: r.after };
   }
   const c = config();
-  if (!c) return false;
+  if (!c) return { ok: false };
   let r = await post(c, d.env, d.token, payload, collapseId, type);
   if (r.status === 400 && r.reason === 'BadDeviceToken') {
     const other: ApnsEnv = d.env === 'development' ? 'production' : 'development';
     const again = await post(c, other, d.token, payload, collapseId, type);
     if (again.status === 200) {
       registerDevice({ token: d.token, env: other, name: d.name, muted: d.muted, off: d.off, sid: d.sid, badgeSum: d.badgeSum }, d.person, { bundle: d.bundle, project: d.project, key: d.key });
-      return true;
+      return { ok: true };
     }
     r = again;
   }
-  if (r.status === 200) return true;
+  if (r.status === 200) return { ok: true };
   // The app was deleted or the token is gone: forget the phone.
   const gone = r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'));
   if (gone && stillCurrent(d)) removeDevice(d.token);
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: ${r.status} ${r.reason ?? ''}`.trim());
-  return false;
+  return { ok: false, again: passes(r.status) };
 }
 
 /** Through the push relay, sealed with the phone's key (pushrelay.ts). */
-async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payload: object, collapseId: string, type: 'alert' | 'background'): Promise<boolean> {
+async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payload: object, collapseId: string, type: 'alert' | 'background'): Promise<Tried> {
   const key = keyOf(d.key);
-  if (!key) return false;
+  if (!key) return { ok: false };
   const body = relayBody(key, payload as Parameters<typeof relayBody>[1], collapseId, type, d.platform);
-  if (!body) return true;
+  if (!body) return { ok: true };
   const r = await relaySend(relay.url, relay, body);
-  if (r.ok) return true;
+  if (r.ok) return { ok: true };
   const current = (r.gone || r.unknown) && stillCurrent(d);
   if (r.gone && current) removeDevice(d.token);
   // The relay forgot the phone (unused for 90 days): it signs up again at the app's next start.
   else if (r.unknown && current) saveDevices(loadDevices().map((x) => (x.token === d.token ? { ...x, relay: undefined } : x)));
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: relay ${r.status} ${r.reason ?? ''}`.trim());
-  return false;
+  return { ok: false, again: r.again, after: r.after };
 }
 
 /** The badge: the tasks in Needs input of this person (single-user: all). */
@@ -588,10 +624,10 @@ export function webActions(card: Card, person: string | null): Pick<WebNote, 'ac
   return { actions, ...(recommended ? { answer: recommended.answer, askId: recommended.askId } : {}) };
 }
 
-export async function notifyTask(task: Task, before?: View): Promise<number> {
+/** What a task's notification says and does on each phone and browser, from the chat as it is now. */
+function taskPush(task: Task, before?: View) {
   const events = getEvents(task.id);
   const kind = kindOf(task, events, before);
-  const devices = pushConfigured() ? devicesFor(task).filter((d) => wants(d, kind)) : [];
   const said = message(task, events);
   // A priority task (web/priority.ts) gets through Focus: time-sensitive on iOS, `urgent` and `priority` on Android.
   const prio = isPriority(task);
@@ -603,22 +639,43 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
   };
   const card = cardOf(task, events);
   const taskVersion = task.updatedAt + '/' + eventsVersion(task.id);
-  const web = notifyBrowsers(browsersFor(task, kind), (s) => ({
+  const browser = (s: WebSub): WebNote => ({
     ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval',
     ...webActions(card, s.person ?? task.owner ?? null), taskVersion,
-  }));
-  if (!devices.length) return web;
-  let sent = await web;
-  for (const d of devices) {
+  });
+  const phone = (d: Device) => {
     const alert: Record<string, string> = say(d.person);
     if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(d.person ?? task.owner ?? null, `Recommended: ${card.answerLabel}`);
-    const payload = {
+    return {
       aps: taskAps(alert, badgeFor(d.person), task.id, categoryOf(card), prio),
       taskId: task.id,
       ...(prio ? { priority: true } : {}),
       ...(card?.kind === 'ask' ? { askId: card.askId, ...(card.answer ? { answer: card.answer } : {}) } : {}),
     };
-    if (await sendTo(d, payload, task.id)) sent++;
+  };
+  return { browsers: browsersFor(task, kind), browser, phones: (list?: Device[]) => devicesFor(task, list).filter((d) => wants(d, kind)), phone };
+}
+
+export async function notifyTask(task: Task, before?: View): Promise<number> {
+  const push = taskPush(task, before);
+  // A later try asks the chat again: only while it still waits, for whom it waits then, with the question it has then.
+  const now = () => {
+    const t = getTask(task.id);
+    return t && viewOf(t) === 'input' && t.pending !== 'stopped' ? taskPush(t, before) : null;
+  };
+  const devices = pushConfigured() ? push.phones() : [];
+  const web = notifyBrowsers(push.browsers, push.browser, (s) => {
+    const p = now();
+    return p?.browsers(s) ? p.browser(s) : null;
+  });
+  if (!devices.length) return web;
+  let sent = await web;
+  for (const d of devices) {
+    const later = (x: Device) => {
+      const p = now();
+      return p?.phones([x]).length ? p.phone(x) : null;
+    };
+    if (await sendTo(d, push.phone(d), task.id, 'alert', later)) sent++;
   }
   return sent;
 }
@@ -662,11 +719,18 @@ export async function notifyPerson(person: string | null, title: string, body: s
 export async function notifyPersonTask(person: string, taskId: string, title: string, body: string): Promise<number> {
   title = inLang(person, title);
   body = inLang(person, body);
-  const web = notifyBrowsers((s) => s.person === person && wants(s, 'account'), { title, body, tag: `offer-${taskId}`, taskId });
+  // Taken over, declined or taken back meanwhile: no later try.
+  const open = <T>(v: T) => {
+    const t = getTask(taskId);
+    return t && offeredTo(t, person) ? v : null;
+  };
+  const note = { title, body, tag: `offer-${taskId}`, taskId };
+  const web = notifyBrowsers((s) => s.person === person && wants(s, 'account'), note, () => open(note));
   if (!pushConfigured()) return web;
   let sent = await web;
   for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'account'))) {
-    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', 'thread-id': taskId }, taskId }, `offer-${taskId}`)) sent++;
+    const payload = { aps: { alert: { title, body }, sound: 'default', 'thread-id': taskId }, taskId };
+    if (await sendTo(d, payload, `offer-${taskId}`, 'alert', () => open(payload))) sent++;
   }
   return sent;
 }
@@ -681,9 +745,12 @@ export async function notifyVault(person: string | null, title: string, body: st
   if (!pushConfigured()) return 0;
   title = inLang(person, title);
   body = inLang(person, body);
+  // Decided or expired meanwhile: no later try. (A computer to link or pair has no request here.)
+  const request = () => getLoginGrant(grantId) ?? getGrant(grantId) ?? getMacGrant(grantId) ?? getSms(grantId);
   let sent = 0;
   for (const d of liveDevices().filter((x) => (person === null || x.person === null || x.person === person) && wants(x, 'approval'))) {
-    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', 'interruption-level': 'time-sensitive' }, open, grant: grantId }, `vault-${grantId}`)) sent++;
+    const payload = { aps: { alert: { title, body }, sound: 'default', 'interruption-level': 'time-sensitive' }, open, grant: grantId };
+    if (await sendTo(d, payload, `vault-${grantId}`, 'alert', request() ? () => (request()?.state === 'pending' ? payload : null) : undefined)) sent++;
   }
   return sent;
 }
@@ -739,7 +806,8 @@ export async function notifyTest(person: string | null): Promise<{ sent: number;
   const body = inLang(person, 'Notifications work.');
   let sent = 0;
   for (const d of devices) {
-    if (await sendTo(d, { aps: { alert: { title: 'Dreamshift', body }, sound: 'default' } }, 'test')) sent++;
+    // Once: the person sees at once whether it went out, and presses the button again.
+    if ((await trySend(d, { aps: { alert: { title: 'Dreamshift', body }, sound: 'default' } }, 'test', 'alert')).ok) sent++;
   }
   return { sent, devices: devices.length, configured: true };
 }

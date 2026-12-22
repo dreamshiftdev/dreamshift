@@ -6,6 +6,7 @@
 // (android/: DreamshiftMessaging.kt), so a question, a done card and a retraction carry the same fields as on the iPhone.
 import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import fs from 'node:fs';
+import { retryAfterMs } from './turnfailure.ts';
 
 export type FcmConfig = { projectId: string; email: string; key: KeyObject; tokenUri: string };
 
@@ -81,7 +82,7 @@ export function fcmData(payload: Record<string, unknown>): Record<string, string
   return out;
 }
 
-export type FcmSent = { ok: boolean; gone: boolean; status: number; reason?: string };
+export type FcmSent = { ok: boolean; gone: boolean; status: number; reason?: string; after?: number };
 
 /** Sends one data message. `gone`: the token is no longer valid (the app was removed): forget the device. */
 export async function fcmSend(c: FcmConfig, token: string, data: Record<string, string>, collapseKey: string): Promise<FcmSent> {
@@ -98,7 +99,7 @@ export async function fcmSend(c: FcmConfig, token: string, data: Record<string, 
     const j = (await r.json().catch(() => ({}))) as { error?: { status?: string; message?: string; details?: { errorCode?: string }[] } };
     const code = j.error?.details?.find((d) => d.errorCode)?.errorCode ?? j.error?.status;
     if (r.status === 401) access = null;
-    return { ok: false, gone: code === 'UNREGISTERED' || (r.status === 400 && code === 'INVALID_ARGUMENT' && /token/i.test(j.error?.message ?? '')), status: r.status, reason: code };
+    return { ok: false, gone: code === 'UNREGISTERED' || (r.status === 400 && code === 'INVALID_ARGUMENT' && /token/i.test(j.error?.message ?? '')), status: r.status, reason: code, after: retryAfterMs(r.headers.get('retry-after')) };
   } catch (e) {
     return { ok: false, gone: false, status: 0, reason: (e as Error).message };
   }

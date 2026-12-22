@@ -11,6 +11,8 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { clip } from './channels.ts';
 import { fcmData } from './fcm.ts';
+import { passes } from './pushretry.ts';
+import { retryAfterMs } from './turnfailure.ts';
 
 export const DEFAULT_RELAY = 'https://push-relay.taskdesk.dev/api/taskdesk-push/v1';
 /** The apps the relay can reach: the iPhone app's bundle id (`topic`) and the Android app's Firebase project (`fcm`).
@@ -112,9 +114,9 @@ function fit(key: Buffer, payload: { aps?: Aps; [k: string]: unknown }, shape: (
   return sealed; // still too long: the relay refuses it (400), the task waits in the app
 }
 
-export type RelayResult = { ok: true } | { ok: false; gone?: boolean; unknown?: boolean; status: number; reason?: string };
+export type RelayResult = { ok: true } | { ok: false; gone?: boolean; unknown?: boolean; status: number; reason?: string; again?: boolean; after?: number };
 
-async function post(url: string, body: object): Promise<{ status: number; data: Record<string, unknown> }> {
+async function post(url: string, body: object): Promise<{ status: number; data: Record<string, unknown>; after?: number }> {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'taskdesk-server' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
   let data: Record<string, unknown> = {};
   try {
@@ -122,7 +124,7 @@ async function post(url: string, body: object): Promise<{ status: number; data: 
   } catch {
     // not JSON: the status says enough
   }
-  return { status: r.status, data };
+  return { status: r.status, data, after: retryAfterMs(r.headers.get('retry-after')) };
 }
 
 /** Signs a phone up at the relay: its handle and the secret only this server keeps. */
@@ -135,11 +137,13 @@ export async function relayRegister(base: string, token: string, env: 'productio
 export async function relaySend(base: string, creds: { handle: string; secret: string }, body: RelayBody): Promise<RelayResult> {
   try {
     // Only the handle and the secret: a device's saved relay entry also holds the relay's address.
-    const { status, data } = await post(`${base}/send`, { handle: creds.handle, secret: creds.secret, ...body });
+    const { status, data, after } = await post(`${base}/send`, { handle: creds.handle, secret: creds.secret, ...body });
     if (status === 200) return { ok: true };
-    return { ok: false, status, reason: String(data.reason ?? data.error ?? ''), ...(status === 410 ? { gone: true } : {}), ...(status === 401 ? { unknown: true } : {}) };
+    // The relay's own 502 is Apple's or Google's refusal of this push: the same one again would get the same answer.
+    const again = passes(status) && !(status === 502 && data.error);
+    return { ok: false, status, reason: String(data.reason ?? data.error ?? ''), again, after, ...(status === 410 ? { gone: true } : {}), ...(status === 401 ? { unknown: true } : {}) };
   } catch (e) {
-    return { ok: false, status: 0, reason: (e as Error).message };
+    return { ok: false, status: 0, reason: (e as Error).message, again: true };
   }
 }
 

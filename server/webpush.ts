@@ -16,6 +16,8 @@ import path from 'node:path';
 import { clip } from './channels.ts';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
+import { deliver, passes, SHORT_WAITS, WAITS, type Tried } from './pushretry.ts';
+import { retryAfterMs } from './turnfailure.ts';
 
 /** One browser's subscription (PushSubscription.toJSON()), the person it belongs to (single-user: null). off: the kinds
  *  of notifications this browser does not want (push.ts `NOTIFY_KINDS`, Settings › Notifications › What reaches this
@@ -207,12 +209,13 @@ export function noteBody(n: WebNote): Buffer {
   return Buffer.from(JSON.stringify({ ...n, title: cut(n.title, 120), body: cut(n.body, 400) }));
 }
 
-export type WebSent = { ok: boolean; gone?: boolean; status: number };
+export type WebSent = Tried & { gone?: boolean; status: number };
 
 export async function sendWebPush(sub: WebSub, n: WebNote, f: typeof fetch = fetch): Promise<WebSent> {
   const v = vapid();
   if (!v) return { ok: false, status: 0 };
   let status = 0;
+  let after: number | undefined;
   try {
     const r = await f(sub.endpoint, {
       method: 'POST',
@@ -230,9 +233,10 @@ export async function sendWebPush(sub: WebSub, n: WebNote, f: typeof fetch = fet
       signal: AbortSignal.timeout(15_000),
     });
     status = r.status;
+    after = retryAfterMs(r.headers.get('retry-after'));
   } catch (e) {
     console.error(`[webpush] ${sub.name ?? new URL(sub.endpoint).host}: ${(e as Error).message}`);
-    return { ok: false, status: 0 };
+    return { ok: false, status: 0, again: true };
   }
   if (status >= 200 && status < 300) return { ok: true, status };
   // 404 / 410: the browser unsubscribed or the subscription expired.
@@ -241,13 +245,29 @@ export async function sendWebPush(sub: WebSub, n: WebNote, f: typeof fetch = fet
     return { ok: false, gone: true, status };
   }
   console.error(`[webpush] ${sub.name ?? new URL(sub.endpoint).host}: ${status}`);
-  return { ok: false, status };
+  return { ok: false, status, again: passes(status), after };
 }
 
-/** To every browser that matches, one note or one built for each browser (its person's language); the number that took it. */
-export async function notifyBrowsers(match: (s: WebSub) => boolean, n: WebNote | ((s: WebSub) => WebNote)): Promise<number> {
+/** To every browser that matches, one note or one built for each browser (its person's language); the number that took it.
+ *  One its push service cannot take now goes again (pushretry.ts), only while the browser still matches. `now`: the note
+ *  at a later try, null when the person no longer needs it; without it the same note goes again for a minute only. */
+export async function notifyBrowsers(match: (s: WebSub) => boolean, n: WebNote | ((s: WebSub) => WebNote), now?: (s: WebSub) => WebNote | null): Promise<number> {
   const subs = webSubscriptions().filter(match);
   if (!subs.length) return 0;
-  const done = await Promise.all(subs.map((s) => sendWebPush(s, typeof n === 'function' ? n(s) : n)));
-  return done.filter((r) => r.ok).length;
+  const done = await Promise.all(
+    subs.map((s) => {
+      const note = typeof n === 'function' ? n(s) : n;
+      return deliver(
+        `${s.endpoint} ${note.tag ?? ''}`,
+        async (later) => {
+          if (!later) return sendWebPush(s, note);
+          const sub = webSubscriptions().find((x) => x.endpoint === s.endpoint && x.person === s.person);
+          const again = sub && match(sub) ? (now ? now(sub) : note) : null;
+          return sub && again ? sendWebPush(sub, again) : null;
+        },
+        now ? WAITS : SHORT_WAITS,
+      );
+    }),
+  );
+  return done.filter(Boolean).length;
 }
