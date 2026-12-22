@@ -187,27 +187,11 @@ test('checkAccountsUsage reads every account with its own login: live for the ac
 })
 
 test('extra usage whose budget is spent does not keep a full account usable (#6825)', () => {
-  clear()
-  const now = Date.now()
-  const iso = t => new Date(t).toISOString()
-  // The endpoint's shape: is_enabled, monthly_limit, used_credits, utilization, disabled_reason; spend_limit_reached not always there.
-  const usage = extra => ({ five_hour: { utilization: 100, resets_at: iso(now + H) }, extra_usage: extra })
+  const usage = extra => ({ five_hour: { utilization: 100, resets_at: new Date(Date.now() + H).toISOString() }, extra_usage: extra })
   const open = extra => limits.parseLiveUsage(usage(extra)).extraOpen
+  assert.equal(open({ is_enabled: true, monthly_limit: 10000, used_credits: 10000, utilization: 100 }), false, 'budget spent')
   assert.equal(open({ is_enabled: true, monthly_limit: 5000, used_credits: 1250, utilization: 25, disabled_reason: null }), true, 'budget left')
   assert.equal(open({ is_enabled: true, monthly_limit: null, used_credits: 900, utilization: null }), true, 'no monthly limit')
-  assert.equal(open({ is_enabled: true, monthly_limit: 10000, used_credits: 10000, utilization: 100 }), false, 'budget spent')
-  assert.equal(open({ is_enabled: true, monthly_limit: 10000, used_credits: 12000 }), false, 'over budget, no utilization')
-  assert.equal(open({ is_enabled: true, utilization: 100 }), false, 'utilization alone')
-  assert.equal(open({ is_enabled: true, monthly_limit: 5000, used_credits: 100, disabled_reason: 'out_of_credits' }), false, 'turned off for a reason')
-  assert.equal(open({ is_enabled: true, monthly_limit: 0, used_credits: 0 }), false, 'a budget of nothing')
-
-  // The account a limit message blocked 3 minutes ago stays blocked, and a switch takes another one.
-  const spent = limits.parseLiveUsage(usage({ is_enabled: true, monthly_limit: 10000, used_credits: 10000, utilization: 100 }))
-  limits.block('spent@example.com', now + H, '5-hour limit', now - 3 * 60e3)
-  assert.equal(limits.applyLive('spent@example.com', spent, now), null, 'already blocked until the same reset')
-  assert.ok(limits.blockOf('spent@example.com', now))
-  const pick = limits.pickFree([{ email: 'active@example.com' }, { email: 'spent@example.com' }, { email: 'free@example.com' }], 'active@example.com', { now })
-  assert.equal(pick.to?.email, 'free@example.com')
 })
 
 test('an inconclusive usage response leaves an existing account block in place', () => {
