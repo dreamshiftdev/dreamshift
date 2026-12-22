@@ -958,6 +958,18 @@ export function getEvents(taskId: string): ChatEvent[] {
     .map((ev) => normalizeEvent(ev, owner));
 }
 
+/** The visible event right before event `eventId` in its chat, in the shape getEvents gives (undefined when the event
+ *  is hidden, not there, or the first visible one): what `getEvents` and a search for the id give, without copying the
+ *  whole chat. A live status line asks it (index.ts `liveHidden`), and the copy of a 50,000-event chat took ~30 ms. */
+export function eventBefore(taskId: string, eventId: string): ChatEvent | undefined {
+  const list = storedEvents(taskId);
+  let i = list.length - 1;
+  while (i >= 0 && list[i].id !== eventId) i--;
+  if (i < 0 || list[i].hidden) return undefined;
+  for (i--; i >= 0; i--) if (!list[i].hidden) return normalizeEvent(list[i], getTask(taskId)?.owner);
+  return undefined;
+}
+
 /** Copies the visible events before `beforeId` into another task (a fork), with their times. The copies point to no
  *  session (a forked session has new uuids), so they offer no rewind. */
 export function copyEvents(fromTask: string, toTask: string, beforeId: string) {
