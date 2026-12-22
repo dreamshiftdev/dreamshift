@@ -76,6 +76,7 @@ test('deleteAfter only touches a file on the computer: an uploaded file has noth
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal((r.body as { added: number }).added, 1);
   assert.equal((r.body as { trashed?: boolean }).trashed, undefined);
+  assert.deepEqual((r.body as { warnings: string[] }).warnings, []);
 });
 
 test("an item from the API never gets a name Dreamshift keeps for itself: a connector's sign-in, its own services, the kit's own keys", async () => {

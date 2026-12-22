@@ -354,7 +354,7 @@ export function register(router: Router) {
             }
           }
           const suggestions = splitSuggestionsOf(p, body.slug);
-          return json(res, 200, { ...done, skipped: r.skipped, format: r.format, ...(suggestions.length ? { suggestions } : {}), ...(trashed !== undefined ? { trashed, trashNote } : {}) });
+          return json(res, 200, { ...done, skipped: r.skipped, warnings: r.warnings, format: r.format, ...(suggestions.length ? { suggestions } : {}), ...(trashed !== undefined ? { trashed, trashNote } : {}) });
         }
         case 'copy': {
           const r = await copyConnected(p, body.from, body.to, body.sync === true);

@@ -569,6 +569,7 @@ test('URLs: trimmed, deduped, at most 10; notes at most 10,000 characters; title
   assert.equal(r.items[0].urls.length, 10);
   assert.equal(r.items[0].urls[0], 'https://a.example.com');
   assert.equal(r.items[0].notes!.length, 10_000);
+  assert.deepEqual(r.warnings, ['1 item has notes over 10,000 characters: only the first 10,000 were imported. Copy the rest before you delete the export file.']);
   assert.equal(r.items[0].title, 'a.example.com');
   assert.equal(r.items[1].title, 'bob');
   assert.equal(r.items[2].title, 'Untitled');

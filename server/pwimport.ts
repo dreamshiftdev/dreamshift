@@ -270,7 +270,7 @@ function finishCard(c: NonNullable<Raw['card']>): ImportedItem['card'] | undefin
   return out;
 }
 
-/** The common clean-up: trims, dedupes and caps URLs, caps notes, picks the kind and a title. Null = nothing useful. */
+/** The common clean-up: trims, dedupes and caps URLs, picks the kind and a title. Null = nothing useful. */
 function finish(r: Raw): ImportedItem | null {
   const urls: string[] = [];
   for (const u of r.urls ?? []) {
@@ -281,8 +281,7 @@ function finish(r: Raw): ImportedItem | null {
   const password = str(r.password) || undefined; // a password is kept exactly, spaces too
   const totp = clean(r.totp);
   const more = (r.hidden ?? []).filter((h) => h.value.trim()).map((h) => `${h.name.trim() || 'Hidden field'}: ${h.value}`);
-  let notes = [str(r.notes).trim(), ...more].filter(Boolean).join('\n') || undefined;
-  if (notes && notes.length > MAX_NOTES) notes = notes.slice(0, MAX_NOTES);
+  const notes = [str(r.notes).trim(), ...more].filter(Boolean).join('\n') || undefined;
   const card = r.kind === 'card' && r.card ? finishCard(r.card) : undefined;
   if (!password && !username && !totp && !notes && !card) return null;
   const kind: ImportedItem['kind'] = card ? 'card' : !password && !username && !totp ? 'note' : 'login';
@@ -304,12 +303,14 @@ class Out {
   items: ImportedItem[] = [];
   skipped = 0;
   cut = 0;
+  long = 0; // items whose notes were cut at MAX_NOTES
   warnings: string[] = [];
   notes = new Map<string, number>(); // warning text → how many items it is about
   add(r: Raw | null) {
     const it = r ? finish(r) : null;
     if (!it) { this.skipped++; return; }
     if (this.items.length >= MAX_ITEMS) { this.cut++; return; }
+    if (it.notes && it.notes.length > MAX_NOTES) { it.notes = it.notes.slice(0, MAX_NOTES); this.long++; }
     this.items.push(it);
   }
   /** Skip an item on purpose, with a reason told once at the end (e.g. "archived"). */
@@ -321,6 +322,7 @@ class Out {
     const warnings = [...this.warnings];
     for (const [reason, n] of this.notes) warnings.push(`${n} ${n === 1 ? 'item' : 'items'} left out: ${reason}.`);
     if (this.cut) warnings.push(`The file has more than ${MAX_ITEMS} items: only the first ${MAX_ITEMS} were imported, ${this.cut} were not.`);
+    if (this.long) warnings.push(`${this.long} ${this.long === 1 ? 'item has' : 'items have'} notes over ${MAX_NOTES.toLocaleString('en-US')} characters: only the first ${MAX_NOTES.toLocaleString('en-US')} were imported. Copy the rest before you delete the export file.`);
     return { format, items: this.items, skipped: this.skipped, warnings };
   }
 }
