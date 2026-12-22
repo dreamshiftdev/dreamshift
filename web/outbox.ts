@@ -12,6 +12,8 @@
 //   no loop),
 //   and it is at most a day old (an older one waits for the person's Retry). It goes with its own Idempotency-Key.
 // - A refusal of the service (its own error answer) never goes in: that text goes back into the reply box as before.
+import { ATTACHED } from "./imagerefs.ts";
+import { PICKED_HEADS } from "./picker.ts";
 
 /** A message older than this goes out again only by the person's Retry. */
 export const AUTO_RESEND_MS = 24 * 60 * 60 * 1000;
@@ -29,17 +31,11 @@ export type OutboxMsg = {
 /** The part of a chat event the rule reads. */
 export type OutboxEvent = { kind: string; by?: string; text?: string; at: number; person?: string };
 
-// Only complete metadata headers count: ordinary prose can start with the same words.
-const ADDED_HEADERS = [
-  "Attached files:",
-  "Attached files (open them with the Read tool):",
-  "Elements picked in the local browser (each one's screenshot is the image named):",
-  "Elements picked in the preview (each one's screenshot is the image named):",
-];
-
+/** The text of a kept message's copy: the same text, or the text plus a block the composer adds (the file list, the
+ *  picked elements). Only a whole head counts: a sentence that starts with the same words is a new message. */
 export function matchesEchoText(text: string, t: string): boolean {
   if (text.trim() === t) return true;
-  return ADDED_HEADERS.some((header) => text.startsWith(`${t}\n\n${header}\n`));
+  return [ATTACHED, ...PICKED_HEADS].some((head) => text.startsWith(`${t}\n\n${head}\n`));
 }
 
 /** The service's copy of a kept message. */
