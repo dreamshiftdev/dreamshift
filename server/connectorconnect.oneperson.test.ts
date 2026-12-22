@@ -15,6 +15,11 @@ let base = '';
 before(async () => {
   process.env.HOME = home;
   process.env.TASKDESK_KIT_SECRETS = 'file';
+  // A stand-in `claude` that keeps `mcp add-json` in ~/.claude.json, so the test needs no Claude CLI.
+  const bin = path.join(home, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\nconst fs=require('fs'),f=process.env.HOME+'/.claude.json',a=process.argv.slice(2);const j=fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):{};j.mcpServers??={};if(a[1]==='add-json')j.mcpServers[a[2]]=JSON.parse(a[3]);fs.writeFileSync(f,JSON.stringify(j))\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
   const { ConnectorIndex, setConnectorIndex } = await import('./connectorindex.ts');
   const file = path.join(home, 'connector-index.json');
   fs.writeFileSync(file, JSON.stringify({ v: 2, fullAt: '2026-12-01T00:00:00.000Z', startedAt: '2026-12-01T00:00:00.000Z', entries: [] }));
