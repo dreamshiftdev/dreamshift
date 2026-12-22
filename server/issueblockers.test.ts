@@ -1,7 +1,7 @@
 // Waits for (docs/todos.md "Waits for"; server/issues.ts `blockedBy`, `checkWaiting`): loops are refused, a to-do its person
 // let an agent do when ready starts once everything it waits for is done (once), not when one is Won't do, only its person
 // may ask for that, and the chat's first message names the finished ones.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,7 +29,14 @@ issues.setWaitHooks({
     issues.startedByAgent('ann', i.id, `abcd${String(++chat).padStart(4, '0')}`);
   },
 });
-const settle = () => new Promise((r) => setImmediate(r));
+const tick = () => new Promise((r) => setImmediate(r));
+mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+/** A start waits out the time in which Undo takes the tick or the delete back. */
+const settle = async () => {
+  await tick();
+  mock.timers.tick(issues.START_GRACE_MS);
+  await tick();
+};
 
 test('loops and unknown to-dos are refused', () => {
   const a = issues.addIssue(me, { text: 'Ship the build' });
@@ -78,4 +85,18 @@ test('a to-do whose only blocker is deleted starts, as one whose other blocker i
   issues.removeIssue('ann', a.key);
   await settle();
   assert.ok(started.includes(w.key));
+});
+
+test('a tick or a delete taken back in time starts nothing', async () => {
+  const a = issues.addIssue(me, { text: 'Run the release tests' });
+  const w = issues.addIssue(me, { text: 'Deploy to production', blockedBy: [a.key], agentWhenReady: true });
+  issues.updateIssue(me, a.key, { status: 'done' });
+  await tick();
+  issues.updateIssue(me, a.key, { status: 'todo' });
+  await settle();
+  issues.removeIssue('ann', a.key);
+  await tick();
+  issues.restoreIssue('ann', a.id);
+  await settle();
+  assert.ok(!started.includes(w.key));
 });

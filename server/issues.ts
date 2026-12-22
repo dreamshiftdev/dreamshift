@@ -863,6 +863,8 @@ export function watchTasks() {
   } catch (e) {
     console.error(`[issues] ${(e as Error).message}`);
   }
+  // A start that still waited for its grace when the service stopped.
+  queueWaitingCheck();
   const seen = new Map<string, string>();
   onChange((msg) => {
     const m = msg as { type?: string; task?: Task; id?: string; taskId?: string; event?: ChatEvent };
@@ -1172,6 +1174,9 @@ function ensureGroupWithKey(f: File, me: string, { name, key, generatedKey }: Im
 export type WaitHooks = { start: (i: Issue) => Promise<void> };
 let hooks: WaitHooks | null = null;
 export const setWaitHooks = (h: WaitHooks | null) => void (hooks = h);
+/** How long a blocker stays done or deleted before what waits for it starts: Undo in this time starts nothing. */
+export const START_GRACE_MS = 10_000;
+let graceTimer: NodeJS.Timeout | undefined;
 const starting = new Set<string>();
 let checkQueued = false;
 function queueWaitingCheck() {
@@ -1196,7 +1201,13 @@ export function checkWaiting(): Issue[] {
   const f = load();
   const by = byIdOf(f.issues);
   // A deleted blocker no longer counts: one whose blockers are all deleted is free, and starts like a ready one.
-  const ready = f.issues.filter((i) => startsWhenReady(i) && !starting.has(i.id) && ['ready', 'free'].includes(blockState(i, by)));
+  const free = f.issues.filter((i) => startsWhenReady(i) && !starting.has(i.id) && ['ready', 'free'].includes(blockState(i, by)));
+  const now = Date.now();
+  const dueAt = (i: Issue) => Math.max(...i.blockedBy!.map((id) => by.get(id)?.doneAt ?? removed.get(id)?.at ?? 0)) + START_GRACE_MS;
+  const ready = free.filter((i) => dueAt(i) <= now);
+  clearTimeout(graceTimer);
+  const next = Math.min(...free.filter((i) => !ready.includes(i)).map(dueAt));
+  if (next < Infinity) (graceTimer = setTimeout(queueWaitingCheck, next - now)).unref();
   for (const i of ready) {
     if (!hooks) break;
     starting.add(i.id);
