@@ -96,6 +96,21 @@ test('moveItems moves selected items to a protected vault, preserves history, an
   assert.throws(() => pw.moveItems(P, prot.slug, [pw.itemsOf(P, prot.slug)[0].id], free.slug), /only opens on your phone or computer/);
 });
 
+test('moveItems moves a key (secret item) to a protected vault with its value and name', () => {
+  const free = pw.createVault(P, { name: 'Keys free', level: 'free' });
+  const prot = pw.createVault(P, { name: 'Keys protected', level: 'approval' });
+  const value = ['k', '1'].join('-');
+  const sec = pw.putItem(P, free.slug, { kind: 'secret', title: 'API key', secret: { name: 'API_KEY', service: 'taskdesk' }, value });
+  const res = pw.moveItems(P, free.slug, [sec.id], prot.slug);
+  assert.deepEqual(res, { moved: 1, missing: 0 });
+  assert.deepEqual(pw.storedVaults(P).find((v) => v.slug === free.slug)!.items, []);
+  const dst = pw.storedVaults(P).find((v) => v.slug === prot.slug)!;
+  const moved = dst.items.find((i) => i.kind === 'secret')!;
+  assert.equal(moved.secret?.name, 'API_KEY');
+  const token = open(phone.getPrivateKey(), phone.getPublicKey().toString('base64'), dst.keep!, aadFor('keep', P, prot.slug));
+  assert.equal(pw.revealItem(P, prot.slug, moved.id, token).value, value);
+});
+
 test('POST /api/passwords/import suggests sensitive items; move-many validates before creating a vault and re-import does not restore moved items', async () => {
   const free = pw.createVault(P, { name: 'All logins', level: 'free' });
   const csv = [

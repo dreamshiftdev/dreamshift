@@ -715,6 +715,8 @@ export function moveItems(person: string, from: unknown, ids: unknown, to: unkno
         notes: s.notes,
         card: s.card,
         passkey: s.passkey,
+        value: s.value,
+        secret: it.secret,
       },
       it.source,
       now,
