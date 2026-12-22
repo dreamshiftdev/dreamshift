@@ -18,6 +18,7 @@ import path from 'node:path';
 import type http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
+import { setAside } from './setaside.ts';
 import { isMultiplayer } from './people.ts';
 import { json as sendJson, readBody } from './routes/router.ts';
 import { viaUnixSocket } from './identity.ts';
@@ -32,12 +33,26 @@ const keyOf = (person: string) => person || '_single';
 const hashOf = (key: string) => createHash('sha256').update(key, 'utf8').digest('hex');
 
 function load(): Links {
+  const file = FILE();
+  let raw: string | null = null;
   try {
-    const j = JSON.parse(fs.readFileSync(FILE(), 'utf8'));
-    return j && typeof j === 'object' ? j : {};
-  } catch {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
     return {};
   }
+  if (raw === null) return {};
+  let j: unknown;
+  try {
+    j = JSON.parse(raw);
+  } catch (e) {
+    setAside(file, e);
+    return {};
+  }
+  if (j && typeof j === 'object' && !Array.isArray(j)) return j as Links;
+  // A damaged file is kept for repair; newKitKey must not overwrite every other person's kit link.
+  setAside(file, new SyntaxError('not an object'));
+  return {};
 }
 function save(l: Links) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
