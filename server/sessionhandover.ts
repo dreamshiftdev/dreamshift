@@ -13,7 +13,7 @@ type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
 
 /** Keys and tokens that must never appear in handover or history tool outputs. */
-const SECRET_PATTERNS = /\b(sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[\w]{20,}|xox[baprs]-[\w-]+|AIza[0-9A-Za-z_-]{30,})|(\bBearer\s+)[\w.~+/=-]{8,}/g;
+const SECRET_PATTERNS = /(?:\b|(?<=\\[nrtfv]|\\u[\dA-Fa-f]{4}|%[\dA-Fa-f]{2}))(?:(sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[\w]{20,}|xox[baprs]-[\w-]+|AIza[0-9A-Za-z_-]{30,})|(Bearer\s+)[\w.~+/=-]{8,})/g;
 
 export function scrubSecrets(text: string): string {
   return text.replace(SECRET_PATTERNS, (_m, _key, bearer) => (bearer ? `${bearer}[hidden]` : '[hidden]'));

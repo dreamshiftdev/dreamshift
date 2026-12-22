@@ -279,6 +279,16 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   assert.ok(bounded.includes('nextOffset:'), 'reports nextOffset when truncated by char budget');
 });
 
+test('handover summary and transcript scrub a key after an escaped line break', () => {
+  const key = 'sk-ant-' + 'api03-escapedsecret1234567890';
+  const t = store.createTask({ prompt: 'Read the log', cwd: dir, model: 'opus', title: 'Escaped Secret' });
+  store.addEvent(t.id, { kind: 'user', text: `The log says ${JSON.stringify({ detail: `Bad credentials\n${key}` })}`, by: 'person', mode: 'continue' });
+  for (const text of [buildHandover(t.id, 'moved', 'continue'), transcript(t.id, 20_000)]) {
+    assert.ok(!text.includes(key), text);
+    assert.ok(text.includes('[hidden]'), text);
+  }
+});
+
 test('handover summary and transcript scrub API keys and bearer tokens', () => {
   const userKey = 'sk-ant-' + 'api03-usersecret1234567890';
   const assistantToken = 'tok_' + '9876543210abcdef';

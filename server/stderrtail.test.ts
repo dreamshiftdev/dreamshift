@@ -40,6 +40,16 @@ test('the tail keeps the last part and never a key', () => {
   assert.match(text, /\[hidden\]/);
 });
 
+test('a key right after an escaped line break is hidden too', () => {
+  const key = 'ghp_' + 'Z'.repeat(36);
+  for (const body of [JSON.stringify({ message: `Bad credentials\n${key}` }), JSON.stringify({ message: `Bad credentials\u001b${key}` }), `/login?next=%0A${key}`, JSON.stringify({ headers: `a: b\nBearer ${key}` })]) {
+    const t = stderrTail();
+    t.add(body);
+    assert.doesNotMatch(t.text(), /ghp_Z/, body);
+    assert.match(t.text(), /\[hidden\]/);
+  }
+});
+
 test('an emoji across the tail cut drops its half instead of keeping a lone surrogate', () => {
   const t = stderrTail(10);
   t.add('a'.repeat(10) + '😀' + 'b'.repeat(9));

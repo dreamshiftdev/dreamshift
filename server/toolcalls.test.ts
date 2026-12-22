@@ -89,6 +89,13 @@ test('argsLine scrubs OAuth-style keys and secrets at any nesting depth', () => 
   assert.ok(deep.includes('"t":"x"'));
 });
 
+test('argsLine hides a key after an escaped line break in a JSON body', () => {
+  const key = 'sk-ant-' + 'api03-bodysecret1234567890';
+  const line = argsLine({ body: JSON.stringify({ text: `use this\n${key}` }) });
+  assert.ok(!line.includes(key), line);
+  assert.ok(line.includes('[hidden]'), line);
+});
+
 test('argsLine hides one-time-code secrets in login fields', () => {
   for (const otp of ['otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP', 'JBSWY3DPEHPK3PXP']) {
     const line = argsLine({ op: 'edit', fields: { title: 'GitHub', otp } });
