@@ -17,17 +17,14 @@ const code = (line: string) =>
 /** Whether a command line goes on in the next one: it ends in an unescaped `\` (one in a comment ends nothing). */
 const continues = (line: string) => (/\\+$/.exec(code(line))?.[0].length ?? 0) % 2 === 1;
 const PROMPT = /^\s*\$ /;
-/** The quote a command leaves open at its end (`"`, `'` or `$'`), or "". */
+/** The quote a command leaves open at its end (`"`, `'` or `$'`), or "": its last token is a string without its end. */
 function openQuote(cmd: string): string {
-  let open = "";
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i];
-    if (c === "\\" && open !== "'") i++;
-    else if (open) open = open.endsWith(c) ? "" : open;
-    else if (c === "#" && /^$|[\s|;&<>]/.test(cmd[i - 1] ?? "")) break;
-    else if (c === '"' || c === "'") open = c === "'" && cmd[i - 1] === "$" ? "$'" : c;
-  }
-  return open;
+  const toks = shellTokens(cmd);
+  const last = toks.at(-1);
+  if (last?.k !== "str") return "";
+  const q = last.t[0] === "'" && toks.at(-2)?.t.endsWith("$") ? "$'" : last.t[0];
+  const closed = q === '"' ? /^"(?:[^"\\]|\\.)*"$/ : q === "'" ? /^'[^']*'$/ : /^'(?:[^'\\]|\\.)*'$/;
+  return closed.test(last.t) ? "" : q;
 }
 const HEREDOC_WORD = /^\\?([A-Za-z_][\w.-]*)$/;
 const HEREDOC_QUOTED = /^(?:'([A-Za-z_][\w.-]*)'|"([A-Za-z_][\w.-]*)")$/;
@@ -102,8 +99,8 @@ export function shellTokens(line: string): ShellTok[] {
   // A `#` starts a comment only at the start of a word (line start, after whitespace or an operator), not after a
   // variable (`$DIR#frag`) or a closing quote (`"a"#b`), where the shell keeps it as part of the word.
   // Single quotes take everything up to the next quote as it is, a backslash too (`tr '\' '/'`); only `$'…'` and double
-  // quotes have escapes.
-  const re = /(\s+)|((?<![^\s|;&<>])#.*$)|((?<=\$)'(?:[^'\\]|\\.)*'?|'[^']*'?|"(?:[^"\\]|\\.)*"?)|(\|\||&&|[|;&]|>>?|<)|(\$\{?\w+\}?)|([^\s|;&<>'"]+)/g;
+  // quotes have escapes. Outside quotes a backslash keeps the next character in the word (`it\'s` opens no string).
+  const re = /(\s+)|((?<![^\s|;&<>])#.*$)|((?<=\$)'(?:[^'\\]|\\.)*'?|'[^']*'?|"(?:[^"\\]|\\.)*"?)|(\|\||&&|[|;&]|>>?|<)|(\$\{?\w+\}?)|((?:[^\s|;&<>'"\\]|\\.?)+)/g;
   let start = true;
   for (let m = re.exec(line); m; m = re.exec(line)) {
     const [s, ws, com, str, op, v, word] = m;
