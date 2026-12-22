@@ -401,7 +401,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
  * can say "answered by …"; a message from an agent or the system counts as the task owner's, as before.
  */
 export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: VoiceRef, hold?: Promise<unknown>) {
-  return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}), ...(hold ? { hold } : {}) });
+  return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}), ...(hold ? { hold } : {}), ...(byAgent(ctx) ? { relayed: true } : {}) });
 }
 
 /** `voiceText`: dictated text sent before it was ready (the reply box's Send while transcribing); shown as a plain
@@ -2546,7 +2546,7 @@ export async function startTaskFromWebhook(
   });
   updateTask(task.id, { notes: [opts.note] });
   addEvent(task.id, { kind: 'status', text: `Started by incoming webhook “${opts.webhookName}”.` });
-  void sendAs(ctx, task.id, opts.prompt, 'continue');
+  void send(task.id, opts.prompt, 'continue', 'person', undefined, { person: actorPerson(ctx) ?? null, relayed: true });
   if (!opts.title) void summarize(task.id);
   return { status: 201, body: { ok: true, taskId: task.id, created: true } };
 }
@@ -2569,7 +2569,7 @@ export function replyTaskFromWebhook(
   }
   activity(task.id, 'reply', `Incoming webhook “${opts.webhookName}”`);
   // As Dreamshift, not as the person: an external tool's text must not answer a card the person has open.
-  void send(task.id, opts.prompt, 'continue', 'system');
+  void send(task.id, opts.prompt, 'continue', 'system', undefined, { relayed: true });
   return { status: 200, body: { ok: true, taskId: task.id, created: false } };
 }
 

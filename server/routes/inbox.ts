@@ -101,12 +101,12 @@ async function toThread(person: string | null, t: InboxThread, text: string): Pr
 /** The person's first message in a conversation's chat (the right side's reply box): the chat starts with it, as their
  *  own message (so it joins their lists); the agent alone reads which conversation it is about. A chat that is there
  *  already (also one put away with its conversation) gets the message as usual. */
-async function chatMessage(person: string | null, t: InboxThread, text: string): Promise<string> {
+async function chatMessage(person: string | null, t: InboxThread, text: string, relayed: boolean): Promise<string> {
   const put = t.task ? getTask(t.task) : undefined;
   if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
   const cur = live(t.task);
   if (cur) {
-    void send(cur.id, text, 'continue', 'person').catch(() => {});
+    void send(cur.id, text, 'continue', 'person', undefined, { relayed }).catch(() => {});
     return cur.id;
   }
   const m = await draftModel(person);
@@ -114,7 +114,7 @@ async function chatMessage(person: string | null, t: InboxThread, text: string):
   const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title, ...(person ? { owner: person } : {}) });
   linkThreadTask(person, t.id, task.id);
   const context = `[Dreamshift Inbox: ${userName(person) || 'the person'} writes about thread ${t.id}${t.subject ? ` "${t.subject}"` : ''}. Read it first (GET /api/inbox/threads/${t.id}), then answer their message below.]`;
-  void send(task.id, text, 'continue', 'person', undefined, { context }).catch((e: Error) => console.error(`[inbox] ${task.id}: ${e.message}`));
+  void send(task.id, text, 'continue', 'person', undefined, { context, relayed }).catch((e: Error) => console.error(`[inbox] ${task.id}: ${e.message}`));
   return task.id;
 }
 
@@ -562,7 +562,7 @@ export function register(router: Router) {
           if (!t) return json(res, 404, { error: 'No such thread' });
           const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
           const text = typeof body.text === 'string' ? body.text.trim() : '';
-          if (text) return json(res, 200, { task: await chatMessage(person, t, text) });
+          if (text) return json(res, 200, { task: await chatMessage(person, t, text, by === 'agent') });
           const cur = live(t.task);
           if (cur) return json(res, 200, { task: cur.id });
           const task = await toThread(person, t, `[Dreamshift Inbox: ${userName(person) || 'the person'} opened thread ${t.id} to talk about it.] Read the thread (GET /api/inbox/threads/${t.id}) and wait for their message; say in one line that you are ready.`);

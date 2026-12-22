@@ -19,13 +19,15 @@ export { matches, preToolHooks, runHook, unwrapCallTool, type GuardAnswer, type 
  * first refusal wins, an input a hook changed goes on to the next and is checked against the level again), then
  * `rewrite` (the heavy-job slots). `tool` is the name Claude Code would see (Bash, Edit, mcp__server__tool).
  */
-export function loopGuard(o: { cwd: string; env: Record<string, string>; sessionId: string; botLevel?: string; hooks?: HookEntry[]; rewrite?: (tool: string, input: Record<string, unknown>) => Record<string, unknown> | null; signal?: AbortSignal }) {
+export function loopGuard(o: { cwd: string; env: Record<string, string>; sessionId: string; botLevel?: string; /** the source guard (sourceguard.ts) */ source?: (tool: string, input: Record<string, unknown>) => string | null; hooks?: HookEntry[]; rewrite?: (tool: string, input: Record<string, unknown>) => Record<string, unknown> | null; signal?: AbortSignal }) {
   const hooks = o.hooks ?? preToolHooks(o.cwd);
   // One call through the Bot level and the matching hooks: why it is refused, or the input that runs (a hook's
   // `updatedInput` goes on to the next hooks and is checked against the level again).
   const check = async (tool: string, input: Record<string, unknown>): Promise<{ block: string } | { input: Record<string, unknown>; changed: boolean }> => {
     const level = levelBlock({ tool_name: tool, tool_input: input, cwd: o.cwd }, o.botLevel ?? '');
     if (level) return { block: `Blocked by taskdesk (merge-needs-green): ${level}` };
+    const source = o.source?.(tool, input);
+    if (source) return { block: source };
     let current = input;
     let changed = false;
     for (const h of hooks) {
@@ -38,6 +40,8 @@ export function loopGuard(o: { cwd: string; env: Record<string, string>; session
     }
     const after = changed ? levelBlock({ tool_name: tool, tool_input: current, cwd: o.cwd }, o.botLevel ?? '') : null;
     if (after) return { block: `Blocked by taskdesk (merge-needs-green): ${after}` };
+    const sourceAfter = changed ? o.source?.(tool, current) : null;
+    if (sourceAfter) return { block: sourceAfter };
     return { input: current, changed };
   };
   return async (tool: string, input: Record<string, unknown>): Promise<GuardAnswer> => {

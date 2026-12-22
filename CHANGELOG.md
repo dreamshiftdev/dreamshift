@@ -4,6 +4,7 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+- Source guard (off by default, `TASKDESK_SOURCE_GUARD=on`): once a chat has read a web page, a mail or other outside content, its connectors only send to email addresses you named; for a new one the agent asks you first.
 - Shared server: a chat's Linear tile looks issues up with your own Linear key; the server's key stands in only for an admin, as in the Linear import.
 - Server restore: after a restore to `/` on a new server, the service's access to each person's home uses the service's own user id there, so it never ends up with another person.
 - With a side chat open beside the chat, the chat that does not get your shortcuts and typing fades a little, so you see at once where a key lands. A click in a chat gives it the keys.
