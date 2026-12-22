@@ -482,6 +482,13 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (mp() && !DEMO && (parts[1] === 'account' || parts[1] === 'accounts') && (await multiplayer(ctx, req, res, parts, method, url))) return true;
+    // One person's computer (or one-person server): adding, removing or signing in a Claude account deletes a stored
+    // token or opens a sign-in/installer terminal whose output holds the link or code. The person's own click only,
+    // never an agent's (the multiplayer branch above keeps account changes person-only too).
+    if (parts[1] === 'accounts' && method === 'POST' && !isMultiplayer() && !DEMO && byAgent(ctx)
+      && (parts[2] === 'login' || parts[2] === 'install-claude' || parts[2] === 'add' || parts[3] === 'delete')) {
+      return json(res, 403, { error: 'Only the person adds, removes or signs in a Claude account.' });
+    }
     if (parts[1] === 'account' && method === 'GET' && DEMO)
       return json(res, 200, { code: DEMO_LOGIN, chrome: caps.chromeLocal ? { email: 'alex@example.com', profile: 'Work', extension: true } : null, connections: DEMO_CONNECTIONS, kit: false });
     if (parts[1] === 'account' && method === 'GET')
