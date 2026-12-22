@@ -278,14 +278,22 @@ export function retryAfterMs(header: string | null | undefined, now = Date.now()
   return Number.isFinite(ms) && ms > 0 ? ms : undefined;
 }
 
-/** An API's error status. A 429 is a pause, never an hour-long quota, unless its body says the credits or the budget are gone. */
+/** A spent budget in a 400's body: LiteLLM's proxy answers "Budget has been exceeded! …" (type budget_exceeded) with a 400,
+ *  not a 402 or 429 (#5567). Narrower than the 429 words: a bad request can name a budget too ("max_tokens must be
+ *  greater than the thinking budget"), and that one stays a bad request. */
+const BUDGET_SPENT = /\bbudget(_| has been | is )?(exceeded|used up|exhausted|spent)\b|\bexceeded (your |the )?(max |monthly |daily )?budget\b|\bExceededBudget\b/i;
+
+/** An API's error status. A 429 is a pause, never an hour-long quota, unless its body says the credits or the budget are
+ *  gone; a 400 is a bad request, unless its body says the credits or the budget are spent (#5567). */
 export function httpFailure(status: number, body: string, retryAfter?: number): TurnFailure {
-  const quota = LIMIT_TEXT.test(body) || quotaText(body) || QUOTA_ERROR.test(body) || /\bbudget\b|\bcredits?\b/i.test(body);
+  const spent = LIMIT_TEXT.test(body) || quotaText(body) || QUOTA_ERROR.test(body);
+  const quota = spent || /\bbudget\b|\bcredits?\b/i.test(body);
   const kind: FailureKind =
     status === 401 || status === 403 ? 'auth'
     : status === 402 ? 'quota'
     : status === 429 ? (quota ? 'quota' : 'transient')
     : status === 408 || status >= 500 ? 'transient'
+    : status === 400 && (spent || BUDGET_SPENT.test(body)) ? 'quota'
     : status === 400 || status === 404 || status === 413 ? 'request'
     : failureFromText(body).kind;
   return { ...structured(kind, body, status), ...(kind === 'transient' && retryAfter ? { retryAfterMs: retryAfter } : {}) };

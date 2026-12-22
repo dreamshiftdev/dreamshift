@@ -186,6 +186,15 @@ test('own loop: the HTTP status, a 429 a pause unless its body says the credits 
   assert.equal(kind(429, 'Your monthly budget is used up'), 'quota');
   for (const s of [408, 500, 502, 503, 504]) assert.equal(kind(s), 'transient', String(s));
   for (const s of [400, 404, 413]) assert.equal(kind(s), 'request', String(s));
+  // A 400 that says the budget or the credits are spent is a used-up quota, not a bad request (#5567).
+  assert.equal(kind(400, '{"error":{"message":"Budget has been exceeded! Current cost: 10.02, Max budget: 10.0","type":"budget_exceeded","param":null,"code":"400"}}'), 'quota');
+  assert.equal(kind(400, '{"error":{"message":"ExceededBudget: User=abc over budget"}}'), 'quota');
+  assert.equal(kind(400, '{"error":{"message":"You have exceeded your monthly budget"}}'), 'quota');
+  assert.equal(kind(400, '{"error":{"message":"Your credit balance is too low to access the API"}}'), 'quota');
+  // A bad request that only names a budget stays a bad request.
+  assert.equal(kind(400, '{"error":{"message":"max_tokens must be greater than thinking.budget_tokens"}}'), 'request');
+  assert.equal(kind(400, '{"error":{"message":"max_tokens must be greater than the thinking budget"}}'), 'request');
+  assert.equal(kind(404, '{"error":{"message":"Budget has been exceeded"}}'), 'request');
   assert.equal(httpFailure(429, 'slow down', 20_000).retryAfterMs, 20_000);
   assert.equal(httpFailure(400, 'bad', 20_000).retryAfterMs, undefined);
   assert.equal(retryAfterMs('20'), 20_000);
