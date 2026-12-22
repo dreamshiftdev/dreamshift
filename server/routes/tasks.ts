@@ -209,6 +209,17 @@ function undoBackToBots(id: string) {
   if (last?.kind === 'activity' && last.act === 'archive' && last.text.startsWith('Back to Bots')) bringBackSideChats(id, last.at);
 }
 
+/** Undo of a reminder with follow-up work on a scheduled chat: the chat splitReminder made for it goes, while it still
+ *  waits. Only when the split is the chat's last activity row, so an Undo of something later leaves it alone. */
+function undoSplitReminder(ctx: Ctx, id: string) {
+  const last = getEvents(id).findLast((e) => e.kind === 'activity' && !e.hidden);
+  if (last?.kind !== 'activity' || last.act !== 'split' || !last.text.startsWith('Reminder for ')) return;
+  const split = last.ref?.id ? getTask(last.ref.id) : undefined;
+  if (!split?.remindAt || split.sessionId || split.status !== 'input' || !can(ctx, split, 'delete')) return;
+  deleteTask(split.id);
+  activity(id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, id) });
+}
+
 /** The first message of a task split off for a reminder: the follow-up, where it comes from, and its due time. */
 export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply: string, until: number, tz?: unknown): string {
   return `${reply}
@@ -1990,6 +2001,7 @@ export function register(router: Router) {
             : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
+          undoSplitReminder(ctx, task.id);
           // Undo of Restore Bot ends the Bot again, as End Bot does, for whoever may change the schedule.
           const endAgain = standingBot(task) && body.status === 'archived' && was.status !== 'archived' && !!task.workflow?.jobs.length && (can(ctx, task, 'schedule') || isAdmin(ctx));
           updateTask(task.id, { status, pending, remindAt, remindThen, ...(body.jobs === true ? keptJobsBack(task, Date.now()) : {}), ...(endAgain ? { workflow: null, endedJobs: task.workflow?.jobs } : {}) });
@@ -2006,6 +2018,7 @@ export function register(router: Router) {
         }
         if (action === 'unremind') {
           if (task.remindAt) activity(task.id, 'unremind', 'Reminder removed', { by: byOf(ctx, task.id) });
+          else undoSplitReminder(ctx, task.id);
           updateTask(task.id, { remindAt: null });
           return json(res, 200, { ok: true });
         }

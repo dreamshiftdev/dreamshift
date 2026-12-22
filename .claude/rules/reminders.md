@@ -15,3 +15,5 @@ A full stop right after a letter is dropped before reading (`readReminder` in `w
 When a conversation rewind hides the latest `remind` activity row, `patchEvent` in `server/store.ts` clears the timer and its agent follow-up together. A reminder set before the rewind point stays, as does a plain reminder that only brings the chat back. Restoring code alone hides no rows. Tests in `server/remind.test.ts`.
 
 An agent reads a task's reminder on the owner's clock too: `list_tasks` shows it with `timeLabel` in `personZone`, the way it writes one, never as a UTC time without its zone, which read as the person's own (tested in `server/runner.test.ts`).
+
+Undo (`restore` or `unremind`) right after a reminder with follow-up work was split off from a scheduled chat deletes that split-off chat while it still waits, if the caller may delete it, and logs "Reminder removed (undo)" (`undoSplitReminder` in `server/routes/tasks.ts`, tested in `server/restore.test.ts`).
