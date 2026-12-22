@@ -196,7 +196,8 @@ export function touchedOf(cwd: string, events: ToolEvent[]): Touched {
 /**
  * The script for all of a task's folders: each folder's git checkout once (two folders in one checkout are one; a
  * folder that is gone or not in git is skipped), `wip_one` in each, a checkout another task works in too (`others`:
- * those tasks' folders) as shared. Prints `<checkout>\t<result line>` per checkout, or `nogit` when there is none.
+ * those tasks' folders) as shared. A file edited through a link counts as the file behind it.
+ * Prints `<checkout>\t<result line>` per checkout, or `nogit` when there is none.
  * The second checkout's branch gets the suffix `-2` (two worktrees of one repository in the same second).
  */
 export function wipAllScript(own: Touched, others: string[], taskId: string, message: string): string {
@@ -206,11 +207,22 @@ export function wipAllScript(own: Touched, others: string[], taskId: string, mes
     `L=$(mktemp -d 2>/dev/null) || { echo "failed mktemp"; exit 0; }`,
     `: > "$L/roots"; : > "$L/others"`,
     `td_other() { r=$(td_root "$1") && printf '%s\\n' "$r" >> "$L/others"; return 0; }`,
-    `td_own() {`,
-    `  r=$(td_root "$1") || return 0`,
+    // Sets i to the number of the folder's checkout; empty when it is not in git.
+    `td_at() {`,
+    `  i=""; r=$(td_root "$1") || return 0`,
     `  i=$(grep -n -x -F -- "$r" "$L/roots" | head -n 1 | cut -d: -f1)`,
     `  if [ -z "$i" ]; then printf '%s\\n' "$r" >> "$L/roots"; i=$(wc -l < "$L/roots" | tr -d ' '); : > "$L/f$i"; fi`,
-    `  shift; for f in "$@"; do printf '%s\\n' "$f" >> "$L/f$i"; done`,
+    `}`,
+    // The file behind a link. A Mac's `readlink -f` fails for a file that is gone: then only its folder is resolved.
+    `td_real() ( cd "\${1%/*}/" 2>/dev/null || { printf '%s\\n' "$1"; exit 0; }; readlink -f "$1" 2>/dev/null || printf '%s/%s\\n' "$(pwd -P)" "\${1##*/}" )`,
+    `td_own() {`,
+    `  td_at "$1"; own=$i; shift`,
+    // An edit through a link (CLAUDE.md -> AGENTS.md, a linked folder) changed the file behind it: git knows only that
+    // one, and it can be in another checkout.
+    `  for f in "$@"; do`,
+    `    t=$(td_real "$f"); i=$own; [ "$t" = "$f" ] || td_at "\${t%/*}/"`,
+    `    [ -z "$i" ] || printf '%s\\n' "$t" >> "$L/f$i"`,
+    `  done`,
     `}`,
     ...[...new Set(others)].map((d) => `td_other ${sq(d)}`),
     ...[...own.dirs].map(([d, files]) => `td_own ${[d, ...files].map(sq).join(' ')}`),

@@ -201,6 +201,29 @@ for (const sh of [...shells, 'sh']) {
     assert.equal(git(dir, 'status', '--porcelain'), status, 'the checkout stays as it was');
   });
 
+  test(`${sh}: a file edited through a link goes up as the file behind it, also in another checkout`, () => {
+    const { dir, origin } = repo();
+    const lib = repo();
+    fs.mkdirSync(path.join(dir, 'pkg'));
+    fs.writeFileSync(path.join(dir, 'pkg', 'b.txt'), 'base\n');
+    fs.writeFileSync(path.join(dir, 'theirs.txt'), 'base\n');
+    fs.symlinkSync('a.txt', path.join(dir, 'link.txt'));
+    fs.symlinkSync('pkg', path.join(dir, 'linked'));
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'links'); git(dir, 'push', '-q');
+    // Not in git itself, as ~/.zshrc -> dotfiles/zshrc.
+    const rc = path.join(path.dirname(dir), 'rc');
+    fs.symlinkSync(path.join(lib.dir, 'a.txt'), rc);
+    const mine = [path.join(dir, 'link.txt'), path.join(dir, 'linked', 'b.txt'), rc];
+    for (const f of mine) fs.writeFileSync(f, 'mine\n');
+    fs.writeFileSync(path.join(dir, 'theirs.txt'), 'theirs\n');
+    const own = new Map([[dir, [mine[0]]], [path.join(dir, 'linked'), [mine[1]]], [path.dirname(rc), [rc]]]);
+    const [r, l] = runAll(own, [dir, lib.dir], 'link', sh);
+    assert.equal(r.result.others, 1, 'only theirs.txt stays');
+    assert.deepEqual(git(origin, 'diff', '--name-only', 'main', r.result.branch!).split('\n'), ['a.txt', 'pkg/b.txt']);
+    assert.equal(l.dir, real(lib.dir));
+    assert.equal(git(lib.origin, 'show', `${l.result.branch}:a.txt`), 'mine');
+  });
+
   test(`${sh}: another task's gone folder in the same checkout still marks the checkout as shared`, () => {
     const { dir, origin } = repo();
     fs.writeFileSync(path.join(dir, 'b.txt'), 'base\n');
