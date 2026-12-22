@@ -1407,6 +1407,9 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("demoLang")?.let { I18n.set(this, it) }
         // `--ez demoRestart true` (CI screenshots): the task list while the server updates itself.
         if (intent?.getBooleanExtra("demoRestart", false) == true) RestartNotice.demo = true
+        // `--es demoConn unreachable` (CI screenshots): the connection capsule in that state (reconnecting, unreachable,
+        // nointernet, restart, back; ConnState.status).
+        intent?.getStringExtra("demoConn")?.let { ConnState.demo = it }
         // `--ez demoSyncing true` / `--ez demoStaleList true` (CI screenshots): the task list's sync mark of a slow
         // update, or the line of an old list (from 3 hours ago) while it updates (ListStatus).
         if (intent?.getBooleanExtra("demoSyncing", false) == true) ListStatus.demo = ListStatus.Show.SYNC

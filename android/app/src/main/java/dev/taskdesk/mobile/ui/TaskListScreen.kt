@@ -74,6 +74,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -338,6 +341,13 @@ fun TaskListScreen(
         offline = offline,
         error = error != null,
     )
+    // While the connection capsule says Reconnecting… (or the connection is off) it says it alone: no sync mark beside it.
+    // While the connection capsule says Reconnecting… or offline it says it alone. Only that one flag is read here,
+    // so the connection state's other changes (the countdown, the list's time) never recompose the list.
+    val connQuiet by remember {
+        dev.taskdesk.mobile.ConnState.state.map { it.connectingSince == null && !it.offline }.distinctUntilChanged()
+    }.collectAsState(initial = true)
+    val syncShown = listShow == dev.taskdesk.mobile.ListStatus.Show.SYNC && connQuiet
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
@@ -356,6 +366,8 @@ fun TaskListScreen(
                 title = { Text(subTitle(segment), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onClick = { closeSearch(); onSegment(Segment.ACTIVE) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 actions = {
+                    // The connection capsule (ConnStatus.kt): only while something is off, left of the bar's buttons.
+                    ConnCapsule(buttons = 1, lead = 48.dp + 96.dp)
                     IconButton(onClick = { if (searching) closeSearch() else searching = true }) {
                         Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, tr("Search chats"), tint = if (searching) p.info else p.inkMuted)
                     }
@@ -364,9 +376,11 @@ fun TaskListScreen(
             ) else TopAppBar(
                 title = { if (servers != null) ServerSwitcher(servers) else Text(tr("Chats"), fontWeight = FontWeight.SemiBold) },
                 actions = {
+                    // The connection capsule (ConnStatus.kt): only while something is off, left of the bar's buttons.
+                    ConnCapsule(buttons = if (onBrowser != null) 3 else 2, title = if (servers != null) null else tr("Chats"))
                     // A slow update while the search field is closed (Android opens it with this button; the iPhone's is
                     // always there): the mark first in the bar. The small title leaves room for it here.
-                    if (!searching && listShow == dev.taskdesk.mobile.ListStatus.Show.SYNC) SyncMark()
+                    if (!searching && syncShown) SyncMark()
                     IconButton(onClick = { if (searching) closeSearch() else searching = true }) {
                         Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, tr("Search chats"), tint = if (searching) p.info else p.inkMuted)
                     }
@@ -404,7 +418,7 @@ fun TaskListScreen(
                 // A slow update of the list: a small mark at the search field's end while it is empty (ListStatus
                 // `SYNC`), like the iPhone; not in the top bar, where it squeezed the title.
                 SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    syncing = !sub && listShow == dev.taskdesk.mobile.ListStatus.Show.SYNC)
+                    syncing = !sub && syncShown)
             }
             val labels = segments.map { s ->
                 val count = if (s == Segment.ACTIVE) shown.count { TeamRule.viewFor(it, viewer) == View.INPUT } else 0
@@ -442,11 +456,11 @@ fun TaskListScreen(
                 )
             }
             if (pick == null && meshNotice != null) MeshNoticeBanner(meshNotice, onCloseMesh)
-            // The list's status (ListStatus): an old list's time during a slow update, else offline or the last error.
+            // The list's status (ListStatus): an old list's time during a slow update, else the last error. Offline is
+            // not here: the connection capsule in the top bar says it (ConnCapsule.kt).
             when {
                 listShow == dev.taskdesk.mobile.ListStatus.Show.STALE ->
                     StaleLine(host, dev.taskdesk.mobile.ListStatus.demoListAt ?: listAt ?: System.currentTimeMillis())
-                listShow == dev.taskdesk.mobile.ListStatus.Show.OFFLINE || dev.taskdesk.mobile.RestartNotice.demo -> OfflineLine()
                 listShow == dev.taskdesk.mobile.ListStatus.Show.ERROR && error != null ->
                     Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }

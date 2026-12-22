@@ -806,35 +806,47 @@ struct TaskListView: View {
     /// The update has taken longer than ListStatus.syncAfterMs: slow enough to say so.
     @State private var slowUpdate = false
 
+    /// The list's width, for the connection capsule's room in the bar.
+    @State private var barWidth: CGFloat = 390
+    /// The room the bar leaves the capsule: the title (inline large on the list; a tile page has its back button and a
+    /// centred title), the filter, the globe, New chat and the ⋯ the tab adds.
+    private var connRoom: CGFloat {
+        let buttons = (!onTilePage && ListFilterMenu.shown(store) ? 1 : 0) + (store.hasBrowser && !onTilePage ? 1 : 0) + 2
+        let lead: CGFloat = onTilePage ? 96 : store.servers.count > 1 ? 120 : 0
+        return ConnCapsule.room(width: barWidth, buttons: buttons, title: store.servers.count > 1 && !onTilePage ? nil : pageTitle(section), lead: lead)
+    }
+
     /// The list's status while it updates (ListStatus, web/liststatus.cases.json): `sync` is the small mark at the end
     /// of the search field (`SearchField.syncing`), the others the note at the bottom (`status`). The shadow rows, or the saved list being read at the
-    /// start, say it already.
+    /// start, say it already. While the connection capsule shows (ConnStatus.swift) it says it alone: no sync mark beside
+    /// Reconnecting…, no offline note.
     private var listShow: ListStatus.Show {
         if store.shadowing || store.restoring { return .none }
         #if DEBUG
         // Screenshots (scripts/ios-shots.sh SHOTS_ONLY=updating): the sync mark of a slow update.
         if UserDefaults.standard.string(forKey: "demoSyncing") != nil { return .sync }
         #endif
-        return ListStatus.show(
+        let show = ListStatus.show(
             updating: store.updating, updatingForMs: slowUpdate ? ListStatus.syncAfterMs : 0,
             listAgeMs: store.listAt.map { Date().timeIntervalSince($0) * 1000 }, offline: store.offline, error: store.error != nil)
+        return show == .sync && store.connShown ? .none : show
     }
 
     /// What the status bar says (nil: nothing); one value, so the bar fades between them instead of jumping.
-    private enum Status: Equatable { case stale(Date), offline(Date?), error(String) }
+    /// Offline is not here: the connection capsule in the top bar says it (ConnStatus.swift), with the list's time in
+    /// its sheet.
+    private enum Status: Equatable { case stale(Date), error(String) }
     private var status: Status? {
         // The shadow rows say it already; the list's bar at the bottom shows the note after a decision instead.
         if store.shadowing || (store.flash != nil && !taskOpen) { return nil }
         #if DEBUG
-        // Screenshots (scripts/ios-shots.sh): the server updates itself (RestartNotice), the note says so calmly; an old list.
-        if UserDefaults.standard.string(forKey: "demoRestart") != nil { return .offline(nil) }
+        // Screenshots (scripts/ios-shots.sh): an old list.
         if UserDefaults.standard.string(forKey: "demoStaleList") != nil, let since = store.staleSince() { return .stale(since) }
         #endif
         switch listShow {
         case .stale: return store.listAt.map { .stale($0) }
-        case .offline: return .offline(store.staleSince())
         case .error: return store.error.map { .error($0) }
-        case .sync, .none: return nil
+        case .offline, .sync, .none: return nil
         }
     }
 
@@ -843,7 +855,6 @@ struct TaskListView: View {
         ZStack {
             switch status {
             case .stale(let since)?: StaleNote(since: since).transition(.opacity)
-            case .offline(let since)?: OfflineNote(since: since).transition(.opacity)
             case .error(let err)?:
                 Label(err, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1331,6 +1342,9 @@ struct TaskListView: View {
             .refreshable { store.projectsDue(); await store.refresh() }
             .navigationTitle(pageTitle(section))
             .mainTabTitle(inline: onTilePage)
+            // The bar's width: the connection capsule takes only the room its buttons and the title leave (ConnStatus.swift).
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { barWidth = $0 }
+            .modifier(ConnSubtitle(shown: store.connShown && !ConnCapsule.fits(room: connRoom)))
             // A tile page swaps the list in place (no push), so iOS's own swipe from the left edge has nothing to pop.
             .edgeSwipeBack(enabled: onTilePage) { backToChats() }
             .toolbar {
@@ -1343,6 +1357,8 @@ struct TaskListView: View {
                     // Two or more saved servers: the current one's name, a tap lists them all (switch, Add server…).
                     ToolbarItem(placement: .topBarLeading) { serverSwitcher }
                 }
+                // The connection capsule (ConnStatus.swift): only while something is off, left of the bar's buttons.
+                if store.connShown && ConnCapsule.fits(room: connRoom) { ConnToolbarItem(room: connRoom) }
                 if !onTilePage && ListFilterMenu.shown(store) {
                     // Whose chats show and how they sort, like the desktop sidebar's filter (web/SideSort.tsx).
                     ToolbarItem(placement: .topBarTrailing) { ListFilterMenu(onNewProject: { creatingProject = true }) }
@@ -2540,6 +2556,7 @@ private struct TaskListNoticeAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Only a refusal (403, Store.failed): being offline or any other failure is a note at the bottom instead.
             .alert(tr("Not allowed"), isPresented: hasNotice) {
                 Button("OK", role: .cancel) {}
             } message: { Text(store.notice ?? "") }

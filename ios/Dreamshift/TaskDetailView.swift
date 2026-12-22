@@ -329,6 +329,13 @@ struct TaskChat: View {
     }
 
     private var own: Bool { store.canOwn(task) }
+    /// The chat's width, for the connection capsule's room in the bar.
+    @State private var chatWidth: CGFloat = 390
+    /// The bar's buttons after the capsule: Later, Archive, the globe, the setup ring (about two buttons wide) and ⋯.
+    private var chatBarButtons: Int {
+        (own && task != nil ? 1 : 0) + (canArchive && task != nil ? 1 : 0) + (store.hasBrowser && browserBeside == nil ? 1 : 0)
+            + (setupOpen != nil ? 2 : 0) + 1
+    }
     private var canArchive: Bool { store.canArchive(task) }
 
     /// Multiplayer: who answered each question card, when it was someone else ("Answered by Alice").
@@ -686,7 +693,7 @@ struct TaskChat: View {
                 stackChatArea(allRows: allRows, findMatches: findMatches, rowCtx: rowCtx, rowInputs: rowInputs)
             }
             VStack(spacing: 6) {
-                if store.offline { OfflineNote().padding(.horizontal, 12).padding(.top, 6) }
+                // Offline: the connection capsule in the top bar says it (ConnStatus.swift); no line here.
                 // The agent's newest page, until it is opened here (#1413). Not while the keyboard is up: with it, the
                 // step list and a card the row could push the reply box behind the keyboard; it comes back after.
                 if let p = unseenPreview, !focused {
@@ -786,6 +793,8 @@ struct TaskChat: View {
         }
         // The visible chat: this height less the reply box (the keyboard makes it smaller). Into ChatLayout, not state.
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { h in layout.viewHeight = h; updateCardInSight() }
+        // Its width: the connection capsule takes only the room the bar's buttons leave (ConnStatus.swift).
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { chatWidth = $0 }
         .navigationTitle(task?.title ?? tr("Chat"))
         .navigationBarTitleDisplayMode(.inline)
         // The topic bar's background covers the bar's area; no second material of the bar's own on top.
@@ -798,6 +807,10 @@ struct TaskChat: View {
             // iOS 17: an empty title item instead (no `.toolbar(removing: .title)` there; no Duo either).
             if #unavailable(iOS 18) {
                 ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            }
+            // The connection capsule (ConnStatus.swift): only while something is off, left of the bar's buttons.
+            if store.connShown {
+                ConnToolbarItem(room: ConnCapsule.room(width: chatWidth, buttons: chatBarButtons, lead: 44 + 12), retryInBar: false)
             }
             // Later and Archive: small buttons in the top bar (the bottom holds only the reply box and the mic).
             if own, let t = task {
@@ -2056,7 +2069,7 @@ struct TaskChat: View {
                 Haptics.error()
                 repliedCards.remove(p.id)
                 self.error = error.localizedDescription
-                if moved { st.notice = error.localizedDescription }
+                if moved { st.failed(error) }
             }
         }
         decided(SuggestBar.result(p, i))
@@ -2118,7 +2131,7 @@ struct TaskChat: View {
                 Haptics.error()
                 repliedCards.remove(p.id)
                 self.error = error.localizedDescription
-                if moved { st.notice = error.localizedDescription }
+                if moved { st.failed(error) }
             }
         }
         decided(SuggestBar.result(p, i))
@@ -2982,7 +2995,7 @@ struct TaskChat: View {
                 outbox.removeAll { $0.id == local.id }
                 repliedCards.subtract(answers)
                 Haptics.error()
-                if st.task(id) != nil, moved { st.notice = tr("Not sent: {error}", ["error": error.localizedDescription]) }
+                if st.task(id) != nil, moved { st.failed(error) { tr("Not sent: {error}", ["error": $0]) } }
             } catch {
                 MessageOutbox.shared.remove(kept.id)
                 // Not sent: take it out of the chat and put the text back into the box. When the screen already
@@ -2997,7 +3010,7 @@ struct TaskChat: View {
                 files.putBack(takenFiles)
                 Haptics.error()
                 self.error = error.localizedDescription
-                if st.task(id) != nil, moved { st.notice = tr("Not sent: {error}", ["error": error.localizedDescription]) }
+                if st.task(id) != nil, moved { st.failed(error) { tr("Not sent: {error}", ["error": $0]) } }
             }
         }
         // A card was answered and the agent goes on: on to the next task that waits (inbox style). The option

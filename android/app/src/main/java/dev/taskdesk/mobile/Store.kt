@@ -91,9 +91,23 @@ class Store(app: Application) : AndroidViewModel(app) {
     val places = MutableStateFlow<List<Place>>(emptyList())
     /** The Dreamshift did not answer the last read: the app shows what it has and sends nothing (view only, like the iPhone). */
     val offline = MutableStateFlow(false).also { f ->
-        // While the service restarts (it said so in its answers) the offline line says so calmly (RestartNotice).
-        viewModelScope.launch { f.collect { RestartNotice.outage(it) } }
+        // While the service restarts (it said so in its answers) the capsule says so calmly (RestartNotice).
+        viewModelScope.launch {
+            f.collect {
+                RestartNotice.outage(it)
+                if (it) outage = true
+                ConnState.update { s -> s.copy(offline = it) }
+            }
+        }
     }
+    /** The capsule showed an outage that has not ended yet (the next good read says "Back online", ConnStatus). */
+    private var outage = false
+        set(v) { if (v && !field) outageSince = System.currentTimeMillis(); field = v }
+    /** When the outage began: one shorter than a second (a first read while the network node still starts) was never
+     *  shown, so its end says nothing either. */
+    private var outageSince = 0L
+    /** Reads in a row that got no answer (the next try waits longer each time, ConnStatus.retryDelay). */
+    private var failedReads = 0
     val tab = MutableStateFlow(Tab.TASKS)
     val me = MutableStateFlow<Me?>(null)
     /** `me` as last saved with the list (ChatCache): the list filters Mine with it until GET /api/me answers. */
@@ -781,8 +795,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         // Back in front: the connection counts as come back, so kept messages may go out again (resendKept).
         backAt = System.currentTimeMillis()
         // What the app knew before it went away is old: sends wait for the connection (Api.sendRaw) instead of being
-        // refused as view only, until a list load that waited and failed says the server is really away.
-        offline.value = false
+        // refused as view only, until a list load that waited and failed says the server is really away. The capsule
+        // says "Reconnecting…" meanwhile (never online before the server answered). Without any network path on the
+        // phone it stays view only at once: no read could get through.
+        if (ConnState.path.value == false && pairing.value?.isDemo != true) offline.value = true
+        else {
+            offline.value = false
+            ConnState.update { it.copy(connectingSince = System.currentTimeMillis(), nextTryAt = null) }
+        }
         updating.value = true
         poller = viewModelScope.launch {
             // The phone changed networks (MeshNode.changed): load the list and the open chat at once and a few times
@@ -790,6 +810,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             launch {
                 MeshNode.changed.collect {
                     backAt = System.currentTimeMillis()
+                    if (!offline.value && ConnState.state.value.connectingSince == null) ConnState.update { s -> s.copy(connectingSince = backAt) }
+                    ConnState.update { s -> s.copy(nextTryAt = null) }
                     for (wait in longArrayOf(300, 1_000, 1_500, 2_000, 3_000)) {
                         delay(wait)
                         refreshNow()
@@ -798,8 +820,12 @@ class Store(app: Application) : AndroidViewModel(app) {
                 }
             }
             while (isActive) {
-                refreshNow()
-                delay(4_000)
+                // Offline: the next read waits for its turn (the capsule counts it down; Retry reads at once).
+                val due = ConnState.state.value.nextTryAt?.takeIf { offline.value }
+                val now = System.currentTimeMillis()
+                if (due == null || now >= due) refreshNow()
+                val wait = ConnState.state.value.nextTryAt?.takeIf { offline.value }?.let { it - System.currentTimeMillis() }
+                delay(if (wait != null) wait.coerceIn(250, 4_000) else 4_000)
             }
         }
     }
@@ -864,6 +890,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         val gen = chatLoadGen
         val api = Api(p)
+        // No network path on the phone: no read can get through, so none waits out its whole budget (view only now).
+        if (ConnState.path.value == false && !p.isDemo) {
+            offline.value = true
+            ConnState.update { it.copy(connectingSince = null) }
+            loaded.value = true
+            updating.value = false
+            return
+        }
         try {
             loadViewer(p, api)
             val (got, etag) = api.tasks(listEtag, since = listed)
@@ -956,6 +990,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 backAt = answeredAt
             }
             offline.value = false
+            readAnswered(true)
             resendKept(p, api, wantFolded())
             if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
             // The Issues tab: checked once, then read with every poll while it is open.
@@ -983,7 +1018,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         } catch (e: ApiException) {
             if (e.removed || pairing.value != p) return
             // Code 0: no answer at all (Api.sendRaw); else the Dreamshift answered with an error.
-            if (e.code == 0) { offline.value = true; loaded.value = true } else { error.value = e.message; readError = e.message }
+            if (e.code == 0) { offline.value = true; loaded.value = true; readAnswered(false) }
+            else { error.value = e.message; readError = e.message; ConnState.update { it.copy(connectingSince = null) } }
             failChatLoad(gen, e)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -992,6 +1028,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Out of reach (no network, the Dreamshift is down): view only with what the cache has.
             offline.value = true
             loaded.value = true
+            readAnswered(false)
             failChatLoad(gen, e)
         } finally {
             updating.value = false
@@ -1635,7 +1672,9 @@ class Store(app: Application) : AndroidViewModel(app) {
             refreshNow()
             true
         } catch (e: ApiException) {
-            error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else e.message
+            // No answer at all (code 0): out of reach, a note at the bottom; the capsule says the rest.
+            if (e.code == 0 && !e.removed) offlineToast()
+            else error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else e.message
             false
         } catch (e: kotlinx.coroutines.CancellationException) {
             // The caller's scope ended while the call was under way: no failure for the list's error line. A timeout
@@ -1643,6 +1682,10 @@ class Store(app: Application) : AndroidViewModel(app) {
             if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw e
             ErrorLog.add("Call failed", e)
             error.value = e.message
+            false
+        } catch (e: java.io.IOException) {
+            ErrorLog.add("Call failed", e)
+            offlineToast()
             false
         } catch (e: Exception) {
             ErrorLog.add("Call failed", e)
@@ -2411,7 +2454,55 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  sync mark in the top bar once it takes a while, the list's time for an old list). */
     val updating = MutableStateFlow(false)
 
+    /** A list read answered (`ok`) or got no answer: the capsule's reconnect ends, and offline the next try is planned. */
+    private fun readAnswered(ok: Boolean) {
+        if (ok) {
+            failedReads = 0
+            val back = outage && System.currentTimeMillis() - outageSince >= ConnStatus.RECONNECTING_AFTER_MS
+            outage = false
+            ConnState.update { it.copy(connectingSince = null, nextTryAt = null, recoveredAt = if (back) System.currentTimeMillis() else it.recoveredAt) }
+        } else {
+            failedReads++
+            outage = true
+            ConnState.update { it.copy(connectingSince = null, nextTryAt = System.currentTimeMillis() + ConnStatus.retryDelay(failedReads)) }
+        }
+    }
+
+    /** The phone's network path changed (ConnState): gone is view only at once ("No internet"); back reads at once. */
+    private fun pathChanged(up: Boolean) {
+        if (pairing.value == null || pairing.value?.isDemo == true) return
+        if (!up) {
+            offline.value = true
+            outage = true
+            ConnState.update { it.copy(connectingSince = null) }
+            return
+        }
+        if (poller?.isActive != true) return
+        ConnState.update { it.copy(connectingSince = System.currentTimeMillis(), nextTryAt = null) }
+        refresh()
+    }
+
+    /** The capsule's Retry: read now, without waiting for the next try. */
+    fun retryNow() {
+        ConnState.update { it.copy(nextTryAt = null) }
+        if (ConnState.path.value == false) return
+        if (!offline.value) ConnState.update { it.copy(connectingSince = System.currentTimeMillis()) }
+        refresh()
+    }
+
+    /** A call that did not go through because the server was out of reach: a note at the bottom, never an alert or the
+     *  list's red line (the change it made is taken back by the caller; typed text stays). */
+    private fun offlineToast() { toast.value = Toast(tr("You are offline. Try again when the connection is back.")) }
+
     init {
+        // The connection capsule (ConnStatus.kt, ui/ConnCapsule.kt): this phone's network, Retry, the list's time (listAt).
+        ConnState.watch(app)
+        ConnState.retry = { viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) { retryNow() } }
+        ConnState.onPath = { up -> viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) { pathChanged(up) } }
+        ConnState.update { it.copy(demo = pairing.value?.isDemo == true) }
+        viewModelScope.launch { pairing.collect { p -> ConnState.update { it.copy(demo = p?.isDemo == true) } } }
+        viewModelScope.launch { me.collect { m -> if (m != null) ConnState.update { it.copy(server = m.multiplayer) } } }
+        viewModelScope.launch { listAt.collect { at -> ConnState.update { it.copy(listAt = at) } } }
         // The saved list resumes with its ETag (resumeList): the first load after the start is a 304 or a delta.
         pairing.value?.let { resumeList(it) }
         VoiceOutbox.init(app)
