@@ -153,6 +153,14 @@ export function makeSpeechTextCorrector(
 
   const possessive = /['’]s$/iu;
   const innerPossessives = (value: string) => value.match(/['’]s(?=\s)/giu)?.length ?? 0;
+  // Any other ending after an apostrophe: "'ll", "'ve", and the case endings Turkish writes on a name ("Vercel'e", to Vercel).
+  const ending = /['’]\p{L}+$/u;
+  const apostrophes = (value: string) => value.match(/['’]/gu)?.length ?? 0;
+  const scoreOf = (candidate: string, key: string) => {
+    const distance = editDistance(candidate, key) / Math.max(candidate.length, key.length);
+    const phonetic = /^[a-z]+$/i.test(candidate) && /^[a-z]+$/i.test(key);
+    return phonetic && soundex(candidate) === soundex(key) ? distance * 0.3 : distance;
+  };
   type Match = { readonly word: string; readonly score: number; readonly suffix: string };
   const bestMatch = (phrase: string, keys: readonly CustomWordKey[]) => {
     const key = matchKey(phrase);
@@ -160,6 +168,8 @@ export function makeSpeechTextCorrector(
     const stem = suffix ? key.slice(0, -1) : key;
     if (!isAsciiKey(stem) || stem.length > 50) return undefined;
     const inner = innerPossessives(phrase);
+    const tail = suffix ? "" : (phrase.match(ending)?.[0] ?? "");
+    const bare = matchKey(phrase.slice(0, phrase.length - tail.length));
     let best: Match | undefined;
     for (const custom of keys) {
       if (inner > 0 && inner > innerPossessives(custom.word)) continue;
@@ -170,12 +180,19 @@ export function makeSpeechTextCorrector(
       if (Math.min(candidate.length, custom.key.length) < 4 && candidate !== custom.key) continue;
       const longest = Math.max(candidate.length, custom.key.length);
       if (Math.abs(candidate.length - custom.key.length) > Math.max(longest * 0.25, 2)) continue;
-      const distance = editDistance(candidate, custom.key) / longest;
-      const phonetic = /^[a-z]+$/i.test(candidate) && /^[a-z]+$/i.test(custom.key);
-      const score =
-        phonetic && soundex(candidate) === soundex(custom.key) ? distance * 0.3 : distance;
-      if (score < MATCH_THRESHOLD && (!best || score < best.score))
-        best = { word: custom.word, score, suffix: keepSuffix ? suffix : "" };
+      const score = scoreOf(candidate, custom.key);
+      if (score < MATCH_THRESHOLD && (!best || score < best.score)) {
+        // It is an ending when the name is recognized without it too, at most one letter worse: an ending can look like
+        // the name's last letter ("Strayp'e" is Stripe'e). It is not when the apostrophe stands inside the term's own
+        // letters ("Hawai'i" is Hawaii, "Shari'ah" is Sharia).
+        const keepTail =
+          tail !== "" &&
+          apostrophes(phrase) > apostrophes(custom.word) &&
+          !(key.startsWith(custom.key) && bare.length < custom.key.length) &&
+          scoreOf(bare, custom.key) < MATCH_THRESHOLD &&
+          editDistance(bare, custom.key) <= editDistance(key, custom.key) + 1;
+        best = { word: custom.word, score, suffix: keepSuffix ? suffix : keepTail ? tail : "" };
+      }
     }
     return best;
   };

@@ -129,6 +129,24 @@ test('words: a dictionary term does not replace the same words with another numb
   assert.equal(fix('My iPhon 16 and abc 1234'), 'My iPhone 16 and ABC-1234');
 });
 
+test("words: a corrected name keeps the ending after its apostrophe (Versel'e is Vercel'e, Versel'll is Vercel'll)", () => {
+  const terms = ['Vercel', 'Supabase', 'Stripe', "O'Brien", 'Hawaii', 'Sharia', 'Saeed', 'Catherine Ohara', "Linear'e"];
+  const fix = makeSpeechTextCorrector(terms, terms.map((term) => ({ term, aliases: [] })));
+  for (const [said, typed] of [
+    ["Projeyi Versel'e yükle, Versel’de hata var.", "Projeyi Vercel'e yükle, Vercel’de hata var."],
+    ["Supabeys'i kapat.", "Supabase'i kapat."],
+    // An ending that looks like the last letter of the name stays an ending.
+    ["Supabeys'e taşı, Strayp'e bağla.", "Supabase'e taşı, Stripe'e bağla."],
+    ["Versel'll break, O'Brian'll fix it.", "Vercel'll break, O'Brien'll fix it."],
+    // Not an ending but part of the name; and a term saved with an ending gets no second one.
+    ["O'Brian flies to Hawai'i.", "O'Brien flies to Hawaii."],
+    ["Cathrine O'Hara asked Sa'id about Shari'ah law.", "Catherine Ohara asked Saeed about Sharia law."],
+    ["Lineer'i kapat.", "Linear'e kapat."],
+    // The word alone and the English 's, as before.
+    ["Versel is up, Versel's dashboard too.", "Vercel is up, Vercel's dashboard too."],
+  ]) assert.equal(fix(said), typed);
+});
+
 test('store: downloads with resume, checks the hash, refuses a wrong file', async () => {
   const body = crypto.randomBytes(4096);
   const m = { id: 'test/model', revision: 'r', filename: 'test.gguf', size: body.length, sha256: crypto.createHash('sha256').update(body).digest('hex') };
