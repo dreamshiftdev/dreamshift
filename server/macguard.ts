@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR, getTask } from './store.ts';
+import { setAside } from './setaside.ts';
 import { type GuardScope, ALL_TASKS, GRANT_MAX_MS, GUARD_SCOPES, isPairCommit, isPairNonce } from './macguardsig.ts';
 import { guardCall, guardNotify, macGuardOf, macHasCap, macReachable, macStatus, onMacReady, pairedGuardMacs, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
 
@@ -53,11 +54,26 @@ const tellListeners = (g: MacGrant) => { for (const fn of listeners) fn(g); };
 
 function load(): MacGrant[] {
   if (list) return list;
+  let raw: string | null = null;
   try {
-    list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as MacGrant[];
-    if (!Array.isArray(list)) list = [];
-  } catch {
-    list = [];
+    raw = fs.readFileSync(FILE, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
+  }
+  if (raw === null) list = [];
+  else {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) list = parsed as MacGrant[];
+      else {
+        // A file of the wrong shape is as damaged as cut-off JSON: keep it for repair before saving over it.
+        setAside(FILE, new SyntaxError('not a list'));
+        list = [];
+      }
+    } catch (e) {
+      setAside(FILE, e);
+      list = [];
+    }
   }
   // Open requests stay open until the person decides (the job that waited is gone, but the approval covers the agent's
   // next try: it is told when it comes). Live grants stay: the Mac keeps them too (its hello says which it still has,
