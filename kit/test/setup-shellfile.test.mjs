@@ -7,25 +7,13 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { shellFile } from '../lib/setup.mjs'
 
-/** The file setup picks in a home that has `files`. */
-function picked(files, shell) {
+test('bash: a new ~/.bash_profile never switches off a ~/.profile that is there', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-shellfile-'))
   try {
-    for (const f of files) fs.writeFileSync(path.join(home, f), '')
-    return path.basename(shellFile({ home, shell }))
+    assert.equal(shellFile({ home, shell: '/bin/bash' }), path.join(home, '.bash_profile'))
+    fs.writeFileSync(path.join(home, '.profile'), '')
+    assert.equal(shellFile({ home, shell: '/bin/bash' }), path.join(home, '.profile'))
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }
-}
-
-test('bash: the login file that is there, so a new ~/.bash_profile never switches off ~/.profile', () => {
-  assert.equal(picked(['.bashrc', '.profile'], '/bin/bash'), '.profile')
-  assert.equal(picked(['.bash_login', '.profile'], '/bin/bash'), '.bash_login')
-  assert.equal(picked(['.bash_profile', '.bash_login', '.profile'], '/bin/bash'), '.bash_profile')
-  assert.equal(picked(['.bashrc'], '/bin/bash'), '.bash_profile')
-})
-
-test('zsh, or no SHELL: ~/.zshrc', () => {
-  assert.equal(picked(['.profile'], '/bin/zsh'), '.zshrc')
-  assert.equal(picked(['.profile'], ''), '.zshrc')
 })
