@@ -194,6 +194,14 @@ test('Telegram HTML: ***bold italic*** is both, with its tags in order', () => {
   assert.equal(tg.toTelegram('## ___Summary___'), '<b>Summary</b>');
 });
 
+test('Telegram HTML: a Markdown escape shows its character, never a backslash or a mark', () => {
+  assert.equal(tg.toTelegram('Use \\*literal\\* stars, 5 \\* 3 and \\_\\_init\\_\\_.py'), 'Use *literal* stars, 5 * 3 and __init__.py');
+  assert.equal(tg.toTelegram('1\\. not a list, \\# not a heading, a \\<tag\\>'), '1. not a list, # not a heading, a &lt;tag&gt;');
+  assert.equal(tg.toTelegram('**bold \\* star**'), '<b>bold * star</b>');
+  // Code keeps its backslashes, and one before a letter is no escape (a Windows path).
+  assert.equal(tg.toTelegram('Run `a\\*b` in C:\\Users\\Jane'), 'Run <code>a\\*b</code> in C:\\Users\\Jane');
+});
+
 test('Telegram HTML: _word_ is italic inside a heading, a bold and a link label too, never across a tag', () => {
   assert.equal(tg.toTelegram('## _word_'), '<b><i>word</i></b>');
   assert.equal(tg.toTelegram('**bold _word_**'), '<b>bold <i>word</i></b>');
