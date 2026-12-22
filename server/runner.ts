@@ -65,7 +65,7 @@ import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, wrapperHas
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, dreamshiftTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
-import { toolResultText } from './toolresult.ts';
+import { mcpResultText, toolResultText } from './toolresult.ts';
 import { composeHandover, formatTranscript, handoverInstructions, handoverSummary } from './sessionhandover.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { checkHelperHeaders, personConnectorCfg, proxyServer } from './mcpproxy.ts';
@@ -4424,10 +4424,10 @@ async function loopTools(task: Task, run: Run): Promise<ExternalTool[]> {
       parameters: { type: 'object', properties: {}, ...schema },
       call: async (args) => {
         const m = { id: 2, method: 'tools/call', params: { name: t.name, arguments: args } };
-        const a = (server === 'taskdesk' ? await handleMcp(task.id, m) : await handleEngineMcp(task.id, server, m)) as { result?: { content?: unknown; isError?: boolean }; error?: { message: string } } | null;
+        const a = (server === 'taskdesk' ? await handleMcp(task.id, m) : await handleEngineMcp(task.id, server, m)) as { result?: { content?: unknown; structuredContent?: unknown; isError?: boolean }; error?: { message: string } } | null;
         if (!a) return { text: 'No answer.', isError: true };
         if (a.error) return { text: a.error.message, isError: true };
-        return { text: toolResultText(a.result?.content) || '(no output)', isError: !!a.result?.isError };
+        return { text: mcpResultText(a.result) || '(no output)', isError: !!a.result?.isError };
       },
     };
   };

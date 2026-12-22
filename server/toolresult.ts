@@ -24,3 +24,10 @@ export function toolResultText(content: unknown): string {
   if (typeof content === 'string') return content;
   return Array.isArray(content) ? content.map(blockText).join('\n') : '';
 }
+
+/** An MCP result as text. A connector should repeat its structured content as text, but some send only the structured
+ *  content (LikeC4's list-projects): then that is the result, as JSON. */
+export function mcpResultText(r: { content?: unknown; structuredContent?: unknown } | undefined): string {
+  const text = toolResultText(r?.content);
+  return !text.trim() && r?.structuredContent && typeof r.structuredContent === 'object' ? JSON.stringify(r.structuredContent) : text;
+}
