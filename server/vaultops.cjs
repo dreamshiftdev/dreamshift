@@ -249,10 +249,10 @@
         const to = vaults[c.to];
         if (!to) return { ok: false, error: `No 1Password vault for ${c.to} here.` };
         const item = await client.items.get(vaultId, c.item);
-        // A move is a copy in the other vault (with that vault's own client), then the old one goes. Passkeys are not
-        // part of what the SDK reads, so an item with a passkey is moved in the 1Password app, not here.
+        // A move is a copy in the other vault (with that vault's own client), then the old one goes to its vault's
+        // archive. The copy has no attached files, history or passkey: the archived original keeps them.
         const made = await to.client.items.create({ category: item.category, vaultId: to.vaultId, title: item.title, fields: item.fields, sections: item.sections, notes: item.notes, tags: item.tags, websites: item.websites });
-        await client.items.delete(vaultId, c.item);
+        await client.items.archive(vaultId, c.item);
         return { ok: true, item: made.id };
       }
       const f = c.fields || {};
