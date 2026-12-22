@@ -35,6 +35,20 @@ test("commandOf keeps a prompted command's continuation lines and heredoc", () =
   assert.equal(commandOf("$ echo $DIR#frag <<EOF\nbody\nEOF\nok", "console"), "echo $DIR#frag <<EOF\nbody\nEOF");
 });
 
+test("commandOf keeps a prompted command's quoted string that spans lines", () => {
+  assert.equal(commandOf('$ git commit -m "Fix login\n\nThe token expired too early."\n[main 1a2b3c4] Fix login\n$ git push', "console"), 'git commit -m "Fix login\n\nThe token expired too early."\ngit push');
+  assert.equal(commandOf("$ node -e '\nconsole.log(\"hi\")\n'\nhi", "console"), "node -e '\nconsole.log(\"hi\")\n'");
+  // What follows the closing quote still counts: a continuation, a heredoc, another string.
+  assert.equal(commandOf('$ git commit -m "a\nb" \\\n  --no-edit\nok', "console"), 'git commit -m "a\nb" \\\n  --no-edit');
+  assert.equal(commandOf("$ awk '{\n  print }' <<EOF\nbody\nEOF\nbody", "console"), "awk '{\n  print }' <<EOF\nbody\nEOF");
+  assert.equal(commandOf("$ echo 'a\nb' \"c\nd\"\nout", "console"), "echo 'a\nb' \"c\nd\"");
+  // An escaped quote and one in a comment open nothing.
+  assert.equal(commandOf("$ echo it\\'s\nit's\n$ make # don't\nit's built", "console"), "echo it\\'s\nmake # don't");
+  assert.equal(commandOf("$ echo $'it\\'s\nok'\nit's\nok", "console"), "echo $'it\\'s\nok'");
+  // A quote that does not close before the next prompt takes no output along.
+  assert.equal(commandOf("$ echo it's\nout\n$ echo that's\nout", "console"), "echo it's\necho that's");
+});
+
 test("shellTokens colors program, sudo, flags, strings, operators and comments", () => {
   const k = (l: string) => shellTokens(l).filter((t) => t.k).map((t) => `${t.k}:${t.t}`);
   assert.deepEqual(k("sudo xcode-select -s /Applications/Xcode.app"), ["sudo:sudo", "cmd:xcode-select", "flag:-s"]);

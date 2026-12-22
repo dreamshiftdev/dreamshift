@@ -16,6 +16,19 @@ const code = (line: string) =>
     .join("");
 /** Whether a command line goes on in the next one: it ends in an unescaped `\` (one in a comment ends nothing). */
 const continues = (line: string) => (/\\+$/.exec(code(line))?.[0].length ?? 0) % 2 === 1;
+const PROMPT = /^\s*\$ /;
+/** The quote a command leaves open at its end (`"`, `'` or `$'`), or "". */
+function openQuote(cmd: string): string {
+  let open = "";
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (c === "\\" && open !== "'") i++;
+    else if (open) open = open.endsWith(c) ? "" : open;
+    else if (c === "#" && /^$|[\s|;&<>]/.test(cmd[i - 1] ?? "")) break;
+    else if (c === '"' || c === "'") open = c === "'" && cmd[i - 1] === "$" ? "$'" : c;
+  }
+  return open;
+}
 const HEREDOC_WORD = /^\\?([A-Za-z_][\w.-]*)$/;
 const HEREDOC_QUOTED = /^(?:'([A-Za-z_][\w.-]*)'|"([A-Za-z_][\w.-]*)")$/;
 
@@ -46,23 +59,32 @@ function heredocEnd(line: string): string | undefined {
 }
 
 /** The command to run from a block's text: `$ ` prompts dropped; when some lines have a prompt, only those count (the
- *  rest is output), together with the lines that belong to a prompted command: those after a line ending in `\` and
- *  a heredoc's body up to its end word. Empty when nothing is left. */
+ *  rest is output), together with the lines that belong to a prompted command: those after a line ending in `\`,
+ *  those up to the end of a quoted string (when it ends before the next prompt) and a heredoc's body up to its end
+ *  word. Empty when nothing is left. */
 export function commandOf(text: string, lang: string): string {
   const lines = text.replace(/\n$/, "").split("\n");
   void lang;
-  if (!lines.some((l) => /^\s*\$ /.test(l))) return lines.join("\n").trim();
+  if (!lines.some((l) => PROMPT.test(l))) return lines.join("\n").trim();
   const kept: string[] = [];
   let more = false;
   let until: string | undefined;
-  for (const l of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
     if (until !== undefined) {
       kept.push(l);
       if (l.trim() === until) until = undefined;
       continue;
     }
-    if (more || /^\s*\$ /.test(l)) {
-      const line = more ? l : l.replace(/^\s*\$ /, "");
+    if (more || PROMPT.test(l)) {
+      let line = more ? l : l.replace(PROMPT, "");
+      let quote = openQuote(line);
+      let end = i;
+      while (quote && end + 1 < lines.length && !PROMPT.test(lines[end + 1])) quote = openQuote(`${quote}\n${lines[++end]}`);
+      if (!quote && end > i) {
+        line = [line, ...lines.slice(i + 1, end + 1)].join("\n");
+        i = end;
+      }
       kept.push(line);
       more = continues(line);
       until = heredocEnd(line);
