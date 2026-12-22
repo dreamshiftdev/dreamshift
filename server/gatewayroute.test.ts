@@ -10,6 +10,7 @@ const multi = (person: string | null) => ({ person, multi: true, portOf: (id: st
 
 test('only the caller\'s own gateway, only its two paths', () => {
   assert.deepEqual(gatewayTarget('/gateway/u/alice/mcp/linear', '', multi('alice')), { port: 7391, path: '/u/alice/mcp/linear' });
+  assert.deepEqual(gatewayTarget('/gateway/u/alice/mcp/brave_search.local', '', multi('alice')), { port: 7391, path: '/u/alice/mcp/brave_search.local' });
   assert.deepEqual(gatewayTarget('/gateway/u/alice/connectors', '?x=1', multi('alice')), { port: 7391, path: '/u/alice/connectors?x=1' });
   assert.equal(gatewayTarget('/gateway/u/bob/mcp/linear', '', multi('alice')), null, 'another person');
   assert.equal(gatewayTarget('/gateway/u/alice/mcp/linear', '', multi(null)), null, 'nobody known');

@@ -95,6 +95,7 @@ test('the bearer key is required; health says nothing else', async () => {
     assert.equal((await post(`${base}/mcp/a`, {})).status, 403, 'no path without a person')
     assert.deepEqual(await (await fetch(`${u}/connectors`, { headers: { authorization: `Bearer ${TOKEN}` } })).json(), { connectors: ['a'] })
     assert.equal((await post(`${u}/mcp/nope`, {})).status, 404)
+    assert.equal((await post(`${u}/mcp/brave_search.local`, {})).status, 404, 'imported connector names with underscores and dots reach the connector lookup')
   } finally {
     await g.close()
   }
