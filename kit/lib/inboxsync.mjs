@@ -217,7 +217,7 @@ function dropBlocks(s, opener, nested = false) {
         const k = t[2].toLowerCase()
         if (!t[1]) {
           const e = t.index + t[0].length
-          if (!t[3] && gt < e && (gt = s.indexOf('>', e)) < 0) continue
+          if (!t[3] && gt < e && (gt = s.indexOf('>', e)) < 0) break
           if (!t[3] && s[gt - 1] === '/') continue
           if (!open.has(k)) open.set(k, [])
           open.get(k).push(t.index)
