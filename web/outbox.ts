@@ -29,6 +29,19 @@ export type OutboxMsg = {
 /** The part of a chat event the rule reads. */
 export type OutboxEvent = { kind: string; by?: string; text?: string; at: number; person?: string };
 
+// Only complete metadata headers count: ordinary prose can start with the same words.
+const ADDED_HEADERS = [
+  "Attached files:",
+  "Attached files (open them with the Read tool):",
+  "Elements picked in the local browser (each one's screenshot is the image named):",
+  "Elements picked in the preview (each one's screenshot is the image named):",
+];
+
+export function matchesEchoText(text: string, t: string): boolean {
+  if (text.trim() === t) return true;
+  return ADDED_HEADERS.some((header) => text.startsWith(`${t}\n\n${header}\n`));
+}
+
 /** The service's copy of a kept message. */
 export function isOutboxEcho(m: OutboxMsg, e: OutboxEvent): boolean {
   if (e.kind !== "user" || e.by !== "person" || e.at <= m.after) return false;
@@ -36,7 +49,7 @@ export function isOutboxEcho(m: OutboxMsg, e: OutboxEvent): boolean {
   const t = m.text.trim();
   const text = e.text ?? "";
   if (!t) return false;
-  return text.trim() === t || [`${t}\n\nAttached files`, `${t}\n\nElements picked in the local browser`, `${t}\n\nElements picked in the preview`].some((p) => text.startsWith(p));
+  return matchesEchoText(text, t);
 }
 
 /** The kept messages the chat does not show yet (their indexes, in order): each copy settles one, oldest first. */

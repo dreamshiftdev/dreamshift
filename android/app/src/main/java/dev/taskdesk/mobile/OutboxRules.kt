@@ -33,7 +33,12 @@ object OutboxRules {
      *  became "Not sent" on this connection). */
     data class Ctx(val now: Long, val online: Boolean, val loadedSince: Boolean, val triedSince: Boolean)
 
-    private val ADDED = listOf("\n\nAttached files", "\n\nElements picked in the local browser", "\n\nElements picked in the preview")
+    private val ADDED = listOf(
+        "\n\nAttached files:\n",
+        "\n\nAttached files (open them with the Read tool):\n",
+        "\n\nElements picked in the local browser (each one's screenshot is the image named):\n",
+        "\n\nElements picked in the preview (each one's screenshot is the image named):\n"
+    )
 
     /** The service's copy of a kept message. */
     fun isEcho(m: Msg, e: Event): Boolean {

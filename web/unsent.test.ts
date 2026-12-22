@@ -120,3 +120,15 @@ test('a message the outbox kept across a reload settles by the shared rule: only
   // Two kept "ok", one copy: one stays.
   assert.equal(settle([kept, { ...kept, ev: { ...kept.ev, id: 'local-ok-2' } }], [at('new', 150)], 1000, null, true).length, 1);
 });
+
+test('ordinary text resembling attachment or picker metadata does not clear a failed send', () => {
+  const m = local('Review this', 'failed', 0, ['a']);
+  for (const suffix of [
+    'Attached files are optional.',
+    'Elements picked in the local browser are missing.',
+    'Elements picked in the preview are incorrect.',
+  ]) {
+    const event = user('b', `Review this\n\n${suffix}`);
+    assert.deepEqual(settle([m], [event], 100, null, true), [m], suffix);
+  }
+});

@@ -62,7 +62,12 @@ enum OutboxRules {
         guard !t.isEmpty else { return false }
         let text = e.text ?? ""
         if text.trimmingCharacters(in: .whitespacesAndNewlines) == t { return true }
-        return ["\(t)\n\nAttached files", "\(t)\n\nElements picked in the local browser", "\(t)\n\nElements picked in the preview"].contains { text.hasPrefix($0) }
+        return [
+            "Attached files:",
+            "Attached files (open them with the Read tool):",
+            "Elements picked in the local browser (each one's screenshot is the image named):",
+            "Elements picked in the preview (each one's screenshot is the image named):"
+        ].contains { text.hasPrefix("\(t)\n\n\($0)\n") }
     }
 
     /// The kept messages the chat does not show yet (their indexes, in order): each copy settles one, oldest first.
