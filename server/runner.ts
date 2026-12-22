@@ -8519,7 +8519,9 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
   // A computer stops without draining, and a server can crash before it drains (#5971). Recover buffered
   // messages whose only trace is a Queued row. notRead skips those already in waiting or Task.unread.
   const unsent = unsentLoopMessage(t);
-  keepUnread(t.id, notRead(t, waiting, unsent?.id));
+  const left = notRead(t, waiting, unsent?.id);
+  const opener = unackedOpener(t, waiting);
+  if (!opener) keepUnread(t.id, left);
   // They go along with the restart's own message below, so their chat rows are not queued any more.
   for (const q of waiting) for (const id of q.evIds ?? []) patchEvent(t.id, id, { queued: false, sendingNow: false });
   const queued = waiting.map((q) => q.text);
@@ -8533,7 +8535,9 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
   // ends as it would have without the restart, back where the task was and with no orchestrator (settleTurn).
   const question = t.questionTurn ?? null;
   const mode = question?.mode ?? 'continue';
-  void stale.then(() => {
+  void stale.then(async () => {
+    // In the session file: Claude Code read it, only its acknowledgement was lost with the service.
+    if (opener) keepUnread(t.id, [...((await parentOf(t, opener)) === undefined ? [{ text: opener.text, evIds: [opener.id] }] : []), ...left]);
     if (question && !unsent) resumedQuestions.set(t.id, question);
     // The agent never got the message that started the turn: it gets that message now, not the note.
     if (unsent) void deliver(t, unsent, unsent.text, unsent.text + whileWorked(t, queued), unsent.mode ?? 'continue', 'person', undefined, unsent.person ?? null, {});
@@ -8543,6 +8547,15 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
     // Its open question still waits for the person: keep the task under Needs input while it works.
     if (asked) updateTask(t.id, { status: 'input', pending: 'ask' });
   });
+}
+
+/** The person's message that started a Claude Code turn which ended with the service before Claude Code acknowledged it
+ *  (Inbox.ack notes the session it went into). It never showed "Queued", so notRead does not see it. */
+function unackedOpener(t: Task, waiting: Task['queue']): UserEv | null {
+  if (t.incognito || t.freshRun || t.status === 'archived' || !t.sessionId || engineOf(getProvider(t.provider)) !== 'claude') return null;
+  const last = getEvents(t.id).findLast((e) => (e.kind === 'user' && !e.queued) || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
+  if (last?.kind !== 'user' || last.by !== 'person' || last.explain || last.sessionId || last.voice?.state === 'pending') return null;
+  return waiting.some((q) => q.evIds?.includes(last.id)) ? null : last;
 }
 
 /** The person's messages whose chat rows still say "Queued" after a restart, with no list holding them (`waiting`,

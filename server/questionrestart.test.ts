@@ -56,6 +56,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'system', subtype: 'init', session_id: sid, mcp_servers: [], tools: [], model: 'x', cwd: process.cwd(), permissionMode: 'bypassPermissions', apiKeySource: 'none', slash_commands: [], output_style: 'default', uuid: 'i-' + unit });
     if (!judge) {
       fs.appendFileSync(L + '/' + unit + '.msgs', JSON.stringify(m.message?.content) + '\\n');
+      // "unread": still starting up, it has not read the message when the service ends.
+      if (turnMode() === 'unread') return;
       out({ ...m, session_id: sid, isReplay: true });
       // "hang": the agent is still at work when the service ends.
       if (turnMode() === 'hang') return;
@@ -237,8 +239,8 @@ test('an order sent during a question turn, then a restart: the resumed turn is 
   assert.equal(r.orchestrator, 1, `no orchestrator decided after the restart: ${got}`);
 });
 
-test('an abrupt restart delivers two buffered follow-ups once, in order, and clears Queued (#5971)', () => {
-  fs.writeFileSync(path.join(log, 'turn-mode'), 'hang');
+test('an abrupt restart delivers an unread opening message and two buffered follow-ups once, in order, and clears Queued (#5971)', () => {
+  fs.writeFileSync(path.join(log, 'turn-mode'), 'unread');
   fs.writeFileSync(path.join(log, 'judge-mode'), 'escalate');
   const { id, file } = JSON.parse(runChild(`
     import fs from 'node:fs';
@@ -275,6 +277,6 @@ test('an abrupt restart delivers two buffered follow-ups once, in order, and cle
     process.exit(0);
   `);
   const resumed = fs.readFileSync(file + '.msgs', 'utf8');
-  assert.deepEqual(resumed.match(/Keep the draft|Add the appendix/g), ['Keep the draft', 'Add the appendix']);
+  assert.deepEqual(resumed.match(/Draft a report|Keep the draft|Add the appendix/g), ['Draft a report', 'Keep the draft', 'Add the appendix']);
   assert.deepEqual(JSON.parse(queued), []);
 });
