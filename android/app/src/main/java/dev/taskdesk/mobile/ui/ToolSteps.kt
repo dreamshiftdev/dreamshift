@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,7 +138,8 @@ fun CompactRow(e: ChatEvent) {
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
     val summary = e.summary?.trim().orEmpty()
     Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.then(if (summary.isNotEmpty()) Modifier.clickable(onClickLabel = tr("Show the summary the agent keeps")) { open = !open } else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val state = if (open) tr("Expanded") else tr("Collapsed")
+        Row(Modifier.then(if (summary.isNotEmpty()) Modifier.clickable(onClickLabel = tr("Show the summary the agent keeps")) { open = !open }.semantics { stateDescription = state } else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Glyphs.Compact, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp))
             Text(ToolGroups.label(e).ifEmpty { tr("Auto-compacted") }, style = MaterialTheme.typography.bodyLarge, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             ToolGroups.sizeText(e)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = p.inkFaint, maxLines = 1) }
@@ -236,9 +238,10 @@ fun ToolGroup(tools: List<ChatEvent>, live: Boolean = false, developer: Boolean 
     val lang = I18n.lang
     val title = if (working) ToolGroups.label(last) else remember(tools, lang) { ToolGroups.text(tools.map(ToolGroups::step), lang, ToolGroups.appTr) }
     val chevron by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, label = "chevron")
+    val state = if (open) tr("Expanded") else tr("Collapsed")
     Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.semantics { contentDescription = title },
+            Modifier.fillMaxWidth().clickable { open = !open }.semantics { contentDescription = title; stateDescription = state },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(IconSize.inline).rotate(chevron))
@@ -259,9 +262,10 @@ fun ToolGroup(tools: List<ChatEvent>, live: Boolean = false, developer: Boolean 
 fun TurnFoldLine(label: String, open: Boolean, loading: Boolean = false, onToggle: () -> Unit, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     val chevron by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, label = "chevron")
+    val state = if (open) tr("Expanded") else tr("Collapsed")
     Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onToggle).semantics { contentDescription = label },
+            Modifier.fillMaxWidth().clickable(onClick = onToggle).semantics { contentDescription = label; stateDescription = state },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp).rotate(chevron))
