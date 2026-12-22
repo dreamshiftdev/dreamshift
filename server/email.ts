@@ -12,7 +12,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import { getDomain, getPublicSuffix } from 'tldts';
 import { internalAddress } from './netaddr.ts';
-import { quoteHeadAt } from '../kit/lib/quotehead.mjs';
+import { quoteHeadAt, WHEN } from '../kit/lib/quotehead.mjs';
 import { clip } from '../web/imagerefs.ts';
 import { ImapFlow } from 'imapflow';
 import { simpleParser, type ParsedMail } from 'mailparser';
@@ -145,7 +145,7 @@ const FIELD = /^\p{L}[\p{L} ]{0,20}\s?:\s/u;
 /**
  * Apple Mail's forward in any language by its shape: a short line ending with ":" ("Begin forwarded message:", and the
  * same in French or Spanish), then the forwarded mail's header fields, at least three, the first naming an <address>
- * and one with a year. Its words are only known in English and German (`SEPARATOR`).
+ * and one with a date and a time (`WHEN`). Its words are only known in English and German (`SEPARATOR`).
  */
 function forwardAt(lines: string[], i: number): boolean {
   if (!/^\p{L}[\p{L}\p{M}' ]{2,60}\s?:\s*$/u.test(lines[i] ?? '')) return false;
@@ -153,7 +153,7 @@ function forwardAt(lines: string[], i: number): boolean {
   if (k < lines.length && !lines[k].trim()) k++;
   const fields: string[] = [];
   while (k < lines.length && fields.length < 8 && FIELD.test(lines[k])) fields.push(lines[k++]);
-  return fields.length >= 3 && /<[^\s<>@]+@[^\s<>]+>/.test(fields[0]) && fields.some((f) => /(?<!\d)\d{4}(?!\d)/.test(f));
+  return fields.length >= 3 && /<[^\s<>@]+@[^\s<>]+>/.test(fields[0]) && fields.some((f) => WHEN.test(f.slice(0, 200)));
 }
 /** Whitespace and line wrapping do not count, nor the <…> a mail app puts around links. */
 const norm = (s: string) => s.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();

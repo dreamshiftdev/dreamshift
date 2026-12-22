@@ -125,8 +125,9 @@ test('a quote of the agent\'s own mail is left out, wrapped or not', () => {
     assert.equal(r.text, 'Peux-tu régler ça ?', intro);
     assert.match(r.rest, /^.+:\n\n.+\n[\s\S]*Merci de payer vendredi\.$/, intro);
   }
-  // Fields the person typed (no address, no year) stay their own words.
+  // Fields the person typed (no address, or no date with a time) stay their own words.
   assert.equal(splitMail('Mon plan :\n\nÉtape: un\nBut: deux\nQuand: vendredi').text, 'Mon plan :\n\nÉtape: un\nBut: deux\nQuand: vendredi');
+  assert.equal(splitMail('Contact :\n\nNom: Jane <jane@example.com>\nTél: 0151 2345 6789\nSociété: ACME').text, 'Contact :\n\nNom: Jane <jane@example.com>\nTél: 0151 2345 6789\nSociété: ACME');
   assert.equal(commandOf('stop\nPlease look at the invoice from Bob'), null);
   assert.equal(commandOf('Please stop'), null);
   assert.equal(commandOf(''), null);
