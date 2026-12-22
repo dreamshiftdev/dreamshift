@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
 import fs from 'node:fs';
-import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf, fieldTabTarget } from './dock.ts';
+import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, cardNews, openCardOf, fieldTabTarget } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -120,6 +120,24 @@ test('a new card lets go of the empty reply box, also after a send kept it open 
   assert.equal(letGoOfBox(open(sent), open([...sent, done()]), ''), false, 'a done card after a send keeps the box');
   assert.equal(letGoOfBox(null, open([user('go'), done()]), ''), false);
   assert.equal(letGoOfBox(open(sent), open([...sent, ask('Merge into X?', { proposal: { kind: 'merge' } })]), ''), false, 'a proposal keeps the box');
+});
+
+test('a new asking card is read out by a screen reader, once (#6266)', () => {
+  const open = (events: ReturnType<typeof ev>[]) => openCardOf(dockOf(events as never, true));
+  const first = ask('**EU** or US?');
+  const before = [user('go'), first];
+  assert.equal(cardNews(open([user('go')]), open(before)), 'New question: EU or US?', 'the line without Markdown marks');
+  // Typed text in the reply box does not matter here: the person in the box is the one who needs to hear it.
+  const second = ask('Which region?', { options: [], input: {} });
+  assert.equal(cardNews(open(before), open([...before, user('EU', { askId: first.id }), second])), 'New question: Which region?');
+  assert.equal(cardNews(open(before), open([...before, user('EU', { askId: first.id }), ask('Merge into X?', { proposal: { kind: 'merge' } })])), 'New question: Dreamshift suggests · Merge into X?');
+  // The same card, a card going away, a done card: nothing.
+  assert.equal(cardNews(open(before), open(before)), null);
+  assert.equal(cardNews(open(before), null), null);
+  assert.equal(cardNews(null, open([user('go'), done()])), null);
+  // Translated through the given t, the line too.
+  const de = (k: string, v?: Record<string, string>) => (k === 'New question: {text}' ? 'Neue Frage: {text}' : k).replace(/\{(\w+)\}/g, (_, n) => v?.[n] ?? '');
+  assert.equal(cardNews(null, open(before), de), 'Neue Frage: EU or US?');
 });
 
 test('a card wants text when it has input or nothing to click', () => {

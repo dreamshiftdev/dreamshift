@@ -161,6 +161,16 @@ export const openCardOf = (dock: Dock): AskEv | DoneEv | null => dock.asks[0] ??
 export const letGoOfBox = (before: AskEv | DoneEv | null, now: AskEv | DoneEv | null, draft: string, holding = false): boolean =>
   !!now && now.kind === 'ask' && !now.proposal && now.id !== before?.id && !draft.trim() && !holding;
 
+/** What a screen reader hears when a card that asks the person (a question or a proposal) opens while the chat is open
+ *  (#6266, point 2): the card shows at the end of the chat, and someone in the reply box would not know it is there.
+ *  Null for the same card, a card going away and a done card (it only reports). The chat's first card says nothing:
+ *  Chat.tsx starts `before` at the card the chat opened with. */
+export const cardNews = (before: AskEv | DoneEv | null, now: AskEv | DoneEv | null, t?: (k: string, v?: Record<string, string>) => string): string | null => {
+  if (!now || now.kind !== 'ask' || now.id === before?.id) return null;
+  const tt = t ?? ((k: string, v?: Record<string, string>) => k.replace(/\{(\w+)\}/g, (_, n) => v?.[n] ?? ''));
+  return tt('New question: {text}', { text: foldLineText(now, tt) });
+};
+
 /** The person's messages after the open card while it stays open: an Explain click, a question the agent only answers (`wait`), a
  *  question the agent only answered on a done card. Then the open card folds to one line at the end of the chat, so the
  *  message and the agent's answer show right above it and the person sees at once that it went out (docs/cards.md
