@@ -18,6 +18,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { clip } from '../web/imagerefs.ts';
 import { retryAfterMs } from './turnfailure.ts';
+import { setAside } from './setaside.ts';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
@@ -120,13 +121,22 @@ export function chatUrl(base: string): string {
 // ---- session ----
 
 export function loadSession(file: string, id: string): Session {
+  let raw: string;
   try {
-    const s = JSON.parse(fs.readFileSync(file, 'utf8')) as Session;
-    if (s && Array.isArray(s.messages)) return { id: s.id || id, messages: repair(s.messages), updatedAt: s.updatedAt ?? 0 };
-  } catch {
-    /* a new session */
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
+    return { id, messages: [], updatedAt: 0 };
   }
-  return { id, messages: [], updatedAt: 0 };
+  try {
+    const s = JSON.parse(raw) as Session;
+    if (s && typeof s === 'object' && Array.isArray(s.messages)) return { id: s.id || id, messages: repair(s.messages), updatedAt: s.updatedAt ?? 0 };
+    throw new SyntaxError('not a session');
+  } catch (e) {
+    // A damaged session is kept for repair; the next save must not overwrite it with an empty one.
+    setAside(file, e);
+    return { id, messages: [], updatedAt: 0 };
+  }
 }
 
 export function saveSession(file: string, s: Session) {

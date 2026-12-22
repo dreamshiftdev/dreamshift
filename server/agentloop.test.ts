@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, complete, loadSession, saveSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_LOOP_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { until } from './testuntil.ts';
@@ -150,6 +150,20 @@ test('resume: the next turn has the conversation; a cut-off tool call gets a res
   // repair keeps answered calls as they are.
   const ok: Msg[] = [{ role: 'assistant', content: null, tool_calls: [{ id: 'a', type: 'function', function: { name: 'Read', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 'a', content: 'x' }];
   assert.deepEqual(repair(ok), ok);
+});
+
+test('a damaged session file is kept aside, not overwritten by the next save', () => {
+  const file = path.join(dir, 'damaged.json');
+  const raw = '{"id":"loop-d","messages":[';
+  fs.writeFileSync(file, raw);
+  const s = loadSession(file, 'loop-d');
+  assert.deepEqual(s.messages, []);
+  const kept = fs.readdirSync(dir).filter((n) => n.startsWith('damaged.json.broken-'));
+  assert.equal(kept.length, 1);
+  assert.equal(fs.readFileSync(path.join(dir, kept[0]), 'utf8'), raw);
+  saveSession(file, { ...s, messages: [{ role: 'user', content: 'again' }] });
+  assert.equal(loadSession(file, 'loop-d').messages.length, 1);
+  assert.equal(fs.existsSync(path.join(dir, kept[0])), true, 'the broken copy stays for repair');
 });
 
 test('a failed tool goes back to the model as an error and the turn goes on', async () => {
