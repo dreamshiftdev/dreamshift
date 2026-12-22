@@ -205,9 +205,10 @@ Every card that asks the person something has the decision stack's look (web `we
   stays below and writes to the same value ("Field 2 of 2 · Code from the SMS"), so a form can also be answered in one
   prompt; it points at the first empty field when the card comes in. The first empty field takes the focus when the
   card comes in, but only while the person is not typing somewhere else (`isTyping`), so a card never steals keys. ↵ in a
-  one-line field keeps the value and moves on; a long field takes ↵ as a new line (⌘↵ sends). Without options the
-  card sends after the last field (and with its Send row, ⌘↵); with options a pick sends the values along, also the
-  text still in the reply box for the field.
+  one-line field keeps the value and goes to the next field; a long field takes ↵ as a new line (⌘↵ sends). Without
+  options the card sends after the last field (and with its Send row, ⌘↵); with options a pick sends the values along.
+  Either way the text typed in the reply box for a field goes with it. A message that was in the reply box before the
+  form came in is no field's value: it stays there (web, `takeFieldDraft` in `web/cardtarget.ts`).
 
 ## 1. The dock
 

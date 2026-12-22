@@ -15,6 +15,9 @@ export type CardTarget = {
   card: string;
   /** A form's field the text goes to (CardFields in Dock.tsx). */
   field?: number;
+  /** What the reply box held when the form first pointed it at a field: the person's own message, never a field's value
+   *  (`takeFieldDraft`). Set here, not by the card; undefined until the reply box is there. */
+  had?: string;
   /** Sends the typed text; false keeps the text in the box (the card shows why); "message": the card takes nothing, the
    *  text goes out as a plain message (a done card's question or instructions with no step ticked). */
   send: (text: string) => Promise<boolean | "message">;
@@ -32,6 +35,12 @@ function emit(task: string) {
 /** Points the reply box of `t.task` at a card and focuses it (`focus: false`: only points it, a card that just came in
  *  must not take the box). */
 export function setCardTarget(t: CardTarget, opts?: { focus?: boolean }) {
+  if (t.field !== undefined && t.had === undefined) {
+    // The form's next field keeps what is known: the message was there before the form, not before this field.
+    const prev = targets.get(t.task);
+    const same = prev?.card === t.card && prev.field !== undefined;
+    t.had = same ? prev.had : drafts.get(t.task)?.get().trim();
+  }
   targets.set(t.task, t);
   emit(t.task);
   if (opts?.focus !== false) drafts.get(t.task)?.focus();
@@ -65,6 +74,9 @@ export function useCardTarget(task: string): CardTarget | null {
 /** The chat's reply box registers here, so a card can take the typed text with a pick (and empty the box). */
 export function registerDraft(task: string, box: DraftBox) {
   drafts.set(task, box);
+  // A chat opened with a saved draft and an open form: the card points the box before the box is there.
+  const t = targets.get(task);
+  if (t?.field !== undefined && t.had === undefined) t.had = box.get().trim();
   return () => {
     if (drafts.get(task) === box) drafts.delete(task);
   };
@@ -77,6 +89,18 @@ export function takeTargetDraft(task: string): string {
   const text = box?.get().trim() ?? "";
   if (text) box?.clear();
   return text;
+}
+
+/** The value typed in the reply box for a form's field, which goes with the form when it is sent or moves on. Empties
+ *  the box. Null when the box holds nothing for the field; a message that was there before the form stays in the box. */
+export function takeFieldDraft(task: string, card: string): { field: number; text: string } | null {
+  const t = targets.get(task);
+  if (t?.card !== card || t.field === undefined) return null;
+  const box = drafts.get(task);
+  const text = box?.get().trim() ?? "";
+  if (!text || text === t.had) return null;
+  box!.clear();
+  return { field: t.field, text };
 }
 
 /** A pick that failed gives its note back to the reply box, so nothing typed is lost. */
