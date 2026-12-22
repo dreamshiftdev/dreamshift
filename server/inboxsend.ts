@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
 import { clip } from '../web/imagerefs.ts';
 import { setAside } from './setaside.ts';
-import { findThread, markSent, readInbox, updateThread, type InboxThread } from './inbox.ts';
+import { findThread, markSent, readInbox, snoozeSession, updateThread, type InboxThread } from './inbox.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { cleanRemind, cleanSendAt, cleanZone, dueSends, followUpStep, pruneItems, remindAt, tooLate, undoSecondsOf, type FollowUp, type OutBody, type OutData, type OutItem, type UndoSeconds } from '../web/sendlater.ts';
 
@@ -202,6 +202,8 @@ function holdThread(person: string | null, item: OutItem, t: InboxThread) {
   const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil };
   try {
     const after = updateThread(person, t.id, fields, 'person');
+    // Snooze and the session's reminder are one: holding the reply ends the snooze, so it ends the reminder too.
+    snoozeSession(after);
     // Send later archives in the real mailbox right away (in the background); an undo-window send mirrors once it goes out.
     if (!item.undo) void Promise.resolve(deps?.mirror?.(person, before, after)).catch(() => {});
   } catch (e) {
@@ -233,6 +235,8 @@ async function giveBack(person: string | null, item: OutItem, error?: string) {
     // A send that failed shows as the conversation's failed draft ("Not sent: …"), as after a Send that failed.
     // A send interrupted by a restart still has its draft in "sending": mark that failed with the outbox's error.
     if (error && (fields.draft !== undefined || wasSending)) after = markSent(person, t.id, { error });
+    // Give the snooze back with its session reminder (cancel), or clear it together with the snooze (failure).
+    snoozeSession(after);
     if ((!item.undo || error) && before.state === 'done' && after.state !== 'done') void Promise.resolve(deps?.mirror?.(person, before, after)).catch(() => {});
   } catch (e) {
     console.error(`[inbox-out] give back ${item.id}: ${(e as Error).message}`);
@@ -403,6 +407,8 @@ export async function settleFollowUps(person: string | null, now = clock()): Pro
     const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil };
     try {
       const after = updateThread(person, t.id, { state: t.state === 'done' || t.state === 'fyi' || t.state === 'handled' ? 'needs' : t.state, unread: true, snoozeUntil: null }, 'person');
+      // The conversation came back now: its old snooze reminder must not fire again later.
+      snoozeSession(after);
       await deps?.mirror?.(person, before, after);
     } catch (e) {
       console.error(`[inbox-out] remind ${f.thread}: ${(e as Error).message}`);
