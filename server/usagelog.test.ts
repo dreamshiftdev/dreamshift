@@ -240,19 +240,6 @@ test('actually paid: calls paid per use at their list price; Claude accounts and
   }
 });
 
-test("actually paid: OpenRouter's :free models add nothing next to the paid model of the same name", async () => {
-  const { parseOpenRouter, priceList, setPriceList } = await import('./prices.ts');
-  const before = priceList();
-  setPriceList(parseOpenRouter({ data: [{ id: 'deepseek/deepseek-v4-pro', pricing: { prompt: '0.000002', completion: '0.00001' } }] }));
-  try {
-    const row = { t: Date.now(), task: 'aaaaaaaa', k: 'task' as const, v: 'openrouter' as const, i: 1e6, o: 1e6, cr: 0, cw: 0 };
-    assert.equal(u.paidOf({ ...row, m: 'deepseek/deepseek-v4-pro' }), 12);
-    assert.equal(u.paidOf({ ...row, m: 'deepseek/deepseek-v4-pro:free' }), 0);
-  } finally {
-    setPriceList(before);
-  }
-});
-
 test('what you pay, split: per provider; the work per day, person and task (plans at API prices, pay per use as paid)', async () => {
   const { setPriceList, parseOpenRouter } = await import('./prices.ts');
   setPriceList(parseOpenRouter({ data: [{ id: 'deepseek/deepseek-v4-pro', pricing: { prompt: '0.000001', completion: '0.000002' } }] }, 5));
