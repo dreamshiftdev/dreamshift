@@ -15,6 +15,7 @@ import type { Task } from './store.ts';
 import { kitText } from './kit.ts';
 import { clip } from '../web/imagerefs.ts';
 import { checkHelperHeaders } from './mcpproxy.ts';
+import { allTools } from '../kit/lib/toolpages.mjs';
 // Sealed connectors link their requests to a key request on the person's devices (its hooks register on import).
 import './connseal.ts';
 import { type Account, type Cred, type Grant, type Mode, accessOf, getGrant, accountLabel, accountOfConnector, allAccountsOf, activeGrant, endForTask, logCall, onGrantChange, pendingGrant, request, revokeGrant, takeRestarted, waitFor } from './vault.ts';
@@ -141,9 +142,16 @@ setTimeout(() => {
  *  list, while it can still answer them itself. */
 export async function primeTools(personId: string, connector: string): Promise<void> {
   await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } } });
-  const r = await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-list', method: 'tools/list' });
-  const tools = (r.result as { tools?: Tool[] } | undefined)?.tools;
-  if (tools) toolLists.set(`${personId}/${connector}`, tools);
+  await listTools(personId, connector, 'prime-list');
+}
+
+/** The connector's tools, every page in one answer: which tools only read must be known for all of them, or a read-only
+ *  tool of a later page asks the person for writing. A list that broke off is answered but not remembered. */
+async function listTools(personId: string, connector: string, id: Msg['id'], params?: Msg['params']): Promise<Msg & { result?: { tools?: Tool[] }; error?: unknown }> {
+  const { answer, whole } = await allTools((cursor?: string) => toGateway(personId, connector, { jsonrpc: '2.0', id, method: 'tools/list', ...(cursor === undefined ? params && { params } : { params: { ...params, cursor } }) }));
+  const list = answer as Msg & { result?: { tools?: Tool[] }; error?: unknown };
+  if (whole) toolLists.set(`${personId}/${connector}`, list.result!.tools!);
+  return list;
 }
 
 async function toGateway(personId: string, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string; cred?: Cred }): Promise<Msg & { result?: unknown; error?: unknown }> {
@@ -245,19 +253,10 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
   connector = v.connector;
   const listKey = `${personId}/${connector}`;
   try {
-    if (msg.method !== 'tools/call') {
-      const r = await toGateway(personId, connector, msg);
-      const tools = (r.result as { tools?: Tool[] } | undefined)?.tools;
-      if (msg.method === 'tools/list' && tools) toolLists.set(listKey, tools);
-      return r;
-    }
+    if (msg.method === 'tools/list' && (msg.params?.cursor ?? null) === null) return await listTools(personId, connector, msg.id, msg.params);
+    if (msg.method !== 'tools/call') return await toGateway(personId, connector, msg);
     const tool = String(msg.params?.name ?? '');
-    let list = toolLists.get(listKey);
-    if (!list) {
-      const r = await toGateway(personId, connector, { jsonrpc: '2.0', id: 'list', method: 'tools/list' });
-      list = (r.result as { tools?: Tool[] } | undefined)?.tools ?? [];
-      toolLists.set(listKey, list);
-    }
+    const list = toolLists.get(listKey) ?? (await listTools(personId, connector, 'list')).result?.tools ?? [];
     const mode = toolMode(account, tool, list.find((t) => t.name === tool)?.annotations?.readOnlyHint === true);
     if (mode === 'write' && !account.write) {
       return toolError(msg.id, `${tool} changes data in ${accountLabel(account)}, which may only be read (writing was not allowed when it was added on the phone). Use read-only tools, or ask the person to add the account again on the phone with writing on.`);

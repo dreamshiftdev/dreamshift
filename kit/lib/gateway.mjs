@@ -30,6 +30,7 @@ import { defOf, exportCred } from './credseal.mjs'
 import { getSecret } from './secrets.mjs'
 import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
 import tokenretry from './tokenretry.cjs'
+import { allTools } from './toolpages.mjs'
 
 const { retryToken, tokenFailure } = tokenretry
 
@@ -734,11 +735,23 @@ export async function renewKept(store, name, l, ms = 30_000) {
   if (!readCache(store, name)?.tools) return
   let tools = null
   try {
-    const r = await l.call('tools/list', undefined, ms)
-    if (Array.isArray(r?.result?.tools)) tools = r.result.tools
+    const { answer, whole } = await allTools(cursor => l.call('tools/list', cursor === undefined ? undefined : { cursor }, ms))
+    if (whole) tools = answer.result.tools
   } catch {}
-  const { tools: _old, at: _at, ...rest } = readCache(store, name) ?? {}
+  const { tools: _old, at: _at, next: _next, ...rest } = readCache(store, name) ?? {}
   writeCache(store, name, tools ? { ...rest, tools, at: Date.now() } : rest)
+}
+
+/**
+ * Keeps one page of a connector's tool list. A first page starts the kept list again; the page after it (asked for with
+ * the cursor the kept list ends on, `next`) joins it, so the kept list is whole once a client read every page.
+ */
+function keepTools(store, name, cursor, page) {
+  const { tools = [], at: _at, next, ...rest } = readCache(store, name) ?? {}
+  const more = cursor !== undefined && cursor !== null
+  if (more && cursor !== next) return
+  const { nextCursor } = page
+  writeCache(store, name, { ...rest, tools: more ? [...tools, ...page.tools.filter(t => !tools.some(k => k.name === t.name))] : page.tools, at: Date.now(), ...(nextCursor === undefined || nextCursor === null || nextCursor === cursor ? {} : { next: nextCursor }) })
 }
 
 /** A local process's notifications: a changed list goes to every open stream of the connector, after the kept tool list
@@ -780,7 +793,8 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
     if (!grant) {
       if (!FREE.has(m.method)) return rpcError(m.id, `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Dreamshift asks when a chat calls it).`)
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} }
-      if (cache?.[m.method === 'initialize' ? 'init' : 'tools']) {
+      // A kept list with pages missing answers nobody: the server itself does, page by page.
+      if (m.method === 'initialize' ? cache?.init : cache?.tools && cache.next === undefined) {
         if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } }
         return { jsonrpc: '2.0', id: m.id, result: { tools: cache.tools } }
       }
@@ -807,7 +821,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
     }
     const r = await slot.l.handle(m)
     if (m.method === 'initialize' && r?.result) writeCache(store, name, { ...(readCache(store, name) ?? {}), init: r.result })
-    if (m.method === 'tools/list' && r?.result?.tools && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
+    if (m.method === 'tools/list' && Array.isArray(r?.result?.tools)) keepTools(store, name, m.params?.cursor, r.result)
     return r
   }
   const answers = (await Promise.all(list.map(answer))).filter(Boolean)
@@ -928,16 +942,15 @@ function keepFree(store, name, body, text) {
   } catch {
     return
   }
-  if (Array.isArray(msg) || (msg?.method !== 'initialize' && msg?.method !== 'tools/list') || msg.params?.cursor) return
+  if (Array.isArray(msg) || (msg?.method !== 'initialize' && msg?.method !== 'tools/list')) return
   let ans = null
   const t = text.trim()
   try {
     ans = t.startsWith('{') ? JSON.parse(t) : JSON.parse(t.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).find(Boolean) ?? 'null')
   } catch {}
   if (!ans?.result) return
-  const cache = readCache(store, name) ?? {}
-  if (msg.method === 'initialize') writeCache(store, name, { ...cache, init: ans.result })
-  else if (Array.isArray(ans.result.tools)) writeCache(store, name, { ...cache, tools: ans.result.tools, at: Date.now() })
+  if (msg.method === 'initialize') writeCache(store, name, { ...(readCache(store, name) ?? {}), init: ans.result })
+  else if (Array.isArray(ans.result.tools)) keepTools(store, name, msg.params?.cursor, ans.result)
 }
 
 /** For a connector at "Asks you" without an approval: the refusal of every message that is not initialize, ping,

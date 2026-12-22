@@ -30,6 +30,7 @@ import { realPointerUse, realPointerRefusal, withPanelNote, PANEL_NOTE } from '.
 import { userName } from './settings.ts';
 import { DEFAULT_SERVICE, findSecret } from './secrets.ts';
 import { APP_TOKEN_KEY, loadToken } from '../kit/lib/github.mjs';
+import { allTools } from '../kit/lib/toolpages.mjs';
 import { placeholders } from '../kit/lib/util.mjs';
 import { homeConfig, homeData } from './datahome.ts';
 
@@ -579,6 +580,10 @@ async function request(key: string, cacheKey: string, name: string, cfg: Cfg, cw
   return request(key, cacheKey, name, cfg, cwd, m, signal, true);
 }
 
+/** A list with pages after it. It is never kept: its cursor belongs to the server's current run, and a later session
+ *  that asked for the next page with it would get an error. */
+const hasMore = (list: unknown) => ((list as { nextCursor?: unknown } | null)?.nextCursor ?? null) !== null;
+
 async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req, signal?: AbortSignal): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
   if (m.method === 'ping') return { result: {} };
   const entries = await ensureCache();
@@ -599,10 +604,13 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
     if (macOs(cfg)) init = { ...init, instructions: `${init.instructions ?? ''}\n\nDreamshift: ${PANEL_NOTE}`.trim() };
     return { result: { protocolVersion: (m.params?.protocolVersion as string) ?? '2025-06-18', ...init, ...(init.instructions ? {} : { instructions: undefined }) } };
   }
-  const isList = m.method.endsWith('/list') && !m.params?.cursor;
-  if (isList && fresh(cached) && cached!.lists[m.method]) return { result: cached!.lists[m.method] };
-  const result = await request(key, cacheKey, name, cfg, cwd, m, signal);
-  if (isList) {
+  const isList = m.method.endsWith('/list') && (m.params?.cursor === undefined || m.params.cursor === null);
+  const kept = isList && fresh(cached) ? cached!.lists[m.method] : undefined;
+  if (kept && !hasMore(kept)) return { result: kept };
+  const ask = async (cursor?: string) => ({ result: (await request(key, cacheKey, name, cfg, cwd, cursor === undefined ? m : { ...m, params: { ...m.params, cursor } }, signal)) as unknown });
+  // Tools: every page in one answer (some engines read only the first). Other lists go on page by page.
+  const { answer: { result }, whole } = isList && m.method === 'tools/list' ? await allTools(ask) : { answer: await ask(), whole: true };
+  if (isList && whole && !hasMore(result)) {
     const entry = currentEntry(entries, cacheKey);
     // The same list again (the common case) changes nothing on disk: no rewrite of the whole file.
     if (JSON.stringify(entry.lists[m.method]) !== JSON.stringify(result)) {

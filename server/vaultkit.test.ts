@@ -8,8 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 
-type Seen = { url: string; headers: http.IncomingHttpHeaders; body: { method?: string; params?: { name?: string } } };
+type Seen = { url: string; headers: http.IncomingHttpHeaders; body: { method?: string; params?: { name?: string; cursor?: string } } };
 const seen: Seen[] = [];
+let listFails = false;
 const gw = http.createServer((req, res) => {
   const chunks: Buffer[] = [];
   req.on('data', (c) => chunks.push(c));
@@ -17,9 +18,12 @@ const gw = http.createServer((req, res) => {
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
     seen.push({ url: req.url ?? '', headers: req.headers, body });
     const result =
-      body.method === 'tools/list'
+      body.method === 'tools/list' && req.url?.endsWith('/crm')
+        ? body.params?.cursor === 'p2' ? { tools: [{ name: 'get_deal', annotations: { readOnlyHint: true } }] } : { tools: [{ name: 'list_deals', annotations: { readOnlyHint: true } }], nextCursor: 'p2' }
+        : body.method === 'tools/list'
         ? { tools: [{ name: 'list_issues', annotations: { readOnlyHint: true } }, { name: 'close_issue', annotations: {} }] }
         : { content: [{ type: 'text', text: `ran ${body.params?.name}` }] };
+    if (listFails && body.method === 'tools/list') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: 'busy' } }));
     // A remote connector may answer as an event stream: the endpoint reads the data line.
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result })}\n\n`);
@@ -97,6 +101,47 @@ test('read approval runs read-only tools; a write tool asks again, for writing',
   // Its calls are logged for the phone; the task's end ends them.
   assert.equal(v.getGrant(g.id)?.calls?.[0]?.status, 'ok');
   assert.equal(v.endTaskGrants(t.id), 2);
+});
+
+test('a tool list in pages: every tool in one answer, and a read-only tool of any page asks for reading only', async (ctx) => {
+  v.setKitAsk('ann', 'crm', true);
+  ctx.after(() => v.setKitAsk('ann', 'crm', false));
+  const listed = () => seen.filter((s) => s.body.method === 'tools/list').map((s) => s.body.params?.cursor);
+  const mode = async (tool: string, id: number) => {
+    const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+    const [r] = await Promise.all([call(t.id, 'crm', tool, id), answer('ann', t.id, true)]);
+    assert.equal(r.result?.content[0].text, `ran ${tool}`);
+    return v.grantsOf('ann').find((x) => x.taskId === t.id)!.mode;
+  };
+  // Before any session listed the tools (the service just started): the call reads the whole list itself.
+  seen.length = 0;
+  assert.equal(await mode('get_deal', 1), 'read');
+  assert.deepEqual(listed(), [undefined, 'p2']);
+  // A session lists them, page by page when it gets a cursor.
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+  const names: string[] = [];
+  for (let cursor: string | undefined, id = 2; ; id++) {
+    const r = (await handleVaultMcp(t.id, 'crm', { jsonrpc: '2.0', id, method: 'tools/list', ...(cursor ? { params: { cursor } } : {}) })) as { id: number; result: { tools: { name: string }[]; nextCursor?: string } };
+    assert.equal(r.id, id);
+    names.push(...r.result.tools.map((x) => x.name));
+    cursor = r.result.nextCursor;
+    if (!cursor) break;
+  }
+  assert.deepEqual(names, ['list_deals', 'get_deal']);
+  assert.equal(await mode('list_deals', 8), 'read');
+  assert.equal(await mode('get_deal', 9), 'read');
+});
+
+test('a tool list that failed is not remembered as empty: the next call of a read-only tool asks for reading only', async (ctx) => {
+  v.setKitAsk('ann', 'late', true);
+  ctx.after(() => ((listFails = false), v.setKitAsk('ann', 'late', false)));
+  const modes: string[] = [];
+  for (listFails = true; modes.length < 2; listFails = false) {
+    const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+    await Promise.all([call(t.id, 'late', 'list_issues'), answer('ann', t.id, true)]);
+    modes.push(v.grantsOf('ann').find((x) => x.taskId === t.id)!.mode);
+  }
+  assert.deepEqual(modes, ['write', 'read']);
 });
 
 test('another level takes it from tasks at once', async () => {

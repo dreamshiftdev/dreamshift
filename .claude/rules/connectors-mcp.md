@@ -10,12 +10,17 @@ paths:
   - "server/oauthcallback.ts"
   - "server/gatewayroute.ts"
   - "kit/lib/gateway.mjs"
+  - "kit/lib/toolpages.mjs"
+  - "kit/test/toolpages.test.mjs"
   - "kit/test/gateway-key.test.mjs"
   - "kit/test/gateway-listchanged.test.mjs"
   - "server/mcpproxylistchanged.test.ts"
+  - "server/mcppages.test.ts"
 ---
 
 The proxy cache lifetime belongs to the lists too. Opening a connection must not extend it. A new cache period starts with empty lists, and a malformed entry is a cache miss. Cache keys exclude rotating auth header values and token-renewal timestamps (while upstream connection keys still include them), `pruneCache` keeps only the newest hashed entry per connector prefix, and `mcp-cache.json` loads and saves asynchronously (parsing oversized legacy files off the main thread). Tests in `server/mcpproxy.test.ts`.
+
+A connector's `tools/list` may come in pages (`nextCursor`). `allTools` (`kit/lib/toolpages.mjs`) reads all of them, and `mcpproxy.ts` answers and keeps the whole list without a cursor: the own loop and `connectors.call_tool` ask once. A list that broke off on a later page answers with the tools read so far and is not kept, and no list is ever kept with a cursor in it (it belongs to the server's current run). Prompts and resources go on page by page. Tests `kit/test/toolpages.test.mjs`, `server/mcppages.test.ts`.
 
 A remote connector that answers 404 for the shared connection's session (it restarted or expired it) gets a new connection and the request once more (`request` in `mcpproxy.ts`, test `server/mcpproxysession.test.ts`).
 
