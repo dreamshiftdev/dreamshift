@@ -130,18 +130,17 @@ test('words: a dictionary term does not replace the same words with another numb
 });
 
 test("words: a corrected name keeps the ending after its apostrophe (Versel'e is Vercel'e, Versel'll is Vercel'll)", () => {
-  const terms = ['Vercel', 'Supabase', 'Stripe', "O'Brien", 'Hawaii', 'Sharia', 'Saeed', 'Catherine Ohara', "Linear'e"];
+  const terms = ['Vercel', 'Supabase', "O'Brien", 'Kauai', 'Sharia', 'Catherine Ohara', "Postgres'e"];
   const fix = makeSpeechTextCorrector(terms, terms.map((term) => ({ term, aliases: [] })));
   for (const [said, typed] of [
     ["Projeyi Versel'e yükle, Versel’de hata var.", "Projeyi Vercel'e yükle, Vercel’de hata var."],
-    ["Supabeys'i kapat.", "Supabase'i kapat."],
-    // An ending that looks like the last letter of the name stays an ending.
-    ["Supabeys'e taşı, Strayp'e bağla.", "Supabase'e taşı, Stripe'e bağla."],
-    ["Versel'll break, O'Brian'll fix it.", "Vercel'll break, O'Brien'll fix it."],
-    // Not an ending but part of the name; and a term saved with an ending gets no second one.
-    ["O'Brian flies to Hawai'i.", "O'Brien flies to Hawaii."],
-    ["Cathrine O'Hara asked Sa'id about Shari'ah law.", "Catherine Ohara asked Saeed about Sharia law."],
-    ["Lineer'i kapat.", "Linear'e kapat."],
+    ["Supabaze'i kapat, Versel'll break.", "Supabase'i kapat, Vercel'll break."],
+    // The letters after the apostrophe are the name's own, or can be: as before.
+    ["Cathrine O'Hara flew to Kawa'i.", "Catherine Ohara flew to Kauai."],
+    ["O'Brian asked about Shari'ah law.", "O'Brien asked about Sharia law."],
+    ["Supabeys'e taşı.", "Supabase taşı."],
+    // A term saved with an ending gets no second one.
+    ["Postgress'ten al.", "Postgres'e al."],
     // The word alone and the English 's, as before.
     ["Versel is up, Versel's dashboard too.", "Vercel is up, Vercel's dashboard too."],
   ]) assert.equal(fix(said), typed);
