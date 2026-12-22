@@ -83,7 +83,7 @@ import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
 import { cardTarget, clearCardTarget, registerDraft, useCardTarget } from "./cardtarget.ts";
-import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, isQuotable, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
+import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, selButtonAt, selectionBox, isQuotable, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
@@ -2074,6 +2074,34 @@ export const Chat = memo(function Chat(props: {
   }, [task.id]);
   const composingRef = useRef(props.composing);
   composingRef.current = props.composing;
+  const quoteSelectionRef = useRef<() => boolean>(() => false);
+  const colRef = useRef<HTMLDivElement>(null);
+  // Text selected in one message: a small "Quote" button above it (mouse and touch; ⌘L does the same by keyboard).
+  const [selBtn, setSelBtn] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      const sel = window.getSelection();
+      const col = colRef.current;
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !col) return setSelBtn(null);
+      const box = selectionBox(sel, scrollRef.current, quotableRef.current);
+      if (!box) return setSelBtn(null);
+      const c = col.getBoundingClientRect();
+      setSelBtn(selButtonAt(box, c));
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(place);
+    };
+    document.addEventListener("selectionchange", later);
+    const scroller = scrollRef.current;
+    scroller?.addEventListener("scroll", later, { passive: true });
+    return () => {
+      document.removeEventListener("selectionchange", later);
+      scroller?.removeEventListener("scroll", later);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [task.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // ⌘L (Ctrl+L) and ⌘K: reply quoting only the text selected in one message of this chat, not the message's start
   // (like Conductor's "Add to chat"). Without such a selection the key is left alone.
   useEffect(() => {
@@ -2092,6 +2120,7 @@ export const Chat = memo(function Chat(props: {
       requestAnimationFrame(() => composerRef.current?.focus());
       return true;
     };
+    quoteSelectionRef.current = quoteSelection;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l" && quoteSelection()) e.preventDefault();
     };
@@ -3374,7 +3403,23 @@ export const Chat = memo(function Chat(props: {
       {!embedded && (typeof props.top === "function" ? props.top() : props.top)}
 
       <div className="chat-row">
-      <div className="chat-col">
+      <div className="chat-col" ref={colRef}>
+      {selBtn && (
+        <Button
+          size="sm"
+          className="sel-quote"
+          icon={<I.reply />}
+          style={{ left: selBtn.x, top: selBtn.y }}
+          // Keep the selection: a mousedown on a button would clear it before the click.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            if (quoteSelectionRef.current()) setSelBtn(null);
+          }}
+          tip={tr("Reply quoting the selected text · ⌘L")}
+        >
+          {tr("Quote")}
+        </Button>
+      )}
       {finding && (
         <ChatFind
           scrollRef={scrollRef}

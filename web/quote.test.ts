@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { excerptOf, splitQuote, withQuote, sourceOf, whoOf, isQuotable, QUOTE_CHARS } from "./quote.ts";
+import { excerptOf, splitQuote, withQuote, sourceOf, whoOf, isQuotable, selButtonAt, QUOTE_CHARS } from "./quote.ts";
 
 const cases = JSON.parse(fs.readFileSync(new URL("./quote.cases.json", import.meta.url), "utf8"));
 
@@ -71,4 +71,14 @@ test("isQuotable: the person's and the agent's messages, not the orchestrator's 
   const user = (by: string) => ({ id: by, kind: "user", by, text: "Yes, add the test and run the whole suite." });
   assert.deepEqual(["person", "orchestrator", "system"].filter((by) => isQuotable(user(by), new Set())), ["person"]);
   assert.equal(isQuotable({ id: "a", kind: "assistant", text: "Added the test." }, new Set()), true);
+});
+
+test("selButtonAt: centred above the selection, below it at the top, inside the column", () => {
+  const col = { left: 100, top: 50, width: 400 };
+  assert.deepEqual(selButtonAt({ left: 200, right: 300, top: 200, bottom: 220 }, col), { x: 150, y: 112 });
+  // No room above: below the selection.
+  assert.deepEqual(selButtonAt({ left: 200, right: 300, top: 60, bottom: 80 }, col), { x: 150, y: 36 });
+  // At the column's left and right edges the button stays whole.
+  assert.equal(selButtonAt({ left: 100, right: 102, top: 200, bottom: 220 }, col).x, 48);
+  assert.equal(selButtonAt({ left: 498, right: 500, top: 200, bottom: 220 }, col).x, 352);
 });

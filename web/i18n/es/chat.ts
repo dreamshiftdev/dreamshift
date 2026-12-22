@@ -173,6 +173,8 @@ export const ES_CHAT: Record<string, string> = {
   "The agent is working: rewind stops it first.": "El agente está trabajando: rebobinar lo detiene primero.",
   "No message to reply to yet": "Aún no hay ningún mensaje al que responder",
   "Select text in one message first": "Selecciona primero texto en un mensaje",
+  "Quote": "Citar",
+  "Reply quoting the selected text · ⌘L": "Responder citando el texto seleccionado · ⌘L",
   "That message is no longer in this chat": "Ese mensaje ya no está en este chat",
   "1 new message": "1 mensaje nuevo",
   "{n} new messages": "{n} mensajes nuevos",

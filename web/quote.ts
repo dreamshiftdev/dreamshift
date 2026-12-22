@@ -124,3 +124,30 @@ export const QUOTE_MSG = "taskdesk:quote";
 
 /** Esc in the open reply box: App asks the chat to drop its quote first (the event is cancelled when it did). */
 export const DROP_QUOTE = "taskdesk:drop-quote";
+
+/** Where the selection's "Quote" button goes inside the chat column: centred above the selected text, below it when
+ *  there is no room above, never past the column's sides. Boxes are viewport rects (getBoundingClientRect). */
+export function selButtonAt(
+  sel: { left: number; right: number; top: number; bottom: number },
+  col: { left: number; top: number; width: number },
+): { x: number; y: number } {
+  const HALF = 44;
+  const x = Math.min(Math.max((sel.left + sel.right) / 2 - col.left, HALF + 4), Math.max(HALF + 4, col.width - HALF - 4));
+  const above = sel.top - col.top - 38;
+  return { x, y: above >= 4 ? above : sel.bottom - col.top + 6 };
+}
+
+/** The viewport box of text selected inside one quotable message of the chat (`[data-ev]` under `scroller`), or null
+ *  when the selection is empty, spans messages, lies outside the chat or out of its visible part. */
+export function selectionBox(sel: Selection, scroller: HTMLElement | null, quotable: { id: string }[]): { left: number; right: number; top: number; bottom: number } | null {
+  if (!scroller || sel.isCollapsed || !sel.rangeCount || !excerptOf(sel.toString())) return null;
+  const evOf = (n: Node | null) => (n ? (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>("[data-ev]") ?? null : null);
+  const a = evOf(sel.anchorNode);
+  if (!a || a !== evOf(sel.focusNode) || !scroller.contains(a) || !quotable.some((e) => e.id === a.dataset.ev)) return null;
+  const box = sel.getRangeAt(0).getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  if (!box.width && !box.height) return null;
+  if (box.bottom < view.top || box.top > view.bottom) return null;
+  // Partly scrolled out: the button stays next to the visible part.
+  return { left: box.left, right: box.right, top: Math.max(box.top, view.top), bottom: Math.min(box.bottom, view.bottom) };
+}
