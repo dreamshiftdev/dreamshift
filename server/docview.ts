@@ -1064,18 +1064,25 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   const master = masterPart ? load(masterPart) : undefined;
   const themePart = master ? [...master.rels.values()].find((r) => r.type.endsWith('/theme'))?.target : undefined;
   const t = themeColors(zip, themePart);
-  const scheme: Record<string, string> = { lt1: t[0]!, dk1: t[1]!, lt2: t[2]!, dk2: t[3]!, accent1: t[4]!, accent2: t[5]!, accent3: t[6]!, accent4: t[7]!, accent5: t[8]!, accent6: t[9]!, hlink: t[10]!, folHlink: t[11]! };
-  scheme.tx1 = scheme.dk1!;
-  scheme.bg1 = scheme.lt1!;
-  scheme.tx2 = scheme.dk2!;
-  scheme.bg2 = scheme.lt2!;
+  const raw: Record<string, string> = { lt1: t[0]!, dk1: t[1]!, lt2: t[2]!, dk2: t[3]!, accent1: t[4]!, accent2: t[5]!, accent3: t[6]!, accent4: t[7]!, accent5: t[8]!, accent6: t[9]!, hlink: t[10]!, folHlink: t[11]! };
+  // Master clrMap and layout/slide clrMapOvr remap logical names (bg1, tx1, accents) to theme slots (dark themes swap bg1→dk1, tx1→lt1).
+  const activeMap =
+    child(find(slide.tree, 'clrMapOvr'), 'overrideClrMapping') ??
+    child(find(layout?.tree, 'clrMapOvr'), 'overrideClrMapping') ??
+    find(master?.tree, 'clrMap');
+  const scheme: Record<string, string> = { ...raw };
+  const defaults: Record<string, string> = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2', accent1: 'accent1', accent2: 'accent2', accent3: 'accent3', accent4: 'accent4', accent5: 'accent5', accent6: 'accent6', hlink: 'hlink', folHlink: 'folHlink' };
+  for (const [k, def] of Object.entries(defaults)) {
+    const slot = activeMap?.attrs[k] ?? def;
+    scheme[k] = Object.hasOwn(raw, slot) ? raw[slot]! : raw[def]!;
+  }
   const color = (n: XmlNode | undefined): string | undefined => {
     const f = n && (n.name === 'solidFill' ? n : child(n, 'solidFill'));
     if (!f) return undefined;
     const s = child(f, 'srgbClr');
-    if (s?.attrs.val) return withMods(`#${s.attrs.val}`, s) || undefined;
+    if (s?.attrs.val) return hex6(withMods(`#${s.attrs.val}`, s));
     const sc = child(f, 'schemeClr');
-    if (sc?.attrs.val && scheme[sc.attrs.val]) return withMods(scheme[sc.attrs.val]!, sc) || undefined;
+    if (sc?.attrs.val && Object.hasOwn(scheme, sc.attrs.val) && scheme[sc.attrs.val]) return hex6(withMods(scheme[sc.attrs.val]!, sc));
     return undefined;
   };
   // The theme's fonts: headings (major) and body (minor).
@@ -1256,8 +1263,37 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     }
     return h;
   };
-  const bgOf = (tree: XmlNode | undefined) => color(find(find(tree, 'bg'), 'bgPr'));
-  const bg = bgOf(slide.tree) ?? bgOf(layout?.tree) ?? bgOf(master?.tree);
+  const fmtScheme = find(themeTree, 'fmtScheme');
+  const fillStyles = child(fmtScheme, 'fillStyleLst')?.children;
+  const bgFillStyles = child(fmtScheme, 'bgFillStyleLst')?.children;
+  // Slide backgrounds can be an explicit bgPr or a theme bgRef (idx 1..999: fillStyleLst, 1001+: bgFillStyleLst; 0/1000: no fill).
+  // Returns undefined when <p:bg> is absent (inherit from layout/master), or null when <p:bg> explicitly clears / has no solid colour.
+  const bgOf = (tree: XmlNode | undefined): string | null | undefined => {
+    const b = find(tree, 'bg');
+    if (!b) return undefined;
+    const pr = child(b, 'bgPr');
+    if (pr) return color(pr) ?? null;
+    const ref = child(b, 'bgRef');
+    const idx = Number(ref?.attrs.idx);
+    if (!ref || !Number.isInteger(idx) || idx <= 0 || idx === 1000) return null;
+    const base = color({ name: 'solidFill', attrs: {}, text: '', children: ref.children });
+    const list = idx >= 1001 ? bgFillStyles : fillStyles;
+    const style = list?.[idx >= 1001 ? idx - 1001 : idx - 1];
+    if (list && !style) return null;
+    if (style?.name === 'noFill') return null;
+    if (style?.name === 'solidFill') {
+      const ph = child(style, 'schemeClr');
+      if (ph?.attrs.val === 'phClr') return base ? hex6(withMods(base, ph)) ?? base : null;
+      return color(style) ?? base ?? null;
+    }
+    return base ?? null;
+  };
+  let bg: string | null | undefined;
+  for (const tr of [slide.tree, layout?.tree, master?.tree]) {
+    bg = bgOf(tr);
+    if (bg !== undefined) break;
+  }
+  const slideBg = bg ? hex6(bg) : undefined;
   const id = (b: Box) => b;
   // The master's and the layout's own shapes (logos, bars) under the slide's, unless the slide hides them. A layout can
   // hide its master's too (a title layout often does); its own shapes stay.
@@ -1267,7 +1303,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   if (showMaster && master && !hides(find(layout?.tree, 'sldLayout'))) body += walk(find(master.tree, 'spTree'), master.rels, id, false);
   if (showMaster && layout) body += walk(find(layout.tree, 'spTree'), layout.rels, id, false);
   body += walk(find(slide.tree, 'spTree'), slide.rels, id, true);
-  return `<div class="slide" style="${esc(`aspect-ratio:${cx}/${cy}${bg ? `;background:${bg}` : ''};${family(minor)}`)}">${body}</div>`;
+  return `<div class="slide" style="${esc(`aspect-ratio:${cx}/${cy}${slideBg ? `;background:${slideBg}` : ''}${slideBg && hex6(scheme.tx1) ? `;color:${scheme.tx1}` : ''};${family(minor)}`)}">${body}</div>`;
 }
 
 // ---------- the rest ----------
