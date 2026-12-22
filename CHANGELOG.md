@@ -6,6 +6,7 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 - With a side chat open beside the chat, the chat that does not get your shortcuts and typing fades a little, so you see at once where a key lands. A click in a chat gives it the keys.
 - The local browser fills the whole side panel again while a Side chat tab is open next to it, instead of stopping halfway with the rest of the panel black.
+- Slack: after the computer slept or the VPN dropped, the assistant connects again within minutes instead of staying silent while Settings says connected.
 
 ## 0.6.3 (2026-12-20)
 
