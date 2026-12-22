@@ -28,7 +28,7 @@ import { actingPerson } from '../authz.ts';
 import { isMultiplayer, type Person } from '../people.ts';
 import { DATA_DIR } from '../store.ts';
 import { isServer } from '../mode.ts';
-import { GATEWAY_KEY, KEY_NAME, KitError, addInput, gatewayStatus, kitJson, kitText, secretItems, type KitPerson } from '../kit.ts';
+import { GATEWAY_KEY, KEY_NAME, KitError, addInput, gatewayStatus, kitJson, kitText, secretItems, type KitPerson, type SecretItem } from '../kit.ts';
 import { connectorIndex, type Manifest } from '../connectorindex.ts';
 import { githubList, type GithubEntry } from '../connectorgithub.ts';
 import { popularityData, type PopularityLookup } from '../connectorpopularity.ts';
@@ -37,7 +37,7 @@ import { findPick, howOf, type Pick } from '../connectorpicks.ts';
 import { connectPrompt } from '../connectprompt.ts';
 import { NEW_CONNECTOR_NAME } from '../kit.ts';
 import { forgetPersonServers } from '../mcp.ts';
-import { lastLogins, needsYou, onlyWorking, refreshLogins, summarize } from '../logins.ts';
+import { lastLogins, needsYou, onlyWorking, refreshLogins, summarize, type Logins } from '../logins.ts';
 import { startSignin } from './logins.ts';
 import { setKitAsk } from '../vault.ts';
 import { hasDevice } from '../pwstore.ts';
@@ -99,7 +99,10 @@ function inputsOf(w: Who): Promise<Inputs> {
   return run;
 }
 /** The person's connectors changed: the catalog reads their kit again. */
-export const forgetCatalog = (key: string) => void inputs.delete(key);
+export const forgetCatalog = (key: string) => {
+  inputs.delete(key);
+  if (!key) ownLogins = undefined;
+};
 
 // --- Demo (TASKDESK_DEMO=1): made-up entries, in the shape of the real ones ---------------------------------------
 
@@ -238,7 +241,7 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   // account of a connected service needs a name of its own. Without one, the 400's `missing.account` names the
   // accounts it has, so every app's form asks for the name (web, iPhone, Android alike). A connector of exactly this
   // name that waits for the person is finished instead (its sign-in or key).
-  const needs = await needsOf(w);
+  const needs = await needsOf(w, true);
   const working = plan.accounts.filter((n) => !needs.has(n));
   if (account && working.includes(plan.name)) throw new Bad(`You have an account named “${account}” of it already (${plan.name}): pick another name.`);
   if (!account && (working.includes(plan.name) || (plan.accounts.length > 0 && !plan.accounts.includes(plan.name)))) {
@@ -337,12 +340,25 @@ async function catalogOf(w: Who): Promise<{ catalog: Catalog; indexing: boolean;
   return { catalog: inp.rows.catalog, indexing: index.indexing(), ...(inp.warning ? { warning: inp.warning } : {}) };
 }
 
-/** The person's connectors that need them (logins.ts needsYou), from the last read (one person: this computer's kit); none when it cannot be read. */
-async function needsOf(w: Who): Promise<Set<string>> {
-  const l = w.person
-    ? (lastLogins(w.person.id) ?? (await refreshLogins(w.person, { notify: false }).catch(() => null)))
-    : // A computer for one person: the same rule on this computer's kit, read on each request.
-      await Promise.all([gatewayStatus(null), secretItems(null)]).then(([s, k]) => summarize(s, k)).catch(() => null);
+// A computer for one person: the same rule on this computer's kit (logins.ts readKit), kept a minute like the catalog's
+// part and dropped with it (forgetCatalog). Connect reads it fresh: a key removed in a terminal must not keep refusing it.
+let ownLogins: Promise<Logins | null> | undefined;
+const readOwnLogins = () =>
+  Promise.all([gatewayStatus(null), secretItems(null).catch(() => [] as SecretItem[])])
+    .then(([s, k]) => summarize(s, k))
+    .catch(() => null);
+function ownLoginsOf(fresh: boolean): Promise<Logins | null> {
+  if (fresh) return readOwnLogins();
+  if (ownLogins) return ownLogins;
+  const run = (ownLogins = readOwnLogins());
+  void run.then((l) => setTimeout(() => ownLogins === run && (ownLogins = undefined), l ? CACHE_MS : 0).unref());
+  return run;
+}
+
+/** The person's connectors that need them (logins.ts needsYou), from the last read (one person: this computer's kit,
+ *  read now when `fresh`); none when it cannot be read. */
+async function needsOf(w: Who, fresh = false): Promise<Set<string>> {
+  const l = w.person ? (lastLogins(w.person.id) ?? (await refreshLogins(w.person, { notify: false }).catch(() => null))) : await ownLoginsOf(fresh);
   return l ? needsYou(l) : new Set();
 }
 
