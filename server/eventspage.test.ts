@@ -232,3 +232,28 @@ test('a version of another process or a bad one asks for a reload', () => {
     assert.ok('reset' in store.eventsSince(id, bad), bad);
   }
 });
+
+test('eventBefore gives the visible event before one, as a search in getEvents does, without the copy', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const a = say(t.id, 'a');
+  const gone = say(t.id, 'rewound');
+  const s1 = store.addEvent(t.id, { kind: 'status', text: 'Trying again in 30 s (1/3).' });
+  store.patchEvent(t.id, gone.id, { hidden: 'rewound' });
+  const hidden = store.addEvent(t.id, { kind: 'status', text: 'hidden' });
+  store.patchEvent(t.id, hidden.id, { hidden: 'rewound' });
+  const s2 = store.addEvent(t.id, { kind: 'status', text: 'Trying again in 30 s (2/3).' });
+  // An old message written as `by: 'tim'` comes in the current shape, as in getEvents.
+  const old = store.addEvent(t.id, { kind: 'user', text: 'hi', by: 'tim' } as never);
+  const s3 = store.addEvent(t.id, { kind: 'user', text: 'Continue.', by: 'system', mode: 'continue' });
+  const viaCopy = (id: string) => {
+    const list = store.getEvents(t.id);
+    const i = list.findIndex((e) => e.id === id);
+    return i > 0 ? list[i - 1] : undefined;
+  };
+  for (const id of [a.id, gone.id, s1.id, hidden.id, s2.id, old.id, s3.id, 'nosuchevent']) assert.deepEqual(store.eventBefore(t.id, id), viaCopy(id), id);
+  assert.equal(store.eventBefore(t.id, s1.id)?.id, a.id, 'skips the hidden one');
+  assert.equal(store.eventBefore(t.id, s2.id)?.id, s1.id);
+  assert.equal((store.eventBefore(t.id, s3.id) as { by?: string }).by, 'person');
+  assert.equal(store.eventBefore(t.id, a.id), undefined, 'the first has none');
+  assert.equal(store.eventBefore(t.id, hidden.id), undefined, 'a hidden event has none');
+});
