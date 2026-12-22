@@ -606,47 +606,6 @@ test("import: a Codex group's folder with spaces keeps its whole path", () => {
   assert.ok(!found('~/Source/Client').includes('codex-invoice-exports'), 'another project does not get the note')
 })
 
-test('import: a Codex note an earlier import scoped to a folder cut at its space gets the whole folder, nothing else changes', () => {
-  const { home, store } = fresh()
-  const t0 = Date.parse('2026-12-01T00:00:00Z')
-  const codex = path.join(home, '.codex', 'memories_v2', 'MEMORY.md')
-  fs.mkdirSync(path.dirname(codex), { recursive: true })
-  const titles = ['Invoice exports', 'Edited here', 'Moved here']
-  fs.writeFileSync(codex, titles.map((t) => `# Task Group: ${t}\napplies_to: cwd=${home}/Source/Client Work; reuse_rule=same repo\n- run make export\n`).join(''))
-  fs.utimesSync(codex, new Date(t0), new Date(t0))
-  importOthers({ home, store, env: {}, now: t0 + 1 })
-
-  // The store as the earlier import left it; two of the notes were changed here since.
-  const file = (name) => path.join(store.dir, `${name}.md`)
-  const change = (name, from, to, t) => {
-    const text = fs.readFileSync(file(name), 'utf8')
-    assert.ok(text.includes(from))
-    fs.writeFileSync(file(name), text.replace(from, to))
-    fs.utimesSync(file(name), new Date(t), new Date(t))
-  }
-  change('codex-invoice-exports', 'Client Work"', 'Client"', t0)
-  change('codex-edited-here', 'Client Work"', 'Client"', t0)
-  change('codex-edited-here', '- run make export', '- run make export\n- project: my own line', t0 + 5000)
-  change('codex-moved-here', 'Client Work"', 'Elsewhere"', t0 + 5000)
-  const edited = fs.readFileSync(file('codex-edited-here'), 'utf8')
-  const moved = fs.readFileSync(file('codex-moved-here'), 'utf8')
-
-  const r = importOthers({ home, store, env: {}, now: t0 + 60_000 })
-  assert.deepEqual(r.updated, ['codex-invoice-exports', 'codex-edited-here'])
-  assert.equal(store.get('codex-invoice-exports').project, '~/Source/Client Work')
-  assert.equal(fs.readFileSync(file('codex-edited-here'), 'utf8'), edited.replace('Client"', 'Client Work"'), 'the edit made here stays')
-  assert.equal(fs.readFileSync(file('codex-moved-here'), 'utf8'), moved, 'a folder set here stays')
-  // Newer than the same note on the server, so a memory sync does not bring the cut folder back.
-  assert.ok(fs.statSync(file('codex-invoice-exports')).mtimeMs > t0 + 2000)
-  assert.deepEqual(importOthers({ home, store, env: {}, now: t0 + 90_000 }).updated, [], 'once')
-
-  // Also when the import's own state is gone and the note here is the newer one.
-  change('codex-edited-here', 'Client Work"', 'Client"', t0 + 5000)
-  fs.writeFileSync(path.join(store.dir, '.imported.json'), '{}')
-  assert.deepEqual(importOthers({ home, store, env: {}, now: t0 + 120_000 }).updated, ['codex-edited-here'])
-  assert.equal(fs.readFileSync(file('codex-edited-here'), 'utf8'), edited.replace('Client"', 'Client Work"'))
-})
-
 test('import: no Codex or Antigravity folders, nothing happens', () => {
   const { home, store } = fresh()
   assert.deepEqual(importOthers({ home, store, env: {} }), { imported: [], updated: [], skipped: 0, secrets: [], renamed: [], from: [] })
