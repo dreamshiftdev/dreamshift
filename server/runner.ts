@@ -65,6 +65,7 @@ import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, wrapperHas
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, dreamshiftTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
+import { toolResultText } from './toolresult.ts';
 import { composeHandover, formatTranscript, handoverInstructions, handoverSummary } from './sessionhandover.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { checkHelperHeaders, personConnectorCfg, proxyServer } from './mcpproxy.ts';
@@ -1682,16 +1683,6 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
   if (s) return s.split('\n')[0].slice(0, 160);
   // No field says it: the item model's label (web/toolitem.ts), never the input as JSON (older phone apps show this).
   return toolItem({ name, input }).label;
-}
-
-function toolResultText(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((c) => (c && typeof c === 'object' && 'text' in c ? String((c as { text: unknown }).text) : c?.type === 'image' ? '[image]' : ''))
-      .join('\n');
-  }
-  return '';
 }
 
 // TASKDESK_SESSION: taskdesk's awake hooks skip these sessions; Dreamshift's own keep awake (awake.ts, ⇧W) decides.
