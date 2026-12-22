@@ -157,6 +157,36 @@ test('checkApprovals: archiving while the check runs leaves the card open', asyn
   assert.equal(approved, 0);
 });
 
+test('checkApprovals: a card of a removed person is not expired after a 410 check returns', async () => {
+  const events: ChatEvent[] = [ask()];
+  let present = true;
+  let started!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>((resolve) => (started = resolve));
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  let expired = 0;
+  const checking = checkApprovals({
+    tasks: () => (present ? [{ id: 't1', asking: true, status: 'input' }] : []),
+    events: () => events,
+    fetcher: async () => {
+      started();
+      await pending;
+      return new Response(null, { status: 410 });
+    },
+    approved: () => assert.fail('not approved'),
+    expired: () => {
+      expired++;
+    },
+  }, 2_000);
+  await entered;
+  present = false;
+  release();
+  await checking;
+  assert.equal(expired, 0);
+  const got = events[0] as Extract<ChatEvent, { kind: 'ask' }>;
+  assert.equal(got.approval?.expired, undefined);
+});
+
 test('checkApprovals: a card rewound while the check runs is not approved', async () => {
   let events: ChatEvent[] = [ask()];
   let release!: () => void;

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { onServer } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { cleanup, transcribe, type BoxDraft } from './dictate.ts';
 import { applySnippets } from './dictformat.ts';
@@ -80,6 +81,12 @@ export function saveVoice(wav: Buffer, person: string | null, lang = 'auto', dra
   return { id, seconds };
 }
 
+/** A pending chat row may lack a person, including an interrupted Transcribe again. The saved recording
+ *  still belongs to its sender. Only an explicit retry may use another person's speech settings. */
+export function recorderGone(id: string): boolean {
+  return isId(id) && !onServer(readSaved(id)?.person ?? null);
+}
+
 /** The recording of this person (null: single-user), or null when there is none. */
 export function voiceOf(id: unknown, person: string | null): { id: string; seconds: number } | null {
   if (typeof id !== 'string' || !isId(id)) return null;
@@ -132,12 +139,16 @@ export async function voiceText(id: string, ms = 50_000): Promise<{ state: Voice
 }
 
 /** The transcript (cleaned up like dictation). Transcribes once; later calls and a restart get the saved result. */
-export function voiceResult(id: string): Promise<VoiceResult> {
+export function voiceResult(id: string, retryAs?: string): Promise<VoiceResult> {
   const known = results.get(id);
   if (known) return known;
   const p = (async (): Promise<VoiceResult> => {
     const s = readSaved(id);
     if (s?.state) return { state: s.state, text: s.text ?? '', ...(s.error ? { error: s.error } : {}) };
+    // Only an explicit retry can use the new owner's speech settings when the recorder has left.
+    // Keep the recording itself attributed to its sender.
+    const transferred = !!retryAs && !onServer(s?.person ?? null);
+    const person = transferred ? retryAs : (s?.person ?? null);
     let wav: Buffer;
     try {
       wav = fs.readFileSync(wavPath(id));
@@ -155,7 +166,7 @@ export function voiceResult(id: string): Promise<VoiceResult> {
       // A network hiccup or a busy model: try again a few times before giving up.
       for (let attempt = 0; attempt < 3 && !ctrl.signal.aborted; attempt++) {
         try {
-          const text = (await Promise.race([runner(wav, s?.lang ?? 'auto', s?.person ?? null, ctrl.signal, s?.draft), cancelled])).trim();
+          const text = (await Promise.race([runner(wav, s?.lang ?? 'auto', person, ctrl.signal, transferred ? undefined : s?.draft), cancelled])).trim();
           r = text ? { state: 'done', text } : { state: 'empty', text: '' };
           break;
         } catch (e) {
@@ -189,9 +200,12 @@ export function cancelVoice(id: string, why: typeof CANCELLED | typeof STOPPED =
 /** "Transcribe again" (the chat's failed voice bubble): forgets a failed or empty result so the next voiceResult
  *  transcribes the saved recording once more. False when there is nothing to do: no recording, not finished yet
  *  (a second click while it runs) or already transcribed. */
-export function retryVoice(id: string): boolean {
+export function retryVoice(id: string, stopped = false): boolean {
   if (!isId(id) || !fs.existsSync(wavPath(id))) return false;
   const s = readSaved(id);
+  // A handover can stop the chat row at startup before transcription starts, or after its result reached disk
+  // but before it reached the chat. An explicit retry can start it or use that result, just like voiceGate.
+  if (stopped && s && !running.has(id) && (!s.state || s.state === 'done')) return true;
   if (!s || (s.state !== 'failed' && s.state !== 'empty')) return false;
   const { state: _state, text: _text, error: _error, ...rest } = s;
   fs.writeFileSync(metaPath(id), JSON.stringify(rest));
@@ -246,12 +260,12 @@ const gates = new Map<string, Promise<void>>();
 
 /** Call when a message to the task is sent. Returns what to await before the agent reads it, and (voice) the result.
  *  `hold`: this message itself waits for it too (and so does every message sent after it). */
-export function voiceGate(taskId: string, voiceId?: string, hold?: Promise<unknown>): { before: Promise<void> | undefined; result: Promise<VoiceResult> | undefined } {
+export function voiceGate(taskId: string, voiceId?: string, hold?: Promise<unknown>, retryAs?: string): { before: Promise<void> | undefined; result: Promise<VoiceResult> | undefined } {
   const prev = gates.get(taskId);
   if (!voiceId && !hold) return { before: prev, result: undefined };
   const settle = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
   const before = hold ? settle(Promise.all([prev, hold])) : prev;
-  const result = voiceId ? voiceResult(voiceId) : undefined;
+  const result = voiceId ? voiceResult(voiceId, retryAs) : undefined;
   const g: Promise<void> = settle(Promise.all([before, result]));
   gates.set(taskId, g);
   void g.then(() => {

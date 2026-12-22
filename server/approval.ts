@@ -193,11 +193,11 @@ export async function checkApprovals(d: ApprovalDeps, now = Date.now(), last: Ma
             if (answer === 'no') return;
             // The person or the agent may have answered it, rewound it or started deciding it while the request ran.
             if (!waiting(d.events(t.id)).some((e) => e.id === ask.id)) return;
-            if (answer === 'yes') {
-              const task = d.tasks().find((task) => task.id === t.id);
-              if (!task || task.status === 'archived') return;
-              d.approved(t.id, ask);
-            } else d.expired(t.id, ask);
+            // The chat or its person may have gone meanwhile: neither outcome writes to a chat of a removed person.
+            const task = d.tasks().find((task) => task.id === t.id);
+            if (!task || task.status === 'archived') return;
+            if (answer === 'yes') d.approved(t.id, ask);
+            else d.expired(t.id, ask);
           })
           .finally(() => inFlight.delete(ask.id)),
       );

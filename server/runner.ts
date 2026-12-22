@@ -1,7 +1,7 @@
 import { metrics, metricFields } from './goaltypes.ts';
 import { goalRun } from './botgoal.ts';
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
-import { resumeStackFlushes, setStackNames, setStackSender, stackWaitsIn } from './stackflow.ts';
+import { reopenUnsentPicks, resumeStackFlushes, setStackNames, setStackSender, stackWaitsIn } from './stackflow.ts';
 import { parseDecision, type Decision } from './decision.ts';
 import { SESSION_FILE_CAP, capOutput } from './capout.ts';
 import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
@@ -58,7 +58,7 @@ import { jobZone, nextCron, personZone, sessionZoneEnv } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
-import { getPerson, isMultiplayer, type Person } from './people.ts';
+import { getPerson, isMultiplayer, onServer, ownerGone, type Person } from './people.ts';
 import { CONFIG_DIR, chainParent, placeConfigDir, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
 import { BARE_EXIT, stderrTail, withStderrTail, type StderrTail } from './stderrtail.ts';
 import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, wrapperHasCodexNoCopy, runAs, stopRunAs, tmpKeyForTask, unitForTask, withRefusal, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasSharedFrom, wrapperRefusal, type RelayStart } from './runas.ts';
@@ -158,7 +158,7 @@ import {
   updateTask,
 } from './store.ts';
 import { uploadMayGo } from './routes/media.ts';
-import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
+import { STOPPED, cancelVoice, joinVoice, recorderGone, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
 import { Wakeups, stateFile, triesOf, withTries, withWake, withoutWakes, type Due, type Ladder, type Wake, type WakeReason } from './wakeups.ts';
@@ -585,7 +585,7 @@ function onWake(d: Due) {
   if (draining) return;
   const t = getTask(d.taskId);
   const w = t?.wakeups?.due?.find((x) => x.reason === d.reason);
-  if (!t || !w || w.at !== d.at) return;
+  if (!t || !w || w.at !== d.at || ownerGone(t)) return;
   dropWakes(t.id, [d.reason]);
   if (t.status === 'archived' || running.has(t.id)) return;
   const onIt = !w.provider || (t.provider || 'claude') === w.provider;
@@ -728,7 +728,7 @@ function moveToServer(taskId: string): Task | undefined {
 export function macFailover(taskId: string) {
   failoverTimers.delete(taskId);
   const t = getTask(taskId);
-  if (!t?.macWait || running.has(taskId) || macResuming.has(taskId) || !failOverAllowed(t)) return;
+  if (!t || ownerGone(t) || !t.macWait || running.has(taskId) || macResuming.has(taskId) || !failOverAllowed(t)) return;
   // Moved, archived, or the person went on meanwhile (an answer, a stop): nothing to do.
   if (t.status === 'archived' || !(t.status === 'working' || (t.status === 'input' && t.pending === 'error'))) {
     updateTask(taskId, { macWait: null });
@@ -801,7 +801,7 @@ function armMacWait(taskId: string) {
   if (!since) return;
   setTimeout(() => {
     const t = getTask(taskId);
-    if (!t?.macWait || running.has(taskId) || t.status !== 'working' || t.place !== MAC_PLACE) return;
+    if (!t?.macWait || ownerGone(t) || running.has(taskId) || t.status !== 'working' || t.place !== MAC_PLACE) return;
     addEvent(taskId, { kind: 'status', text: 'Your computer is still not connected. This chat goes on by itself when it connects, or move it: ⌘K → Run this chat on….', action: { key: 'move' } });
     updateTask(taskId, { status: 'input', pending: 'error' });
   }, Math.max(0, since + MAC_WAIT_MS - Date.now())).unref();
@@ -809,7 +809,7 @@ function armMacWait(taskId: string) {
 
 function resumeAfterMac(taskId: string) {
   const t = getTask(taskId);
-  if (!t?.macWait || running.has(taskId) || macResuming.has(taskId)) return;
+  if (!t?.macWait || ownerGone(t) || running.has(taskId) || macResuming.has(taskId)) return;
   // Moved elsewhere, archived, or the person went on meanwhile (an answer, a stop): nothing to resume.
   if (t.status === 'archived' || t.place !== MAC_PLACE || !(t.status === 'working' || (t.status === 'input' && t.pending === 'error'))) {
     updateTask(taskId, { macWait: null });
@@ -826,7 +826,7 @@ onMacReady((person, macId) => {
   // Chats run on the default computer only: another one that connects ends no wait.
   if (macId === macStatusOf(person).paired?.id) clearClosing(person);
   if (!macConnected(person)) return;
-  for (const t of listTasks()) if (t.macWait && (t.owner ?? null) === person) setTimeout(() => resumeAfterMac(t.id), 3000).unref();
+  for (const t of listTasks()) if (t.macWait && (t.owner ?? null) === person && !ownerGone(t)) setTimeout(() => resumeAfterMac(t.id), 3000).unref();
 });
 
 // ---- Server first, then the person's computer (placement.ts) ----
@@ -1857,6 +1857,14 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     let forAgent = text;
     if (opts.voice && gate.result) {
       const r = await gate.result;
+      if (isMultiplayer() && ev.kind === 'user') {
+        task = getTask(taskId);
+        if (!task || ownerGone(task)) return;
+        if (!recoverableVoice(taskId, ev)) {
+          if (showedWorking && !running.has(taskId) && task.status === 'working' && !task.busy && !isPlacing(taskId) && !task.macWait) updateTask(taskId, was);
+          return;
+        }
+      }
       text = joinVoice(typed, r.text);
       patchEvent(taskId, ev.id, { text, voice: voiceMeta(opts.voice, r) });
       forAgent = voiceForAgent(typed, r, opts.voice.id, !!opts.voice.asText);
@@ -1894,18 +1902,50 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   return deliver(task, ev, text, opts.context ? `${opts.context}\n${text}` : text, mode, by, askId, from, opts);
 }
 
+function stopPendingVoice(taskId: string, ev: UserEv) {
+  if (!ev.voice) return;
+  const voice = voiceMeta(ev.voice, { state: 'failed', text: '', error: STOPPED });
+  patchEvent(taskId, ev.id, { voice, queued: false, sendingNow: false });
+}
+
+function settleStoppedVoice(taskId: string) {
+  updateTask(taskId, { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'stopped', judgingStop: null });
+}
+
+/** A recording left pending by an earlier handover or an interrupted retry needs another explicit click.
+ *  Check the recording itself: a new voice in the same chat belongs to the recipient and can still resume. */
+function recoverableVoice(taskId: string, ev: UserEv): boolean {
+  if (!ev.voice) return false;
+  if (onServer(ev.person ?? null) && !recorderGone(ev.voice.id)) return true;
+  stopPendingVoice(taskId, ev);
+  return false;
+}
+
 /** After a restart: a voice message in the chat whose transcript the agent never got. */
 async function resumeVoice(taskId: string, ev: Extract<ChatEvent, { kind: 'user' }>) {
   const v = ev.voice;
   if (!v) return;
+  const start = getTask(taskId);
+  if (!start || ownerGone(start)) return;
+  const owner = start.owner;
   const gate = voiceGate(taskId, v.id);
   await gate.before;
+  const waited = getTask(taskId);
+  if (!waited || ownerGone(waited)) return;
   const r = await gate.result!;
+  const task = getTask(taskId);
+  if (!task || ownerGone(task)) return;
+  if (task.owner !== owner) return stopPendingVoice(taskId, ev);
+  // The recorder or sender can leave while the engine works, even when the chat keeps its owner.
+  if (!recoverableVoice(taskId, ev)) {
+    // The restart left Working for this recording. Do not settle a later message or a placement wait.
+    if ((cutBetweenTurns(task) || neverStarted(task)) && !retryWaits(task) && getEvents(taskId).findLast((e) => e.kind === 'user')?.id === ev.id) settleStoppedVoice(taskId);
+    return;
+  }
   const text = joinVoice(ev.text, r.text);
   patchEvent(taskId, ev.id, { text, voice: voiceMeta(v, r) });
   const forAgent = voiceForAgent(ev.text, r, v.id, !!v.asText);
-  const task = getTask(taskId);
-  if (!task || !forAgent.trim()) return;
+  if (!forAgent.trim()) return;
   return deliver(task, ev, text, forAgent, ev.mode, ev.by, undefined, ev.person ?? null, {});
 }
 
@@ -1928,23 +1968,28 @@ export function retryVoiceMessage(taskId: string, evId: string): string | null {
   if (!ev || ev.kind !== 'user' || !ev.voice) return 'No such voice message in this chat.';
   const v = ev.voice;
   if (v.state !== 'failed' && v.state !== 'empty') return v.state === 'pending' ? 'It is being transcribed already.' : 'This voice message is transcribed already.';
-  if (!retryVoice(v.id)) return 'The recording is gone or is being transcribed already.';
+  const current = getTask(taskId);
+  if (!current || ownerGone(current)) return 'This chat has no owner on this server.';
+  const owner = current.owner;
+  if (!retryVoice(v.id, v.error === STOPPED)) return 'The recording is gone or is being transcribed already.';
   // The text of a failed or empty voice message is only the typed part; the agent read something of it when the
   // transcription failed (the note with the audio's path) or when text was typed with it.
   const typed = ev.text;
   // A message the task's Stop ended (STOPPED) reached no session, not even its typed part.
   const told = v.error === STOPPED ? false : v.state === 'failed' || !!typed.trim();
   patchEvent(taskId, ev.id, { voice: voiceMeta(v) });
-  const gate = voiceGate(taskId, v.id);
+  const gate = voiceGate(taskId, v.id, undefined, owner);
   const asked = Date.now();
   void (async () => {
     await gate.before;
     const r = await gate.result!;
+    const task = getTask(taskId);
+    if (!task || ownerGone(task)) return;
+    if (task.owner !== owner) return stopPendingVoice(taskId, ev);
     const text = joinVoice(typed, r.text);
     patchEvent(taskId, ev.id, { text, voice: voiceMeta(v, r) });
-    const task = getTask(taskId);
-    const forAgent = task?.incognito ? (r.state === 'done' ? r.text.trim() : '') : retriedForAgent(typed, r, v.id, told);
-    if (!task || !forAgent || task.status === 'archived' || stoppedSince(taskId, asked)) return;
+    const forAgent = task.incognito ? (r.state === 'done' ? r.text.trim() : '') : retriedForAgent(typed, r, v.id, told);
+    if (!forAgent || task.status === 'archived' || stoppedSince(taskId, asked)) return;
     // As Dreamshift's own message, linked to no chat row: the person's message keeps its place (rewind, fork) and
     // answers no card a second time.
     await deliver(task, ev, text, forAgent, ev.mode, 'system', undefined, null, { unlinked: true });
@@ -7263,7 +7308,7 @@ const laterTitling = new Set<string>();
  */
 export async function laterTitle(taskId: string, reply?: string) {
   const task = getTask(taskId);
-  if (!task || laterTitling.has(taskId) || task.incognito) return;
+  if (!task || ownerGone(task) || laterTitling.has(taskId) || task.incognito) return;
   laterTitling.add(taskId);
   const before = task.title;
   let text = '';
@@ -7281,7 +7326,7 @@ export async function laterTitle(taskId: string, reply?: string) {
   }
   const title = text.trim().split('\n')[0].replace(/^["'“„]+|["'”“]+$/g, '').trim();
   const now = getTask(taskId);
-  if (!title || title.length > 90 || !now?.remindAt || now.title !== before) return;
+  if (!title || title.length > 90 || !now?.remindAt || ownerGone(now) || now.title !== before) return;
   renameForLater(taskId, title);
 }
 
@@ -8352,17 +8397,93 @@ async function recoverIdleAsync(ids: string[]) {
     await new Promise<void>((r) => setImmediate(r));
     if (draining) return;
     const t = getTask(id);
-    if (!t || t.status === 'archived' || running.has(id)) continue;
+    if (!t || t.status === 'archived' || running.has(id) || ownerGone(t)) continue;
     const { pendingVoice } = await scanTaskRecoveryAsync(id, false, t.owner);
     if (draining) return;
     const after = getTask(id);
-    if (!after || after.status === 'archived') continue;
-    for (const ev of pendingVoice) void resumeVoice(id, ev);
+    if (!after || after.status === 'archived' || ownerGone(after)) continue;
+    for (const ev of pendingVoice) {
+      const current = getTask(id);
+      if (!current || current.status === 'archived' || ownerGone(current)) break;
+      if (recoverableVoice(id, ev)) void resumeVoice(id, ev);
+    }
   }
+}
+
+// A handover ends the old session. Keep the messages it never read for the next turn, without starting one.
+// A crash can leave only the Queued row (notRead), a drain can save the full prompt with extra context, and
+// a stop can already have put the same message in unread. Merge by event id, in the order shown in the chat.
+function holdHandoverMessages(t: Task) {
+  const waiting = restartQueue(t.id, t.queue, (t.relay ?? null) as RelaySnap | null);
+  const buffered = notRead(t, waiting);
+  if (!waiting.length && !buffered.length) {
+    if (t.busy) updateTask(t.id, { busy: false });
+    return;
+  }
+  const messages: Pushed[] = [];
+  const held = new Set<string>();
+  for (const m of [...(t.unread ?? []), ...waiting, ...buffered]) {
+    const evIds = (m.evIds ?? []).filter((id) => !held.has(id));
+    if (m.evIds?.length && !evIds.length) continue;
+    if (!m.text.trim()) {
+      for (const id of evIds) patchEvent(t.id, id, { queued: false, sendingNow: false });
+      continue;
+    }
+    for (const id of evIds) held.add(id);
+    messages.push({ text: m.text, evIds });
+  }
+  const order = new Map(getEvents(t.id).map((e, i) => [e.id, i]));
+  const position = (m: Pushed) => order.get(m.evIds[0]) ?? Infinity;
+  messages.sort((a, b) => position(a) - position(b));
+  updateTask(t.id, { busy: false, queue: [], unread: [] });
+  keepUnread(t.id, messages);
+}
+
+/** Only a chat whose owner changes in this pass needs handover recovery. The task objects are live: a move can
+ *  transfer idle children immediately and give busy children a taken offer after we already passed them. */
+function recoverRemovedHandovers(): Set<string> {
+  const removed = listTasks().filter(ownerGone);
+  const prepared = new Set<string>();
+  let changed: boolean;
+  do {
+    changed = false;
+    for (const t of removed) {
+      const o = t.ownerOffer;
+      if (!o?.taken || t.owner !== o.from || isPlacing(t.id) || isRunning(t.id)) continue;
+      // Save messages before moveTask discards the relay. afterTurnHandover also drops a missing recipient.
+      holdHandoverMessages(t);
+      prepared.add(t.id);
+      afterTurnHandover(t.id);
+      if (t.owner !== o.from) changed = true;
+    }
+  } while (changed);
+  const moved = new Set<string>();
+  for (const t of removed) {
+    if (ownerGone(t)) continue;
+    if (!prepared.has(t.id)) holdHandoverMessages(t);
+    stopHandoverWakes(t);
+    moved.add(t.id);
+  }
+  return moved;
+}
+
+/** The old owner's retry, reset and fallback all belong to the old turn. Clearing just the timer leaves
+ *  pending=limit eligible for the clock and lets a restart rebuild a reset from limitResetsAt. */
+function stopHandoverWakes(t: Task) {
+  if (t.pending !== 'limit' && !t.wakeups && !t.limitFrom && !t.limitResetsAt && !t.providerRetryAt && !t.googleVerificationAt) return;
+  wakeups.cancel(t.id);
+  updateTask(t.id, {
+    wakeups: null, providerRetryAt: null, limitFrom: null, limitResetsAt: null,
+    limitFailed: null, limitRemoved: null, limitLogin: null, limitNoModel: null,
+    limitSignedOut: null, googleVerificationAt: null,
+    ...(t.pending === 'limit' ? { pending: 'stopped' } : {}),
+  });
 }
 
 /** After a service restart: tasks that were mid-turn go on. */
 export function recover() {
+  // An accepted handover to someone still here may have been waiting for the removed owner's interrupted turn.
+  const moved = recoverRemovedHandovers();
   // Active, pending-ask, and mid-startup chats are scanned synchronously with a filtered line reader (skipping bulky
   // tool/assistant lines and without triggering compaction or LRU churn). Idle chats are reconciled asynchronously
   // after listening so the server can serve Chats and To-dos right away.
@@ -8371,38 +8492,47 @@ export function recover() {
   // The wake-ups of waiting chats (wakeups.ts) are armed again from their records: a crash retry, a limit's reset, a
   // way back. One that came due while the service was down fires at once.
   for (const t of listTasks()) {
-    if (t.status === 'archived') continue;
+    if (t.status === 'archived' || ownerGone(t)) continue;
     for (const w of t.wakeups?.due ?? []) wakeups.set(t.id, w);
     // A chat that waits at a limit with a known reset but no record of it (it began waiting before there were records)
     // gets the same wake from its limit fields; wakeAtReset decides at that time whether it may go on.
     if (t.pending === 'limit' && t.limitResetsAt && !t.wakeups?.due?.some((w) => w.reason === 'reset')) wakeAt(t.id, { reason: 'reset', at: t.limitResetsAt, provider: t.provider || 'claude' });
   }
   for (const t of listTasks()) {
-    if (t.status === 'archived') continue;
-    if (!needsSyncRecovery(t)) {
+    const transferred = moved.has(t.id);
+    if (ownerGone(t) || (t.status === 'archived' && !transferred)) continue;
+    if (!transferred && !needsSyncRecovery(t)) {
       idleIds.push(t.id);
       continue;
     }
-    const checkCards = t.busy || t.status === 'working' || t.pending === 'ask';
-    const { undecided, pendingVoice } = scanTaskRecovery(t.id, checkCards, t.owner);
+    const { undecided, pendingVoice } = scanTaskRecovery(t.id, t.status !== 'archived', t.owner);
     for (const row of undecided) openUndecided(t.id, row);
-    if (pendingVoice.length) voiced.set(t.id, pendingVoice);
+    if (transferred) {
+      // Persist the stop on the rows themselves: neither an idle scan on the next start nor a new pick
+      // should deliver the previous owner's instructions. The new owner can transcribe or pick again.
+      for (const ev of pendingVoice) stopPendingVoice(t.id, ev);
+      reopenUnsentPicks(t.id);
+    } else {
+      const messages = pendingVoice.filter((ev) => recoverableVoice(t.id, ev));
+      if (messages.length) voiced.set(t.id, messages);
+    }
   }
   // Restore every card before starting transcriptions, in each chat's original order.
   for (const [id, messages] of voiced) for (const ev of messages) void resumeVoice(id, ev);
   if (idleIds.length) setImmediate(() => void recoverIdleAsync(idleIds));
   // Tasks that waited for the person's Mac: on when it connects (onMacReady), under Needs you after the wait.
   for (const t of listTasks())
-    if (t.macWait && !t.busy && t.status !== 'archived') {
+    if (t.macWait && !t.busy && t.status !== 'archived' && !ownerGone(t)) {
       armMacWait(t.id);
       // A move to the server that was due: after the grace (counted from this start), unless the Mac is back.
       if (failOverAllowed(t)) armFailover(t.id, macFailoverIn(macAwayFor(t.owner ?? null)));
     }
   for (const t of listTasks()) {
+    if (ownerGone(t)) continue;
     if (voiced.has(t.id) && !t.busy) continue;
     // Its crash retry waits for its time: the wake-up armed above goes on with it, as without the restart.
     if (retryWaits(t)) continue;
-    if (neverStarted(t) && t.ownerFrom) {
+    if (t.ownerFrom && (neverStarted(t) || (moved.has(t.id) && t.status === 'working'))) {
       // Moved to another person (handover.ts), with no turn or session since: it ran for its old owner before, so it is no
       // new task, and its first prompt (theirs) must not go again. It waits for its new owner.
       addEvent(t.id, { kind: 'status', text: `Dreamshift restarted before this task went on after ${getPerson(t.ownerFrom.person)?.name ?? t.ownerFrom.person} handed it over, so it waits for you. Check where it stopped and continue.` });
@@ -8446,8 +8576,7 @@ export function recover() {
       void asPerson(t.owner ?? null, () => reattach(t, snap, queued, asked)).catch((e) => console.error(`[${t.id}] reattach: ${String(e)}`));
       continue;
     }
-    const unread = (snap?.run.unread ?? []).filter(([uuid]) => uuid !== snap?.run.firstUuid).map(([, p]) => p);
-    resumeAfterRestart(t, [...waitingQueue(t.id, unread, snap?.run.mode ?? 'continue'), ...queued], asked);
+    resumeAfterRestart(t, restartQueue(t.id, queued, snap), asked);
   }
 }
 
@@ -8469,6 +8598,8 @@ export function canResumeJudge(
  *  the agent now; an interrupted post-turn orchestrator check runs again; any other cut waits for the person. */
 function settleCut(t: Task) {
   const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
+  // Stopping a recording also stops its typed part. Only Transcribe again may send it.
+  if (last?.kind === 'user' && last.voice?.error === STOPPED) return settleStoppedVoice(t.id);
   if (last?.kind === 'user' && last.by === 'person' && !last.explain) {
     if (t.judgingStop) updateTask(t.id, { judgingStop: null });
     void deliver(t, last, last.text, last.text, last.mode ?? 'continue', 'person', undefined, last.person ?? null, {});
@@ -8491,7 +8622,7 @@ function settleCut(t: Task) {
 export function unsentLoopMessage(t: Pick<Task, 'id' | 'sessionId' | 'incognito'>): Extract<ChatEvent, { kind: 'user' }> | null {
   if (t.incognito || !t.sessionId?.startsWith('loop-') || fs.existsSync(path.join(DATA_DIR, 'loop', `${t.sessionId}.json`))) return null;
   const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
-  return last?.kind === 'user' && last.by === 'person' && !last.explain ? last : null;
+  return last?.kind === 'user' && last.by === 'person' && !last.explain && last.voice?.error !== STOPPED ? last : null;
 }
 
 /** A snapshot this start can attach to: a session (Claude Code, Codex, agy) of a person on this server, of the engine
@@ -8512,6 +8643,13 @@ function waitingQueue(taskId: string, msgs: Pushed[], mode: Mode): Task['queue']
   return msgs
     .filter((m) => m.text.trim() && (!m.evIds.length || m.evIds.some((id) => shown.has(id))))
     .map((m) => ({ text: m.text, mode, evIds: m.evIds }));
+}
+
+// A relay can also hold follow-ups already dispatched to the session. Leave out the turn's own first prompt.
+function restartQueue(taskId: string, queued: Task['queue'], snap: RelaySnap | null): Task['queue'] {
+  if (!snap) return queued;
+  const unread = (snap.run.unread ?? []).filter(([uuid]) => uuid !== snap.run.firstUuid).map(([, p]) => p);
+  return [...waitingQueue(taskId, unread, snap.run.mode), ...queued];
 }
 
 /** After a restart: the task's session ended with the old service; a new turn resumes it with a note. */
@@ -8630,16 +8768,12 @@ export function resumeAfterSignIn(p: Provider, person: string | null, usage?: { 
     providerLimits.clear(id, p.id);
   }
   for (const t of listTasks()) {
-    if ((t.owner ?? null) !== person || (t.provider || 'claude') !== p.id || t.status !== 'input' || t.pending !== 'limit') continue;
+    if ((t.owner ?? null) !== person || ownerGone(t) || (t.provider || 'claude') !== p.id || t.status !== 'input' || t.pending !== 'limit') continue;
     if (!(t.limitSignedOut || t.limitLogin) || running.has(t.id) || !fitsTask(p, t) || t.incognito) continue;
     updateTask(t.id, { limitSignedOut: null, googleVerificationAt: null, limitLogin: null, limitResetsAt: null });
     void send(t.id, 'The account is signed in again. Continue where you stopped.', 'continue', 'system', undefined, { resume: true });
   }
 }
-
-/** The chat of a person who is no longer on this server (removeperson.ts): it stays, but nothing goes on in it by itself,
- *  and reading that person's settings throws. The loops over all chats pass over it. */
-const ownerGone = (t: Task) => isMultiplayer() && !!t.owner && !getPerson(t.owner);
 
 /**
  * After a switch: tasks stopped by a usage limit go on. A Claude account switch only resumes the tasks on Claude;
@@ -8872,7 +9006,7 @@ const MIN_GAP = 5 * 60_000;
  */
 export function fireReminders(now = Date.now(), deliver: typeof send = send) {
   for (const t of listTasks()) {
-    if (!t.remindAt || t.remindAt > now) continue;
+    if (!t.remindAt || t.remindAt > now || ownerGone(t)) continue;
     const then = t.remindThen;
     if (then?.reply && t.status !== 'archived') {
       // A reminder with a follow-up (a "remind" step or option the agent offered): the agent goes on with it.
@@ -8906,7 +9040,7 @@ export function googleVerificationAt(p: Provider, person: string | null) {
 export function confirmGoogleVerification(p: Provider, person: string | null, verifiedThrough: number) {
   if (p.kind !== 'antigravity' || verifiedThrough <= 0) return;
   for (const t of listTasks()) {
-    if (t.provider === p.id && (t.owner ?? null) === person && t.googleVerificationAt && t.googleVerificationAt <= verifiedThrough && fitsTask(p, t))
+    if (t.provider === p.id && (t.owner ?? null) === person && !ownerGone(t) && t.googleVerificationAt && t.googleVerificationAt <= verifiedThrough && fitsTask(p, t))
       updateTask(t.id, { googleVerificationAt: null });
   }
 }
@@ -8923,7 +9057,7 @@ const checkingSignIns = new Set<string>();
 export async function checkWaitingSignIns(probe: (p: Provider, person: string | null) => Promise<Pick<Awaited<ReturnType<typeof providerStatus>>, 'ready' | 'sharedFrom' | 'usage'>> = providerStatus, confirm = confirmGoogle) {
   const waiting = new Map<string, { provider: Provider; person: string | null }>();
   for (const t of listTasks()) {
-    if (!t.limitSignedOut || t.status !== 'input' || t.pending !== 'limit' || t.incognito || running.has(t.id)) continue;
+    if (ownerGone(t) || !t.limitSignedOut || t.status !== 'input' || t.pending !== 'limit' || t.incognito || running.has(t.id)) continue;
     const provider = getProvider(t.provider);
     if (provider.id !== t.provider || !fitsTask(provider, t)) continue;
     const person = t.owner ?? null;
@@ -8939,6 +9073,7 @@ export async function checkWaitingSignIns(probe: (p: Provider, person: string | 
       const old = verificationAttempts.get(key);
       if (at && old?.at === at && Date.now() < old.next) return;
       const st = await probe(provider, person);
+      if (!onServer(person)) return;
       if (!st.ready || st.sharedFrom) {
         failedSignInChecks.add(key);
         return;
@@ -8947,7 +9082,7 @@ export async function checkWaitingSignIns(probe: (p: Provider, person: string | 
       if (at) {
         const delay = old?.at === at ? Math.min(old.delay * 2, 300_000) : 30_000;
         verificationAttempts.set(key, { at, next: Date.now() + delay, delay });
-        if (!(await confirm(provider, person)) || googleVerificationAt(provider, person) !== at) return;
+        if (!(await confirm(provider, person)) || !onServer(person) || googleVerificationAt(provider, person) !== at) return;
       } else if (!failedSignInChecks.has(key)) return;
       failedSignInChecks.delete(key);
       verificationAttempts.delete(key);
@@ -9051,9 +9186,11 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
   if (isMultiplayer() && !owner) return;
   const result = await check(job.gate!, t.cwd, owner, t.id, undefined, job.id);
   const now = getTask(t.id);
-  const current = now?.workflow?.jobs.find((j) => j.id === job.id);
+  // The person can be removed while the gate runs; then it has no live owner to write for or launch a turn as.
+  if (!now || ownerGone(now)) return;
+  const current = now.workflow?.jobs.find((j) => j.id === job.id);
   // A pause, deletion or schedule edit can land while the old gate is still running.
-  if (!now || !current || current.paused || current.cron !== job.cron || current.tz !== job.tz ||
+  if (!current || current.paused || current.cron !== job.cron || current.tz !== job.tz ||
     current.gate !== job.gate || current.prompt !== job.prompt || current.fresh !== job.fresh ||
     current.model !== job.model || !isDeepStrictEqual(current.connectors, job.connectors)) return;
   // Its place could not be reached (the computer is offline, SSH failed): no run this time and no check counted. A run
@@ -9182,6 +9319,10 @@ export function startRepairs(now = Date.now()) {
         setRepair(person, f.id, 'dropped', 'the chat has a new owner');
         continue;
       }
+      if (ownerGone(t)) {
+        setRepair(person, f.id, 'dropped', 'the chat’s owner is no longer on this server');
+        continue;
+      }
       if (!getSettings(t.owner ?? null).careRepair || process.env.TASKDESK_CARE_REPAIR === 'off') {
         setRepair(person, f.id, 'dropped', 'repairs are off');
         continue;
@@ -9206,7 +9347,7 @@ export function startRepairs(now = Date.now()) {
 /** Care's hourly sweep: Bots that are stuck (an error, a usage limit) go into their owner's failure log, once a day. */
 export function careSweep() {
   for (const t of listTasks()) {
-    if (!t.bot || t.status === 'archived' || t.incognito) continue;
+    if (!t.bot || t.status === 'archived' || t.incognito || ownerGone(t)) continue;
     const stuck = statsOf(t, [], 0).stuck;
     // Paused after failed runs is in the log already (countFailure).
     if (stuck && stuck.why !== 'paused after failed runs') careFailure(t, { kind: 'stuck', text: `The Bot is stuck: ${stuck.why}.` });
@@ -9379,12 +9520,12 @@ export function startTimers() {
   // Smart order of Needs you (rank.ts): quietly, every 2 minutes, only for people who turned it on.
   setInterval(() => void rankTick(), 120_000).unref();
   // Heavy-job slots: the lists show which task waits for one (heavy.ts).
-  if (heavyOn()) heavyPoll(() => listTasks().filter((t) => t.busy || t.heavyWait), (id, w) => updateTask(id, { heavyWait: w }));
+  if (heavyOn()) heavyPoll(() => listTasks().filter((t) => (t.busy || t.heavyWait) && !ownerGone(t)), (id, w) => updateTask(id, { heavyWait: w }));
 }
 
 const rankSeen = new Map<string, string>();
 /** Smart order (rank.ts): per person who turned it on, a small model orders the tasks in Needs you; a changed set only. */
-async function rankTick() {
+export async function rankTick(ask: typeof askSmall = askSmall): Promise<void> {
   const now = Date.now();
   const byPerson = new Map<string, Task[]>();
   for (const t of listTasks()) {
@@ -9395,7 +9536,10 @@ async function rankTick() {
     byPerson.set(k, [...(byPerson.get(k) ?? []), t]);
   }
   for (const [person, list] of byPerson) {
-    if (!asPerson(person || null, () => getSettings().smartOrder)) {
+    const who = person || null;
+    // People can be removed while an earlier model call for another person runs: skip before reading any settings.
+    if (!onServer(who)) continue;
+    if (!asPerson(who, () => getSettings().smartOrder)) {
       for (const t of list) if (t.rank != null) updateTask(t.id, { rank: null });
       continue;
     }
@@ -9405,10 +9549,15 @@ async function rankTick() {
     if (ids.length < 2 || rankSeen.get(person) === key) continue;
     rankSeen.set(person, key);
     try {
-      const out = await askSmall(RANK_SYSTEM, rankPrompt(list, now), list[0]);
+      const out = await ask(RANK_SYSTEM, rankPrompt(list, now), list[0]);
+      if (!onServer(who)) { rankSeen.delete(person); continue; }
       const order = readRank(out, ids);
       if (!order.length) { rankSeen.delete(person); continue; }
-      for (const p of rankPatches(order, list)) updateTask(p.id, { rank: p.rank });
+      for (const p of rankPatches(order, list)) {
+        const cur = getTask(p.id);
+        if (!cur || (cur.owner ?? '') !== person) continue;
+        updateTask(p.id, { rank: p.rank });
+      }
     } catch {
       rankSeen.delete(person);
     }
@@ -9437,7 +9586,7 @@ export const cardEvents = (taskId: string): ChatEvent[] => askEvents(taskId).fil
 
 /** Approval cards (approval.ts): Dreamshift asks each open card's `check`; a yes answers the card and the agent goes on. */
 export const watchDeps: WatchDeps = {
-  tasks: listTasks,
+  tasks: () => listTasks().filter((t) => !ownerGone(t)),
   events: cardEvents,
   run: async (taskId, cmd) => {
     const t = getTask(taskId);
@@ -9494,15 +9643,19 @@ export const watchDeps: WatchDeps = {
 };
 
 export const approvalDeps: ApprovalDeps = {
-  tasks: listTasks,
+  tasks: () => listTasks().filter((t) => !ownerGone(t)),
   events: cardEvents,
   approved: (taskId, ask) => {
+    const task = getTask(taskId);
+    if (!task || ownerGone(task)) return;
     patchEvent(taskId, ask.id, { approval: { ...ask.approval, done: Date.now() } });
-    void send(taskId, approvedNote(ask, ownerName(getTask(taskId))), 'continue', 'system', ask.id);
+    void send(taskId, approvedNote(ask, ownerName(task)), 'continue', 'system', ask.id);
   },
   // No message to the agent: a fresh request now would end too while nobody looks. The card says it expired and its
   // "New request" option asks the agent for one when the person is there.
   expired: (taskId, ask) => {
+    const task = getTask(taskId);
+    if (!task || ownerGone(task)) return;
     patchEvent(taskId, ask.id, { approval: { ...ask.approval, expired: Date.now() } });
     activity(taskId, 'access', `Approval request expired: ${ask.approval.label ?? ask.question}`);
   },
@@ -9527,15 +9680,18 @@ export function statePathOf(t: Pick<Task, 'id' | 'owner'>, jobId: string, stateT
   return !fs.existsSync(now.replace(/^~/, home)) && fs.existsSync(old.replace(/^~/, home)) ? old : now;
 }
 
-export async function nameJobs(taskId?: string): Promise<void> {
+export async function nameJobs(taskId?: string, ask: typeof askSmall = askSmall): Promise<void> {
   for (const t of taskId ? [getTask(taskId)].filter((x): x is Task => !!x) : listTasks()) {
+    if (ownerGone(t)) continue;
     for (const j of t.workflow?.jobs ?? []) {
       if (j.title) continue;
-      const out = await askSmall(JOB_TITLE_SYSTEM, `The job runs on the cron "${j.cron}". Its instruction:\n${j.prompt.slice(0, 3000)}`, t).catch(() => '');
+      const before = getTask(t.id);
+      if (!before || ownerGone(before)) break;
+      const out = await ask(JOB_TITLE_SYSTEM, `The job runs on the cron "${j.cron}". Its instruction:\n${j.prompt.slice(0, 3000)}`, before).catch(() => '');
       // No answer (no small model, a failure): the prompt's first words, so a restart does not ask again.
       const title = out.replace(/["'`*.]/g, '').split('\n')[0].trim().slice(0, 48) || jobNameFromPrompt(j.prompt);
       const now = getTask(t.id);
-      if (!now?.workflow) continue;
+      if (!now?.workflow || ownerGone(now)) continue;
       updateTask(t.id, { workflow: { jobs: now.workflow.jobs.map((x) => (x.id === j.id && !x.title ? { ...x, title } : x)) } });
     }
   }

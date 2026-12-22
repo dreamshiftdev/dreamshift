@@ -134,6 +134,8 @@ export const getPerson = (id: PersonId): Person | undefined => current().byId.ge
 /** A phone's or browser's person may still get notifications: on a shared server only someone in people.json (a person
  *  removed there gets none, push.ts, webpush.ts). An entry without a person (saved in single-user mode) is not checked. */
 export const onServer = (person: PersonId | null): boolean => person === null || !isMultiplayer() || !!getPerson(person);
+/** A task owned by a person who is no longer on this shared server: its chat stays, but nothing goes on in it by itself. */
+export const ownerGone = (t: { owner?: string | null }): boolean => !!t.owner && !onServer(t.owner);
 /** The people as the app may see them (for owner names and colours): no Linux users, git or ports. */
 export const publicPeople = (): { id: PersonId; name: string; color?: string; admin: boolean }[] =>
   current().people.map((p) => ({ id: p.id, name: p.name, ...(p.color ? { color: p.color } : {}), admin: p.admin }));

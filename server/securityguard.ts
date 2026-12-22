@@ -17,7 +17,7 @@ import path from 'node:path';
 import { SECURITY_DIR, SECURITY_STATUS, requestSecurity, securityDone, serverSecurity } from './serversecurity.ts';
 import { addEvent, createTask, getEvents, getTask, updateTask, type Task } from './store.ts';
 import type { Bot } from './bots.ts';
-import { getPerson } from './people.ts';
+import { getPerson, onServer } from './people.ts';
 import { botDataDirFor } from './botdatadir.ts';
 
 export const STATE_DIR = process.env.TASKDESK_SECURITY_STATE ?? path.dirname(SECURITY_STATUS);
@@ -590,8 +590,12 @@ export async function guardTick(wake: (taskId: string, text: string) => Promise<
   const id = botTaskId(dir);
   const task = id ? getTask(id) : undefined;
   if (!task || task.status === 'archived' || task.busy || task.status === 'working') return false;
+  // The admin who turned Server Security on may have been removed: their bot's chat stays, but nothing runs in it.
+  if (!onServer(task.owner ?? null)) return false;
   const { news, seen } = newsOf(readScan(state), readJson(seenFile(dir)) as Seen | null, now, s.chosenAt ?? task.bot?.since);
   if (news) await wake(task.id, wakeText(news));
+  // Removed while the wake-up was being sent: do not mark the news seen for a person who is no longer there.
+  if (!onServer(task.owner ?? null)) return false;
   writeAtomic(seenFile(dir), `${JSON.stringify(seen)}\n`, 0o640);
   return !!news;
 }

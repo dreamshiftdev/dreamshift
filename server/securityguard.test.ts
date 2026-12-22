@@ -27,6 +27,7 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 
 const g = await import('./securityguard.ts');
 const store = await import('./store.ts');
+const { reloadPeople } = await import('./people.ts');
 const { callApi } = await import('./tools.ts');
 // The root side's own rules, to check both sides agree (plain JS modules, no types).
 const rootSettings = (await import(new URL('../scripts/server/securitysettings.mjs', import.meta.url).href)) as { normalize: (raw: unknown, now: number) => unknown };
@@ -171,6 +172,26 @@ test('guardTick wakes the bot once per news, never while off or paused', async (
   await callApi(ctx('ann'), 'POST', '/api/server-security/settings', { mode: 'basic' });
   fs.rmSync(path.join(data, 'security', 'bot-seen.json'), { force: true });
   assert.equal(await g.guardTick(wake), false, 'base layer only: no bot');
+});
+
+test('guardTick: a removed admin’s bot is not woken or marked seen', async () => {
+  const people = path.join(data, 'people.json');
+  const saved = fs.readFileSync(people, 'utf8');
+  try {
+    await callApi(ctx('ann'), 'POST', '/api/server-security/settings', { mode: 'full', pauseHours: 0 });
+    fs.writeFileSync(path.join(state, 'scan.json'), JSON.stringify({ at: Date.now(), ok: true, errors: [], counts: {}, host: {}, ports: [], findings: [finding('removed-owner-new')] }));
+    fs.rmSync(path.join(data, 'security', 'bot-seen.json'), { force: true });
+    fs.writeFileSync(people, JSON.stringify({ people: [person('bob', false)] }));
+    reloadPeople();
+    const sent: string[] = [];
+    const woke = await g.guardTick(async (id, text) => void sent.push(`${id}:${text}`));
+    assert.equal(woke, false);
+    assert.deepEqual(sent, []);
+    assert.equal(fs.existsSync(path.join(data, 'security', 'bot-seen.json')), false, 'the news was not marked seen');
+  } finally {
+    fs.writeFileSync(people, saved);
+    reloadPeople();
+  }
 });
 
 test('wantsUpdateOffer: a server from before Server Security is asked once, only while nobody chose (#5178)', () => {

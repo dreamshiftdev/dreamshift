@@ -2,6 +2,7 @@
 // answers that go to the agent a few seconds after a pick (Undo in that time takes one back without a word). A pick
 // never waits for the agent: the next card shows at once, and the agent gets the answers while the person goes on.
 import { addEvent, getEvents, getTask, listTasks, onLeaveArchive, patchEvent, setStackDue, type ChatEvent } from './store.ts';
+import { onServer, ownerGone } from './people.ts';
 import { applyChange, stackWaits, decisionsLine, decisionsText, decisionsTextMany, flushAt, pick, undo, unsent, type Change, type PickInput, type Stack, type StackCard } from './stack.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -123,7 +124,9 @@ export function scheduleFlush(taskId: string, now = Date.now(), wait = 0) {
 export async function flushStacks(taskId: string, now = Date.now()) {
   timers.delete(taskId);
   const task = getTask(taskId);
-  if (!task || task.status === 'archived') {
+  // A removed person's chat stays, but nothing goes on in it by itself (people.ts `ownerGone`); leave its metadata too.
+  if (!task || ownerGone(task)) return;
+  if (task.status === 'archived') {
     setStackDue(taskId, null);
     return;
   }
@@ -131,13 +134,15 @@ export async function flushStacks(taskId: string, now = Date.now()) {
   const marked = new Map<string, Set<string>>();
   for (const ev of stacksOf(taskId)) {
     if (ev.closed) continue;
-    const s = asStack(ev);
+    // The timer can outlive a picker. Recompute the bundle and its grace window with only live picks.
+    const s = reopenPicks(taskId, ev, (card) => !onServer(card.decision?.by ?? null));
+    if (!s) continue;
     const at = flushAt(s);
     if (at === null || at > now) continue;
     const cards = unsent(s);
     const sent = new Set(cards.map((c) => c.id));
     marked.set(ev.id, sent);
-    patchEvent(taskId, ev.id, { cards: ev.cards.map((c) => (sent.has(c.id) && c.decision ? { ...c, decision: { ...c.decision, sent: true } } : c)) });
+    patchEvent(taskId, ev.id, { cards: s.cards.map((c) => (sent.has(c.id) && c.decision ? { ...c, decision: { ...c.decision, sent: true } } : c)) });
     parts.push(bundleText(task, s, cards));
   }
   // The timer for the picks that are not due yet is set before the send, while `now` is still the time: `send` can
@@ -205,13 +210,42 @@ export function setStackNames(fn: (person?: string) => string) {
 }
 const whoOf = (task: { owner?: string }, cards: StackCard[]) => nameOf(cards.find((c) => c.decision?.by)?.decision?.by ?? task.owner);
 
-/** After a restart: picks that waited for their timer go out (at once when their time passed). */
-export function resumeStackFlushes() {
-  for (const t of listTasks()) if (t.stackDue) scheduleFlush(t.id);
+function reopenPicks(taskId: string, ev: StackEv, shouldReopen: (card: StackCard) => boolean): Stack | undefined {
+  const stack = asStack(ev);
+  const status = unsent(stack).filter(shouldReopen).map((c) => ({
+    id: c.id,
+    state: 'back' as const,
+    note: 'This choice was not sent. Please choose again.',
+  }));
+  if (!status.length) return stack;
+  const result = applyChange(stack, { status });
+  if (result.stack) patchEvent(taskId, ev.id, { cards: result.stack.cards });
+  return result.stack;
 }
 
-// Picks that waited while a task was archived (flushStacks dropped their timer) go out when the task comes back.
-onLeaveArchive((taskId) => scheduleFlush(taskId));
+/** A change of owner interrupted delivery. Put just the waiting picks back up for review, even if the
+ *  chat was archived and no longer had a timer. A later pick must not flush the old ones with it. */
+export function reopenUnsentPicks(taskId: string, from?: string) {
+  // For a handover completed before this restart, the recipient may have made picks of their own.
+  for (const ev of stacksOf(taskId)) reopenPicks(taskId, ev, (card) => !from || card.decision?.by === from);
+  scheduleFlush(taskId);
+}
+
+// A handover may have completed before the old owner left. Resume only the other people's picks, including
+// after an archive dropped the timer. The recipient can make a fresh choice on the cards we put back.
+function resumeFlush(taskId: string) {
+  const task = getTask(taskId);
+  if (!task || ownerGone(task)) return;
+  if (task.ownerFrom && !onServer(task.ownerFrom.person)) reopenUnsentPicks(taskId, task.ownerFrom.person);
+  else scheduleFlush(taskId);
+}
+
+/** After a restart: picks that waited for their timer go out (at once when their time passed). */
+export function resumeStackFlushes() {
+  for (const t of listTasks()) if (t.stackDue) resumeFlush(t.id);
+}
+
+onLeaveArchive(resumeFlush);
 
 /** A stack of the task still has cards that wait for the person. */
 export const stackWaitsIn = (taskId: string) => stacksOf(taskId).some((e) => stackWaits(asStack(e)));

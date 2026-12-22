@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
 import { addEvent, getEvents, getTask, listTasks, patchEvent, updateTask, type Task } from './store.ts';
-import { getPerson, isMultiplayer } from './people.ts';
+import { getPerson, isMultiplayer, onServer } from './people.ts';
 import { dropMcpToken, insideHome, isAdmin, personHome } from './authz.ts';
 import { listPlaces } from './places.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { activity, byOf } from './activity.ts';
 import { isPlacing, isRunning } from './runner.ts';
-import { botTitle } from './bots.ts';
+import { botTitle, withoutPeople } from './bots.ts';
 import { notifyPersonTask } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
 import { moveCardTodos } from './issues.ts';
@@ -157,7 +157,9 @@ function moveBot(task: Task, from: string, to: string, ctx: Ctx | null, routeQue
     delete bot.team;
     delete bot.notify;
   }
-  updateTask(task.id, { bot });
+  // A kept route can name someone who left while the offer waited. As on removal, fall back to the
+  // new owner if the manager is gone, keeping the rest of the team.
+  updateTask(task.id, { bot: withoutPeople(bot, (id) => !onServer(id)) });
   syncOfferCard(task.id);
   // The open tasks the Bot started for the old owner go along, and the tasks those started; one that works now moves when its turn ends.
   const children = new Map<string, Task[]>();
@@ -200,6 +202,12 @@ export function afterTurnHandover(taskId: string): void {
   // A turn that still waits for its place (a message sent as this one ended) runs first, as the old owner.
   if (!t || !o?.taken || t.busy || isRunning(taskId) || isPlacing(taskId)) return;
   if (t.owner !== o.from) return void updateTask(taskId, { ownerOffer: null });
+  // A recipient removed meanwhile is no owner: drop the accepted offer rather than moving the chat to nobody.
+  if (!onServer(o.to)) {
+    updateTask(taskId, { ownerOffer: null });
+    syncOfferCard(taskId);
+    return;
+  }
   // A task that went along with its Bot moves as it is (also when it is a Bot itself); only the Bot taken itself goes on.
   if (!o.bot || !t.bot) return void moveWithSides(t, o.from, o.to, null);
   // A Bot taken over while it worked: still only to someone on its team (the owner may have changed it since).
