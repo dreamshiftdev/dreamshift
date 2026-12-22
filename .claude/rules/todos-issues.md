@@ -39,6 +39,8 @@ CSV import, ClickUp's dates (#4696): its date columns are Unix times, and ClickU
 
 CSV import, zoned text timestamps: `csvDate` reads text timestamps that carry a time and zone (e.g. RFC 2822 or `"Dec 16, 2026 01:30 AM UTC"`) as the calendar day in `tz` via `wallOf`, while date-only text (`"Dec 16, 2026"`) keeps its written day. Test in `server/issueimport.test.ts`.
 
+CSV import, the year first: `csvDate` reads a four-digit year first with slashes or dots (`2026/12/16`, `2026.12.16`, as spreadsheets write dates in Japan, China and Korea) as year, month, day, whatever `dayFirst` says; an impossible date or mixed separators are no date. Test in `server/issueimport.test.ts`.
+
 CSV import, ClickUp's lists (#4910): ClickUp writes Assignees and Tags as one bracketed list per cell (`[Ada Lovelace,Bob Marsh]`, `[bug,urgent]`, `[]` for none). `listCell` (`server/issueimport.ts`) takes off a pair of brackets around the whole cell before `fromCsv` splits the labels and hands the assignee cell to `personOf`; brackets inside a cell (`[WIP] docs`) stay. Without it the tags were `[bug` and `urgent]`, no name matched a person, and `[]` counted as an assignee (alone: "me", so the to-do missed the backlog).
 
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `android-app`, `cards-iphone`.

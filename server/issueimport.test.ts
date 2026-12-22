@@ -333,6 +333,14 @@ test('CSV import: a space before the time zone does not change the due date', ()
   assert.equal(csvDate('2026-12-16 23:30:00', false, 'Asia/Shanghai'), '2026-12-16');
 });
 
+test('CSV import: a date with the year first and slashes or dots is the due date', () => {
+  // As a spreadsheet writes it in Japan, China and Korea; a day-first column changes nothing.
+  const rows = parseCsv('Title,Due Date\nCall,2026/12/16\nMail,2026/1/5 10:00\nPay,2026.12.16');
+  assert.deepEqual(fromCsv(rows, 'tasks.csv', () => null, 'UTC').items.map((i) => i.due), ['2026-12-16', '2026-01-05', '2026-12-16']);
+  assert.equal(csvDate('2026/12/16', true, 'UTC'), '2026-12-16');
+  for (const v of ['2026/02/30', '2026/13/01', '2026/12.16']) assert.equal(csvDate(v, false, 'UTC'), null, v);
+});
+
 test('CSV import reads US time zone abbreviations in the person’s zone', () => {
   assert.equal(csvDate('Wed, 16 Dec 2026 23:30:00 PST', false, 'America/Los_Angeles'), '2026-12-16');
   assert.equal(csvDate('Jun 15, 2026 11:30 PM EDT', false, 'America/New_York'), '2026-06-15');

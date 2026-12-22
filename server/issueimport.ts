@@ -458,7 +458,8 @@ function dayInZone(ms: number, tz?: string | null): string | null {
   return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
 }
 
-/** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026 (16/12/2026 with `dayFirst`, see
+/** A date in the exports' forms as YYYY-MM-DD: ISO, the year first with slashes or dots as spreadsheets write it in
+ *  Japan, China and Korea (2026/12/16, 2026.12.16), Jira's 16/Dec/26, US 12/16/2026 (16/12/2026 with `dayFirst`, see
  *  dayFirstDates), German 16.12.2026, "Dec 16, 2026",
  *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns),
  *  as the day it is in `tz` (the person's zone, personZone; the service's own without one). */
@@ -478,6 +479,9 @@ export function csvDate(s: string, dayFirst = false, tz?: string | null): string
   }
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
   if (m) return ymd(+m[1], +m[2], +m[3]);
+  // A four-digit year first is always year, month, day, whatever the column's other dates do.
+  m = /^(\d{4})([/.])(\d{1,2})\2(\d{1,2})(?!\d)/.exec(v);
+  if (m) return ymd(+m[1], +m[3], +m[4]);
   m = /^(\d{1,2})\/([A-Za-z]{3})[a-z]*\/(\d{2,4})/.exec(v);
   if (m && MONTHS.includes(m[2].toLowerCase())) return ymd(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1]);
   m = SLASH_DATE.exec(v);
