@@ -381,6 +381,11 @@ export function register(router: Router) {
     if (parts[0] !== 'api' || parts[1] !== 'inbox') return false;
     const person = ctx.person;
     const by = ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person';
+    // Removing a channel takes its settings, sync cursor and every stored conversation with it; removing a thread
+    // deletes its messages and drafts. Both are the person's own click only, never an agent's.
+    if (method === 'DELETE' && by === 'agent' && (parts[2] === 'sources' || parts[2] === 'threads')) {
+      return json(res, 403, { error: 'Only the person deletes Inbox channels or conversations.' });
+    }
     try {
       if (parts.length === 2 && method === 'GET') {
         const d = readInbox(person);
