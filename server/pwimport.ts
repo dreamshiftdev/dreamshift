@@ -40,6 +40,7 @@ export type ImportedItem = {
   card?: { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string };
   folder?: string;
   sourceId?: string;
+  changed?: string;
 };
 
 export type ImportResult = { format: ImportFormat; items: ImportedItem[]; skipped: number; warnings: string[] };

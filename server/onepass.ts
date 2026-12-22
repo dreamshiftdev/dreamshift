@@ -14,7 +14,7 @@ import { killWithEnv } from './strays.ts';
 import { clip } from '../web/imagerefs.ts';
 
 /** One login item, no secrets: what the agent and the approval card see. */
-export type ItemMeta = { id: string; title: string; hosts: string[]; user?: string; /** false: the item holds nothing to type (no username, password or one-time code: a passkey or "Sign in with …" entry) */ fill?: false };
+export type ItemMeta = { id: string; title: string; hosts: string[]; user?: string; /** when the item last changed in its manager */ changed?: string; /** false: the item holds nothing to type (no username, password or one-time code: a passkey or "Sign in with …" entry) */ fill?: false };
 /** The secrets of one item: memory only. `otp` is the otpauth URI or base32 secret of its one-time-password field. */
 export type ItemSecrets = { username?: string; password?: string; otp?: string };
 
@@ -58,7 +58,7 @@ export function parseList(json: string): ItemMeta[] {
     const hosts = [...new Set(urls.map((u) => hostOf(u?.href)).filter((h): h is string => !!h))];
     if (!hosts.length) continue;
     const user = typeof it.additional_information === 'string' && it.additional_information.length < 200 ? it.additional_information : undefined;
-    out.push({ id: it.id, title: clip(String(it.title ?? ''), 120) || it.id, hosts, ...(user ? { user } : {}) });
+    out.push({ id: it.id, title: clip(String(it.title ?? ''), 120) || it.id, hosts, ...(user ? { user } : {}), ...(typeof it.updated_at === 'string' ? { changed: it.updated_at } : {}) });
   }
   return out;
 }
