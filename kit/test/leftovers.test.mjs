@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { classify, clean, counts, devName, exeOf, gather, mergeConfig, parseCwds, parseDocker, parseEtime, parseListen, parsePrs, parsePs, parseRefs, parseWorktrees, report, scan, stopPid } from '../lib/leftovers.mjs'
+import { classify, clean, counts, devName, exeOf, gather, mergeConfig, parseCwds, parseDocker, parseEtime, parseListen, parsePrs, parsePs, parseRefs, parseWorktrees, repoState, report, scan, stopPid } from '../lib/leftovers.mjs'
 import { decide, REMIND_MIN } from '../hooks/leftovers-reminder.mjs'
 
 const HOOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'leftovers-reminder.mjs')
@@ -55,7 +55,7 @@ const PRS = [
   { number: 13, state: 'MERGED', headRefName: 'review/all' },
   { number: 14, state: 'CLOSED', headRefName: 'alice/closed' },
   { number: 3, state: 'CLOSED', headRefName: 'alice/open' },
-]
+].map(p => ({ ...p, headRefOid: `head-of-${p.number}` }))
 const DOCKER = [
   ['app-merged-electric', 'Up 2 hours', ''],
   ['app-old-electric', 'Up 5 hours', ''],
@@ -101,6 +101,7 @@ function fakeSh(calls = []) {
     if (sub.startsWith('for-each-ref')) return ok(out.refs)
     if (sub === 'symbolic-ref --short refs/remotes/origin/HEAD') return ok('origin/main\n')
     if (sub === 'status --porcelain') return ok(dir === '/w/app-wt-dirty' ? ' M src/a.ts\n' : '')
+    if (sub.startsWith('merge-base --is-ancestor HEAD head-of-')) return ok('') // every commit is in the PR
     if (sub === 'merge-base --is-ancestor HEAD origin/main') return { ok: dir === '/w/app-wt-fresh', out: '' }
     return { ok: false, out: '' }
   }
@@ -135,7 +136,7 @@ test('parsers: etime, ps, lsof, worktrees, refs, docker, PRs', () => {
   assert.deepEqual(wts.map(w => [w.path, w.branch, !!w.main, !!w.prunable]), [['/r', 'main', true, false], ['/r-wt', null, false, false], ['/r-x', 'a/b', false, true]])
   assert.deepEqual(parseRefs('a\torigin/a\t[gone]\nb\t\t\n').get('a'), { upstream: 'origin/a', gone: true })
   assert.deepEqual(parseDocker('x\tUp 1 h\t/w\ny\tUp\t\n'), [{ name: 'x', status: 'Up 1 h', dir: '/w' }, { name: 'y', status: 'Up', dir: null }])
-  assert.deepEqual(parsePrs(JSON.stringify(PRS)).get('alice/open'), { number: 11, state: 'OPEN' }) // newest PR wins
+  assert.deepEqual(parsePrs(JSON.stringify(PRS)).get('alice/open'), { number: 11, state: 'OPEN', head: 'head-of-11' }) // newest PR wins
   assert.equal(parsePrs('not json').size, 0)
 })
 
@@ -334,6 +335,58 @@ test('a real child process: stopped by its PID only', async () => {
 test('scan() with a fake shell gives the same counts as gather + classify', () => {
   const r = scan({ config: CONFIG, sh: fakeSh(), exists, cacheFile: null })
   assert.ok(counts(r.items).orphan >= 1)
+})
+
+test('a finished PR counts only when it holds every commit of the worktree (real git)', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckleft-pr-')))
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }
+  for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE)$/.test(k)) delete env[k]
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { encoding: 'utf8', env })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.trim()
+  }
+  const commit = (cwd, msg) => (git(cwd, 'commit', '-q', '--allow-empty', '-m', msg), git(cwd, 'rev-parse', 'HEAD'))
+  try {
+    const repo = path.join(dir, 'app')
+    fs.mkdirSync(repo)
+    git(repo, 'init', '-q', '-b', 'main')
+    const base = commit(repo, 'base')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', base)
+    const prs = []
+    const worktree = (name, number, state, headOf) => {
+      const wt = path.join(dir, name)
+      git(repo, 'worktree', 'add', '-q', '-b', name, wt)
+      prs.push({ number, state, headRefName: name, headRefOid: headOf(wt) })
+    }
+    worktree('merged', 1, 'MERGED', wt => commit(wt, 'the work'))
+    // Another person's fork has a PR from a branch of the same name; its commits are not here.
+    worktree('patch-1', 2, 'CLOSED', wt => (commit(wt, 'my work'), 'f'.repeat(40)))
+    // The branch went on after its PR, whose remote branch was deleted.
+    worktree('again', 3, 'MERGED', wt => {
+      const head = commit(wt, 'first part')
+      commit(wt, 'second part')
+      return head
+    })
+    git(repo, 'config', 'branch.again.remote', 'origin')
+    git(repo, 'config', 'branch.again.merge', 'refs/heads/again')
+    git(repo, 'config', 'remote.origin.url', dir)
+    git(repo, 'config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*')
+    const sh = (cmd, args) => {
+      if (cmd === 'gh') return { ok: true, out: JSON.stringify(prs) }
+      const r = spawnSync(cmd, args, { encoding: 'utf8', env })
+      return { ok: r.status === 0, out: r.stdout }
+    }
+    const { worktrees } = repoState({ path: repo, defaultBranch: 'main' }, { sh, cacheFile: null })
+    assert.deepEqual(Object.fromEntries(worktrees.map(w => [w.branch, `${w.state}: ${w.reason}`])), {
+      main: 'main: main checkout',
+      merged: 'merged: PR #1 merged',
+      'patch-1': 'active: not merged',
+      again: 'active: commits after PR #3',
+    })
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 // ---------- hook ----------
