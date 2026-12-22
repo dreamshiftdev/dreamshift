@@ -118,6 +118,19 @@ The service keeps the access token for the approval (vault.ts), hands it to the 
 
 Until 2027-06-30 a Google or Microsoft account added earlier in the phone app may still keep its sign-in in the phone's keychain (iPhone Keychain, Android Keystore); each approval then mints a short-lived access token that stays in the service's memory until the approval ends. Nothing adds such accounts any more, and Connectors asks you to sign each in again on the server.
 
+## Source guard
+
+Off by default; `TASKDESK_SOURCE_GUARD=on` in the service's environment turns it on. It limits one common result of a prompt injection: a mail or web page that makes the agent send your data to someone else.
+
+Once a chat has read content other people can write (a web page, a connector, the Inbox, another chat, a webhook, a subagent's result), a connector call may only send to, share with or invite email addresses **you** named in that chat. For any other address the call is refused and the agent asks you with a card; picking its "Send to name@example.com" option allows that address for the rest of the chat. Text from a webhook, another agent or the orchestrator never names an address for you, and neither does text the agent wrote on a card.
+
+It is not a sandbox. It does not check:
+
+- shell commands, browser clicks and computer use;
+- destinations that are not email addresses in the call (a Slack channel, a web form, a reply whose tool takes only the message's id);
+- what is sent, only to whom;
+- Codex chats, and ACP agents (Antigravity) in a mode that asks for no permission.
+
 ## Sensitive sites
 
 The server browser forgets its cookies and storage for production dashboards (Cloudflare, Stripe, cloud providers, Tailscale, admin consoles; the list is in `<data>/browser/sensitive-sites.json`) at the end of each agent turn and after 30 minutes without a tab on the site. A sign-in there never outlives the chat that needed it.
