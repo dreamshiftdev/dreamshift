@@ -513,6 +513,8 @@ export const listCell = (cell: string): string => {
   return c.startsWith('[') && c.endsWith(']') ? c.slice(1, -1) : c;
 };
 
+const OPEN_COMPLETION = /^(false|f|no|n|off|unchecked|disabled|0|\[ ?\]|\u2610|unresolved|open|pending|to ?do|not done|incomplete|not completed|not started|in progress|n\/?a|none|null|[-–—]+)$/i;
+
 /** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
  *  person's time zone, for Unix times (csvDate). */
 export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell(), tz?: string | null): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
@@ -538,7 +540,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const groupName = clip(multipleProjects ? group.split(/[,;]/)[0].trim() : group, 60) || fileGroup;
     const completed = cell(r, 'completed');
     let status = csvStatus(cell(r, 'status'));
-    if (completed && !/^(false|no|n|off|unchecked|0)$/i.test(completed) && status !== 'canceled') status = 'done';
+    if (completed && !OPEN_COMPLETION.test(completed) && status !== 'canceled') status = 'done';
     const assignee = personOf(listCell(cell(r, 'assignee')));
     if (status === 'todo' && !assignee) status = 'backlog';
     const labels = [...new Set((col.labels ?? []).flatMap((i) => listCell(r[i] ?? '').split(/[,;|]/).map((l) => clip(l.trim(), 30)).filter(Boolean)))];
