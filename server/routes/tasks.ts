@@ -1945,7 +1945,7 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'unarchive') {
-          // The phones' Undo of Back to Bots is this call too: its done card opens again.
+          // Phone apps from before #7308 send this for Undo of Back to Bots too: its done card opens again.
           const card = task.status !== 'archived' && standingBot(task) && reopenDone(task.id);
           // Restore Bot starts the kept routines only for whoever may change the schedule: they run as the owner.
           const maySchedule = standingBot(task) && (can(ctx, task, 'schedule') || isAdmin(ctx));

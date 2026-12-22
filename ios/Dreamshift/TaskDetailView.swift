@@ -2764,17 +2764,18 @@ struct TaskChat: View {
 
     /// Archives the task: the chat stays open with Undo and Next (or, with "Open the next task" on, the next task opens).
     private func archive() {
+        guard let t = task else { return }
         let id = taskId
         let s = store
-        if let side = task, side.sideOf != nil { archiveSide(side); return }
-        let note = task?.isStandingBot == true ? tr("Back in Bots") : task?.isWorkflow == true ? tr("Back in Scheduled") : tr("Archived")
+        if t.sideOf != nil { archiveSide(t); return }
+        let note = t.isStandingBot ? tr("Back in Bots") : t.isWorkflow ? tr("Back in Scheduled") : tr("Archived")
         Haptics.decide()
         Task { await s.run(id, "archive") }
         if next != nil {
-            decided(note) { Task { await s.run(id, "unarchive") } }
+            decided(note) { Task { await s.undoArchive(t) } }
             return
         }
-        s.show(note, undo: { Task { await s.run(id, "unarchive") } }, reopen: id, icon: "archivebox")
+        s.show(note, undo: { Task { await s.undoArchive(t) } }, reopen: id, icon: "archivebox")
         close()
     }
 
@@ -4350,7 +4351,7 @@ private extension TaskChat {
         Task {
             guard await store.run(side.id, "archive"), current == store.pairing else { return }
             if visible, taskId == side.id, let parent = side.sideOf { openTask(parent) }
-            store.show(tr("Archived"), undo: { Task { await store.run(side.id, "unarchive") } }, reopen: side.id, icon: "archivebox")
+            store.show(tr("Archived"), undo: { Task { await store.undoArchive(side) } }, reopen: side.id, icon: "archivebox")
         }
     }
 

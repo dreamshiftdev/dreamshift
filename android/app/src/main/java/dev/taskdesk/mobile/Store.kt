@@ -2174,7 +2174,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun archiveSide(side: TaskItem) {
         action(side.id, "archive") {
             if (openTask.value == side.id) open(side.sideOf)
-            toast.value = Toast(tr("Archived"), undo = { action(side.id, "unarchive") })
+            toast.value = Toast(tr("Archived"), undo = { undoArchive(side) })
         }
     }
 
@@ -2182,7 +2182,21 @@ class Store(app: Application) : AndroidViewModel(app) {
         tasks.value.find { it.id == id && it.sideOf != null }?.let { return archiveSide(it) }
         val t = tasks.value.firstOrNull { it.id == id }
         val note = if (t?.isStandingBot == true) tr("Back in Bots") else if (t?.hasWorkflow == true) tr("Back in Scheduled") else tr("Archived")
-        action(id, "archive") { decided(id, note, undo = { action(id, "unarchive") }, leave = true) }
+        action(id, "archive") { decided(id, note, undo = t?.let { { undoArchive(it) } }, leave = true) }
+    }
+
+    /** Undo of Archive and Back to Bots: `t` is the task from before it. Its state, reminder and follow-up come back, and a
+     *  turn that was running goes on (server routes/tasks.ts `restore`; the web's `remember` in App.tsx). */
+    private fun undoArchive(t: TaskItem) {
+        // Working between turns: the archive's stop ended that, so it comes back stopped, with Resume (#2616).
+        val stopped = t.status == "working" && !t.busy
+        action(t.id, "restore", mapOf(
+            "status" to (if (stopped) "input" else t.status),
+            "pending" to (if (stopped) "stopped" else t.pending),
+            "remindAt" to t.remindAt,
+            "remindThen" to t.remindThen?.let { mapOf("reply" to it.reply, "askId" to it.askId) },
+            "resume" to t.busy,
+        ))
     }
 
     fun unarchive(id: String) = action(id, "unarchive") { toast.value = Toast(tr("Back in Active")) }
@@ -2458,7 +2472,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             hidden.value = hidden.value - id
             if (!ok) return@launch
             when (name) {
-                "archive" -> toast.value = Toast(if (t.isStandingBot) tr("Back in Bots") else if (t.hasWorkflow) tr("Back in Scheduled") else tr("Archived"), undo = { action(id, "unarchive") })
+                "archive" -> toast.value = Toast(if (t.isStandingBot) tr("Back in Bots") else if (t.hasWorkflow) tr("Back in Scheduled") else tr("Archived"), undo = { undoArchive(t) })
                 "remind" -> toast.value = Toast(tr("Reminder set · back {when}", "when" to RemindTimes.text(until)), undo = { action(id, "unremind") })
             }
         }

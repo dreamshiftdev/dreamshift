@@ -21,6 +21,8 @@ data class TaskItem(
     override val pending: String? = null,
     override val asking: Boolean? = null,
     override val remindAt: Double? = null,
+    /** When the reminder is due the agent goes on with this reply (a "remind" step or option of a card). */
+    val remindThen: RemindThen? = null,
     val updatedAt: Double = 0.0,
     val viewAt: Double? = null,
     val archivedAt: Double? = null,
@@ -88,6 +90,7 @@ data class TaskItem(
 ) : ViewTask, PeopleTask, dev.taskdesk.mobile.ProjectChat {
     /** `to`: the person it is offered to; `from`: the owner who offered it; `at`: when (ms). */
     @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null, val taken: Boolean? = null)
+    @Serializable data class RemindThen(val reply: String = "", val askId: String? = null)
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
     /** All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`. */
     val effectiveLocalBrowserPages: List<PreviewRef> get() = localBrowserPages ?: previews.orEmpty()

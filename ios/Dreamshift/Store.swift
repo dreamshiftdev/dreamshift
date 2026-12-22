@@ -1417,6 +1417,22 @@ final class Store: ObservableObject {
         }
         return false
     }
+
+    /// Undo of Archive and Back to Bots: `t` is the task from before it. Its state, reminder and follow-up come back, and
+    /// a turn that was running goes on (server routes/tasks.ts `restore`; the web's `remember` in App.tsx).
+    func undoArchive(_ t: TaskItem) async {
+        // Working between turns: the archive's stop ended that, so it comes back stopped, with Resume (#2616).
+        let stopped = t.status == "working" && !t.busy
+        var body: [String: Any] = ["status": stopped ? "input" : t.status, "resume": t.busy]
+        if let pending = stopped ? "stopped" : t.pending { body["pending"] = pending }
+        if let at = t.remindAt { body["remindAt"] = at }
+        if let follow = t.remindThen {
+            var then = ["reply": follow.reply]
+            then["askId"] = follow.askId
+            body["remindThen"] = then
+        }
+        await run(t.id, "restore", body: body)
+    }
 }
 
 /// The task list as last loaded, on disk (Caches, not backed up): the app opens on it, also after iOS ended it. With
