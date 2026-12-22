@@ -6,3 +6,11 @@
 .ib-search-hint { max-width: 620px; margin: 18px 22px; font-size: var(--fs-sm); line-height: 20px; }
 .ib-search-row { margin: 0; padding: 10px 22px; font-size: var(--fs-sm); }
 .ib-far .ib-subj { color: var(--ink-muted); }
+/* A search result needs room for its match even when the subject fills the row. */
+@container (width > 760px) {
+  .ib-row .ib-pv:has(.ib-hit) { min-width: min(220px, 65%); }
+}
+@container (max-width: 760px) {
+  .ib-row:has(.ib-pv .ib-hit) { height: 52px; padding-bottom: 20px; }
+  .ib-row .ib-pv:has(.ib-hit) { position: absolute; left: 28px; right: 10px; bottom: 4px; }
+}

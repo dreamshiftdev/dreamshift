@@ -7,6 +7,7 @@
 // in:inbox, in:done (in:archive), in:later (in:snoozed), in:anywhere. A value may be quoted: from:"Jane Weber".
 // Gmail's other operators (after:, label:, …) are left to Gmail's own search of the whole mailbox.
 import type { InboxMessage, InboxThread } from "./inbox-rules.ts";
+import { clip } from "./imagerefs.ts";
 import { fold, foldMap, hitParts } from "./search.ts";
 
 export type InboxSearch = {
@@ -188,14 +189,20 @@ export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], wid
   for (const m of [...t.messages].reverse()) {
     const text = m.text.replace(/\s+/g, " ").trim();
     const map = foldMap(text);
-    const found = Math.min(...words.map((w) => map.text.indexOf(w)).filter((i) => i >= 0));
-    const at = map.from[found];
-    if (at === undefined) continue;
-    let start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
-    // A long unbroken string before the word, such as a tracking URL, puts the nearest space too far back
-    // for the window to reach the word: start at the word instead.
-    if (at >= start + width) start = text.lastIndexOf(" ", at) + 1;
-    return (start > 0 ? "…" : "") + text.slice(start, start + width);
+    // Only the first occurrence of each term can start the preview. At the same spot, keep the longest.
+    const first = words.flatMap((word) => {
+      const i = word ? map.text.indexOf(word) : -1;
+      return i < 0 ? [] : [{ at: map.from[i]!, end: map.to[i + word.length - 1]! }];
+    }).sort((a, b) => a.at - b.at || b.end - a.end)[0];
+    if (!first) continue;
+    const { at, end } = first;
+    // The row can be much narrower than the 160-character snippet. Keep a word or two before the hit.
+    let start = at > 16 ? text.lastIndexOf(" ", at - 8) + 1 : 0;
+    if (at - start > 16 || end > start + width) {
+      start = text.lastIndexOf(" ", at) + 1;
+      if (at - start > 16 || end > start + width) start = at;
+    }
+    return (start > 0 ? "…" : "") + clip(text.slice(start), width);
   }
   return null;
 }

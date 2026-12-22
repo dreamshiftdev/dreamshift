@@ -171,6 +171,32 @@ test("snippetOf: the found word shows in the snippet after a long URL", () => {
   assert.match(snippetOf(t, ["invoice"])!, /invoice/);
 });
 
+test("snippetOf keeps the full match inside a long link and at the edge of the preview", () => {
+  for (const [text, term, expected] of [
+    ["See https://example.com/" + "x".repeat(180) + "/invoice.pdf", "invoice", "invoice"],
+    ["See " + "x".repeat(155) + " invoice attached", "invoice", "invoice"],
+    ["See " + "x".repeat(155) + " cafe\u0301 today", "cafe", "cafe\u0301"],
+  ]) {
+    const t = th("a", { messages: [{ id: "1", from: "J", at: 1, text }] });
+    const line = snippetOf(t, [term])!;
+    assert.equal(highlight(line, [term]).find((part) => part.hit)?.text, expected);
+    assert.ok(line.length <= 161);
+  }
+});
+
+test("snippetOf keeps overlapping hits near the front and never cuts through an emoji", () => {
+  const message = (text: string) => th("a", { messages: [{ id: "1", from: "J", at: 1, text }] });
+  const url = "See https://example.com/" + "x".repeat(122) + "/invoice.pdf";
+  assert.equal(snippetOf(message("An invoice"), ["inv", "invoice"], 8), "\u2026invoice");
+  assert.equal(snippetOf(message(url), ["inv", "invoice"]), "\u2026invoice.pdf");
+  assert.equal(snippetOf(message("See https://site.example/invoice.pdf"), ["invoice"]), "\u2026invoice.pdf");
+  const t = message("See " + "x".repeat(155) + " invoice" + "q".repeat(152) + "\u{1f600} end");
+  const line = snippetOf(t, ["invoice", "inv"])!;
+  assert.equal(line, "\u2026invoice" + "q".repeat(152));
+  const folded = message("See " + "x".repeat(155) + " Stra\u00dfe today");
+  assert.equal(snippetOf(folded, ["str", "strasse"]), "\u2026Stra\u00dfe today");
+});
+
 test("gmailQuery and slackQuery: what the channels' own search gets", () => {
   assert.equal(gmailQuery('from:jane "next week" is:unread after:2026/01/01'), 'from:jane "next week" is:unread after:2026/01/01');
   assert.equal(gmailQuery("price in:done"), "price -in:inbox");
