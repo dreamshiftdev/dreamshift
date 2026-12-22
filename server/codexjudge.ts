@@ -9,6 +9,24 @@ const eventNames = new Set<string>([
 
 type Transport = 'sdk' | 'app-server';
 
+// The CLI's JSONL is not checked against the SDK types: an event can be null, lack its item or error, or carry a
+// non-string field. Read every field defensively, so a malformed event never throws a TypeError (#5555).
+const field = (v: unknown, key: string): unknown => (v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined);
+const typeOf = (e: unknown): string | undefined => {
+  const t = field(e, 'type');
+  return typeof t === 'string' ? t : undefined;
+};
+/** The text of an `item.completed` agent message, or undefined for any other or malformed item. */
+const agentText = (e: unknown): string | undefined => {
+  const item = field(e, 'item');
+  const text = field(item, 'text');
+  return field(item, 'type') === 'agent_message' && typeof text === 'string' ? text : undefined;
+};
+const messageOf = (v: unknown): string | undefined => {
+  const m = field(v, 'message');
+  return typeof m === 'string' && m ? m : undefined;
+};
+
 type Attempt = {
   transport: Transport;
   runStartedMs: number;
@@ -39,10 +57,11 @@ export function codexJudgeTiming() {
       const ms = elapsed();
       run.firstEventMs ??= ms;
       run.lastEventMs = ms;
-      run.lastEvent = eventNames.has(e.type) ? e.type : 'unknown';
-      if (e.type === 'item.completed' && e.item.type === 'agent_message') run.firstMessageMs ??= ms;
-      if (e.type === 'turn.started') run.turnCompletedMs = undefined;
-      if (e.type === 'turn.completed') run.turnCompletedMs = ms;
+      const type = typeOf(e);
+      run.lastEvent = type && eventNames.has(type) ? type : 'unknown';
+      if (type === 'item.completed' && agentText(e) !== undefined) run.firstMessageMs ??= ms;
+      if (type === 'turn.started') run.turnCompletedMs = undefined;
+      if (type === 'turn.completed') run.turnCompletedMs = ms;
     },
     snapshot() {
       const stage = modelReadyMs === undefined ? 'model_lookup'
@@ -62,11 +81,12 @@ export async function codexOneShotText(events: AsyncIterable<CodexTurnEvent>, pa
   let text = '';
   for await (const e of events) {
     timing?.observe(e);
-    if (e.type === 'turn.started' && path === 'sdk') text = '';
-    if (e.type === 'item.completed' && e.item.type === 'agent_message') text = e.item.text;
-    if (e.type === 'turn.failed') throw new Error(e.error.message);
+    const type = typeOf(e);
+    if (type === 'turn.started' && path === 'sdk') text = '';
+    if (type === 'item.completed') text = agentText(e) ?? text;
+    if (type === 'turn.failed') throw new Error(messageOf(field(e, 'error')) ?? 'Codex turn failed');
     // Exec can emit a recoverable error before a successful retry. The app-server treats it as fatal.
-    if (e.type === 'error' && path === 'app-server') throw new Error(e.message);
+    if (type === 'error' && path === 'app-server') throw new Error(messageOf(e) ?? 'Codex reported an error');
   }
   return text;
 }
