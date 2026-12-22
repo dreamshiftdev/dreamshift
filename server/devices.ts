@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
+import { setAside } from './setaside.ts';
 import { CHANNELS, computerChannel, type Channel } from './serverupdate.ts';
 import { desktopService } from './mode.ts';
 import { clip } from '../web/imagerefs.ts';
@@ -64,11 +65,25 @@ let book: Book | null = null;
 let timer: NodeJS.Timeout | null = null;
 function load(): Book {
   if (book) return book;
+  let raw: string | null = null;
   try {
-    const b = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Book;
-    book = b && typeof b === 'object' && !Array.isArray(b) ? b : {};
-  } catch {
-    book = {};
+    raw = fs.readFileSync(FILE, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
+  }
+  if (raw === null) book = {};
+  else {
+    try {
+      const b = JSON.parse(raw) as unknown;
+      if (b && typeof b === 'object' && !Array.isArray(b)) book = b as Book;
+      else {
+        setAside(FILE, new SyntaxError('not an object'));
+        book = {};
+      }
+    } catch (e) {
+      setAside(FILE, e);
+      book = {};
+    }
   }
   return book;
 }
