@@ -9,6 +9,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { LOCAL_CTX } from './ctx.ts';
 
+// A computer for one person runs this checkout's kit; CI also runs the suite in server mode.
+delete process.env.TASKDESK_MODE;
+
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-connect-one-'));
 let server: http.Server;
 let base = '';
