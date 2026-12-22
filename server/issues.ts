@@ -361,11 +361,13 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>, was?: Issu
     if ('error' in b) return { error: b.error, set };
     set.blockedBy = b.ids;
   }
+  const owner = remindsWhom({ assignee: 'assignee' in set ? (set.assignee ?? null) : (was?.assignee ?? null), creator: was?.creator ?? me });
   if ('agentWhenReady' in body) {
     // It starts a chat in its person's name: only that person (or their agent) may ask for it.
-    const owner = remindsWhom({ assignee: 'assignee' in set ? (set.assignee ?? null) : (was?.assignee ?? null), creator: was?.creator ?? me });
     if (body.agentWhenReady === true && owner !== me) return { error: 'Only the person whose to-do it is can let an agent start it when ready.', set };
     set.agentWhenReady = body.agentWhenReady === true || undefined;
+  } else if (was?.agentWhenReady && (owner !== me || owner !== remindsWhom(was))) {
+    set.agentWhenReady = undefined;
   }
   if ('order' in body && Number.isFinite(Number(body.order))) set.order = Number(body.order);
   // The to-do calls: done true/false is status done, or back to what it was before.
@@ -1095,9 +1097,11 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     if (!k) continue;
     const old = here.get(k);
     if (old) {
-      const visible = sees(f, me, old);
-      const follow = visible && followsOutside(old.ext?.state, x.status, old.status);
-      if (follow) {
+      if (!sees(f, me, old)) {
+        skipped++;
+        continue;
+      }
+      if (followsOutside(old.ext?.state, x.status, old.status)) {
         log(old, me, `set the status to ${STATUS_NAME[x.status]} (as in ${sourceName(x.ext)})`);
         old.status = x.status;
         if (x.status === 'done') Object.assign(old, { done: true, doneAt: now });
@@ -1105,7 +1109,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
         old.updatedAt = now;
         updated++;
       } else skipped++;
-      old.ext = { ...old.ext, ...(visible && x.ext.linearTeam ? { linearTeam: x.ext.linearTeam } : {}), state: x.status };
+      old.ext = { ...old.ext, ...(x.ext.linearTeam ? { linearTeam: x.ext.linearTeam } : {}), state: x.status };
       continue;
     }
     if (closed(x.status)) {

@@ -56,10 +56,36 @@ test('it starts once everything it waits for is done, once; not when one is Won\
   assert.deepEqual(started, [w.key], 'no second start');
 });
 
-test('only the person whose to-do it is can let an agent start it when ready', () => {
+test('only the person whose to-do it is can let an agent start it when ready; reassigning clears it', async () => {
   const team = issues.addGroup('ann', { name: 'Team' });
   const bobs = issues.addIssue({ person: 'bob' }, { text: 'Bob\'s', assignee: 'bob', group: team.id });
   assert.throws(() => issues.updateIssue(me, bobs.key, { agentWhenReady: true }), /Only the person/);
+  const blk = issues.addIssue(me, { text: 'Blocker', group: team.id });
+  const w = issues.addIssue({ person: 'bob' }, { text: 'Hand over', assignee: 'bob', group: team.id, blockedBy: [blk.key] });
+  issues.updateIssue(me, w.key, { assignee: 'ann', agentWhenReady: true });
+  assert.equal(issues.findIssue('ann', w.key)?.agentWhenReady, true);
+  issues.updateIssue(me, w.key, { assignee: 'bob' });
+  assert.equal(issues.findIssue('ann', w.key)?.agentWhenReady, undefined);
+  issues.updateIssue(me, w.key, { assignee: 'ann', agentWhenReady: true });
+  issues.updateIssue(me, w.key, { assignee: null });
+  assert.equal(issues.findIssue('ann', w.key)?.agentWhenReady, undefined);
+  issues.updateIssue(me, blk.key, { status: 'done' });
+  await settle();
+  assert.ok(!started.includes(w.key));
+});
+
+test('importing by another person does not overwrite ext.state on an unseen private to-do', () => {
+  issues.addGroup('ann', { name: 'Private', shared: false, key: 'PRV' });
+  const row = (status: 'backlog' | 'done') => [{
+    ext: { linear: 'lin-prv-1', linearTeam: 'PRV', url: 'https://linear.app/acme/issue/PRV-1' },
+    key: 'PRV-1', num: 1, text: 'Secret task', status, priority: 0, labels: [] as string[],
+    group: { name: 'Private', key: 'PRV' }, assignee: null, at: 1000,
+  }];
+  assert.equal(issues.importIssues('ann', row('backlog')).added, 1);
+  assert.equal(issues.importIssues('bob', row('done')).updated, 0);
+  assert.equal(issues.findIssue('ann', 'PRV-1')?.ext?.state, 'backlog');
+  assert.equal(issues.importIssues('ann', row('done')).updated, 1);
+  assert.equal(issues.findIssue('ann', 'PRV-1')?.status, 'done');
 });
 
 test('the chat\'s first message names the finished to-dos with what their chat did', async () => {
