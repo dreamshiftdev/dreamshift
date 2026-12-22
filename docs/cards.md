@@ -41,7 +41,10 @@ happened. There is no pinned dock and no Questions column: the open card is the 
   `web/DecisionLook.tsx`. Past cards stay where they were in the chat; the message that only picked an option or a step
   is not shown again as a bubble (`cardAnswers`/`readAnswer`, `doneAnswers` in `web/dock.ts`); a written answer stays a
   message. Unfolded, a past question card shows its options with the pick ticked and the note below (`AskCard` in
-  `web/Chat.tsx`), a done card its summary, steps and to-dos (`DoneCard`).
+  `web/Chat.tsx`), a done card its summary, steps and to-dos (`DoneCard`). On the web, when the person's own pick or Send
+  takes the open card away (the focus or the click was on the card), the focus goes to that card's line instead of the
+  top of the page (#6266): the line, not its button, so ↵ still opens the reply box. A card the agent or a teammate
+  changes never moves it. The iPhone and Android do not do this yet.
 - **Open cards** (the same choice as in §1: the open questions, else a proposal, else the open done card; `web/dock.ts`)
   are the last thing in the stream, right above the reply box, whole: no height limit, no scroll of their own, no fold,
   no handle, no F key (`OpenCards` in `web/Dock.tsx`). Only ever one open card shows: no tabs, no "1 of 2". The number keys and the reply box

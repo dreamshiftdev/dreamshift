@@ -731,7 +731,7 @@ export function AskCard({
     const line = foldLine(ev, answer);
     const answered = foldAnswerText(line, tr);
     return (
-      <div className="card-fold" data-ev={ev.id}>
+      <div className="card-fold" data-ev={ev.id} tabIndex={-1}>
         <FoldRow
           icon={line.icon}
           title={line.title}
@@ -868,7 +868,7 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
   if (!open) {
     const line = foldLine(ev, answer);
     return (
-      <div className="card-fold" data-ev={ev.id}>
+      <div className="card-fold" data-ev={ev.id} tabIndex={-1}>
         <FoldRow icon={line.icon} title={line.title || tr("Done")} answer={foldAnswerText(line, tr)} onOpen={() => setOpen(true)} />
       </div>
     );
@@ -2760,9 +2760,34 @@ export const Chat = memo(function Chat(props: {
   // closes (App's onLetGoComposer). ↵ or a click opens it again.
   const openCardId = openCard?.id ?? null;
   const cardBefore = useRef(openCard);
+  // Whether the focus is on the open card of this chat. A removed button sends no focus event, so this still says yes
+  // right after a pick took the card away; a focus or a click anywhere else says no.
+  const focusOnCard = useRef(false);
+  useEffect(() => {
+    const onCard = (e: Event) => {
+      focusOnCard.current = e.target instanceof Element && !!e.target.closest(".dock") && !!scrollRef.current?.contains(e.target);
+    };
+    document.addEventListener("focusin", onCard);
+    document.addEventListener("pointerdown", onCard, true);
+    return () => {
+      document.removeEventListener("focusin", onCard);
+      document.removeEventListener("pointerdown", onCard, true);
+    };
+  }, []);
   useEffect(() => {
     const before = cardBefore.current;
     cardBefore.current = openCard;
+    // A pick (or Send on a multi-pick card) takes the open card away with the button that had the focus, and the focus
+    // fell to the page: a screen reader started again at the top (#6266). It goes to the card's folded line in the chat,
+    // which reads the question and the answer. The line, not its button: ↵ there still opens the reply box, not the card.
+    // Only when the focus was on the card: a card the agent or a teammate changes never moves it.
+    if (before && before.id !== openCardId && focusOnCard.current && (!document.activeElement || document.activeElement === document.body))
+      scrollRef.current?.querySelector<HTMLElement>(`.card-fold[data-ev="${CSS.escape(before.id)}"]`)?.focus({ preventScroll: true });
+    // From where the focus is now: a new card's own first field (DockAsk) may hold it already.
+    if (before?.id !== openCardId) {
+      const a = document.activeElement;
+      focusOnCard.current = !!a?.closest(".dock") && !!scrollRef.current?.contains(a);
+    }
     // A recording or a text still being written down holds the box like typed text: the card never takes it (#3590).
     if (!letGoOfBox(before, openCard, draft, voiceRef.current.recording || dictation.working > 0)) return;
     keepTimers.current.forEach(clearTimeout);
