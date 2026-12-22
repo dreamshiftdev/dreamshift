@@ -5,6 +5,7 @@ import { hireBrief } from '../hirebrief.ts';
 import type { Router } from './router.ts';
 import { json, jsonCachedBy, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
+import { byAgent } from '../ctx.ts';
 import { cachedLastEventAt, cachedRawEvents, eventsRev, getTask, listTasks, rawEvents, readEventsTextAsync, tasksVersion, type ChatEvent } from '../store.ts';
 import { readConfig, summary } from '../whatsapp.ts';
 import { chatTaskId, linkedLabels } from '../channels.ts';
@@ -43,7 +44,10 @@ export function register(router: Router) {
       firstRead = undefined;
     });
     await firstRead;
-    const everyone = isAdmin(ctx) && url.searchParams.get('all') === '1';
+    const wantsAll = isAdmin(ctx) && url.searchParams.get('all') === '1';
+    // Everyone's Bots are for an admin's own click; an agent stays scoped to its own person.
+    if (wantsAll && byAgent(ctx)) return json(res, 403, { error: 'Only an administrator can see everyone\'s Bots.' });
+    const everyone = wantsAll;
     const botIds = visibleBotIds(ctx.person, everyone);
     await ensureShipped(botIds, Date.now());
     // Built again only when a task changed (store.ts tasksVersion) or after CACHED_BODY_MS (15 s: the spend, chat and
