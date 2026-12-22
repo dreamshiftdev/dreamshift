@@ -340,6 +340,9 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
     // ?refresh=1 checks every account now (pull to refresh); otherwise only those whose numbers are old.
     if (parts.length === 2 && method === 'GET') return json(res, 200, await listAccountsFor(ctx, { refresh: url.searchParams.get('refresh') === '1' }));
     if (method !== 'POST') return false;
+    // Adding or signing in a Claude account starts a sign-in flow, cancels the person's running one or replaces a
+    // stored token: the person's own click, never an agent's (like the provider sign-in routes).
+    if (parts[2] === 'add' && byAgent(ctx)) return json(res, 403, { error: 'Only the person adds or signs in a Claude account.' });
     const body = await readBody(req);
     if (parts[2] === 'switch' && parts.length === 3) {
       const r = useAccountFirst(ctx, String(body.email ?? body.account ?? ''));
