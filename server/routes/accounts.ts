@@ -88,8 +88,9 @@ const isLocalDirect = (req: http.IncomingMessage): boolean => {
 };
 /** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
  * their agent), adds, edits or removes a provider, since its address and key name decide where every person's prompts
- * and keys go. Keys and sign-ins stay each person's own. */
-const editsProviders = (ctx: Ctx) => !isMultiplayer() || (isAdmin(ctx) && ctx.actor.kind === 'person' && !ctx.via);
+ * and keys go. Keys and sign-ins stay each person's own. On one computer too, never an agent: its address and key
+ * name decide where the person's prompts and stored key go (an agent could point a provider at a URL it chose). */
+const editsProviders = (ctx: Ctx) => !byAgent(ctx) && (!isMultiplayer() || (isAdmin(ctx) && ctx.actor.kind === 'person' && !ctx.via));
 const PROVIDERS_ADMIN = 'Only an admin can change the providers of a shared server.';
 /** A provider of a fixed kind with its own address and key name, the first of its kind (the welcome tour's Connect
  *  for Codex, Antigravity, OpenRouter or a local model): anyone may add it, since it sends nothing anywhere new. */
@@ -892,6 +893,7 @@ export function register(router: Router) {
         // terminal runs as them, so it works here too.
         if ((parts[3] === 'key' || (parts[3] === 'login' && !KINDS[p.kind].signIn && p.kind !== 'acp')) && isMultiplayer()) return json(res, 501, { error: 'Not available on a shared server.' });
         if (parts[3] === 'key') {
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only the person sets a provider key.' });
           if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });
           // Single computer: the key typed in the app (the phone) goes straight into the Keychain (the kit's store
           // elsewhere), never back out. Without a value: a terminal where the person types it, as before.
