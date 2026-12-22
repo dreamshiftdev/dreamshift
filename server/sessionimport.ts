@@ -20,7 +20,7 @@ import path from 'node:path';
 import { listSessions, showSession, type Engine, type SessionFull, type SessionMeta } from '../kit/lib/sessions.mjs';
 import { kitJson } from './kit.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { personHome } from './authz.ts';
+import { insideHome, personHome } from './authz.ts';
 import { macStatus, runOnMac } from './macchannel.ts';
 import { MAC_PLACE } from './macplace.ts';
 import { listProviders, type Provider } from './providers.ts';
@@ -119,15 +119,54 @@ export async function importable(person: string | null): Promise<Source[]> {
 /** The provider set up here for an engine (Claude: the Claude provider), or null. */
 const providerFor = (engine: Engine, providers: Provider[] = listProviders()) => providers.find((p) => p.kind === engine) ?? null;
 
+/** Whether `p` resolves below `root` (both absolute). */
+function inFolder(root: string, p: string): boolean {
+  const r = path.relative(root, p);
+  return r === '' || (!r.startsWith('..' + path.sep) && r !== '..' && !path.isAbsolute(r));
+}
+
 /** A folder of the session on this machine: its own path, the same path below the person's home (a computer's
- *  `/Users/x/Source/app` → `~/Source/app`), else the home folder. Pure but for the existence checks. */
+ *  `/Users/x/Source/app` → `~/Source/app`), else the home folder. Never outside `home`: a `..` in the session's cwd
+ *  or home falls back to `home`. Pure but for the existence checks. */
 export function localFolder(cwd: string | null, fromHome: string | null, home: string, exists = (p: string) => fs.existsSync(p)): string {
-  if (cwd && cwd.startsWith(home + path.sep) && exists(cwd)) return cwd;
-  if (cwd && fromHome && (cwd === fromHome || cwd.startsWith(fromHome + path.sep))) {
-    const mapped = path.join(home, path.relative(fromHome, cwd));
-    if (exists(mapped)) return mapped;
+  const root = path.resolve(home);
+  const kept = (p: string): string | null => {
+    const resolved = path.resolve(p);
+    return inFolder(root, resolved) && exists(resolved) ? resolved : null;
+  };
+  if (cwd) {
+    const own = kept(cwd);
+    if (own) return own;
+    if (fromHome) {
+      const from = path.resolve(fromHome);
+      const at = path.resolve(cwd);
+      if (inFolder(from, at)) {
+        const mapped = kept(path.resolve(root, path.relative(from, at)));
+        if (mapped) return mapped;
+      }
+    }
   }
-  return home;
+  return root;
+}
+
+/** The folder a session's task runs in. On a shared server the person's home is the limit, also for sessions on this
+ *  machine (their file's cwd is untrusted: a `..` or a symlink must not open another home or the server's data), and a
+ *  computer's folder is mapped below their home. */
+export function importFolder(
+  s: { cwd?: string | null; home?: string | null },
+  computer: boolean,
+  home: string,
+  owner: { linuxUser: string } | null,
+  exists = (p: string) => fs.existsSync(p),
+): string {
+  const root = path.resolve(home);
+  if (computer) {
+    const mapped = localFolder(s.cwd ?? null, s.home ?? null, root, exists);
+    return owner && !insideHome(owner, mapped) ? root : mapped;
+  }
+  const cwd = s.cwd ?? null;
+  if (cwd && exists(cwd) && (!owner || insideHome(owner, cwd))) return cwd;
+  return root;
 }
 
 /** One picked session → a task. Returns the task, or why not. */
@@ -140,8 +179,9 @@ async function importOne(person: string | null, pick: Pick, sources: Map<string,
     return { error: (e as Error).message };
   }
   if (!s) return { error: 'not found' };
-  const home = person && isMultiplayer() ? personHome(getPerson(person)!) : os.homedir();
-  const cwd = computer ? localFolder(s.cwd, s.home, home) : s.cwd && fs.existsSync(s.cwd) ? s.cwd : home;
+  const me = person && isMultiplayer() ? (getPerson(person) ?? null) : null;
+  const home = me ? personHome(me) : os.homedir();
+  const cwd = importFolder(s, computer, home, me);
   const provider = providerFor(pick.engine);
   // The task runs on the engine's provider when it is set up here; else on the default (the handover carries it over).
   const run = provider ?? providerFor('claude') ?? listProviders()[0];
