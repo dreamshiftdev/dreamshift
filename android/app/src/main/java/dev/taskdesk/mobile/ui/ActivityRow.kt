@@ -30,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
@@ -91,9 +93,10 @@ fun ActivityRow(e: ChatEvent, details: Boolean = false, openTask: ((String) -> U
 
     val p = LocalPalette.current
     var open by rememberSaveable(e.id) { mutableStateOf(false) }
+    val state = if (open) tr("Expanded") else tr("Collapsed")
     Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 2.dp),
+            Modifier.fillMaxWidth().clickable { open = !open }.semantics { stateDescription = state }.padding(vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
