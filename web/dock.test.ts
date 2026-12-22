@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
 import fs from 'node:fs';
-import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf, fieldTabTarget } from './dock.ts';
+import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf, fieldTabTarget, nextField } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -321,6 +321,13 @@ test('Tab in a card form field goes to the next field, Shift+Tab to the previous
   assert.equal(fieldTabTarget(2, 3, true), 1);
   assert.equal(fieldTabTarget(0, 3, true), null);
   assert.equal(fieldTabTarget(0, 1, false), null);
+});
+
+test("a card's form: Enter goes to the next empty field, else the next one, and nowhere after the last", () => {
+  assert.equal(nextField(['a', '', ''], 0), 1);
+  assert.equal(nextField(['a', 'b', ''], 0), 2);
+  assert.equal(nextField(['a', 'b', 'c'], 0), 1);
+  assert.equal(nextField(['', ' ', 'c'], 2), null);
 });
 
 test('a bug-report offer card closes when superseded by a direct reply or a done report, but stays when a plain question took the reply', () => {

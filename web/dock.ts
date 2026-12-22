@@ -184,6 +184,12 @@ export function cardFolded(cardId: string, sent: number, f: CardFold): boolean {
   return sent > 0 || f.fold === cardId;
 }
 
+/** Where ↵ in a form's field goes: the next empty field, else the one after it; null at the last (there the form sends). */
+export function nextField(values: string[], index: number): number | null {
+  const empty = values.findIndex((v, k) => k > index && !v.trim());
+  return empty >= 0 ? empty : index + 1 < values.length ? index + 1 : null;
+}
+
 /** What the folded line of the open card says. `t`: the app's translator (Dock.tsx passes useT's). */
 /** Tab and Shift+Tab in a card's form field go to the next or the previous field (#5733): the field's mic sits between
  *  them in the page, and a letter typed after Tab landed on the mic ran the chat's one-key shortcuts (E archived the

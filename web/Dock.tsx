@@ -7,7 +7,7 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { QuestionThread, questionsFor } from "./CardQA.tsx";
 import { Dot, Badge, Button, Chip, IconButton, Kbd, Shimmer } from "./ui.tsx";
 import { CardFoot, CardTag, FoldRow, useCardLetters } from "./DecisionLook.tsx";
-import { cardTarget, clearCardTarget, setCardTarget, setTargetDraft, takeTargetDraft, useCardTarget } from "./cardtarget.ts";
+import { cardTarget, clearCardTarget, setCardTarget, setTargetDraft, takeFieldDraft, takeTargetDraft, useCardTarget } from "./cardtarget.ts";
 import { isTyping } from "./typing.ts";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -32,7 +32,7 @@ import {
   usePicks,
   type CardRef,
 } from "./Chat.tsx";
-import { doneSteps, fieldTabTarget, foldLine, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
+import { doneSteps, fieldTabTarget, foldLine, nextField, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
 import { approvalGone, clock, isSameDay, openApproval, useMinuteTick } from "./approval.ts";
 import { I } from "./icons.tsx";
 import { VoiceError, VoiceMic, useVoice } from "./Voice.tsx";
@@ -189,13 +189,14 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
     clearCardTarget(task.id, ask.id);
     return n;
   };
-  // While the reply box writes a form field, its text is that field's value, not a note.
+  // While the reply box writes a form field, its text is that field's value, not a note. A message that waited there
+  // before the form came in is neither: it stays in the box.
   const send = (reply: string) => {
     const t = cardTarget(task.id);
     if (t?.card === ask.id && t.field !== undefined) {
-      const v = takeTargetDraft(task.id);
+      const typed = takeFieldDraft(task.id, ask.id);
       clearCardTarget(task.id, ask.id);
-      const all = fieldValues.map((x, k) => (k === t.field && v ? v : x));
+      const all = fieldValues.map((x, k) => (k === typed?.field ? typed.text : x));
       return p.onPick(replyWithFields(ask.fields, all, reply), ask.id, "");
     }
     p.onPick(withFields(reply), ask.id, takeNote());
@@ -411,9 +412,24 @@ function CardFields({ task, card, fields, values, onValues, hasOptions, can, onS
   const onValuesRef = useRef(onValues);
   onValuesRef.current = onValues;
   const ready = values.some((v) => v.trim());
-  const send = (all = valuesRef.current) => all.some((v) => v.trim()) && can && (clearCardTarget(task, card), onSend(fieldsReply(fields, all)));
+  const keep = (all: string[]) => {
+    valuesRef.current = all;
+    onValuesRef.current(all);
+  };
+  // A value still in the reply box belongs to the field the box points at: it goes along, and into its row.
+  const takeTyped = () => {
+    const typed = takeFieldDraft(task, card);
+    if (typed) keep(valuesRef.current.map((x, k) => (k === typed.field ? typed.text : x)));
+  };
+  const send = () => {
+    if (!can) return;
+    takeTyped();
+    const all = valuesRef.current;
+    if (all.some((v) => v.trim())) (clearCardTarget(task, card), onSend(fieldsReply(fields, all)));
+  };
   const at = target?.card === card && target.field !== undefined ? target.field : null;
   const point = (i: number, focus = true) => {
+    takeTyped();
     setCardTarget(
       {
         task,
@@ -422,12 +438,10 @@ function CardFields({ task, card, fields, values, onValues, hasOptions, can, onS
         label: tr("Field {n} of {of} · {label}", { n: i + 1, of: fields.length, label: fields[i].label }),
         send: async (text) => {
           const all = valuesRef.current.map((x, k) => (k === i ? text : x));
-          valuesRef.current = all;
-          onValuesRef.current(all);
-          const next = all.findIndex((v, k) => k > i && !v.trim());
-          if (next >= 0) point(next);
-          else if (i + 1 < fields.length) point(i + 1);
-          else if (!hasOptions) send(all);
+          keep(all);
+          const next = nextField(all, i);
+          if (next !== null) point(next);
+          else if (!hasOptions) send();
           return true;
         },
       },
@@ -459,17 +473,12 @@ function CardFields({ task, card, fields, values, onValues, hasOptions, can, onS
           on={at === i}
           can={can}
           onPoint={() => point(i, false)}
-          onChange={(text) => {
-            const all = valuesRef.current.map((x, k) => (k === i ? text : x));
-            valuesRef.current = all;
-            onValuesRef.current(all);
-          }}
+          onChange={(text) => keep(valuesRef.current.map((x, k) => (k === i ? text : x)))}
           onEnter={() => {
-            const all = valuesRef.current;
-            const next = all.findIndex((v, k) => k > i && !v.trim());
-            if (next >= 0) point(next);
-            else if (i + 1 < fields.length) point(i + 1);
-            else if (!hasOptions) send(all);
+            // On to the next row, like Tab: the reply box keeps the message that may wait in it.
+            const next = nextField(valuesRef.current, i);
+            if (next !== null) document.getElementById(`${task}-${card}-field-${next}`)?.focus();
+            else if (!hasOptions) send();
           }}
         />
       ))}
