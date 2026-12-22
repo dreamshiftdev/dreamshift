@@ -400,6 +400,22 @@ test('learnSpeechWords: adds cleaned words, skips builtins, keeps hand-added cas
   assert.equal(speechPrefs(null).words[1]?.term, 'acmecorp');
 });
 
+test('a damaged speech.json is kept aside, not overwritten by the next save', async () => {
+  const { setSpeechPrefs, speechPrefs } = await import('./prefs.ts');
+  const dir = path.join(process.env.TASKDESK_DATA!, 'speech');
+  const file = path.join(dir, 'prefs.json');
+  fs.mkdirSync(dir, { recursive: true });
+  const broken = '{"words":[{"term":"Acme",';
+  fs.writeFileSync(file, broken);
+  assert.deepEqual(speechPrefs(null).words, []);
+  const kept = fs.readdirSync(dir).filter((n) => n.startsWith('prefs.json.broken-'));
+  assert.equal(kept.length, 1);
+  assert.equal(fs.readFileSync(path.join(dir, kept[0]), 'utf8'), broken);
+  setSpeechPrefs(null, { engine: 'local' });
+  assert.equal(speechPrefs(null).engine, 'local');
+  assert.equal(fs.existsSync(path.join(dir, kept[0])), true, 'the broken copy stays for repair');
+});
+
 test('a cloud error cut at 200 keeps a whole emoji', async () => {
   const { cloudTranscribe } = await import('./cloud.ts')
   const real = globalThis.fetch

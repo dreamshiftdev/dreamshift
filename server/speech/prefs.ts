@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from '../store.ts';
+import { setAside } from '../setaside.ts';
 import { personDir } from '../settings.ts';
 import { isMultiplayer } from '../people.ts';
 import { normalizeSpeechWords, type SpeechWord } from './words.ts';
@@ -152,9 +153,13 @@ export function prefsOf(v: unknown): SpeechPrefs {
 const fileFor = (person: string | null | undefined) => (person && isMultiplayer() ? path.join(personDir(person), 'speech.json') : path.join(DATA_DIR, 'speech', 'prefs.json'));
 
 export function speechPrefs(person?: string | null): SpeechPrefs {
+  let file: string | undefined;
   try {
-    return prefsOf(JSON.parse(fs.readFileSync(fileFor(person), 'utf8')));
-  } catch {
+    file = fileFor(person);
+    return prefsOf(JSON.parse(fs.readFileSync(file, 'utf8')));
+  } catch (e) {
+    // A damaged file is kept aside for repair, not replaced by defaults on the next save.
+    if (file && (e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
     return prefsOf({});
   }
 }
@@ -165,7 +170,10 @@ export function setSpeechPrefs(person: string | null | undefined, patch: Record<
   const next = prefsOf({ ...cur, ...patch, cleanup: { ...cur.cleanup, ...((patch.cleanup as object) ?? {}) } });
   const file = fileFor(person);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(next, null, 2), { mode: 0o600 });
+  // Written whole or not at all: a crash mid-write leaves the old file, not a cut-off one.
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file);
   return next;
 }
 
