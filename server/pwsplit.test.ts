@@ -96,6 +96,17 @@ test('moveItems moves selected items to a protected vault, preserves history, an
   assert.throws(() => pw.moveItems(P, prot.slug, [pw.itemsOf(P, prot.slug)[0].id], free.slug), /only opens on your phone or computer/);
 });
 
+test('moveItem leaves no archived server-readable copy in the free vault', () => {
+  const free = pw.createVault(P, { name: 'Free to protect', level: 'free' });
+  const prot = pw.createVault(P, { name: 'Protected again', level: 'approval' });
+  const it = pw.putItem(P, free.slug, { title: 'Bank', urls: ['https://bank.example'], username: 'alice', password: ['p', '1'].join('-') });
+  const moved = pw.moveItem(P, free.slug, it.id, prot.slug);
+  // The source item is gone, not archived with its fields still sealed to the free vault's server-held key.
+  assert.deepEqual(pw.storedVaults(P).find((v) => v.slug === free.slug)!.items, []);
+  assert.throws(() => pw.revealItem(P, free.slug, it.id), /No such item/);
+  assert.ok(pw.storedVaults(P).find((v) => v.slug === prot.slug)!.items.some((i) => i.id === moved.id));
+});
+
 test('POST /api/passwords/import suggests sensitive items; move-many validates before creating a vault and re-import does not restore moved items', async () => {
   const free = pw.createVault(P, { name: 'All logins', level: 'free' });
   const csv = [
