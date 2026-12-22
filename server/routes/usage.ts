@@ -12,7 +12,7 @@ import { kitJson } from '../kit.ts';
 import { claudeSubscriptions, planTokenOf } from '../accounts.ts';
 import { DATA_DIR, listTasks } from '../store.ts';
 import { accountName, loadRegistry } from '../serveraccounts.ts';
-import type { Ctx } from '../ctx.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
 import { isAdmin } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { readKeyFor } from '../providers.ts';
@@ -171,7 +171,7 @@ export function register(router: Router) {
     const { parts, method } = route(req, url);
     if (parts[1] !== 'usage') return false;
     if (parts[2] === 'plan' && parts.length === 3 && method === 'POST') {
-      if (isMultiplayer() && !isAdmin(ctx)) return json(res, 403, { error: 'Only an admin can set the plans of the accounts.' });
+      if (isMultiplayer() && (!isAdmin(ctx) || byAgent(ctx))) return json(res, 403, { error: 'Only an admin can set the plans of the accounts.' });
       const body = await readBody(req);
       const id = String(body.account ?? '');
       if (!feeAccounts(ctx, true).some((a) => a.id === id)) return json(res, 400, { error: `No account "${id}".` });
@@ -194,7 +194,8 @@ export function register(router: Router) {
     // The days the period covers (the subscriptions are spread over them): the month's days up to now, else `days`.
     const today = usageDay(Date.now(), tz);
     const span = !month ? days : today.slice(0, 7) === month[0] ? Number(today.slice(8)) : new Date(Date.UTC(Number(month[1]), Number(month[2]), 0)).getUTCDate();
-    const all = isAdmin(ctx);
+    // Admins see every person's usage; on a shared server an admin's task agent stays scoped to its own person.
+    const all = isAdmin(ctx) && !(isMultiplayer() && byAgent(ctx));
     const compact = url.searchParams.get('report') === '1';
     const accounts = feeAccounts(ctx, all);
     const snapshot = subscriptionSnapshot(ctx, all, accounts);
