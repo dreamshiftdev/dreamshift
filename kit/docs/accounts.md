@@ -108,7 +108,8 @@ Every account and org folder of the desktop app is merged:
 
 - **Sessions:** the newest copy of each session wins.
 - **Deleted sessions** stay deleted everywhere. **Archive state** follows the account the app is on: what you archive or un-archive there is copied to every other account and org, and on a switch the account you leave wins, so you always take one set of open sessions with you.
-- **Scheduled tasks, scratch workspaces with their transcripts, folder trust and session presets** are copied to every account.
+- **Scheduled tasks:** the newest copy of each task wins (the one in the most recently changed `scheduled-tasks.json`), so a task renamed, rescheduled or turned off in one account changes in the others too; a task only some accounts have is copied to the rest.
+- **Scratch workspaces with their transcripts, folder trust and session presets** are copied to every account.
 - **Nothing is ever deleted.** Before the first change of a run, a backup goes to `~/.claude/backups/claude-sync-<time>/`, and the last 3 backups are kept.
 
 To see what would change, or to run the merge yourself:

@@ -139,16 +139,34 @@ export function sync({ apply = false, quiet = false } = {}) {
 
   // Scheduled tasks
   say('Scheduled tasks')
-  const tasks = new Map()
-  for (const d of dirs) for (const t of readJson(path.join(d, 'scheduled-tasks.json'), {}).scheduledTasks ?? []) if (!tasks.has(t.id)) tasks.set(t.id, t)
+  // Like sessions, the newest copy of each task wins: the copy in the most recently changed file (within SAME_MS the
+  // first in sorted order keeps it), so a task renamed, rescheduled or turned off in one account reaches the others
+  // (#7042). Older copies are replaced in place; a task only some accounts have is added; nothing is deleted.
+  const tasks = new Map() // id -> { t, m }
+  for (const d of dirs) {
+    const file = path.join(d, 'scheduled-tasks.json')
+    const m = mtime(file) ?? -Infinity
+    for (const t of readJson(file, {}).scheduledTasks ?? []) {
+      const cur = tasks.get(t.id)
+      if (!cur || m > cur.m + SAME_MS) tasks.set(t.id, { t, m })
+    }
+  }
   for (const d of dirs) {
     const file = path.join(d, 'scheduled-tasks.json')
     const data = readJson(file, { scheduledTasks: [] })
     data.scheduledTasks ??= []
-    const have = new Set(data.scheduledTasks.map(t => t.id))
-    const add = [...tasks.values()].filter(t => !have.has(t.id))
-    if (!add.length) continue
-    note(`${add.map(t => t.id).join(', ')} -> ${rel(d)}`)
+    const at = new Map(data.scheduledTasks.map((t, i) => [t.id, i]))
+    const add = []
+    const updated = []
+    for (const [id, { t }] of tasks) {
+      if (!at.has(id)) add.push(t)
+      else if (JSON.stringify(data.scheduledTasks[at.get(id)]) !== JSON.stringify(t)) {
+        data.scheduledTasks[at.get(id)] = t
+        updated.push(id)
+      }
+    }
+    if (!add.length && !updated.length) continue
+    note([add.length && `${add.map(t => t.id).join(', ')} -> ${rel(d)}`, updated.length && `${updated.join(', ')} updated -> ${rel(d)}`].filter(Boolean).join('; '))
     data.scheduledTasks.push(...add)
     write(file, data, 2)
   }
