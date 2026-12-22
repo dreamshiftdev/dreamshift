@@ -162,7 +162,7 @@ function stop(person: string | null) {
 async function waitUp(person: string | null) {
   for (let i = 0; i < 40; i++) {
     const s = conns.get(keyOf(person))?.state;
-    if (s === 'connected' || s === 'error') return;
+    if (!s || s === 'off' || s === 'connected' || s === 'error') return;
     await new Promise((r) => setTimeout(r, 250));
   }
 }
@@ -199,21 +199,26 @@ async function connect(person: string | null) {
       const cfg = files.read(person);
       if (conn.state !== 'connected') {
         // Long polling and a webhook exclude each other: a webhook left from elsewhere would block getUpdates.
-        await call(sec.token, 'deleteWebhook', {});
-        await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS }).catch(() => {});
+        await call(sec.token, 'deleteWebhook', {}, conn.abort.signal);
+        if (conn.stop) break;
+        await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS }, conn.abort.signal).catch(() => {});
         // Telegram shows the menu in the language of the person's Telegram app: each of the app's languages gets its own.
         for (const lang of ['de', 'es', 'fr'] as const) {
-          await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn(lang, c.description) })), language_code: lang }).catch(() => {});
+          if (conn.stop) break;
+          await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn(lang, c.description) })), language_code: lang }, conn.abort.signal).catch(() => {});
         }
+        if (conn.stop) break;
         conn.state = 'connected';
         conn.error = undefined;
         console.log(`[telegram] ${key}: connected as @${cfg.bot}`);
       }
       const ups = await call<TgUpdate[]>(sec.token, 'getUpdates', { offset: cfg.offset, timeout: 50, allowed_updates: ['message', 'callback_query'] }, AbortSignal.any([conn.abort.signal, AbortSignal.timeout(65_000)]));
+      if (conn.stop) break;
       tries = 0;
       for (const u of ups) {
+        if (conn.stop) break;
         files.write(person, { offset: u.update_id + 1 });
-        void inOrder(`telegram:${key}`, () => update(person, sec.token, u)).catch((e) => console.error(`[telegram] ${key}: ${(e as Error).message}`));
+        void inOrder(`telegram:${key}`, () => (conn.stop ? Promise.resolve() : update(person, sec.token, u))).catch((e) => console.error(`[telegram] ${key}: ${(e as Error).message}`));
       }
     } catch (e) {
       if (conn.stop) break;

@@ -333,3 +333,89 @@ test('a question with markdown of its own is not wrapped in bold', () => {
   assert.match(ask('Use **this** one?'), /^❓ Use \*\*this\*\* one\?/);
   assert.match(ask('Go on?'), /Tap a choice/);
 });
+
+test('Disconnect while setMyCommands runs stops remaining setup calls without connecting or polling', async () => {
+  const realFetch = globalThis.fetch;
+  const raceToken = '234567890:AAtesttokentesttokentesttokentest02';
+  const raceCalls: { method: string; hasSignal: boolean }[] = [];
+  let commandStarted!: () => void;
+  const onCommand = new Promise<void>((r) => (commandStarted = r));
+  let releaseCommand!: () => void;
+  const holdCommand = new Promise<void>((r) => (releaseCommand = r));
+  let firstMenu = true;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const m = /\/bot([^/]+)\/(\w+)$/.exec(url);
+    if (!m || m[1] !== raceToken) return realFetch(input, init);
+    const method = m[2];
+    raceCalls.push({ method, hasSignal: !!init?.signal });
+    if (method === 'getMe') return new Response(JSON.stringify({ ok: true, result: { id: 99, username: 'race_bot' } }));
+    if (method === 'setMyCommands' && firstMenu) {
+      firstMenu = false;
+      commandStarted();
+      await holdCommand;
+      return new Response(JSON.stringify({ ok: true, result: true }));
+    }
+    return new Response(JSON.stringify({ ok: true, result: method === 'getUpdates' ? [] : true }));
+  }) as typeof globalThis.fetch;
+  try {
+    const connecting = tg.setToken('race-setup', raceToken);
+    await onCommand;
+    tg.telegramUnlink('race-setup');
+    releaseCommand();
+    await connecting;
+    await new Promise<void>((r) => setImmediate(r));
+    const afterSetup = raceCalls.filter((c) => c.method === 'setMyCommands' || c.method === 'getUpdates');
+    assert.equal(afterSetup.filter((c) => c.method === 'setMyCommands').length, 1, 'remaining setMyCommands calls must not run after Disconnect');
+    assert.equal(afterSetup.filter((c) => c.method === 'getUpdates').length, 0, 'getUpdates must not run after Disconnect');
+    assert.ok(raceCalls.find((c) => c.method === 'deleteWebhook')?.hasSignal, 'deleteWebhook receives abort signal');
+    assert.ok(raceCalls.find((c) => c.method === 'setMyCommands')?.hasSignal, 'setMyCommands receives abort signal');
+  } finally {
+    tg.telegramUnlink('race-setup');
+    releaseCommand();
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a getUpdates response arriving as Disconnect runs neither overwrites offset nor handles the stale update', async () => {
+  const realFetch = globalThis.fetch;
+  const raceToken = '345678901:AAtesttokentesttokentesttokentest03';
+  const raceCalls: string[] = [];
+  let unlinked = false;
+  let pollDone!: () => void;
+  const onPoll = new Promise<void>((r) => (pollDone = r));
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const m = /\/bot([^/]+)\/(\w+)$/.exec(url);
+    if (!m || m[1] !== raceToken) return realFetch(input, init);
+    const method = m[2];
+    raceCalls.push(method);
+    if (method === 'getMe') return new Response(JSON.stringify({ ok: true, result: { id: 100, username: 'race_poll_bot' } }));
+    if (method === 'getUpdates' && !unlinked) {
+      unlinked = true;
+      // Response arrives right as Disconnect stops this poll loop (before abort cancels the resolved response).
+      tg.telegramUnlink('race-poll');
+      const res = new Response(
+        JSON.stringify({
+          ok: true,
+          result: [{ update_id: 500, callback_query: { id: 'cb1', from: { id: 1001, first_name: 'Ada' }, data: '1' } }],
+        }),
+      );
+      queueMicrotask(pollDone);
+      return res;
+    }
+    return new Response(JSON.stringify({ ok: true, result: true }));
+  }) as typeof globalThis.fetch;
+  try {
+    await tg.setToken('race-poll', raceToken);
+    await onPoll;
+    await new Promise<void>((r) => setImmediate(r));
+    await ch.inOrder('telegram:race-poll', async () => {});
+    const cfg = JSON.parse(fs.readFileSync(path.join(process.env.TASKDESK_DATA!, 'channels', 'telegram', 'race-poll', 'config.json'), 'utf8')) as { offset: number };
+    assert.equal(cfg.offset, 0, 'stale update must not advance offset after Disconnect');
+    assert.equal(raceCalls.includes('answerCallbackQuery'), false, 'stale callback_query must not be answered after Disconnect');
+  } finally {
+    tg.telegramUnlink('race-poll');
+    globalThis.fetch = realFetch;
+  }
+});
