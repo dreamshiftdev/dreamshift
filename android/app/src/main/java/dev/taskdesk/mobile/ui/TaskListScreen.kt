@@ -1386,7 +1386,7 @@ fun SyncMark() {
     val p = LocalPalette.current
     val desc = tr("Updating…")
     Box(Modifier.size(40.dp).semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
-        Icon(Glyphs.Sync, null, tint = p.inkMuted, modifier = Modifier.size(18.dp).shimmer())
+        Icon(Glyphs.Sync, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.row).shimmer())
     }
 }
 
@@ -1396,7 +1396,7 @@ fun SyncMark() {
 fun StaleLine(host: String, since: Long) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Glyphs.Sync, null, tint = p.inkMuted, modifier = Modifier.size(14.dp))
+        Icon(Glyphs.Sync, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.inline))
         Spacer(Modifier.width(6.dp))
         Text(
             tr("Connecting to {host}… Showing the list from {time}.", "host" to host, "time" to dev.taskdesk.mobile.BotRules.whenText(since.toDouble())),
