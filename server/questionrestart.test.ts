@@ -278,3 +278,32 @@ test('an abrupt restart delivers two buffered follow-ups once, in order, and cle
   assert.deepEqual(resumed.match(/Keep the draft|Add the appendix/g), ['Keep the draft', 'Add the appendix']);
   assert.deepEqual(JSON.parse(queued), []);
 });
+
+test('a turn stopped just before the service ends stays stopped after the restart', () => {
+  fs.rmSync(path.join(log, 'turn.msgs'), { force: true });
+  fs.writeFileSync(path.join(log, 'turn-mode'), 'hang');
+  const task = runChild(`
+    import fs from 'node:fs';
+    import { until } from './server/testuntil.ts';
+    import * as store from './server/store.ts';
+    import { send, stop } from './server/runner.ts';
+    const t = store.createTask({ prompt: 'Drop the old tables', cwd: ${JSON.stringify(work)}, model: 'opus', ...(${server} ? { owner: 'sam', createdBy: { kind: 'person', person: 'sam' } } : {}) });
+    void send(t.id, 'Drop the old tables', 'continue', 'person', undefined, { person: ${server} ? 'sam' : null });
+    await until('the agent works', () => fs.readdirSync(${JSON.stringify(log)}).some((f) => f.endsWith('.msgs') && fs.readFileSync(${JSON.stringify(log)} + '/' + f, 'utf8').includes('Drop the old tables')), 8000);
+    store.flushTasks();
+    stop(t.id);
+    // A computer's service ends on SIGTERM without a last save.
+    process.removeAllListeners('exit');
+    console.log(t.id);
+    process.exit(0);
+  `);
+  const got = runChild(`
+    import * as store from './server/store.ts';
+    import { recover } from './server/runner.ts';
+    recover();
+    const t = store.getTask(${JSON.stringify(task)});
+    console.log(JSON.stringify({ status: t.status, pending: t.pending, busy: t.busy, stopped: store.getEvents(t.id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length }));
+    process.exit(0);
+  `);
+  assert.deepEqual(JSON.parse(got), { status: 'input', pending: 'stopped', busy: false, stopped: 1 });
+});

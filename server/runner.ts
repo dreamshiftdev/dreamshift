@@ -144,6 +144,7 @@ import {
   retryNote,
   broadcast,
   DATA_DIR,
+  flushTasks,
   getEvents,
   getTask,
   isPersonMessage,
@@ -2276,6 +2277,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     ...(question || getTask(task.id)?.questionTurn ? { questionTurn: question } : {}),
     ...(waited ? { wakeups: withoutWakes(getTask(task.id)?.wakeups, tryNow) } : {}),
     busy: true,
+    stopping: null,
     turnStartedAt: Date.now(),
     providerRetryAt: skipped.length ? Object.fromEntries(skipped) : null,
     limitLogin: null,
@@ -7329,6 +7331,8 @@ export function stop(taskId: string, by?: ActBy) {
   if (isStopped(run) && run.stalled === undefined) return;
   run.stalled = undefined;
   keepUnread(taskId, [...after, ...takeLeft(run)]);
+  updateTask(taskId, { stopping: true });
+  flushTasks();
   // A stopped turn takes no new messages: from now on they go to `late` and start the next turn (settleTurn).
   run.inbox.close();
   run.sendNow = false;
@@ -8434,6 +8438,13 @@ export function recover() {
     if (snap?.token) restoreMcpToken(t.id, snap.token);
     if (!t.busy) {
       if (cutBetweenTurns(t)) settleCut(t);
+      continue;
+    }
+    if (t.stopping) {
+      // Stopped just before the service ended. Messages sent after that Stop start the next turn (settleTurn).
+      const late = notRead(t, t.queue);
+      stopInDrain(t.id);
+      if (late.length && t.status !== 'archived') void runTurn(t, late.map((p) => p.text).join('\n\n'), t.lastMode ?? 'continue', 'person', undefined, true, undefined, late.flatMap((p) => p.evIds));
       continue;
     }
     updateTask(t.id, { busy: false });

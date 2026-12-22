@@ -166,6 +166,10 @@ export type Task = {
    *  `judgeStop`). If the service restarts while this is set and recent, `recover()` runs that check again instead of
    *  leaving the chat waiting. Cleared once the check finishes, or when a turn starts or the task leaves Working. */
   judgingStop?: number | null;
+  /** Service restart recovery: set while `stop()` waits for a running turn's engine to shut down (runner.ts). If the
+   *  service ends before the turn settles, `recover()` finishes the stop instead of resuming the turn. Cleared once the
+   *  task is not busy or a new turn starts. */
+  stopping?: boolean | null;
   /** Dreamshift's notes for the agent's next turn (streams.ts: a part was split off while it was idle). */
   notes?: string[];
   /** Messages no session read: a turn found no usable Claude account (all at their limit), so none started. The next
@@ -843,6 +847,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   // A stop-check belongs only to an idle Working task between turns: gone once a turn starts or the task leaves Working.
   if ((task.status !== 'working' || task.busy) && task.judgingStop) delete task.judgingStop;
   if (task.judgingStop === null) delete task.judgingStop;
+  if ((!task.busy || !task.stopping) && task.stopping !== undefined) delete task.stopping;
   // A reminder that ends without firing (removed, a reply, archive) takes its follow-up with it.
   // Undo may put it back, so it is kept in endedRemindThen until remindThen is next set or cleared.
   if (patch.remindAt === null && !('remindThen' in patch)) {
