@@ -303,10 +303,20 @@ test('remove-person.sh: checks the id; a dry run changes nothing and says the ho
 });
 
 // Bash reads [a-z] in the locale's order: in Turkish it leaves out "i", so "ali" was refused and install-server.sh skipped td-ali.
-const TURKISH = { ...process.env, LC_ALL: 'tr_TR.UTF-8', SKIP_SYSTEMD: '1' };
-const noTurkish = !/^tr_TR\.utf-?8$/im.test(spawnSync('locale', ['-a'], { encoding: 'utf8' }).stdout ?? '') && 'no tr_TR.UTF-8 locale here';
-test('server scripts: an id with an "i" is taken on a server set to Turkish', { skip: noJq || noTurkish }, () => {
-  const run = (script: string, ...args: string[]) => spawnSync('bash', [path.resolve(import.meta.dirname, '../scripts', script), ...args], { encoding: 'utf8', env: TURKISH });
+// Where tr_TR.UTF-8 is not installed (CI), localedef builds it into a temporary folder (LOCPATH), without root.
+const refusesI = (env: NodeJS.ProcessEnv) => spawnSync('bash', ['-c', '[[ i =~ ^[a-z]$ ]]'], { env }).status === 1;
+function turkishEnv(): NodeJS.ProcessEnv | null {
+  const env = { ...process.env, LC_ALL: 'tr_TR.UTF-8', SKIP_SYSTEMD: '1' };
+  if (refusesI(env)) return env;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-locale-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  spawnSync('localedef', ['-i', 'tr_TR', '-f', 'UTF-8', path.join(dir, 'tr_TR.UTF-8')]);
+  const built = { ...env, LOCPATH: dir };
+  return refusesI(built) ? built : null;
+}
+const TURKISH = turkishEnv();
+test('server scripts: an id with an "i" is taken on a server set to Turkish', { skip: noJq || (!TURKISH && 'no Turkish locale here, and localedef cannot build one') }, () => {
+  const run = (script: string, ...args: string[]) => spawnSync('bash', [path.resolve(import.meta.dirname, '../scripts', script), ...args], { encoding: 'utf8', env: TURKISH! });
   for (const script of ['add-person.sh', 'remove-person.sh']) {
     const r = run(script, 'ali', '--dry-run');
     assert.doesNotMatch(r.stdout + r.stderr, /lower-case letters/, script);
