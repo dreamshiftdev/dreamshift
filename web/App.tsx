@@ -151,7 +151,7 @@ import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, TODOS_DISPLAY, TODOS_GROUP, TODO
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread, newsAt } from "./unread.ts";
-import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize, sidebarEntries, sidebarOf, updateProject, withGroupProjects } from "./sidesort.ts";
+import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, emptyProjectsShown, moveToFolder, sectionize, sidebarEntries, sidebarOf, updateProject, withGroupProjects } from "./sidesort.ts";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, inboxOpensChannels, useInbox } from "./InboxPage.tsx";
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
 import { DefaultFolderRow } from "./DefaultFolder.tsx";
@@ -3834,8 +3834,8 @@ export function App() {
     sections,
     folderSort ? projSide.projects : [],
     searchingProjects ? new Set() : collapsedProjects,
-    false,
-  ), [sections, folderSort, projSide.projects, collapsedProjects, searchingProjects]);
+    emptyProjectsShown(listTab, searchingProjects),
+  ), [sections, folderSort, projSide.projects, collapsedProjects, searchingProjects, listTab]);
   const visibleRows = useMemo(() => folderSort
     ? sidebarRows.flatMap((row) => "task" in row ? [row.task] : [])
     : list, [folderSort, sidebarRows, list]);
