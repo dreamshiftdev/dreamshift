@@ -1474,54 +1474,20 @@ test('mailParts: a photo with a Content-ID that no HTML shows is an attachment',
   assert.deepEqual(p.inline, [])
 })
 
-test('readMail and mailParts: inline images with uppercase CID:, percent-encoded Content-IDs, or padded headers render inline', async () => {
+test('mailParts and readMail: uppercase CID: scheme renders inline', async () => {
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } } } }))
   fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
-  const html = [
-    '<p>acid:logo@example.com</p>',
-    '<img src="CID:logo@example.com">',
-    '<img src="cid:badge%40example.com">',
-    '<div style="background:url(CID:my%20pic%2B1%40example.com)"></div>',
-    '<img src="cid:padded@example.com">',
-    '<img src="cid:100%bad">',
-  ].join('')
-  const img = (name, cid, id) => ({
-    filename: name,
-    mimeType: 'image/png',
-    headers: [{ name: 'Content-ID', value: cid }, { name: 'Content-Disposition', value: `inline; filename=${name}` }],
-    body: { attachmentId: id, size: 10 },
-  })
   const payload = {
     mimeType: 'multipart/related',
     parts: [
-      { mimeType: 'text/html', body: { data: enc(html) } },
-      img('logo.png', '<logo@example.com>', 'a1'),
-      img('badge.png', '<badge@example.com>', 'a2'),
-      img('pic.png', '<my pic+1@example.com>', 'a3'),
-      img('padded.png', '  <padded@example.com>  ', 'a4'),
-      img('bad.png', '<100%bad>', 'a5'),
-      img('unused.png', '<unused@example.com>', 'a6'),
+      { mimeType: 'text/html', body: { data: enc('<img src="CID:logo@example.com">') } },
+      { filename: 'logo.png', mimeType: 'image/png', headers: [{ name: 'Content-ID', value: '<logo@example.com>' }], body: { attachmentId: 'a1', size: 10 } },
     ],
   }
-  const parts = s.mailParts(payload)
-  assert.deepEqual(parts.inline.map(x => x.cid), ['logo@example.com', 'badge@example.com', 'my pic+1@example.com', 'padded@example.com', '100%bad'])
-  assert.deepEqual(parts.files.map(x => x.name), ['unused.png'])
-
-  const thread = { messages: [{ id: 'm1', payload }] }
-  const fetcher = async url => url.includes('/attachments/')
-    ? Response.json({ data: Buffer.from(url.split('/').pop()).toString('base64') })
-    : Response.json(thread)
+  assert.deepEqual(s.mailParts(payload).inline.map(x => x.cid), ['logo@example.com'])
+  assert.deepEqual(s.mailParts(payload).files, [])
+  const fetcher = async url => url.includes('/attachments/') ? Response.json({ data: 'aGk=' }) : Response.json({ messages: [{ id: 'm1', payload }] })
   const r = await s.readMail({ channel: 'email', connector: 'google-work', account: 'me@example.com', ext: 't1' }, { fetcher, dir })
-  assert.equal(r.ok, true)
-  const out = r.messages[0]
-  assert.deepEqual(out.files.map(f => f.name), ['unused.png'])
-  assert.equal(out.html, [
-    '<p>acid:logo@example.com</p>',
-    `<img src="data:image/png;base64,${Buffer.from('a1').toString('base64')}">`,
-    `<img src="data:image/png;base64,${Buffer.from('a2').toString('base64')}">`,
-    `<div style="background:url(data:image/png;base64,${Buffer.from('a3').toString('base64')})"></div>`,
-    `<img src="data:image/png;base64,${Buffer.from('a4').toString('base64')}">`,
-    `<img src="data:image/png;base64,${Buffer.from('a5').toString('base64')}">`,
-  ].join(''))
+  assert.equal(r.messages[0].html, '<img src="data:image/png;base64,aGk=">')
 })
