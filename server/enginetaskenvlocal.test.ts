@@ -1,6 +1,6 @@
 // The same on a person's own computer (enginetaskenv.test.ts is the shared server): Antigravity and ACP agents get the
 // chat's id and key in their environment, so their shell's `taskdesk secret get` can ask for an "Asks you" key.
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -31,6 +31,12 @@ fs.writeFileSync(
     { id: 'opencode', kind: 'acp', name: 'OpenCode', agent: 'opencode', models: [''] },
   ]),
 );
+
+// A system-wide agy (antigravity.ts AGY_SYSTEM) goes before the person's own: hidden, so the stand-in runs on a machine
+// that has Antigravity installed too.
+const { AGY_SYSTEM } = await import('./antigravity.ts');
+const exists = fs.existsSync;
+mock.method(fs, 'existsSync', (p: fs.PathLike) => p !== AGY_SYSTEM && exists(p));
 
 const store = await import('./store.ts');
 const { send, stop } = await import('./runner.ts');
