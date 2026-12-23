@@ -88,6 +88,14 @@ test("plain-text mail folds Spanish and French sign-offs", () => {
   for (const signoff of ["Saludos,", "Un saludo,", "Atentamente,", "Cordialmente,", "Cordialement,", "Merci beaucoup !"]) assert.equal(trimText(`Hola Max:\n\nTe mando el archivo.\n\n${signoff}\nAna López\nEjemplo S.A.`).rest, "Ana López\nEjemplo S.A.", signoff);
 });
 
+test("plain-text mail folds more Spanish and French sign-offs, also with the name on the same line", () => {
+  const mail = (end: string) => trimText(`Hola Max:\n\nTe mando el archivo.\n\n${end}\nEjemplo S.A.`).rest;
+  for (const signoff of ["Un cordial saludo,", "Un abrazo,", "Un fuerte abrazo", "Abrazos,", "Bien à vous,"]) assert.equal(mail(signoff), "Ejemplo S.A.", signoff);
+  for (const signoff of ["Saludos, Ana", "Un cordial saludo, Ana López", "Gracias, Ana", "Atentamente, Ana López", "Cordialement, Marie Dupont", "Merci, Marie"]) assert.equal(mail(signoff), "Ejemplo S.A.", signoff);
+  // Sentences, and the "Cordial saludo" that opens a letter in Colombia, are no sign-off.
+  for (const line of ["Saludos a todos", "Gracias por el archivo", "Gracias. Adjunto", "Merci de payer la facture", "Cordial saludo,"]) assert.equal(mail(line), "", line);
+});
+
 test("plain-text mail folds English business sign-offs: Thanks & Regards, Yours faithfully, Respectfully", () => {
   for (const signoff of ["Thanks & Regards,", "Thanks and Regards,", "Thanks & regards", "Thanks and best regards,", "Thanks & Kind Regards,", "Yours faithfully,", "Respectfully,", "Respectfully yours,"]) {
     const t = `Hi team,\n\nPlease find the report attached.\n\n${signoff}\nJane Doe\nSenior Analyst | Example Corp`;
