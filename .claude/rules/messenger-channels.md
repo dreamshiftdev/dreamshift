@@ -39,7 +39,7 @@ See also (notes that name the same files; read them before you change shared rul
 - Bot tokens and the mail password live in the vaults as `MESSENGER_*` secrets (`MESSENGER_KEYS`, `withKeys` in `channels.ts`); `secret.json` keeps only the rest and is read for a token until it moved (`.claude/rules/secrets.md`). A messenger with any of its keys missing (deleted, or in a vault Dreamshift cannot open by itself) reads as not set up: `withKeys` returns null, never an object without that key.
 - A code block under a list item has an indented fence (`   ```bash`): `openFence` reads a fence after spaces too, so `chunks` closes and reopens such a block at a cut like any other (test in `server/telegram.test.ts`).
 
-A table on Discord (`tableText` in `server/discord.ts`) goes as a code block, where Discord reads no marks: its cells lose the marks of bold, strike and inline code, a link is `label (url)`, `\|` is `|`, and the columns are padded to line up. Test in `server/discord.test.ts`.
+A table on Discord (`tableText` in `server/discord.ts`) goes as a code block, where Discord reads no marks: its cells lose the marks of bold, strike and inline code, a link is `label (url)`, `\|` is `|`, and the columns are padded to line up; a part the padding takes past 2,000 characters is cut again in `send`. Test in `server/discord.test.ts`.
 
 Discord inline code and deep headings (`toDiscord` in `server/discord.ts`): inline code is set aside like fenced code blocks so image links inside backticks stay verbatim, and `####`–`######` headings pass through `unbold` so `#### **Summary**` becomes `**Summary**` instead of `****Summary****`; test in `server/discord.test.ts`.
 
