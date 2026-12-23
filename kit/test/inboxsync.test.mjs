@@ -1493,7 +1493,12 @@ test('Gmail uses the outer message body even when an attached message is listed 
     mimeType: 'message/rfc822',
     filename: 'original.eml',
     body: { attachmentId: 'attached-message' },
-    parts: [part('text/plain', 'The attached message'), part('text/html', '<p>The attached message</p>')],
+    parts: [
+      part('text/plain', 'The attached message'),
+      part('text/html', '<p>The attached message <img src="cid:inner-logo"></p>'),
+      { mimeType: 'application/pdf', filename: 'inner.pdf', body: { attachmentId: 'inner-pdf', size: 120 } },
+      { mimeType: 'image/png', headers: [{ name: 'Content-ID', value: '<inner-logo>' }], body: { attachmentId: 'inner-img', size: 80 } },
+    ],
   }
   const html = '<p>Please read the attachment.</p>'
   const payload = { mimeType: 'multipart/mixed', parts: [attachment, part('text/html', html)] }
@@ -1503,8 +1508,15 @@ test('Gmail uses the outer message body even when an attached message is listed 
     html, text: null, inline: [],
     files: [{ name: 'original.eml', size: 0, mime: 'message/rfc822', id: 'attached-message' }],
   })
-  assert.equal(s.bodyOf({ ...payload, parts: [{ ...attachment, filename: '' }, ...payload.parts.slice(1)] }), 'Please read the attachment.')
-
+  for (const mimeType of ['message/rfc822', 'message/global']) {
+    const unnamed = { ...attachment, mimeType, filename: '', headers: [{ name: 'Content-Disposition', value: 'attachment' }] }
+    const mail = { ...payload, parts: [unnamed, ...payload.parts.slice(1)] }
+    assert.equal(s.bodyOf(mail), 'Please read the attachment.')
+    assert.deepEqual(s.mailParts(mail), {
+      html, text: null, inline: [],
+      files: [{ name: 'attached-message.eml', size: 0, mime: mimeType, id: 'attached-message' }],
+    })
+  }
 })
 
 test('mailParts: a photo with a Content-ID that no HTML shows is an attachment', () => {

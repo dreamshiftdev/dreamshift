@@ -325,11 +325,12 @@ function bodyPart(p, type, skip) {
 }
 
 /** The readable body of a Gmail message payload: text/plain first, else text/html as text. */
+const isAttachmentPart = (p) => Boolean(p.filename) || /^\s*attachment\b/i.test(header(p, 'Content-Disposition'))
+
 export function bodyOf(payload) {
-  const isAttachment = (p) => Boolean(p.filename) || /^\s*attachment\b/i.test(header(p, 'Content-Disposition'))
-  const plain = bodyPart(payload, 'text/plain', isAttachment)
+  const plain = bodyPart(payload, 'text/plain', isAttachmentPart)
   if (plain && tidyText(plain)) return tidyText(plain)
-  const html = bodyPart(payload, 'text/html', isAttachment)
+  const html = bodyPart(payload, 'text/html', isAttachmentPart)
   return html ? tidyText(htmlToText(html)) : ''
 }
 
@@ -1403,20 +1404,23 @@ export function mailParts(payload) {
     const cid = header(p, 'Content-ID').replace(/^<|>$/g, '')
     const disp = header(p, 'Content-Disposition').toLowerCase()
     const inline = cid && type.startsWith('image/') && !disp.startsWith('attachment')
-    if (inline || p.filename) {
-      const f = { name: p.filename || '', size: p.body?.size ?? 0, mime: type, id: p.body?.attachmentId }
+    const attachedMessage = type === 'message/rfc822' || type === 'message/global'
+    if (attachedMessage || inline || p.filename) {
+      const name = p.filename || (attachedMessage ? 'attached-message.eml' : '')
+      const f = { name, size: p.body?.size ?? 0, mime: type, id: p.body?.attachmentId }
       if (inline) out.inline.push({ ...f, cid })
       else out.files.push(f)
     }
+    if (attachedMessage) return
     for (const c of p.parts ?? []) walk(c)
   }
   walk(payload)
-  out.html = bodyPart(payload, 'text/html', (p) => Boolean(p.filename))
+  out.html = bodyPart(payload, 'text/html', isAttachmentPart)
   // An attached photo can have a Content-ID too: a named image that the HTML does not show is an attachment.
   const attached = f => f.name && splitCid(out.html ?? '', `cid:${f.cid}`).length === 1
   for (const { cid: _, ...f } of out.inline.filter(attached)) out.files.push(f)
   out.inline = out.inline.filter(f => !attached(f))
-  out.text = bodyPart(payload, 'text/plain', (p) => Boolean(p.filename))
+  out.text = bodyPart(payload, 'text/plain', isAttachmentPart)
   return out
 }
 
