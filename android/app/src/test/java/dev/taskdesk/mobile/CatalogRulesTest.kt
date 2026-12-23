@@ -121,6 +121,13 @@ class CatalogRulesTest {
         assertEquals("big-client", CatalogRules.accountName(" Big Client "))
         assertEquals("acme-gmbh", CatalogRules.accountName("Acme_GmbH!"))
         assertEquals("", CatalogRules.accountName("ü"))
+        val zoomFirst = CatalogItem(id = "zoom", name = "zoom", source = "dreamshift", auth = CatalogAuth("oauth-app"), accounts = true)
+        val zoomTwo = zoomFirst.copy(connected = listOf("zoom"))
+        assertEquals("zoom", CatalogRules.connectName(zoomFirst, ""))
+        assertEquals("zoom-acme", CatalogRules.connectName(zoomTwo, "acme"))
+        assertEquals("zoom-big-client", CatalogRules.connectName(zoomTwo, " Big Client "))
+        assertNull(CatalogRules.connectName(zoomTwo, ""))
+        assertNull(CatalogRules.connectName(zoomTwo, "ü"))
         assertEquals("big-client", dev.taskdesk.mobile.api.ConnectRequest(id = "maps", account = "Big Client").body()["account"])
     }
 

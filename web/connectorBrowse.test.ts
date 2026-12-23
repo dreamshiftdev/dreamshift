@@ -8,6 +8,7 @@ import {
   briefOf,
   catalogUrl,
   connectBody,
+  connectName,
   emptyForm,
   entryOfPlan,
   facetRows,
@@ -159,6 +160,14 @@ test("another account: the form asks for its name once the service is connected,
   assert.equal(accountName(" Big Client "), "big-client");
   assert.equal(accountName("Acme_GmbH!"), "acme-gmbh");
   assert.equal(accountName("ü"), "");
+  // Redirect connector name: first account uses service name; second uses `<service>-<account>`, or null without one.
+  const zoomFirst = item({ name: "zoom", accounts: true, connected: [] });
+  const zoomTwo = item({ name: "zoom", accounts: true, connected: ["zoom"] });
+  assert.equal(connectName(zoomFirst, ""), "zoom");
+  assert.equal(connectName(zoomTwo, "acme"), "zoom-acme");
+  assert.equal(connectName(zoomTwo, " Big Client "), "zoom-big-client");
+  assert.equal(connectName(zoomTwo, ""), null);
+  assert.equal(connectName(zoomTwo, "ü"), null);
   assert.equal(accountTitle({ name: "linear", title: "Linear" }, "linear-acme"), "Linear · acme");
   assert.equal(accountTitle({ name: "linear", title: "Linear" }, "linear"), "Linear");
   assert.equal(accountTitle({ name: "linear", title: "Linear" }, "linear-"), "Linear");

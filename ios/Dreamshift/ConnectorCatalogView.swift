@@ -314,6 +314,10 @@ struct CatalogEntrySheet: View {
         entry.vars + needs.vars.filter { v in !entry.vars.contains { $0.name == v } }.map { .init(name: $0, label: nil, help: nil, required: true, default: nil) }
     }
     private var hasFields: Bool { !keyFields.isEmpty || !varFields.isEmpty || CatalogRules.accountRequired(entry) || kind == "account" || kind == "oauth-app" }
+    private var redirectTarget: String? {
+        guard kind == "oauth-app" else { return nil }
+        return asksYou ? CatalogRules.connectName(entry, account: account) : entry.name
+    }
     /// Another account of a connected service: why its name is needed, and which connectors it has already.
     private var anotherAccount: String {
         tr("Connected already as {names}. Give this account a short name of its own, like work or a client's name.", ["names": entry.connected.joined(separator: ", ")])
@@ -354,7 +358,14 @@ struct CatalogEntrySheet: View {
                 missing = open.missing
                 level = CatalogRules.defaultLevel(entry, asksYou: asksYou)
                 for v in entry.vars { if let d = v.default, !d.isEmpty { vars[v.name] = d } }
-                if kind == "oauth-app" { redirect = await store.api?.loginRedirect(entry.name) ?? "" }
+            }
+            .task(id: redirectTarget) {
+                redirect = nil
+                copied = false
+                guard let name = redirectTarget else { return }
+                let r = await store.api?.loginRedirect(name) ?? ""
+                guard !Task.isCancelled else { return }
+                redirect = r
             }
         }
         .presentationDetents([.large])
@@ -430,22 +441,24 @@ struct CatalogEntrySheet: View {
             if kind == "oauth-app" {
                 // Where the sign-in comes back to (GET /api/logins/redirect, the connector's name): a code line with
                 // Copy; while it loads a shimmer; without one the hint that it shows once the connector is added.
-                field(tr("Redirect address for your OAuth app"),
-                      help: tr("Make an OAuth app at the service with this redirect address, then paste its client id and secret.")) {
-                    if redirect == nil {
-                        Skeleton(width: 200, height: 13)
-                    } else if let redirect, !redirect.isEmpty {
-                        HStack(spacing: 8) {
-                            Text(verbatim: redirect).font(.footnote.monospaced()).textSelection(.enabled).lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button {
-                                UIPasteboard.general.string = redirect
-                                copied = true
-                            } label: { Label(copied ? tr("Copied") : tr("Copy"), systemImage: copied ? "checkmark" : "doc.on.doc") }
-                                .buttonStyle(.borderless).font(.caption)
+                if redirectTarget != nil {
+                    field(tr("Redirect address for your OAuth app"),
+                          help: tr("Make an OAuth app at the service with this redirect address, then paste its client id and secret.")) {
+                        if redirect == nil {
+                            Skeleton(width: 200, height: 13)
+                        } else if let redirect, !redirect.isEmpty {
+                            HStack(spacing: 8) {
+                                Text(verbatim: redirect).font(.footnote.monospaced()).textSelection(.enabled).lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button {
+                                    UIPasteboard.general.string = redirect
+                                    copied = true
+                                } label: { Label(copied ? tr("Copied") : tr("Copy"), systemImage: copied ? "checkmark" : "doc.on.doc") }
+                                    .buttonStyle(.borderless).font(.caption)
+                            }
+                        } else {
+                            Text(tr("Shown once the connector is added; Do it for me sets the app up for you.")).font(.caption).foregroundStyle(Palette.inkMuted)
                         }
-                    } else {
-                        Text(tr("Shown once the connector is added; Do it for me sets the app up for you.")).font(.caption).foregroundStyle(Palette.inkMuted)
                     }
                 }
                 field(tr("Client id"), missing: needs.clientId == true) {

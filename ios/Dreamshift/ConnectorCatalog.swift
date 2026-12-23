@@ -420,6 +420,13 @@ enum CatalogRules {
         while out.hasSuffix("-") { out.removeLast() }
         return String(out.prefix(40))
     }
+    /// The connector name Connect will make (and the redirect route expects): `<service>-<account>` for another account,
+    /// nil while it has no valid account name, else the service's name.
+    static func connectName(_ e: ConnectorEntry, account: String) -> String? {
+        if !accountRequired(e) { return e.name }
+        let a = accountName(account)
+        return a.isEmpty ? nil : "\(e.name)-\(a)"
+    }
 
     /// Connect can go at once from the row (no sheet): nothing to fill in, and set up by Dreamshift or the team. An
     /// entry of a registry or an address opens its sheet first, so its source and "No guarantee" are read before.

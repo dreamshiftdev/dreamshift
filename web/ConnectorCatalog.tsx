@@ -17,6 +17,7 @@ import {
   catalogUrl,
   categoryLabel,
   connectBody,
+  connectName,
   emptyForm,
   entryOfPlan,
   facetRows,
@@ -531,15 +532,26 @@ function CatalogSheet({
   const publisher = [e.publisher?.name, e.publisher?.domain].filter(Boolean).join(" · ");
   const src = sourceInfo(e);
   const kind = kindInfo(e.auth.kind);
+  const target = connectName(e, v.account);
   // An OAuth app of the person's own names where the sign-in comes back to: the same address the sign-in uses.
   useEffect(() => {
     if (!form || !spec.clientApp) return;
     if (!approval) return setRedirect("http://localhost:53682/callback");
+    if (!target) return setRedirect(null);
+    let cancelled = false;
+    setRedirect(null);
     api
-      .loginRedirect(e.name)
-      .then((r) => setRedirect(r.redirect))
-      .catch(() => setRedirect(""));
-  }, [form, spec.clientApp, approval, e.name]);
+      .loginRedirect(target)
+      .then((r) => {
+        if (!cancelled) setRedirect(r.redirect);
+      })
+      .catch(() => {
+        if (!cancelled) setRedirect("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [form, spec.clientApp, approval, target]);
   const miss = (name: string) => !!missing && (missing.keys.includes(name) || missing.vars.includes(name));
   // Another account of a connected service needs its own name (the server refuses one over a connector that works).
   const [noName, setNoName] = useState(false);
@@ -622,23 +634,24 @@ function CatalogSheet({
               )}
             {spec.clientApp && (
               <>
-                {field(
-                  fid("redirect"),
-                  tr("Redirect address for your OAuth app"),
-                  redirect === null ? (
-                    <Skeleton className="sk-val" />
-                  ) : redirect ? (
-                    <span className="cc-copyrow">
-                      <code className="cc-cmd">{redirect}</code>
-                      <Button size="sm" onClick={() => void navigator.clipboard?.writeText(redirect).catch(() => {})}>
-                        {tr("Copy")}
-                      </Button>
-                    </span>
-                  ) : (
-                    <span className="cc-help">{tr("Shown once the connector is added; Do it for me sets the app up for you.")}</span>
-                  ),
-                  tr("Make an OAuth app at the service with this redirect address, then paste its client id and secret."),
-                )}
+                {(!approval || target) &&
+                  field(
+                    fid("redirect"),
+                    tr("Redirect address for your OAuth app"),
+                    redirect === null ? (
+                      <Skeleton className="sk-val" />
+                    ) : redirect ? (
+                      <span className="cc-copyrow">
+                        <code className="cc-cmd">{redirect}</code>
+                        <Button size="sm" onClick={() => void navigator.clipboard?.writeText(redirect).catch(() => {})}>
+                          {tr("Copy")}
+                        </Button>
+                      </span>
+                    ) : (
+                      <span className="cc-help">{tr("Shown once the connector is added; Do it for me sets the app up for you.")}</span>
+                    ),
+                    tr("Make an OAuth app at the service with this redirect address, then paste its client id and secret."),
+                  )}
                 {field(
                   fid("client-id"),
                   tr("Client id"),

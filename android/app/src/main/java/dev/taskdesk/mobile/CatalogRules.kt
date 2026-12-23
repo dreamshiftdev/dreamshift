@@ -55,6 +55,13 @@ object CatalogRules {
     /** The account name as Connect takes it (the server does the same): lower case, other characters as dashes. */
     fun accountName(s: String): String =
         s.trim().lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(40)
+    /** The connector name Connect will make (and the redirect route expects): `<service>-<account>` for another account,
+     *  null while it has no valid account name, else the service's name. */
+    fun connectName(e: CatalogItem, account: String): String? {
+        if (!accountRequired(e)) return e.name
+        val a = accountName(account)
+        return if (a.isEmpty()) null else "${e.name}-$a"
+    }
 
     /** The level a new connector starts at: one not set up here starts at "Asks you" where that exists (a shared
      *  server), else "Fills at once". */

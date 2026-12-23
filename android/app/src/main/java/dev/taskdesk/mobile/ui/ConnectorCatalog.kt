@@ -448,9 +448,14 @@ internal fun ConnectSheet(
             }
             // The connect form, from the entry's auth and vars only.
             if (form) {
+                val item = CatalogRules.withAccounts(e, missing)
+                val account = values["${Field.Kind.ACCOUNT.name}:account"].orEmpty()
                 fields.forEach { f ->
                     // An OAuth app of the person's own names where the sign-in comes back to, right above its client id.
-                    if (f.kind == Field.Kind.CLIENT_ID) RedirectBlock(api, e, asksYou)
+                    if (f.kind == Field.Kind.CLIENT_ID) {
+                        val target = if (!asksYou) item.name else CatalogRules.connectName(item, account)
+                        if (target != null) RedirectBlock(api, target, asksYou)
+                    }
                     val bad = f.id in marked
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         OutlinedTextField(
@@ -508,11 +513,18 @@ internal fun ConnectSheet(
  *  this server for the connector's name (GET /api/logins/redirect), the loopback one on a computer for one person;
  *  a code line with Copy, then how to use it. */
 @Composable
-private fun RedirectBlock(api: Api, e: CatalogItem, asksYou: Boolean) {
+private fun RedirectBlock(api: Api, name: String, asksYou: Boolean) {
     val p = LocalPalette.current
-    val redirect by produceState<String?>(null, e.name, asksYou) {
+    val redirect by produceState<String?>(null, name, asksYou) {
+        value = null
         value = if (!asksYou) "http://localhost:53682/callback" // i18n-ignore: an address
-        else runCatching { api.loginRedirect(e.name) }.getOrDefault("")
+        else try {
+            api.loginRedirect(name)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            ""
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(tr("Redirect address for your OAuth app"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)

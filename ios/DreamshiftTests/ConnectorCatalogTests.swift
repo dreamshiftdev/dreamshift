@@ -149,6 +149,13 @@ final class ConnectorCatalogTests: XCTestCase {
         XCTAssertEqual(CatalogRules.accountName(" Big Client "), "big-client")
         XCTAssertEqual(CatalogRules.accountName("Acme_GmbH!"), "acme-gmbh")
         XCTAssertEqual(CatalogRules.accountName("ü"), "")
+        let zoomFirst = ConnectorEntry(id: "zoom", name: "zoom", title: "Zoom", source: "dreamshift", auth: .init(kind: "oauth-app"), accounts: true)
+        let zoomTwo = ConnectorEntry(id: "zoom", name: "zoom", title: "Zoom", source: "dreamshift", auth: .init(kind: "oauth-app"), accounts: true, connected: ["zoom"])
+        XCTAssertEqual(CatalogRules.connectName(zoomFirst, account: ""), "zoom")
+        XCTAssertEqual(CatalogRules.connectName(zoomTwo, account: "acme"), "zoom-acme")
+        XCTAssertEqual(CatalogRules.connectName(zoomTwo, account: " Big Client "), "zoom-big-client")
+        XCTAssertNil(CatalogRules.connectName(zoomTwo, account: ""))
+        XCTAssertNil(CatalogRules.connectName(zoomTwo, account: "ü"))
     }
 
     func testLevelOneTapAndLinks() throws {

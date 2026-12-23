@@ -177,6 +177,13 @@ export const accountName = (s: string) =>
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
+/** The connector name Connect will make (and the redirect route expects): `<service>-<account>` for another account,
+ *  null while it has no valid account name, else the service's name. */
+export function connectName(e: Pick<CatalogItem, "name" | "accounts" | "connected">, account: string): string | null {
+  if (!accountRequired(e)) return e.name;
+  const a = accountName(account);
+  return a ? `${e.name}-${a}` : null;
+}
 /** Connect can go at once (one click, no form): nothing to fill in, and set up by Dreamshift or the team. An entry of a
  *  registry or an address opens its sheet first, so its source and "No guarantee" are read before it connects. */
 export function oneClick(e: CatalogItem): boolean {
