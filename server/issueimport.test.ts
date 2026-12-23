@@ -303,6 +303,12 @@ test('CSV: a day without a year is in the current year, not 2001', () => {
   assert.equal(csvDate('Dec 2026'), '2026-12-01', 'a month and a year keep their year');
 });
 
+test('CSV import: Unresolved, empty date placeholders and open status words in a completed column keep to-dos open', () => {
+  const open = ['Unresolved', '-', '—', '–', 'N/A', 'None', 'null', 'F', '[ ]', '☐', 'open', 'Pending', 'todo', 'Not done', 'incomplete', 'disabled'];
+  const csv = `Title,Resolved\n${open.map((v, i) => `Open ${i},"${v}"`).join('\n')}\nShut,2026-12-01\nFinished,Resolved\n`;
+  assert.equal(importCsv(null, csv, 'Open.csv').added, open.length);
+});
+
 test('CSV import: unchecked completion flags keep existing to-dos open', () => {
   const csv = 'Title,ID,Completed\nPlan,FL-1,N\nCall,FL-2,off\nSend,FL-3,Unchecked\nPublish,FL-4,Yes\n';
   const name = 'Flags.csv';

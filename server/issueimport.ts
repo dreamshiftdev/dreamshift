@@ -402,6 +402,10 @@ export function csvColumns(header: string[]): Partial<Record<CsvField, number[]>
   return out;
 }
 
+/** What a completed/closed/resolved column holds for a task that is still open: a flag that is off, an empty date
+ *  placeholder, an unchecked box, Jira's "Unresolved" or a status word that says it is not finished. */
+const OPEN_COMPLETED = /^(false|f|no|n|off|unchecked|0|-+|[—–]|n\/?a|none|null|\[\s*\]|☐|unresolved|open|pending|to ?do|not\b.*|incomplete|disabled)$/i;
+
 /** Status words of the common tools → ours. */
 export function csvStatus(s: string): IssueStatus {
   const v = s.trim().toLowerCase();
@@ -557,7 +561,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const groupName = clip(multipleProjects ? group.split(/[,;]/)[0].trim() : group, 60) || fileGroup;
     const completed = cell(r, 'completed');
     let status = csvStatus(cell(r, 'status'));
-    if (completed && !/^(false|no|n|off|unchecked|0)$/i.test(completed) && status !== 'canceled') status = 'done';
+    if (completed && !OPEN_COMPLETED.test(completed) && status !== 'canceled') status = 'done';
     const email = col.assignee?.[1];
     const assignee = personOf(listCell(cell(r, 'assignee'))) ?? (email === undefined ? null : personOf(listCell(r[email] ?? '')));
     if (status === 'todo' && !assignee) status = 'backlog';
