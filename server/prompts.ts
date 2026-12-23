@@ -364,8 +364,9 @@ export function sideChatNote(main: { id: string; title: string }, conversation: 
 /** A finished blocker of a to-do (issues.ts `doneBlockers`). */
 export type DoneBlocker = { key: string; text: string; task?: string; summary?: string };
 
-export function todoTaskPrompt(n: string, todo: { text: string; notes?: string; due?: string; key?: string; after?: DoneBlocker[] }, tick: { path: string; body: string }, from?: { id: string; title: string }, note?: string): string {
+export function todoTaskPrompt(n: string, todo: { text: string; url?: string; notes?: string; due?: string; key?: string; after?: DoneBlocker[] }, tick: { path: string; body: string }, from?: { id: string; title: string }, note?: string): string {
   const lines = [`${n} handed you this to-do from their list: do it yourself, as far as an agent can.`, '', todo.key ? `To-do ${todo.key}: ${todo.text}` : `To-do: ${todo.text}`];
+  if (todo.url) lines.push(`Link: ${todo.url}`);
   if (todo.notes) lines.push(`Notes: ${todo.notes}`);
   if (todo.due) lines.push(`Due: ${todo.due}`);
   if (todo.after?.length) {

@@ -217,6 +217,19 @@ test('a to-do handed to an agent: marked with its task, the prompt says how to t
   assert.deepEqual(openTodosOf([ev]), [{ i: 0, text: 'x', agentTask: 'abcd1234' }]);
 });
 
+test('a to-do imported from GitHub goes to the agent with its link', async () => {
+  const { fromGithub } = await import('./issueimport.ts');
+  const { importIssues, listIssues } = await import('./issues.ts');
+  const url = 'https://github.com/acme/webshop/issues/412';
+  importIssues(null, [fromGithub('acme/webshop', { number: 412, title: 'Checkout crashes', body: 'Steps: open /checkout', state: 'open', reason: null, labels: [], assignees: [], due: null, url, created: '2026-12-01T10:00:00Z' }, () => 'me')]);
+  const { id } = listIssues(null).issues.find((i) => i.ext?.url === url)!;
+  const r = await callApi(LOCAL_CTX, 'POST', '/api/tasks', { todo: { id } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const prompt = store.getTask((r.body as { id: string }).id)!.prompt;
+  assert.ok(prompt.includes(`Link: ${url}`));
+  assert.ok(prompt.indexOf(`Link: ${url}`) < prompt.indexOf('Notes:'));
+});
+
 test('reminder titles have German for every step, also steps the editors do not offer', async () => {
   const { serverTextIn } = await import('../web/i18n/server.ts');
   const de = (before: number) => serverTextIn('de', todos.noteText('Pay rent', { key: 'k', at: 0, before }).title);
