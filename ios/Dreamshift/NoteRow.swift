@@ -314,12 +314,15 @@ struct AutomationRow: View {
 
 /// A scheduled job's short name (shared/items/originsummary.ts jobNameFromPrompt / tidyJobTitle, the same cases).
 enum JobNames {
+    /// A sentence end or a colon, not the period of "a.m.", "Dr.", "No. 5" or "24. Dezember" (originsummary.ts SENTENCE_END).
+    private static let sentenceEnd = #"(?:[!?:]|\.(?<!(?:^|[^\p{L}\p{N}])(?:\p{Ll}|\p{L}\.\p{L}|z\. B|Dr|Mr|Mrs|Ms|Prof|St|vs|incl|inkl|approx|ca|bzw|ggf|evtl)\.)(?!(?<=(?:^|\s)(?:No|Nr)\.)\s\d)(?!(?<=(?:^|\s)\d{1,2}\.)\s(?:\p{Ll}|Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez))) "#
+
     /// The prompt's first sentence, without its final period and, when long, without a trailing "(…)", cut at a word
     /// (at most `max` characters, "…" when cut).
     static func fromPrompt(_ prompt: String, max: Int = 48) -> String {
         let flat = prompt.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         var first = flat
-        if let r = flat.range(of: #"[.!?:] "#, options: .regularExpression) { first = String(flat[..<flat.index(after: r.lowerBound)]) }
+        if let r = flat.range(of: sentenceEnd, options: .regularExpression) { first = String(flat[..<flat.index(after: r.lowerBound)]) }
         var name = first.replacingOccurrences(of: #"[.!?:]+$"#, with: "", options: .regularExpression)
         if name.count > 40 {
             let short = name.replacingOccurrences(of: #"\s*\([^)]*\)$"#, with: "", options: .regularExpression)

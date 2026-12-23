@@ -65,6 +65,7 @@ test('a next step without a description still makes the done card; its line come
   assert.equal(stepDescription({ label: 'Send the code', description: '  Sends it.  ' }), 'Sends it.');
   assert.equal(stepDescription({ label: 'Send the code', reply: 'NEXT-STEP-5521' }), 'NEXT-STEP-5521');
   assert.equal(stepDescription({ label: 'Fix it', kind: 'new', prompt: 'Fix the cache. Then run the tests.' }), 'Fix the cache.');
+  assert.equal(stepDescription({ label: 'Send it', reply: 'Send the report to Dr. Smith. Then close the ticket.' }), 'Send the report to Dr. Smith.');
   assert.equal(stepDescription({ label: 'Go on', reply: 'go on' }), undefined);
   assert.equal(stepDescription({ label: 'Go on' }), undefined);
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });

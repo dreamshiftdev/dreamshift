@@ -75,6 +75,7 @@ const scheduleRefused = new Map<string, string>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { meshNet, notDoneWhilePrOpen, pagesByUrl } from './prompts.ts';
 import { clip } from '../web/imagerefs.ts';
+import { cutAtSentence } from '../shared/items/originsummary.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 
@@ -298,8 +299,7 @@ export function stepDescription(s: { label: string; description?: string; reply?
   if (own) return own;
   const from = ((s.kind === 'new' ? s.prompt : s.reply) ?? '').trim();
   if (!from || from.toLowerCase() === s.label.trim().toLowerCase()) return undefined;
-  const first = from.split(/(?<=[.!?])\s+/)[0] ?? from;
-  return clip(first, 160);
+  return clip(cutAtSentence(from), 160);
 }
 
 export function dreamshiftTools(taskId: string, outcome: () => ToolOutcome): ToolDef[] {

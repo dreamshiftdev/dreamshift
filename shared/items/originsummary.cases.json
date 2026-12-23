@@ -31,7 +31,14 @@
     { "prompt": "Morning summary.", "name": "Morning summary" },
     { "prompt": "Check every open pull request in the repository and summarize the review state for the team", "name": "Check every open pull request in the…" },
     { "prompt": "  Watch the\n  news: every hour.", "name": "Watch the news" },
-    { "prompt": "", "name": "" }
+    { "prompt": "", "name": "" },
+    { "prompt": "Every day at 9 a.m. check my inbox. Then list the replies.", "name": "Every day at 9 a.m. check my inbox" },
+    { "prompt": "Send Dr. Smith the weekly report. Keep it short.", "name": "Send Dr. Smith the weekly report" },
+    { "prompt": "Jeden Morgen z. B. die Mails prüfen. Dann melden.", "name": "Jeden Morgen z. B. die Mails prüfen" },
+    { "prompt": "Am 1. jedes Monats die Miete prüfen. Dann melden.", "name": "Am 1. jedes Monats die Miete prüfen" },
+    { "prompt": "Ab 24. Dezember die Post prüfen. Dann melden.", "name": "Ab 24. Dezember die Post prüfen" },
+    { "prompt": "Watch ticket No. 5 for replies. Then tell me.", "name": "Watch ticket No. 5 for replies" },
+    { "prompt": "Check the top 10. Then write a summary.", "name": "Check the top 10" }
   ],
   "jobTitleCases": [
     { "title": "Rent reduction watch for Alex (Example Street 5", "tidy": "Rent reduction watch for Alex" },

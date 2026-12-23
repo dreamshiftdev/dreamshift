@@ -55,12 +55,23 @@ export function errorSummary(text: string): string {
   return s;
 }
 
+// The end of a sentence. The period of an abbreviation ("9 a.m. check", "Dr. Smith", "z. B. die"), of "No. 5" and of a
+// German date or ordinal ("24. Dezember", "am 1. jedes Monats") is none.
+const SENTENCE_END =
+  /(?:[!?]|\.(?<!(?:^|[^\p{L}\p{N}])(?:\p{Ll}|\p{L}\.\p{L}|z\. B|Dr|Mr|Mrs|Ms|Prof|St|vs|incl|inkl|approx|ca|bzw|ggf|evtl)\.)(?!(?<=(?:^|\s)(?:No|Nr)\.)\s\d)(?!(?<=(?:^|\s)\d{1,2}\.)\s(?:\p{Ll}|Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez)))(?=\s)/u;
+
+/** The text up to its first sentence end, that mark included. */
+export function cutAtSentence(text: string): string {
+  const end = SENTENCE_END.exec(text);
+  return end ? text.slice(0, end.index + 1) : text;
+}
+
 /** A scheduled job's short name from its prompt (iOS `JobNames` in NoteRow.swift, Android `JobNames` in NoteRow.kt; all three run
  *  jobNameCases and jobTitleCases of originsummary.cases.json): the first sentence, without its final period and, when long, without
  *  a trailing "(…)", cut at a word (at most `max` characters, "…" when cut). The server's fallback when no model named
  *  the job, and the chat's Automation row. */
 export function jobNameFromPrompt(prompt: string, max = 48): string {
-  const first = prompt.replace(/\s+/g, ' ').trim().split(/(?<=[.!?:])\s/)[0] ?? '';
+  const first = cutAtSentence(prompt.replace(/\s+/g, ' ').trim()).split(/(?<=:)\s/)[0] ?? '';
   let name = first.replace(/[.!?:]+$/, '');
   if (name.length > 40) name = name.replace(/\s*\([^)]*\)$/, '') || name;
   if (name.length <= max) return name;

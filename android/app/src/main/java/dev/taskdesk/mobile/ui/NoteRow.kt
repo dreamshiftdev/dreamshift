@@ -249,7 +249,8 @@ object AutomationSummary {
 /** A scheduled job's short name (shared/items/originsummary.ts jobNameFromPrompt / tidyJobTitle, the same cases). */
 object JobNames {
     private val ws = Regex("""\s+""")
-    private val sentenceEnd = Regex("""[.!?:] """)
+    /** A sentence end or a colon, not the period of "a.m.", "Dr.", "No. 5" or "24. Dezember" (originsummary.ts SENTENCE_END). */
+    private val sentenceEnd = Regex("""(?:[!?:]|\.(?<!(?:^|[^\p{L}\p{N}])(?:\p{Ll}|\p{L}\.\p{L}|z\. B|Dr|Mr|Mrs|Ms|Prof|St|vs|incl|inkl|approx|ca|bzw|ggf|evtl)\.)(?!(?<=(?:^|\s)(?:No|Nr)\.)\s\d)(?!(?<=(?:^|\s)\d{1,2}\.)\s(?:\p{Ll}|Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez))) """)
     private val finalPunct = Regex("""[.!?:]+$""")
     private val trailingParen = Regex("""\s*\([^)]*\)$""")
     private val partialWord = Regex("""\s+\S*$""")
