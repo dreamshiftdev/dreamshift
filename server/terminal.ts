@@ -267,13 +267,27 @@ export const isPersonTerminal = (id: string): boolean => terms.get(id)?.byPerson
 /** The person a terminal runs as (multiplayer), null in single-user mode or for an unknown id. */
 export const terminalOwner = (id: string): string | null => terms.get(id)?.person ?? null;
 
-/** Last lines of a terminal's output without colour codes, for the agent. */
+/** Last lines of a terminal's output without escape codes or overwritten carriage-return progress frames. */
 export function plainTail(output: string, maxChars = 2000): string {
   const plain = output
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip ANSI escapes
-    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strip OSC sequences, each up to its own end (BEL or ESC \)
-    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
-    .replace(/\r/g, '');
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip DCS/SOS/PM/APC strings terminated by ESC \
+    .replace(/\x1b[PX^_][^\x1b]*\x1b\\/g, '')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip CSI sequences including private parameter prefixes (<, =, >, ?)
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip two-character and charset designation escapes (e.g. ESC ( B from tput sgr0, ESC =, ESC >, ESC 7, ESC 8)
+    .replace(/\x1b[ -/]*[0-~]/g, '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => {
+      if (!line.includes('\r')) return line;
+      const parts = line.split('\r');
+      for (let i = parts.length - 1; i >= 0; i--) {
+        if (parts[i]) return parts[i];
+      }
+      return '';
+    })
+    .join('\n');
   return plain.length > maxChars ? plain.slice(-maxChars).replace(/^[\uDC00-\uDFFF]/, '') : plain;
 }
