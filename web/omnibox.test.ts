@@ -130,6 +130,12 @@ test('the preview bar opens an address, else searches Google for the words', () 
   assert.equal(addressOrSearch(' taskdesk '), 'https://www.google.com/search?q=taskdesk');
 });
 
+test('a name on the local network opens over http instead of being searched', () => {
+  assert.equal(addressOrSearch('nas:5000/x'), 'http://nas:5000/x');
+  assert.equal(addressOrSearch('raspberrypi.local:3000'), 'http://raspberrypi.local:3000');
+  for (const w of ['nas', '10:30', 'site:github.com', 'nas:abc']) assert.ok(!looksLikeUrl(w), w);
+});
+
 test('rows preserve ranked history without recreating a removed start page', () => {
   const deep = e('https://example.com/guide', 'Guide', 5);
   assert.deepEqual(suggestions('example', [deep], [], NOW).filter((row) => row.kind === 'history').map((row) => row.url), [deep.url]);

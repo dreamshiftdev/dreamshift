@@ -10,7 +10,7 @@ import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
 import { Omnibox } from "./Omnibox.tsx";
 import { HeadMenu } from "./HeadMenu.tsx";
 import { foldLevel, useWidth } from "./fold.ts";
-import { addressOrSearch, looksLikeUrl, matches, recordVisit, searchUrl, type HistEntry } from "./omnibox.ts";
+import { addressOrSearch, localName, looksLikeUrl, matches, recordVisit, searchUrl, type HistEntry } from "./omnibox.ts";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { isServerMode, linkTarget } from "./mode.ts";
@@ -1123,7 +1123,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
         } else frameRef.current.src = u;
         return;
       }
-      if (/^https?:\/\//i.test(want)) openExternal(want);
+      if (localName(want) || /^https?:\/\//i.test(want)) openExternal(addressOrSearch(want));
       return;
     }
     const url = addressOrSearch(want);
