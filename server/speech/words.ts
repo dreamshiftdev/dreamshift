@@ -153,7 +153,7 @@ export function makeSpeechTextCorrector(
 
   const possessive = /['’]s$/iu;
   const innerPossessives = (value: string) => value.match(/['’]s(?=\s)/giu)?.length ?? 0;
-  // Any other ending after an apostrophe: "'ll", "'ve", and the case endings Turkish writes on a name ("Vercel'e", to Vercel).
+  // Any other ending: "'ll", or the "to", "in" and "from" Turkish writes on a name ("Vercel'e": to Vercel).
   const otherEnding = /['’]\p{L}+$/u;
   type Match = { readonly word: string; readonly score: number; readonly suffix: string };
   const bestMatch = (phrase: string, keys: readonly CustomWordKey[]) => {
@@ -174,16 +174,16 @@ export function makeSpeechTextCorrector(
       if (Math.min(candidate.length, custom.key.length) < 4 && candidate !== custom.key) continue;
       const longest = Math.max(candidate.length, custom.key.length);
       if (Math.abs(candidate.length - custom.key.length) > Math.max(longest * 0.25, 2)) continue;
-      const edits = editDistance(candidate, custom.key);
-      const distance = edits / longest;
+      const distance = editDistance(candidate, custom.key) / longest;
       const phonetic = /^[a-z]+$/i.test(candidate) && /^[a-z]+$/i.test(custom.key);
       const score =
         phonetic && soundex(candidate) === soundex(custom.key) ? distance * 0.3 : distance;
       if (score < MATCH_THRESHOLD && (!best || score < best.score)) {
-        // The ending stays when the word is closer to the name without it. If not, its letters can be the name's own
-        // ("O'Hara" for Ohara, "Kawa'i" for Kauai), and it goes.
+        // The ending stays when the word is closer to the name without it.
+        // If not, its letters can be the name's own ("Kawa'i" for Kauai).
         const keepEnding =
-          ending !== "" && !/['’]/u.test(custom.word) && editDistance(bare, custom.key) < edits;
+          !/['’]/u.test(custom.word) &&
+          editDistance(bare, custom.key) < editDistance(candidate, custom.key);
         best = { word: custom.word, score, suffix: keepSuffix ? suffix : keepEnding ? ending : "" };
       }
     }
