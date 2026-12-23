@@ -124,6 +124,10 @@ A field the export marks as hidden that has no place of its own, such as a bank'
 a card PIN, goes into the item's notes as a `name: value` line after the item's own notes. This holds for Bitwarden
 (JSON), KeePass (XML), Proton Pass (JSON, zip), NordPass and Enpass. Plain text fields stay out.
 
+A login that has more than one name keeps them all: Proton Pass and Enpass logins with both a username and an email, and
+Dashlane's second and third username. The first is the item's username, the others go into its notes (`Email: …`,
+`Username 2: …`), unless they are the same.
+
 The additional websites of a KeePass (XML) entry (`KP2A_URL`, `KP2A_URL_1`, …) become websites of the item, after its URL.
 
 An export file on the person's paired computer imports without a file picker: `preview` and `import` take
