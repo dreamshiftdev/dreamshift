@@ -305,10 +305,7 @@ function setupArtifactSession() {
   // the clipboard stay, like a browser tab without prompts.
   const web = session.fromPartition(WEB_PARTITION);
   web.setUserAgent(ua);
-  const WEB_ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write']);
-  web.setPermissionRequestHandler((_wc, permission, cb) => cb(WEB_ALLOWED.has(permission)));
-  web.setPermissionCheckHandler((_wc, permission) => WEB_ALLOWED.has(permission));
-  web.setDevicePermissionHandler(() => false);
+  perms.denyPermissions(web);
 }
 
 // The page may ask to copy the claude.ai sign-in of a Chrome profile into the preview session.
@@ -676,14 +673,18 @@ function onAllowEvent(ev, { name, cua }) {
 
 // The first-start screen "Allow Dreamshift on this Mac": the state of Dreamshift's own permissions, and a way to ask for one
 // (the macOS prompt where there is one, else the right pane of System Settings).
+// Windows answers its microphone switch only (`statusFor`), so a "blocked" line clears once it is on again (#1348).
 ipcMain.handle('permissions:status', (e) => {
   if (!fromOurPage(e)) throw new Error('not allowed');
-  if (process.platform !== 'darwin') return null;
-  return perms.describe({
-    accessibility: systemPreferences.isTrustedAccessibilityClient(false),
-    microphone: systemPreferences.getMediaAccessStatus('microphone'),
-    helper: dict ? dict.status().helper : 'missing',
-  });
+  return perms.statusFor(process.platform, () =>
+    process.platform === 'darwin'
+      ? {
+          accessibility: systemPreferences.isTrustedAccessibilityClient(false),
+          microphone: systemPreferences.getMediaAccessStatus('microphone'),
+          helper: dict ? dict.status().helper : 'missing',
+        }
+      : { microphone: systemPreferences.getMediaAccessStatus('microphone') },
+  );
 });
 ipcMain.handle('permissions:ask', async (e, kind) => {
   if (!fromOurPage(e)) throw new Error('not allowed');
@@ -2521,6 +2522,8 @@ function openShareWindow(shareId) {
   if (!URL) return;
   const partition = `share:${shareId}`;
   hookDownloads(session.fromPartition(partition));
+  // A shared page is outside content too: no microphone, camera, location or other permission without a handler.
+  perms.denyPermissions(session.fromPartition(partition));
   const shareUrl = mesh.shareOrigin(URL, shareId);
   const shareWin = new BrowserWindow({
     width: 1120,
@@ -3149,7 +3152,12 @@ async function setupJoin(code) {
   watcher = null;
   // joinServer shows its own pages (joining, or why it failed: the start page offers the setup again).
   setupOpen = false;
-  void joinServer(code);
+  const { token } = setupModel;
+  await joinServer(code);
+  // The join did not work: the setup starts again from setup.json, as after a restart of the app.
+  if (restarting || setupModel?.token !== token) return;
+  setupModel = null;
+  if (setupOpen) openSetup(null); // opened again while the join ran
 }
 
 // The one wizard for a new server: the welcome tour's "Where" screens (web/ServerWizard.tsx in web/where.tsx), loaded

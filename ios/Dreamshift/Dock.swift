@@ -611,7 +611,8 @@ struct DockDoneCard: View {
 
     private var startLabel: String {
         let n = picked.count
-        return n > 1 ? tr("Start {n} steps", ["n": n]) : n == 1 ? tr("Start 1 step") : tr("Start step 1")
+        // Nothing ticked: the button names the step it starts (web Dock.tsx DockDone), not "step 1".
+        return n > 1 ? tr("Start {n} steps", ["n": n]) : n == 1 ? tr("Start 1 step") : tr("Start: {step}", ["step": steps.first?.value.label ?? ""])
     }
 
     var body: some View {
@@ -682,20 +683,26 @@ struct DockDoneCard: View {
     @ViewBuilder private func stepRow(_ idx: Int, _ item: Indexed<NextStep>) -> some View {
         let i = item.id
         let s = item.value
+        // The first of two or more steps is the recommended one (the foot's Start); the web's dock-rec tag.
+        let rec = idx == 0 && steps.count > 1 && !s.label.localizedCaseInsensitiveContains("recommend")
+        let tags = [rec ? tr("Recommended") : nil, s.kind == "new" ? tr("New chat") : nil].compactMap { $0 }
         HStack(spacing: 4) {
             DockOption(label: s.label, description: s.description, primary: false,
-                       tag: s.kind == "new" ? tr("New chat") : nil, tagIcon: s.kind == "new" ? "plus" : nil) {
+                       tag: tags.isEmpty ? nil : tags.joined(separator: " · "), tagIcon: s.kind == "new" ? "plus" : nil) {
                 clearTarget(key)
                 next(i)
             }
             .contextMenu { if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i, nil) } } }
-            Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
-                Checkbox(on: picked.contains(i), style: .title3)
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            // Alternatives (report_done `one_of`): no tick box, a tap starts exactly one (web Dock.tsx DockDone).
+            if event.oneOf != true {
+                Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
+                    Checkbox(on: picked.contains(i), style: .title3)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
+                .accessibilityIdentifier("done-pick-\(idx)")
             }
-            .buttonStyle(PressableStyle())
-            .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
-            .accessibilityIdentifier("done-pick-\(idx)")
             if explain != nil {
                 ExplainButton(step: true, asked: !CardQA.questions(event.qa, option: i).isEmpty) { askOn(i, n: idx + 1, label: s.label) }
             }
@@ -1452,6 +1459,46 @@ struct FoldedOpenCard: View {
 enum DockRules {
     static func movesOn(_ e: ChatEvent) -> Bool {
         e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
+    }
+
+    /// Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later `done` card or by a person's direct
+    /// message while no plain question card consumed that message (web/dock.ts `supersededBugOffers`).
+    static func supersededBugOffers(_ events: [ChatEvent]) -> Set<String> {
+        var out: Set<String> = []
+        var waitingPlain: [ChatEvent] = []
+        var openBugs: [String] = []
+        for e in events {
+            if e.kind == "ask" {
+                let plainTakesReply =
+                    e.proposal == nil &&
+                    e.closed == nil &&
+                    e.byOrchestrator != true &&
+                    e.watch?.done == nil &&
+                    e.approval?.done == nil &&
+                    e.deciding != true &&
+                    !(e.answered == true && !(e.commands ?? []).isEmpty && (e.options ?? []).isEmpty)
+                if plainTakesReply {
+                    waitingPlain.append(e)
+                } else if e.proposal?.kind == "bug", e.answered != true, e.closed == nil, e.deciding != true {
+                    openBugs.append(e.id)
+                }
+            } else if e.kind == "activity", e.act == "remind" {
+                waitingPlain.removeAll { $0.answered == true }
+            } else if e.kind == "done" {
+                out.formUnion(openBugs)
+                openBugs.removeAll()
+                waitingPlain.removeAll()
+            } else if e.kind == "user", e.by != "system", e.by != "orchestrator", e.explain != true, e.voice?.state != "empty" {
+                if !waitingPlain.isEmpty {
+                    let body = Attachments.split(e.text ?? "").body
+                    waitingPlain = waitingPlain.filter { e.asks == true && PastAnswer.sideQuestion(card: $0, text: body) }
+                } else if !openBugs.isEmpty {
+                    out.formUnion(openBugs)
+                    openBugs.removeAll()
+                }
+            }
+        }
+        return out
     }
 }
 

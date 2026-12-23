@@ -71,7 +71,8 @@ function save(person: string | null, data: InboxData) {
   broadcast({ type: 'inbox', person });
 }
 
-const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+// clip, not slice: a label, subject or name cut at its limit keeps whole characters (never half an emoji).
+const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? clip(v.trim(), max) : undefined);
 /** A subject or a name: one line. An encoded mail header can carry a line break, and agents read these inside
  *  Dreamshift's own messages (roundLine, inboxThreadNote), where a second line would read as Dreamshift's. */
 const line = (v: unknown, max: number) => str(typeof v === 'string' ? v.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ') : v, max);
@@ -257,6 +258,15 @@ export function updateSource(person: string | null, id: string, body: Record<str
   if (body.style !== undefined) applyStyle(s, body.style, body.samples, 'person');
   save(person, data);
   return s;
+}
+
+/** A renamed connector (routes/connectors.ts) keeps its channels: the sync, sends and search find it by its name. */
+export function renameSourceConnector(person: string | null, from: string, to: string) {
+  const data = readInbox(person);
+  const mine = data.sources.filter((s) => s.connector === from);
+  if (!mine.length) return;
+  for (const s of mine) s.connector = to;
+  save(person, data);
 }
 
 export function removeSource(person: string | null, id: string) {

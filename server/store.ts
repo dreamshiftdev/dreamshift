@@ -2,19 +2,21 @@
 import type { CardQuestion } from './cardqa.ts';
 import type { Stack } from './stack.ts';
 import type { WakeRecord } from './wakeups.ts';
-import { stackWaits } from './stack.ts';
+import { stackWaits, unfinished } from './stack.ts';
 import type { Traits } from '../web/modeloptions.ts';
 import { unpublishTask } from './publish.ts';
 import { promptTitle } from './firsttitle.ts';
+import { clip } from '../web/imagerefs.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { VoiceMeta } from './voice.ts';
 import type { Route } from './modelroute.ts';
 import { viewOf } from '../web/view.ts';
+import { supersededBugOffers } from '../web/dock.ts';
 import { openApproval, type Approval } from './approval.ts';
 import type { CardWatch } from './cardwatch.ts';
-import type { Bot } from './bots.ts';
+import { standingBot, type Bot } from './bots.ts';
 import type { JobLast, WorkItem } from './worklist.ts';
 import { EDIT_TOOLS, gitOf } from './gitplace.ts';
 import { addPrs, prsIn } from '../web/prs.ts';
@@ -407,7 +409,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** A decision stack (stack.ts, docs/cards.md "Decision stack"): many prepared decisions the person goes through one after the other. */
   | ({ kind: 'stack' } & Stack)
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the card and their answers (cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person (they never saw it): the card says "Answered by Dreamshift" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; /** Dreamshift checks by itself whether the step worked and then answers the card (cardwatch.ts) */ watch?: CardWatch; proposal?: Proposal; /** A proposal's option the person picked (its index): the folded card shows its label (web/dock.ts foldLine) */ chosen?: number; /** A tickbox under the options (a blocked-site card's Report to Dreamshift, siteblock.ts): the person's own click sets it (`card-tick`) */ tick?: { label: string; on: boolean; hint?: string }; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Dreamshift answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Dreamshift itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
-  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; /** questions on the next steps and their answers (cardqa.ts) */ qa?: CardQuestion[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; /** Remind steps (indices) already set from this card: they are not offered again and a second click makes no second reminder. */ reminded?: number[]; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string; /** The person sent the Bot back to Bots without picking a step: the card is no longer open (why) */ closed?: string }
+  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; /** questions on the next steps and their answers (cardqa.ts) */ qa?: CardQuestion[]; nextSteps?: NextStep[]; /** The next steps are alternatives (report_done `one_of`): no tick boxes, one is started. */ oneOf?: true; todos?: Todo[]; chosen?: number; /** Remind steps (indices) already set from this card: they are not offered again and a second click makes no second reminder. */ reminded?: number[]; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string; /** The person sent the Bot back to Bots without picking a step: the card is no longer open (why) */ closed?: string }
   | ({ kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string } & StepNoteFields)
   /** `askId`/`index`: the question card and the command on it that this run belongs to. */
   | ({ kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string } & StepNoteFields)
@@ -851,9 +853,12 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (task.status === 'archived') {
     if (!wasArchived) task.archivedAt = now;
   } else delete task.archivedAt;
-  // Archiving a task with a schedule puts its open cards away: the person decided, and an archived workflow with an
-  // open card would stay under Needs input (viewOf in push.ts, the apps' `view`). A card a later run puts up still shows.
-  const closing = !wasArchived && task.status === 'archived' && !!task.workflow?.jobs?.length;
+  // Archiving a task with a schedule (or sending a standing Bot Back to Bots) puts its open cards away: the person
+  // decided, and an archived workflow or idle Bot with an open card would stay under Needs input (viewOf in push.ts,
+  // the apps' `view`). A card a later run puts up still shows.
+  // Back to Bots (bots.ts backToBots) sends the status too; syncAsking's `asking: false` alone must close nothing.
+  const backToBotsClose = standingBot(task) && task.status !== 'archived' && patch.asking === false && patch.status === 'input';
+  const closing = (!wasArchived && task.status === 'archived' && !!task.workflow?.jobs?.length) || backToBotsClose;
   if (closing && task.asking) task.asking = false;
   save(id);
   emit({ type: 'task', task });
@@ -865,9 +870,10 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
     if (wasArchivedAt && !task.sideOf) bringBackSideChats(id, wasArchivedAt);
   }
   if (closing) {
+    const why = backToBotsClose ? 'Back to Bots' : 'Archived';
     for (const e of storedEvents(id)) {
-      if (e.kind === 'ask' && !e.answered && !e.closed) patchEvent(id, e.id, { answered: true, closed: 'Archived', mac: {} });
-      if (e.kind === 'stack' && !e.closed && stackWaits(e)) patchEvent(id, e.id, { closed: 'Archived' });
+      if (e.kind === 'ask' && !e.answered && !e.closed && !isTakeover(e)) patchEvent(id, e.id, { answered: true, closed: why, mac: {} });
+      if (e.kind === 'stack' && !e.closed && stackWaits(e)) patchEvent(id, e.id, { closed: why });
     }
   }
   return task;
@@ -1071,6 +1077,22 @@ function storedEvents(taskId: string, preloadedText?: string): ChatEvent[] {
   // with their closed reason) so every card that appeared in the chat stays traceable.
   for (const ev of list) {
     if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
+  }
+  // Heal older chats whose bug-report offer cards stayed open across a direct person reply or a done report.
+  if (list.some((e) => e.kind === 'ask' && e.proposal?.kind === 'bug' && !e.answered && !e.closed && !e.hidden)) {
+    const owner = getTask(taskId)?.owner;
+    const normalized = list.map((e) => (e.kind === 'user' ? normalizeEvent(e, owner) : e));
+    const closedBugs = supersededBugOffers(normalized as unknown as Parameters<typeof supersededBugOffers>[0]);
+    if (closedBugs.size) {
+      for (const ev of list) {
+        if (ev.kind !== 'ask') continue;
+        const reason = closedBugs.get(ev.id);
+        if (reason) {
+          ev.answered = true;
+          ev.closed = reason;
+        }
+      }
+    }
   }
   size = compactEvents(taskId, list, size, patchBytes);
   events.set(taskId, list);
@@ -1358,6 +1380,14 @@ export function eventsPage(taskId: string, o: { limit: number; before?: string }
         break;
       }
     }
+    // Every older decision stack that still has work (open cards, picks not sent, cards running): a Bot can keep
+    // several rounds open for days, and a page that carried only the newest lost the others' cards on the phones.
+    for (let j = i; j >= 0; j--) {
+      const e = list[j];
+      if (e.hidden || e.kind !== 'stack' || at.includes(j) || !unfinished(e).length) continue;
+      at.push(j);
+      older--;
+    }
     // A suggestion that still waits ("Split this chat?") can be older than the newest question.
     const open = list.findLastIndex((e, k) => k <= i && e.kind === 'ask' && !!e.proposal && !e.hidden && !e.answered && !e.closed && !e.deciding);
     if (open >= 0 && !at.includes(open)) {
@@ -1520,7 +1550,7 @@ const PLAN_TEXT_MAX = 300;
 /** Sets Task.plan to the list (cut to PLAN_MAX steps of PLAN_TEXT_MAX characters); whether it changed. */
 function setPlan(task: Task, plan: PlanItem[] | null): boolean {
   const next = plan?.length
-    ? plan.slice(0, PLAN_MAX).map((p) => ({ ...p, content: p.content.slice(0, PLAN_TEXT_MAX), ...(p.activeForm !== undefined ? { activeForm: p.activeForm.slice(0, PLAN_TEXT_MAX) } : {}) }))
+    ? plan.slice(0, PLAN_MAX).map((p) => ({ ...p, content: clip(p.content, PLAN_TEXT_MAX), ...(p.activeForm !== undefined ? { activeForm: clip(p.activeForm, PLAN_TEXT_MAX) } : {}) }))
     : null;
   if (task.plan !== undefined && sameJson(task.plan, next)) return false;
   task.plan = next;
@@ -1624,7 +1654,11 @@ function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, text
     if (ev.kind === 'ask' && ev.hidden === 'replaced') delete ev.hidden;
     if (ev.kind === 'ask' || ev.kind === 'stack') asks.push(ev);
   }
-  if (!events.has(taskId)) askIndex.set(taskId, asks);
+  if (!events.has(taskId) && asks.some((e) => e.kind === 'ask' && e.proposal?.kind === 'bug' && !e.answered && !e.closed && !e.hidden)) {
+    storedEvents(taskId, text);
+  } else if (!events.has(taskId)) {
+    askIndex.set(taskId, asks);
+  }
   syncAsking(taskId);
   const res = recoveryFromRows(rows, checkCards, owner);
   const task = getTask(taskId);
