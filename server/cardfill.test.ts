@@ -622,3 +622,35 @@ test('1Password login and card titles, card holder and address fields cut at the
   assert.equal(card.secrets?.city, 'c'.repeat(199));
   assert.equal(card.secrets?.country, 'o'.repeat(199));
 });
+
+test('a payment form with only Spanish or French labels: each field gets its own value, the pay button is found', () => {
+  class Input { [k: string]: unknown }
+  class Select {}
+  Object.defineProperty(Input.prototype, 'value', { get(this: Input) { return this.typed ?? ''; }, set(this: Input, v: string) { this.typed = v; }, configurable: true });
+  class Ev {}
+  const box = { getBoundingClientRect: () => ({ width: 100, height: 20 }) };
+  // `label` or `label [placeholder]`, as the page shows it: no name, id or autocomplete helps.
+  const run = (mode: 'fill' | 'submit', labels: string[], button = '') => {
+    const inputs = labels.map((l) => {
+      const [, label, placeholder = ''] = /^(.*?)(?: \[(.*)\])?$/.exec(l)!;
+      return Object.assign(new Input(), box, { type: 'text', name: '', id: '', placeholder, maxLength: -1, labels: [{ textContent: label }], getAttribute: () => null, style: { setProperty() {} }, focus() {}, dispatchEvent() {} });
+    });
+    let clicked = false;
+    const buttons = [{ ...box, type: 'button', textContent: button, click: () => (clicked = true) }];
+    const win: Record<string, unknown> = {};
+    win.top = win;
+    const fn = new Function('location', 'document', 'window', 'getComputedStyle', 'HTMLInputElement', 'HTMLSelectElement', 'Event', 'req', `return (${cf.CARD_FN})(req);`);
+    fn({ hostname: 'shop.example.com', protocol: 'https:' }, { querySelectorAll: (s: string) => (s.startsWith('button') ? buttons : inputs) }, win, () => ({ visibility: 'visible', display: 'block' }), Input, Select, Ev,
+      { mode, site: 'example.com', processors: [], values: { number: NUMBER, name: 'Ann Example', expMonth: '12', expYear: '2027', cvc: CVC, address: 'Example Street 1', city: 'Berlin' } });
+    return mode === 'submit' ? clicked : inputs.map((i) => i.value);
+  };
+  const filled = [NUMBER, 'Ann Example', '12/27', CVC, 'Example Street 1', 'Berlin'];
+  assert.deepEqual(run('fill', ['Número de tarjeta', 'Titular de la tarjeta', 'Fecha de vencimiento [MM/AA]', 'Código de seguridad', 'Dirección', 'Ciudad']), filled);
+  assert.deepEqual(run('fill', ['Numéro de carte', 'Titulaire de la carte', "Date d'expiration [MM/AA]", 'Code de sécurité', 'Adresse', 'Ville']), filled);
+  assert.deepEqual(run('fill', ['Nombre en la tarjeta', 'Mes', 'Año']), ['Ann Example', '12', '2027']);
+  assert.deepEqual(run('fill', ['Caducidad (mes/año) [MM/AAAA]']), ['12/2027']);
+  // What only sounds like a card field stays empty.
+  assert.deepEqual(run('fill', ['DNI del titular', 'Dirección de correo', "Complément d'adresse", 'Código de seguridad enviado por SMS']), ['', '', '', '']);
+  for (const b of ['Pagar', 'Payer']) assert.equal(run('submit', [], b), true, b);
+  assert.equal(run('submit', [], 'Cancelar'), false);
+});

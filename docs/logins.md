@@ -769,7 +769,8 @@ which the extension in the person's own Chrome does not reach as targets of thei
   isolated world there. Inside each frame the function checks its own address and the top page's
   (`location.ancestorOrigins`, all https, the top on the site, and every frame in between on the site or a processor: a third-party frame on the shop's page never gets the card; a checkout hosted by another company inside the shop opens as its own top page and is approved for its own site) again. Fields by `autocomplete` (cc-name, cc-number,
   cc-exp, cc-exp-month/-year, cc-csc, postal-code, address-line1, address-level2) and then by name/id/placeholder/
-  data attributes (Stripe, Braintree, Adyen, Recurly); a field with any other `autocomplete` (address-line2,
+  data attributes (Stripe, Braintree, Adyen, Recurly) or its label, in English, German, Spanish and French (the pay
+  button too); a field with any other `autocomplete` (address-line2,
   address-level1, tel, email, organization, one-time-code) never gets card data, a bare "number" counts only inside a
   processor's frame and never next to address words (apartment, suite, unit, line, street, …), and the number and code
   go only into a text-like input long enough for them. MM/YY or MM/YYYY in one field, month and year as fields or

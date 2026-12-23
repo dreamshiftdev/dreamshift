@@ -104,16 +104,20 @@ export const CARD_FN = `function (req) {
     const t = text(e);
     // A bare "number" only inside a processor's own frame (Recurly, Braintree): on the merchant's page it may be a
     // phone, VAT or order number, and in a processor's address block an apartment or house number.
-    if (/encryptedcardnumber|card.?number|cardnumber|cc.?num|credit.?card.?number|kartennummer/.test(t) || (inProc && /\\bnumber\\b/.test(t) && !/phone|tel|vat|order|account|tax|address|line|apt|apartment|suite|unit|house|building|street|floor|flat|box|postal|zip/.test(t))) return 'number';
-    if (/encryptedsecuritycode|\\bcvc\\b|\\bcvv\\b|\\bcsc\\b|security.?code|card.?code|card.?verification|prüfnummer|cvc2|cvv2/.test(t) && !/e-?mail|sms|one.?time/.test(t)) return 'cvc';
-    if (/encryptedexpirymonth|exp.{0,12}month|\\bmonth\\b|\\bmonat\\b|^mm$/.test(t)) return 'expMonth';
-    if (/encryptedexpiryyear|exp.{0,12}year|\\byear\\b|\\bjahr\\b|^yy(yy)?$/.test(t)) return 'expYear';
-    if (/encryptedexpirydate|exp(iry|iration)?.?date|\\bexp(iry|iration)?\\b|mm.?\\/.?yy|valid.?thru|ablauf|gültig/.test(t)) return 'exp';
+    if (/encryptedcardnumber|card.?number|cardnumber|cc.?num|credit.?card.?number|kartennummer|n[uú]mero.{0,8}tarjeta|num[eé]ro.{0,8}carte/.test(t) || (inProc && /\\bnumber\\b/.test(t) && !/phone|tel|vat|order|account|tax|address|line|apt|apartment|suite|unit|house|building|street|floor|flat|box|postal|zip/.test(t))) return 'number';
+    if (/encryptedsecuritycode|\\bcvc\\b|\\bcvv\\b|\\bcsc\\b|security.?code|card.?code|card.?verification|prüfnummer|cvc2|cvv2|c[oó]digo.de.seguridad|code.de.s[eé]curit[eé]|cryptogramme/.test(t) && !/e-?mail|sms|one.?time|correo|courriel/.test(t)) return 'cvc';
+    // One field for both ("Caducidad (mes/año)") is the whole date, not its month.
+    if (e instanceof HTMLInputElement && /\\bmes\\b.{0,5}\\baño\\b|\\bmois\\b.{0,5}\\bann[eé]e\\b/.test(t)) return 'exp';
+    if (/encryptedexpirymonth|exp.{0,12}month|\\bmonth\\b|\\bmonat\\b|\\bmes\\b|\\bmois\\b|^mm$/.test(t)) return 'expMonth';
+    if (/encryptedexpiryyear|exp.{0,12}year|\\byear\\b|\\bjahr\\b|\\baño\\b|\\bann[eé]e\\b|^yy(yy)?$/.test(t)) return 'expYear';
+    if (/encryptedexpirydate|exp(iry|iration)?.?date|\\bexp(iry|iration)?\\b|mm.?\\/.?(yy|aa)|valid.?thru|ablauf|gültig|vencimiento|caducidad/.test(t)) return 'exp';
     if (/card.?holder|name.?on.?card|cc.?name|holder.?name|karteninhaber/.test(t)) return 'name';
+    if (/titular|nombre.{0,25}tarjeta|titulaire|nom .{0,25}carte/.test(t) && !/\\b(dni|nif|nie)\\b|documento|c[eé]dula|identi|tel[eé]fono|t[eé]l[eé]phone|correo|e-?mail/.test(t)) return 'name';
     if (/\\bzip\\b|postal|post.?code|\\bplz\\b/.test(t)) return 'zip';
     if (/address.?(line)?.?1|street|billing.?address|stra(ss|ß)e/.test(t)) return 'address';
-    if (/\\bcity\\b|\\btown\\b|\\bstadt\\b/.test(t)) return 'city';
-    if (/\\bcountry\\b|\\bland\\b/.test(t) && e instanceof HTMLSelectElement) return 'country';
+    if (/direcci[oó]n|domicilio|adresse/.test(t) && !/correo|e-?mail|courriel|compl[eé]ment|(direcci[oó]n|adresse|l[ií]nea|ligne).?2/.test(t)) return 'address';
+    if (/\\bcity\\b|\\btown\\b|\\bstadt\\b|\\bciudad\\b|\\bville\\b/.test(t)) return 'city';
+    if (/\\bcountry\\b|\\bland\\b|\\bpa[ií]s\\b|\\bpays\\b/.test(t) && e instanceof HTMLSelectElement) return 'country';
     return null;
   };
   const found = {};
@@ -127,7 +131,7 @@ export const CARD_FN = `function (req) {
   const yy = String(v.expYear || '').slice(-2);
   const expText = (e) => {
     const ph = String(e.placeholder || '') + ' ' + String(e.getAttribute('aria-label') || '');
-    const long = /yyyy|jjjj/i.test(ph) || (e.maxLength >= 7 && e.maxLength < 100 && !/yy\\b/i.test(ph));
+    const long = /yyyy|jjjj|aaaa/i.test(ph) || (e.maxLength >= 7 && e.maxLength < 100 && !/(yy|aa)\\b/i.test(ph));
     const sep = / \\/ /.test(ph) ? ' / ' : '/';
     return v.expMonth + sep + (long ? v.expYear : yy);
   };
@@ -155,7 +159,7 @@ export const CARD_FN = `function (req) {
   }
   if (req.mode === 'submit') {
     const btns = [...document.querySelectorAll('button, input[type=submit]')].filter(vis);
-    const re = /\\b(pay|submit|confirm|purchase|buy|upgrade|add (card|payment)|save( card)?|place order|subscribe|continue|bezahlen|zahlen|kaufen|bestätigen)\\b/i;
+    const re = /\\b(pay|submit|confirm|purchase|buy|upgrade|add (card|payment)|save( card)?|place order|subscribe|continue|bezahlen|zahlen|kaufen|bestätigen|pagar|comprar|confirmar|guardar|continuar|suscribirse|payer|acheter|confirmer|valider|enregistrer|continuer|s.abonner)\\b/i;
     const b = btns.find((x) => x.type === 'submit' && re.test(x.textContent || x.value || '')) || btns.find((x) => re.test(x.textContent || x.value || '')) || btns.find((x) => x.type === 'submit');
     if (b) { b.click(); out.submitted = true; out.ok = true; }
     return out;
@@ -194,7 +198,7 @@ export const CARD_FN = `function (req) {
     else if (k === 'exp') val = v.expMonth && v.expYear ? expText(e) : undefined;
     else if (k === 'expMonth' && e instanceof HTMLSelectElement) val = pickOption(e, [v.expMonth, String(Number(v.expMonth))]);
     else if (k === 'expYear' && e instanceof HTMLSelectElement) val = pickOption(e, [v.expYear, yy]);
-    else if (k === 'expYear') val = e.maxLength === 2 || /^yy$/i.test(String(e.placeholder || '').trim()) ? yy : v.expYear;
+    else if (k === 'expYear') val = e.maxLength === 2 || /^(yy|aa)$/i.test(String(e.placeholder || '').trim()) ? yy : v.expYear;
     else val = want[k];
     if (!val) continue;
     if (e instanceof HTMLSelectElement && k !== 'expMonth' && k !== 'expYear' && k !== 'country') {
