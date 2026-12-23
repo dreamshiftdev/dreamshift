@@ -798,3 +798,71 @@ test('pptx: a later chart series can extend the category axis', () => {
   const labels = [...html.matchAll(/text-anchor="middle"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1]);
   assert.deepEqual(labels, ['Jan', 'Feb', 'Mar', 'Apr']);
 });
+
+test('pptx: theme slide backgrounds (bgRef) and colour-map overrides show on dark slides', () => {
+  const rel = (type: string, target: string) => `<Relationships><Relationship Id="rId1" Type="${R}/${type}" Target="${target}"/></Relationships>`;
+  const theme = '<a:theme xmlns:a="a"><a:themeElements><a:clrScheme><a:dk1><a:srgbClr val="111827"/></a:dk1><a:lt1><a:srgbClr val="F8FAFC"/></a:lt1><a:dk2><a:srgbClr val="334155"/></a:dk2><a:lt2><a:srgbClr val="E2E8F0"/></a:lt2><a:accent1><a:srgbClr val="2563EB"/></a:accent1><a:accent2><a:srgbClr val="10B981"/></a:accent2></a:clrScheme><a:fmtScheme><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:shade val="50000"/></a:schemeClr></a:solidFill><a:gradFill><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"/></a:gs></a:gsLst></a:gradFill><a:noFill/></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>';
+  const shape = '<p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:rPr><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:rPr><a:t>Hello</a:t></a:r></a:p></p:txBody></p:sp></p:spTree>';
+  const render = (opts: { masterMap?: string; masterBg?: string; layoutOvr?: string; layoutBg?: string; slideOvr?: string; slideBg?: string }) =>
+    pptxPage('dark.pptx', zip({
+      'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+      'ppt/_rels/presentation.xml.rels': rel('slide', 'slides/slide1.xml'),
+      'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld>${opts.slideBg ?? ''}${shape}</p:cSld>${opts.slideOvr ?? '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>'}</p:sld>`,
+      'ppt/slides/_rels/slide1.xml.rels': rel('slideLayout', '../slideLayouts/slideLayout1.xml'),
+      'ppt/slideLayouts/slideLayout1.xml': `<p:sldLayout xmlns:p="p" xmlns:a="a"><p:cSld>${opts.layoutBg ?? ''}<p:spTree/></p:cSld>${opts.layoutOvr ?? ''}</p:sldLayout>`,
+      'ppt/slideLayouts/_rels/slideLayout1.xml.rels': rel('slideMaster', '../slideMasters/slideMaster1.xml'),
+      'ppt/slideMasters/slideMaster1.xml': `<p:sldMaster xmlns:p="p" xmlns:a="a"><p:cSld>${opts.masterBg ?? ''}<p:spTree/></p:cSld>${opts.masterMap ?? ''}</p:sldMaster>`,
+      'ppt/slideMasters/_rels/slideMaster1.xml.rels': rel('theme', '../theme/theme1.xml'),
+      'ppt/theme/theme1.xml': theme,
+    }), '');
+
+  // Dark master: clrMap swaps bg1→dk1, tx1→lt1, and master bgRef draws the dark slide background.
+  const darkMaster = render({
+    masterMap: '<p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2"/>',
+    masterBg: '<p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>',
+  });
+  assert.match(darkMaster, /class="slide" style="[^"]*background:#111827;color:#F8FAFC/);
+  assert.match(darkMaster, /style="color:#F8FAFC">Hello</);
+
+  // Light master + dark layout override (even when the slide carries the boilerplate <a:masterClrMapping/>).
+  const darkLayout = render({
+    masterMap: '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2"/>',
+    masterBg: '<p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>',
+    layoutOvr: '<p:clrMapOvr><a:overrideClrMapping bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2"/></p:clrMapOvr>',
+  });
+  assert.match(darkLayout, /class="slide" style="[^"]*background:#111827;color:#F8FAFC/);
+  assert.match(darkLayout, /style="color:#F8FAFC">Hello</);
+
+  // Slide-level bgRef + bgFillStyleLst modifier (idx=1002 applies 50% shade to phClr) and slide-level override.
+  const slideOverride = render({
+    masterMap: '<p:clrMap bg1="lt1" tx1="dk1"/>',
+    slideOvr: '<p:clrMapOvr><a:overrideClrMapping bg1="accent2" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2"/></p:clrMapOvr>',
+    slideBg: '<p:bg><p:bgRef idx="1002"><a:schemeClr val="bg1"/></p:bgRef></p:bg>',
+  });
+  assert.match(slideOverride, /class="slide" style="[^"]*background:#085D41;color:#F8FAFC/);
+
+  // fillStyleLst (idx=1) and gradFill in bgFillStyleLst (idx=1003) resolve to the ref's colour.
+  assert.match(render({ slideBg: '<p:bg><p:bgRef idx="1"><a:srgbClr val="1E293B"/></p:bgRef></p:bg>' }), /class="slide" style="[^"]*background:#1E293B/);
+  assert.match(render({ slideBg: '<p:bg><p:bgRef idx="1003"><a:schemeClr val="accent1"/></p:bgRef></p:bg>' }), /class="slide" style="[^"]*background:#2563EB/);
+
+  // Explicit noFill, idx=0, idx=1000, a theme noFill entry, and non-integer / out-of-range idx clear the background instead of inheriting masterBg.
+  const darkBg = '<p:bg><p:bgRef idx="1001"><a:schemeClr val="dk1"/></p:bgRef></p:bg>';
+  for (const slideBg of [
+    '<p:bg><p:bgPr><a:noFill/></p:bgPr></p:bg>',
+    '<p:bg><p:bgRef idx="0"><a:schemeClr val="accent1"/></p:bgRef></p:bg>',
+    '<p:bg><p:bgRef idx="1000"><a:schemeClr val="accent1"/></p:bgRef></p:bg>',
+    '<p:bg><p:bgRef idx="1004"><a:schemeClr val="accent1"/></p:bgRef></p:bg>',
+    '<p:bg><p:bgRef idx="1001.5"><a:schemeClr val="accent1"/></p:bgRef></p:bg>',
+    '<p:bg><p:bgRef idx="1099"><a:schemeClr val="accent1"/></p:bgRef></p:bg>',
+  ]) {
+    assert.doesNotMatch(render({ masterBg: darkBg, slideBg }), /class="slide" style="[^"]*background:/, slideBg);
+  }
+
+  // Prototype-key / invalid clrMap slot names fall back safely to defaults (bg1→lt1, tx1→dk1).
+  const badMap = render({
+    masterMap: '<p:clrMap bg1="constructor" tx1="__proto__"/>',
+    masterBg: '<p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>',
+  });
+  assert.match(badMap, /class="slide" style="[^"]*background:#F8FAFC;color:#111827/);
+  assert.match(badMap, /style="color:#111827">Hello</);
+});
