@@ -142,14 +142,11 @@ a cut file says so and names the file to read for the rest.
   minute.
 - Before a step, when the last call used more than 75 % of it and the messages (the call minus the system prompt and
   the tools) are what fills it (over 20 % of the window), at most once per step and again only after the messages grew a
-  tenth of the window (also after a summary that came back empty): the older part (up to the current turn's person message)
+  tenth of the window (also after a summary that came back empty or cut at its output limit, which never
+  replaces the conversation): the older part (up to the current turn's person message)
   is summarized by one call without tools; the session becomes the summary note + the current turn. When the current
   turn alone is the bulk, all is summarized and the agent is told to go on. A `compact` chat row with both sizes and the
   summary; a manual `/compact` is only that.
-- The summary call has 4,000 output tokens (`SUMMARY_TOKENS`). A summary cut at that limit (`finish_reason: length`; a
-  reasoning model spends most of it on thinking) is asked for once more with 16,000 (`SUMMARY_TOKENS_RETRY`). One still
-  cut, or a retry the API refuses, counts as a summary that came back empty: half a summary never replaces the
-  conversation, since the older messages would be gone for good. Both calls are usage rows.
 
 ## Usage
 

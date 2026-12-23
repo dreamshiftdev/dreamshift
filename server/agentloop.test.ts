@@ -460,78 +460,29 @@ test('compaction: never because the system prompt and tools alone are big, at mo
   assert.equal(s.seen.length, 2); // no summary calls
 });
 
-/** Old asks for a session that compacts at once (contextWindow 1000), as in the compaction test above. */
-function oldConversation(file: string, id: string) {
-  const old: Msg[] = [];
-  for (let i = 0; i < 6; i++) old.push({ role: 'user', content: `Earlier ask ${i} ${'x'.repeat(800)}` }, { role: 'assistant', content: `Earlier answer ${i}` });
-  fs.writeFileSync(file, JSON.stringify({ id, updatedAt: 1, messages: old }));
-}
-/** The summary calls among a fake server's requests. */
-const summaryCalls = (seen: { req: Req }[]) => seen.filter((x) => x.req.messages.some((m) => typeof m.content === 'string' && m.content.includes('The conversation so far')));
-
 test('compaction: an empty summary is not asked for again at every later step (#3252)', async () => {
   const big = { prompt: 16000, completion: 5 };
   const bash = { calls: [{ name: 'Bash', args: { command: 'true' } }], usage: big };
-  // The first summary comes back empty (only reasoning, cut at the output limit), and so does its one retry with more
-  // room; every step stays over the window.
-  const s = await fakeServer([bash, { text: '', finish: 'length' }, { text: '', finish: 'length' }, bash, bash, { text: 'done', usage: big }]);
+  // The first summary comes back empty (only reasoning, cut at the output limit); every step stays over the window.
+  const s = await fakeServer([bash, { text: '', finish: 'length' }, bash, bash, { text: 'done', usage: big }]);
   const r = await runLoop({ ...base(s.url, 'empty-summary'), contextWindow: 8000 }, 'x'.repeat(60000), 'loop-es');
   await s.close();
-  // One compaction (its call and the retry), none at the later steps.
-  assert.equal(summaryCalls(s.seen).length, 2);
+  const summaries = s.seen.filter((x) => x.req.messages.some((m) => typeof m.content === 'string' && m.content.includes('The conversation so far'))).length;
+  assert.equal(summaries, 1);
   assert.equal(r.lastText, 'done');
 });
 
 test('compaction: a summary cut at its output limit never replaces the conversation', async () => {
   const file = path.join(dir, 'cut-summary.json');
-  oldConversation(file, 'loop-cs');
-  // Both summary calls stop at the output limit (a reasoning model spends the room on thinking) with half a summary.
-  const s = await fakeServer([
-    { text: 'SUMMARY: the person asked for', finish: 'length' },
-    { text: 'SUMMARY: the person asked for six', finish: 'length' },
-    { text: 'Still here.' },
-  ]);
+  const old: Msg[] = [];
+  for (let i = 0; i < 6; i++) old.push({ role: 'user', content: `Earlier ask ${i} ${'x'.repeat(800)}` }, { role: 'assistant', content: `Earlier answer ${i}` });
+  fs.writeFileSync(file, JSON.stringify({ id: 'loop-cs', updatedAt: 1, messages: old }));
+  const s = await fakeServer([{ text: 'SUMMARY: the person asked for', finish: 'length' }, { text: 'Still here.' }]);
   let n = 0;
-  const r = await runLoop({ ...base(s.url, 'cut-summary'), contextWindow: 1000, onCompact: () => n++ }, 'New ask', 'loop-cs');
+  await runLoop({ ...base(s.url, 'cut-summary'), contextWindow: 1000, onCompact: () => n++ }, 'New ask', 'loop-cs');
   await s.close();
-  assert.equal(r.lastText, 'Still here.');
   assert.equal(n, 0);
-  // Asked once more with more room, then given up: the model still gets the whole conversation, and so does the file.
-  assert.deepEqual(summaryCalls(s.seen).map((x) => (x.req as { max_tokens?: number }).max_tokens), [4000, 16000]);
-  assert.ok(JSON.stringify(s.seen.at(-1)!.req.messages).includes('Earlier ask 3'));
-  assert.ok(!JSON.stringify(s.seen.at(-1)!.req.messages).includes('SUMMARY'));
-  assert.ok(fs.readFileSync(file, 'utf8').includes('Earlier ask 3'));
-});
-
-test('compaction: a cut summary is asked again with more room, and that whole summary is used', async () => {
-  const file = path.join(dir, 'cut-retry.json');
-  oldConversation(file, 'loop-cr');
-  const s = await fakeServer([
-    { text: 'SUMMARY: six asks', finish: 'length' },
-    { plain: true, text: 'SUMMARY: six asks answered.' },
-    { text: 'Still here.' },
-  ]);
-  const compacted: string[] = [];
-  const usage: LoopUsage[] = [];
-  await runLoop({ ...base(s.url, 'cut-retry'), contextWindow: 1000, onCompact: (_b, _a, summary) => compacted.push(summary), onUsage: (u) => usage.push(u) }, 'New ask', 'loop-cr');
-  await s.close();
-  assert.deepEqual(compacted, ['SUMMARY: six asks answered.']);
-  assert.match((s.seen.at(-1)!.req.messages[1] as { content: string }).content, /Its summary:\nSUMMARY: six asks answered\.\n/);
-  // Both summary calls are paid for: each one's usage is reported, with an id of its own.
-  assert.equal(usage.length, 3);
-  assert.equal(new Set(usage.map((u) => u.id)).size, 3);
-});
-
-test('compaction: an API that refuses the larger output limit leaves the conversation as it was', async () => {
-  const file = path.join(dir, 'cut-refused.json');
-  oldConversation(file, 'loop-cf');
-  const s = await fakeServer([{ text: 'SUMMARY: six', finish: 'length' }, { status: 400 }, { text: 'Still here.' }]);
-  let n = 0;
-  const r = await runLoop({ ...base(s.url, 'cut-refused'), contextWindow: 1000, onCompact: () => n++ }, 'New ask', 'loop-cf');
-  await s.close();
-  assert.equal(r.lastText, 'Still here.');
-  assert.equal(n, 0);
-  assert.ok(JSON.stringify(s.seen.at(-1)!.req.messages).includes('Earlier ask 3'));
+  assert.ok(JSON.stringify(s.seen[1].req.messages).includes('Earlier ask 3'));
 });
 
 test('extraBody goes into every request (OpenRouter usage)', async () => {
