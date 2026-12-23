@@ -306,6 +306,14 @@ test('asideUrls: the address ends before the punctuation that ends a sentence', 
   assert.equal(set('请看 https://example.org/报告?日期=今天，明天确认。'), '请看 [https://example.org/报告?日期=今天]，明天确认。');
   assert.equal(set('こちら（https://example.org/a）、よろしく'), 'こちら（[https://example.org/a]）、よろしく');
   assert.equal(ch.toChatText('请看 https://example.org/report，**明天**确认。'), '请看 https://example.org/report，*明天*确认。');
+  // So does that of Arabic and Urdu (، ؛ ؟ and Urdu's full stop ۔) and Hindi (the danda । and ॥), often written with no space after it.
+  assert.equal(set('رپورٹ یہاں ہے https://example.com/report۔ کل تصدیق کریں'), 'رپورٹ یہاں ہے [https://example.com/report]۔ کل تصدیق کریں');
+  assert.equal(set('هل رأيت https://example.com/a؟'), 'هل رأيت [https://example.com/a]؟');
+  assert.equal(set('انظر https://example.com/a، ثم https://example.com/b؛ وبعدها'), 'انظر [https://example.com/a]، ثم [https://example.com/b]؛ وبعدها');
+  assert.equal(set('यहाँ देखें https://example.com/a। कल https://example.com/b॥'), 'यहाँ देखें [https://example.com/a]। कल [https://example.com/b]॥');
+  assert.equal(ch.toChatText('دیکھیں https://example.com/a،**کل** تصدیق کریں'), 'دیکھیں https://example.com/a،*کل* تصدیق کریں');
+  // An address whose path is written in these scripts keeps its letters.
+  assert.equal(set('https://ur.wikipedia.org/wiki/پاکستان۔'), '[https://ur.wikipedia.org/wiki/پاکستان]۔');
 });
 
 test('toChatText and toPlainText: ***bold italic*** leaves no stray stars', () => {

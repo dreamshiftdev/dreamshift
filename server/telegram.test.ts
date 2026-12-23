@@ -187,6 +187,9 @@ test('Telegram HTML: no mark rule runs inside an address, a link\'s or a bare on
   assert.equal(tg.toTelegram('See https://example.com/~~a~~/*b*/c.'), 'See https://example.com/~~a~~/*b*/c.');
   assert.equal(tg.toTelegram('**https://example.com/a_b_c**'), '<b>https://example.com/a_b_c</b>');
   assert.equal(tg.toTelegram('(see https://example.com/x_(y)_z)'), '(see https://example.com/x_(y)_z)');
+  // The address ends at Urdu and Hindi punctuation, so the bold right after it is bold.
+  assert.equal(tg.toTelegram('رپورٹ: https://example.com/report،**کل** دیکھیں'), 'رپورٹ: https://example.com/report،<b>کل</b> دیکھیں');
+  assert.equal(tg.toTelegram('देखें https://example.com/hi।**कल**'), 'देखें https://example.com/hi।<b>कल</b>');
 });
 
 test('Telegram HTML: a Markdown autolink (<https://…>, <ada@example.com>) is its address, not text in angle brackets', () => {

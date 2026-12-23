@@ -244,6 +244,8 @@ test('mrkdwn: a link whose address has brackets links the whole address', () => 
 test('mrkdwn: no mark rule runs inside an address, a link\'s or a bare one', () => {
   assert.equal(sl.toSlack('Fixed in [__init__.py](https://example.com/pkg/__init__.py), **done**'), 'Fixed in <https://example.com/pkg/__init__.py|*init*.py>, *done*');
   assert.equal(sl.toSlack('Open https://example.com/pkg/__init__.py now'), 'Open https://example.com/pkg/__init__.py now');
+  // The address ends at Urdu punctuation, so the strikethrough right after it is one.
+  assert.equal(sl.toSlack('دیکھیں https://example.com/a۔~~پرانا~~ نیا'), 'دیکھیں https://example.com/a۔~پرانا~ نیا');
   assert.equal(sl.toSlack('**https://example.com/a_b_c**'), '*https://example.com/a_b_c*');
 });
 
