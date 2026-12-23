@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Sidebar } from './api.ts';
-import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, removeFolder, sectionize, sidebarEntries, sidebarOf } from './sidesort.ts';
+import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, emptyProjectsShown, moveToFolder, removeFolder, sectionize, sidebarEntries, sidebarOf } from './sidesort.ts';
 import { PINNED_HEAD } from './pins.ts';
 
 const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
@@ -69,6 +69,14 @@ test('project headings stay in order and collapsed chats are excluded from the v
     { head: 'Launch', projectId: 'launch' }, { task: 'hidden' },
     { head: NO_FOLDER }, { task: 'ungrouped' },
   ]);
+});
+
+test('a new empty project shows on the Active list, not on other lists or while searching', () => {
+  assert.equal(emptyProjectsShown('input', false), true);
+  assert.equal(emptyProjectsShown('input', true), false);
+  for (const tab of ['working', 'reminders', 'workflows', 'archived']) assert.equal(emptyProjectsShown(tab, false), false);
+  const s = addFolder({ ...DEFAULT_SIDEBAR, sort: 'folders' }, 'New');
+  assert.deepEqual(sidebarEntries([], s.projects, new Set(), emptyProjectsShown('input', false)), [{ head: 'New', projectId: s.projects[0].id }]);
 });
 
 test('withGroupProjects: groups become projects, a task without a project sits in its group', async () => {
