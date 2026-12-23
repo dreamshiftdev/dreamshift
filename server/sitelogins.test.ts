@@ -344,6 +344,26 @@ test('a child frame on the same registrable domain as the tab may get the login,
   assert.equal(run({ top: true, hostname: 'appstoreconnect.apple.com' }).r.ok, true, 'the tab page itself');
 });
 
+/** Runs the page function on a page of these text inputs (a password one: `type`), without a window. */
+function fillPage(fields: Record<string, unknown>[], req: Record<string, unknown>) {
+  const inputs = fields.map((f) => ({ type: 'text', name: '', id: '', placeholder: '', autocomplete: '', disabled: false, readOnly: false, maxLength: -1, value: '', form: null, labels: [{ textContent: f.label ?? '' }], getAttribute: () => null, getBoundingClientRect: () => ({ width: 100, height: 20 }), focus: () => {}, dispatchEvent: () => {}, compareDocumentPosition: () => 4, ...f }));
+  const proto = Object.defineProperty({}, 'value', { set(this: object, v: string) { Object.defineProperty(this, 'value', { value: v, writable: true, configurable: true }); } });
+  const fn = new Function('location', 'document', 'getComputedStyle', 'HTMLInputElement', 'Event', 'KeyboardEvent', 'req', `return (${FILL_FN})(req);`);
+  fn({ hostname: 'example.com', protocol: 'https:' }, { querySelectorAll: () => inputs, querySelector: () => null }, () => ({ visibility: 'visible', display: 'block' }), { prototype: proto }, class {}, class {}, { hosts: ['example.com'], submit: false, ...req });
+  return inputs.map((i) => i.value);
+}
+
+test('the page function knows Spanish and French sign-in and code fields by their label alone', () => {
+  const login = { username: 'u', password: 'p' };
+  for (const label of ['Usuario', 'Nombre de usuario', 'Correo electrónico', 'Identifiant', "Nom d'utilisateur", 'Adresse courriel']) {
+    assert.deepEqual(fillPage([{ label }], login), ['u'], label);
+    assert.deepEqual(fillPage([{ label }, { label: 'x', type: 'password' }], login), ['u', 'p'], label);
+  }
+  for (const label of ['Código de verificación', 'Codigo de seguridad', 'Introduce el código que te enviamos por SMS', 'Ingresa el código enviado a tu correo', 'Clave dinámica', 'Code de vérification', 'Code de sécurité', 'Saisissez le code reçu par SMS', 'Code à usage unique']) assert.deepEqual(fillPage([{ label }], { otp: '123456' }), ['123456'], label);
+  // Codes that are no one-time code.
+  for (const label of ['Código promocional', 'Código postal', 'Introduce tu código de descuento', 'Código de seguridad del cupón', 'Saisissez votre code de réduction', 'Saisissez le code postal']) assert.deepEqual(fillPage([{ label }], { otp: '123456' }), [''], label);
+});
+
 test('the page function sends the form only to https on the same site, else fills and leaves it', () => {
   const run = (action: string | null, formaction: string | null, req: Record<string, unknown> = {}) => {
     const sent = { submit: 0, click: 0 };
