@@ -15,6 +15,8 @@
 # checks the file.
 # ACP_AGENTS_DEST (a folder) installs somewhere else without root (tests); ACP_AGENTS_NOW (YYYY-MM-DD) is "today".
 set -euo pipefail
+# [a-z] means ASCII a to z: in a Turkish locale it leaves out "i" ("ali" is no id), in others it takes "ş".
+export LC_ALL=C
 id=${1:-}
 [[ $id =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || { echo "usage: $0 <agent>   (an id of deploy/acp-agents.json)" >&2; exit 2; }
 APP="$(cd "$(dirname "$0")/.." && pwd)"
