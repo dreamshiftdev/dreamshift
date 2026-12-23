@@ -364,6 +364,16 @@ test('the page function knows Spanish and French sign-in and code fields by thei
   for (const label of ['Código promocional', 'Código postal', 'Introduce tu código de descuento', 'Código de seguridad del cupón', 'Saisissez votre code de réduction', 'Saisissez le code postal', 'Saisissez votre code client', 'Entrez le code du bon', 'Introduce tu código de cliente', 'Introduce el código del vale']) assert.deepEqual(fillPage([{ label }], { otp: '123456' }), [''], label);
 });
 
+test('a code goes one digit per box when only the first box says it is a code', () => {
+  const box = (label: string, extra = {}) => ({ label, maxLength: 1, ...extra });
+  const rest = [2, 3, 4, 5, 6].map((n) => box(`Digit ${n}`));
+  const digits = ['1', '2', '3', '4', '5', '6'];
+  assert.deepEqual(fillPage([box('Digit 1', { autocomplete: 'one-time-code' }), ...rest], { otp: '123456' }), digits);
+  assert.deepEqual(fillPage([box('Verification code, digit 1'), ...rest], { otp: '123456' }), digits);
+  // Only the boxes right after it: a one-character field before or after them gets nothing.
+  assert.deepEqual(fillPage([box('Middle initial'), box('Verification code'), ...rest, box('Middle initial')], { otp: '123456' }), ['', ...digits, '']);
+});
+
 test('the page function sends the form only to https on the same site, else fills and leaves it', () => {
   const run = (action: string | null, formaction: string | null, req: Record<string, unknown> = {}) => {
     const sent = { submit: 0, click: 0 };
