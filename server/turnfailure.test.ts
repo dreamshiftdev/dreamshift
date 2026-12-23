@@ -148,6 +148,11 @@ test('ACP: the JSON-RPC code decides; -32603 and errors without a code by their 
   assert.deepEqual(acpFailure({ message: waiting, code: -32603 }), { kind: 'session', text: waiting, source: 'text', code: -32603 });
   assert.equal(kind(-32603, 'Internal error'), 'unknown', 'an internal error names nothing: no move');
   assert.equal(kind(-32603, 'UNAVAILABLE (code 503): try again later'), 'transient');
+  assert.equal(kind(-32603, 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'), 'transient', 'a busy server is no quota');
+  for (const code of [undefined, -32603]) {
+    assert.equal(kind(code, 'No conversation found with session ID abc. Previous attempt: fetch failed'), 'session');
+    assert.equal(kind(code, 'Unable to locate Codex CLI binaries. Previous attempt: fetch failed'), 'setup');
+  }
   assert.equal(kind(-32603, 'RESOURCE_EXHAUSTED: quota reached'), 'quota');
   // The agent process ended: the caller hands its stderr along, which may say why.
   assert.equal(acpFailure({ message: 'Antigravity ended (exit 1)' }, 'Antigravity ended (exit 1) Error: rate limit exceeded').kind, 'quota');

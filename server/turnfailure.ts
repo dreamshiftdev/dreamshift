@@ -236,8 +236,12 @@ function resetsAtOf(data: unknown): number | undefined {
 function acpTextFailure(text: string): TurnFailure {
   if (AGY_WAITING.test(text)) return fromText('session', text);
   if (AGENT_SIGNED_OUT.test(text)) return fromText('auth', text);
+  const failure = failureFromText(text);
+  // Keep setup and lost-session diagnoses, even if stderr also mentions an earlier network failure.
+  if (failure.kind === 'setup' || failure.kind === 'session') return failure;
+  if (STALLED.test(text) || TRANSIENT_ERROR.test(text)) return failure;
   if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text) || ACP_LIMIT.test(text)) return fromText('quota', text);
-  return failureFromText(text);
+  return failure;
 }
 
 /**
