@@ -767,6 +767,10 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
 
 const SUMMARY_SYSTEM = 'You write the handover summary of a coding agent\'s conversation, so the agent can go on with it after the older messages are gone. Keep: the goal and every instruction of the person, decisions made, files changed (paths) and why, commands that matter and their results, what is done, what is still open and the next step. Leave out chatter and full file contents. Plain text, at most about 1500 words.';
 
+/** Output room of the summary call, and of its one retry when the first answer was cut at that limit. */
+const SUMMARY_TOKENS = 4000;
+const SUMMARY_TOKENS_RETRY = 16_000;
+
 /** Rough token count of messages (4 characters a token) when no usage came yet. */
 export const estimate = (messages: Msg[]) => Math.ceil(JSON.stringify(messages).length / 4);
 
@@ -802,13 +806,28 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   const tail = keepTail ? s.messages.slice(last) : [];
   const text = asText(head, Math.floor(window * 0.5 * 4));
   const focus = instructions.trim() ? `Focus on: ${instructions.trim()}\n\n` : '';
-  const ans = await complete({ ...o, maxTokens: 4000 }, [
-    { role: 'system', content: SUMMARY_SYSTEM },
-    { role: 'user', content: `The conversation so far:\n\n${text}\n\n${focus}Write the summary now.` },
-  ], []);
-  if (ans.usage) o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:compact:${Date.now().toString(36)}`));
+  const ask = async (maxTokens: number, call: string) => {
+    const a = await complete({ ...o, maxTokens }, [
+      { role: 'system', content: SUMMARY_SYSTEM },
+      { role: 'user', content: `The conversation so far:\n\n${text}\n\n${focus}Write the summary now.` },
+    ], []);
+    if (a.usage) o.onUsage?.(uniqueUsage(a.usage, `${s.id}:${call}:${Date.now().toString(36)}`));
+    return a;
+  };
+  let ans = await ask(SUMMARY_TOKENS, 'compact');
+  // A summary cut at the output limit (a reasoning model spends most of it on thinking) is asked for once more with
+  // more room. Half a summary never replaces the conversation: the older messages would be gone for good. An API that
+  // refuses the larger limit leaves the conversation as it is, like an empty summary.
+  if (ans.finish === 'length') {
+    try {
+      ans = await ask(SUMMARY_TOKENS_RETRY, 'compact-retry');
+    } catch (e) {
+      if (o.signal?.aborted) throw e;
+      return null;
+    }
+  }
   const summary = ans.content.trim();
-  if (!summary) return null;
+  if (!summary || ans.finish === 'length') return null;
   const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${keepTail ? '' : '\n\nGo on with the task from where the summary ends.'}` };
   s.messages = keepTail ? [note, { role: 'assistant', content: 'Understood.' }, ...tail] : [note];
   const after = estimate(s.messages) + fixed;
