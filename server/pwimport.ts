@@ -221,6 +221,8 @@ type Raw = {
   card?: { name?: string; number?: string; expMonth?: string | number; expYear?: string | number; cvc?: string; zip?: string; expiry?: string | number };
   folder?: string;
   sourceId?: string;
+  /** The other names a login has beside its username (an email, a second login name): kept in the notes. */
+  also?: { name: string; value: string }[];
   /** Fields the export marks as hidden that have no place of their own (a PIN, a security answer): kept in the notes. */
   hidden?: { name: string; value: string }[];
 };
@@ -291,7 +293,12 @@ function finish(r: Raw): ImportedItem | null {
   const username = clean(r.username);
   const password = str(r.password) || undefined; // a password is kept exactly, spaces too
   const totp = clean(r.totp);
-  const more = (r.hidden ?? []).filter((h) => h.value.trim()).map((h) => `${h.name.trim() || 'Hidden field'}: ${h.value}`);
+  const names = new Set([username?.toLowerCase()]);
+  const also = (r.also ?? []).filter((a) => {
+    const v = clean(a.value)?.toLowerCase();
+    return !!v && !names.has(v) && !!names.add(v);
+  });
+  const more = [...also, ...(r.hidden ?? [])].filter((h) => h.value.trim()).map((h) => `${h.name.trim() || 'Hidden field'}: ${h.value}`);
   let notes = [str(r.notes).trim(), ...more].filter(Boolean).join('\n') || undefined;
   if (notes && notes.length > MAX_NOTES) notes = notes.slice(0, MAX_NOTES);
   const card = r.kind === 'card' && r.card ? finishCard(r.card) : undefined;
@@ -457,7 +464,7 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         break;
       }
       case 'dashlane-csv':
-        out.add({ title: r.title, urls: [r.url], username: r.username || r.username2 || r.username3, password: r.password, totp: r.otpsecret || r.otpurl, notes: r.note, folder: r.category });
+        out.add({ title: r.title, urls: [r.url], username: r.username || r.username2 || r.username3, password: r.password, totp: r.otpsecret || r.otpurl, notes: r.note, folder: r.category, also: [{ name: 'Username 2', value: r.username2 ?? '' }, { name: 'Username 3', value: r.username3 ?? '' }] });
         break;
       case 'keepassxc-csv': {
         const path = (r.group ?? '').split('/').map((s) => s.trim()).filter(Boolean);
@@ -469,7 +476,7 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         const type = (r.type ?? '').trim().toLowerCase();
         if (type === 'alias' || type === 'identity') { out.skip(`Proton Pass ${type} items are not imported`); break; }
         if (type === 'creditcard') { out.skip('Proton Pass CSV exports leave card details out, use the JSON export for cards'); break; }
-        out.add({ kind: type === 'note' ? 'note' : 'login', title: r.name, urls: splitUrls(r.url), username: r.username || r.email, password: r.password, totp: r.totp, notes: r.note, folder: r.vault });
+        out.add({ kind: type === 'note' ? 'note' : 'login', title: r.name, urls: splitUrls(r.url), username: r.username || r.email, password: r.password, totp: r.totp, notes: r.note, folder: r.vault, also: [{ name: 'Email', value: r.email ?? '' }] });
         break;
       }
       case 'nordpass-csv': {
@@ -570,7 +577,8 @@ function parseEnpass(json: unknown, out: Out) {
       username: ofType('username') ?? ofType('email'),
       password: ofType('password'),
       totp: ofType('totp'),
-      hidden: hidden(ofType('password'), ofType('totp')),
+      also: [{ name: 'Email', value: ofType('email') ?? '' }],
+      hidden: hidden(ofType('password'), ofType('totp'), ofType('email')),
     });
   }
 }
@@ -594,7 +602,7 @@ function parseProtonJson(json: unknown, out: Out) {
       const hidden = [...extra('hidden', 'content'), ...codes];
       const base = { title: str(meta.name), notes: str(meta.note), folder: str(vault.name), sourceId: str(it.itemId), hidden };
       if (type === 'login') {
-        out.add({ ...base, urls: arr(content.urls).map(str), username: str(content.itemUsername) || str(content.username) || str(content.itemEmail), password: str(content.password), totp });
+        out.add({ ...base, urls: arr(content.urls).map(str), username: str(content.itemUsername) || str(content.username) || str(content.itemEmail), password: str(content.password), totp, also: [{ name: 'Email', value: str(content.itemEmail) }] });
       } else if (type === 'note') out.add({ ...base, kind: 'note', urls: [] });
       else if (type === 'creditCard') {
         out.add({ ...base, kind: 'card', urls: [], card: { name: str(content.cardholderName), number: str(content.number), cvc: str(content.verificationNumber), expiry: str(content.expirationDate) }, hidden: [...hidden, { name: 'PIN', value: str(content.pin) }] });

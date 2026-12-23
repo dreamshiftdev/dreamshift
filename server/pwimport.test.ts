@@ -323,7 +323,7 @@ test('Enpass JSON: fields by type, folders, cards; trashed items skipped', () =>
     ],
   }));
   const r = read('enpass.json', data, 'enpass-json');
-  assert.deepEqual(r.items[0], { kind: 'login', title: 'Example', urls: ['https://example.com'], username: 'alice', password: 'fake-pw-20', totp: 'JBSWY3DPEHPK3PXP', folder: 'Work', sourceId: 'e1' });
+  assert.deepEqual(r.items[0], { kind: 'login', title: 'Example', urls: ['https://example.com'], username: 'alice', password: 'fake-pw-20', totp: 'JBSWY3DPEHPK3PXP', notes: 'Email: alice@example.com', folder: 'Work', sourceId: 'e1' });
   assert.deepEqual(r.items[1].card, { name: 'Alice Example', number: '5555555555554444', expMonth: '12', expYear: '2028', cvc: '321' });
   assert.equal(r.skipped, 1);
 });
@@ -525,6 +525,35 @@ test('Bitwarden JSON, KeePass XML, Proton Pass JSON, NordPass CSV, Enpass JSON: 
     { category: 'login', title: 'Amazon', note: 'n', uuid: 'e1', fields: [f('E-mail', 'email', 'e@example.com'), f('Password', 'password', 'pw', 1), f('Security answer', 'text', 'SECURITY_ANSWER', 1)] },
     { category: 'creditcard', title: 'Card', note: '', uuid: 'e2', fields: [f('Number', 'ccNumber', '4111111111111111'), f('CVC', 'ccCvc', '123', 1), f('PIN', 'ccPin', '9874', 1)] }] };
   assert.deepEqual(notes(read('enpass.json', buf(JSON.stringify(enpass)), 'enpass-json')), ['n\nSecurity answer: SECURITY_ANSWER', 'PIN: 9874']);
+});
+
+test('A login with a username and an email keeps both: the second name goes into the notes', () => {
+  const got = (r: ReturnType<typeof read>) => r.items.map((i) => [i.username, i.notes]);
+  const content = (itemUsername: string, itemEmail: string) => ({ state: 1, data: { type: 'login', metadata: { name: 'Site', note: 'my note' }, extraFields: [], content: { itemUsername, itemEmail, password: 'p', urls: [] } } });
+  const proton = { encrypted: false, vaults: { v: { name: 'Personal', items: [content('alice', 'alice@example.com'), content('', 'alice@example.com'), content('Alice@example.com', 'alice@example.com')] } } };
+  const once = [['alice', 'my note\nEmail: alice@example.com'], ['alice@example.com', 'my note'], ['Alice@example.com', 'my note']];
+  assert.deepEqual(got(read('data.json', buf(JSON.stringify(proton)), 'protonpass-json')), once);
+  assert.deepEqual(got(read('Proton Pass_export.csv', lines(
+    'type,name,url,email,username,password,note,totp,createTime,modifyTime,vault',
+    'login,Site,https://example.com,alice@example.com,alice,p,my note,,1,1,Personal',
+    'login,Site,https://example.com,alice@example.com,,p,my note,,1,1,Personal',
+    'login,Site,https://example.com,alice@example.com,Alice@example.com,p,my note,,1,1,Personal',
+  ), 'protonpass-csv')), once);
+  assert.deepEqual(got(read('credentials.csv', lines(
+    'username,username2,username3,title,password,note,url,category,otpSecret',
+    'alice,alice@example.com,customer-4711,Bank,p,,https://example.com,,',
+    ',alice@example.com,customer-4711,Bank,p,,https://example.com,,',
+    'alice,alice,,Bank,p,,https://example.com,,',
+  ), 'dashlane-csv')), [
+    ['alice', 'Username 2: alice@example.com\nUsername 3: customer-4711'],
+    ['alice@example.com', 'Username 3: customer-4711'],
+    ['alice', undefined],
+  ]);
+  const f = (label: string, type: string, value: string, sensitive = 0) => ({ deleted: 0, label, type, value, sensitive });
+  const enpass = { folders: [], items: [
+    { category: 'login', title: 'Site', note: '', uuid: 'e1', fields: [f('Username', 'username', 'alice'), f('E-mail', 'email', 'alice@example.com', 1), f('Password', 'password', 'p', 1)] },
+    { category: 'login', title: 'Site', note: '', uuid: 'e2', fields: [f('E-mail', 'email', 'alice@example.com'), f('Password', 'password', 'p', 1)] }] };
+  assert.deepEqual(got(read('enpass.json', buf(JSON.stringify(enpass)), 'enpass-json')), [['alice', 'Email: alice@example.com'], ['alice@example.com', undefined]]);
 });
 
 test('Proton Pass JSON: a 2FA code stored as an extra field is kept', () => {
