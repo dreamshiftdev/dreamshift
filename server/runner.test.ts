@@ -1086,9 +1086,11 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
     }
     fs.writeFileSync(compact ? path.join(home, 'app-server.cjs') : path.join(log, `${unitForTask(task.id)}.next-app-server`), `
       const reply = (data) => console.log(JSON.stringify(data));
+      let key;
       require('node:readline').createInterface({input: process.stdin}).on('line', line => {
         const {id, method, params} = JSON.parse(line);
         if (method === 'initialize') reply({id, result: {}});
+        if (method === 'account/login/start') { key = params.apiKey; reply({id, result: {type: 'apiKey'}}); }
         if (params?.threadId !== ${JSON.stringify(threadId)}) {
           if (params?.threadId && id != null) reply({id, error: {code: -32602, message: 'Unknown thread'}});
           return;
@@ -1099,7 +1101,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
         }
         if (method === 'thread/turns/list') reply({id, result: {data: [{id: ${JSON.stringify(turnId)}, status: 'completed'}]}});
         if (method === 'thread/compact/start') {
-          const turn = {id: ${JSON.stringify(turnId)}, status: 'completed'};
+          const turn = {id: ${JSON.stringify(turnId)}, status: key === 'oa-sam-secret' ? 'completed' : 'failed'};
           reply({method: 'turn/started', params: {threadId: params.threadId, turn}});
           reply({method: 'thread/tokenUsage/updated', params: {threadId: params.threadId, tokenUsage: {last: {totalTokens: 4}, modelContextWindow: 100}}});
           reply({method: 'turn/completed', params: {threadId: params.threadId, turn}});
@@ -1177,6 +1179,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
     const account = shared && op ? 'shared-td-kim-codex-2' : id;
     assert.equal(args.includes(`--account\n${account}\n`), id === 'codex-2', op || 'exec');
     if (shared) assert.equal(args.includes('--shared-from\ntd-kim\n'), op === '', op || 'exec');
+    if (op === 'compact-') assert.match(args, /cli_auth_credentials_store="ephemeral"/, 'the key stays out of the Codex home');
   }
 });
 

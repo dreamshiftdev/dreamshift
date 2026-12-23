@@ -41,8 +41,8 @@ export async function readCodexContext(child: ChildProcess, threadId: string) {
   return (await threadOperation(child, threadId, { kind: 'context' }))?.usage;
 }
 
-/** `auth`: a teammate's shared sign-in (codextokens.ts); compacting is a model call. */
-export async function compactCodexThread(child: ChildProcess, threadId: string, signal: AbortSignal, auth?: CodexAuth) {
+/** `auth`: a teammate's shared sign-in (codextokens.ts) or an API key; compacting is a model call. */
+export async function compactCodexThread(child: ChildProcess, threadId: string, signal: AbortSignal, auth?: CodexAuth | { apiKey: string }) {
   return threadOperation(child, threadId, { kind: 'compact', signal }, auth);
 }
 
@@ -60,7 +60,7 @@ export async function revertCodexThread(child: ChildProcess, threadId: string, b
   return !!await threadOperation(child, threadId, { kind: 'revert', beforeTurnId });
 }
 
-async function threadOperation(child: ChildProcess, threadId: string, operation: Operation, auth?: CodexAuth): Promise<Result | undefined> {
+async function threadOperation(child: ChildProcess, threadId: string, operation: Operation, auth?: CodexAuth | { apiKey: string }): Promise<Result | undefined> {
   const compact = operation.kind === 'compact' ? operation.signal : undefined;
   const { stdin, stdout, stderr } = child;
   if (!stdin || !stdout) {
@@ -95,14 +95,15 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     lines.on('line', (line) => {
       try {
         const m = JSON.parse(line);
-        if (auth && isTokenRefresh(m)) {
+        if (auth && 'refresh' in auth && isTokenRefresh(m)) {
           void tokenRefreshAnswer(m, auth).then((a) => !finished && send(a));
         } else if (auth && m.method === 'account/login/completed' && m.params?.success === false) {
           finish();
         } else if (m.id === 1 && m.result && auth) {
-          // A shared sign-in: Codex takes the owner's token first (account/login/start), then the operation goes on.
+          // A shared sign-in or an API key: Codex takes the credential first (account/login/start), then the operation goes on.
           send({ method: 'initialized' });
-          auth.tokens(compact).then((t) => !finished && send({ id: 9, method: 'account/login/start', params: loginParams(t) }), () => finish());
+          if ('apiKey' in auth) send({ id: 9, method: 'account/login/start', params: { type: 'apiKey', apiKey: auth.apiKey } });
+          else auth.tokens(compact).then((t) => !finished && send({ id: 9, method: 'account/login/start', params: loginParams(t) }), () => finish());
         } else if ((m.id === 1 && m.result && !auth) || (m.id === 9 && m.result)) {
           if (m.id === 1) send({ method: 'initialized' });
           if (operation.kind === 'fork') {

@@ -4022,6 +4022,7 @@ async function codexAppServer(task: Task, provider: Provider, operation = 'conte
   const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
   if (provider.baseUrl) args.push('-c', `openai_base_url=${JSON.stringify(provider.baseUrl)}`);
   if (task.model) args.push('-c', `model=${JSON.stringify(task.model)}`);
+  if (operation === 'compact' && selected.key) args.push('-c', 'cli_auth_credentials_store="ephemeral"');
   return codexProcess(task, provider, args, operation, selected);
 }
 
@@ -4175,7 +4176,7 @@ async function compactCodex(task: Task, run: Run, provider: Provider, instructio
   const selected = codexAccount(task, provider);
   const brokered = codexBrokered(task, provider, selected);
   const child = await codexAppServer(task, provider, 'compact', brokered?.selected ?? selected);
-  const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal, brokered?.auth);
+  const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal, brokered?.auth ?? (selected.key ? { apiKey: selected.key } : undefined));
   if (run.abort.signal.aborted) return;
   if (!result) {
     run.outcome.error = 'Codex could not compact this conversation.';
