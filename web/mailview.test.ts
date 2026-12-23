@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileSize, firstName, formatAddr, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
+import { fileSize, firstName, formatAddr, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, replySender, styledHtml, trimText } from "./mailview.ts";
 
 test("parseAddrs keeps quoted commas and bare addresses", () => {
   assert.deepEqual(parseAddrs('"Stecher, Stefanie - LBV" <s@example.com>, jakob@example.com'), [
@@ -15,6 +15,15 @@ test("parseAddrs: a semicolon separates, a group gives its members, formatAddr q
   assert.deepEqual(parseAddrs('Team: a@example.com, "Weber: Jo" <jo@example.com>;').map((a) => [a.name, a.email]), [["", "a@example.com"], ["Weber: Jo", "jo@example.com"]]);
   for (const name of ["Doe; Max", "Support: Acme"]) assert.deepEqual(parseAddrs(formatAddr({ name, email: "x@example.com" })), [{ name, email: "x@example.com" }]);
   assert.deepEqual(replyRecipients("Jane <jane@example.com>", "undisclosed-recipients:;", undefined, ["me@example.com"], true), { to: "Jane <jane@example.com>", cc: "" });
+});
+
+test("a reply before the mail is read uses the sender's address, not only the display name", () => {
+  const sender = replySender({ from: "Jane Doe", addr: "jane@example.com" });
+  assert.equal(sender, "Jane Doe <jane@example.com>");
+  assert.deepEqual(replyRecipients(sender, "me@example.com, bob@example.com", undefined, ["me@example.com"], true), { to: "Jane Doe <jane@example.com>", cc: "bob@example.com" });
+  assert.equal(replySender({ from: "Doe, Jane", addr: "jd@example.com" }), '"Doe, Jane" <jd@example.com>');
+  assert.equal(replySender({ from: "Jane Doe", addr: "jane@example.com" }, "Jane <reply@example.com>"), "Jane <reply@example.com>");
+  assert.equal(replySender({ from: "Jane Doe" }), "Jane Doe");
 });
 
 test("parseAddrs reads a quoted name with escaped quotes (a nickname)", () => {

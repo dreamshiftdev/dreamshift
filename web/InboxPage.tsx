@@ -72,7 +72,7 @@ import { dayOf, shiftDay } from "./inboxcalendar.ts";
 const CAL_BESIDE = 900;
 import { emojify, mentionPool, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
-import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
+import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients, replySender } from "./mailview.ts";
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
 import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
@@ -1959,7 +1959,8 @@ export function InboxThreadPane(props: {
   // The compose's recipients: what the person typed, else the answered message's sender, its Reply-To when it has one
   // (Reply), or everyone (Reply all).
   const answered = answeredMessage(shown, compose.msg);
-  const worked = answered && compose.mode !== "forward" ? replyRecipients(mailMsg(answered)?.from || answered.from, mailMsg(answered)?.to ?? answered.to, mailMsg(answered)?.cc, me, compose.mode === "all", mailMsg(answered)?.replyTo) : { to: "", cc: "" };
+  const answeredMail = answered ? mailMsg(answered) : undefined;
+  const worked = answered && compose.mode !== "forward" ? replyRecipients(replySender(answered, answeredMail?.from), answeredMail?.to ?? answered.to, answeredMail?.cc ?? answered.cc, me, compose.mode === "all", answeredMail?.replyTo) : { to: "", cc: "" };
   const cTo = compose.edited || compose.mode === "forward" ? (compose.to ?? "") : worked.to;
   const cCc = compose.edited || compose.mode === "forward" ? (compose.cc ?? "") : worked.cc;
   const editRcpt = (f: { to?: string; cc?: string }) => setCompose((c) => ({ ...c, to: cTo, cc: cCc, ...f, edited: true }));

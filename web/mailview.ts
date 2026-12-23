@@ -211,6 +211,13 @@ export function styledHtml(html: string): boolean {
 /** One address for a header: a name with a comma, colon or quote is quoted ("Doe, Max" <m@x>), so the list splits right. */
 export const formatAddr = (a: Addr) => (!a.name ? a.email : /[",:;<>@]/.test(a.name) ? `"${a.name.replace(/"/g, "")}" <${a.email}>` : `${a.name} <${a.email}>`);
 
+/** The sender line for a reply: the loaded mail's From when there is one (with its Reply-To), else the thread
+ *  message's name and address. The thread's `from` is only the display name, so use its `addr` when no mail is read yet. */
+export function replySender(msg: { from: string; addr?: string }, mailFrom?: string): string {
+  if (mailFrom) return mailFrom;
+  return msg.addr ? formatAddr({ name: msg.from, email: msg.addr }) : msg.from;
+}
+
 /** The thread's people for the compose's To on Reply (the sender) and Reply all (sender + the others, never me). The
  *  sender is the message's Reply-To when it has one (a mailing list, a notification's reply address), else its From:
  *  where the send goes too (gmailReply, kit/lib/inboxsync.mjs). */
