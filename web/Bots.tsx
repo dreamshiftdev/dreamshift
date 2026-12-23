@@ -239,7 +239,7 @@ export function ArchiveTransfers({ botId }: { botId?: string }) {
             )}
             {row.state === "incoming" && (
               <>
-                <Button size="sm" variant="primary" disabled={busy === row.token} onClick={() => void act(row.token, "accept")}>{tr("Take them")}</Button>
+                <Button size="sm" variant="primary" disabled={busy === row.token} onClick={() => void act(row.token, "accept")}>{tr(row.count === 1 ? "Take it over" : "Take them")}</Button>
                 <Button size="sm" disabled={busy === row.token} onClick={() => void act(row.token, "decline")}>{tr("No")}</Button>
               </>
             )}

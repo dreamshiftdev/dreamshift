@@ -678,5 +678,14 @@
   "Connecting to {host}… Showing the list from {time}.": "Verbinde mit {host}… Gezeigt wird die Liste von {time}.",
   "Subfolder": "Unterordner",
   "e.g. Dreamshift": "z. B. Dreamshift",
-  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Sein Projektordner und Unterordner in der Seitenleiste und unter Alle Bots. Nutze / für einen tieferen Unterordner, z. B. Engineering / Platform."
+  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Sein Projektordner und Unterordner in der Seitenleiste und unter Alle Bots. Nutze / für einen tieferen Unterordner, z. B. Engineering / Platform.",
+  "Offer": "Anbieten",
+  "Take the offer back": "Angebot zurücknehmen",
+  "Take them": "Übernehmen",
+  "Waiting for {person} to take {n} archived chat of {name}.": "Warte darauf, dass {person} {n} archivierten Chat von {name} übernimmt.",
+  "Waiting for {person} to take {n} archived chats of {name}.": "Warte darauf, dass {person} {n} archivierte Chats von {name} übernimmt.",
+  "{person} offers you {n} archived chat of {name}. It stays archived.": "{person} bietet dir {n} archivierten Chat von {name} an. Er bleibt archiviert.",
+  "{person} offers you {n} archived chats of {name}. They stay archived.": "{person} bietet dir {n} archivierte Chats von {name} an. Sie bleiben archiviert.",
+  "{n} archived chat of {name} is still yours. Offer it to {person}: it stays archived.": "{n} archivierter Chat von {name} gehört noch dir. Biete ihn {person} an: er bleibt archiviert.",
+  "{n} archived chats of {name} are still yours. Offer them to {person}: they stay archived.": "{n} archivierte Chats von {name} gehören noch dir. Biete sie {person} an: sie bleiben archiviert."
 }

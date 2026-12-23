@@ -809,6 +809,7 @@ class MainActivity : ComponentActivity() {
                                         loaded = loaded, offline = offline, refreshing = refreshing,
                                         onRefresh = { store.pullRefresh(); store.loadBots() },
                                         onOpen = { tid -> store.open(tid) },
+                                        nameOf = if (me?.multiplayer == true) ({ pid -> PeopleRules.name(pid, people) }) else null,
                                         botSheet = { id, close ->
                                             androidx.compose.runtime.LaunchedEffect(id) { store.loadBots() }
                                             tasks.firstOrNull { it.id == id }?.let { t ->

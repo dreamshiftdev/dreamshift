@@ -1962,6 +1962,13 @@ struct API {
     func me() async throws -> Me { try JSONDecoder().decode(Me.self, from: await send("/api/me", timeout: 6)) }
     func bots() async throws -> [BotStats] { try JSONDecoder().decode([BotStats].self, from: await send("/api/bots", timeout: 6)) }
     func bots(etag: String?) async throws -> (value: [BotStats]?, etag: String?) { try await polled("/api/bots", [BotStats].self, etag: etag) }
+    /// Archived chats an earlier Bot handover left with the former owner (server handover.ts archiveTransfers).
+    func botArchives() async throws -> [BotArchiveOffer] {
+        try JSONDecoder().decode([BotArchiveOffer].self, from: await send("/api/bots/archives", timeout: 8))
+    }
+    func answerBotArchives(_ action: String, token: String) async throws -> [BotArchiveOffer] {
+        try JSONDecoder().decode([BotArchiveOffer].self, from: await send("/api/bots/archives", method: "POST", body: ["action": action, "token": token], timeout: 15))
+    }
     func botTemplates() async throws -> [BotTemplate] {
         try JSONDecoder().decode([BotTemplate].self, from: await send("/api/bots/templates", timeout: 8))
     }

@@ -482,6 +482,11 @@ class Api(private val pairing: Pairing) {
     /** Settings › AI cost › By provider › Pick plan: a Claude account's plan (null: unknown again). Admins, or the
      *  single person outside a shared server (the route checks). */
     suspend fun setUsagePlan(account: String, plan: String?) { send("/api/usage/plan", "POST", mapOf("account" to account, "plan" to plan)) }
+    /** Archived chats an earlier Bot handover left with the former owner (server handover.ts archiveTransfers). */
+    suspend fun botArchives(): List<BotArchiveOffer> =
+        json.decodeFromString(ListSerializer(BotArchiveOffer.serializer()), send("/api/bots/archives"))
+    suspend fun answerBotArchives(action: String, token: String): List<BotArchiveOffer> =
+        json.decodeFromString(ListSerializer(BotArchiveOffer.serializer()), send("/api/bots/archives", "POST", mapOf("action" to action, "token" to token)))
     suspend fun botTemplates(): List<BotTemplate> =
         json.decodeFromString(ListSerializer(BotTemplate.serializer()), send("/api/bots/templates"))
 

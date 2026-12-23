@@ -447,6 +447,8 @@ export function allowed(method: string, parts: string[]): boolean {
   // Who the phone acts as and the people on a shared server (owners and authors in the list and chat).
   if ((parts[1] === 'me' || parts[1] === 'people') && parts.length === 2) return method === 'GET';
   // The Bots section and a Bot's stat tiles (hiring stays on the web; a Bot's settings are task actions below).
+  // Archived chats an earlier Bot handover left behind: the person's own clicks (handover.ts archiveTransfers).
+  if (parts[1] === 'bots' && parts.length === 3 && parts[2] === 'archives') return method === 'GET' || method === 'POST';
   if (parts[1] === 'bots' && parts.length === 3) return (method === 'GET' && parts[2] === 'templates') || (method === 'POST' && parts[2] === 'brief');
   if (parts[1] === 'bots' && parts.length === 2) return method === 'GET';
   // Places: the list (for the new task, a move and Settings › Environments), and as on the web adding an SSH

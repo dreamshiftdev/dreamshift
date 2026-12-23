@@ -1198,6 +1198,9 @@ data class ChatEvent(
 val ChatEvent.canDismissOffer: Boolean
     get() = offer == true && options.orEmpty().size >= 2 && commands.isNullOrEmpty()
 
+/** One set of archived chats a Bot handover left behind (GET /api/bots/archives). `state`: available, sent or incoming. */
+@Serializable data class BotArchiveOffer(val token: String, val bot: String, val name: String, val other: String, val count: Int, val state: String)
+
 @Serializable data class BotTemplate(val id: String, val name: String, val job: String, val tagline: String, val area: String)
 
 /** GET / POST /api/keybindings (server/routes/settings.ts): the person's shortcuts across every device. */

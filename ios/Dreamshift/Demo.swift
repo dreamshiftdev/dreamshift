@@ -380,6 +380,7 @@ enum Demo {
             case "/api/todos": return encode(["todos": s.todos, "groups": s.groups])
             case "/api/issues": return encode(["issues": s.issues, "groups": s.issueGroups, "labels": s.issueLabels, "people": s.people, "me": "demo"])
             case "/api/bots": return encode(s.me["multiplayer"] as? Bool == true ? s.bots : [Any]())
+            case "/api/bots/archives": return encode([Any]())
             case "/api/people": return encode(s.people)
             case "/api/profile-picture":
                 if s.me["multiplayer"] as? Bool == true { return encode(s.profilePicture) }
