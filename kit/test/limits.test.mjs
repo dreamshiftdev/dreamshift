@@ -35,6 +35,26 @@ test('parseReset reads the reset time of Claude Code limit messages', () => {
   assert.equal(limits.parseReset(null, now), null)
 })
 
+test('parseReset reads the date Claude Code writes for a reset more than a day away', () => {
+  // Claude Code's own formatter: toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric' }),
+  // minutes only when not :00, the year only when it is not this year, then " (zone)".
+  const now = Date.parse('2026-12-23T14:00:00Z')
+  const iso = t => new Date(t).toISOString()
+  assert.equal(iso(limits.parseReset("You've hit your weekly limit · resets Dec 24, 11pm (Europe/Berlin)", now)), '2026-12-24T22:00:00.000Z')
+  assert.equal(iso(limits.parseReset("You've hit your weekly limit · resets Dec 25, 12:30pm (America/New_York)", now)), '2026-12-25T17:30:00.000Z')
+  assert.equal(iso(limits.parseReset("You've hit your weekly limit · resets Jan 2, 2027, 9am (UTC)", now)), '2027-01-02T09:00:00.000Z', 'year written')
+  assert.equal(iso(limits.parseReset("You've hit your Sonnet limit · resets Dec 28, 1am (Europe/Berlin)", now)), '2026-12-28T00:00:00.000Z')
+})
+
+test('watcher: a weekly limit with a comma date blocks until that date, not for an estimate', () => {
+  clear()
+  writeAccounts('a@example.com', ['a@example.com', 'b@example.com'])
+  const now = Date.parse('2026-12-23T14:00:00Z')
+  const b = watch.recordLimit('cli', "You've hit your weekly limit · resets Dec 24, 11pm (Europe/Berlin)", now)
+  assert.equal(new Date(b.until).toISOString(), '2026-12-24T22:00:00.000Z')
+  assert.equal(b.estimated, undefined)
+})
+
 test('pickFree skips blocked accounts and names the one free first when all are blocked', () => {
   const now = 1e12
   const all = ['a', 'b', 'c'].map(email => ({ email }))
