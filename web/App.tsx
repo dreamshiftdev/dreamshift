@@ -156,7 +156,7 @@ import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThrea
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
 import { DefaultFolderRow } from "./DefaultFolder.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
-import { INBOX_ACT, inboxCommands, inboxSel, keptInboxSource } from "./inboxcommands.ts";
+import { INBOX_ACT, inboxCommands, inboxSel } from "./inboxcommands.ts";
 import { MailCompose } from "./MailCompose.tsx";
 import { insertSnippetCommand, requestNewSnippet, saveSnippetCommand, SNIPPET_NEW, SnippetsPage } from "./Snippets.tsx";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
@@ -9786,7 +9786,7 @@ export function App() {
           }}
         />
       )}
-      {inboxOn && inboxPage && inbox && <MailCompose sources={inbox.sources} filtered={keptInboxSource()} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
+      {inboxOn && inboxPage && inbox && <MailCompose sources={inbox.sources} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
       {inboxOn && <SendingToast onOpen={openInboxThread} />}
       {palette && (
         <CommandPalette
