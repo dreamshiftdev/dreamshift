@@ -1366,15 +1366,25 @@ const MAX_INLINE_N = 8
  *  image, so a small mail that names one image a thousand times would grow to hundreds of MB; the input limits above
  *  only cover what is fetched. 8 images of MAX_INLINE, each named once, fit. */
 export const MAX_INLINE_TOTAL = 8_000_000
-// A shorter Content-ID must not consume the start of another image's address.
-function splitCid(html, ref) {
+// RFC 2392: the `cid:` scheme is case-insensitive and the Content-ID in the URL may be percent-encoded
+// (`CID:logo%40example.com` for `<logo@example.com>`). A shorter Content-ID must not consume another's prefix,
+// and a word ending in `cid:` (`acid:logo`) is not a reference.
+const CID_REF = /(?<![A-Za-z0-9._+-])cid:([^"'\s<>)]+)/gi
+function splitCid(html, cid) {
+  if (!cid) return [html]
   const chunks = []
   let start = 0
-  for (let i = html.indexOf(ref); i !== -1; i = html.indexOf(ref, i + ref.length)) {
-    const end = i + ref.length
-    if (end < html.length && !/["'\s>)]/.test(html[end])) continue
-    chunks.push(html.slice(start, i))
-    start = end
+  for (const m of html.matchAll(CID_REF)) {
+    const raw = m[1]
+    let decoded = raw
+    if (raw.includes('%')) {
+      try {
+        decoded = decodeURIComponent(raw)
+      } catch {}
+    }
+    if (raw !== cid && decoded !== cid) continue
+    chunks.push(html.slice(start, m.index))
+    start = m.index + m[0].length
   }
   chunks.push(html.slice(start))
   return chunks
@@ -1386,8 +1396,8 @@ export function mailParts(payload) {
   const walk = p => {
     if (!p) return
     const type = String(p.mimeType ?? '').toLowerCase()
-    const cid = header(p, 'Content-ID').replace(/^<|>$/g, '')
-    const disp = header(p, 'Content-Disposition').toLowerCase()
+    const cid = header(p, 'Content-ID').trim().replace(/^<|>$/g, '').trim()
+    const disp = header(p, 'Content-Disposition').trim().toLowerCase()
     const inline = cid && type.startsWith('image/') && !disp.startsWith('attachment')
     if (inline || p.filename) {
       const f = { name: p.filename || '', size: p.body?.size ?? 0, mime: type, id: p.body?.attachmentId }
@@ -1399,7 +1409,7 @@ export function mailParts(payload) {
   walk(payload)
   out.html = bodyPart(payload, 'text/html', (p) => Boolean(p.filename))
   // An attached photo can have a Content-ID too: a named image that the HTML does not show is an attachment.
-  const attached = f => f.name && splitCid(out.html ?? '', `cid:${f.cid}`).length === 1
+  const attached = f => f.name && splitCid(out.html ?? '', f.cid).length === 1
   for (const { cid: _, ...f } of out.inline.filter(attached)) out.files.push(f)
   out.inline = out.inline.filter(f => !attached(f))
   out.text = bodyPart(payload, 'text/plain', (p) => Boolean(p.filename))
@@ -1425,7 +1435,7 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
       let html = parts.html && parts.html.length <= MAX_HTML && parts.html.trim() ? parts.html : null
       if (html) {
         for (const img of parts.inline) {
-          const chunks = splitCid(html, `cid:${img.cid}`)
+          const chunks = splitCid(html, img.cid)
           const n = chunks.length - 1
           // An image that would not fit stays a cid: address and is not fetched (Gmail's size is the decoded size).
           if (!n || !img.id || img.size > MAX_INLINE || budget <= 0 || n * Math.ceil((img.size * 4) / 3) > room) continue
