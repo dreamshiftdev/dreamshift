@@ -83,7 +83,10 @@ fi
 if [ "$cmd" = stop ] || [ "$cmd" = status ]; then echo "$cmd $*" >> "$L/calls"; exit 0; fi
 echo "start $*" >> "$L/calls"
 user=$1 mode=$2 unit=$3; shift 3
-while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+n=0
+while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
+# The secret lines come first on stdin and are the wrapper's, not the agent's.
+for ((i = 0; i < n; i++)); do IFS= read -r _; done
 [ "$1" = -- ] && shift
 # A script as the person (the code snapshot before a turn, gitsnap.ts): plain bash.
 [ "$mode" = pty ] && exec bash "$@"
