@@ -57,7 +57,7 @@ import { AGENT_COMMANDS } from '../web/stayput.ts';
 import { safeHref } from '../web/links.ts';
 import { cardTodoFields, listTodos } from './todos.ts';
 import { issuesDone } from './issues.ts';
-import { type Grant, accountLabel, allAccountsOf, grantWaited, onGrantChange, waitFor } from './vault.ts';
+import { type Grant, accountLabel, allAccountsOf, grantOfLogin, grantWaited, onGrantChange, waitFor } from './vault.ts';
 import { askAhead, taskVaults } from './vaultmcp.ts';
 import { type MacGrant, macGrantWaited, onMacGrantChange } from './macguard.ts';
 import { approvalBody, notifyVault } from './push.ts';
@@ -1831,6 +1831,9 @@ onLoginGrantChange((g, change) => {
           ? `Login request for ${sitesText(g)} closed`
           : `Logins for ${sitesText(g)} ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'phone' || g.endedBy === 'mac' || g.endedBy === 'app' ? on(g.endedBy) : g.endedBy === 'restart' ? ' (Dreamshift restarted)' : g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : g.endedBy === 'vault' ? VAULT_GONE : ''}`;
   activity(g.taskId, 'access', line);
+  // A connector's key request (connseal.ts): its access request tells the agent of the decision (onGrantChange above).
+  const access = grantOfLogin(g.person, g.id);
+  if (access && access.state !== 'expired') return;
   // A failed approval (Face ID passed, the device could not fetch it): not a denial, the agent may ask again.
   if (!loginWaited(g.id) && g.state === 'ended' && g.failedOn) {
     void send(g.taskId, `[Dreamshift: ${endedText({ name }, g, g.kind === 'card' ? 'card_fill' : 'login_fill')}]`, 'continue', 'system');

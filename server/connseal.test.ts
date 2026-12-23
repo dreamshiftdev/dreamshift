@@ -63,6 +63,7 @@ const L = await import('./logins.ts');
 const { until } = await import('./testuntil.ts');
 const { handleVaultMcp, _gatewayKey } = await import('./vaultmcp.ts');
 const { getPerson } = await import('./people.ts');
+await import('./tools.ts'); // its listeners message the agent about decisions
 const { liveAccesses, endLiveAccess } = await import('./liveaccess.ts');
 for (const p of ['ann', 'bea', 'cid']) _gatewayKey(p, `Bearer ${p}-gateway`);
 
@@ -332,6 +333,15 @@ test('a denial on the device denies the task request; closing the task request c
   assert.equal(open.state, 'pending');
   assert.ok(cm.readMint(open.mint), 'the open one: the boxes the phone reads');
   for (const x of view) if (x.mint) for (const k of ['vault', 'item', 'name', 'box', 'keep']) assert.ok(k in x.mint, `every mint the phone gets has ${k}`);
+});
+
+test('a denial on the device while the tool call waits is only its result: no message to the agent', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const call = handleVaultMcp(t.id, 'gmail', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_mail', arguments: {} } });
+  const g = await until('the request', () => v.grantsOf('ann').find((x) => x.taskId === t.id && x.state === 'pending'), 5000);
+  sl.denyLogin('ann', g.linked!);
+  assert.match(JSON.stringify(await call), /denied access to gmail/);
+  assert.deepEqual(store.getEvents(t.id).filter((e) => e.kind === 'user' && e.by === 'system'), []);
 });
 
 test('the computer approves the same way; a rotated refresh token is sealed again on the device, in place, without history', async () => {
