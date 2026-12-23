@@ -671,6 +671,12 @@ export function mergeMemoryIn(dir, incoming, now = new Date()) {
 
 const stampOf = d => d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
 const part = (state, detail) => ({ state, detail })
+
+/** `s` cut to `n` UTF-16 units, never between the two halves of an emoji (a lone half shows as a broken character). */
+const clip = (s, n) => {
+  const c = s.charCodeAt(n - 1)
+  return s.slice(0, s.length > n && c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
+}
 const names = (a, n = 6) => (a.length > n ? `${a.slice(0, n).join(', ')} and ${a.length - n} more` : a.join(', '))
 const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 
@@ -703,7 +709,7 @@ function importConnectorsPart(b) {
     try {
       register(n, all[n])
     } catch (e) {
-      failed.push(`${n} (${e.message.split('\n')[0].slice(0, 120)})`)
+      failed.push(`${n} (${clip(e.message.split('\n')[0], 120)})`)
     }
   }
   const signIn = (b.signIn ?? []).filter(n => typeof n === 'string' && added.includes(n))
@@ -753,7 +759,7 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
     try {
       parts[id] = fn()
     } catch (e) {
-      parts[id] = part('failed', String(e?.message ?? e).split('\n')[0].slice(0, 300))
+      parts[id] = part('failed', clip(String(e?.message ?? e).split('\n')[0], 300))
     }
   }
   if (b.connectors) run('connectors', () => importConnectorsPart(b.connectors))
@@ -775,7 +781,7 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
       try {
         before = fs.readFileSync(file, 'utf8')
       } catch {}
-      const from = typeof b.from === 'string' && b.from.trim() ? b.from.trim().replace(/[\r\n#]/g, ' ').slice(0, 80) : 'your computer'
+      const from = typeof b.from === 'string' && b.from.trim() ? clip(b.from.trim().replace(/[\r\n#]/g, ' '), 80) : 'your computer'
       const m = mergeClaudeMd(before, text, { from, date: now.toISOString().slice(0, 10) })
       if (!m.changed) return part('skipped', 'Already the same here')
       fs.mkdirSync(path.dirname(file), { recursive: true })
