@@ -106,12 +106,20 @@ export function removeFolder(sidebar: Sidebar, name: string): Sidebar {
   return { ...sidebar, projects: sidebar.projects.filter((p) => p.id !== project.id), taskProjects };
 }
 
-/** Keeps headers for collapsed projects and optionally shows empty projects in their saved order. */
+/** Empty projects show on the Active list (not while searching), so a project just made there has its heading. */
+export function emptyProjectsShown(listTab: string, searching: boolean): boolean {
+  return listTab === 'input' && !searching;
+}
+
+/** Keeps headers for collapsed projects and optionally shows empty projects in their saved order. Empty headings
+ *  come only from the person's saved projects (`saved`, defaults to `projects`), not from group projects added by
+ *  `withGroupProjects`. */
 export function sidebarEntries<T>(
   rows: { t: T; head: string | null }[],
   projects: Sidebar['projects'],
   collapsed: ReadonlySet<string>,
   showEmpty: boolean,
+  saved: readonly string[] = projects.map((p) => p.name),
 ): ({ head: string; projectId?: string } | { task: T })[] {
   const groups: { head: string | null; tasks: T[] }[] = [];
   for (const { t, head } of rows) {
@@ -122,7 +130,8 @@ export function sidebarEntries<T>(
     const names = new Set(projects.map((p) => p.name));
     const start = groups.findIndex((g) => g.head === NO_FOLDER || (g.head !== null && names.has(g.head)));
     const byName = new Map(groups.map((g) => [g.head, g]));
-    const ordered = projects.flatMap(({ name }) => byName.get(name) ?? (showEmpty ? [{ head: name, tasks: [] }] : []));
+    const empty = showEmpty ? new Set(saved) : null;
+    const ordered = projects.flatMap(({ name }) => byName.get(name) ?? (empty?.has(name) ? [{ head: name, tasks: [] }] : []));
     const others = groups.filter((g) => g.head === null || !names.has(g.head));
     others.splice(start < 0 ? others.length : start, 0, ...ordered);
     groups.splice(0, groups.length, ...others);
