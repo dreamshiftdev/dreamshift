@@ -246,16 +246,28 @@ export type ResendMarks = ReturnType<typeof resendMarks>;
 /** Baileys' store of the placeholder resends it asks the line's own phone for. Baileys takes a resent message's id out
  *  of it (`del`) right before it hands that message over, whether or not it asked for it, and before its event buffer
  *  (which drops `requestId` and can merge or swallow the phone's response): so every id taken out is marked resent. */
-export function resendStore(resent: ResendMarks, ttl = 3600_000): import('baileys').CacheStore {
+export function resendStore(resent: ResendMarks, ttl = 3600_000, cap = 5000): import('baileys').CacheStore {
   const m = new Map<string, { v: unknown; until: number }>();
+  // Entries expire in insertion order (every set uses the same ttl): drop the expired ones from the front.
+  const prune = (now: number) => {
+    for (const [k, e] of m) {
+      if (e.until >= now) break;
+      m.delete(k);
+    }
+  };
   return {
     get<T>(k: string) {
+      const now = Date.now();
+      prune(now);
       const e = m.get(k);
-      if (e && e.until < Date.now()) m.delete(k);
-      return e && e.until >= Date.now() ? (e.v as T) : undefined;
+      return e ? (e.v as T) : undefined;
     },
     set<T>(k: string, v: T) {
-      m.set(k, { v, until: Date.now() + ttl });
+      const now = Date.now();
+      prune(now);
+      m.delete(k);
+      m.set(k, { v, until: now + ttl });
+      while (m.size > cap) m.delete(m.keys().next().value!);
     },
     del(k: string) {
       m.delete(k);

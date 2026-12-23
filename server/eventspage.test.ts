@@ -232,3 +232,15 @@ test('a version of another process or a bad one asks for a reload', () => {
     assert.ok('reset' in store.eventsSince(id, bad), bad);
   }
 });
+
+test('the change log stays bounded: a version whose changes were dropped loads the chat again', () => {
+  const id = chat(2);
+  const old = store.eventsVersion(id);
+  for (let i = 0; i < store.CHANGED_MAX + 5; i++) say(id, `n${i}`);
+  assert.ok('reset' in store.eventsSince(id, old), 'too old for a delta');
+  const recent = store.eventsVersion(id);
+  say(id, 'after');
+  const d = store.eventsSince(id, recent);
+  assert.ok(!('reset' in d));
+  assert.deepEqual(texts(d.events), ['after']);
+});

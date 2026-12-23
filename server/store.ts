@@ -905,6 +905,7 @@ export function deleteTask(id: string) {
   byId = new Map(tasks.map((t) => [t.id, t]));
   dropEvents(id);
   changed.delete(id);
+  changedFloor.delete(id);
   // Its chat goes too, also an incognito one; lines still waiting for a write retry must not bring it back, nor the
   // last stream lines of a turn that is still shutting down (`deleted`).
   deleted.add(id);
@@ -1337,12 +1338,24 @@ export const eventsRev = (taskId: string): number => revs.get(taskId) ?? 0;
 /** This process: a version from before a restart names other revs, so it never passes for a current one. */
 const BOOT = randomUUID().slice(0, 8);
 /** Which events changed (added or patched) in this process, and at which rev: what a client with an older version
- *  needs (eventsSince). Kept while a list is dropped from memory, so a reconnect after a quiet hour still gets a delta. */
+ *  needs (eventsSince). Kept while a list is dropped from memory, so a reconnect after a quiet hour still gets a delta.
+ *  Bounded per task: a long chat drops its oldest changes (an older `since` then asks for a full load). */
+export const CHANGED_MAX = 2000;
 const changed = new Map<string, Map<string, number>>();
+/** Highest rev whose changes were dropped per task: a `since` below it can no longer get a delta. */
+const changedFloor = new Map<string, number>();
 function noteChange(taskId: string, eventId: string) {
   let m = changed.get(taskId);
   if (!m) changed.set(taskId, (m = new Map()));
+  // Delete first so the map stays ordered by last change (oldest first).
+  m.delete(eventId);
   m.set(eventId, eventsRev(taskId));
+  while (m.size > CHANGED_MAX) {
+    const first = m.entries().next().value!;
+    m.delete(first[0]);
+    const floor = changedFloor.get(taskId) ?? 0;
+    if (first[1] > floor) changedFloor.set(taskId, first[1]);
+  }
 }
 
 /** A task's chat version: it changes with every new or changed event (a hidden one too) and with every restart. The
@@ -1406,7 +1419,7 @@ export function eventsSince(taskId: string, since: string): { events: ChatEvent[
   const version = eventsVersion(taskId);
   const [boot, revText] = since.split('.');
   const rev = Number(revText);
-  if (boot !== BOOT || !/^\d+$/.test(revText ?? '') || rev > eventsRev(taskId)) return { reset: true, version };
+  if (boot !== BOOT || !/^\d+$/.test(revText ?? '') || rev > eventsRev(taskId) || rev < (changedFloor.get(taskId) ?? 0)) return { reset: true, version };
   const ids = new Set<string>();
   for (const [id, r] of changed.get(taskId) ?? []) if (r > rev) ids.add(id);
   if (!ids.size) return { events: [], removed: [], version };

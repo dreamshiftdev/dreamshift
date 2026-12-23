@@ -67,6 +67,18 @@ test('resendStore: a store like Baileys wants; every id taken out is marked rese
   assert.ok(resent.has('A') && resent.has('never-asked') && !resent.has('B'));
 });
 
+test('resendStore: expired entries leave memory and the newest entries stay within the cap', async () => {
+  const resent = wa.resendMarks();
+  const short = wa.resendStore(resent, 15, 3);
+  short.set('a', 1);
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(short.get('a'), undefined);
+  const kept = wa.resendStore(resent, 60_000, 3);
+  for (const k of ['a', 'b', 'c', 'd']) kept.set(k, k);
+  assert.equal(kept.get('a'), undefined, 'oldest entry over the cap was evicted');
+  assert.equal(kept.get('d'), 'd');
+});
+
 test('resendMarks: a flood never pushes a resent id out; past the cap everything counts as resent until it expires', () => {
   const marks = wa.resendMarks(60_000, 100);
   marks.add('forged');
