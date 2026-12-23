@@ -43,9 +43,12 @@ test('only a loop session without its file leaves the person\'s message unsent',
 
 test('a restart recovers only queued rows that no other list holds (#3719)', () => {
   const { id } = task('Run the tests', 'claude-session');
-  const row = (text: string) => store.addEvent(id, { kind: 'user', by: 'person', mode: 'continue', text, queued: true });
+  const row = (text: string, by: 'person' | 'system' = 'person') => store.addEvent(id, { kind: 'user', by, mode: 'continue', text, queued: true });
+  store.patchEvent(id, row('A note from an earlier turn', 'system').id, { at: 0 });
+  store.updateTask(id, { turnStartedAt: 1 });
   const lost = row('Keep the API');
+  const note = row('The person split the docs off', 'system');
   const kept = row('Run lint');
   store.updateTask(id, { unread: [{ text: 'Run lint', evIds: [kept.id] }] });
-  assert.deepEqual(notRead(store.getTask(id)!, []), [{ text: 'Keep the API', evIds: [lost.id] }]);
+  assert.deepEqual(notRead(store.getTask(id)!, []), [{ text: 'Keep the API', evIds: [lost.id] }, { text: 'The person split the docs off', evIds: [note.id] }]);
 });
