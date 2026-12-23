@@ -178,6 +178,8 @@ test('asksQuestion: a "?" or a question word without one', () => {
   assert.equal(asksQuestion('Ich sehe den Befehl nicht, warum'), true, 'the 2026-12-10 case');
   assert.equal(asksQuestion('Why not tomorrow?'), true);
   assert.equal(asksQuestion('why is the card empty'), true);
+  assert.equal(asksQuestion('چرا گزینه دوم؟'), true, 'the Persian and Arabic question mark');
+  assert.equal(asksQuestion('为什么选第二个？'), true, 'the Chinese and Japanese question mark');
   assert.equal(asksQuestion('Done. Wo ist der Link'), true);
   assert.equal(asksQuestion('Erledigt, bitte prüfen'), false);
   assert.equal(asksQuestion('Go with EU'), false);
