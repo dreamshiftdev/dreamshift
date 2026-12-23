@@ -886,7 +886,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
  *  Undo after Back to Bots, where the Bot itself never was archived. */
 export function bringBackSideChats(mainId: string, since: number) {
   for (const s of tasks) {
-    if (s.sideOf === mainId && s.status === 'archived' && (s.archivedAt ?? 0) >= since) updateTask(s.id, { status: 'input', pending: null });
+    if (s.sideOf === mainId && s.status === 'archived' && (s.archivedAt ?? 0) >= since) updateTask(s.id, { status: 'input', pending: s.pending === 'stopped' ? 'stopped' : null });
   }
 }
 

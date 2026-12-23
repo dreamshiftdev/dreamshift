@@ -198,8 +198,9 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
 export function archiveSideChats(main: Task) {
   for (const s of listTasks()) {
     if (s.sideOf !== main.id || s.status === 'archived') continue;
+    const stopped = s.busy || s.status === 'working' || s.pending === 'stopped';
     stop(s.id);
-    updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
+    updateTask(s.id, { status: 'archived', pending: stopped ? 'stopped' : null, remindAt: null });
   }
 }
 
