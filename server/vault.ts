@@ -477,6 +477,12 @@ export function pendingGrant(taskId: string, accountId: string, mode: Mode, pers
   return load().grants.find((g) => g.person === person && g.taskId === taskId && g.account === accountId && g.state === 'pending' && (mode === 'read' || g.mode === 'write'));
 }
 
+/** An open request of this task and account that a level change closed (so a follow-up call in the same turn can
+ *  still go by the new level, vaultmcp.ts). */
+export function levelClosedGrant(taskId: string, accountId: string, person: string): Grant | undefined {
+  return load().grants.findLast((g) => g.person === person && g.taskId === taskId && g.account === accountId && g.state === 'expired' && (g.endedBy === 'level' || g.endedBy === 'off'));
+}
+
 export function request(input: { person: string; taskId: string; taskTitle: string; account: Account; mode?: Mode; reason: string; minutes?: number; /** the person's own "Try again" (`retry`) */ again?: boolean }): Grant {
   const reason = input.reason.trim().slice(0, 300);
   if (reason.length < 3) throw new Error('Say what you need the access for (reason).');

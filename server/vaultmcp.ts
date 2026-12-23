@@ -17,7 +17,7 @@ import { clip } from '../web/imagerefs.ts';
 import { checkHelperHeaders } from './mcpproxy.ts';
 // Sealed connectors link their requests to a key request on the person's devices (its hooks register on import).
 import './connseal.ts';
-import { type Account, type Cred, type Grant, type Mode, accessOf, getGrant, accountLabel, accountOfConnector, allAccountsOf, activeGrant, endForTask, logCall, onGrantChange, pendingGrant, request, revokeGrant, takeRestarted, waitFor } from './vault.ts';
+import { type Account, type Cred, type Grant, type Mode, accessOf, accountsOf, getGrant, accountLabel, accountOfConnector, allAccountsOf, activeGrant, endForTask, kitAccountId, levelClosedGrant, logCall, onGrantChange, pendingGrant, request, revokeGrant, takeRestarted, waitFor } from './vault.ts';
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 type Tool = { name: string; annotations?: { readOnlyHint?: boolean } };
@@ -240,7 +240,24 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
   if (!task) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Unknown chat' } };
   const v = taskVaults(task).find((x) => x.name === connector);
   const account = v && accountOfConnector(v.person, v.connector);
-  if (!v || !account) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `${connector} is not a connector of this chat that asks you` } };
+  if (!v || !account) {
+    // A chat whose open request for its own connector was closed by a level change still reaches it under the new
+    // level during the same session (never a teammate's connector on a Bot).
+    const owner = vaultPersonOf(taskId);
+    const offAcc = accountsOf(owner).find((a) => a.connector === connector && a.off);
+    if (offAcc && levelClosedGrant(taskId, offAcc.id, owner)) {
+      const offText = `${connector} is turned off for agents (level "Never for agents"). Only the person can change that, in Dreamshift › Connectors.`;
+      return msg.method === 'tools/call' ? toolError(msg.id, offText) : { jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: offText } };
+    }
+    if (levelClosedGrant(taskId, kitAccountId(connector), owner)) {
+      try {
+        return await toGateway(owner, connector, msg);
+      } catch (e) {
+        return { jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: (e as Error).message } };
+      }
+    }
+    return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `${connector} is not a connector of this chat that asks you` } };
+  }
   const personId = v.person;
   connector = v.connector;
   const listKey = `${personId}/${connector}`;
@@ -269,6 +286,11 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
       const after = await waitFor(open.id, WAIT_MS);
       if (after?.state === 'denied') return toolError(msg.id, `The person denied access to ${connector}. Accept it; do not try another way to reach ${account.kind === 'connector' ? 'it' : account.email}.`);
       if (after?.state === 'ended' && after.endedBy === 'error') return toolError(msg.id, `The person approved, but the phone could not make the access to ${connector}: ${after.error ?? 'unknown error'} This is not a denial: call the tool again to ask again.`);
+      if (after?.state === 'expired' && (after.endedBy === 'level' || after.endedBy === 'off')) {
+        if (personId !== vaultPersonOf(taskId)) return toolError(msg.id, `The level of ${connector} changed while this request was open; this chat can no longer use ${connector}.`);
+        if (after.endedBy === 'off') return toolError(msg.id, `${connector} is turned off for agents (level "Never for agents"). Only the person can change that, in Dreamshift › Connectors.`);
+        return await toGateway(personId, connector, msg);
+      }
       if (after?.state !== 'active') return toolError(msg.id, `${connector} asks the person first: waiting for their approval on their phone or computer (${mode === 'write' ? 'read and write' : 'read only'}). End your turn now with one short line saying so; Dreamshift sends you a message when they decide, then call the tool again.`);
       g = after;
     }

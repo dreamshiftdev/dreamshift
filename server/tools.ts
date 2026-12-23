@@ -1716,6 +1716,15 @@ onGrantChange((g) => {
     return;
   }
   // Nobody waits on this decision any more (the agent ended its turn): tell the agent.
+  if (!grantWaited(g.id) && g.state === 'expired' && (g.endedBy === 'level' || g.endedBy === 'off')) {
+    const conn = acc?.connector ?? (g.account.startsWith('kit_') ? g.account.slice(4) : 'the connector');
+    const teammate = isMultiplayer() && g.person && g.person !== task.owner;
+    const msg = teammate
+      ? `[Dreamshift: ${name} changed the level of ${whose}${conn}, so the request closed without a decision. This chat can no longer use ${conn}.]`
+      : `[Dreamshift: ${name} changed the level of ${conn}, so the request closed without a decision. Call the tool again if you still need it; if it is gone or turned off, this chat can no longer use it.]`;
+    void send(g.taskId, msg, 'continue', 'system');
+    return;
+  }
   if (!grantWaited(g.id) && (g.state === 'active' || g.state === 'denied')) {
     const msg = g.state === 'active' ? `[Dreamshift: ${name} approved ${how} access to ${acc?.connector ?? 'the connector'} until ${hhmm(g.until, task.owner)}. Call its tools again now.]` : `[Dreamshift: ${name} denied the access to ${acc?.connector ?? 'the connector'}. Do not try another way to reach ${acc?.email || 'it'}.]`;
     void send(g.taskId, msg, 'continue', 'system');
@@ -1762,6 +1771,10 @@ function vaultTools(taskId: string, n: string): ToolDef[] {
         if (after?.state === 'active') return text(`Approved: ${c}, ${after.mode === 'write' ? 'read and write' : 'read only'}, until ${hhmm(after.until, task?.owner)}. Use its tools now.`);
         if (after?.state === 'denied') return text(`${who} denied this request on the phone. Accept it; do not try another way to reach ${r.account.email || c}.`);
         if (after?.state === 'ended' && after.endedBy === 'error') return text(`${who} approved, but the phone could not make the access: ${after.error ?? 'unknown error'} This is not a denial: you may ask again.`, true);
+        if (after?.state === 'expired' && (after.endedBy === 'level' || after.endedBy === 'off')) {
+          const teammate = isMultiplayer() && r.vault.person && r.vault.person !== task?.owner;
+          return text(`${who} changed the level of ${c}, so this request closed without a decision. ${teammate ? `This chat can no longer use ${c}.` : 'Call its tool directly if you still need it; if it is gone or turned off, this chat can no longer use it.'}`);
+        }
         return text(`Waiting for ${who}'s approval on ${who}'s phone. End your turn now with one short line saying so; Dreamshift sends you a message when ${who} decides.`);
       },
     ),
