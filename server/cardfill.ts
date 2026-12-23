@@ -108,14 +108,15 @@ export const CARD_FN = `function (req) {
     if (/encryptedsecuritycode|\\bcvc\\b|\\bcvv\\b|\\bcsc\\b|security.?code|card.?code|card.?verification|prüfnummer|cvc2|cvv2|c[oó]digo.de.seguridad|code.de.s[eé]curit[eé]|cryptogramme/.test(t) && !/e-?mail|sms|one.?time|correo|courriel/.test(t)) return 'cvc';
     // One field for both ("Caducidad (mes/año)") is the whole date, not its month.
     if (e instanceof HTMLInputElement && /\\bmes\\b.{0,5}\\baño\\b|\\bmois\\b.{0,5}\\bann[eé]e\\b/.test(t)) return 'exp';
-    if (/encryptedexpirymonth|exp.{0,12}month|\\bmonth\\b|\\bmonat\\b|\\bmes\\b|\\bmois\\b|^mm$/.test(t)) return 'expMonth';
+    // Spanish "mes" (month), not French "mes" (my: "Mes notes").
+    if (/encryptedexpirymonth|exp.{0,12}month|\\bmonth\\b|\\bmonat\\b|\\bmes\\b(?![ -](?!(del?|y|mes|mm|venc|caduc|exp|tarjeta))[a-zà-ÿ])|\\bmois\\b|^mm$/.test(t)) return 'expMonth';
     if (/encryptedexpiryyear|exp.{0,12}year|\\byear\\b|\\bjahr\\b|\\baño\\b|\\bann[eé]e\\b|^yy(yy)?$/.test(t)) return 'expYear';
     if (/encryptedexpirydate|exp(iry|iration)?.?date|\\bexp(iry|iration)?\\b|mm.?\\/.?(yy|aa)|valid.?thru|ablauf|gültig|vencimiento|caducidad/.test(t)) return 'exp';
     if (/card.?holder|name.?on.?card|cc.?name|holder.?name|karteninhaber/.test(t)) return 'name';
     if (/titular|nombre.{0,25}tarjeta|titulaire|nom .{0,25}carte/.test(t) && !/\\b(dni|nif|nie)\\b|documento|c[eé]dula|identi|tel[eé]fono|t[eé]l[eé]phone|correo|e-?mail/.test(t)) return 'name';
     if (/\\bzip\\b|postal|post.?code|\\bplz\\b/.test(t)) return 'zip';
     if (/address.?(line)?.?1|street|billing.?address|stra(ss|ß)e/.test(t)) return 'address';
-    if (/direcci[oó]n|domicilio|adresse/.test(t) && !/correo|e-?mail|courriel|compl[eé]ment|(direcci[oó]n|adresse|l[ií]nea|ligne).?2/.test(t)) return 'address';
+    if (/direcci[oó]n|domicilio|adresse/.test(t) && !/correo|e-?mail|courriel|[eé]lectr[oó]ni|compl[eé]ment|(direcci[oó]n|adresse|l[ií]nea|ligne).?2/.test(t)) return 'address';
     if (/\\bcity\\b|\\btown\\b|\\bstadt\\b|\\bciudad\\b|\\bville\\b/.test(t)) return 'city';
     if (/\\bcountry\\b|\\bland\\b|\\bpa[ií]s\\b|\\bpays\\b/.test(t) && e instanceof HTMLSelectElement) return 'country';
     return null;

@@ -651,6 +651,9 @@ test('a payment form with only Spanish or French labels: each field gets its own
   assert.deepEqual(run('fill', ['Caducidad (mes/año) [MM/AAAA]']), ['12/2027']);
   // What only sounds like a card field stays empty.
   assert.deepEqual(run('fill', ['DNI del titular', 'Dirección de correo', "Complément d'adresse", 'Código de seguridad enviado por SMS']), ['', '', '', '']);
+  // French "mes" (my) is no month, an "adresse électronique" is an e-mail.
+  assert.deepEqual(run('fill', ['Mes coordonnées', 'Mes notes', 'Adresse électronique', 'Dirección electrónica']), ['', '', '', '']);
+  for (const l of ['Mes de vencimiento', 'Mes [MM]', 'Mes (MM)']) assert.deepEqual(run('fill', [l]), ['12'], l);
   for (const b of ['Pagar', 'Payer']) assert.equal(run('submit', [], b), true, b);
   assert.equal(run('submit', [], 'Cancelar'), false);
 });
