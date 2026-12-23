@@ -470,7 +470,7 @@ test('proxyShare reaches a server that listens only on ::1 (Vite, recent Node)',
   const upstream = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
-    req.on('end', () => res.end(`${req.method} ${req.url} ${body}`));
+    req.on('end', () => res.end(req.method === 'POST' && req.url === '/v6' && body === 'hi' ? 'got it' : 'wrong request'));
   });
   await new Promise<void>((r) => upstream.listen(0, '::1', r));
   const share = createShare({ port: (upstream.address() as { port: number }).port, label: 'Vite', owner: 'alice' });
@@ -479,7 +479,7 @@ test('proxyShare reaches a server that listens only on ::1 (Vite, recent Node)',
   try {
     const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}/v6`, { method: 'POST', body: 'hi' });
     assert.equal(res.status, 200);
-    assert.equal(await res.text(), 'POST /v6 hi');
+    assert.equal(await res.text(), 'got it');
   } finally {
     front.close();
     upstream.close();
