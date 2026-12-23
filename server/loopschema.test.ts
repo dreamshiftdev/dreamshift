@@ -49,6 +49,8 @@ after(() => void model.close());
 const store = await import('./store.ts');
 const providers = await import('./providers.ts');
 const { isRunning, send } = await import('./runner.ts');
+const { closeProxies } = await import('./mcpproxy.ts');
+after(closeProxies);
 
 test('own loop: an array without items in a connector\'s tool gets them before the model sees it', async () => {
   const p = providers.addProvider({ kind: 'lmstudio', name: 'Loop', baseUrl: `http://127.0.0.1:${(model.address() as AddressInfo).port}`, models: ['mock'] });
