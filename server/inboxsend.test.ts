@@ -109,6 +109,24 @@ test('a reply with To emptied is refused, it does not go to the sender the perso
   assert.deepEqual([now.status, now.body.error], [400, 'Name who it goes to.']);
 });
 
+test('a reply or forward with a To or Cc that is not a mail address is refused at Send, also a Send later', async () => {
+  const id = await thread('t-typo');
+  const sentBefore = sent.length;
+  const post = (key: string, body: Record<string, unknown>, more = {}) => api('POST', '/api/inbox/outbox', { key, kind: 'reply', thread: id, body: { text: 'Numbers attached', ...body }, ...more });
+  const typo = await post('typo-cc-01', { mode: 'all', to: 'ann@example.com', cc: 'bob@example.com, carol.example.com' });
+  assert.deepEqual([typo.status, typo.body.error], [400, 'Not a mail address: carol.example.com']);
+  // The phone apps send only the field the person filled in.
+  const ccOnly = await post('typo-cc-02', { mode: 'reply', cc: 'Carol' }, { sendAt: now + 3_600_000 });
+  assert.deepEqual([ccOnly.status, ccOnly.body.error], [400, 'Not a mail address: Carol']);
+  const forward = await post('typo-to-03', { mode: 'forward', to: 'ann@example.com, bob' });
+  assert.deepEqual([forward.status, forward.body.error], [400, 'Not a mail address: bob']);
+  assert.equal(out.readOut(null).items.filter((i) => i.id.startsWith('typo-')).length, 0, 'nothing waits');
+  // The way out of the outbox too: a Send later can wait there since before this rule.
+  const direct = await api('POST', `/api/inbox/threads/${id}/send`, { text: 'Numbers attached', mode: 'all', to: 'ann@example.com', cc: 'Carol' });
+  assert.match(JSON.stringify(direct.body), /not a mail address: Carol/);
+  assert.equal(sent.length, sentBefore, 'nothing went out');
+});
+
 test('undo send: after the window it goes out once through the Inbox send path; Cancel then says it went', async () => {
   const id = await thread('t2');
   await api('POST', '/api/inbox/outbox', { key: 'send-0002', kind: 'reply', thread: id, body: { text: 'Sure.', mode: 'all' } });

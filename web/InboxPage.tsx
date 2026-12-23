@@ -75,6 +75,7 @@ import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } fro
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
 import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
+import { recipientsProblem } from "./mailcompose.ts";
 import { INBOX_RESTORE, outboxPending, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox, type Snapshot } from "./SendTiming.tsx";
 import { givenBackText, noReplyFirst, noReplyIds, type OutBody, type Remind } from "./sendlater.ts";
 
@@ -1361,6 +1362,7 @@ export function InboxThreadPane(props: {
   const [details, setDetails] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const toBox = useRef<HTMLInputElement>(null);
+  const ccBox = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   // J/K and the next conversation after Done stay in the view and channel picked in the list.
   const list = useMemo(() => {
@@ -1550,6 +1552,9 @@ export function InboxThreadPane(props: {
     const ms = threadOrder(full?.messages ?? t.messages);
     const of = isSlackDm(source?.channel, t.ext) ? slackDmTarget(ms, compose.msg) : answeredMessage(ms, compose.msg);
     const snapshot = { compose: { ...compose, msg: of?.id }, text: draft, fwdText, remind, broadcast };
+    // A typed To or Cc that is not an address: said here, as in New mail, with the reply still open.
+    const wrong = isMail && (compose.edited || compose.mode === "forward") ? recipientsProblem({ to: compose.to ?? "", cc: compose.cc ?? "", bcc: "" }) : null;
+    if (wrong?.bad) return flash(tr("Not a mail address: {text}", { text: wrong.bad })), (wrong.field === "cc" ? ccBox : toBox).current?.focus();
     if (compose.mode === "forward") {
       const to = (compose.to ?? "").trim();
       if (!to.includes("@")) return flash(tr("Name who to forward it to.")), toBox.current?.focus();
@@ -2141,7 +2146,7 @@ export function InboxThreadPane(props: {
               {(cCc || compose.edited) && (
                 <div className="ib-rcpt-row">
                   <Label htmlFor={`${t.id}-cc`}>{tr("Cc")}</Label>
-                  <Input bare id={`${t.id}-cc`} className="ib-cc-in" value={cCc} onChange={(e) => editRcpt({ cc: e.target.value })} spellCheck={false} />
+                  <Input bare id={`${t.id}-cc`} className="ib-cc-in" ref={ccBox} value={cCc} onChange={(e) => editRcpt({ cc: e.target.value })} spellCheck={false} />
                 </div>
               )}
             </div>

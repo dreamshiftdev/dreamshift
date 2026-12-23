@@ -1076,9 +1076,14 @@ export function gmailReply(th, me, text, to, opts = {}) {
   // Address headers split while still encoded: a name like =?UTF-8?Q?M=C3=BCller=2C_Anna?= holds a comma once decoded.
   const addrs = n => splitAddresses(noBreaks(rawHeader(last.payload, n)))
   const key = a => parseAddress(decodeWords(a)).email
-  const typedCc = opts.cc ? splitAddresses(noBreaks(opts.cc)).filter(a => key(a) && key(a).includes('@')) : null
+  // A typed entry that is not an address stops the send, as in New mail: left out, the person would think it went there.
+  const typed = v => splitAddresses(noBreaks(v)).map(a => {
+    if (!EMAIL.test(key(a))) throw new Error(`not a mail address: ${cutText(a, 80)}`)
+    return a
+  })
+  const typedCc = opts.cc ? typed(opts.cc) : null
   // Reply to all, never to the person themselves (their own newest message: its recipients again, as Gmail does).
-  let primary = (to ? splitAddresses(noBreaks(to)) : mode === 'forward' ? [] : (addrs('Reply-To').length ? addrs('Reply-To') : addrs('From'))).filter(a => key(a) && key(a) !== me)
+  let primary = (to ? typed(to) : mode === 'forward' ? [] : (addrs('Reply-To').length ? addrs('Reply-To') : addrs('From'))).filter(a => key(a) && key(a) !== me)
   if (!primary.length && !to && mode !== 'forward') primary = addrs('To').filter(a => key(a) && key(a) !== me)
   const seen = new Set([me, ...primary.map(key)])
   const cc = []
