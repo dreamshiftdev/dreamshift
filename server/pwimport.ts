@@ -2,6 +2,7 @@
 // Pure and without dependencies: the CSV, ZIP and XML readers are here too. Tests in pwimport.test.ts.
 // Nothing here logs, and no warning or error message ever carries a value of the file (secrets stay out).
 import zlib from 'node:zlib';
+import { type RefEntry, refReader } from './keepassrefs.ts';
 
 export type ImportFormat =
   | 'onepassword-1pux' | 'onepassword-csv' | 'bitwarden-json' | 'bitwarden-csv' | 'chrome-csv' | 'firefox-csv'
@@ -42,7 +43,7 @@ export type ImportedItem = {
   sourceId?: string;
 };
 
-export type ImportResult = { format: ImportFormat; items: ImportedItem[]; skipped: number; warnings: string[] };
+export type ImportResult = { format: ImportFormat; items: ImportedItem[]; skipped: number; /** KeePass logins whose username or password is in an entry that was not found */ lostRefs: number; warnings: string[] };
 
 const MAX_ITEMS = 20_000;
 const MAX_URLS = 10;
@@ -316,6 +317,7 @@ class Out {
   skipped = 0;
   cut = 0;
   warnings: string[] = [];
+  lostRefs = 0; // KeePass logins whose username or password points at an entry that is not there
   notes = new Map<string, number>(); // warning text → how many items it is about
   add(r: Raw | null) {
     const it = r ? finish(r) : null;
@@ -331,8 +333,9 @@ class Out {
   result(format: ImportFormat): ImportResult {
     const warnings = [...this.warnings];
     for (const [reason, n] of this.notes) warnings.push(`${n} ${n === 1 ? 'item' : 'items'} left out: ${reason}.`);
+    if (this.lostRefs) warnings.push(`${this.lostRefs} ${this.lostRefs === 1 ? 'login takes its' : 'logins take their'} username or password from another entry that could not be found: add ${this.lostRefs === 1 ? 'it' : 'them'} by hand${format === 'keepassxc-csv' ? ', or export the database as XML' : ''}.`);
     if (this.cut) warnings.push(`The file has more than ${MAX_ITEMS} items: only the first ${MAX_ITEMS} were imported, ${this.cut} were not.`);
-    return { format, items: this.items, skipped: this.skipped, warnings };
+    return { format, items: this.items, skipped: this.skipped, lostRefs: this.lostRefs, warnings };
   }
 }
 
@@ -424,8 +427,9 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
   const rows = parseCsv(text(data));
   const keeperHeadless = format === 'keeper-csv' && !rows[0]?.map(norm).includes('website address');
   const recs = records(rows.filter((r, i) => (i === 0 && !keeperHeadless) || !isBlankRow(r)), keeperHeadless ? KEEPER_COLUMNS : undefined);
+  const keepass = format === 'keepassxc-csv' ? keepassFields(recs.map((r) => ({ id: '', fields: { Title: r.title, UserName: r.username, Password: r.password, URL: r.url, Notes: r.notes } })), out) : [];
   const yes = (v: string | undefined) => /^(true|1|yes)$/i.test((v ?? '').trim());
-  for (const r of recs) {
+  for (const [i, r] of recs.entries()) {
     switch (format) {
       case 'chrome-csv':
         out.add({ title: r.name, urls: [r.url], username: r.username, password: r.password, notes: r.note });
@@ -462,7 +466,8 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
       case 'keepassxc-csv': {
         const path = (r.group ?? '').split('/').map((s) => s.trim()).filter(Boolean);
         if (path.includes('Recycle Bin')) { out.skip('in the KeePassXC recycle bin'); break; }
-        out.add({ title: r.title, urls: [r.url], username: r.username, password: r.password, totp: r.totp, notes: r.notes, folder: path.slice(1).join('/') });
+        const f = keepass[i]();
+        out.add({ title: f.Title, urls: [f.URL], username: f.UserName, password: f.Password, totp: r.totp, notes: f.Notes, folder: path.slice(1).join('/') });
         break;
       }
       case 'protonpass-csv': {
@@ -671,7 +676,19 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
   }
 }
 
-// ---------- KeePass XML ----------
+// ---------- KeePass ----------
+
+/** Per entry, its standard fields with the references to other entries filled in (keepassrefs.ts). A username or
+ *  password whose reference leads nowhere stays empty and is counted: the reference itself is no password. */
+function keepassFields(entries: RefEntry[], out: Out): (() => Record<string, string>)[] {
+  const read = refReader(entries);
+  return entries.map((e) => () => {
+    const secrets = { UserName: read(e, 'UserName'), Password: read(e, 'Password') };
+    if (secrets.UserName === null || secrets.Password === null) out.lostRefs++;
+    const text = (k: string) => read(e, k) ?? e.fields[k];
+    return { ...e.fields, Title: text('Title'), URL: text('URL'), Notes: text('Notes'), UserName: secrets.UserName ?? '', Password: secrets.Password ?? '' };
+  });
+}
 
 /** The strings where KeePassXC and KeePass2Android keep an entry's additional websites (as in keepassxc.ts). */
 const KEEPASS_MORE_URLS = /^(KP2A_URL(_\d+)?|URL_\d+)$/i;
@@ -685,15 +702,27 @@ function parseKeepassXml(data: Buffer, out: Out) {
   const top = kid(kid(file, 'Root'), 'Group');
   if (!top) throw new Error('This XML file is not a KeePass export.');
   const recycleId = kid(kid(file, 'Meta'), 'RecycleBinUUID')?.text.trim();
+  // Every entry first, the recycle bin's too: a reference may lead to any of them.
+  const entries = new Map<XNode, RefEntry>();
+  const collect = (g: XNode) => {
+    for (const e of kids(g, 'Entry')) {
+      const fields: Record<string, string> = {};
+      for (const st of kids(e, 'String')) fields[kid(st, 'Key')?.text ?? ''] = kid(st, 'Value')?.text ?? '';
+      entries.set(e, { id: Buffer.from(kid(e, 'UUID')?.text ?? '', 'base64').toString('hex'), fields });
+    }
+    for (const sub of kids(g, 'Group')) collect(sub);
+  };
+  collect(top);
+  const filled = keepassFields([...entries.values()], out);
+  const fieldsOf = new Map([...entries.keys()].map((e, i) => [e, filled[i]]));
   // The top group is the database itself: folders start below it.
   const walk = (g: XNode, path: string[]) => {
     for (const e of kids(g, 'Entry')) {
-      const s: Record<string, string> = {};
+      const s = fieldsOf.get(e)!();
       const hidden: NonNullable<Raw['hidden']> = [];
       for (const st of kids(e, 'String')) {
         const key = kid(st, 'Key')?.text ?? '';
         const val = kid(st, 'Value');
-        s[key] = val?.text ?? '';
         if (val?.attrs.ProtectInMemory === 'True' && !KEEPASS_KEYS.has(key)) hidden.push({ name: key, value: val.text });
       }
       out.add({

@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ItemMeta, ItemSecrets } from './onepass.ts';
 import { hostOf } from './onepass.ts';
+import { refReader } from './keepassrefs.ts';
 import { type Manager, decodeToken, findBin, firstErrorLine, runCli } from './pwmanagers.ts';
 
 export type KpxCred = { file: string; password: string; keyFile?: string };
@@ -128,10 +129,30 @@ export function totpOf(f: Record<string, string>): string | undefined {
   return `otpauth://totp/KeePass?secret=${encodeURIComponent(seed)}&period=${period}&digits=${digits}`;
 }
 
+/** The scope's entries with their references to other entries filled in. A reference sees the scope only, so it never
+ *  brings out a value of an entry outside it. `lost`: the username or password leads nowhere, or out of the scope. */
+function scoped(entries: KpxEntry[], scope: string): (KpxEntry & { lost: boolean })[] {
+  const mine = entries.filter((e) => inScope(e, scope));
+  const read = refReader(mine);
+  return mine.map((e) => {
+    const fields = { ...e.fields };
+    let lost = false;
+    for (const k of ['Title', 'URL', 'UserName', 'Password']) {
+      if (fields[k] === undefined) continue;
+      const v = read(e, k);
+      if (v !== null) fields[k] = v;
+      else if (k === 'UserName' || k === 'Password') {
+        delete fields[k];
+        lost = true;
+      }
+    }
+    return { ...e, fields, lost };
+  });
+}
+
 /** The scope's login entries (with a website), no secrets. */
 export function listOf(entries: KpxEntry[], scope: string): ItemMeta[] {
-  return entries
-    .filter((e) => inScope(e, scope))
+  return scoped(entries, scope)
     .map((e) => ({ e, hosts: hostsOf(e) }))
     .filter((x) => x.hosts.length)
     .map(({ e, hosts }) => ({ id: e.id, title: titleOf(e), hosts, ...(e.fields.UserName && e.fields.UserName.length < 200 ? { user: e.fields.UserName } : {}) }));
@@ -139,8 +160,9 @@ export function listOf(entries: KpxEntry[], scope: string): ItemMeta[] {
 
 /** One entry of the scope with its secrets. */
 export function itemOf(entries: KpxEntry[], scope: string, id: string): { meta: ItemMeta | null; secrets: ItemSecrets } {
-  const e = entries.find((x) => x.id === id.toLowerCase());
-  if (!e || !inScope(e, scope)) return { meta: null, secrets: {} };
+  const e = scoped(entries, scope).find((x) => x.id === id.toLowerCase());
+  if (!e) return { meta: null, secrets: {} };
+  if (e.lost) throw new Error('KeePassXC: this entry takes its username or password from another entry that is missing or outside the chosen group.');
   const otp = totpOf(e.fields);
   const f = e.fields;
   return { meta: { id: e.id, title: titleOf(e), hosts: hostsOf(e) }, secrets: { ...(f.UserName ? { username: f.UserName } : {}), ...(f.Password ? { password: f.Password } : {}), ...(otp ? { otp } : {}) } };

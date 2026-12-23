@@ -919,6 +919,7 @@ a vault is read differs:
 - Each Bitwarden read runs `bw` in a fresh private folder in `/dev/shm` (wiped after), the API key and password only
   in its environment (never argv), the server must be https. Each KeePass read decrypts the file once with
   `keepassxc-cli export -f xml`, the password on stdin; the recycle bin and entry history are never used.
+  A field that refers to another entry (`{REF:…}`) is read from it only inside the group; else the read fails with the reason.
 - Item vaults (one item per approval) and changes (`login_change`) stay 1Password only. Cards: Bitwarden yes,
   KeePassXC no.
 - Setup in the browser: Settings › Passwords and keys picks the manager (1Password, Bitwarden, KeePassXC) and takes a free vault's

@@ -344,7 +344,10 @@ export function register(router: Router) {
           let trashed: boolean | undefined;
           let trashNote: string | undefined;
           if (body.deleteAfter === true && typeof body.macPath === 'string') {
-            if (done.failed === 0 && done.added + done.updated > 0) {
+            if (r.lostRefs > 0) {
+              trashed = false;
+              trashNote = `${body.macPath} stays: ${r.lostRefs} of its logins came without a username or password (see the warnings). Delete it once they are in the vault.`;
+            } else if (done.failed === 0 && done.added + done.updated > 0) {
               const why = await trashMacFile(isMultiplayer() ? p : null, ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? 'passwords', body.macPath, body.mac).catch((e) => (e as Error).message);
               trashed = why === null;
               trashNote = why === null ? `${body.macPath} is in the Trash now.` : `${body.macPath} stays (${why}): delete it by hand.`;
@@ -354,7 +357,7 @@ export function register(router: Router) {
             }
           }
           const suggestions = splitSuggestionsOf(p, body.slug);
-          return json(res, 200, { ...done, skipped: r.skipped, format: r.format, ...(suggestions.length ? { suggestions } : {}), ...(trashed !== undefined ? { trashed, trashNote } : {}) });
+          return json(res, 200, { ...done, skipped: r.skipped, warnings: r.warnings, format: r.format, ...(suggestions.length ? { suggestions } : {}), ...(trashed !== undefined ? { trashed, trashNote } : {}) });
         }
         case 'copy': {
           const r = await copyConnected(p, body.from, body.to, body.sync === true);

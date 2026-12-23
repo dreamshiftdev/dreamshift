@@ -2,6 +2,7 @@
 paths:
   - "server/pwstore.ts"
   - "server/pwimport.ts"
+  - "server/keepassrefs.ts"
   - "server/pwsplit.ts"
   - "server/routes/passwords.ts"
   - "web/PasswordVaults.tsx"

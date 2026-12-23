@@ -213,6 +213,15 @@ test('KeePassXC: entries with their group path; recycle bin and history are neve
   assert.deepEqual(it.secrets, { username: 'bot', password: PASSWORD, otp: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP' });
   assert.deepEqual(kpx.itemOf(all, 'Agents', '1'.repeat(32)), { meta: null, secrets: {} });
   assert.equal(kpx.itemOf(all, 'Agents', '5'.repeat(32)).secrets.otp, 'otpauth://totp/KeePass?secret=JBSWY3DP&period=30&digits=8');
+  // A field reference gives the other entry's value, inside the scope only.
+  const refs = kpx.entriesOf(`${kxml(uuid(bin))}<Group><Name>Root</Name>${entry('1'.repeat(32), { Title: 'Private', UserName: 'me', Password: 'outside' })}<Group><Name>Agents</Name>
+    ${entry('3'.repeat(32), { Title: 'Main', UserName: 'bot', Password: PASSWORD })}
+    ${entry('5'.repeat(32), { Title: 'Clone', URL: 'https://clone.example.com', UserName: `{REF:U@I:${'3'.repeat(32)}}`, Password: `{REF:P@I:${'3'.repeat(32)}}` })}
+    ${entry('7'.repeat(32), { Title: 'Out', URL: 'https://out.example.com', UserName: 'x', Password: `{REF:P@I:${'1'.repeat(32)}}` })}</Group></Group></Root></KeePassFile>`);
+  assert.deepEqual(kpx.itemOf(refs, 'Agents', '5'.repeat(32)).secrets, { username: 'bot', password: PASSWORD });
+  assert.deepEqual(kpx.listOf(refs, 'Agents').map((m) => m.user), ['bot', 'x']);
+  assert.throws(() => kpx.itemOf(refs, 'Agents', '7'.repeat(32)), /outside the chosen group/);
+  assert.equal(kpx.itemOf(refs, '*', '7'.repeat(32)).secrets.password, 'outside');
   assert.throws(() => kpx.parseXml('<a><b></a>'), /well-formed/);
   assert.equal(kpx.parseXml('<a>&constructor;&toString;&amp;</a>').kids[0].text, '&constructor;&toString;&');
   assert.equal(kpx.parseXml('<a>&#xD800;&#55296;ok</a>').kids[0].text, 'ok');

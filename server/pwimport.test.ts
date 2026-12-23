@@ -488,6 +488,50 @@ line2 <raw>]]></Value></String>
   assert.equal(r.skipped, 1, 'the recycle bin entry (found by its UUID, any name)');
 });
 
+test('KeePass: a field reference becomes the value of the entry it names; one that leads nowhere is told, not saved', () => {
+  const hex = (n: number) => String(n).padStart(32, 'A');
+  const entry = (n: number, title: string, user: string, password: string, notes = '') => `<Entry><UUID>${Buffer.from(hex(n), 'hex').toString('base64')}</UUID>${Object.entries({ Title: title, UserName: user, Password: password, Notes: notes })
+    .map(([k, v]) => `<String><Key>${k}</Key><Value>${v}</Value></String>`).join('')}</Entry>`;
+  const file = (body: string) => buf(`<KeePassFile><Meta><RecycleBinUUID>bin</RecycleBinUUID></Meta><Root><Group><Name>DB</Name>${body}</Group></Root></KeePassFile>`);
+  const pairs = (r: ReturnType<typeof read>) => r.items.map((i) => [i.title, i.username, i.password]);
+
+  const xml = read('db.xml', file([
+    entry(1, 'Clone', `{REF:U@I:${hex(2)}}`, `{REF:P@I:${hex(2)}}`),
+    entry(2, 'Main', 'alice', 'fake-pw'),
+    entry(3, 'Chain', '{REF:U@T:Clone}', `{ref:p@i:${hex(1).toLowerCase()}}`),
+    entry(4, 'Part', 'x-{REF:U@T:Main}', `{REF:P@I:${hex(9)}}`),
+    `<Group><UUID>bin</UUID><Name>Bin</Name>${entry(9, 'Deleted', 'gone', 'fake-old')}</Group>`,
+  ].join('')), 'keepass-xml');
+  assert.deepEqual(pairs(xml), [['Clone', 'alice', 'fake-pw'], ['Main', 'alice', 'fake-pw'], ['Chain', 'alice', 'fake-pw'], ['Part', 'x-alice', 'fake-old']]);
+  assert.ok(!xml.warnings.some((w) => w.includes('another entry')));
+
+  // No such entry, and two that point at each other: no password, one warning. A note may show the text of a reference.
+  const lost = read('db.xml', file([
+    entry(1, 'Gone', 'bob', `{REF:P@I:${hex(7)}}`),
+    entry(2, 'A', 'a', '{REF:P@T:B}'),
+    entry(3, 'B', 'b', '{REF:P@T:A}'),
+    entry(4, 'Note', 'c', 'fake-pw', 'like {REF:P@T:Nobody}'),
+  ].join('')), 'keepass-xml');
+  assert.deepEqual(pairs(lost), [['Gone', 'bob', undefined], ['A', 'a', undefined], ['B', 'b', undefined], ['Note', 'c', 'fake-pw']]);
+  assert.equal(lost.items[3].notes, 'like {REF:P@T:Nobody}');
+  assert.deepEqual(lost.warnings, ['3 logins take their username or password from another entry that could not be found: add them by hand.']);
+
+  // References that double at every step end at the length limit.
+  const bomb = read('db.xml', file(Array.from({ length: 60 }, (_, n) => entry(n, `t${n}`, 'u', n ? `{REF:P@T:t${n - 1}}`.repeat(2) : 'fake')).join('')), 'keepass-xml');
+  assert.equal(bomb.items[1].password, 'fakefake');
+  assert.equal(bomb.items[59].password, undefined);
+
+  // A very long chain ends too, without filling the stack.
+  const chain = read('db.xml', file(Array.from({ length: 19_000 }, (_, n) => entry(n, `t${n}`, 'u', n < 18_999 ? `{REF:P@T:t${n + 1}}` : 'fake')).join('')), 'keepass-xml');
+  assert.equal(chain.items[18_999].password, 'fake');
+  assert.equal(chain.items[0].password, undefined);
+
+  // The CSV has no UUIDs: a reference by title still works, one by UUID is told.
+  const csv = read('db.csv', buf(`"Group","Title","Username","Password","URL","Notes"\n"Root","Main","alice","fake-pw","",""\n"Root","ByTitle","bob","{REF:P@T:Main}","",""\n"Root","ById","{REF:U@I:${hex(1)}}","{REF:P@I:${hex(1)}}","https://example.com","n"\n`), 'keepassxc-csv');
+  assert.deepEqual(pairs(csv), [['Main', 'alice', 'fake-pw'], ['ByTitle', 'bob', 'fake-pw'], ['ById', undefined, undefined]]);
+  assert.deepEqual(csv.warnings, ['1 login takes its username or password from another entry that could not be found: add it by hand, or export the database as XML.']);
+});
+
 test('KeePass XML: unknown and Object.prototype entity names stay literal', () => {
   const xml = `<KeePassFile><Root><Group><Name>DB</Name><Entry>
     <String><Key>Title</Key><Value>Safe &amp; &constructor;</Value></String>
