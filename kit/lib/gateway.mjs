@@ -1001,10 +1001,10 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
     const name = m[3]
     const c = store.connectors()[name]
     if (!c) return send(res, 404, rpcError(null, `no connector ${name} on the server`))
-    if (offForAgents(c)) return send(res, 200, rpcError(null, `${name} is turned off for agents (level "Never for agents"). Only the person can change that, in Dreamshift › Connectors.`))
     const chunks = []
     for await (const ch of req) chunks.push(ch)
     const body = Buffer.concat(chunks)
+    if (offForAgents(c)) return send(res, 200, rpcError(idOf(body), `${name} is turned off for agents (level "Never for agents"). Only the person can change that, in Dreamshift › Connectors.`))
     if (c.protected) return protectedCall(store, name, c, req, res, body, { locals, runCommand, streams })
     // "Asks you" (asksFirst): without an approval's headers (loopback only, from Dreamshift) only initialize, ping and
     // tools/list (the tool names, no data); with them the call runs as usual, with the key or sign-in the kit keeps.

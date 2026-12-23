@@ -859,6 +859,7 @@ test('a connector at "Never for agents": not listed, every call refused; setLeve
     const list = await (await fetch(`${base}/connectors`, { headers: { authorization: `Bearer ${TOKEN}` } })).json()
     assert.deepEqual(list.connectors, ['on'])
     const r = await (await post(`${base}/mcp/off`, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } })).json()
+    assert.equal(r.id, 1)
     assert.match(r.error.message, /turned off for agents/)
   } finally {
     await g.close()

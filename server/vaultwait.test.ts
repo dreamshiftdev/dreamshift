@@ -31,8 +31,21 @@ fs.mkdirSync(path.join(data, 'events'), { recursive: true });
 process.env.TASKDESK_DATA = data;
 process.env.HOME = dir;
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
-const mkPerson = (id: string, name: string) => ({ id, name, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: false, git: { name, email: `${id}@example.com` }, gateway: { port }, accountOrder: [], allowAgentWake: 'no' });
-fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [mkPerson('ann', 'Ann'), mkPerson('bob', 'Bob')] }));
+process.env.TASKDESK_KIT_HOME = path.join(dir, '.config', 'taskdesk');
+process.env.TASKDESK_KIT_SECRETS = 'file';
+const cidKit = path.join(dir, 'cid-kit');
+fs.mkdirSync(cidKit, { recursive: true });
+const writeCidSlack = (level: 'approval' | 'never') => fs.writeFileSync(path.join(cidKit, 'connectors.json'), JSON.stringify({ connectors: { slack: { type: 'http', url: `http://127.0.0.1:${port}/mcp`, level } } }));
+writeCidSlack('approval');
+fs.writeFileSync(path.join(cidKit, 'secrets.json'), JSON.stringify({ taskdesk: { TASKDESK_KIT_GATEWAY_TOKEN: 'cid-gateway-token' } }));
+const gwModule = '../kit/lib/gateway.mjs';
+const kitGw = (await import(gwModule)) as { serve: (opts: { hosts: string[]; port: number; single: { name: string; dir: string }; log: () => void }) => { servers: http.Server[]; close: () => Promise<void> } };
+const realGw = kitGw.serve({ hosts: ['127.0.0.1'], port: 0, single: { name: 'cid', dir: cidKit }, log: () => {} });
+await new Promise<void>((r) => (realGw.servers[0].listening ? r() : realGw.servers[0].once('listening', r)));
+const realGwPort = (realGw.servers[0].address() as { port: number }).port;
+after(() => realGw.close());
+const mkPerson = (id: string, name: string, gwPort = port) => ({ id, name, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: false, git: { name, email: `${id}@example.com` }, gateway: { port: gwPort }, accountOrder: [], allowAgentWake: 'no' });
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [mkPerson('ann', 'Ann'), mkPerson('bob', 'Bob'), mkPerson('cid', 'Cid', realGwPort)] }));
 
 const v = await import('./vault.ts');
 const { until } = await import('./testuntil.ts');
@@ -42,6 +55,7 @@ const { dreamshiftTools } = await import('./tools.ts');
 const { handleVaultMcp, askAhead, _gatewayKey } = await import('./vaultmcp.ts');
 _gatewayKey('ann', 'Bearer ann-gateway');
 _gatewayKey('bob', 'Bearer bob-gateway');
+_gatewayKey('cid', 'Bearer cid-gateway-token');
 v._reset();
 v.setKitAsk('ann', 'linear', true);
 
@@ -121,4 +135,21 @@ test('a phone-held account set to Never for agents tells a waiting call and an i
   assert.match(again.result!.content[0].text, /turned off for agents/);
   await until('the message for the phone-held request nobody waits for', () => told(later.id).some((t) => t.includes(`changed the level of ${acc.connector}`)), 5000);
   assert.deepEqual(told(waits.id), []);
+});
+
+test('a level change to Never for agents while a tool call waits returns the gateway text with the call id and no extra message', async () => {
+  writeCidSlack('approval');
+  v.setKitAsk('cid', 'slack', true);
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'opus', owner: 'cid' });
+  const ran = handleVaultMcp(t.id, 'slack', { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'create_issue', arguments: {} } }) as Promise<{ id?: unknown; error?: { message: string } }>;
+  await pending(t.id, 'cid');
+  writeCidSlack('never');
+  v.setKitAsk('cid', 'slack', false);
+  const r = await ran;
+  assert.equal(r.id, 7);
+  assert.match(r.error!.message, /turned off for agents/);
+  const again = (await handleVaultMcp(t.id, 'slack', { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'create_issue', arguments: {} } })) as { id?: unknown; error?: { message: string } };
+  assert.equal(again.id, 8);
+  assert.match(again.error!.message, /turned off for agents/);
+  assert.deepEqual(told(t.id), []);
 });
