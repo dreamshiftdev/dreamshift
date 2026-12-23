@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Task } from './api.ts';
-import { newInNeedsInput } from './notify.ts';
+import { newInNeedsInput, readNotifyPermission } from './notify.ts';
 
 const t = (id: string) => ({ id }) as Task;
 
@@ -12,6 +12,24 @@ test('only tasks that newly land in Needs input count; the first list is remembe
   assert.deepEqual(newInNeedsInput([t('c')]), []);
   // A task that left and comes back counts again.
   assert.deepEqual(newInNeedsInput([t('c'), t('a')]).map((x) => x.id), ['a']);
+});
+
+test('re-reading the browser permission updates App when notifications are allowed or blocked', () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const keys = ['Notification', 'window'];
+  const saved = Object.fromEntries(keys.map((k) => [k, g[k]]));
+  g.window = { isSecureContext: true };
+  try {
+    for (const [permission, state, expected] of [['granted', 'on', true], ['denied', 'off', false], ['default', 'ask', false]] as const) {
+      g.Notification = { permission };
+      const got: boolean[] = [];
+      assert.equal(readNotifyPermission((on) => got.push(on)), state);
+      assert.deepEqual(got, [expected]);
+    }
+  } finally {
+    for (const k of keys) if (saved[k] === undefined) delete g[k];
+    else g[k] = saved[k];
+  }
 });
 
 test('a chat that lands in Needs input because it was stopped is not announced, as server push.ts shouldNotify', () => {
