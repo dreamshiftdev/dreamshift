@@ -10,6 +10,11 @@ export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.
 export const STATUS_NAMES: Record<IssueStatus, string> = { backlog: 'Backlog', todo: 'To do', progress: 'Doing', review: 'To check', done: 'Done', canceled: "Won't do" };
+/** The next status in the To-dos page's order, wrapping around through all six (including Won't do). */
+export function nextStatus(status: IssueStatus): IssueStatus {
+  const i = ISSUE_STATUSES.indexOf(status);
+  return ISSUE_STATUSES[(i + 1) % ISSUE_STATUSES.length];
+}
 export const PRIORITY_NAMES = ['No priority', 'Urgent', 'High', 'Medium', 'Low'];
 
 /** The To-dos page's filter, ordering, grouping and display events (App.tsx ⌘K -> Issues.tsx). */

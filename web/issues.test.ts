@@ -258,6 +258,16 @@ test('a drop into a label column tags the label as it is written ("Bug"), not as
   assert.deepEqual(dropFields(rows[1], 'label', 'bug', 'design', 'design'), { labels: ['design'] }, 'Bug goes, whatever its case');
 });
 
+test('S cycles through every to-do status, including Won\'t do', async () => {
+  const { ISSUE_STATUSES, nextStatus } = await import('./issues.ts');
+  assert.deepEqual([...ISSUE_STATUSES], ['backlog', 'todo', 'progress', 'review', 'done', 'canceled']);
+  assert.equal(nextStatus('done'), 'canceled');
+  assert.equal(nextStatus('canceled'), 'backlog');
+  let s: (typeof ISSUE_STATUSES)[number] = ISSUE_STATUSES[0];
+  for (let i = 1; i <= ISSUE_STATUSES.length; i++) s = nextStatus(s);
+  assert.equal(s, ISSUE_STATUSES[0], 'wraps after six steps');
+});
+
 test('Manage tags checks the name the server will save before offering Undo', () => {
   const release = { name: 'Release notes' };
   const other = { name: 'Review' };

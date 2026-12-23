@@ -63,7 +63,7 @@ const store = {
 export { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY } from "./issues.ts";
 export { PriorityIcon } from "./PriorityIcon.tsx";
 import { PriorityIcon } from "./PriorityIcon.tsx";
-import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, blockState, byIdOf, waitsFor, type Blocking } from "./issues.ts";
+import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, blockState, byIdOf, nextStatus, waitsFor, type Blocking } from "./issues.ts";
 import { BlockedBy, WaitChip } from "./IssueBlockers.tsx";
 
 const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
@@ -707,7 +707,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         return t ? onOpenTask(t) : keyState.current.handOff(i);
       }
       if (s.simple && (k === "s" || k === "p")) return;
-      if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
+      if (k === "s") return take(), void edit(i, { status: nextStatus(i.status) });
       if (k === "p") return take(), void edit(i, { priority: (i.priority + 1) % 5 });
       if (k === "m") return take(), void edit(i, { assignee: me, ...(i.status === "backlog" ? { status: "todo" as const } : {}) });
       if (k === "Backspace" || k === "Delete") return take(), remove(i);
