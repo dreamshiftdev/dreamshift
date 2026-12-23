@@ -67,6 +67,16 @@ test('classifyItem and suggestProtected: cards, banking, and shopping only; ordi
   ]);
 });
 
+test('classifyItem: Spanish and French banks by name or site; ordinary logins stay out', () => {
+  const of = (title: string, host: string) => classifyItem({ id: '1', kind: 'login', title, hosts: [host] });
+  // By a word in the title, whatever the site.
+  for (const title of ['Banco Atlántida', 'Banque locale', 'Mi hipoteca', 'Impuestos', 'Impôts', 'Seguros']) assert.equal(of(title, 'example.org'), 'banking', title);
+  // By the site alone: a browser's export names a login after its host.
+  for (const host of ['www.bancosantander.es', 'www.bbva.mx', 'www.santander.com.mx', 'www.baccredomatic.com', 'mabanque.bnpparibas', 'www.credit-agricole.fr']) assert.equal(of(host, host), 'banking', host);
+  // A bank's name as a subdomain of another site is not that bank, and a word inside another is no match.
+  for (const [title, host] of [['Demo', 'bbva.example.org'], ['Bancomat', 'example.org'], ['Seguro', 'example.org'], ['Correo', 'correo.example.org']]) assert.equal(of(title, host), null, title);
+});
+
 test('moveItems moves selected items to a protected vault, preserves history, and removes them cleanly from the free vault', () => {
   const free = pw.createVault(P, { name: 'Imported', level: 'free' });
   const prot = pw.createVault(P, { name: 'Protected', level: 'approval' });

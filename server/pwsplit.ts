@@ -77,6 +77,7 @@ const BANKING_DOMAINS = [
   'bunq.com',
   'ubs.com',
   'credit-suisse.com',
+  'bnpparibas', // its own top-level domain (mabanque.bnpparibas)
   'elster.de',
   'irs.gov',
   'hmrc.gov.uk',
@@ -126,7 +127,31 @@ const SHOPPING_DOMAINS = [
 // Multi-TLD retail/bank brands matched by second-level label (e.g. amazon.de, amazon.co.uk, zalando.fr, mediamarkt.de).
 const SHOPPING_BRANDS = new Set(['amazon', 'zalando', 'mediamarkt', 'saturn', 'deliveroo', 'mercadolibre', 'mercadolivre', 'rakuten', 'flipkart']);
 
-const BANKING_TEXT = /\b(bank|banking|sparkasse|volksbank|raiffeisen|girokonto|broker|brokerage|credit\s*union|mortgage|hypothek|tax|taxes|steuer|finanzamt|insurance|versicherung|crypto|wallet|paypal|klarna|depot)\b/i;
+const BANKING_BRANDS = new Set([
+  'bbva',
+  'santander',
+  'bancosantander',
+  'caixabank',
+  'bancsabadell',
+  'bankinter',
+  'banorte',
+  'banamex',
+  'bancolombia',
+  'scotiabank',
+  'baccredomatic',
+  'bnpparibas',
+  'banquepopulaire',
+  'credit-agricole',
+  'creditmutuel',
+  'caisse-epargne',
+  'labanquepostale',
+  'societegenerale',
+  'boursobank',
+]);
+
+// English, German, Spanish and French, the app's languages.
+const BANKING_TEXT =
+  /\b(bank|banking|sparkasse|volksbank|raiffeisen|girokonto|broker|brokerage|credit\s*union|mortgage|hypothek|tax|taxes|steuer|finanzamt|insurance|versicherung|crypto|wallet|paypal|klarna|depot|banco|banca|hipoteca|impuestos|seguros|banque|hypoth[eè]que|imp[oô]ts|assurances?)\b/i;
 const SHOPPING_TEXT = /\b(shop|shopping|store|checkout|ecommerce|e-commerce|marketplace)\b/i;
 
 function matchesDomain(host: string, list: readonly string[]): boolean {
@@ -151,7 +176,7 @@ export function classifyItem(item: SplitCandidate): SplitCategory | null {
 
   const hosts = item.hosts ?? [];
   for (const h of hosts) {
-    if (matchesDomain(h, BANKING_DOMAINS)) return 'banking';
+    if (matchesDomain(h, BANKING_DOMAINS) || matchesBrand(h, BANKING_BRANDS)) return 'banking';
   }
   // A known shop's address before a word of the title: "Home Depot" is no German securities account (Depot).
   for (const h of hosts) {
