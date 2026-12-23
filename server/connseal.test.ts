@@ -334,6 +334,14 @@ test('a denial on the device denies the task request; closing the task request c
   for (const x of view) if (x.mint) for (const k of ['vault', 'item', 'name', 'box', 'keep']) assert.ok(k in x.mint, `every mint the phone gets has ${k}`);
 });
 
+test('a level change closes the key request without a denial', () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const g = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((a) => a.connector === 'gmail')!, reason: 'read mail' });
+  v.setKitAsk('ann', 'gmail', false);
+  v.setKitAsk('ann', 'gmail', true);
+  assert.equal(sl.getLoginGrant(g.linked!)!.state, 'expired');
+});
+
 test('the computer approves the same way; a rotated refresh token is sealed again on the device, in place, without history', async () => {
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   const g = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((a) => a.connector === 'gmail')!, reason: 'read mail' });

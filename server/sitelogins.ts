@@ -1714,6 +1714,13 @@ export function endTaskLogins(taskId: string): number {
   if (open.length) save();
   return open.length;
 }
+/** Closes one open request without a denial (e.g. a sealed connector's level changed while the request waited). */
+export function expireLogin(person: string, grantId: string): LoginGrant | undefined {
+  const g = getLoginGrant(grantId);
+  if (!g || g.person !== person) return undefined;
+  if (g.state === 'pending' || (g.state === 'approving' && !g.sentAt)) (finish(g, 'expired'), save());
+  return g;
+}
 export function endLogin(person: string, grantId: string, by: 'phone' | 'mac' | 'app' = 'phone'): LoginGrant {
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such access.');
