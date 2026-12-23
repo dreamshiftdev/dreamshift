@@ -22,6 +22,7 @@ const store = await import('./store.ts');
 const issues = await import('./issues.ts');
 const { callApi } = await import('./tools.ts');
 const { needsPerson } = await import('../web/view.ts');
+const { heldMessageOf } = await import('../web/takeover.ts');
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
 
 const agentOf = (p: string, taskId: string) => ({ person: p, actor: { kind: 'agent' as const, taskId, person: p } });
@@ -68,6 +69,16 @@ test('a handed-over Bot brings its done-card to-dos to the new owner', async () 
   assert.equal(issues.findIssue('bob', todo.id)?.assignee, 'bob');
   assert.ok(issues.myTodos('bob', { cards: true }).some((i) => i.id === todo.id), 'the new owner has it');
   assert.ok(!issues.myTodos('ann', { cards: true }).some((i) => i.id === todo.id), 'the old owner does not');
+});
+
+test("a teammate's message that waits for the old owner's OK waits for the new owner's after a handover", async () => {
+  const t = bot();
+  await callApi(ctx('cid'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'please also add the changelog' });
+  assert.ok(heldMessageOf(store.getEvents(t.id), 'ann'), 'the old owner has the card');
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  assert.ok(heldMessageOf(store.getEvents(t.id), 'bob'), 'the new owner has the card');
+  assert.ok(!heldMessageOf(store.getEvents(t.id), 'ann'), 'the old owner does not');
 });
 
 test('a folder the new owner does not have: their home', async () => {

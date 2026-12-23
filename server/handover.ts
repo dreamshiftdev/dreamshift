@@ -280,7 +280,12 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   moveCardTodos(task.id, from, to);
   syncOfferCard(task.id);
   // Open cards of a scheduled run point at its session: an answer goes to the task's new session instead.
-  for (const e of getEvents(task.id)) if (e.kind === 'ask' && e.freshSession) patchEvent(task.id, e.id, { freshSession: undefined });
+  for (const e of getEvents(task.id)) {
+    if (e.kind !== 'ask') continue;
+    if (e.freshSession) patchEvent(task.id, e.id, { freshSession: undefined });
+    // A teammate's message that waits for the owner's OK (teammatemsg.ts) waits for the new owner's now: it would run as them.
+    if (e.proposal?.kind === 'teammate' && !e.answered && !e.closed) patchEvent(task.id, e.id, { proposal: { ...e.proposal, to } });
+  }
   // What the old owner approved for it (logins, cards, protected connectors, SMS codes, the Mac guard) ends now, and
   // their open requests close.
   endTaskApprovals(task.id);
