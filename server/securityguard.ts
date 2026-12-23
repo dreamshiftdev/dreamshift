@@ -17,7 +17,7 @@ import path from 'node:path';
 import { SECURITY_DIR, SECURITY_STATUS, requestSecurity, securityDone, serverSecurity } from './serversecurity.ts';
 import { addEvent, createTask, getEvents, getTask, updateTask, type Task } from './store.ts';
 import type { Bot } from './bots.ts';
-import { getPerson } from './people.ts';
+import { getPerson, isMultiplayer } from './people.ts';
 import { botDataDirFor } from './botdatadir.ts';
 
 export const STATE_DIR = process.env.TASKDESK_SECURITY_STATE ?? path.dirname(SECURITY_STATUS);
@@ -477,10 +477,11 @@ export function guardOverview(dir = SECURITY_DIR, state = STATE_DIR, now = Date.
 // ---- The bot -----------------------------------------------------------------------------------------------------
 
 const botFile = (dir: string) => path.join(dir, 'bot.json');
+/** The bot's task, or null when there is none that can work: it acts as its owner's agent, so its owner must still be an admin. */
 export function botTaskId(dir = SECURITY_DIR): string | null {
   const r = readJson(botFile(dir)) as { taskId?: unknown } | null;
-  const id = typeof r?.taskId === 'string' ? r.taskId : null;
-  return id && getTask(id) ? id : null;
+  const task = typeof r?.taskId === 'string' ? getTask(r.taskId) : undefined;
+  return task && (!isMultiplayer() || getPerson(task.owner ?? '')?.admin) ? task.id : null;
 }
 
 export const BOT_JOB = 'Keeps this server safe: looks at what the hourly security scan found, judges what really matters here, fixes it through Server Security\'s allowed actions, and tells you only what needs you.';
