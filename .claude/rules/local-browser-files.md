@@ -40,6 +40,8 @@ Conditions in an Excel number format take precedence over the usual positive, ne
 
 A negative number keeps its minus sign in a conditional Excel format, both in a section picked by its condition (`-1500` with `[<999950]0.0,"K";0.0,,"M"` shows `-1.5K`) and in an unconditional one (`-5` with `[>=1000000]0.0,,"M";[>=1000]0.0,"K";0` shows `-5`). A section with its own `-` or parentheses gets no second sign, and one picked by a condition that only negative numbers meet (`[<0]0`) shows none, as in Excel. Test `server/docview.test.ts`.
 
+A negative section renders its minus where the format places it, including before or after a currency sign. Accounting parentheses enclose the formatted amount. Padding, fill, locale tags and exponent signs do not add a sign to the displayed value. Test `server/docview.test.ts`.
+
 Excel hour-only clock formats show just the hour. `h` shows `6` and `hh` shows `06` for a time in the sixth hour (`server/docview.test.ts`).
 
 Crossed-out text (`strike` on an Excel font or a PowerPoint run, `server/docview.ts`) shows crossed out, next to an underline when it has both. A cell's style counts, not formatting of single words in it. Test `server/docview.test.ts`.

@@ -414,10 +414,12 @@ function plainFixed(n: number, dec: number): string {
 
 /** The text a number format section shows before and after its number: quoted text (`"K"`, `" items"`), escaped
  *  characters, plain ones such as a space, and the currency sign where it stands, with a space beside it only if the
- *  format has one. Not what formatNumber writes itself (the minus and brackets of a negative section, %, the commas that
- *  scale), nor padding (`_x`), fill (`*x`), colours or locales. Nothing for a section without digits. The third is set
+ *  format has one. Not what formatNumber writes itself (%, the commas that
+ *  scale), nor padding (`_x`), fill (`*x`), colours or locales. Nothing for a section without digits. The currency position is set
  *  when the sign is not in these texts and formatNumber adds it: before or after the number. */
-function textAround(section: string, cur: string | undefined): [string, string, ('before' | 'after')?] {
+function textAround(section: string, cur: string | undefined, signedSection: boolean) {
+  let explicitSign = false;
+  let accountingParens = false;
   const parts: { text: string; digit?: boolean }[] = [];
   // Where the currency sign stands among the parts.
   let curAt = -1;
@@ -425,14 +427,15 @@ function textAround(section: string, cur: string | undefined): [string, string, 
     const ch = section[i]!;
     if (ch === '"') {
       const end = section.indexOf('"', i + 1);
-      if (end < 0) return ['', '', 'before'];
+      if (end < 0) return { before: '', after: '', currency: 'before', explicitSign, accountingParens };
       const text = section.slice(i + 1, end);
       if (curAt < 0 && text === cur) curAt = parts.length;
       parts.push({ text });
+      if (/^[-()]$/.test(text)) explicitSign = true;
       i = end;
     } else if (ch === '[') {
       const end = section.indexOf(']', i);
-      if (end < 0) return ['', '', 'before'];
+      if (end < 0) return { before: '', after: '', currency: 'before', explicitSign, accountingParens };
       if (cur && section.startsWith(`[$${cur}`, i)) {
         if (curAt < 0) curAt = parts.length;
         parts.push({ text: cur });
@@ -445,26 +448,33 @@ function textAround(section: string, cur: string | undefined): [string, string, 
         curAt = parts.length;
         parts.push({ text: cur });
       }
-    } else if (/^general/i.test(section.slice(i))) return ['', '', curAt < 0 ? 'after' : 'before'];
-    else if (ch === '0' || ch === '#' || ch === '?') parts.push({ text: '', digit: true });
+    } else if (/[Ee]/.test(ch) && /[+-]/.test(section[i + 1] ?? '')) {
+      i++; // The exponent and its sign are formatted with the mantissa.
+    } else if (/^general/i.test(section.slice(i))) {
+      parts.push({ text: '', digit: true });
+      i += 'General'.length - 1;
+    } else if (ch === '0' || ch === '#' || ch === '?') parts.push({ text: '', digit: true });
     else {
       const escaped = ch === '\\';
       const c = escaped ? (section[++i] ?? '') : ch;
       if (curAt < 0 && c === cur) curAt = parts.length;
-      // A + shows as it is ("+0.0%" is +5.2%); the minus and brackets of a negative section, %, the point, the
-      // thousands comma and E are written by formatNumber itself. An escaped one is text (0\% is 5%, like 0"%"),
-      // except the minus and brackets, which a negative section would get twice.
-      if (escaped ? !/[-()]/.test(c) : !/[-()%,.Ee]/.test(c)) parts.push({ text: c });
+      if (/[-()]/.test(c)) {
+        if (signedSection) {
+          explicitSign = true;
+          if (c === '-') parts.push({ text: c });
+          else if (c === '(') accountingParens = true;
+        }
+      } else if (escaped || !/[%,.Ee]/.test(c)) parts.push({ text: c });
     }
   }
   const first = parts.findIndex((x) => x.digit);
-  if (first < 0) return ['', '', 'before'];
+  if (first < 0) return { before: '', after: '', currency: 'before', explicitSign, accountingParens };
   const last = parts.findLastIndex((x) => x.digit);
   const join = (xs: typeof parts) => {
     const t = xs.map((x) => x.text).join('');
     return t.trim() ? t : '';
   };
-  return [join(parts.slice(0, first)), join(parts.slice(last + 1)), curAt > first && curAt < last ? 'after' : undefined];
+  return { before: join(parts.slice(0, first)), after: join(parts.slice(last + 1)), currency: curAt > first && curAt < last ? 'after' : undefined, explicitSign, accountingParens };
 }
 
 /** The text a format section shows without its number: quoted and escaped text, plain characters, the currency of
@@ -550,7 +560,7 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   // The section goes by how many there are, an empty one too: it shows nothing, so `0;-0;;@` (Microsoft's way to hide
   // zero values) hides a zero and `0;` a negative number.
   let pick = v < 0 && sec.length > 1 ? sec[1] : v === 0 && sec.length > 2 ? sec[2] : sec[0]!;
-  let negativeSection: string | undefined = sec[1];
+  let implicitMinus = sec.length === 1;
   let matched = false; // the section was picked by its own condition
   const firstMatches = numberFormatCondition(sec[0]!, v);
   const secondMatches = numberFormatCondition(sec[1] ?? '', v);
@@ -571,9 +581,8 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     pick = sec[index]!;
     // A negative number keeps its minus sign, as in Excel: -5 is -5 with `[<10]0;0`. A section picked by a condition that
     // only negative numbers meet (`[<0]0`) shows it without one.
-    const barePick = pick.replace(BRACKETS, '');
     const onlyNegative = matched && !numberFormatCondition(pick, 0) && !numberFormatCondition(pick, -v);
-    negativeSection = onlyNegative || /[(-]/.test(barePick) ? barePick : undefined;
+    implicitMinus = !onlyNegative;
   }
   const unquoted = pick.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(BRACKETS, '');
   if (/^general$/i.test(unquoted.trim())) return general();
@@ -673,12 +682,11 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   if (pct) s += '%';
   // In a section picked by its condition a number that rounds to zero has no minus: -30 is 0.0K with `[<999950]0.0,"K"`.
   const zero = matched && !/[1-9]/.test(s);
-  const [before, after, sign] = textAround(pick, cur);
+  const { before, after, currency, explicitSign, accountingParens } = textAround(pick, cur, v < 0 && (sec.length > 1 || firstMatches !== undefined));
   s = before + s + after;
-  if (cur && sign && !(before + after).includes(cur)) s = sign === 'before' ? cur + s : `${s} ${cur}`;
-  const neg = v < 0 && !negativeSection && !zero;
-  const paren = v < 0 && negativeSection && /\(/.test(negativeSection);
-  return paren ? `(${s})` : neg || (v < 0 && negativeSection && !paren && /-/.test(negativeSection)) ? `-${s}` : s;
+  if (cur && currency && !(before + after).includes(cur)) s = currency === 'before' ? cur + s : `${s} ${cur}`;
+  if (accountingParens) return `(${s})`;
+  return v < 0 && implicitMinus && !explicitSign && !zero ? `-${s}` : s;
 }
 
 type XfStyle = { fmt?: string; css: string; date?: boolean; align?: string; wrap?: boolean };

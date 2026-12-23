@@ -182,6 +182,12 @@ test('number formats: text around the number stays (1.2K, 3 items, USD 1,234), s
   assert.equal(formatNumber(1234.5, '#,##0.00\\ "€"'), '1,234.50 €');
   assert.equal(formatNumber(-1234.5, '"$"#,##0.00;\\("$"#,##0.00\\)'), '($1,234.50)');
   assert.equal(formatNumber(1234.5, '_("$"* #,##0.00_)'), '$1,234.50');
+  assert.equal(formatNumber(-1234.5, '_("$"* #,##0.00_);_("$"* -#,##0.00_)'), '$-1,234.50', 'padding _( does not wrap a minus section in parentheses');
+  assert.equal(formatNumber(-1234.5, '0;-"$"#,##0.00'), '-$1,234.50');
+  assert.equal(formatNumber(-5, '0;0-'), '5-');
+  assert.equal(formatNumber(-5, '[<10]"-"0;0'), '-5');
+  assert.equal(formatNumber(-12.5, '#,##0.00 [$€-407];[Red]#,##0.00 [$€-407]'), '12.50 €', 'locale tag [$€-407] does not add a minus to an unsigned negative section');
+  assert.equal(formatNumber(-5, '0;-0" (deficit)"'), '-5 (deficit)', 'quoted parentheses stay in the suffix without dropping the minus');
   assert.equal(formatNumber(-1234, '#,##0;[Red]\\-#,##0'), '-1,234');
   assert.equal(formatNumber(1234, '#,##0 ;(#,##0)'), '1,234');
   assert.equal(formatNumber(0.25, '0.0%'), '25.0%');
