@@ -414,6 +414,10 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     const g = f.groups.find((x) => x.id === i.group);
     log(i, by, g ? `moved it to ${g.name}` : 'took it out of its group');
   }
+  // One line for the plain fields, so syncCardTodos sees a card to-do someone worked on (a new one has its "made it").
+  const none = (v: unknown) => (v == null || v === '' || (Array.isArray(v) && !v.length) ? null : v);
+  const edited = ([['text', 'title'], ['notes', 'notes'], ['due', 'due date'], ['remind', 'reminders']] as const).filter(([k]) => k in set && JSON.stringify(none(set[k])) !== JSON.stringify(none(i[k]))).map(([, name]) => name);
+  if (edited.length && by !== 'taskdesk' && f.issues.includes(i)) log(i, by, `changed the ${edited.join(', ')}`);
   if (set.text !== undefined && set.text !== i.text) i.text = set.text;
   if ('status' in set && set.status && set.status !== i.status) {
     log(i, by, `set the status to ${STATUS_NAME[set.status]}`);
