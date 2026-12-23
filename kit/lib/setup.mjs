@@ -143,7 +143,13 @@ export async function setup({ profiles, profileDirs, strict, focus, awake, usage
   console.log('\nDone. New Claude Code sessions have the connectors. Check with: taskdesk doctor')
 }
 
-function linkSkills(profiles, extra = new Map()) {
+/** A link in ~/.claude/skills the person made: it leads to a skill that is no profile's. One that leads nowhere is not. */
+function ownSkillLink(link) {
+  const target = path.resolve(path.dirname(link), fs.readlinkSync(link))
+  return fs.existsSync(target) && !fs.existsSync(path.join(target, '..', '..', 'profile.json'))
+}
+
+export function linkSkills(profiles, extra = new Map()) {
   fs.mkdirSync(SKILLS, { recursive: true })
   const wanted = new Map(extra)
   for (const p of profiles) {
@@ -168,6 +174,10 @@ function linkSkills(profiles, extra = new Map()) {
     const st = fs.lstatSync(link, { throwIfNoEntry: false })
     if (st && !st.isSymbolicLink()) {
       console.log(`  ! ${s}: ~/.claude/skills/${s} exists and is not a link, left alone`)
+      continue
+    }
+    if (st && !extra.has(s) && ownSkillLink(link)) {
+      console.log(`  ! ${s}: ~/.claude/skills/${s} links to a skill of your own, left alone`)
       continue
     }
     if (st) fs.unlinkSync(link)
