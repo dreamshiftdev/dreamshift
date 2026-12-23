@@ -64,12 +64,13 @@ export function moveUpTarget(order: string[], current: string, fits: (id: string
 }
 
 /**
- * A subscription: a plan paid by the month, not per use. Claude (its accounts), Antigravity (a Google sign-in) and
- * Codex signed in with a ChatGPT plan (no API key, no own endpoint), and an ACP agent whose sign-in is a plan (Grok
- * Build with SuperGrok: its spec has `plan`) when it has no API key. `hasKey`: the provider has an API key.
+ * A subscription: a plan paid by the month, not per use. Claude (its accounts), Antigravity signed in with Google (no
+ * API key) and Codex signed in with a ChatGPT plan (no API key, no own endpoint), and an ACP agent whose sign-in is a
+ * plan (Grok Build with SuperGrok: its spec has `plan`) when it has no API key. `hasKey`: the provider has an API key.
  */
 export function isSubscription(p: { kind: Kind; baseUrl?: string; agent?: string }, hasKey: boolean): boolean {
-  if (p.kind === 'claude' || p.kind === 'antigravity') return true;
+  if (p.kind === 'claude') return true;
+  if (p.kind === 'antigravity') return !hasKey;
   if (p.kind === 'codex') return !hasKey && !p.baseUrl;
   if (p.kind === 'acp') return !hasKey && !!agentSpec(p.agent)?.plan;
   return false;

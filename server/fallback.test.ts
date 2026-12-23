@@ -84,6 +84,7 @@ test('LimitBook: per person and provider, until the time, and clearable', () => 
 test('isSubscription: Claude, Antigravity and Codex on a plan; never pay per use or local models', () => {
   assert.equal(isSubscription({ kind: 'claude' }, false), true);
   assert.equal(isSubscription({ kind: 'antigravity' }, false), true);
+  assert.equal(isSubscription({ kind: 'antigravity' }, true), false, 'a Gemini API key is billed per use');
   assert.equal(isSubscription({ kind: 'codex' }, false), true);
   assert.equal(isSubscription({ kind: 'codex' }, true), false);
   assert.equal(isSubscription({ kind: 'codex', baseUrl: 'https://example.com' }, false), false);
