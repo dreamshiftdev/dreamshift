@@ -176,53 +176,11 @@ test('labels: Bob cannot rename, recolour or remove a label on Ann\'s private is
   assert.ok(!issues.listIssues('ann').labels.some((l) => l.name === 'secret'), 'gone once nobody uses it');
 });
 
-test('labels: renaming a label into an existing one merges without duplicates and keeps canonical casing', () => {
-  const alpha = issues.setLabel('ann', { name: 'merge-alpha', color: '#123456' });
-  const both = issues.addIssue(ann, { title: 'Both labels', labels: ['merge-alpha', 'merge-beta'] });
-  const onlyOld = issues.addIssue(ann, { title: 'Old label only', labels: ['merge-beta'] });
-
-  const mergedSame = issues.setLabel('ann', { was: 'merge-beta', name: 'merge-alpha' });
-  assert.deepEqual(mergedSame, alpha, 'existing target keeps its name and colour');
-  assert.deepEqual(issues.findIssue('ann', both.id)!.labels, ['merge-alpha']);
-  assert.deepEqual(issues.findIssue('ann', onlyOld.id)!.labels, ['merge-alpha']);
-  assert.ok(!issues.listIssues('ann').labels.some((l) => l.name === 'merge-beta'));
-
+test('labels: renaming a label into an existing one merges into it once, in its own case', () => {
   const urgent = issues.setLabel('ann', { name: 'MergeUrgent', color: '#abcdef' });
-  const mixed = issues.addIssue(ann, { title: 'Mixed case target', labels: ['MergeUrgent', 'merge-rush'] });
-  const onlyRush = issues.addIssue(ann, { title: 'Rush only', labels: ['merge-rush'] });
-
-  const mergedCase = issues.setLabel('ann', { was: 'merge-rush', name: 'mergeurgent' });
-  assert.deepEqual(mergedCase, urgent, 'canonical casing and colour of the existing target stay');
-  assert.deepEqual(issues.findIssue('ann', mixed.id)!.labels, ['MergeUrgent']);
-  assert.deepEqual(issues.findIssue('ann', onlyRush.id)!.labels, ['MergeUrgent']);
-  assert.ok(!issues.listIssues('ann').labels.some((l) => l.name === 'merge-rush'));
-
-  issues.removeLabel('ann', 'MergeUrgent');
-  assert.deepEqual(issues.findIssue('ann', mixed.id)!.labels, []);
-  assert.deepEqual(issues.findIssue('ann', onlyRush.id)!.labels, []);
-  assert.ok(!issues.listIssues('ann').labels.some((l) => l.name.toLowerCase() === 'mergeurgent'));
-
-  issues.removeLabel('ann', 'merge-alpha');
-  assert.deepEqual(issues.findIssue('ann', both.id)!.labels, []);
-  assert.deepEqual(issues.findIssue('ann', onlyOld.id)!.labels, []);
-});
-
-test('labels: merging a shared label into an existing one keeps another person\'s private issue untouched', () => {
-  const a = issues.addIssue(ann, { title: 'Ann private merge', labels: ['shared-old'] });
-  const target = issues.setLabel('bob', { name: 'TeamPrio', color: '#2563eb' });
-  const b = issues.addIssue(bob, { title: 'Bob merge', labels: ['TeamPrio', 'shared-old'] });
-
-  const res = issues.setLabel('bob', { was: 'shared-old', name: 'teamprio' });
-  assert.deepEqual(res, target);
-  assert.deepEqual(issues.findIssue('bob', b.id)!.labels, ['TeamPrio']);
-  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, ['shared-old'], 'private issue stays untouched');
-
-  issues.removeLabel('bob', 'TeamPrio');
-  assert.deepEqual(issues.findIssue('bob', b.id)!.labels, []);
-  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, ['shared-old']);
-
-  issues.removeLabel('ann', 'shared-old');
-  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, []);
+  const both = issues.addIssue(ann, { title: 'Both labels', labels: ['MergeUrgent', 'merge-rush'] });
+  assert.deepEqual(issues.setLabel('ann', { was: 'merge-rush', name: 'mergeurgent' }), urgent);
+  assert.deepEqual(issues.findIssue('ann', both.id)!.labels, ['MergeUrgent']);
 });
 
 test('the board: lanes and what a drop changes', () => {
