@@ -78,3 +78,10 @@ test("isQuotable: a question on a card shows in the card, not as a quotable mess
   assert.equal(isQuotable(q, new Set()), false);
   assert.equal(isQuotable({ ...q, queued: true }, new Set()), true);
 });
+
+test("a pick-only message has no excerpt to quote (its internal browser pick block stays out)", () => {
+  const pick = "Elements picked in the local browser (each one's screenshot is the image named):\n- [image #1]: button #save in page: http://localhost:3000";
+  assert.equal(excerptOf(pick), "");
+  assert.equal(isQuotable({ id: "u1", kind: "user", by: "person", text: pick }, new Set()), false);
+  assert.equal(excerptOf(`Bigger please\n\n${pick}`), "Bigger please");
+});

@@ -1466,8 +1466,11 @@ export const canRewind = (task: Task, e: ChatEvent): e is UserEv =>
   isPersonMsg(e) && !e.hidden && !e.queued && !e.local && isMine(task) &&
   (!!e.uuid || (!!task.provider && task.provider !== "claude") || (!!e.codexPosition?.turnId && e.codexPosition.threadId === task.sessionId));
 
-/** The text of a person's message without the attachment list. */
-const bodyOf = (text: string) => splitPicks(splitAttachments(text).body).body || text;
+/** The text of a person's message without the attachment list or browser pick block. */
+const bodyOf = (text: string) => {
+  const { body, picks } = splitPicks(splitAttachments(text).body);
+  return body || (picks.length ? "" : text);
+};
 const short = (text: string, n = 70) => {
   const one = bodyOf(text).replace(/\s+/g, " ").trim();
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
