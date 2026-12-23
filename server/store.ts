@@ -959,7 +959,7 @@ export function copyEvents(fromTask: string, toTask: string, beforeId: string) {
   const target = storedEvents(toTask);
   let lines = '';
   for (const ev of end < 0 ? list : list.slice(0, end)) {
-    const { uuid: _u, parentUuid: _p, sessionId: _s, queued: _q, sendingNow: _n, ...rest } = ev as ChatEvent & SessionRef;
+    const { uuid: _u, parentUuid: _p, sessionId: _s, queued: _q, sendingNow: _n, mac: _m, ...rest } = ev as ChatEvent & SessionRef & { mac?: unknown };
     const copy = { ...rest, id: randomUUID().slice(0, 12) } as ChatEvent;
     target.push(copy);
     noteEvent(toTask, copy);
