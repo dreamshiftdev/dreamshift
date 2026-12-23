@@ -89,10 +89,23 @@ function find(list, which) {
   return hits[0][0]
 }
 
+/** What `--pr` takes: 42, #42 or a pull request link (which also names its repository). Anything else is refused. */
+export function parsePr(v) {
+  const t = String(v).trim()
+  const m = /^#?(\d+)$/.exec(t) ?? /^https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/i.exec(t)
+  const pr = m && Number(m[2] ?? m[1])
+  if (!pr) throw new Error(`--pr takes a pull request number (42 or #42) or its link (https://github.com/owner/name/pull/42), not "${t}"`)
+  return m[2] ? { pr, repo: m[1] } : { pr }
+}
+
 const item = (title, o) => {
   const it = { title }
   for (const k of ['note', 'where', 'url', 'repo']) if (o[k]) it[k] = o[k]
-  if (o.pr) it.pr = Number(o.pr)
+  if (o.pr) {
+    const { pr, repo } = parsePr(o.pr)
+    it.pr = pr
+    if (repo && !it.repo) it.repo = repo
+  }
   if (o.section === 'inProgress') it.since = new Date().toISOString()
   return Object.keys(it).length === 1 && o.section === 'notes' ? title : it
 }
