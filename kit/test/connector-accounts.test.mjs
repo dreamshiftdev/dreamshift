@@ -94,5 +94,4 @@ test('rename by account: the name and the account follow, the keys stay as they 
   // A pasted address: its service is the name without its account.
   assert.equal(serviceOf('docs-a', { source: 'url', account: 'a' }), 'docs')
   assert.equal(serviceOf('weather-2', { source: 'registry' }), 'weather-2')
-  assert.equal(serviceOf('brave_search.local', { source: 'url' }), 'brave-search-local')
 })

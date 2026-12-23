@@ -338,8 +338,7 @@ function renameGatewayLogin(from, to) {
 /** The service part of a connector's name: its recipe, else the name without its account (linear-acme → linear). */
 export function serviceOf(name, c) {
   if (c?.recipe) return c.recipe
-  const base = c?.account && name.endsWith(`-${c.account}`) ? name.slice(0, -(c.account.length + 1)) : name
-  return slug(base) || base
+  return c?.account && name.endsWith(`-${c.account}`) ? name.slice(0, -(c.account.length + 1)) : name
 }
 
 /** `taskdesk rename <name> --account <short name>`: the name another account of its service gets (linear → linear-acme);
