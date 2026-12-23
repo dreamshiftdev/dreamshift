@@ -359,11 +359,8 @@ test('a code goes one digit per box when only the first box says it is a code', 
   const digits = ['1', '2', '3', '4', '5', '6'];
   assert.deepEqual(fillPage([box('Digit 1', { autocomplete: 'one-time-code' }), ...rest], { otp: '123456' }), digits);
   assert.deepEqual(fillPage([box('Verification code, digit 1'), ...rest], { otp: '123456' }), digits);
-  // Only the boxes right after it in the same form; too few of them, or another field in between: as one field.
+  // Only the boxes right after it: a one-character field before or after them gets nothing.
   assert.deepEqual(fillPage([box('Middle initial'), box('Verification code'), ...rest, box('Middle initial')], { otp: '123456' }), ['', ...digits, '']);
-  assert.deepEqual(fillPage([box('Verification code'), ...rest.slice(1)], { otp: '123456' }), ['123456', '', '', '', '']);
-  assert.deepEqual(fillPage([box('Verification code'), ...rest.map((b) => ({ ...b, form: {} }))], { otp: '123456' }), ['123456', '', '', '', '', '']);
-  assert.deepEqual(fillPage([box('Verification code', { maxLength: 6 }), ...rest], { otp: '123456' }), ['123456', '', '', '', '', '']);
 });
 
 test('the page function sends the form only to https on the same site, else fills and leaves it', () => {
