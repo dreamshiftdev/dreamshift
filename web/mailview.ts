@@ -229,10 +229,11 @@ export function replyRecipients(from: string, to: string | undefined, cc: string
   return { to: sender.map(fmt).join(", "), cc: others.map(fmt).join(", ") };
 }
 
-/** CSS with its remote url()s swapped for the proxied ones (`via`), others emptied. */
+/** CSS with its remote url()s swapped for the proxied ones (`via`), others emptied. In quotes an address may hold
+ *  brackets, spaces and the other quote (imageLinks in server/mailimg.ts finds the same ones). */
 export function proxyCss(css: string, via: (u: string) => string | null): string {
-  return css.replace(/url\(\s*(["']?)\s*(https?:[^)"'\s]+?)\s*\1\s*\)/gi, (_, _q: string, u: string) => {
-    const p = via(u);
+  return css.replace(/url\(\s*(?:"\s*(https?:[^"\n]+)"|'\s*(https?:[^'\n]+)'|(https?:[^)"'\s]+))\s*\)/gi, (_, dq?: string, sq?: string, bare?: string) => {
+    const p = via((dq ?? sq ?? bare)!.trim());
     return p ? `url("${p}")` : "none";
   });
 }

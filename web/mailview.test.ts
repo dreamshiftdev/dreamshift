@@ -221,6 +221,15 @@ test("proxyCss: remote url()s through Dreamshift, unknown ones emptied; matchLab
   assert.deepEqual(matchLabels(accented, "muller kun").map((l) => l.id), ["m"]);
 });
 
+test("proxyCss: a quoted image address may hold brackets, spaces and the other quote", () => {
+  const via = (u: string) => `/p?${encodeURIComponent(u)}`;
+  for (const [q, u] of [['"', "https://example.com/a(1).png"], ["'", "https://example.com/a (1).png"], ['"', "https://example.com/o'b.png"]]) {
+    assert.equal(proxyCss(`div{background:url( ${q}${u}${q} ) no-repeat}`, via), `div{background:url("${via(u)}") no-repeat}`, u);
+  }
+  // Two in one rule stay two.
+  assert.equal(proxyCss(`a{background:url("https://example.com/a.png"),url("https://example.com/b.png")}`, via), `a{background:url("${via("https://example.com/a.png")}"),url("${via("https://example.com/b.png")}")}`);
+});
+
 test("plain-text mail folds the standard signature separator with CRLF line endings", () => {
   assert.deepEqual(trimText("Hello\r\n\r\nHere are the notes.\r\n-- \r\nExample Team\r\n"), {
     body: "Hello\n\nHere are the notes.",

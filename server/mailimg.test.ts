@@ -138,3 +138,9 @@ test('serveMailImage: at most 6 fetches per person at once; a browser that goes 
   assert.equal(proxyLoad().active, 0);
 });
 
+test('imageLinks: a quoted CSS url() may hold brackets, spaces and the other quote', () => {
+  const html = `<div style="background:url(&quot;https://example.com/a(1).png&quot;)"></div>
+    <div style="background:url('https://example.com/b (2).png')"></div>
+    <style>.h{background:url("https://example.com/o'c.png"),url("https://example.com/d.png")}</style>`;
+  assert.deepEqual(Object.keys(imageLinks(null, html)).sort(), ['https://example.com/a(1).png', 'https://example.com/b (2).png', 'https://example.com/d.png', "https://example.com/o'c.png"]);
+});
