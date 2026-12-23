@@ -64,6 +64,9 @@ test('only the person whose to-do it is can let an agent start it when ready; re
   const w = issues.addIssue({ person: 'bob' }, { text: 'Hand over', assignee: 'bob', group: team.id, blockedBy: [blk.key] });
   issues.updateIssue(me, w.key, { assignee: 'ann', agentWhenReady: true });
   assert.equal(issues.findIssue('ann', w.key)?.agentWhenReady, true);
+  // A teammate fixing the title without changing who the to-do belongs to keeps agentWhenReady armed.
+  issues.updateIssue({ person: 'bob' }, w.key, { text: 'Hand over (edited)' });
+  assert.equal(issues.findIssue('ann', w.key)?.agentWhenReady, true);
   issues.updateIssue(me, w.key, { assignee: 'bob' });
   assert.equal(issues.findIssue('ann', w.key)?.agentWhenReady, undefined);
   issues.updateIssue(me, w.key, { assignee: 'ann', agentWhenReady: true });

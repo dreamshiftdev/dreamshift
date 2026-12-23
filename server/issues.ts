@@ -366,7 +366,7 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>, was?: Issu
     // It starts a chat in its person's name: only that person (or their agent) may ask for it.
     if (body.agentWhenReady === true && owner !== me) return { error: 'Only the person whose to-do it is can let an agent start it when ready.', set };
     set.agentWhenReady = body.agentWhenReady === true || undefined;
-  } else if (was?.agentWhenReady && (owner !== me || owner !== remindsWhom(was))) {
+  } else if (was?.agentWhenReady && owner !== remindsWhom(was)) {
     set.agentWhenReady = undefined;
   }
   if ('order' in body && Number.isFinite(Number(body.order))) set.order = Number(body.order);
