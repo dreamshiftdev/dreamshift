@@ -486,6 +486,23 @@ export function agentTodoRefusal(me: string, before: Pick<Issue, 'assignee'> | u
   return null;
 }
 
+/** Why an agent's change of a group or a label is refused: it would change a to-do of someone whose `agentTodos` is off
+ *  (the same rule as agentTodoRefusal, for every issue it changes). A group's change or removal reaches all its issues; a
+ *  label's rename (`was`) or removal the issues the caller sees. Making a group or a label, or a label's colour, changes
+ *  no to-do. */
+export function agentGroupLabelRefusal(person: string | null, what: { group: string } | { label: string }, offFor: (person: string) => boolean): string | null {
+  const f = load();
+  const me = meOf(person);
+  const touched = 'group' in what
+    ? f.issues.filter((i) => i.group === what.group)
+    : f.issues.filter((i) => sees(f, me, i) && i.labels.some((x) => x.toLowerCase() === what.label.toLowerCase()));
+  for (const i of touched) {
+    const refused = agentTodoRefusal(me, i, undefined, offFor);
+    if (refused) return refused;
+  }
+  return null;
+}
+
 /** Who acts, for the activity: the person, or 'agent' when an agent's call. */
 export type Actor = { person: string | null; agent?: boolean };
 const byOf = (a: Actor) => (a.agent ? 'agent' : meOf(a.person));

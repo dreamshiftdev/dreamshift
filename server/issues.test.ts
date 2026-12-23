@@ -592,6 +592,27 @@ test('agentTodos: an agent that assigns a to-do by display name meets that perso
   }
 });
 
+test('agentTodos: off also covers the groups and labels of the person\'s to-dos; a backlog group stays the agent\'s', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { saveSettings } = await import('./settings.ts');
+  saveSettings({ agentTodos: 'off' }, 'ann');
+  const task = store.createTask({ prompt: 'tidy groups', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const ctx = { person: 'ann', actor: { kind: 'agent' as const, taskId: task.id, person: 'ann' }, via: task.id };
+  const home = issues.addGroup('ann', { name: 'Home chores' });
+  const mine = issues.addIssue(ann, { title: 'Call the plumber', group: home.id, labels: ['house'] });
+  const backlog = issues.addGroup('ann', { name: 'Refactors' });
+  issues.addIssue(ann, { title: 'Split the router', group: backlog.id, assignee: null });
+  try {
+    assert.equal((await callApi(ctx, 'DELETE', `/api/issues/groups/${home.id}`)).status, 403);
+    assert.equal((await callApi(ctx, 'POST', '/api/issues/labels', { name: 'misc', was: 'house' })).status, 403);
+    assert.equal((await callApi(ctx, 'DELETE', '/api/issues/labels/house')).status, 403);
+    assert.deepEqual([issues.findIssue('ann', mine.id)!.group, issues.findIssue('ann', mine.id)!.labels], [home.id, ['house']]);
+    assert.equal((await callApi(ctx, 'POST', `/api/issues/groups/${backlog.id}`, { name: 'Cleanups' })).status, 200);
+  } finally {
+    saveSettings({ agentTodos: 'ask' }, 'ann');
+  }
+});
+
 test('failed writes roll back the in-memory cache and keep Undo retryable', (t) => {
   const file = path.join(data, 'issues.json');
   const origRename = fs.renameSync;
