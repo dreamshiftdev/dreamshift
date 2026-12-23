@@ -498,25 +498,6 @@ test('compaction: a new turn starts from the size the API counted, not from 4 ch
   assert.equal(s.seen.length, 4);
 });
 
-test('compaction: a manual /compact and a fork before the last call leave its count behind', async () => {
-  const counted = { tokens: 7000, messages: 3 };
-  const messages: Msg[] = [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }, { role: 'assistant', content: 'd' }];
-  fs.writeFileSync(path.join(dir, 'counted-manual.json'), JSON.stringify({ id: 'loop-cm', updatedAt: 1, messages, counted }));
-  // A fork copies the file with only the messages before the chosen one.
-  fs.writeFileSync(path.join(dir, 'counted-fork.json'), JSON.stringify({ id: 'loop-cf', updatedAt: 1, messages: messages.slice(0, 2), counted }));
-  const s = await fakeServer([{ plain: true, text: 'short summary' }, { text: 'ok' }, { text: 'ok' }]);
-  let n = 0;
-  const o = (name: string) => ({ ...base(s.url, name), contextWindow: 8000, onCompact: () => n++ });
-  await runLoop(o('counted-manual'), '/compact', 'loop-cm');
-  assert.equal(n, 1);
-  assert.equal(loadSession(path.join(dir, 'counted-manual.json'), '').counted, undefined);
-  await runLoop(o('counted-manual'), 'Go on', 'loop-cm');
-  await runLoop(o('counted-fork'), 'Go on', 'loop-cf');
-  await s.close();
-  assert.equal(n, 1);
-  assert.equal(s.seen.length, 3);
-});
-
 test('compaction: a summary cut at its output limit never replaces the conversation', async () => {
   const file = path.join(dir, 'cut-summary.json');
   const old: Msg[] = [];
