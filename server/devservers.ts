@@ -154,7 +154,8 @@ export function devShare(task: Pick<Task, 'id' | 'owner'>, name: string, port: n
 
 // ---- the registry ----------------------------------------------------------------------------------------------------
 
-export type DevEntry = { taskId: string; name: string; unit: string; pid?: number; port?: number; url: string | null; root: string; startedAt: number };
+/** `pidStart`: which process had that pid (`pidStart` below); an entry from before it, or without one, goes by the pid. */
+export type DevEntry = { taskId: string; name: string; unit: string; pid?: number; pidStart?: string; port?: number; url: string | null; root: string; startedAt: number };
 const FILE = () => path.join(DATA_DIR, 'devservers.json');
 const LOGS = () => path.join(DATA_DIR, 'devservers');
 
@@ -269,8 +270,32 @@ const pidAlive = (pid?: number) => {
   }
 };
 
+/** When a process started, in words that stay the same while it lives and that no later process with its pid gets:
+ *  on Linux the boot and the clock ticks since it, elsewhere `ps` (its Linux time can move by a second). Null when it
+ *  is gone. */
+async function pidStart(pid: number): Promise<string | null> {
+  if (process.platform === 'linux') {
+    try {
+      const ticks = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1)!.split(' ')[19];
+      return `${fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()} ${ticks}`;
+    } catch {
+      return null;
+    }
+  }
+  return new Promise((resolve) => {
+    execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, timeout: 5000 }, (err, out) => resolve(err ? null : out.trim() || null));
+  });
+}
+
+/** Whether the entry's pid went to another process since (the registry outlives a restart of the computer). A first
+ *  process that is only gone is no other one: the rest of its group may still run. */
+async function pidReused(e: DevEntry): Promise<boolean> {
+  const now = e.pid && e.pidStart ? await pidStart(e.pid) : null;
+  return now !== null && now !== e.pidStart;
+}
+
 async function running(e: DevEntry): Promise<boolean> {
-  return e.pid ? pidAlive(e.pid) : unitActive(e.unit);
+  return e.pid ? pidAlive(e.pid) && !(await pidReused(e)) : unitActive(e.unit);
 }
 
 /** Signals a dev server's whole process group (0 only asks); false when nothing of it is left. */
@@ -284,7 +309,9 @@ const signalGroup = (pid: number, sig: NodeJS.Signals | 0) => {
 };
 
 async function stopEntry(e: DevEntry) {
-  if (e.pid) {
+  if (await pidReused(e)) {
+    // Another program has the pid now: the server is gone already, and nothing may be ended.
+  } else if (e.pid) {
     // The group, not its first process: a wrapper (npm, a script) can be gone while the server it started still
     // holds the port. After SIGKILL a moment too, so a restart finds the port free.
     for (const [sig, tries] of [['SIGTERM', 50], ['SIGKILL', 10]] as const) {
@@ -425,6 +452,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       if (spawnError) return { ok: false, name, url, port: port ?? null, error: 'The server could not be started.', log: spawnError.message };
       child.unref();
       entry.pid = child.pid;
+      entry.pidStart = (child.pid && (await pidStart(child.pid))) || undefined;
     }
     put(entry);
     if (!port) return { ok: true, name, url, port: null };
