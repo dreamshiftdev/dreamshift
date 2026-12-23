@@ -264,7 +264,7 @@ test('one heavy job per chat leaves the other two slots free for other chats', {
     assert.match(blocked.err, /this chat already has a heavy job/);
     jobs.push(run('aaaaaaaa', 'echo resumed', 12));
     await until('second job waiting', () => heavyWaits(heavyMarks(), 3).get('aaaaaaaa')?.inUse === 1);
-    jobs.push(run('bbbbbbbb', hold), run('cccccccc', hold));
+    jobs.push(run('b2b2b2b2', hold), run('cccccccc', hold));
     await until('three chats running', () => heavyMarks().filter((m) => m.kind === 'run').length === 3);
     assert.equal((await run('dddddddd', 'echo unexpected')).code, 75);
   } finally {
@@ -374,6 +374,43 @@ test('heavy-env (BASH_ENV): a heavy bash -c waits for a slot, keeps its exit cod
   const nested = await sh("vitest() { bash -c 'jest() { echo inner; }; jest'; }; vitest run", engineEnv('ffffffff'));
   assert.equal(nested.out.trim(), 'inner');
   assert.deepEqual(heavyMarks(), [], 'markers are gone afterwards');
+});
+
+// `exec` skips Bash's EXIT trap and a SIGKILL skips everything: the shell is gone without a release, while a child in its
+// own session still has both locks open.
+for (const [how, end] of [
+  ['replaces its shell with exec', 'exec /bin/true'],
+  ['is killed with its process group', 'kill -KILL 0'],
+])
+  test(`heavy-env: a background child keeps neither the slot nor the chat when the command ${how}`, { skip: !hasFlock }, async () => {
+    const pidFile = path.join(dir, `child-${end.split(' ')[0]}`);
+    // Its own group: `kill 0` ends this command and not the test runner.
+    const cmd = `tsc() { :; }; tsc --noEmit && { setsid sh -c 'echo $$ >"${pidFile}"; exec sleep 30' </dev/null >/dev/null 2>&1 & while [ ! -s "${pidFile}" ]; do sleep 0.05; done; ${end}; }`;
+    const first = spawn('bash', ['--norc', '-c', cmd], { detached: true, stdio: 'ignore', env: { ...process.env, ...engineEnv('jjjjjjjj', '1') } });
+    await new Promise((r) => first.on('close', r));
+    const bg = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert.ok(Number.isInteger(bg) && bg > 1);
+    try {
+      const next = await sh('tsc() { echo next; }; tsc --noEmit', { ...engineEnv('jjjjjjjj', '1'), TASKDESK_HEAVY_WAIT: '8' });
+      assert.equal(next.code, 0, next.err);
+      assert.equal(next.out.trim(), 'next');
+      process.kill(bg, 0); // the child still ran the whole time
+      assert.ok(!fs.existsSync(path.join(process.env.TASKDESK_HEAVY_DIR!, `run.${first.pid}`)), 'its marker is gone');
+    } finally {
+      process.kill(bg);
+    }
+  });
+
+test('slot script: a plain `exit` in the command frees the slot and the chat', { skip: !hasFlock }, async () => {
+  const run = (cmd: string) => sh(wrapHeavy(cmd, 1, 8, SCRIPT), { TASKDESK_TASK: 'llllllll' });
+  assert.equal((await run('exit 3')).code, 3);
+  assert.equal((await run('echo next')).out.trim(), 'next');
+});
+
+test('slot script: a bare `wait` in the command does not wait for the lock watcher', { skip: !hasFlock }, async () => {
+  const r = await sh(wrapHeavy('sleep 0.2 & wait; echo "done $(jobs -p | wc -l)"', 1, 5, SCRIPT), { TASKDESK_TASK: 'kkkkkkkk' });
+  assert.equal(r.out.trim(), 'done 0');
+  assert.ok(r.ms < 5000, `took ${r.ms} ms`);
 });
 
 test("heavy-env: Codex's shell snapshot and the wrapper around each command take no slot; slots 0 is off", { skip: !hasFlock }, async () => {

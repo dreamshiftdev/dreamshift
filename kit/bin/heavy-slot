@@ -7,7 +7,8 @@
 #
 # Dreamshift's Bash hook (server/heavy.ts) writes that around a heavy command by itself; an agent never types it.
 # A slot is an flock on <dir>/slot.<n>. td_heavy_release unlocks it even if a background process inherited the
-# descriptor. If the shell exits without releasing it, the lock lasts until the last copy closes.
+# descriptor. A shell that ends without releasing it (`exec` skips the EXIT trap, a SIGKILL everything) is covered by
+# td_heavy_watch, a small process outside the command that unlocks it once the shell's pid is gone.
 # While the shell waits it writes wait.<pid>, while it holds a slot run.<pid> (one line: task, since, label),
 # so Dreamshift can show "Waiting for a heavy-job slot".
 # Several people's Linux users share the folder, so nothing here may follow a file another user planted: the folder
@@ -24,6 +25,30 @@ td_heavy_label=${3:-heavy command}
 td_heavy_dir=${TASKDESK_HEAVY_DIR:-/run/lock/taskdesk-heavy}
 td_heavy_fd=
 td_heavy_task_fd=
+td_heavy_watcher=
+
+# Unlocks for a shell that is gone without td_heavy_release. The lock belongs to the open file, not to a process, so
+# this copy of the descriptor frees it whoever else still has one. In its own session (a kill of the command's process
+# group leaves it alone), not a job of the shell (a bare `wait` in the command does not wait for it), and with no output
+# of the command open. `exec` keeps the pid, so a program that replaced the shell keeps the slot until it ends.
+# The command starts only once it runs in its session: $(...) reads until it has written its pid and closed the pipe.
+# It holds a copy itself, so after a plain `exit` in the command the slot stays taken until its next look (0.1 s).
+# The loop is for a tail without --pid; /proc because `kill -0` also fails for another user's program (sudo).
+td_heavy_watch() {
+  command -v setsid >/dev/null 2>&1 || return 0
+  # shellcheck disable=SC2016
+  td_heavy_watcher=$(
+    setsid sh -c '
+      echo "$$"
+      exec >/dev/null
+      tail --pid="$1" -s 0.1 -f /dev/null
+      while kill -0 "$1" 2>/dev/null || [ -e "/proc/$1" ]; do sleep 1; done
+      rm -f "$2/run.$1"
+      flock -u "$3"
+      [ -z "$4" ] || flock -u "$4"
+    ' heavy-slot-watch "$$" "$td_heavy_dir" "$td_heavy_fd" "$td_heavy_task_fd" </dev/null 2>/dev/null &
+  )
+}
 
 td_heavy_release() {
   # A background process can inherit the descriptor. Closing our copy alone would leave the slot locked.
@@ -37,6 +62,8 @@ td_heavy_release() {
     exec {td_heavy_task_fd}<&-
     td_heavy_task_fd=
   fi
+  if [ -n "$td_heavy_watcher" ]; then kill "$td_heavy_watcher" 2>/dev/null || true; fi
+  td_heavy_watcher=
   rm -f "$td_heavy_dir/run.$$" "$td_heavy_dir/wait.$$" 2>/dev/null
   return 0
 }
@@ -112,6 +139,7 @@ td_heavy_acquire() {
   fi
   if td_heavy_try; then
     td_heavy_mark run
+    td_heavy_watch
     return 0
   fi
   local start=$SECONDS
@@ -129,6 +157,7 @@ td_heavy_acquire() {
     if td_heavy_try; then
       rm -f "$td_heavy_dir/wait.$$" 2>/dev/null
       td_heavy_mark run
+      td_heavy_watch
       echo "Dreamshift: got a heavy-job slot after $((SECONDS - start))s." >&2
       return 0
     fi
