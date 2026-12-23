@@ -335,6 +335,13 @@ export function bodyOf(payload) {
 
 const QUOTE_HEAD = /^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/
 
+/** Quoted "> " lines from `from` on, and after them a line of the person's own. */
+const answersBelow = (lines, from) => {
+  const rest = lines.slice(from).filter(x => x.trim())
+  const q = rest.findIndex(x => /^\s*>/.test(x))
+  return q === 0 && rest.slice(q).some(x => !/^\s*>/.test(x))
+}
+
 /** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", the same header in other languages by its
  * shape, "> " lines, Outlook's "From:" block in any language by its shape). */
 export function stripQuoted(text) {
@@ -342,7 +349,11 @@ export function stripQuoted(text) {
   const out = []
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
-    if (QUOTE_HEAD.test(l)) break
+    if (QUOTE_HEAD.test(l)) {
+      // Answers written between the quoted lines ("> Which day?" / "Friday.") stay: only the header goes then.
+      if (answersBelow(lines, i + 1)) continue
+      break
+    }
     // Gmail wraps its plain text at about 76 characters, so a long "On … Jane Weber <jane@…>" ends on the next line
     // ("wrote:"). Only with an address in it: "On second thought," then "I wrote:" is the person's own text. And not
     // when the next line is itself quoted ("> wrote:"): that line goes, and the one before it stays.

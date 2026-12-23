@@ -33,6 +33,11 @@ test('parseAddress and stripQuoted', () => {
   assert.equal(s.stripQuoted('a\n> quoted\nb'), 'a\nb')
 })
 
+test('stripQuoted: answers between the quoted lines stay (#6219)', () => {
+  assert.equal(s.stripQuoted('See below.\nOn Mon, 14 Dec 2026, Jane <jane@example.com> wrote:\n> Which day?\nFriday.\n> What time?\n10 am.'), 'See below.\nFriday.\n10 am.')
+  assert.equal(s.stripQuoted('Passt.\nAm 14.12.2026 um 10:00 schrieb Jane <j@example.com>:\n> Welcher Tag?\nFreitag.'), 'Passt.\nFreitag.')
+})
+
 test('stripQuoted: a quote line that Gmail wrapped onto two lines goes with the quote', () => {
   assert.equal(s.stripQuoted('Thanks, that works for me.\n\nOn Tue, Nov 18, 2026 at 10:15 AM Jane Weber <jane.weber@example.com>\nwrote:\n\n> Does Thursday work?'), 'Thanks, that works for me.')
   assert.equal(s.stripQuoted('Passt.\n\nAm Di., 18. Nov. 2026 um 10:15 Uhr schrieb Jane Weber <\njane.weber@example.com>:\n\n> Geht Donnerstag?'), 'Passt.')
