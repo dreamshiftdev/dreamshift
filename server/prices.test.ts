@@ -31,10 +31,13 @@ test('parses OpenRouter: $/M, cache prices, overrides; no batch variants, no fre
 
 test('a row model finds its list entry: Claude Code ids, dated ids, OpenRouter ids and variants', () => {
   assert.ok(candidates('claude-opus-5-5').includes('anthropic/claude-opus-5.5'));
+  assert.ok(candidates('anthropic/claude-opus-5-5').includes('anthropic/claude-opus-5.5'));
   assert.ok(candidates('claude-haiku-4-5-20251001').includes('anthropic/claude-haiku-4.5'));
+  assert.ok(candidates('anthropic/claude-haiku-4-5-20251001').includes('anthropic/claude-haiku-4.5'));
   assert.deepEqual(candidates('moonshotai/kimi-k3.1-pro:nitro'), ['moonshotai/kimi-k3.1-pro']);
   const l = parseOpenRouter(sample);
   close(priceIn(l, 'claude-opus-5-5')!.o, 20);
+  close(priceIn(l, 'anthropic/claude-opus-5-5')!.cr, 0.2);
   close(priceIn(l, 'moonshotai/kimi-k3.1-pro')!.i, 0.253);
   close(priceIn(l, 'kimi-k3.1-pro')!.i, 0.253);
   close(priceIn(l, ' kimi-k3.1-pro[1m] ')!.i, 0.253);
@@ -57,8 +60,12 @@ test('long prompts: the override price from its threshold on', () => {
 
 test('without a list: built-in Claude prices, nothing for other models', () => {
   close(priceIn(null, 'claude-fable-5-2')!.o, 40);
+  close(priceIn(null, 'anthropic/claude-fable-5.2')!.o, 40);
   close(priceIn(null, 'Claude-Opus-5-5')!.o, 20);
+  close(priceIn(null, 'anthropic/claude-opus-5.5')!.o, 20);
   close(priceIn(null, 'claude-sonnet-5-5')!.cr, 0.1);
+  close(priceIn(null, 'anthropic/claude-sonnet-5.5')!.cr, 0.1);
+  close(priceIn(null, 'anthropic/claude-haiku-5.5')!.i, 0.1);
   assert.equal(priceIn(null, 'deepseek/deepseek-v4-pro'), null);
 });
 
