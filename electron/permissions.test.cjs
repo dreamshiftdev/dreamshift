@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { describe, paneUrl, KINDS, statusFor, wantsFnHelper } = require('./permissions.cjs');
+const { describe, paneUrl, KINDS, statusFor, wantsFnHelper, denyPermissions } = require('./permissions.cjs');
 
 test('each permission has its own System Settings pane', () => {
   for (const k of KINDS) assert.match(paneUrl(k), /^x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_/);
