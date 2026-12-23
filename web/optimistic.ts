@@ -7,7 +7,7 @@ import { clip } from "./imagerefs.ts";
 import { afterPrevious } from "./sendorder.ts";
 import { isMultiplayer, myId } from "./team.ts";
 import { isLost, settle, type PendingMsg, type SendState } from "./unsent.ts";
-import { AUTO_RESEND_MS, resendNow, stillKept } from "./outbox.ts";
+import { AUTO_RESEND_MS, newerWent, overtakenBy, resendNow, stillKept, type OrderMsg } from "./outbox.ts";
 
 export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "remindThen" | "busy" | "title" | "workflow" | "archivedAt" | "bot">> & { deleted?: true };
 type Local = { patch: TaskPatch; at: number; seq: number };
@@ -170,13 +170,14 @@ type LocalPatch = { patch: Record<string, unknown>; base: string; at: number; se
 // `key`: the send's Idempotency-Key, made once: Retry sends the same, so a send that did arrive is not done twice.
 // `firstAt`: when it was first sent (the outbox sends it again by itself for a day, outbox.ts). `autoAt`: its last
 // automatic try. `req`: the request as it went out, for a message kept across a reload (the outbox, below).
-type LocalMsg = PendingMsg & { call: (key: string) => Promise<unknown>; key: string; firstAt: number; autoAt?: number; req?: KeptRequest };
+// `overtaken`: a message pressed after it went through, so only the person's Retry sends it (outbox.ts `newerWent`).
+type LocalMsg = PendingMsg & { call: (key: string) => Promise<unknown>; key: string; firstAt: number; autoAt?: number; req?: KeptRequest; overtaken?: true };
 type LocalChat = { msgs: LocalMsg[]; patches: Record<string, LocalPatch> };
 
 // ---- The outbox (docs/mesh.md "The outbox", outbox.ts): messages without an answer stay on this device ----
 
 /** One kept message in local storage: enough to show it again and to send the same request with the same key. */
-export type StoredMsg = { taskId: string; ev: Extract<ChatEvent, { kind: "user" }>; key: string; req: KeptRequest; firstAt: number; after: number };
+export type StoredMsg = { taskId: string; ev: Extract<ChatEvent, { kind: "user" }>; key: string; req: KeptRequest; firstAt: number; after: number; overtaken?: true };
 const OUTBOX_KEY = "outbox:v1";
 const OUTBOX_DAYS = 7;
 function readOutbox(): StoredMsg[] {
@@ -217,6 +218,7 @@ export function restoreOutbox(list: StoredMsg[]): Record<string, LocalChat> {
       key: m.key,
       firstAt: m.firstAt,
       req: m.req,
+      ...(m.overtaken ? { overtaken: true as const } : {}),
     });
   }
   return out;
@@ -231,10 +233,14 @@ export function outboxOf(local: Record<string, LocalChat>): StoredMsg[] {
       const req = m.req ?? keptRequest(m.key);
       if (!req) continue;
       const { local: _l, sendState: _s, ...ev } = m.ev as typeof m.ev & { sendState?: unknown };
-      out.push({ taskId, ev, key: m.key, req, firstAt: m.firstAt, after: m.after ?? -1 });
+      out.push({ taskId, ev, key: m.key, req, firstAt: m.firstAt, after: m.after ?? -1, ...(m.overtaken ? { overtaken: true as const } : {}) });
     }
   return out;
 }
+const orderMsg = (m: LocalMsg): OrderMsg => ({ pressed: m.firstAt, state: m.state, overtaken: m.overtaken });
+/** A message pressed at `went` went through: the ones pressed before it that did not are overtaken (outbox.ts). */
+const overtake = (msgs: LocalMsg[], went: number): LocalMsg[] =>
+  msgs.map((m) => (!m.overtaken && overtakenBy(orderMsg(m), went) ? { ...m, overtaken: true as const } : m));
 
 /** Thrown by `send` when the message stays in the chat as "Not sent" (with Retry): the caller keeps no draft of it. */
 export class KeptUnsent extends Error {
@@ -252,7 +258,7 @@ export function withLocal(evs: ChatEvent[], l: { msgs: PendingMsg[]; patches: Re
       })
     : evs;
   return l.msgs.length
-    ? [...patched, ...l.msgs.map((m) => ({ ...m.ev, sendState: m.state, ...(m.state === "failed" && "firstAt" in m && Date.now() - (m.firstAt as number) <= AUTO_RESEND_MS ? { resendsLater: true as const } : {}) }))]
+    ? [...patched, ...l.msgs.map((m) => ({ ...m.ev, sendState: m.state, ...(m.state !== "failed" ? {} : "overtaken" in m && m.overtaken ? { overtaken: true as const } : "firstAt" in m && Date.now() - (m.firstAt as number) <= AUTO_RESEND_MS ? { resendsLater: true as const } : {}) }))]
     : patched;
 }
 
@@ -293,10 +299,12 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       const now = Date.now();
       for (const [id, l] of Object.entries(all)) {
         const evs = chatOf(id) ?? [];
-        const msgs = settle(l.msgs, evs, now, synced[id] ?? null, !isViewOnly()) as LocalMsg[];
+        let msgs = settle(l.msgs, evs, now, synced[id] ?? null, !isViewOnly()) as LocalMsg[];
         if (msgs.length !== l.msgs.length) {
           const left = new Set(msgs.map((m) => m.key));
-          for (const m of l.msgs) if (!left.has(m.key)) forgetKept(m.key);
+          const went = l.msgs.filter((m) => !left.has(m.key));
+          for (const m of went) forgetKept(m.key);
+          msgs = overtake(msgs, Math.max(...went.map((m) => m.firstAt)));
         }
         const patches = Object.fromEntries(
           Object.entries(l.patches).filter(([evId, p]) => {
@@ -418,11 +426,13 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
     }
   }, []);
 
-  const setState = (taskId: string, id: string, state: SendState) =>
+  const setState = (taskId: string, id: string, state: SendState, more?: Partial<LocalMsg>) =>
     setLocal((all) => {
       const l = all[taskId];
-      if (!l?.msgs.some((m) => m.ev.id === id)) return all;
-      return { ...all, [taskId]: { ...l, msgs: l.msgs.map((m) => (m.ev.id === id ? { ...m, state, at: Date.now() } : m)) } };
+      const it = l?.msgs.find((m) => m.ev.id === id);
+      if (!it) return all;
+      const msgs = l.msgs.map((m) => (m.ev.id === id ? { ...m, state, at: Date.now(), ...more } : m));
+      return { ...all, [taskId]: { ...l, msgs: state === "sent" ? overtake(msgs, it.firstAt) : msgs } };
     });
   const drop = (taskId: string, id: string) =>
     setLocal((all) => {
@@ -496,7 +506,8 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       if (isViewOnly()) throw new Error(VIEW_ONLY);
       const m = localRef.current[taskId]?.msgs.find((x) => x.ev.id === id);
       if (!m || m.state !== "failed") return;
-      setState(taskId, id, "sending");
+      // The person sends it now, after the newer one: from here on it goes like any other.
+      setState(taskId, id, "sending", { overtaken: undefined });
       await attempt(taskId, id, m.call, m.key);
     },
     [attempt],
@@ -524,6 +535,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       for (const m of failed) {
         if (m.after !== undefined && !left.has(m)) continue;
         // `m.at` is when it became "Not sent": one that failed on this very connection waits for the next one.
+        if (newerWent(orderMsg(m), l.msgs.map(orderMsg))) continue;
         if (!resendNow({ at: m.firstAt, state: m.state }, { now, online: true, loadedSince, triedSince: Math.max(tried.current.get(m.key) ?? 0, m.at) >= onlineSince })) continue;
         tried.current.set(m.key, now);
         setState(taskId, m.ev.id, "sending");

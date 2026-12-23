@@ -764,5 +764,6 @@ export const DE_CHAT: Record<string, string> = {
   "Type it in the reply box": "Schreib es ins Eingabefeld",
   "Field {n} of {of}": "Feld {n} von {of}",
   "Sends when you are back online": "Wird gesendet, sobald du wieder online bist",
+  "Waits for Retry: you wrote again since": "Wartet auf „Nochmal“: Du hast seitdem wieder geschrieben",
   "It did not reach the server (the connection dropped or Dreamshift restarted). It goes out by itself once the connection is back; Retry sends it now.": "Es hat den Server nicht erreicht (die Verbindung brach ab oder Dreamshift startete neu). Es geht von selbst raus, sobald die Verbindung wieder da ist; „Nochmal“ schickt es jetzt.",
 };

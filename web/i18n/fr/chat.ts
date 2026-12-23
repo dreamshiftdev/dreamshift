@@ -695,5 +695,6 @@ export const FR_CHAT: Record<string, string> = {
   "Type it in the reply box": "Écrivez-le dans le champ de saisie",
   "Field {n} of {of}": "Champ {n} sur {of}",
   "Sends when you are back online": "Envoyé dès que vous êtes de nouveau en ligne",
+  "Waits for Retry: you wrote again since": "En attente de « Réessayer » : vous avez réécrit depuis",
   "It did not reach the server (the connection dropped or Dreamshift restarted). It goes out by itself once the connection is back; Retry sends it now.": "Il n’a pas atteint le serveur (la connexion a été coupée ou Dreamshift a redémarré). Il part tout seul dès que la connexion revient ; Réessayer l’envoie maintenant.",
 };
