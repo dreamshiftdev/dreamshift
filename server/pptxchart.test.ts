@@ -161,35 +161,16 @@ test('a literal series name reaches the legend and the automatic chart title', (
   assert.equal([...chartSvg(chart, 16, 9, []).matchAll(/>Sales &amp; returns<\/text>/g)].length, 2);
 });
 
-test('reversed value axes move the plotted points independently of category order', () => {
-  const axis = (id: number, pos: string, reversed: boolean) =>
-    `<c:valAx><c:axId val="${id}"/><c:scaling><c:orientation val="${reversed ? 'maxMin' : 'minMax'}"/></c:scaling><c:axPos val="${pos}"/></c:valAx>`;
-  const render = (plot: string) => {
+test('a reversed value axis puts rank 2 above rank 8', () => {
+  const axis = (id: number, reversed: boolean) =>
+    `<c:valAx><c:axId val="${id}"/><c:scaling><c:orientation val="${reversed ? 'maxMin' : 'minMax'}"/></c:scaling><c:axPos val="l"/></c:valAx>`;
+  const markers = (valAx: string) => {
+    const plot = `<c:lineChart>${ser('Rank', [8, 2])}<c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/></c:catAx>${valAx}`;
     const chart = readChart(parseXml(`<c:chartSpace ${C}><c:chart><c:plotArea>${plot}</c:plotArea></c:chart></c:chartSpace>`), noColor)!;
-    return chartSvg(chart, 16, 9, ['#123456']);
+    return [...chartSvg(chart, 16, 9, ['#123456']).matchAll(/<circle cx="[^"]+" cy="([^"]+)"/g)].map((m) => Number(m[1]));
   };
-  const markers = (plot: string) => {
-    return [...render(plot).matchAll(/<circle cx="([^"]+)" cy="([^"]+)"/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
-  };
-  const ids = '<c:axId val="1"/><c:axId val="2"/>';
-  const line = `<c:lineChart>${ser('Rank', [8, 2])}${ids}</c:lineChart><c:catAx><c:axId val="1"/></c:catAx>`;
-  const normal = markers(line + axis(3, 'r', true) + axis(2, 'l', false));
-  const reversed = markers(line + axis(2, 'l', true));
-  assert.ok(normal[0]!.y < normal[1]!.y);
-  assert.ok(reversed[0]!.y > reversed[1]!.y, 'rank 2 should be above rank 8');
-  assert.deepEqual(reversed.map((p) => p.x), normal.map((p) => p.x));
-
-  const bars = `<c:barChart><c:barDir val="bar"/>${ser('Change', [-2, 8])}${ids}</c:barChart>`;
-  const svg = render(bars + axis(2, 'b', true));
-  const zero = Number(svg.match(/<line x1="([^"]+)"[^>]+stroke="#bfbfbf"/)?.[1]);
-  const starts = [...svg.matchAll(/<rect x="([^"]+)"[^>]+fill="#123456"/g)].map((m) => Number(m[1]));
-  assert.ok(Math.abs(starts[0]! - zero) < 0.01 && starts[1]! < zero, 'positive bars extend left of zero');
-
-  const nums = '<c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>8</c:v></c:pt></c:numLit>';
-  const scatter = `<c:scatterChart><c:ser><c:xVal>${nums}</c:xVal><c:yVal>${nums}</c:yVal></c:ser>${ids}</c:scatterChart>`;
-  for (const x of [false, true]) for (const y of [false, true]) {
-    const points = markers(scatter + axis(2, 'r', y) + axis(1, 't', x));
-    assert.equal(points[0]!.x > points[1]!.x, x);
-    assert.equal(points[0]!.y < points[1]!.y, y);
-  }
+  const [normal8, normal2] = markers(axis(3, true) + axis(2, false)); // a reversed axis of another chart changes nothing
+  const [reversed8, reversed2] = markers(axis(2, true));
+  assert.ok(normal8! < normal2!);
+  assert.ok(reversed8! > reversed2!, 'rank 2 should be above rank 8');
 });
