@@ -207,42 +207,43 @@ function dropBlocks(s, opener, nested = false) {
     from = o.index + 1
     if (!closes) {
       closes = new Map()
-      for (const c of s.matchAll(/<\/(\w+)>/g)) {
-        const k = c[1].toLowerCase()
-        if (!closes.has(k)) closes.set(k, [])
-        closes.get(k).push(c.index)
-      }
-    }
-    if (nested && !match) {
-      // Each close matches the last open tag of its name still open: one stack per name, one pass.
-      match = new Map()
-      const open = new Map()
-      let gt = -1
-      for (const t of s.matchAll(/<(\/?)(\w+)(>?)/g)) {
-        const k = t[2].toLowerCase()
-        if (!t[1]) {
-          const e = t.index + t[0].length
-          if (!t[3] && gt < e && (gt = s.indexOf('>', e)) < 0) break
-          if (!t[3] && s[gt - 1] === '/') continue
-          if (!open.has(k)) open.set(k, [])
-          open.get(k).push(t.index)
-        } else if (t[3] && open.get(k)?.length) match.set(open.get(k).pop(), t.index)
+      if (nested) {
+        match = new Map()
+        const open = new Map()
+        for (const tag of htmlTags(s)) {
+          if (!tag.closing) {
+            if (tag.self) continue
+            if (!open.has(tag.name)) open.set(tag.name, [])
+            open.get(tag.name).push(tag.index)
+          } else {
+            if (!closes.has(tag.name)) closes.set(tag.name, [])
+            closes.get(tag.name).push(tag)
+            const stack = open.get(tag.name)
+            if (stack?.length) match.set(stack.pop(), tag)
+          }
+        }
+      } else {
+        for (const c of s.matchAll(/<\/(\w+)>/g)) {
+          const name = c[1].toLowerCase()
+          if (!closes.has(name)) closes.set(name, [])
+          closes.get(name).push({ index: c.index, end: c.index + c[0].length })
+        }
       }
     }
     const paired = match?.get(o.index)
     let close
-    if (paired !== undefined && paired >= o.end) close = paired
+    if (paired && paired.index >= o.end) close = paired
     else {
       const at = closes.get(name) ?? []
       // Openers come in order, so the first close after this one is never before the one found for the last.
       let i = next.get(name) ?? 0
-      while (i < at.length && at[i] < o.end) i++
+      while (i < at.length && at[i].index < o.end) i++
       next.set(name, i)
       if (i === at.length) continue
       close = at[i]
     }
     out += s.slice(cur, o.index)
-    cur = from = close + name.length + 3
+    cur = from = close.end
   }
   return out + s.slice(cur)
 }
@@ -255,24 +256,36 @@ function blockAt(s, from) {
   return m && { index: m.index, end: BLOCK.lastIndex, name: m[1] }
 }
 
-/** The next tag whose attributes say display:none, read as `<(\w+)[^>]*display\s*:\s*none[^>]*>` reads it: the tag
- * ends at the first `>`, and its whole name counts. The tags between two `>` share that `>` and the display:none
- * found before it, so each stretch of the text is searched once. */
-function hiddenTags() {
-  const tag = /<(?=(\w+))\1/g
-  let gt = -1
-  let last = -1
-  return (s, from) => {
-    tag.lastIndex = from
-    for (let m; (m = tag.exec(s)); ) {
-      const e = tag.lastIndex
-      if (gt < e) {
-        gt = s.indexOf('>', e)
-        if (gt < 0) return null
-        last = -1
-        for (const d of s.slice(e, gt).matchAll(/display\s*:\s*none/gi)) last = e + d.index
-      }
-      if (last >= e) return { index: m.index, end: gt + 1, name: m[1], self: s[gt - 1] === '/' }
+/** Consume complete tags in order. Angle brackets inside quoted attributes belong to that tag. */
+function* htmlTags(s) {
+  const start = /<(\/?)([A-Za-z0-9][\w-]*)(?=[\t\n\f\r />])/g
+  for (let m; (m = start.exec(s)); ) {
+    const attrs = start.lastIndex
+    let quote = ''
+    let i = attrs
+    for (; i < s.length; i++) {
+      const ch = s[i]
+      if (quote) {
+        if (ch === quote) quote = ''
+      } else if (ch === '"' || ch === "'") quote = ch
+      else if (ch === '>' || ch === '<') break
+    }
+    if (i === s.length) return
+    if (s[i] === '<') {
+      start.lastIndex = i
+      continue
+    }
+    start.lastIndex = i + 1
+    yield { index: m.index, attrs, end: i + 1, name: m[2].toLowerCase(), closing: Boolean(m[1]), self: s[i - 1] === '/' }
+  }
+}
+
+function hiddenTags(s) {
+  const tags = htmlTags(s)
+  return (_, from) => {
+    for (let step; !(step = tags.next()).done; ) {
+      const tag = step.value
+      if (tag.index >= from && !tag.closing && /display\s*:\s*none/i.test(s.slice(tag.attrs, tag.end - 1))) return tag
     }
     return null
   }
@@ -291,7 +304,7 @@ const MAX_HTML_READ = 2_000_000
 function htmlToText(h) {
   // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
   const noComments = upToLast(dropBlocks(String(h).slice(0, MAX_HTML_READ), blockAt), '-->', /<!--[\s\S]*?-->/g, '')
-  const t = dropBlocks(noComments, hiddenTags(), true)
+  const t = dropBlocks(noComments, hiddenTags(noComments), true)
     .replace(/<(?:br|hr)(?:[\t\n\f\r ][^<>]*)?\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
     .replace(/<\/t[dh]>/gi, ' ')

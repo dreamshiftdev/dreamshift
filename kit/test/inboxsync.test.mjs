@@ -706,6 +706,12 @@ test('bodyOf: a hidden tag ends at its own close; unclosed blocks and any case a
   assert.equal(body('<!-- <div style="display:none"> --><div>Important visible body</div>'), 'Important visible body')
   assert.equal(body('<div><div style="display:none"><div/>Hidden preheader</div><div>Important visible body</div></div>'), 'Important visible body')
   assert.equal(body('<div style="display:none" /><div>Important visible body</div>'), 'Important visible body')
+  // Custom hyphenated elements (<div-card>) and <tag tokens inside attribute values must not push a bare <div> onto the stack.
+  assert.equal(body('<div><div style="display:none"><div-card>pre</div-card></div><div>Important visible body</div></div>'), 'Important visible body')
+  assert.equal(body('<div-card style="display:none">pre</div-card><div>Important visible body</div>'), 'Important visible body')
+  assert.equal(body('<div><div title="a<div" style="display:none">pre</div><div>Important visible body</div></div>'), 'Important visible body')
+  assert.equal(body('<x-card><x-card style="display:none" title="a<x-card ">pre</x-card><p>Visible</p></x-card>'), 'Visible')
+  assert.equal(body("<x-card title='</x-card> >' style='display:none'>pre</x-card ><p>Visible</p>"), 'Visible')
 })
 
 test('bodyOf: visible header and custom elements survive a stray closing tag', () => {
