@@ -46,6 +46,7 @@ import { botsShown, currentPerson, getSettings, noteGitFolder, saveSettings, use
 import { getPlace, isRemote, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
+import { sendKeyOf } from '../idempotency.ts';
 import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, isAdmin, personHome, trackTerminal, type Action } from '../authz.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { eventsToMarkdown, exportDisposition } from '../../web/exportmd.ts';
@@ -400,8 +401,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
  * A person's message to a task. Multiplayer: the event records who wrote it (`by: 'person'`, `person`), so the chat
  * can say "answered by …"; a message from an agent or the system counts as the task owner's, as before.
  */
-export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: VoiceRef, hold?: Promise<unknown>) {
-  return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}), ...(hold ? { hold } : {}) });
+export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: VoiceRef, hold?: Promise<unknown>, sendKey?: string) {
+  return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}), ...(hold ? { hold } : {}), ...(sendKey ? { sendKey } : {}) });
 }
 
 /** `voiceText`: dictated text sent before it was ready (the reply box's Send while transcribing); shown as a plain
@@ -1472,6 +1473,7 @@ export function register(router: Router) {
           const mode = body.mode === 'wait' ? 'wait' : 'continue';
           // "Option + note": an option picked with the person's own text along ("EU, but keep the backups in the US").
           const note = typeof body.note === 'string' ? body.note.trim() : '';
+          const sendKey = sendKeyOf(req);
           // A voice message (voice.ts): sent now, the agent reads it with its transcript.
           const voice = body.voice === undefined ? null : asText(voiceOf(body.voice, ctx.person), body.voiceText === true);
           if (body.voice !== undefined && !voice) return json(res, 400, { error: 'This recording is not here (record it again).' });
@@ -1481,7 +1483,7 @@ export function register(router: Router) {
             if (!claimVoice(voice.id, task.id)) return json(res, 200, { ok: true });
             if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
             sideFirstMessage(task, picked, voice.id);
-            void sendAs(ctx, task.id, picked, mode, typeof body.askId === 'string' && !found0(task.id, body.askId)?.proposal ? body.askId : undefined, undefined, voice);
+            void sendAs(ctx, task.id, picked, mode, typeof body.askId === 'string' && !found0(task.id, body.askId)?.proposal ? body.askId : undefined, undefined, voice, undefined, sendKey);
             return json(res, 200, { ok: true });
           }
           if (!picked) return json(res, 400, { error: 'Empty reply' });
@@ -1514,7 +1516,7 @@ export function register(router: Router) {
               if (now?.answered && !now.closed && chosen >= 0) patchEvent(task.id, card.id, { chosen });
             }
             // A bug report's note goes into the report (answerProposal), not to the agent.
-            if (note && r.status < 400 && card.proposal?.kind !== 'bug') void sendAs(ctx, task.id, note, mode);
+            if (note && r.status < 400 && card.proposal?.kind !== 'bug') void sendAs(ctx, task.id, note, mode, undefined, undefined, undefined, undefined, sendKey);
             return json(res, r.status, r.body);
           }
           const text = withNote(picked, note);
@@ -1533,7 +1535,7 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           sideFirstMessage(task, text);
-          void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
+          void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined, undefined, undefined, undefined, sendKey);
           return json(res, 200, draftAnswer ?? { ok: true });
         }
         if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-flush' || action === 'stack-close') {
@@ -1674,7 +1676,7 @@ export function register(router: Router) {
           if (step.kind === 'here') {
             patchEvent(task.id, done.id, { chosen: index });
             if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: 'input', remindAt: null });
-            void sendAs(ctx, task.id, withNote(step.reply?.trim() || step.label, stepNote), 'continue');
+            void sendAs(ctx, task.id, withNote(step.reply?.trim() || step.label, stepNote), 'continue', undefined, undefined, undefined, undefined, sendKeyOf(req));
             return json(res, 200, { ok: true });
           }
           if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });

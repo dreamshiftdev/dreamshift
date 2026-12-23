@@ -16,14 +16,21 @@
     { "name": "team task: my own copy", "msg": { "text": "yes", "person": "ann", "after": 1000 }, "event": { "kind": "user", "by": "person", "text": "yes", "at": 1500, "person": "ann" }, "want": true },
     { "name": "the service added the attached files' list", "msg": { "text": "Look at this", "person": null, "after": 1000 }, "event": { "kind": "user", "by": "person", "text": "Look at this\n\nAttached files (open them with the Read tool):\n- /tmp/a.png", "at": 1500 }, "want": true },
     { "name": "an empty message never settles", "msg": { "text": "  ", "person": null, "after": 1000 }, "event": { "kind": "user", "by": "person", "text": "", "at": 1500 }, "want": false },
-    { "name": "a chat that had no events (after -1)", "msg": { "text": "Hi", "person": null, "after": -1 }, "event": { "kind": "user", "by": "person", "text": "Hi", "at": 0 }, "want": true }
+    { "name": "a chat that had no events (after -1)", "msg": { "text": "Hi", "person": null, "after": -1 }, "event": { "kind": "user", "by": "person", "text": "Hi", "at": 0 }, "want": true },
+    { "name": "its own key: the copy, also in the same millisecond", "msg": { "text": "ok", "person": null, "after": 1000, "sendKey": "key-a" }, "event": { "kind": "user", "by": "person", "text": "ok", "at": 1000, "sendKey": "key-a" }, "want": true },
+    { "name": "the same text sent with another key is another message", "msg": { "text": "ok", "person": null, "after": 1000, "sendKey": "key-a" }, "event": { "kind": "user", "by": "person", "text": "ok", "at": 1500, "sendKey": "key-b" }, "want": false },
+    { "name": "sent before the chat loaded (after -1): the chat's first message with the same text is another one", "msg": { "text": "ok", "person": null, "after": -1, "sendKey": "key-a" }, "event": { "kind": "user", "by": "person", "text": "ok", "at": 1500, "sendKey": "key-b" }, "want": false },
+    { "name": "team task: another person's message with my key is not mine", "msg": { "text": "ok", "person": "ann", "after": 1000, "sendKey": "key-a" }, "event": { "kind": "user", "by": "person", "text": "ok", "at": 1500, "person": "bob", "sendKey": "key-a" }, "want": false },
+    { "name": "an older service's event has no key: the text decides", "msg": { "text": "ok", "person": null, "after": 1000, "sendKey": "key-a" }, "event": { "kind": "user", "by": "person", "text": "ok", "at": 1500 }, "want": true }
   ],
   "settle": [
     { "name": "the copy settles it", "msgs": [{ "text": "a", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "a", "at": 20 }], "want": [] },
     { "name": "no copy: it stays", "msgs": [{ "text": "a", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "b", "at": 20 }], "want": [0] },
     { "name": "the same text twice, one copy: one stays (the later one)", "msgs": [{ "text": "ok", "person": null, "after": 10 }, { "text": "ok", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "ok", "at": 20 }], "want": [1] },
     { "name": "the same text twice, two copies: both settle", "msgs": [{ "text": "ok", "person": null, "after": 10 }, { "text": "ok", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "ok", "at": 20 }, { "kind": "user", "by": "person", "text": "ok", "at": 30 }], "want": [] },
-    { "name": "of two messages only the second arrived", "msgs": [{ "text": "first", "person": null, "after": 10 }, { "text": "second", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "second", "at": 20 }], "want": [0] }
+    { "name": "of two messages only the second arrived", "msgs": [{ "text": "first", "person": null, "after": 10 }, { "text": "second", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "second", "at": 20 }], "want": [0] },
+    { "name": "the same text twice, only the second arrived: the first stays", "msgs": [{ "text": "ok", "person": null, "after": 10, "sendKey": "key-a" }, { "text": "ok", "person": null, "after": 10, "sendKey": "key-b" }], "events": [{ "kind": "user", "by": "person", "text": "ok", "at": 20, "sendKey": "key-b" }], "want": [0] },
+    { "name": "the first of two same texts settled before a reload: its copy does not settle the second", "msgs": [{ "text": "ok", "person": null, "after": 10, "sendKey": "key-b" }], "events": [{ "kind": "user", "by": "person", "text": "ok", "at": 20, "sendKey": "key-a" }], "want": [0] }
   ],
   "resend": [
     { "name": "back online, the chat loaded since: it goes", "msg": { "at": 0, "state": "failed" }, "ctx": { "now": 60000, "online": true, "loadedSince": true, "triedSince": false }, "want": true },

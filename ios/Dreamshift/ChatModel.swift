@@ -781,8 +781,14 @@ final class ChatModel {
     nonisolated static func settled(_ outbox: [ChatOutgoing], events: [ChatEvent]) -> [ChatOutgoing] {
         guard !outbox.isEmpty else { return outbox }
         let n = events.filter { $0.kind == "user" && $0.by != "orchestrator" && $0.by != "system" }.count
-        let texts = Set(events.filter { $0.kind == "user" }.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines) })
-        let gone = { (o: ChatOutgoing) in texts.contains(o.event.text ?? "") || (o.accepted && n > o.before) }
+        let shows = { (o: ChatOutgoing) in
+            events.contains { e in
+                guard e.kind == "user" else { return false }
+                if let a = e.sendKey, let b = o.event.sendKey { return a == b }
+                return e.text?.trimmingCharacters(in: .whitespacesAndNewlines) == o.event.text
+            }
+        }
+        let gone = { (o: ChatOutgoing) in shows(o) || (o.accepted && n > o.before) }
         return outbox.contains(where: gone) ? outbox.filter { !gone($0) } : outbox
     }
 

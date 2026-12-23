@@ -19,6 +19,9 @@ export type PendingMsg = {
   /** A message kept across a reload (the outbox, optimistic.ts): the event ids of then are gone, only the time of the
    *  newest event the chat had when it was sent is known (the service's clock); its copy is newer. */
   after?: number;
+  /** its Idempotency-Key, which the service's copy carries; none for a new chat's first message (the create has a key
+   *  of its own), which goes by its text */
+  sendKey?: string;
 };
 
 /** A sent message the service answered for but whose event did not come stays at most this long (a full load of the
@@ -30,12 +33,13 @@ export const SYNC_GRACE_MS = 2_000;
 
 
 
-/** The service's copy of a local message: a new event (not there when it was sent) from the person with the same text. */
-export function isEcho(e: ChatEvent, l: Pick<PendingMsg, "ev" | "seen"> & { state?: SendState }): boolean {
+/** The service's copy of a local message: a new event (not there when it was sent) from the person with its key, or with the same text. */
+export function isEcho(e: ChatEvent, l: Pick<PendingMsg, "ev" | "seen" | "sendKey"> & { state?: SendState }): boolean {
   if (l.seen.has(e.id) || e.kind !== "user" || e.by !== "person") return false;
   // In a team task the service's copy names its author: another person's text or voice message is never the copy
   // of mine, also not of a dictated message sent as text before its transcript was ready.
   if (l.ev.person !== undefined && e.person !== l.ev.person) return false;
+  if (e.sendKey && l.sendKey) return e.sendKey === l.sendKey;
   // A voice message: the first new voice event (its text changes once the transcript is ready). Dictated text sent
   // before it was ready (`asText`): with Apple Speech the app sends the finished text as a plain message, so the
   // first new message of the person counts too (its text was not known when the bubble showed).
@@ -83,8 +87,8 @@ export function settle(msgs: PendingMsg[], evs: ChatEvent[], now: number, synced
     const kept = !m.seen.size && m.after !== undefined && !m.ev.voice;
     const after = sentAfter(evs, m.seen);
     const echo = kept
-      ? evs.find((e) => !consumed.has(e.id) && isOutboxEcho({ text: m.ev.text, person: m.ev.person ?? null, after: m.after! }, e))
-      : evs.find((e) => !consumed.has(e.id) && e.at >= after && isEcho(e, m));
+      ? evs.find((e) => !consumed.has(e.id) && isOutboxEcho({ text: m.ev.text, person: m.ev.person ?? null, after: m.after!, sendKey: m.sendKey }, e))
+      : evs.find((e) => !consumed.has(e.id) && e.kind === "user" && (e.at >= after || (e.sendKey && m.sendKey)) && isEcho(e, m));
     if (echo) {
       consumed.add(echo.id);
       return false;

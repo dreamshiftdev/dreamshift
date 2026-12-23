@@ -8,7 +8,7 @@ package dev.taskdesk.mobile
  *
  * - A kept message settles (leaves the outbox) when the task's chat shows its copy: a message of mine with the same
  *   text that is newer than the newest event the chat had when I sent it (`after`, the service's clock). Each copy
- *   settles one message, oldest first.
+ *   settles one message, oldest first. An event with a `sendKey` is the copy of the message with that key only.
  * - It goes out again by itself only when it is "Not sent", the connection is back, the chat was loaded after that
  *   (so a copy that did arrive settles it first, and it is never sent twice), no try of it ran since the
  *   connection came back (an automatic try, or the send itself failing on this connection: it waits for the next
@@ -20,11 +20,12 @@ object OutboxRules {
     const val AUTO_RESEND_MS = 24L * 60 * 60 * 1000
 
     /** What the rule reads of a kept message. `person`: its author in a team task, null with one person on the
-     *  service; `after`: the time of the newest event the chat had when it was sent (the service's clock), -1: none. */
-    data class Msg(val text: String, val person: String?, val after: Double)
+     *  service; `after`: the time of the newest event the chat had when it was sent (the service's clock), -1: none;
+     *  `sendKey`: its Idempotency-Key. */
+    data class Msg(val text: String, val person: String?, val after: Double, val sendKey: String? = null)
 
     /** The part of a chat event the rule reads. */
-    data class Event(val kind: String, val by: String?, val text: String?, val at: Double, val person: String?)
+    data class Event(val kind: String, val by: String?, val text: String?, val at: Double, val person: String?, val sendKey: String? = null)
 
     enum class State(val id: String) { SENDING("sending"), FAILED("failed"), SENT("sent"); companion object { fun of(id: String) = entries.first { it.id == id } } }
 
@@ -38,8 +39,10 @@ object OutboxRules {
 
     /** The service's copy of a kept message. */
     fun isEcho(m: Msg, e: Event): Boolean {
-        if (e.kind != "user" || e.by != "person" || e.at <= m.after) return false
+        if (e.kind != "user" || e.by != "person") return false
         if (m.person != null && e.person != m.person) return false
+        if (e.sendKey != null && m.sendKey != null) return e.sendKey == m.sendKey
+        if (e.at <= m.after) return false
         val t = m.text.trim()
         if (t.isEmpty()) return false
         val text = e.text.orEmpty()

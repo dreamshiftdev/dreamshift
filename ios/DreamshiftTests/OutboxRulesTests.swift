@@ -106,7 +106,7 @@ final class MessageOutboxTests: XCTestCase {
         XCTAssertTrue(box.items.isEmpty)
     }
 
-    /// The chat's copy settles it (newer than `after`, same text); an older message with the same text does not.
+    /// A copy without a key settles it by its text (newer than `after`); an older message with the same text does not.
     func testSettle() {
         let box = MessageOutbox(file: file)
         let a = add(box, "ok")

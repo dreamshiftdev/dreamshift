@@ -134,7 +134,8 @@ the window waited 50 s of silence (its old rule, kept for a service that does no
    send only with an Idempotency-Key the server honours. Everything else never left the phone and goes out again.
 3. **Idempotent sends.** Every send carries `Idempotency-Key`. A new chat's key is `new-task:<id>` (the app picks the
    id), a voice recording's `voice:<recording id>`, a reply keeps its key while it has no answer (10 min, so the
-   person's "send again" of the same text is the same request), every other send gets a new key. The phone listener
+   person's "send again" of the same text is the same request; one in the outbox below keeps its own key until it
+   settles), every other send gets a new key. The phone listener
    (`server/idempotency.ts`, in `server/mobile.ts`) keeps the answer of each keyed send per person, method, path and
    key for 15 minutes and answers a repeat with it (`Idempotent-Replay: true`), also when the phone left before the
    answer came; a repeat that comes while the first still runs waits for it, and of several waiting repeats of a first
@@ -180,8 +181,11 @@ Android `OutboxRules.kt`; all three run every case):
   windows each keep their own), the phones in a file of the app. A reload, a closed tab or an app restart brings it
   back as "Not sent" in its chat.
 - **Never twice.** Before it goes out again, the task's chat is loaded after the connection came back, and a copy
-  settles it: a message of mine (the same `person` in a team task) with the same text, newer than the newest event the
-  chat had when it was sent (`after`, the service's clock); each copy settles one message, oldest first. The request
+  settles it: a message of mine (the same `person` in a team task) whose event carries the message's own
+  Idempotency-Key (`sendKey`; the service gives a message sent without one a new key), so of two messages with the
+  same text only the one that arrived settles. An event without a key (an older service, an imported chat) goes by
+  its text: the same text, newer than the newest event the chat had when it was sent (`after`, the service's
+  clock); each copy settles one message, oldest first. The request
   goes with its own key, so within the service's 15 minutes (rule 3) a send that did arrive is answered from the
   service's memory and not run again; after that the copy in the chat is what keeps it from running twice.
 - **Once per connection.** It goes by itself when it is "Not sent", the connection is open, the chat was loaded since

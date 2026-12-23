@@ -285,6 +285,8 @@ data class ChatEvent(
     val by: String? = null,
     /** Multiplayer: who typed a message (a person id). */
     val person: String? = null,
+    /** The Idempotency-Key it was sent with: the app that sent it finds its copy by it (OutboxRules). */
+    val sendKey: String? = null,
     val mode: String? = null,
     val explain: Boolean? = null,
     val asks: Boolean? = null,

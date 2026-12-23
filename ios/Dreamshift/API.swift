@@ -690,6 +690,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var `where`: String?
     /// Multiplayer: who typed a message (a person id).
     var person: String?
+    /// The Idempotency-Key it was sent with: the app that sent it finds its copy by it (OutboxRules).
+    var sendKey: String?
     /// A reply sent while the agent works that it has not read yet ("Queued": Send now or Cancel).
     var queued: Bool?
     var uuid: String?

@@ -19,6 +19,8 @@ enum OutboxRules {
         var person: String?
         /// The time of the newest event the chat had when it was sent (the service's clock); -1: none.
         var after: Double
+        /// Its Idempotency-Key.
+        var sendKey: String?
     }
 
     /// The part of a chat event the rule reads.
@@ -28,16 +30,18 @@ enum OutboxRules {
         var text: String?
         var at: Double
         var person: String?
+        var sendKey: String?
 
-        init(kind: String, by: String? = nil, text: String? = nil, at: Double, person: String? = nil) {
+        init(kind: String, by: String? = nil, text: String? = nil, at: Double, person: String? = nil, sendKey: String? = nil) {
             self.kind = kind
             self.by = by
             self.text = text
             self.at = at
             self.person = person
+            self.sendKey = sendKey
         }
 
-        init(_ e: ChatEvent) { self.init(kind: e.kind, by: e.by, text: e.text, at: e.at, person: e.person) }
+        init(_ e: ChatEvent) { self.init(kind: e.kind, by: e.by, text: e.text, at: e.at, person: e.person, sendKey: e.sendKey) }
     }
 
     enum State: String, Codable { case sending, failed, sent }
@@ -56,8 +60,10 @@ enum OutboxRules {
 
     /// The service's copy of a kept message.
     static func isEcho(_ m: Msg, _ e: Event) -> Bool {
-        if e.kind != "user" || e.by != "person" || e.at <= m.after { return false }
+        if e.kind != "user" || e.by != "person" { return false }
         if let p = m.person, e.person != p { return false }
+        if let a = e.sendKey, let b = m.sendKey { return a == b }
+        if e.at <= m.after { return false }
         let t = m.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return false }
         let text = e.text ?? ""
@@ -137,7 +143,7 @@ final class MessageOutbox: ObservableObject {
         var event: ChatEvent {
             ChatEvent(id: MessageOutbox.prefix + id, at: at, kind: "user", text: text, by: "person", mode: mode, person: person)
         }
-        var msg: OutboxRules.Msg { OutboxRules.Msg(text: text, person: person, after: after) }
+        var msg: OutboxRules.Msg { OutboxRules.Msg(text: text, person: person, after: after, sendKey: key) }
         /// Goes out again by itself (`OutboxRules.resendNow`) once the connection is back.
         var auto: Bool { refused == nil && demo != true }
     }

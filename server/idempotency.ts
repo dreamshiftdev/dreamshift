@@ -45,6 +45,12 @@ export function validKey(v: unknown): v is string {
   return typeof v === 'string' && /^[A-Za-z0-9_:.-]{8,128}$/.test(v);
 }
 
+/** The request's key for its message in the chat (`sendKey`, store.ts): the app that sent it finds its copy by it. */
+export function sendKeyOf(req: http.IncomingMessage): string | undefined {
+  const key = req.headers[IDEMPOTENCY_HEADER];
+  return validKey(key) ? key : undefined;
+}
+
 /** Only answers that would be the same again are kept: 2xx, and 4xx but 408, 409 and 429 (they may change). */
 export function keepable(status: number): boolean {
   return (status >= 200 && status < 300) || (status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429);

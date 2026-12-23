@@ -209,6 +209,7 @@ export function restoreOutbox(list: StoredMsg[]): Record<string, LocalChat> {
       at: Date.now(),
       call: (key) => api.resend(m.req, key),
       key: m.key,
+      sendKey: m.key,
       firstAt: m.firstAt,
       req: m.req,
     });
@@ -457,9 +458,10 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
   }, []);
 
   /** Show the message (and the card as answered) now, send it in the background. A send that did not get through
-   *  stays as "Not sent" (throws KeptUnsent); a refusal takes the message and the answer back and throws. */
+   *  stays as "Not sent" (throws KeptUnsent); a refusal takes the message and the answer back and throws. `starts`: it
+   *  starts a new chat. */
   const send = useCallback(
-    async <T,>(taskId: string, text: string, mode: "wait" | "continue", askId: string | undefined, call: (key: string) => Promise<T>, voice?: VoiceMeta): Promise<T> => {
+    async <T,>(taskId: string, text: string, mode: "wait" | "continue", askId: string | undefined, call: (key: string) => Promise<T>, voice?: VoiceMeta, starts = false): Promise<T> => {
       if (isViewOnly()) throw new Error(VIEW_ONLY);
       const id = `local-${++seq.current}`;
       const key = sendKey();
@@ -472,6 +474,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
         at: Date.now(),
         call: withAnswer,
         key,
+        ...(starts ? {} : { sendKey: key }),
         firstAt: Date.now(),
       };
       setLocal((all) => {
@@ -514,7 +517,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       const loadedSince = (synced[taskId] ?? 0) >= onlineSince;
       // A copy in the chat settles a message here too, not only in `tidy` (whose update may not have landed yet).
       const kept = failed.filter((m) => m.after !== undefined);
-      const left = new Set(stillKept(kept.map((m) => ({ text: m.ev.text, person: m.ev.person ?? null, after: m.after! })), chatOf(taskId) ?? []).map((i) => kept[i]));
+      const left = new Set(stillKept(kept.map((m) => ({ text: m.ev.text, person: m.ev.person ?? null, after: m.after!, sendKey: m.sendKey })), chatOf(taskId) ?? []).map((i) => kept[i]));
       for (const m of failed) {
         if (m.after !== undefined && !left.has(m)) continue;
         // `m.at` is when it became "Not sent": one that failed on this very connection waits for the next one.

@@ -2121,7 +2121,7 @@ export function App() {
         setSelected((s) => (s === t.id ? null : s));
         if (text.trim()) await bringBack();
       });
-      made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
+      made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice, true);
       void made
         .catch(async (e: Error) => {
           // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).

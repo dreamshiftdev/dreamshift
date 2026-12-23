@@ -69,3 +69,21 @@ test("the outbox keeps a message whose request went out without an answer, and b
   // Each gets its own id: a new message of the reloaded page is local-1 again, as an old one was.
   assert.deepEqual(back.map((m) => m.ev.id), ["local-kept-k-a", "local-kept-k-b"]);
 });
+
+test("of two messages with the same text only the one that arrived settles, in either order and after a reload", async () => {
+  const { outboxOf, restoreOutbox } = await import("./optimistic.ts");
+  const { settle } = await import("./unsent.ts");
+  const req = { method: "POST", url: "/api/tasks/t1/reply", body: { text: "ok", mode: "continue" } };
+  const ev = { at: 5, kind: "user", text: "ok", by: "person", mode: "continue" } as const;
+  const stored = ["k-a", "k-b"].map((key) => ({ taskId: "t1", ev: { ...ev, id: key }, key, req, firstAt: 5, after: 10 }));
+  for (const [arrived, missing] of [["k-a", "k-b"], ["k-b", "k-a"]]) {
+    const copy = { ...ev, id: "e1", at: 20, sendKey: arrived };
+    // As sent on this page (`seen`), then as kept across the reload (`after`).
+    const live = restoreOutbox(stored).t1;
+    const msgs = settle(live.msgs.map((m) => ({ ...m, seen: new Set(["e0"]) })), [copy], 30, null, true) as typeof live.msgs;
+    assert.deepEqual(msgs.map((m) => m.key), [missing]);
+    const back = restoreOutbox(outboxOf({ t1: { ...live, msgs } })).t1.msgs;
+    assert.deepEqual(settle(back, [copy], 40, null, true), back);
+    assert.deepEqual(settle(back, [copy, { ...copy, id: "e2", sendKey: missing }], 50, null, true), []);
+  }
+});

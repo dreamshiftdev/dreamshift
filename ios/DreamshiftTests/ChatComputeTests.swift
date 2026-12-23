@@ -35,6 +35,10 @@ final class ChatComputeTests: XCTestCase {
         accepted.accepted = true
         XCTAssertEqual(ChatModel.settled([accepted], events: [ev("9", "user", "edited on the way", by: "person")]), [],
                        "one more reply of the person than when it was sent")
+        // Two with the same text: only the one whose key the chat has goes.
+        let sent = ["key-a", "key-b"].map { ChatOutgoing(event: ChatEvent(id: "local-\($0)", at: 1, kind: "user", text: "ok", by: "person", sendKey: $0), before: 0) }
+        let copy = ChatEvent(id: "9", at: 2, kind: "user", text: "ok", by: "person", sendKey: "key-b")
+        XCTAssertEqual(ChatModel.settled(sent, events: [copy]).map(\.id), ["local-key-a"])
     }
 
     func testHoldWaitsForTheGapAndAPauseInTheKeys() {

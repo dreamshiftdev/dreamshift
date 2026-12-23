@@ -111,6 +111,16 @@ test('an older page of the chat (scrolling up, ⌘F, a quote) does not settle a 
   assert.deepEqual(settle([text, voice], [...older, ...loaded, ...copies], 400, null, true), []);
 });
 
+test('a copy with the key settles its message also when a newer event came first', () => {
+  const first = { ...local('yes', 'failed', 100), sendKey: 'web-first' };
+  const second = { ...local('yes', 'failed', 101), sendKey: 'web-second' };
+  const left = settle([first, second], [user('b', 'yes', { at: 20, sendKey: 'web-second' })], 200, null, true);
+  assert.deepEqual(left.map((m) => m.sendKey), ['web-first']);
+  assert.deepEqual(settle(left, [user('a', 'yes', { at: 10, sendKey: 'web-first' }), user('b', 'yes', { at: 20, sendKey: 'web-second' })], 201, null, true), []);
+  // A new chat's first message has no key here (the create has its own): its copy settles it by its text.
+  assert.deepEqual(settle([local('yes', 'sending', 100)], [user('a', 'yes', { sendKey: 'made-by-the-service' })], 200, null, true), []);
+});
+
 test('a message the outbox kept across a reload settles by the shared rule: only a newer copy of mine (outbox.ts)', () => {
   const kept: PendingMsg = { ...local('ok', 'failed', 0), after: 100 };
   const at = (id: string, t: number, extra: Record<string, unknown> = {}) => ({ ...user(id, 'ok', extra), at: t }) as ChatEvent;

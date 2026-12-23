@@ -32,6 +32,8 @@ class TextOutboxTest {
         val ev = listOf(ChatEvent(id = "e1", at = 20.0, kind = "user", text = "ok", by = "person"))
         assertEquals(listOf("b", "c"), TextOutbox.settled(list, "t", ev).map { it.id })
         assertEquals(list, TextOutbox.settled(list, "t", emptyList()))
+        // The copy carries the key it was sent with: it settles that message, not the first with its text.
+        assertEquals(listOf("a", "b"), TextOutbox.settled(list, "t", ev.map { it.copy(sendKey = "k-c") }).map { it.id })
     }
 
     @Test

@@ -17,8 +17,8 @@ import org.junit.Test
 /** Every case of web/outbox.cases.json, the cases the web (outbox.test.ts) and the iPhone run too. */
 class OutboxRulesTest {
     private fun str(o: JsonObject, k: String) = o[k]?.jsonPrimitive?.contentOrNull
-    private fun msg(o: JsonObject) = OutboxRules.Msg(str(o, "text")!!, str(o, "person"), o["after"]!!.jsonPrimitive.double)
-    private fun event(o: JsonObject) = OutboxRules.Event(str(o, "kind")!!, str(o, "by"), str(o, "text"), o["at"]!!.jsonPrimitive.double, str(o, "person"))
+    private fun msg(o: JsonObject) = OutboxRules.Msg(str(o, "text")!!, str(o, "person"), o["after"]!!.jsonPrimitive.double, str(o, "sendKey"))
+    private fun event(o: JsonObject) = OutboxRules.Event(str(o, "kind")!!, str(o, "by"), str(o, "text"), o["at"]!!.jsonPrimitive.double, str(o, "person"), str(o, "sendKey"))
 
     @Test
     fun cases() {

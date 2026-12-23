@@ -50,7 +50,7 @@ object TextOutbox {
         val server: String? = null,
     ) {
         val failed: Boolean get() = state == OutboxRules.State.FAILED.id
-        val msg: OutboxRules.Msg get() = OutboxRules.Msg(text, person, after)
+        val msg: OutboxRules.Msg get() = OutboxRules.Msg(text, person, after, key)
     }
 
     val items = MutableStateFlow<List<Item>>(emptyList())
@@ -84,7 +84,7 @@ object TextOutbox {
     fun settled(list: List<Item>, taskId: String, events: List<ChatEvent>): List<Item> {
         val mine = list.filter { it.taskId == taskId }
         if (mine.isEmpty()) return list
-        val left = OutboxRules.stillKept(mine.map { it.msg }, events.map { OutboxRules.Event(it.kind, it.by, it.text, it.at, it.person) }).map { mine[it].id }.toSet()
+        val left = OutboxRules.stillKept(mine.map { it.msg }, events.map { OutboxRules.Event(it.kind, it.by, it.text, it.at, it.person, it.sendKey) }).map { mine[it].id }.toSet()
         return list.filter { it.taskId != taskId || it.id in left }
     }
 

@@ -2952,7 +2952,7 @@ struct TaskChat: View {
         // out again by itself after the reconnect, with the same Idempotency-Key. Its bubble meanwhile is `local` (same id).
         let kept = MessageOutbox.shared.add(taskId: taskId, text: t, reply: reply, mode: mode, askId: askId, note: note,
                                             after: events.map(\.at).max() ?? -1, person: store.me?.person, sid: store.pairing?.id)
-        let local = ChatEvent(id: Self.localPrefix + kept.id, at: kept.at, kind: "user", text: t, by: "person", mode: mode, person: store.me?.person)
+        let local = ChatEvent(id: Self.localPrefix + kept.id, at: kept.at, kind: "user", text: t, by: "person", mode: mode, person: store.me?.person, sendKey: kept.key)
         let fromBox = note != nil || typed == draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let boxText = note != nil ? draft : typed
         // The card it answers, any open bug-report offer superseded by a direct reply, and the open done card (it ends with any reply).
