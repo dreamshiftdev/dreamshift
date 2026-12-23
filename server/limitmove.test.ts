@@ -29,7 +29,7 @@ const OPENROUTER = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', k
 fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([CODEX, OPENROUTER]));
 
 const store = await import('./store.ts');
-const { isRunning, resumeOnFallback, returnFromLimit } = await import('./runner.ts');
+const { isRunning, resumeLimited, resumeOnFallback, returnFromLimit } = await import('./runner.ts');
 const { register } = await import('./routes/tasks.ts');
 const { Router } = await import('./routes/router.ts');
 const { saveSettings } = await import('./settings.ts');
@@ -106,6 +106,14 @@ test('claude at its limit on this computer saves the reset time', async (t) => {
   signCodexOut(t);
   const id = atLimit(undefined, 'opus', { limitResetsAt: 1_900_000_000_000 });
   await move(id, 'openrouter', 'vendor/test-model');
+  assert.deepEqual(store.getTask(id)!.limitFrom, { provider: 'claude', model: 'opus', until: 1_900_000_000_000 });
+  await done(id);
+});
+
+test('claude at its limit on this computer: "Use for new chats" saves the reset time too', async (t) => {
+  signCodexOut(t);
+  const id = atLimit(undefined, 'opus', { limitResetsAt: 1_900_000_000_000 });
+  resumeLimited({ provider: 'openrouter', model: 'vendor/test-model' }, true);
   assert.deepEqual(store.getTask(id)!.limitFrom, { provider: 'claude', model: 'opus', until: 1_900_000_000_000 });
   await done(id);
 });

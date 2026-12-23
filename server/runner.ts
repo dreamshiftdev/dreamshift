@@ -527,6 +527,8 @@ function skips(task: Pick<Task, 'providerRetryAt'>, id: string): boolean {
 /** Where a task that moves because of a limit goes back to: the subscription it was on first (kept across hops); none
  *  when it moves back there now. */
 export function backOf(task: Task, from: Provider, to: Provider, until?: number): Task['limitFrom'] {
+  // This computer goes back to Claude only after a time (wayUp). A sign-in or a missing login is no usage limit: none.
+  if (from.kind === 'claude' && !isServer() && !task.limitLogin && !task.limitNoModel) until ??= task.limitResetsAt ?? Date.now() + 3_600_000;
   // The task's model belongs to `from` only while the task is still on it: one that moved meanwhile (returnFromLimit
   // while a limited turn ended) holds the other provider's model, and Codex then got a Claude model on every return.
   const model = (task.provider || 'claude') === from.id ? task.model : fitModel(from, '');
