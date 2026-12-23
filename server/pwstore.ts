@@ -34,7 +34,7 @@ import { type Sealed, aadFor, isSealed, keyCode as keyCodeOf, open, seal } from 
 import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers.ts';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, parseTotp, slugOf, totpCode, totpLeft } from './onepass.ts';
 import { type MacKey, COMPUTERS_COMPAT_UNTIL, boxFor, byName, computersOf, forgetHeldItem, macKeyOf, onComputerRemoved, phoneKeyOf, withBox, withoutBox, putVault, setPhoneRelease, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
-import { readLoginToken as readVaultToken } from './tokenstore.ts';
+import { passwordSyncKey, readLoginToken as readVaultToken } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
@@ -981,7 +981,7 @@ function keepableCard(it: ImportedItem): ImportedItem {
 /** Imported items (pwimport.ts) into a vault. The same item imported again (same source id, or the same title,
  *  websites and username) is updated, not added twice. */
 /** `addOnly` (an agent's import): items already in the vault stay as they are (counted as skipped), only new ones go in. */
-export function importItems(person: string, slug: unknown, items: ImportedItem[], origin: string, addOnly = false, syncKey?: string): { added: number; updated: number; failed: number; kept?: number } {
+export function importItems(person: string, slug: unknown, items: ImportedItem[], origin: string, addOnly = false, syncToken?: string): { added: number; updated: number; failed: number; kept?: number } {
   const v = mustRead(person, slug);
   let added = 0;
   let updated = 0;
@@ -989,6 +989,7 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
   let kept = 0;
   const moved = new Set(v.movedSources ?? []);
   const seen = new Map<string, number>();
+  const syncKey = syncToken && passwordSyncKey();
   for (const raw of items) {
     const base = raw.sourceId ? sourceKey(origin, [raw.sourceId]) : sourceKey('file', [raw.kind, raw.title, ...raw.urls, raw.username ?? '', raw.card?.number.slice(-4) ?? '']);
     const n = (seen.get(base) ?? 0) + 1;
@@ -1007,9 +1008,11 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
     try {
       const input: ItemInput = { kind: it.kind, title: it.title, urls: it.urls.length ? it.urls : undefined, folder: it.folder };
       let synced: Record<string, string> | undefined;
-      if (syncKey) {
+      if (syncKey && syncToken) {
         synced = {};
         const prev = existing?.synced;
+        // Hashes from before the key of their own were made with the connected vault's token.
+        const same = (f: string, value: string) => prev?.[f] === synced![f] || prev?.[f] === syncHash(syncToken, key, f, value);
         const vals: Record<'username' | 'password' | 'otp' | 'notes', string | undefined> = {
           username: it.username,
           password: it.password,
@@ -1017,13 +1020,12 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
           notes: it.notes,
         };
         for (const f of ['username', 'password', 'otp', 'notes'] as const) {
-          const h = syncHash(syncKey, key, f, vals[f] ?? '');
-          synced[f] = h;
-          if (prev?.[f] !== h) input[f] = vals[f];
+          synced[f] = syncHash(syncKey, key, f, vals[f] ?? '');
+          if (!same(f, vals[f] ?? '')) input[f] = vals[f];
         }
-        const cardHash = syncHash(syncKey, key, 'card', it.card ? JSON.stringify(it.card) : '');
-        synced.card = cardHash;
-        if (prev?.card !== cardHash) input.card = it.card;
+        const card = it.card ? JSON.stringify(it.card) : '';
+        synced.card = syncHash(syncKey, key, 'card', card);
+        if (!same('card', card)) input.card = it.card;
       } else {
         input.username = it.username;
         input.password = it.password;

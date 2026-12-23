@@ -328,6 +328,7 @@ test('keep in sync: a password changed in Dreamshift stays until that field chan
     };
     assert.equal(await sync(7), 'new-at-the-site');
     assert.equal(pw.itemsOf(P, v.slug)[0].versions, 1);
+    sl.putVault(P, { name: 'Connected', account: 'x', tier: 'free', token: `ops_${'D'.repeat(60)}` });
     secrets.otp = 'JBSWY3DPEHPK3PXP';
     assert.equal(await sync(14), 'new-at-the-site');
     secrets.password = 'newer';

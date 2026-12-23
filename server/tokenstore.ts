@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { isLoginToken } from './pwmanagers.ts';
 import { resolveClaude } from './claudebin.ts';
@@ -459,3 +459,14 @@ export const deleteLoginToken = (person: string, slug: string) => {
     return false;
   }
 };
+
+/** The key of the hashes "Keep in sync" compares (pwstore.ts `synced`): made once and kept, also when a connected vault
+ *  gets a new token or is removed and connected again.   <TASKDESK_SECRETS_DIR>/password-sync.key */
+export function passwordSyncKey(): string {
+  const file = path.join(secretsDir(), 'password-sync.key');
+  const had = readSecret(file);
+  if (had) return had;
+  const key = randomBytes(32).toString('base64url');
+  writeSecret(file, key);
+  return key;
+}
