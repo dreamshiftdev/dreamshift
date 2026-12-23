@@ -513,7 +513,7 @@ export const listCell = (cell: string): string => {
   return c.startsWith('[') && c.endsWith(']') ? c.slice(1, -1) : c;
 };
 
-const OPEN_COMPLETION = /^(false|f|no|n|off|unchecked|disabled|0|\[ ?\]|\u2610|unresolved|open|pending|to ?do|not done|incomplete|not completed|not started|in progress|n\/?a|none|null|[-–—]+)$/i;
+const DONE_COMPLETION = /^(true|t|yes|y|on|1|x|\[x\]|[\u2713\u2714\u2611]|checked|done|completed?|closed|resolved|archived)$/i;
 
 /** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
  *  person's time zone, for Unix times (csvDate). */
@@ -529,6 +529,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
   const multipleProjects = col.group && header[col.group[0]].trim().toLowerCase() === 'projects';
   const dueDayFirst = dayFirst('due');
   const createdDayFirst = dayFirst('created');
+  const completedDayFirst = dayFirst('completed');
   const fileGroup = clip(name.replace(/\.(csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim(), 60) || 'Imported';
   const items: ImportedIssue[] = [];
   for (const r of body) {
@@ -540,7 +541,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const groupName = clip(multipleProjects ? group.split(/[,;]/)[0].trim() : group, 60) || fileGroup;
     const completed = cell(r, 'completed');
     let status = csvStatus(cell(r, 'status'));
-    if (completed && !OPEN_COMPLETION.test(completed) && status !== 'canceled') status = 'done';
+    if (completed && (DONE_COMPLETION.test(completed) || csvDate(completed, completedDayFirst, tz)) && status !== 'canceled') status = 'done';
     const assignee = personOf(listCell(cell(r, 'assignee')));
     if (status === 'todo' && !assignee) status = 'backlog';
     const labels = [...new Set((col.labels ?? []).flatMap((i) => listCell(r[i] ?? '').split(/[,;|]/).map((l) => clip(l.trim(), 30)).filter(Boolean)))];
