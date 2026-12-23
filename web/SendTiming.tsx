@@ -9,10 +9,10 @@ import { createPortal } from "react-dom";
 import { api } from "./api.ts";
 import { Badge, Button, IconButton, Kbd, Menu, Segmented } from "./ui.tsx";
 import { I } from "./icons.tsx";
-import { t, useT, whenAt } from "./i18n.ts";
+import { t, uiLocale, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
-import { remindAtOf, suggestWhen } from "./when.ts";
+import { remindAtOf, suggestionText, suggestWhen } from "./when.ts";
 import { attemptKey, cancelInFlight, endAttempt, isNetworkError, restoreOnScheduleUndo, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
 import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type UndoSeconds } from "./sendlater.ts";
@@ -306,7 +306,7 @@ export function TimePicker({ remind = false, onPick, onClose }: { remind?: boole
     const text = q.trim().toLowerCase();
     const out: Row[] = [];
     if (text) {
-      for (const [i, s] of suggestWhen(text, now).entries()) out.push({ key: `w${i}`, label: s.label, hint: whenAt(s.at, now), run: () => onPick({ at: s.at }) });
+      for (const [i, s] of suggestWhen(text, now).entries()) out.push({ key: `w${i}`, label: suggestionText(s.label, tr, uiLocale()), hint: whenAt(s.at, now), run: () => onPick({ at: s.at }) });
       // What suggestWhen does not list ("+3d", an exact date-time): the same reading as a card's reminder.
       const exact = remindAtOf(text, now);
       if (exact && !out.some((r) => r.hint === whenAt(exact, now))) out.unshift({ key: "exact", label: q.trim(), hint: whenAt(exact, now), run: () => onPick({ at: exact }) });

@@ -12,6 +12,8 @@ The picker and agent cards share the phrase reader and resolver. A date without 
 
 A full stop right after a letter is dropped before reading (`readReminder` in `web/reminder-phrase.ts`): it ends a short form ("2 Std.", "10 Min.", "Dec.") or the phrase ("tomorrow."). After a digit it stays the time's or date's own ("9.30", "24.12."). Test in `web/when.test.ts`.
 
+The rows the picker lists for a typed time (`suggestWhen`) carry English labels, which `parseWhen` reads back; the dialogs show them through `suggestionText` (`web/when.ts`) in the app's language: "In 2 hours" is "Dans 2 heures", "Friday 3 PM" "Vendredi 15:00", and a label that is the person's own text stays as typed. A new phrase in `vocabulary` needs its case there.
+
 When a conversation rewind hides the latest `remind` activity row, `patchEvent` in `server/store.ts` clears the timer and its agent follow-up together. A reminder set before the rewind point stays, as does a plain reminder that only brings the chat back. Restoring code alone hides no rows. Tests in `server/remind.test.ts`.
 
 An agent reads a task's reminder on the owner's clock too: `list_tasks` shows it with `timeLabel` in `personZone`, the way it writes one, never as a UTC time without its zone, which read as the person's own (tested in `server/runner.test.ts`).

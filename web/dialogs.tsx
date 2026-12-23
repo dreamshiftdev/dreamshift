@@ -17,7 +17,7 @@ import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
-import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
+import { at, DAY, nextWeekday, suggestionText, suggestWhen, tomorrowAt } from './when.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
@@ -1182,7 +1182,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   const typed = useMemo(() => (q ? suggestWhen(q, now) : []), [q, now]);
   type Row = { key: string; label: string; hint: string; run: () => void };
   const rows = useMemo(() => {
-    const out: Row[] = typed.map((t, i) => ({ key: `typed-${i}`, label: t.label, hint: whenAt(t.at, now), run: () => onPick(t.at) }));
+    const out: Row[] = typed.map((t, i) => ({ key: `typed-${i}`, label: suggestionText(t.label, tr, uiLocale()), hint: whenAt(t.at, now), run: () => onPick(t.at) }));
     const words = q.split(' ').filter(Boolean);
     for (const p of presets(now))
       if (words.every((w) => `${p.label} ${tr(p.label)}`.toLowerCase().split(' ').some((l) => l.startsWith(w))) && !typed.some((t) => t.at === p.at))
