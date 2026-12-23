@@ -358,6 +358,32 @@ test('a local server without a model is not ready; it is once a model is there',
   assert.deepEqual(r.lmstudio.one, [true, 'Running · 1 model', true, ['not-there', 'qwen3:8b']]);
 });
 
+test('a keyless custom endpoint on this computer lists the models its server serves; one with a key is not asked', () => {
+  const r = run({ BIN: '/nonexistent/claude' }, [], `
+    const http = await import('node:http');
+    const p = await import('./providers.ts');
+    const asked = [];
+    const srv = http.createServer((q, res) => {
+      asked.push([q.url, q.headers.authorization ?? null]);
+      res.end(JSON.stringify(q.url === '/v1/models' ? { data: [{ id: 'mlx-community/Qwen3.5-4B-MLX-4bit' }, { id: 'nomic-embed-text' }, { id: 'Qwen3-Reranker-0.6B' }, { id: 42 }] } : {}));
+    });
+    await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+    const baseUrl = 'http://127.0.0.1:' + srv.address().port;
+    // Typed with /v1, as servers print it: the address drops it, the list is still asked at /v1/models.
+    const keyless = p.addProvider({ kind: 'anthropic', baseUrl: baseUrl + '/v1', keyless: true, models: [] });
+    const listed = (await p.providerModels(p.getProvider(keyless.id))).map((x) => x.id);
+    const askedKeyless = asked.splice(0);
+    const keyed = p.addProvider({ kind: 'anthropic', baseUrl, keyless: false, key: 'MY_LOCAL_KEY', models: ['typed-model'] });
+    const withKey = (await p.providerModels(p.getProvider(keyed.id))).map((x) => x.id);
+    srv.close();
+    console.log(JSON.stringify({ listed, askedKeyless, withKey, askedKeyed: asked }));
+  `);
+  assert.deepEqual(r.listed, ['mlx-community/Qwen3.5-4B-MLX-4bit']);
+  assert.deepEqual(r.askedKeyless, [['/v1/models', null]]);
+  assert.deepEqual(r.withKey, ['typed-model']);
+  assert.deepEqual(r.askedKeyed, []);
+});
+
 test('one provider per agent: further accounts fold under it in the lists and follow it in the fallback, in the account order', () => {
   const acct = (n: number) => ({ ...CODEX, id: `codex-${n}`, name: `Codex ${n}` });
   const AGY = { id: 'antigravity', kind: 'antigravity', name: 'Google Antigravity', models: [''] };

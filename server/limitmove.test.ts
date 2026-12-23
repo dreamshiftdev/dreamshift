@@ -125,7 +125,7 @@ test('no home: a pick outside a limit, a pay-per-use provider, a removed provide
   }
 });
 
-type Local = { id: string; kind: string; name: string; baseUrl?: string; models: string[] };
+type Local = { id: string; kind: string; name: string; baseUrl?: string; key?: string; models: string[] };
 /** Claude, then `between`, then OpenRouter, all set to switch automatically; a task that left Claude at its limit (not
  *  over yet) works on OpenRouter. So the only way up is one of `between` (#4046). */
 function belowLocal(t: TestContext, ...between: Local[]) {
@@ -195,8 +195,14 @@ test('a provider in between without a saved model: a task gets one the server ha
   assert.deepEqual(placeOf(served.id), { provider: 'ollama', model: 'local-model', limitFrom: served.limitFrom });
   store.updateTask(served.id, { status: 'archived', limitFrom: null });
 
-  // A custom endpoint lists none: without a name no turn can start there.
-  const { id, limitFrom } = belowLocal(t, { id: 'custom', kind: 'anthropic', name: 'Custom endpoint', baseUrl, models: [] });
+  // A keyless custom endpoint on this computer lists what its server serves, as Ollama does.
+  const keyless = belowLocal(t, { id: 'custom', kind: 'anthropic', name: 'Custom endpoint', baseUrl, models: [] });
+  assert.equal(await returnFromLimit(), 1);
+  assert.deepEqual(placeOf(keyless.id), { provider: 'custom', model: 'local-model', limitFrom: keyless.limitFrom });
+  store.updateTask(keyless.id, { status: 'archived', limitFrom: null });
+
+  // One with a key lists none: without a name no turn can start there.
+  const { id, limitFrom } = belowLocal(t, { id: 'custom-2', kind: 'anthropic', name: 'Custom endpoint', baseUrl, key: 'LOCAL_PROXY_KEY', models: [] });
   assert.equal(await returnFromLimit(), 0);
   assert.deepEqual(placeOf(id), { provider: 'openrouter', model: 'vendor/test-model', limitFrom });
 });

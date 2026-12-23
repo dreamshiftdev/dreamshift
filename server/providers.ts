@@ -1687,6 +1687,11 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     } else if (p.kind === 'lmstudio') {
       const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
       ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
+    } else if (p.kind === 'anthropic' && !p.key && LOCAL.test(p.baseUrl ?? '')) {
+      // A keyless custom endpoint on this computer (a local Anthropic-compatible server or proxy): the models it serves,
+      // as LM Studio's, so nobody has to type an id. Only here: no key is sent, and an address elsewhere is never asked.
+      const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id?: unknown }[] };
+      ids.push(...(j.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string' && !!id && !/embed|rerank/i.test(id)));
     } else if (p.kind === 'openrouter') {
       const j = (await getJson('https://openrouter.ai/api/v1/models?supported_parameters=tools')) as { data?: { id: string; name?: string }[] };
       learnNames(j.data ?? []);
