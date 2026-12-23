@@ -112,3 +112,11 @@ export function sendingSource(sources: InboxSource[], kept: string | null, filte
   for (const id of [kept, filtered]) if (id && ok.some((s) => s.id === id)) return id;
   return ok[0]?.id ?? null;
 }
+
+/** The draft New mail opens with: the kept draft (and its channel, when written to) or a blank one whose channel is
+ *  read from the Inbox list's current filter when the panel opens. */
+export function newMailDraft(kept: MailDraft | null, sources: InboxSource[], listSource: () => string | null): MailDraft {
+  const reuse = !!kept && !isBlank(kept);
+  const d = reuse ? kept! : emptyDraft();
+  return { ...d, source: sendingSource(sources, reuse ? d.source : null, listSource()) };
+}
