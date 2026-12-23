@@ -88,6 +88,18 @@ test("plain-text mail folds Spanish and French sign-offs", () => {
   for (const signoff of ["Saludos,", "Un saludo,", "Atentamente,", "Cordialmente,", "Cordialement,", "Merci beaucoup !"]) assert.equal(trimText(`Hola Max:\n\nTe mando el archivo.\n\n${signoff}\nAna López\nEjemplo S.A.`).rest, "Ana López\nEjemplo S.A.", signoff);
 });
 
+test("plain-text mail folds short and formal French sign-offs", () => {
+  const rest = (line: string) => trimText(`Bonjour Max,\n\nVoici le document.\n\n${line}\nMarie Dupont\nExemple SA`).rest;
+  for (const signoff of ["Cdt", "Cdt,", "cdlt.", "CDLT", "Bien cdlt,", "Sincères salutations,", "Meilleures salutations"]) assert.equal(rest(signoff), "Marie Dupont\nExemple SA", signoff);
+  // A sentence with the same words is no sign-off.
+  for (const line of ["Cdt Martin arrive demain", "Le cdt est absent", "Meilleures salutations à toute l'équipe", "Mes salutations"]) assert.equal(rest(line), "", line);
+  // "CDT" in capitals is the US time zone: what comes after it stays in view.
+  for (const line of ["CDT", "CDT,"]) assert.equal(rest(line), "", line);
+  // The message goes on, or nothing follows: nothing folds.
+  assert.equal(trimText("Bonjour,\n\nCdt,\n\nPeux-tu envoyer le contrat avant vendredi ?").rest, "");
+  assert.equal(trimText("Voici le document.\n\nCdlt").rest, "");
+});
+
 test("plain-text mail folds English business sign-offs: Thanks & Regards, Yours faithfully, Respectfully", () => {
   for (const signoff of ["Thanks & Regards,", "Thanks and Regards,", "Thanks & regards", "Thanks and best regards,", "Thanks & Kind Regards,", "Yours faithfully,", "Respectfully,", "Respectfully yours,"]) {
     const t = `Hi team,\n\nPlease find the report attached.\n\n${signoff}\nJane Doe\nSenior Analyst | Example Corp`;

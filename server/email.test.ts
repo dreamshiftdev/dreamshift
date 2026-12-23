@@ -167,7 +167,10 @@ test('a quote of the agent\'s own mail is left out, wrapped or not', () => {
   for (const end of ['Freundliche Grüsse\nAda', 'Freundliche Grüße\nAda', 'Gruss\nAda', 'Gruss Ada', 'Danke Ihnen\nAda']) assert.equal(commandOf(`stop\n\n${end}`), '/stop', end);
   // English business sign-offs: "Thanks & Regards", "Yours faithfully", "Respectfully".
   for (const end of ['Thanks & Regards,\nAda', 'Thanks and Regards,\nAda', 'Yours faithfully,\nAda', 'Respectfully,\nAda', 'Thanks & Regards, Ada']) assert.equal(commandOf(`stop\n\n${end}`), '/stop', end);
+  // Short and formal French sign-offs.
+  for (const end of ['Cdt,\nAda', 'Cdlt\nAda', 'Sincères salutations,\nAda', 'Meilleures salutations\nAda']) assert.equal(commandOf(`stop\n\n${end}`), '/stop', end);
   // The same words with more after them are the person's own.
+  assert.equal(commandOf('stop\nCdt Martin arrive demain'), null);
   assert.equal(commandOf('stop\nMerci de payer la facture'), null);
   assert.equal(commandOf('stop\nFreundliche Grüsse an alle im Team'), null);
   assert.equal(splitMail('Hola\n\nEnviado el informe a Bob').own, 'Hola\n\nEnviado el informe a Bob');
