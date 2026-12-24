@@ -128,7 +128,7 @@ final class PhoneConnectionTests: XCTestCase {
 
 // MARK: - Thread-safe test synchronization helpers
 
-private final class Locked<Value>: @unchecked Sendable {
+final class Locked<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: Value
 
@@ -148,7 +148,7 @@ private final class Locked<Value>: @unchecked Sendable {
 
 // MARK: - Minimal local HTTP server for tests (127.0.0.1:0, Network.framework)
 
-private final class LocalHTTPStub: @unchecked Sendable {
+final class LocalHTTPStub: @unchecked Sendable {
     struct Request {
         var method: String
         var path: String
