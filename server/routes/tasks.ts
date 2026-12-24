@@ -12,7 +12,7 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { doneBlockers, issueForTask, issueOfCard, issuesMerged, remindsWhom, setWaitHooks, startedByAgent } from '../issues.ts';
+import { cardTodoEdited, doneBlockers, issueForTask, issueOfCard, issuesMerged, remindsWhom, setWaitHooks, startedByAgent } from '../issues.ts';
 import { sideChatNote, todoTaskPrompt, type DoneBlocker } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
@@ -997,7 +997,7 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
     if (own.done || own.status === 'canceled') return { error: 'This issue is closed already.' };
     const from = own.taskId ? getTask(own.taskId) : undefined;
     return {
-      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined, key: own.key, after: doneBlockers(own) },
+      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined, key: own.key, after: doneBlockers(own, (id) => { const t = getTask(id); return !!t && can(ctx, t, 'read'); }) },
       tick: { path: `/api/issues/${own.key}`, body: '{"status": "done"}' },
       from: from && can(ctx, from, 'read') ? from : undefined,
       link: (taskId) => startedByAgent(ctx.person, own.id, taskId),
@@ -1733,6 +1733,8 @@ export function register(router: Router) {
               return json(res, 400, { error: (e as Error).message });
             }
           }
+          // A teammate's new text: the to-do no longer starts an agent in its person's name on its own.
+          if (typeof fields.text === 'string' && fields.text !== done.todos[index].text) cardTodoEdited({ person: ctx.person, agent: ctx.actor.kind === 'agent' || !!ctx.via }, task.id, done.id, index);
           const todos = done.todos.map((t, i) => {
             if (i !== index) return t;
             const next = { ...t, ...fields };
