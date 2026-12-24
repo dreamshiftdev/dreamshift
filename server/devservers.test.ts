@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import { devScript, devUnit, devUrl, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
+import { devScript, devUnit, devUrl, parseLaunch, portAnswers, listDevServers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
+import { DATA_DIR } from './store.ts';
+import { until } from './testuntil.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -186,6 +188,37 @@ test('stopDevServer ends the server too when its wrapper is gone first', { skip:
     await stopDevServer(task, 'web');
     assert.equal(await portAnswers(port), false);
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a dev server whose pid another program has now is not running, and Stop leaves that program alone', { skip: process.platform === 'win32' }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devpid-'));
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: 'sleep', runtimeArgs: ['30'] }] }));
+  const task = { id: 'reused-pid-test', cwd: root } as Parameters<typeof readLaunch>[0];
+  const isRunning = async () => (await listDevServers(task)).servers[0].running;
+  const registry = path.join(DATA_DIR, 'devservers.json');
+  const other = spawnChild('sleep', ['30'], { detached: true, stdio: 'ignore' });
+  try {
+    await once(other, 'spawn');
+    assert.equal((await startDevServer(task, 'web')).ok, true);
+    assert.equal(await isRunning(), true);
+    const [entry] = JSON.parse(fs.readFileSync(registry, 'utf8')) as { pid: number; pidStart: string }[];
+    await stopDevServer(task, 'web');
+    // The registry from before a restart of the computer: another program got the server's pid.
+    fs.writeFileSync(registry, JSON.stringify([{ ...entry, pid: other.pid, pidStart: `${entry.pidStart} before` }]));
+    assert.equal(await isRunning(), false);
+    await stopDevServer(task, 'web');
+    assert.equal(other.signalCode, null);
+    assert.deepEqual(JSON.parse(fs.readFileSync(registry, 'utf8')), []);
+    // An entry from before pidStart still goes by its pid.
+    fs.writeFileSync(registry, JSON.stringify([{ ...entry, pid: other.pid, pidStart: undefined }]));
+    assert.equal(await isRunning(), true);
+    await stopDevServer(task, 'web');
+    await until('the program ended', () => other.signalCode !== null, 5000);
+  } finally {
+    other.kill('SIGKILL');
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
