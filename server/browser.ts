@@ -112,6 +112,9 @@ export function hasGpu(dir = '/dev/dri'): boolean {
 export const webglArgs = (platform: NodeJS.Platform = process.platform, gpu = hasGpu()): string[] =>
   platform === 'linux' && !gpu ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
 
+// macOS ignores --password-store=basic. Without this flag Chrome for Testing asks to read "Chrome Safe Storage" in the Keychain.
+export const mockKeychainArgs: readonly string[] = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
+
 /** The system the server browser shows itself as: linux (the real one) or mac (TASKDESK_BROWSER_OS=mac, uapersona.ts). */
 export const browserOs = (env: NodeJS.ProcessEnv = process.env): 'mac' | 'linux' => (/^(mac|macos|darwin)$/i.test(env.TASKDESK_BROWSER_OS?.trim() ?? '') ? 'mac' : 'linux');
 
@@ -178,6 +181,7 @@ export class ServerBrowser {
       '--no-first-run',
       '--no-default-browser-check',
       '--password-store=basic',
+      ...mockKeychainArgs,
       '--disable-dev-shm-usage',
       '--disable-background-networking',
       '--disable-sync',
