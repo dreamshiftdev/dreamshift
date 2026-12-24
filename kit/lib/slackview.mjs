@@ -139,10 +139,10 @@ async function people(fetcher, token, team, ids, now = Date.now()) {
     try {
       const u = (await slackCall(fetcher, token, 'users.info', { user: id })).user
       cache[id] = { name: u?.profile?.display_name || u?.profile?.real_name || u?.real_name || u?.name || id, full: u?.profile?.real_name || u?.real_name || undefined, avatar: u?.profile?.image_72 || u?.profile?.image_48 || undefined, ...(u?.is_bot || u?.is_app_user ? { bot: true } : {}), at: now }
+      changed = true
     } catch {
-      cache[id] = { name: cache[id]?.name ?? id, at: now }
+      // Not kept: a rate limit or a timeout passes. What was known (name, avatar) stays and the next read asks again.
     }
-    changed = true
   }
   if (changed) {
     fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 })

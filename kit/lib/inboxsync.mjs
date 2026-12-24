@@ -826,14 +826,17 @@ async function slackNames(fetcher, token, team, ids) {
   const cache = readJson(file, {})
   let changed = false
   for (const id of ids) {
-    if (cache[id]) continue
+    // An id kept as its own name is a failed lookup from before: asked again.
+    if (cache[id] && cache[id] !== id) continue
     try {
       const u = (await slackCall(fetcher, token, 'users.info', { user: id })).user
       cache[id] = u?.profile?.real_name || u?.real_name || u?.profile?.display_name || u?.name || id
       if (u?.is_bot || u?.is_app_user) cache[`bot:${id}`] = '1'
       changed = true
     } catch {
-      cache[id] = id
+      // Never kept: this cache has no end, so one rate limit or timeout would show the id for good. The id stands in
+      // for this run (`names[id] ?? id`) and the next one asks again.
+      delete cache[id]
     }
   }
   if (changed) {
