@@ -9226,6 +9226,14 @@ export function startRepairs(now = Date.now(), dispatch = send) {
         setRepair(person, f.id, 'dropped', 'the job was paused by hand');
         continue;
       }
+      if (f.job && !job) {
+        setRepair(person, f.id, 'dropped', 'the schedule was ended');
+        continue;
+      }
+      if (t.pending === 'stopped') {
+        setRepair(person, f.id, 'dropped', 'the chat was stopped');
+        continue;
+      }
       setRepair(person, f.id, 'started');
       activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the schedule'} after a failure`);
       // It ends like a scheduled run (settleTurn): a "Quiet:" end leaves the task in Workflows.
