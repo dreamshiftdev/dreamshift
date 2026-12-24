@@ -329,14 +329,22 @@ const SEVERAL = 'I pick several of the options:\n';
 export function readAnswer(options: { label: string; reply?: string; kind?: string }[], text: string): { picked: number[]; note: string } {
   const t = text.trim();
   const replies = options.map((o) => (o.kind === 'remind' ? '' : (o.reply || o.label).trim()));
-  const index = (r: string) => replies.findIndex((x) => x && x === r.trim());
-  if (t.startsWith(SEVERAL)) {
-    const [list, ...rest] = t.slice(SEVERAL.length).split('\n\n');
-    const picked = list.split('\n').map((l) => index(l.replace(/^- /, ''))).filter((i) => i >= 0);
-    if (picked.length) return { picked, note: rest.join('\n\n').trim() };
-  }
   // The longest reply first: "Send" must not win over "Send and archive".
   const order = replies.map((r, i) => i).filter((i) => replies[i]).sort((a, b) => replies[b].length - replies[a].length);
+  if (t.startsWith(SEVERAL)) {
+    // Match whole replies, not lines: a reply can span several lines (or paragraphs) of its own.
+    let rest = t.slice(SEVERAL.length);
+    const picked: number[] = [];
+    while (rest.startsWith('- ')) {
+      const item = rest.slice(2).replace(/^[ \t]+/, '');
+      const i = order.find((k) => item.startsWith(replies[k]) && /^[ \t]*(\n|$)/.test(item.slice(replies[k].length)));
+      const end = i === undefined ? item.indexOf('\n') : replies[i].length + /^[ \t]*/.exec(item.slice(replies[i].length))![0].length;
+      if (i !== undefined) picked.push(i);
+      if (end < 0) { rest = ''; break; }
+      rest = item.slice(end + 1);
+    }
+    if (picked.length) return { picked, note: rest.trim() };
+  }
   for (const i of order) {
     const r = replies[i];
     if (t === r) return { picked: [i], note: '' };

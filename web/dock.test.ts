@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
 import fs from 'node:fs';
-import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf, fieldTabTarget } from './dock.ts';
+import { combineReplies, foldLine, proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf, fieldTabTarget } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -185,6 +185,8 @@ test('an answered card shows what the person picked and their note, or what they
   assert.deepEqual(readAnswer(opts, 'Send and archive'), { picked: [1], note: '' }, 'the longer reply wins');
   assert.deepEqual(readAnswer(opts, withNote('Send', 'but without the PS')), { picked: [0], note: 'but without the PS' });
   assert.deepEqual(readAnswer(opts, 'I pick several of the options:\n- Send\n- Send and archive\n\nboth please'), { picked: [0, 1], note: 'both please' });
+  const long = [{ label: 'Tests', reply: 'Run the tests\nand fix what fails' }, { label: 'Notes', reply: 'Write it up.\n\nKeep it short.' }, { label: 'Deploy', reply: 'Deploy to staging' }];
+  assert.deepEqual(readAnswer(long, `${combineReplies(long.map((o) => o.reply))}\n\nthen ping me`), { picked: [0, 1, 2], note: 'then ping me' }, 'a reply of several lines stays one pick');
   assert.deepEqual(readAnswer(opts, 'Why not tomorrow?'), { picked: [], note: '' });
   assert.deepEqual(readAnswer(opts, 'Later'), { picked: [], note: '' }, 'a reminder is no answer');
   const evs = [
