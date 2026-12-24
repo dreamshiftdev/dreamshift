@@ -215,6 +215,8 @@ test('the start page recovers after a service swap, even after a manual retry (#
           return { ok: true };
         },
         checkServiceVersion: async () => {},
+        // No saved copy of the page here (the copy's own cases are copyFirst's).
+        checkCopyOwner: async () => {}, copySaved: () => false, noteCopySaved: () => {}, showCopy: async () => false, copyFailed: false, copyLoad: false,
         setTimeout: (fn) => (timers.add(fn), fn), clearTimeout: (fn) => timers.delete(fn),
         setInterval: (fn) => (watchers.add(fn), fn), clearInterval: (fn) => watchers.delete(fn),
       });
@@ -365,4 +367,61 @@ test('connecting shows a single shimmering "Connecting to Dreamshift" line paced
   assert.match(html, /body\[data-kind=connecting\] \.next/);
   assert.match(html, /\$\('t'\)\.classList\.toggle\('shim', s\.kind === 'connecting'\)/);
   assert.match(html, /\$\('n'\)\.hidden = s\.kind === 'connecting'/);
+});
+
+test('a page that shows its saved copy of the chats stays: never replaced by the start page', () => {
+  // Drew from the copy without a connection: done, the page connects again by itself.
+  assert.equal(c.afterLoad({ drawn: 1, live: false, copy: true, elapsed: 1000 }), 'done');
+  assert.equal(c.afterLoad({ drawn: 1, live: false, copy: true, elapsed: c.LIVE_MS }), 'done');
+  // The mark without anything drawn is not enough.
+  assert.equal(c.afterLoad({ drawn: 0, live: false, copy: true, elapsed: c.DRAW_MS }), 'reload');
+  // No copy: the start page as before.
+  assert.equal(c.afterLoad({ drawn: 1, live: false, copy: false, elapsed: c.LIVE_MS }), 'offline');
+});
+
+test('a load that finds no server shows the saved copy only when one was kept, it worked and the server is away', () => {
+  const saved = true;
+  assert.equal(c.copyFirst({ reason: { kind: 'offline' }, saved }), true);
+  assert.equal(c.copyFirst({ reason: { kind: 'unreachable' }, saved }), true);
+  for (const status of [502, 504]) assert.equal(c.copyFirst({ reason: { kind: 'error', status }, saved }), true);
+  assert.equal(c.copyFirst({ reason: { kind: 'error', status: 503 }, saved }), false); // the service rebuilding its page
+  // Nothing kept, or the last copy drew nothing: the start page.
+  assert.equal(c.copyFirst({ reason: { kind: 'offline' }, saved: false }), false);
+  assert.equal(c.copyFirst({ reason: { kind: 'offline' }, saved, failed: true }), false);
+  // The app's own starting service, a server error, a removed device: the start page says what it is.
+  assert.equal(c.copyFirst({ reason: { kind: 'starting' }, saved }), false);
+  assert.equal(c.copyFirst({ reason: { kind: 'error', status: 500 }, saved }), false);
+  assert.equal(c.copyFirst({ reason: { kind: 'removed' }, saved }), false);
+  assert.equal(c.copyFirst({}), false);
+});
+
+test('only a plain-http server on the tailnet counts as a secure context; everything else stays as it is', () => {
+  assert.equal(c.trustedInsecureOrigin('http://100.64.0.7:5270/'), 'http://100.64.0.7:5270');
+  assert.equal(c.trustedInsecureOrigin('http://100.127.255.1'), 'http://100.127.255.1'); // private-scan: allow range boundary, not a real host
+  assert.equal(c.trustedInsecureOrigin('http://box.tailXXXX.ts.net:5270'), 'http://box.tailxxxx.ts.net:5270');
+  assert.equal(c.trustedInsecureOrigin('http://[fd7a:115c:a1e0::5]:5270'), 'http://[fd7a:115c:a1e0::5]:5270');
+  // Secure anyway (https, loopback: the Dreamshift network's proxy, the local service).
+  assert.equal(c.trustedInsecureOrigin('https://box.tailXXXX.ts.net'), null);
+  assert.equal(c.trustedInsecureOrigin('http://127.0.0.1:41234'), null);
+  // Outside the tailnet: a LAN, the internet, a look-alike name.
+  for (const u of ['http://192.0.2.10:5270', 'http://100.63.0.1', 'http://100.128.0.1', 'http://box.example.com', 'http://ts.net.example.com', 'http://evil-ts.net', 'not a url', '']) assert.equal(c.trustedInsecureOrigin(u), null, u); // private-scan: allow range boundaries, not real hosts
+});
+
+test('the copy is tried only for the server that kept it, and not once it is older than the page would show', () => {
+  const now = Date.UTC(2026, 11, 22);
+  assert.equal(c.copyUsable({ server: 'a', origin: 'o', savedAt: now - 3600_000 }, 'a', now), true);
+  assert.equal(c.copyUsable({ server: 'a', origin: 'o', savedAt: null }, 'a', now), true); // a live load, no mark yet
+  assert.equal(c.copyUsable({ server: 'b', origin: 'o', savedAt: now }, 'a', now), false);
+  assert.equal(c.copyUsable({ server: 'a', origin: 'o', savedAt: now - c.COPY_MAX_AGE_MS - 1 }, 'a', now), false); // readCopy drops it: a bare page
+  assert.equal(c.copyUsable({ server: 'a', origin: 'o', savedAt: now + 3600_000 }, 'a', now), false);
+  assert.equal(c.copyUsable(null, 'a', now), false);
+});
+
+test('while the copy shows: the removed page, the start page after the helper kept failing, a load once the server answers', () => {
+  assert.equal(c.copyWatchStep({ probe: 'removed' }), 'removed');
+  assert.equal(c.copyWatchStep({ probe: 'down', meshFails: c.COPY_MESH_TRIES }), 'startpage');
+  assert.equal(c.copyWatchStep({ probe: 'down', meshFails: c.COPY_MESH_TRIES - 1 }), 'stay');
+  assert.equal(c.copyWatchStep({ probe: 'ok', okLooks: 1 }), 'stay'); // the page reconnects by itself first
+  assert.equal(c.copyWatchStep({ probe: 'ok', okLooks: 2 }), 'reload');
+  assert.equal(c.copyWatchStep({ probe: 'down' }), 'stay');
 });
