@@ -861,6 +861,22 @@ test('Glob: an absolute pattern lists the files where they are, not under the fo
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
 });
 
+test('Glob lets the service answer others while it searches, and Stop ends it', async () => {
+  const base = fs.mkdtempSync(path.join(dir, 'globfree-'));
+  for (const d of ['a', 'b', 'c']) {
+    fs.mkdirSync(path.join(base, d));
+    fs.writeFileSync(path.join(base, d, 'x.ts'), '');
+  }
+  let others = 0;
+  setImmediate(() => others++);
+  const r = await runBuiltin('Glob', { pattern: '**/*.ts' }, { cwd: base });
+  assert.equal(r.text.split('\n').length, 3);
+  assert.equal(others, 1, 'nothing else ran during the search');
+  const stopped = await runBuiltin('Glob', { pattern: '**/*.ts' }, { cwd: base, signal: AbortSignal.abort() });
+  assert.equal(stopped.isError, true);
+  assert.match(stopped.text, /cancelled/);
+});
+
 test('complete tries again when the connection drops mid-stream (#3251)', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const run = <T,>(p: Promise<T>) => {

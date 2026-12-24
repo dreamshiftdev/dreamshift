@@ -758,7 +758,11 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     case 'Glob': {
       const base = a.path ? abs(a.path) : o.cwd;
       // An absolute pattern comes back as absolute paths: resolve, not join, keeps them as they are.
-      const found = fs.globSync(str(a.pattern), { cwd: base, exclude: (p: string) => /(^|\/)(node_modules|\.git)(\/|$)/.test(p) }) as string[];
+      // Not globSync: a big folder takes seconds, and the service would answer nobody meanwhile. Once stopped, every
+      // folder left is skipped, so the search ends.
+      const found: string[] = [];
+      for await (const f of fs.promises.glob(str(a.pattern), { cwd: base, exclude: (p: string) => !!o.signal?.aborted || /(^|\/)(node_modules|\.git)(\/|$)/.test(p) })) found.push(f);
+      if (o.signal?.aborted) return { text: '[cancelled]', isError: true };
       const list = found.filter((f) => !/(^|\/)(node_modules|\.git)\//.test(f)).slice(0, 500);
       return { text: list.length ? list.map((f) => path.resolve(base, f)).join('\n') + (found.length > 500 ? `\n[${found.length - 500} more]` : '') : 'No files found.' };
     }
