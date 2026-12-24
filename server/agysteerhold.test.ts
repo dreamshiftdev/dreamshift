@@ -5,6 +5,8 @@
 // or the person takes a while. agysteerbusy.test.ts keeps the fallback for a refusal that comes anyway.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,7 +63,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
 
 const store = await import('./store.ts');
 const { Inbox, createSteerController } = await import('./runner.ts');
-const { Acp, isAcpSteerBusy } = await import('./antigravity.ts');
+const { Acp, Updates, isAcpSteerBusy } = await import('./antigravity.ts');
 import { until } from './testuntil.ts';
 
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
@@ -116,3 +118,48 @@ for (const ask of ['permission', 'question'] as const) {
     assert.equal(run.inbox.late.length, 0);
   });
 }
+
+test('Antigravity retries refused follow-ups in send order even when the tool ends in the same read', async () => {
+  for (const together of [true, false]) {
+    const stdout = new PassThrough();
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout });
+    const updates = new Updates({ text() {}, tool() {}, context() {} });
+    const acp = new Acp(child, (u) => updates.on(u));
+    const run = { abort: new AbortController(), inbox: new Inbox() } as unknown as Parameters<typeof createSteerController>[1];
+    const sent: string[] = [];
+    const steerer = createSteerController('test', run, {
+      session: acp.session,
+      dispatch: async (p, uuid) => {
+        sent.push(p.text);
+        acp.request('session/prompt', { prompt: [{ type: 'text', text: p.text }] }).then(
+          () => steerer.ackOne(uuid),
+          (err) => { if (isAcpSteerBusy(err)) steerer.retry(uuid, p); },
+        );
+        return 'ok';
+      },
+    });
+    updates.onStepBoundary = () => steerer.onStepBoundary();
+    const line = (m: object) => JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n';
+    const busy = (id: number) => line({ id, error: { code: -32603, message: 'the running prompt is waiting for a permission or question answer' } });
+    const tool = (status: string) => line({ method: 'session/update', params: { update: { sessionUpdate: 'tool_call_update', toolCallId: 'c1', status } } });
+    void acp.request('session/prompt', {});
+    stdout.write(tool('pending'));
+    run.inbox.push('first');
+    run.inbox.push('second');
+    steerer.ready();
+    await until('both follow-ups sent', () => sent.length === 2);
+    // The ACP client reads every line in a chunk before the rejected prompts' handlers run.
+    const refusals = busy(2) + busy(3);
+    if (together) stdout.write(refusals + tool('completed'));
+    else {
+      stdout.write(refusals);
+      await until('refused prompts back in the queue', () => run.inbox.hasPending());
+      stdout.write(tool('completed'));
+    }
+    await new Promise((r) => setImmediate(r)); // drain the prompt callbacks before the next read
+    assert.deepEqual(sent.slice(2), ['first', 'second'], 'retry both refused follow-ups in send order');
+    for (const id of [4, 5, 1]) stdout.write(line({ id, result: { stopReason: 'end_turn' } }));
+    await steerer.stop();
+    assert.deepEqual(run.inbox.left(), []);
+  }
+});
