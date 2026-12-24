@@ -79,6 +79,30 @@ test('stripQuoted: Outlook\'s header block goes by its shape in any language, wi
   assert.equal(s.stripQuoted('Ok.\nDe : Jane <jane@example.com>\nEnvoyé : lundi 14 décembre 2026 10:15\nÀ : Max <max@example.com>;\nAda <ada@example.com>\nCc : Bob <bob@example.com>\nObjet : Pilot\n\nOld mail'), 'Ok.')
 })
 
+test('gmailThread: Outlook\'s "-----Message d\'origine-----" goes with the old mail in a reply, in any language; a forward stays as it was', () => {
+  const kept = (subject, text) => {
+    const m = msg('m1', 'Ada <ada@example.com>', text)
+    m.payload.headers.find(h => h.name === 'Subject').value = subject
+    return s.gmailThread({ id: 't1', messages: [m] }, 'me@example.com').messages[0].text
+  }
+  const french = (from, to) => `-----Message d'origine-----\nDe : ${from}\nEnvoyé : lundi 14 décembre 2026 10:15\nÀ : ${to}\nObjet : Pilot\n\nOld mail`
+  for (const old of [
+    french('Jane Weber <jane@example.com>', 'Max <max@example.com>'),
+    french('Jane Weber <jane@example.com>', 'Max Berg'),
+    french('Jane Weber [mailto:jane@example.com]', 'Max Berg'),
+    french('Jane Weber', 'Max Berg'),
+    '-----Mensaje original-----\nDe: Jane Weber\nEnviado el: lunes, 14 de diciembre de 2026 10:15\nPara: Max Berg\nAsunto: Pilot\n\nOld mail',
+  ]) assert.equal(kept('RE: Pilot', `Merci.\n\n${old}`), 'Merci.', old)
+  // Outlook writes the same lines above a mail it forwards: only the subject tells them apart
+  const forward = `Pour info.\n\n${french('Jane Weber', 'Max Berg')}`
+  assert.equal(kept('TR: Pilot', forward), forward)
+  // Another app's forward line, and a heading the person typed
+  for (const own of [
+    'Pour info.\n\n---------- Message transféré ---------\nDe : Jane <jane@example.com>\nDate : lun. 14 déc. 2026 à 10:15\nObjet : Pilot\nÀ : Max <max@example.com>\n\nFacture',
+    'Voici :\n-----Ordre du jour-----\nLundi : le devis\nMardi : rien\nMercredi : la facture',
+  ]) assert.equal(kept('RE: Pilot', own), own)
+})
+
 test('stripQuoted: lines with labels that the person typed are not Outlook\'s header', () => {
   for (const own of [
     'Contact : Ada <ada@example.com>\nDate : 14 décembre 2026 10:15\nLieu : Bruxelles\nSujet : le devis', // a place, no recipient
