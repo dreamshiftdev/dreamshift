@@ -4552,6 +4552,8 @@ export function App() {
     flash(tr("Opening a side chat…"));
     try {
       const r = await api.openSideChat(mainTask.id);
+      // A teammate's chat: its owner has to allow it first, so there is no side chat to open or to undo yet.
+      if ("held" in r) return flash(serverText(r.text));
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       if (!hasChat(r.task.id)) storeChat(r.task.id, []);
