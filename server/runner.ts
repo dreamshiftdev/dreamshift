@@ -2798,6 +2798,9 @@ async function prepareReuseTurn(latest: Task, run: Run, provider: Provider): Pro
   for (const p of queued) markTaken(latest.id, p);
   let text = queued.map((p) => p.text).join('\n\n');
   run.first = { text, evIds, keep: queued };
+  // What the turn before says about its own first message: not true of this one yet.
+  run.outcome.read = false;
+  run.waited = undefined;
   run.outcome.lastText = '';
   run.diffBase = await snapshotBefore(latest, placeOf(latest), engineOf(provider), evIds);
   const planTool = PLAN_TOOL[engineOf(provider)];
