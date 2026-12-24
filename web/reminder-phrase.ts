@@ -51,6 +51,8 @@ type WallReminder = {
   part?: ClockTime;
   anchoredToday?: boolean;
   ambiguousHour?: boolean;
+  /** A morning time with minutes and no am or pm ("3:30"): read as typed, the picker offers the afternoon too. */
+  maybePm?: boolean;
   seconds?: number;
   milliseconds?: number;
 };
@@ -70,7 +72,10 @@ function readClock(s: string) {
   return {
     hour: h,
     minute: min,
-    inferHalfDay: !m[3] && !m[1].startsWith('0'),
+    /** Written without am or pm: "8", and also "8 uhr" and "8h", which a part of the day moves like the bare hour. */
+    inferHalfDay: ap !== 'a' && ap !== 'p' && !m[1].startsWith('0'),
+    /** Said with "uhr" or "h": on its own it is the hour as written. */
+    uhr: ap === 'u' || ap === 'h',
     /** Said with am ("1am", "2 a.m."). */
     am: ap === 'a',
     bare: !m[2] && !m[3],
@@ -257,6 +262,7 @@ export function readReminder(text: string): Reminder | null {
     intent.anchoredToday = anchoredToday;
     intent.part = part;
     intent.ambiguousHour = !!clock && clock.bare && clock.inferHalfDay && clock.hour <= 12 && !part;
+    intent.maybePm = !!clock && !clock.bare && !clock.uhr && clock.inferHalfDay && clock.hour < 12 && !part;
   }
   return intent;
 }
