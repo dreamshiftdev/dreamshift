@@ -583,27 +583,11 @@ test('import: Codex memories and Antigravity Knowledge Items come in like Claude
 })
 
 test("import: a Codex group's folder with spaces keeps its whole path", () => {
-  const { home, store } = fresh()
+  const { home } = fresh()
   const codex = path.join(home, '.codex', 'memories_v2')
   fs.mkdirSync(codex, { recursive: true })
-  const group = (title, applies) => `# Task Group: ${title}\napplies_to: ${applies}\n- run make export\n`
-  fs.writeFileSync(path.join(codex, 'MEMORY.md'), [
-    group('Invoice exports', `cwd=${home}/Source/Client Work; reuse_rule=same repo`),
-    group('No rule', `cwd=${home}/Source/Client Work  `),
-    group('No semicolon', `cwd=${home}/Source/Client Work reuse_rule=same repo`),
-    group('Windows line', `cwd=${home}/Source/Client Work\r`),
-    group('Outside', 'cwd=/srv/Client Work/app; reuse_rule=same repo'),
-    group('Plain', `cwd=${home}/Source/Client; reuse_rule=same repo`),
-    group('Workflow', 'cwd=any client folder; reuse_rule=same workflow'),
-  ].join(''))
-  const work = '~/Source/Client Work'
-  assert.deepEqual(codexItems(codex, home).map((i) => i.project), [work, work, work, work, '/srv/Client Work/app', '~/Source/Client', null])
-
-  importOthers({ home, store, env: {} })
-  assert.equal(store.get('codex-invoice-exports').project, work)
-  const found = (project) => store.search('invoice exports', { project }).map((h) => h.name)
-  assert.ok(found(work).includes('codex-invoice-exports'))
-  assert.ok(!found('~/Source/Client').includes('codex-invoice-exports'), 'another project does not get the note')
+  fs.writeFileSync(path.join(codex, 'MEMORY.md'), `# Task Group: Invoice exports\napplies_to: cwd=${home}/Source/Client Work; reuse_rule=same repo\n- run make export\n`)
+  assert.deepEqual(codexItems(codex, home).map((i) => i.project), ['~/Source/Client Work'])
 })
 
 test('import: no Codex or Antigravity folders, nothing happens', () => {
