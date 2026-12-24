@@ -6,7 +6,7 @@ import UserNotifications
 
 /// SMS codes for agents (server/smscode.ts, tool `sms_code`). iOS lets no app read SMS, so a code gets here in one of
 /// two ways:
-/// 1. A Shortcuts automation (Automation › Message › "Message contains Code / TAN / Bestätigung", Run Immediately)
+/// 1. A Shortcuts automation (Automation › Message › "Message contains Code / OTP / TAN / Bestätigung", Run Immediately)
 ///    runs `KeepSMSCodeIntent` with the message and its sender. The intent keeps only the code and the sender, on this
 ///    iPhone, for 10 minutes (`SMSInbox`); nothing leaves the phone.
 /// 2. The code field of a request (`textContentType(.oneTimeCode)`): iOS offers the SMS code above the keyboard.
@@ -17,11 +17,17 @@ import UserNotifications
 
 enum SMSCode {
     /// The likeliest code in an SMS: digits (4–8, also "123 456" / "123-456") right after a word like Code, TAN or
-    /// Bestätigung; else the first such number that is no date, amount or phone number.
+    /// Bestätigung; else the first such number that is no date, amount or phone number. "482913 is your OTP" names its
+    /// code before the word, so that comes first: the number after it is often a helpline.
     static func extract(_ text: String) -> String? {
+        // "OTP for INR 1500 on card ending 4321 is 482913": the amount and the card's last digits are never the code.
         let t = text.replacingOccurrences(of: "\u{00A0}", with: " ")
+            .replacingOccurrences(of: #"(?i)(?<!\p{L})(?:(?:rs\.?|inr|usd|₹) ?\d[\d,.]*|(?:ending(?: in| with)?|[x*]{2,}) ?\d{3,4}(?!\d))"#, with: "#", options: .regularExpression)
         let num = #"(\d{3,4}[ -]\d{3,4}|\d{4,8})"#
-        let key = #"(?i)(?<!\p{L})(\p{L}*code|(?:sms|m|push|i|chip|photo)?tan|(?:e|m)?pin|passcode|kennwort|bestätigung\p{L}*|best\.-?code|verification|sicherheitscode|einmal\p{L}*)(?!\p{L})\D{0,40}?"#
+        let word = #"(?<!\p{L})(otp|one[- ]time password|\p{L}*code|(?:sms|m|push|i|chip|photo)?tan|(?:e|m)?pin|passcode|kennwort|bestätigung\p{L}*|best\.-?code|verification|sicherheitscode|einmal\p{L}*)(?!\p{L})"#
+        if let m = t.range(of: #"(?i)(?<!\d)"# + num + #" (?:is|as) (?:(?:the|your) (?:[\p{L}-]+ ){0,3}?)?"# + word, options: .regularExpression),
+           let n = t.range(of: "^" + num, options: .regularExpression, range: m) { return clean(String(t[n])) }
+        let key = "(?i)" + word + #"\D{0,40}?"#
         if let m = t.range(of: key + num, options: .regularExpression) {
             let s = String(t[m])
             if let n = s.range(of: num + "$", options: .regularExpression) { return clean(String(s[n])) }
