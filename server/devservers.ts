@@ -254,8 +254,21 @@ export async function portAnswers(port: number, timeout = 1000): Promise<boolean
   return (await at('127.0.0.1')) || (await at('::1'));
 }
 
-async function freePort(from: number): Promise<number | null> {
-  for (let p = from; p < Math.min(65535, from + 100); p++) if (!(await portAnswers(p, 300))) return p;
+// Chats have independent unit locks. Lock each port from the first probe until launch records the process.
+async function withFreePort<T>({ port, autoPort }: DevConfig, launch: (port?: number) => Promise<T>): Promise<T | null> {
+  if (!port) return launch();
+  const last = autoPort ? Math.min(65535, port + 100) : port;
+  for (let p = port; p <= last; p++) {
+    const key = `port:${p}`;
+    if (unitLocks.has(key)) continue; // Skip in-flight launches without queueing behind them.
+    const result = await withUnitLock(key, async () => {
+      if (await portAnswers(p, p === port ? 1000 : 300)) return null;
+      // A live server can still be compiling before it starts listening.
+      for (const e of load()) if (e.port === p && (await running(e))) return null;
+      return launch(p);
+    });
+    if (result !== null) return result;
+  }
   return null;
 }
 
@@ -375,13 +388,17 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
     let activeCount = 0;
     for (const o of others) if (await running(o)) activeCount++;
     if (activeCount >= MAX_TASK_SERVERS) throw new DevError(429, `This chat already has ${MAX_TASK_SERVERS} running dev servers. Stop one first.`);
-    let port = c.port;
-    if (port && (await portAnswers(port))) {
-      if (!c.autoPort) return { ok: false, name, url: null, port, error: `Port ${port} is already in use by another process. Stop it, or set "autoPort": true.` };
-      const p = await freePort(port + 1);
-      if (!p) return { ok: false, name, url: null, port, error: `No free port after ${port}.` };
-      port = p;
+
+    const entry = await withFreePort(c, (port) => launchServer(launch, c, port));
+    if (!entry) {
+      const error = c.autoPort ? `No free port after ${c.port}.` : `Port ${c.port} is already in use by another process. Stop it, or set "autoPort": true.`;
+      return { ok: false, name, url: null, port: c.port ?? null, error };
     }
+    if ('error' in entry) return entry;
+    return waitForServer(entry);
+  });
+
+  async function launchServer(launch: { root: string }, c: DevConfig, port?: number) {
     let shared: string | null = null;
     try {
       shared = c.url ? null : devShare(task, name, port, { create: true });
@@ -427,16 +444,22 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       entry.pid = child.pid;
     }
     put(entry);
+    return entry;
+  }
+
+  async function waitForServer(entry: DevEntry) {
+    const { port, url } = entry;
     if (!port) return { ok: true, name, url, port: null };
     const until = Date.now() + waitMs;
     while (Date.now() < until) {
-      if (await portAnswers(port)) return { ok: true, name, url, port };
+      const answers = await portAnswers(port);
       if (!(await running(entry))) break;
+      if (answers) return { ok: true, name, url, port };
       await new Promise((r) => setTimeout(r, 500));
     }
     const alive = await running(entry);
     return { ok: false, name, url, port, error: alive ? `The server started but nothing answers on port ${port} yet.` : 'The server stopped right after it started.', log: await logsOf(entry, 40) };
-  });
+  }
 }
 
 export async function stopDevServer(task: Task, name: string): Promise<{ ok: boolean }> {

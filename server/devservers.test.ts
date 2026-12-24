@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { devScript, devUnit, devUrl, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
+import { until } from './testuntil.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -164,6 +165,42 @@ test('a detached dev-server spawn failure is reported without crashing the calle
     assert.deepEqual(fs.readdirSync(elsewhere), [], 'the folder the profile went to stays untouched');
   } finally {
     for (const d of [root, data, home, elsewhere]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('autoPort gives two chats their own previews while the first server is still starting', { skip: process.platform === 'win32' }, async () => {
+  const probe = net.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as net.AddressInfo;
+  probe.close();
+  await once(probe, 'close');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-autoport-'));
+  const [a, b] = ['chat-a', 'chat-b'].map((id) => ({ id, cwd: root } as Parameters<typeof readLaunch>[0]));
+  // A cannot bind until B has also been assigned a port.
+  const server = `
+    const fs = require('node:fs');
+    const chat = fs.existsSync('A') ? 'B' : 'A';
+    fs.writeFileSync(chat, '');
+    const timer = setInterval(() => {
+      if (!fs.existsSync('B')) return;
+      clearInterval(timer);
+      require('node:http').createServer((req, res) => res.end(chat)).listen(Number(process.env.PORT), '127.0.0.1');
+    }, 20);
+  `;
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: process.execPath, runtimeArgs: ['-e', server], port, autoPort: true }] }));
+  try {
+    const first = startDevServer(a, 'web', 5000);
+    await until('first server booting', () => fs.existsSync(path.join(root, 'A')), 5000);
+    const results = await Promise.all([first, startDevServer(b, 'web', 5000)]);
+    assert.notEqual(results[0].port, results[1].port);
+    for (const [i, result] of results.entries()) {
+      assert.ok(result.ok, result.error);
+      assert.equal(await (await fetch(result.url!)).text(), ['A', 'B'][i]);
+    }
+  } finally {
+    await Promise.all([a, b].map((task) => stopDevServer(task, 'web')));
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
