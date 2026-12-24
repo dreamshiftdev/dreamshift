@@ -173,7 +173,7 @@ import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover, NewFolderButton } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
-import { chatOnScreen, parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
+import { LIST_PAGES, chatOnScreen, parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { useCatalogPage } from "./catalogstore.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
@@ -308,9 +308,8 @@ const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
     { id: "reminders", label: "Later", key: "R", icon: "clock" }, // i18n-ignore
     { id: "workflows", label: "Scheduled", key: "F", icon: "repeat" }, // i18n-ignore
   ];
-/** Views with a page of their own on a wide screen (web/TaskPages.tsx), and the pages that list tasks or to-dos. */
+/** Views with a page of their own on a wide screen (web/TaskPages.tsx); the pages that list tasks or to-dos are LIST_PAGES (web/route.ts). */
 const VIEW_PAGE: Partial<Record<View, "later" | "workflows">> = { reminders: "later", workflows: "workflows" };
-const LIST_PAGES = new Set<string>(["todos", "later", "workflows", "inbox", "project"]);
 const TAB_NAME = Object.fromEntries(TABS.map((t) => [t.id, t.label])) as Record<
   View,
   string

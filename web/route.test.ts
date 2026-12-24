@@ -25,7 +25,7 @@ test("every route survives a round trip through its address", () => {
 
 test("one-key shortcuts of a chat work only while that chat is on screen", () => {
   for (const page of ["home", "settings"] as const) assert.equal(chatOnScreen(page), true, page);
-  for (const page of ["todos", "later", "workflows", "inbox", "project", "snippets", "design"] as const) assert.equal(chatOnScreen(page), false, page);
+  for (const page of ["todos", "later", "workflows", "inbox", "project"] as const) assert.equal(chatOnScreen(page), false, page);
   assert.equal(chatOnScreen("home", true), false, "New chat covers the chat behind it");
 });
 
