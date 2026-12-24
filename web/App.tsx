@@ -8733,6 +8733,7 @@ export function App() {
       on={rowOn}
     />
   );
+  const signOutServer = servers.desktop && servers.current && servers.canRemove(servers.current) ? servers.current : null;
   // The chrome's handlers (web/SideChrome.tsx, the sidebar's sort, to-dos, setup and account rows, the window's
   // buttons): one stable object that always calls the newest closure, so the memo chrome keeps its props when only the
   // task list changed (.claude/rules/desktop-smooth.md, "App chrome").
@@ -8751,7 +8752,9 @@ export function App() {
     shortcuts: () => openSettingsFull("keybindings"),
     tour: () => setTour(true),
     report: () => void openReport({ task: task?.id ?? null }),
-    signOut: () => servers.add(),
+    signOut: () => {
+      if (signOutServer) servers.remove(signOutServer);
+    },
     setupOpen: openSetupTask,
     pair: () => setPairOpen(true),
     install: installMacApp,
@@ -9407,7 +9410,7 @@ export function App() {
             onShortcuts={chromeOn.shortcuts}
             onTour={chromeOn.tour}
             onReport={chromeOn.report}
-            onSignOut={servers.desktop ? chromeOn.signOut : undefined}
+            onSignOut={signOutServer ? chromeOn.signOut : undefined}
           />
         </div>
         </div>
