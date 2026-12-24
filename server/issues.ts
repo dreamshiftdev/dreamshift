@@ -17,6 +17,7 @@ import { isMultiplayer, listPeople } from './people.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { cleanDue, cleanGroupName, nextColor, pastFires, type Zone } from '../web/todos.ts';
 import { blockState, byIdOf, cleanLabel, groupKeyFor, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type { IssueStatus } from '../web/issues.ts';
 /** Who does it: a person's id ('me' on a single-person install), 'agent', or nobody. */
@@ -307,7 +308,7 @@ export const issuesOfTask = (taskId: string) => load().issues.filter((i) => i.ag
 
 // ---------- writing ----------
 
-const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\r/g, '').trim().slice(0, max) : '');
+const text = (v: unknown, max: number) => (typeof v === 'string' ? clip(v.replace(/\r/g, '').trim(), max) : '');
 const isTaskId = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{8}$/.test(v);
 
 /** The fields an issue can get from a request; only the ones given. `title` is the same as `text`. `was`: the issue it changes. */
@@ -677,8 +678,14 @@ export function setLabel(person: string | null, body: Record<string, unknown>): 
     throw new Error(`"${l.name}" is also in use by someone else, so its colour stays.`);
   }
   if (was && was.name !== n) {
+    // Merging into an existing label keeps that label's canonical casing and deduplicates issues that carry both.
+    const next = l && l !== was ? l.name : n;
     was.savedFor = was.savedFor?.filter((id) => id !== me);
-    for (const i of f.issues) if (sees(f, me, i)) i.labels = i.labels.map((x) => (x === was.name ? n : x));
+    for (const i of f.issues) {
+      if (sees(f, me, i) && i.labels.includes(was.name)) {
+        i.labels = [...new Set(i.labels.map((x) => (x === was.name ? next : x)))];
+      }
+    }
     if (l === was) was.name = n;
     else if (!hiddenUse(f, me, was)) f.labels.splice(f.labels.indexOf(was), 1);
   }
@@ -724,7 +731,7 @@ export function issueForTask(person: string | null, task: Task): Issue | null {
   const f = load();
   const me = meOf(person);
   const now = Date.now();
-  const title = (task.title || task.prompt).replace(/\s+/g, ' ').trim().slice(0, 120) || 'New chat';
+  const title = clip((task.title || task.prompt).replace(/\s+/g, ' ').trim(), 120) || 'New chat';
   const i: Issue = { id: randomUUID().slice(0, 8), key: '', text: title, status: 'progress', priority: 0, labels: [], assignee: 'agent', creator: me, agentTask: task.id, auto: true, order: Math.min(0, ...f.issues.map((x) => x.order ?? 0)) - 1, at: now, updatedAt: now };
   const g = groupForFolder(f, me, task.cwd);
   if (g) i.group = g;
@@ -772,6 +779,8 @@ export function syncFromTask(task: Task) {
   const pushed: Issue[] = [];
   for (const i of f.issues) {
     if (i.agentTask !== task.id) continue;
+    // Opened again after its chat was archived: it stays open, whatever changes on the archived chat later.
+    const closes = task.status === 'archived' && !closed(i.status) && (task.archivedAt ?? 0) >= i.updatedAt;
     if (i.auto && task.bot) {
       // It became a Bot: Bots are not issues.
       f.issues.splice(f.issues.indexOf(i), 1);
@@ -779,7 +788,7 @@ export function syncFromTask(task: Task) {
       break;
     }
     if (i.auto && task.title && task.title !== i.text && !task.title.startsWith('🎤')) {
-      i.text = task.title.slice(0, 500);
+      i.text = clip(task.title, 500);
       i.updatedAt = Date.now();
       changed = true;
     }
@@ -792,7 +801,7 @@ export function syncFromTask(task: Task) {
         changed = true;
       }
     }
-    if (task.status === 'archived' && !closed(i.status)) {
+    if (closes) {
       apply(f, i, { status: 'done' }, 'taskdesk');
       pushed.push(i);
       changed = true;
@@ -800,6 +809,19 @@ export function syncFromTask(task: Task) {
   }
   if (changed) save(f);
   for (const i of pushed) pushToCard(i);
+}
+
+/** Merge: the other task goes on with this one's work, so the to-dos this one does go with it (open ones a person
+ *  handed over; its own `auto` issue closes with its Archive). Else that Archive would set them Done (`syncFromTask`)
+ *  and start what waits for them (`checkWaiting`). */
+export function issuesMerged(from: string, into: string) {
+  const f = load();
+  const moved = f.issues.filter((i) => i.agentTask === from && !i.auto && !closed(i.status));
+  if (!moved.length) return;
+  for (const i of moved) apply(f, i, { agentTask: into }, 'taskdesk');
+  save(f);
+  // A done card's to-do follows, else the next sync writes the merged task back.
+  for (const i of moved) pushToCard(i);
 }
 
 /** The task is gone: an issue Dreamshift made for it goes too; one handed to it goes back to the list, undone. */
@@ -986,8 +1008,8 @@ export function syncCardTodos(taskId: string): boolean {
   for (const i of mine) {
     if (used.has(i)) continue;
     // The newer card no longer lists it: won't do, but only while nobody worked on it (still To do, no edit by a
-    // person); else it stays as a plain issue, without its card.
-    const untouched = i.status === 'todo' && (i.activity ?? []).every((a) => a.by === 'taskdesk');
+    // person, no due date, reminder or notes); else it stays as a plain issue, without its card.
+    const untouched = i.status === 'todo' && !i.due && !i.remind?.length && !i.notes && (i.activity ?? []).every((a) => a.by === 'taskdesk');
     if (untouched && i.assignee === owner && !i.agentTask) apply(f, i, { status: 'canceled' }, 'taskdesk');
     delete i.card;
     changed = true;
@@ -1120,10 +1142,10 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     else f.seq[g.key] = Math.max(f.seq[g.key] ?? 0, num);
     ensureLabels(f, x.labels, x.labelColors);
     const from = x.key ? `${sourceName(x.ext)} (${x.key})` : sourceName(x.ext);
-    const i: Issue = { id: randomUUID().slice(0, 8), key, text: x.text.slice(0, 500), status: x.status, priority: x.priority, labels: x.labels, group: g.id, assignee: x.assignee, creator: me, order: 0, ext: { ...x.ext, state: x.status }, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from ${from}` }] };
+    const i: Issue = { id: randomUUID().slice(0, 8), key, text: clip(x.text, 500), status: x.status, priority: x.priority, labels: x.labels, group: g.id, assignee: x.assignee, creator: me, order: 0, ext: { ...x.ext, state: x.status }, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from ${from}` }] };
     // Its key there still finds it (LIN-12 in a group with another key); a GitHub "owner/repo#12" is no key.
     if (/^[A-Z][A-Z0-9]*-\d+$/.test(x.key) && x.key !== key) i.aliases = [x.key];
-    if (x.notes) i.notes = x.notes.slice(0, 20_000);
+    if (x.notes) i.notes = clip(x.notes, 20_000);
     if (x.due && cleanDue(x.due)) {
       i.due = x.due;
       // Already past: no late "due now" push for every imported issue.
@@ -1194,7 +1216,8 @@ export const startsWhenReady = (i: Issue) => !!i.blockedBy?.length && !closed(i.
 export function checkWaiting(): Issue[] {
   const f = load();
   const by = byIdOf(f.issues);
-  const ready = f.issues.filter((i) => startsWhenReady(i) && !starting.has(i.id) && blockState(i, by) === 'ready');
+  // A deleted blocker no longer counts: one whose blockers are all deleted is free, and starts like a ready one.
+  const ready = f.issues.filter((i) => startsWhenReady(i) && !starting.has(i.id) && ['ready', 'free'].includes(blockState(i, by)));
   for (const i of ready) {
     if (!hooks) break;
     starting.add(i.id);

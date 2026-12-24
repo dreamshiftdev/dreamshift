@@ -5,11 +5,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { GIT_STATUS_CAP, runCapped } from '../capout.ts';
+import { clip } from '../../web/imagerefs.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { meshConfig } from '../mesh.ts';
 import type { Router } from './router.ts';
-import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, expandHome, json, readBody, route } from './router.ts';
+import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, chunksOf, expandHome, json, readBody, route, tooLarge } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
 import { recentFolders, subfolders } from '../folderpick.ts';
@@ -27,7 +28,7 @@ import { applySnippets, spokenMarks } from '../dictformat.ts';
 import { languagesOf, speechPrefs } from '../speech/prefs.ts';
 import { saveVoice, voiceOf, voiceText } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
-import { botsShown, getSettings, userName } from '../settings.ts';
+import { botsShown, getSettings, saveSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
 import { awakeReady, awakeStatus } from '../awake.ts';
 import { lidHeld } from '../awakehold.ts';
@@ -286,7 +287,7 @@ export function register(router: Router) {
     if (parts[1] === 'dictate' && parts[2] === 'cleanup' && method === 'POST') {
       const body = await readBody(req);
       const prefs = speechPrefs(ctx.person);
-      let text = String(body.text ?? '').slice(0, 20000);
+      let text = clip(String(body.text ?? ''), 20000);
       // `finish`: text made on the person's device (Apple Speech on their Mac or phone): it gets the fixes every engine
       // here gets first (their dictionary, filler words, spoken marks), then the clean-up and snippets.
       if (body.finish === true) text = finishText(text, prefs, /^[a-z]{2,3}$/.test(String(body.language)) ? String(body.language) : 'auto');
@@ -303,10 +304,10 @@ export function register(router: Router) {
     if (parts[1] === 'voice' && !parts[2] && method === 'POST') {
       const chunks: Buffer[] = [];
       let size = 0;
-      for await (const chunk of req) {
-        size += (chunk as Buffer).length;
-        if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'The recording is too long.' });
-        chunks.push(chunk as Buffer);
+      for await (const chunk of chunksOf(req)) {
+        size += chunk.length;
+        if (size > 30 * 1024 * 1024) return tooLarge(req, res, 'The recording is too long.');
+        chunks.push(chunk);
       }
       if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Dreamshift.' });
       if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
@@ -336,10 +337,10 @@ export function register(router: Router) {
         if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
         const chunks: Buffer[] = [];
         let size = 0;
-        for await (const chunk of req) {
-          size += (chunk as Buffer).length;
-          if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'Too long' });
-          chunks.push(chunk as Buffer);
+        for await (const chunk of chunksOf(req)) {
+          size += chunk.length;
+          if (size > 30 * 1024 * 1024) return tooLarge(req, res, 'Too long');
+          chunks.push(chunk);
         }
         const lang = url.searchParams.get('lang') ?? 'auto';
         try {
@@ -350,6 +351,13 @@ export function register(router: Router) {
           return json(res, 503, { error: (e as Error).message });
         }
       }
+    }
+    // The person closed the shared server's notice (GET /api/me `sharedChats`): on all their devices. Their own click.
+    if (parts[1] === 'me' && parts[2] === 'shared-chats-seen' && parts.length === 3 && method === 'POST') {
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can close this notice.' });
+      saveSettings({ sharedChatsSeen: true });
+      broadcast({ type: 'me' });
+      return json(res, 200, { ok: true });
     }
     if (parts[1] === 'me' && method === 'GET') {
       const p = ctxPerson(ctx);
@@ -364,7 +372,10 @@ export function register(router: Router) {
       // hub: this server's own name ("Janik's server", servername.ts) for the phone apps' saved servers and switcher (else they show the host).
       const hubField = isServer() ? { hub: serverLabel(getSettings().language) } : {};
       if (!p) return json(res, 200, { ...cloudField, ...meshField, ...hubField, person: null, name: userName(), avatar: avatarUrl(OWNER_AVATAR), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
-      return json(res, 200, { ...cloudField, ...meshField, ...hubField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
+      // A shared server's one-time notice (every app shows it until the person closes it): teammates read your chats, and
+      // what they send waits for your OK (teammatemsg.ts).
+      const sharedField = getSettings().sharedChatsSeen ? {} : { sharedChats: true };
+      return json(res, 200, { ...cloudField, ...meshField, ...hubField, ...sharedField, person: p.id, name: p.name, admin: p.admin, avatar: avatarUrl(p.id), multiplayer: true, addsAccounts: true, people: withAvatars(publicPeople()), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, namesInAppLanguage: getSettings().namesInAppLanguage, brandRevealed: getSettings().brandRevealed, ...chatStepsMe(), caps: uc });
     }
     // Multiplayer: who is on this Dreamshift (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
@@ -475,7 +486,11 @@ export function register(router: Router) {
       const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 864e5;
       const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
       const rows = readRoutes(since, until, ctx.person);
-      const outcomes = routeOutcomes(rows, (id) => (getTask(id) ? getEvents(id).filter((e) => e.kind === 'user').length : undefined));
+      const outcomes = routeOutcomes(rows, (id) => {
+        if (!getTask(id)) return undefined;
+        // Automatic retries continue the same request and do not count as extra turns for calibration.
+        return getEvents(id).filter((e) => e.kind === 'user' && !e.resume).length;
+      });
       const count = (v: string) => outcomes.filter((o) => o.verdict === v).length;
       const effort = {
         low: outcomes.filter((o) => o.startEffort === 'low').length,

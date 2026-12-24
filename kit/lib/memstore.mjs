@@ -110,9 +110,11 @@ export function parseNote(text) {
       continue
     }
     if (top) {
+      const raw = top[2].trim()
       const v = unquote(top[2])
-      last = v === '' || /^["']/.test(top[2].trim()) ? null : top[1]
-      if (v === '') {
+      last = v === '' || /^["']/.test(raw) ? null : top[1]
+      // Only a key with nothing after it starts a block. `description: ""` is a value that happens to be empty.
+      if (raw === '') {
         block = top[1]
         meta[block] = meta[block] ?? {}
       } else {
@@ -392,6 +394,10 @@ export class Store {
     }
     const stones = this.tombstones()
     if (stones[f]) {
+      // Saved again under a forgotten name: it is newer than the forget, dated as restore dates it (past the sync's
+      // clock tolerance), so the next sync copies it over instead of deleting it on both sides again (#6154).
+      const at = new Date(Math.max(now, stones[f] + RESTORE_MARGIN_MS))
+      fs.utimesSync(this.file(name), at, at)
       delete stones[f]
       writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
     }
@@ -715,7 +721,23 @@ export function antigravityFolders(home = os.homedir()) {
   return [path.join(home, '.gemini', 'antigravity', 'knowledge'), path.join(home, '.gemini', 'antigravity-cli', 'knowledge')].filter((d) => fs.existsSync(d))
 }
 
-const clip = (body) => (body.length > LIMITS.body ? `${body.slice(0, LIMITS.body - 20).trimEnd()}\n\n(shortened)` : body)
+/** An imported body over the store's limit, cut at whole characters with a line that says so. The limit is in bytes, as
+ *  `save` and `lint` count it: a cut by UTF-16 units left a body in Chinese or Urdu (three bytes a character) far over
+ *  it, so lint called the note too long, and a cut through an emoji kept half of it. */
+const clip = (body) => {
+  if (Buffer.byteLength(body) <= LIMITS.body) return body
+  const room = LIMITS.body - 20
+  let used = 0
+  let end = 0
+  for (const ch of body) {
+    used += Buffer.byteLength(ch)
+    if (used > room) break
+    end += ch.length
+  }
+  return `${body.slice(0, end).trimEnd()}\n\n(shortened)`
+}
+/** `s` cut to `n` UTF-16 units (what `save` counts for a description), never between the two halves of an emoji. */
+const cutText = (s, n) => (s.length <= n ? s : s.slice(0, /[\uD800-\uDBFF]/.test(s[n - 1]) ? n - 1 : n))
 const sectionOf = (text, heading) => {
   const m = new RegExp(`^## ${heading}\\s*$([\\s\\S]*?)(?=^#{1,2} |(?![\\s\\S]))`, 'mi').exec(text)
   return m ? m[1].trim() : ''
@@ -847,7 +869,7 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         fs.mkdirSync(trash, { recursive: true })
         fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
       }
-      const description = oneLine(it.description).slice(0, LIMITS.description)
+      const description = cutText(oneLine(it.description), LIMITS.description)
       writeAtomic(dest, renderNote({ name: it.name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(it.name)

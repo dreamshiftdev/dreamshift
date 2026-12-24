@@ -5,6 +5,7 @@
 // the same API routes as the app, in process (no HTTP call to the service itself) and with the agent's Ctx: in
 // multiplayer that is the task's owner with actor { kind: 'agent' }, so the same rules apply as for the owner's own
 // clicks, and settings, places and accounts are the owner's. In single-user mode the Ctx is LOCAL_CTX, as for the app.
+import { closeOpenBugOffers } from './bugreport.ts';
 import { changeStack, currentStack, stacksOf, stackUnfinished } from './stackflow.ts';
 import { stackSummary } from './stack.ts';
 import { mayRetitle } from './firsttitle.ts';
@@ -47,7 +48,7 @@ import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
 import { instantAt, readChat, renderChat, searchChat } from './chatlog.ts';
-import { MAX_MS, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macGraceLeft, macGraceMs, macStatus, resolveMac, resultText, runOnMac, untilComputerBack, waitsForComputer, type MacResult } from './macchannel.ts';
+import { MAX_MS, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macGraceLeft, macGraceMs, macStatus, outputTail, resolveMac, resultText, runOnMac, untilComputerBack, waitsForComputer, type MacResult } from './macchannel.ts';
 import { frontingCommand, frontingRefusal } from './macpointer.ts';
 import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { actionLabel, actionNames, actionsHelp, checkAction } from './macactions.ts';
@@ -637,7 +638,11 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           )
           .max(6)
           .optional()
-          .describe(`Buttons for follow-ups that came up (new problems, next steps). Recommended first. Archive stays as the last choice. ${n} can pick several at once: the "here" ones then reach you as one message with a numbered list (do all of them), each "new" one starts its own chat.`),
+          .describe(`Buttons for follow-ups that came up (new problems, next steps). Recommended first. Archive stays as the last choice. ${n} can pick several at once: the "here" ones then reach you as one message with a numbered list (do all of them), each "new" one starts its own chat. Steps that are alternatives (fix it one way or the other): set \`one_of\`.`),
+        one_of: z
+          .boolean()
+          .optional()
+          .describe(`true when the next steps are alternatives, an either-or (fix it with option A or with option B): the card shows them without tick boxes, so ${n} starts exactly one. Leave it out when several may be done together.`),
         open_todos: z
           .array(
             z.union([
@@ -725,6 +730,8 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           links: cleanLinks(args.links as Link[] | undefined),
           media,
           ...(steps.length ? { nextSteps: steps } : {}),
+          // Alternatives only mean something with two or more steps to start (reminders are chips of their own).
+          ...(args.one_of && steps.filter((s) => s.kind !== 'remind').length > 1 ? { oneOf: true as const } : {}),
           ...(todos.length ? { todos } : {}),
         }) as NonNullable<ToolOutcome['done']>;
         const more = await orchestrate(taskId, 'done');
@@ -736,6 +743,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         // Done means no question is left: open cards from before would show an outdated "Needs you" next to it.
         const stale = closableAsks(taskId);
         for (const a of stale) closeAsk(taskId, a.id, 'Closed with the done report.');
+        closeOpenBugOffers(taskId, 'Closed with the done report.', ev.id);
         outcome().ask = null;
         const unseenDone = cardNeedsText(taskId) ? writeTextNow(n) : '';
         return text(`Reported to ${n}. End your turn now.${unseenDone}${stale.length ? `\nClosed ${stale.length} open question card(s) with it: ${stale.map((a) => `"${a.question}"`).join(', ')}.${ownTodos ? ` Anything still needed from ${n} belongs in open_todos.` : ''}` : ''}`);
@@ -1295,7 +1303,7 @@ function chatTools(taskId: string, n: string): ToolDef[] {
       async (a) => {
         try {
           const tz = personZone(person);
-          return text(searchChat(person, { query: a.query, regex: a.regex, from: a.from, since: parseWhen(a.since, false, tz), until: parseWhen(a.until, true, tz), context: a.context, limit: a.limit, tz }, n).text);
+          return text((await searchChat(person, { query: a.query, regex: a.regex, from: a.from, since: parseWhen(a.since, false, tz), until: parseWhen(a.until, true, tz), context: a.context, limit: a.limit, tz }, n)).text);
         } catch (e) {
           return fail(e);
         }
@@ -1391,7 +1399,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
         // The computer went away just now: wait for it once more, else it waits on a card like an offline run.
         if (away(r) && (await back())) r = await runOnMac(person, taskId, job, by);
         if (!away(r)) {
-          addEvent(taskId, { kind: 'command', label: cmd.label, command: cmd.command, exitCode: r.exitCode, where: 'mac', approvedBy: by, ...(cmd.secret ? { secret: true } : { output: (r.error ? `${r.output}\n${r.error}` : r.output).slice(-1500) }) });
+          addEvent(taskId, { kind: 'command', label: cmd.label, command: cmd.command, exitCode: r.exitCode, where: 'mac', approvedBy: by, ...(cmd.secret ? { secret: true } : { output: outputTail(r.error ? `${r.output}\n${r.error}` : r.output, 1500) }) });
           // An older card of this task waits for the same command: it is done now, so it must not stay "Needs you".
           const dup = r.exitCode === 0 ? closableAsks(taskId).filter((a) => a.commands.some((c) => c.where === 'mac' && c.command === cmd.command)) : [];
           for (const a of dup) closeAsk(taskId, a.id, `Ran without the card (exit code 0).`);
@@ -1468,7 +1476,7 @@ export function reactTool(taskId: string, n: string): ToolDef {
       const target = reactTarget(getEvents(taskId), args.message);
       if (!target) return text(args.message ? `No message of ${n} contains "${args.message}".` : `${n} has written no message yet.`, true);
       patchEvent(taskId, target.id, { reactions: toggleReaction(target.reactions, { emoji: args.emoji, by: 'agent' }, !args.remove, Date.now()) });
-      return text(`${args.remove ? 'Took back' : 'Reacted with'} ${args.emoji} on "${('text' in target ? target.text : '').slice(0, 60)}".`);
+      return text(`${args.remove ? 'Took back' : 'Reacted with'} ${args.emoji} on "${('text' in target ? clip(target.text, 60) : '')}".`);
     },
   );
 }
@@ -1547,7 +1555,7 @@ const stackCard = z.object({
 export function decisionsTool(taskId: string, n: string): ToolDef {
   return def(
     'decisions',
-    `A decision stack: put MANY prepared decisions (3 or more independent ones, e.g. a round of PRs, a pile of mails to sort) up at once instead of one ask_user card each. ${n} goes through them with 1-9 and never waits for you; each answer reaches you as a message ("[Decision stack …]") a few seconds after the pick, also while you work, so start on it at once (workers for independent ones) and do NOT end your turn just to wait. Prepare every card fully first (crosscheck, recommendation first, its context in plain words with the risks). Later calls change the same stack: update cards (a decision changes another, master moved), withdraw ones that no longer apply, reorder, and set status per decided card (running, done, failed; back with a note when it needs ${n} again). Call it with no arguments to read the stack's state (after a restart, a compaction or a switch of model): a decided, running or failed card shows the chosen option with its description and reply word for word, the text you act on. An ask_user card still shows in front of the stack. report_done is refused while cards wait or run. ${n} can send a question on a card or one of its options: it comes as a message ("[Dreamshift: … asked this on the stack card …]"); answer it with card_answer, it shows inside the card, and when it asks for a change, update the card (it waits for ${n} again). Text ${n} types before picking an option or Skip comes with that answer as its note; instructions typed on a card alone decide it ("Instructions only", the note says what to do).`,
+    `A decision stack: put MANY prepared decisions (3 or more independent ones, e.g. a round of PRs, a pile of mails to sort) up at once instead of one ask_user card each. ${n} goes through them with 1-9 and never waits for you; each answer reaches you as a message ("[Decision stack …]") a few seconds after the pick, also while you work, so start on it at once (workers for independent ones) and do NOT end your turn just to wait. Prepare every card fully first (crosscheck, recommendation first, its context in plain words with the risks). Later calls change the same stack: update cards (a decision changes another, master moved), withdraw ones that no longer apply, reorder, and set status per decided card (running, done, failed; back with a note when it needs ${n} again). Call it with no arguments to read the stack's state (after a restart, a compaction or a switch of model): a decided, running or failed card shows the chosen option with its description and reply word for word, the text you act on. An ask_user card still shows in front of the stack. report_done is refused while cards wait or run. ${n} can send a question on a card or one of its options: it comes as a message ("[Dreamshift: … asked this on the stack card …]"); answer it with card_answer, it shows inside the card; when it asks for a change or you did something for it, update (or withdraw) the card in that same card_answer call, so it never offers what is already done (it waits for ${n} again). Text ${n} types before picking an option or Skip comes with that answer as its note; instructions typed on a card alone decide it ("Instructions only", the note says what to do).`,
     {
       title: z.string().optional().describe('The stack\'s name, e.g. "PR round 2" (when you start one).'),
       fresh: z.boolean().optional().describe('Start a new stack even though one is open (the open one stays).'),
@@ -1600,19 +1608,49 @@ export function decisionsTool(taskId: string, n: string): ToolDef {
 export function cardAnswerTool(taskId: string, n: string): ToolDef {
   return def(
     'card_answer',
-    `Answer a question ${n} asked on a card (a question card, a done card's next step or a decision stack card; it came as a message with its question id). The answer shows inside the card, under the option it is about, not in the chat. Plain words, short, standing on its own; media (a screenshot, before and after) when that shows it better. It picks nothing: ${n} decides on the card afterwards.`,
+    `Answer a question ${n} asked on a card (a question card, a done card's next step or a decision stack card; it came as a message with its question id). The answer shows inside the card, under the option it is about, not in the chat. Plain words, short, standing on its own; media (a screenshot, before and after) when that shows it better. It picks nothing: ${n} decides on the card afterwards. On a decision stack card say in the same call whether the card still fits: \`still_fits: true\`, or \`update\` / \`withdraw\` when you did or changed something for it, so it never offers what is already done.`,
     {
       question: z.string().describe('The question id from the message, e.g. "q-1a2b3c4d".'),
       text: z.string().describe('The answer (Markdown).'),
       media: mediaSchema,
+      still_fits: z.boolean().optional().describe(`Decision stack card only (required there unless you give update or withdraw): true when the card's context and options still say what is true (you only answered).`),
+      update: z
+        .object({
+          question: z.string().optional(),
+          context: z.string().optional(),
+          options: z.array(stackOption).min(1).max(9).optional().describe('The new choices, your recommendation first.'),
+          links: z.array(linkSchema).optional(),
+          why: z.string().describe(`One line for ${n}: what changed (e.g. "Draft is now your text; the bug chat is started").`),
+        })
+        .optional()
+        .describe(`Decision stack card only: change the card because you did or changed something for it (a new draft, a chat you started, a changed plan), like decisions \`update\`. New options or a new question make it wait for ${n} again.`),
+      withdraw: z.string().optional().describe(`Decision stack card only: take the card off the stack because nothing is left to decide; one line for ${n} why.`),
     },
     async (args) => {
       const media = args.media?.length ? await cardMedia(taskId, args.media) : [];
       if (typeof media === 'string') return text(`${media} Call card_answer again.`, true);
-      const { answerOnCard } = await import('./cardqaflow.ts');
+      const { answerOnCard, questionPlace } = await import('./cardqaflow.ts');
+      const place = questionPlace(taskId, args.question);
+      const id = place?.stackCard;
+      // A stack card stays up while the agent works: the agent says whether it still fits, so a card never keeps offering
+      // a draft or a step the answer's work already replaced (seen 2026-12-21: "Send + start bug chat" after the chat ran).
+      let changed = '';
+      if (id) {
+        if (args.still_fits === undefined && !args.update && !args.withdraw?.trim())
+          return text(`This question is on the decision stack card "${id}". Say in the same call whether the card still says what is true: \`still_fits: true\` when you only answered; \`update\` (with why) when you did or changed something for it (a different draft, a chat you started, a changed plan), so its context and options show what is left; \`withdraw\` (why) when nothing is left to decide. Nothing was answered yet; call card_answer again.`, true);
+        if (args.update && args.withdraw?.trim()) return text('Give update or withdraw, not both. Nothing was answered yet; call card_answer again.', true);
+        if (args.update || args.withdraw?.trim()) {
+          const { why, links, ...u } = args.update ?? { why: '' };
+          const r = args.update
+            ? changeStack(taskId, { update: [{ id, ...u, ...(links ? { links: cleanLinks(links) } : {}), why }] })
+            : changeStack(taskId, { withdraw: [{ id, why: args.withdraw!.trim() }] });
+          if (r.error) return text(`${r.text.replace(/call decisions again\.$/, 'call card_answer again.')} Nothing was answered yet.`, true);
+          changed = args.update ? ` The card "${id}" is updated.` : ` The card "${id}" is withdrawn.`;
+        }
+      }
       const r = answerOnCard(taskId, args.question, args.text, media);
       if (!r.ok) return text(r.error, true);
-      return text(`Answered in the card. ${n} reads it there and decides on the card; do not repeat the answer in the chat. Go on with your work, or end your turn when there is none.`);
+      return text(`Answered in the card.${changed} ${n} reads it there and decides on the card; do not repeat the answer in the chat. Go on with your work, or end your turn when there is none.`);
     },
   );
 }
@@ -1772,6 +1810,7 @@ onLoginGrantChange((g, change) => {
     if (!loginWaited(g.id) && g.state !== 'approving') void send(g.taskId, `[Dreamshift: 1Password change "${head}": ${g.state === 'denied' ? `${name} denied it. Do not try it another way.` : g.state === 'expired' ? 'it ran out (the Mac stayed away).' : g.result?.ok ? `done${g.result.item ? ` (item_id ${g.result.item})` : ''}.` : `${g.by === 'phone' ? 'the phone could not make it' : g.by ? 'the Mac could not make it' : 'it could not be made'}: ${g.result?.error ?? g.error ?? 'unknown error'}.`}]`, 'continue', 'system');
     return;
   }
+  const VAULT_GONE = ': its vault was removed or set to Never for agents';
   const on = (by: string | undefined) => (by === 'mac' ? ' on the Mac' : by === 'phone' ? ' on the phone' : by === 'app' ? ' in the app' : '');
   const what = g.kind === 'card' ? `The card for ${sitesText(g)}` : '';
   const line = what
@@ -1783,14 +1822,14 @@ onLoginGrantChange((g, change) => {
           ? `Card request for ${sitesText(g)} closed`
           : g.endedBy === 'used'
             ? `${what} was filled (approval used up)`
-            : `${what}: approval ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : g.endedBy === 'time' ? ' unused' : on(g.endedBy)}`
+            : `${what}: approval ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : g.endedBy === 'time' ? ' unused' : g.endedBy === 'vault' ? VAULT_GONE : on(g.endedBy)}`
     : g.state === 'active'
       ? `Logins for ${sitesText(g)} approved${on(g.by)} until ${hhmm(g.until, task.owner)}`
       : g.state === 'denied'
         ? `Login for ${sitesText(g)} denied${on(g.by)}`
         : g.state === 'expired'
           ? `Login request for ${sitesText(g)} closed`
-          : `Logins for ${sitesText(g)} ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'phone' || g.endedBy === 'mac' || g.endedBy === 'app' ? on(g.endedBy) : g.endedBy === 'restart' ? ' (Dreamshift restarted)' : g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : ''}`;
+          : `Logins for ${sitesText(g)} ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'phone' || g.endedBy === 'mac' || g.endedBy === 'app' ? on(g.endedBy) : g.endedBy === 'restart' ? ' (Dreamshift restarted)' : g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : g.endedBy === 'vault' ? VAULT_GONE : ''}`;
   activity(g.taskId, 'access', line);
   // A failed approval (Face ID passed, the device could not fetch it): not a denial, the agent may ask again.
   if (!loginWaited(g.id) && g.state === 'ended' && g.failedOn) {

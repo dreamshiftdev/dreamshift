@@ -76,6 +76,7 @@ test("recipientsProblem and lastPart: a semicolon separates like a comma, as Out
   assert.equal(recipientsProblem({ to: '"Doe; Max" <max@example.com>', cc: "", bcc: "" }), null, "a semicolon inside quotes");
   assert.deepEqual(recipientsProblem({ to: "a@example.com", cc: "b@example.com; bob", bcc: "" }), { field: "cc", bad: "bob" });
   assert.deepEqual(lastPart("a@example.com; Ja"), { before: "a@example.com, ", part: "Ja" });
+  assert.deepEqual(composePayload({ ...emptyDraft("work"), to: "a@example.com; ", cc: "b@example.com;", bcc: "c@example.com, " }).body, { to: "a@example.com", cc: "b@example.com", bcc: "c@example.com", subject: "", text: "" });
 });
 
 test("sendingSource: the draft's channel, else the filtered one, else the first mail channel; isBlank", () => {
@@ -102,5 +103,15 @@ test("retrying a restored new mail keeps the same reminder and send key", () => 
     assert.equal(attemptKey(scope, { kind: "compose", source: "work", body: retry.body, remind: retry.remind ?? undefined }), key);
     assert.notEqual(attemptKey(scope, { kind: "compose", source: "work", body: retry.body }), key);
     endAttempt(scope);
+  }
+});
+
+test("contactsOf picks the latest name even when the latest mail has only an address", () => {
+  const addr = "team@example.com";
+  const old = { messages: [msg({ from: "Alice", addr, at: 1 })] };
+  const recent = { messages: [msg({ from: "Jane", addr, at: 2 })] };
+  const bare = { messages: [msg({ fromMe: true, to: addr, at: 3 })] };
+  for (const threads of [[bare, old, recent], [old, bare, recent], [recent, bare, old]]) {
+    assert.deepEqual(contactsOf(threads, []), [{ name: "Jane", email: addr, at: 3, n: 5 }]);
   }
 });

@@ -139,6 +139,11 @@ test("compose: mention query, match, insert, Slack's form, wrap", async () => {
   assert.equal(toSlackText("> quoted\nsee <https://x.example> and <@U9>", ms), "> quoted\nsee <https://x.example> and <@U9>");
   assert.deepEqual(wrapSelection("make bold", 5, 9, "*"), { text: "make *bold*", s: 6, e: 10 });
   assert.deepEqual(wrapSelection("make *bold*", 6, 10, "*"), { text: "make bold", s: 5, e: 9 });
+  // Spaces at the ends of the selection stay outside, or Slack shows the markers as text.
+  assert.deepEqual(wrapSelection("say hello now", 4, 10, "*"), { text: "say *hello* now", s: 5, e: 10 });
+  assert.deepEqual(wrapSelection("say hello now", 3, 9, "_"), { text: "say _hello_ now", s: 5, e: 10 });
+  assert.deepEqual(wrapSelection("say *hello* now", 5, 10, "*"), { text: "say hello now", s: 4, e: 9 });
+  assert.deepEqual(wrapSelection("a ", 2, 2, "*"), { text: "a **", s: 3, e: 3 }, "nothing selected: the cursor goes between the markers");
   assert.equal(hasMarkup("plain words"), false);
   assert.equal(hasMarkup("a *b*"), true);
 });
@@ -150,6 +155,14 @@ test("compose: keep @ in pasted URLs while converting nearby Slack mentions", as
   assert.equal(toSlackText("https://example.com/@channel/42 @here", people), "https://example.com/@channel/42 <!here>");
   assert.equal(toSlackText("HTTP://example.com/?tag=@Alex&team=@here", people), "HTTP://example.com/?tag=@Alex&amp;team=@here");
   assert.equal(toSlackText("<https://example.com/@Alex|profile> @Alex", people), "<https://example.com/@Alex|profile> <@U3>");
+});
+
+test("compose: spaces in a Slack link label do not turn its text into mentions", async () => {
+  const { toSlackText } = await import("./slackview.ts");
+  const people = [{ id: "U3", name: "Alex" }];
+  const link = "<https://example.com/docs|Guide for @channel and @Alex>";
+  assert.equal(toSlackText(`${link} @Alex & @here`, people), `${link} <@U3> &amp; <!here>`);
+  assert.equal(toSlackText("<https://example.com/a b>", people), "&lt;https://example.com/a b&gt;");
 });
 
 test("inline: link labels and text entities unescape once without re-parsing angle brackets", () => {
@@ -193,4 +206,38 @@ test("parseMrkdwn: multiline >>> quote after mid-line >>>", () => {
   assert.deepEqual(parseMrkdwn("&gt;&gt;&gt; starts at line zero\nstill quoted"), [
     { k: "quote", kids: [{ k: "p", kids: [{ k: "text", text: "starts at line zero\nstill quoted" }] }] },
   ]);
+});
+
+test("a picked Slack name starting with _ or - still mentions the member on send", async () => {
+  const { mentionQuery, matchMembers, insertMention, toSlackText } = await import("./slackview.ts");
+  for (const name of ["_alex", "-alex"]) {
+    const people = [{ name, id: "U123" }];
+    const typed = "@" + name.slice(0, 2);
+    const query = mentionQuery(typed, typed.length);
+    assert.ok(query);
+    const [member] = matchMembers(people, query.q);
+    const picked = insertMention(typed, query.start, typed.length, member.name);
+    assert.equal(toSlackText(picked.text, people), "<@U123> ");
+    assert.equal(toSlackText("@" + name + "a", people), "@" + name + "a");
+  }
+});
+test("toSlackText: a package scope starting with here, channel or everyone stays as typed (#6233)", async () => {
+  const { toSlackText } = await import("./slackview.ts");
+  assert.equal(toSlackText("npm install @channel-tools/sdk", []), "npm install @channel-tools/sdk");
+  assert.equal(toSlackText("npm install @here-maps/core", []), "npm install @here-maps/core");
+  assert.equal(toSlackText("@everyone/pkg", []), "@everyone/pkg");
+  assert.equal(toSlackText("see @here.io/docs", []), "see @here.io/docs");
+  // real broadcasts still work
+  assert.equal(toSlackText("@channel - heads up", []), "<!channel> - heads up");
+  assert.equal(toSlackText("thanks @here.", []), "thanks <!here>.");
+  assert.equal(toSlackText("@everyone, deploy at 5", []), "<!everyone>, deploy at 5");
+});
+
+test("compose: a vowel sign belongs to the name", async () => {
+  const { insertMention, mentionQuery, toSlackText } = await import("./slackview.ts");
+  const people = [{ id: "U1", name: "राम" }, { id: "U2", name: "प्रिया" }];
+  assert.equal(toSlackText("@रामू hello", people), "@रामू hello", "another name, not राम");
+  assert.equal(toSlackText("@प्रिया hello @राम", people), "<@U2> hello <@U1>");
+  assert.deepEqual(mentionQuery("hi @प्रि", 8), { start: 3, q: "प्रि" });
+  assert.deepEqual(insertMention("hi @प्रिया ok", 3, 5, "प्रिया"), { text: "hi @प्रिया ok", caret: 11 });
 });

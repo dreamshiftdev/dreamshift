@@ -71,7 +71,8 @@ function save(person: string | null, data: InboxData) {
   broadcast({ type: 'inbox', person });
 }
 
-const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+// clip, not slice: a label, subject or name cut at its limit keeps whole characters (never half an emoji).
+const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? clip(v.trim(), max) : undefined);
 /** A subject or a name: one line. An encoded mail header can carry a line break, and agents read these inside
  *  Dreamshift's own messages (roundLine, inboxThreadNote), where a second line would read as Dreamshift's. */
 const line = (v: unknown, max: number) => str(typeof v === 'string' ? v.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ') : v, max);
@@ -259,6 +260,15 @@ export function updateSource(person: string | null, id: string, body: Record<str
   return s;
 }
 
+/** A renamed connector (routes/connectors.ts) keeps its channels: the sync, sends and search find it by its name. */
+export function renameSourceConnector(person: string | null, from: string, to: string) {
+  const data = readInbox(person);
+  const mine = data.sources.filter((s) => s.connector === from);
+  if (!mine.length) return;
+  for (const s of mine) s.connector = to;
+  save(person, data);
+}
+
 export function removeSource(person: string | null, id: string) {
   const data = readInbox(person);
   data.sources = data.sources.filter((s) => s.id !== id);
@@ -329,10 +339,14 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
   };
 }
 
-const plain = (x: string) => x.toLowerCase().replace(/&amp;/g, '&').replace(/[^\p{L}\p{N}]+/gu, '');
+/** Slack writes an emoji by its name (":tada:", ":+1:", ":pray::skin-tone-4:"): like the emoji itself it is no word. */
+const EMOJI_NAME = /:(?:[+-]1|100|[\d_'+-]*[a-z][\w'+-]*):/gi;
+const plain = (x: string) => x.toLowerCase().replace(/&amp;/g, '&').replace(EMOJI_NAME, ' ').replace(/[^\p{L}\p{N}]+/gu, '');
 /** A message Dreamshift recorded when it was sent (`sent-…` id, /sent) that the sync now reads with its real id. Pure. */
 export function isSentCopy(local: InboxMessage, read: InboxMessage): boolean {
-  return !!local.fromMe && local.id.startsWith('sent-') && Math.abs(read.at - local.at) < 15 * 60_000 && !!plain(read.text) && plain(local.text) === plain(read.text);
+  if (!local.fromMe || !local.id.startsWith('sent-') || Math.abs(read.at - local.at) >= 15 * 60_000 || plain(local.text) !== plain(read.text)) return false;
+  // No words at all ("👍"): the same signs, or Slack's name for them; never a message without text.
+  return !!plain(read.text) || (!!read.text.trim() && (local.text.trim() === read.text.trim() || read.text.search(EMOJI_NAME) >= 0));
 }
 
 /**

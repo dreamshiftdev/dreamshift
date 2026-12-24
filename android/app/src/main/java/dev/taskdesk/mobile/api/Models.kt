@@ -250,6 +250,8 @@ data class ChatEvent(
     /** A tickbox under a card's buttons (a blocked-site card's Report to Dreamshift, server/siteblock.ts). */
     val tick: CardTick? = null,
     val nextSteps: List<NextStep>? = null,
+    /** A done card's next steps are alternatives (report_done `one_of`): no tick boxes, one is started. */
+    val oneOf: Boolean? = null,
     val todos: List<Todo>? = null,
     /** A done card's picked next step, or a proposal's picked option (its folded line shows it, web/dock.ts foldLine). */
     val chosen: Int? = null,
@@ -515,6 +517,8 @@ data class ChatEvent(
     /** This server's own name ("Janik's server", server/servername.ts): the saved server's name in the switcher; null off a server or from an older one. */
     val hub: String? = null,
     val meshSwitch: MeshSwitchFacts? = null,
+    /** A shared server's one-time notice is still open: teammates read your chats, their messages wait for your OK (server/teammatemsg.ts, ServerInfo.sharedChatsNotice). */
+    val sharedChats: Boolean? = null,
 ) {
     /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. `team`:
      *  Settings › Team, a server's admins and the one person of a server for one person (null: an older server). */

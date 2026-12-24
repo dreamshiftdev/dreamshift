@@ -116,6 +116,9 @@ share that key are numbered in file order, so each lands as its own item). It up
 and keeps the rest (such as a one-time-code secret, note, card, folder or website added in Dreamshift); the same holds for
 a connected-vault sync and for moving an item into a vault that already holds the same import.
 
+A CSV that Excel saved again on Windows (Windows-1252, or UTF-16 with a byte order mark) keeps its ü, é and €, in the
+same way as the to-do import (`web/csvtext.ts`).
+
 A login Google Password Manager saved in an Android app (the Chrome, Edge and Brave export:
 `android://<certificate hash>@<package>/`) comes in as `androidapp://<package>`, as Bitwarden reads it, so the Android
 app fills it in that app; the hash is not kept.
@@ -123,6 +126,8 @@ app fills it in that app; the hash is not kept.
 A field the export marks as hidden that has no place of its own, such as a bank's telephone PIN, a security answer or
 a card PIN, goes into the item's notes as a `name: value` line after the item's own notes. This holds for Bitwarden
 (JSON), KeePass (XML), Proton Pass (JSON, zip), NordPass and Enpass. Plain text fields stay out.
+
+The additional websites of a KeePass (XML) entry (`KP2A_URL`, `KP2A_URL_1`, …) become websites of the item, after its URL.
 
 An export file on the person's paired computer imports without a file picker: `preview` and `import` take
 `{ macPath, mac? }` instead of the file's data (`passwordPreviewFromComputer` / `passwordImportFromComputer` in

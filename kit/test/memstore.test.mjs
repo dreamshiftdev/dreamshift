@@ -12,7 +12,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tdmem-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 delete process.env.TASKDESK_MEMORY_DIR
-const { Store, parseNote, renderNote, secretIn, similarity, slugOf, importClaude, importOthers, importAll, codexItems, antigravityItems, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone, indexLine } = await import('../lib/memstore.mjs')
+const { Store, parseNote, renderNote, secretIn, similarity, slugOf, importClaude, importOthers, importAll, codexItems, antigravityItems, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone, indexLine, RESTORE_MARGIN_MS } = await import('../lib/memstore.mjs')
 const { syncSides, localSide } = await import('../lib/memsync.mjs')
 
 let n = 0
@@ -215,6 +215,18 @@ test('forget moves to the trash with a tombstone; restore brings it back', () =>
   assert.ok(store.get(name))
   assert.deepEqual(store.tombstones(), {})
   assert.match(store.indexText(), new RegExp(`${name}\\.md`))
+})
+
+test('save: a note saved again after a forget is dated past the tombstone, so the next sync keeps it (#6154)', () => {
+  const { store } = fresh()
+  const { name } = store.save(fb)
+  const t0 = Date.now()
+  store.forget(name, { now: t0 + 3000 })
+  store.save({ ...fb, body: 'Merge and deploy after CI is green (again).' }, { now: t0 + 4000 })
+  const mtime = fs.statSync(store.file(`${name}.md`)).mtimeMs
+  // The file system keeps the time with sub-millisecond rounding: compare it to the nearest millisecond.
+  assert.ok(mtime >= t0 + 3000 + RESTORE_MARGIN_MS - 1, `mtime is ${Math.round(mtime - t0)} ms after t0`)
+  assert.deepEqual(store.tombstones(), {})
 })
 
 test('search ranks title words over body words; brief puts this folder first and cuts at the budget', () => {
@@ -653,4 +665,40 @@ test('a description YAML would read as something else is quoted', () => {
     assert.equal(line(v), JSON.stringify(v), v)
   assert.equal(line('plain words'), 'plain words')
   assert.equal(line('github.com/owner/repo'), 'github.com/owner/repo')
+})
+
+test('an empty quoted frontmatter value stays the empty string, a key with nothing after it still starts a block', () => {
+  // renderNote (and Claude Code) write `description: ""` for a note without one; read as a block, it saved back as [object Object].
+  const { meta } = parseNote('---\nname: x\ndescription: ""\nmetadata:\n  type: user\n---\nB')
+  assert.deepEqual([meta.description, meta.type], ['', 'user'])
+})
+
+test('import: a long description or body is cut to the store\'s limits at whole characters', () => {
+  const { home, store } = fresh()
+  const t0 = Date.parse('2026-12-01T00:00:00Z')
+  const kis = path.join(home, '.gemini', 'antigravity', 'knowledge')
+  const ki = (id, meta, body) => {
+    for (const [p, text] of [[path.join(kis, id, 'metadata.json'), JSON.stringify(meta)], [path.join(kis, id, 'artifacts', 'overview.md'), body]]) {
+      fs.mkdirSync(path.dirname(p), { recursive: true })
+      fs.writeFileSync(p, text)
+      fs.utimesSync(p, new Date(t0), new Date(t0))
+    }
+  }
+  ki('ki-emoji', { title: 'Deploy notes', summary: 'a'.repeat(199) + '🚀 and more' }, 'x'.repeat(3979) + '😀' + 'x'.repeat(2000))
+  ki('ki-chinese', { title: 'Chinese notes', summary: 'Notes in Chinese' }, '部署'.repeat(1500))
+  ki('ki-ascii', { title: 'Long notes', summary: 'A long note' }, 'x'.repeat(5000))
+  importOthers({ home, store, env: {}, now: t0 + 1 })
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\uFFFD/
+  const emoji = store.get('antigravity-deploy-notes')
+  // The cut at 200 falls inside the emoji: it is left out whole.
+  assert.equal(emoji.description, 'a'.repeat(199))
+  assert.equal(emoji.body, 'x'.repeat(3979) + '\n\n(shortened)')
+  // Three bytes a character: cut to the byte limit save and lint count, at whole characters.
+  const chinese = store.get('antigravity-chinese-notes')
+  assert.ok(Buffer.byteLength(chinese.body) <= LIMITS.body)
+  assert.match(chinese.body, /^(部署)+部?\n\n\(shortened\)$/)
+  // One byte a character: the same cut as before.
+  assert.equal(store.get('antigravity-long-notes').body, 'x'.repeat(3980) + '\n\n(shortened)')
+  assert.ok(!store.notes().some((n) => lone.test(n.description + n.body)))
+  assert.deepEqual(store.lint({ home }).tooLong, [])
 })

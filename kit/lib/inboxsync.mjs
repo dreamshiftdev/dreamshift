@@ -147,7 +147,12 @@ export function parseAddress(v) {
   return { name: s, email: s.toLowerCase() }
 }
 
-const NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '\u200c', zwj: '\u200d', shy: '', ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»', bdquo: '„', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', sbquo: '‚', euro: '€', copy: '©', reg: '®', trade: '™', middot: '·', bull: '•', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', eacute: 'é', egrave: 'è', agrave: 'à', Eacute: 'É', Egrave: 'È', Agrave: 'À' }
+// The names of U+00A0 to U+00FF (HTML's Latin-1 set) in their order: the letters of Spanish, Portuguese, French, …
+const LATIN1 = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'
+const NAMED = {
+  ...Object.fromEntries(LATIN1.split(' ').map((n, i) => [n, String.fromCharCode(0xa0 + i)])),
+  nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '\u200c', zwj: '\u200d', shy: '', ndash: '–', mdash: '—', hellip: '…', bdquo: '„', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', sbquo: '‚', euro: '€', trade: '™', bull: '•', OElig: 'Œ', oelig: 'œ',
+}
 /** Character references (named, decimal, hex) to their characters; an unknown name stays as it is. Names are
  * case-sensitive (&Eacute; is É, &eacute; is é); only an all-caps name (&AMP;, &LT;) reads as its lowercase one. */
 export function decodeEntities(t) {
@@ -156,7 +161,8 @@ export function decodeEntities(t) {
       const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))
       return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m
     }
-    return NAMED[e] ?? (e === e.toUpperCase() ? NAMED[e.toLowerCase()] : undefined) ?? m
+    const lower = e.toLowerCase()
+    return Object.hasOwn(NAMED, e) ? NAMED[e] : e === e.toUpperCase() && Object.hasOwn(NAMED, lower) ? NAMED[lower] : m
   })
 }
 
@@ -192,6 +198,11 @@ function dropBlocks(s, opener, nested = false) {
   let out = ''
   let cur = 0
   for (let from = 0, o; (o = opener(s, from)); ) {
+    if (o.self) {
+      out += s.slice(cur, o.index)
+      cur = from = o.end
+      continue
+    }
     const name = o.name.toLowerCase()
     from = o.index + 1
     if (!closes) {
@@ -206,9 +217,13 @@ function dropBlocks(s, opener, nested = false) {
       // Each close matches the last open tag of its name still open: one stack per name, one pass.
       match = new Map()
       const open = new Map()
+      let gt = -1
       for (const t of s.matchAll(/<(\/?)(\w+)(>?)/g)) {
         const k = t[2].toLowerCase()
         if (!t[1]) {
+          const e = t.index + t[0].length
+          if (!t[3] && gt < e && (gt = s.indexOf('>', e)) < 0) break
+          if (!t[3] && s[gt - 1] === '/') continue
           if (!open.has(k)) open.set(k, [])
           open.get(k).push(t.index)
         } else if (t[3] && open.get(k)?.length) match.set(open.get(k).pop(), t.index)
@@ -257,7 +272,7 @@ function hiddenTags() {
         last = -1
         for (const d of s.slice(e, gt).matchAll(/display\s*:\s*none/gi)) last = e + d.index
       }
-      if (last >= e) return { index: m.index, end: gt + 1, name: m[1] }
+      if (last >= e) return { index: m.index, end: gt + 1, name: m[1], self: s[gt - 1] === '/' }
     }
     return null
   }
@@ -275,10 +290,11 @@ const MAX_HTML_READ = 2_000_000
 
 function htmlToText(h) {
   // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
-  const t = upToLast(dropBlocks(dropBlocks(String(h).slice(0, MAX_HTML_READ), blockAt), hiddenTags(), true), '-->', /<!--[\s\S]*?-->/g, '')
-    .replace(/<br(?:[\t\n\f\r ][^<>]*)?\/?>/gi, '\n')
+  const noComments = upToLast(dropBlocks(String(h).slice(0, MAX_HTML_READ), blockAt), '-->', /<!--[\s\S]*?-->/g, '')
+  const t = dropBlocks(noComments, hiddenTags(), true)
+    .replace(/<(?:br|hr)(?:[\t\n\f\r ][^<>]*)?\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
-    .replace(/<\/td>/gi, ' ')
+    .replace(/<\/t[dh]>/gi, ' ')
   return decodeEntities(upToLast(t, '>', /<[^>]+>/g, ''))
 }
 
@@ -289,7 +305,8 @@ function htmlToText(h) {
 function bodyPart(p, type, skip) {
   if (!p) return null
   const mime = String(p.mimeType ?? '').toLowerCase()
-  if (mime === type) return p.body?.data && !skip(p) ? partText(p) : null
+  if (mime === 'message/rfc822' || mime === 'message/global' || skip(p)) return null
+  if (mime === type) return p.body?.data ? partText(p) : null
   const kids = p.parts ?? []
   for (let i = 0; i < kids.length; i++) {
     const t = bodyPart(kids[i], type, skip)
@@ -359,13 +376,29 @@ const AUTO_FROM = /(^|[.+_-])(no[-_]?reply|do[-_]?not[-_]?reply|notifications?|m
 const AUTO_DOMAIN = /@(reply\.github\.com|users\.noreply\.github\.com)$/i
 /** An address only machines write from (noreply, notifications@, GitHub's own): its mail counts as automatic, and New
  *  mail never suggests it as a recipient (routes/inbox.ts contacts). */
-export const isAutoAddress = email => AUTO_FROM.test(String(email ?? '')) || AUTO_DOMAIN.test(String(email ?? '').trim())
+export const isAutoAddress = email => {
+  const a = String(email ?? '')
+  // Only the part before the @ says who writes: jane@city-alert.example is a person.
+  return AUTO_FROM.test(a.includes('@') ? a.slice(0, a.indexOf('@') + 1) : a) || AUTO_DOMAIN.test(a.trim())
+}
 
 /** A Gmail thread's messages without the person's unsent drafts: Gmail lists them too, but a draft is no answer and
  *  nobody to reply to. A thread that is nothing but a draft (a search finds one) keeps it. */
 const sentOf = th => {
   const sent = (th?.messages ?? []).filter(m => !(m.labelIds ?? []).includes('DRAFT'))
   return sent.length ? sent : th?.messages ?? []
+}
+
+// New mail uses these headers for suggestions. Cutting example.com.cn at example.com invents a contact.
+function syncedRecipients(value) {
+  if (value.length <= 400 || !value.includes('@')) return cutText(value, 400)
+  let kept = ''
+  for (const address of splitAddresses(value)) {
+    const next = kept ? kept + ', ' + address : address
+    if (next.length > 400) break
+    kept = next
+  }
+  return kept
 }
 
 /** One Gmail thread (threads.get, format full) → the Inbox's thread, or null when it is not for the Inbox. */
@@ -388,13 +421,13 @@ export function gmailThread(th, me, { any = false } = {}) {
       id: m.id,
       from: f.name || f.email,
       // The sender's address: New mail's recipients come from the people the person mailed with.
-      ...(f.email.includes('@') ? { addr: f.email.slice(0, 200) } : {}),
+      ...(f.email.includes('@') ? { addr: cutText(f.email, 200) } : {}),
       fromMe: mine(m),
       at: Number(m.internalDate) || Date.now(),
       text: clip(stripQuoted(bodyOf(m.payload)) || tidyText(decodeEntities(m.snippet ?? ''))),
-      to: cutText(header(m.payload, 'To'), 400) || undefined,
+      to: syncedRecipients(header(m.payload, 'To')) || undefined,
       // Who else the mail went to: the Inbox's cc: search and New mail's suggestions read it next to To.
-      cc: cutText(header(m.payload, 'Cc'), 400) || undefined,
+      cc: syncedRecipients(header(m.payload, 'Cc')) || undefined,
       // Attachment names (the Inbox's search: has:attachment), only when there are some.
       ...(() => {
         const files = mailParts(m.payload).files.map(f => cutText(String(f.name), 200)).slice(0, 20)
@@ -421,7 +454,8 @@ export function parseUtcExpiry(s) {
   return Date.parse(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(v) ? `${v}Z` : v)
 }
 
-/** A fresh access token for a Google connector: the cached one, the token file's own, or a refresh. */
+/** A fresh access token for a Google connector: the token file's own (a new sign-in counts at once), the cached one, or
+ *  a refresh. */
 async function googleToken(c, fetcher, dir) {
   const file = tokenFile(c, dir)
   if (!file) throw new Error('not a Google account connector')
@@ -430,9 +464,9 @@ async function googleToken(c, fetcher, dir) {
   const cacheFile = path.join(CACHE, `google-${path.basename(file)}`)
   const cached = readJson(cacheFile, null)
   const now = Date.now()
-  if (cached?.token && cached.exp - now > 120_000) return cached.token
   const own = parseUtcExpiry(t.expiry)
   if (t.token && Number.isFinite(own) && own - now > 120_000) return t.token
+  if (cached?.token && cached.exp - now > 120_000) return cached.token
   const r = await fetcher(t.token_uri || 'https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -704,13 +738,16 @@ export async function slackCall(fetcher, token, method, params = {}) {
 
 const SLACK_MENTION = /<@([A-Z0-9]+)(\|[^<>]*)?>/g
 
-/** Slack's markup as plain text: mentions and channels by name, links as "label (url)", email links as the address, entities decoded. */
+/** Slack's markup as plain text: mentions, user groups and channels by name, dates by their fallback text, links as "label (url)", email links as the address, entities decoded. */
 export function slackText(text, names = {}) {
   return String(text ?? '')
     // [^<>]: without a closing '>' a match cannot run past the next '<', so a long text of '<@A' stays linear.
     .replace(SLACK_MENTION, (_, id) => `@${names[id] ?? id}`)
-    .replace(/<#[A-Z0-9]+\|([^<>]*)>/g, '#$1')
-    .replace(/<!(here|channel|everyone)>/g, '@$1')
+    .replace(/<#([A-Z0-9]+)(?:\|([^<>]*))?>/g, (_, id, name) => `#${name || id}`)
+    .replace(/<!(here|channel|everyone)(?:\|[^<>]*)?>/g, '@$1')
+    // The same words as the thread view (web/slackview.ts `entity`).
+    .replace(/<!subteam\^[^|<>]*(?:\|([^<>]*))?>/g, (_, label) => (label ? `@${label.replace(/^@/, '')}` : '@group'))
+    .replace(/<!date\^[^|<>]*(?:\|([^<>]*))?>/g, (_, label) => label ?? '')
     // A typed email address comes as <mailto:jane@example.com|jane@example.com>: the address alone.
     .replace(/<mailto:([^|<>]+)\|([^<>]+)>/g, '$2')
     .replace(/<mailto:([^|<>]+)>/g, '$1')
@@ -985,7 +1022,24 @@ export function splitAddresses(v) {
 
 /** A header value that is not plain ASCII as an RFC 2047 word. */
 const mimeWord = s => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`)
+/** An address as a header may hold it: a name that is not plain ASCII (as the compose shows it, decoded) as an RFC 2047 word. */
+const mimeAddress = a => {
+  const { name, email } = parseAddress(a)
+  return /^[\x20-\x7e]*$/.test(a) || name.toLowerCase() === email ? a : `${mimeWord(name)} <${email}>`
+}
 const noBreaks = s => String(s ?? '').replace(/[\r\n]+/g, ' ').trim()
+
+/** An address header of the thread view: split while still encoded, as gmailReply does, and a decoded name with a comma
+ *  quoted, so "Müller, Jürgen" stays one person when the compose sends the To it shows. */
+function addressHeader(p, name) {
+  const raw = rawHeader(p, name)
+  if (!raw.includes('=?')) return raw
+  return splitAddresses(noBreaks(raw)).map(a => {
+    const d = decodeWords(a)
+    const m = /^([^"].*?)\s*<([^<>]+)>$/.exec(d)
+    return m && /[",:;<>@]/.test(m[1]) ? `"${m[1].replace(/["\\]/g, '')}" <${m[2]}>` : d
+  }).join(', ')
+}
 
 /** Gmail's plain-text "Forwarded message" block of one message (headers + body), as Gmail writes it. Pure. */
 export function forwardBlock(m) {
@@ -1002,11 +1056,16 @@ export function forwardBlock(m) {
  * the newest from someone else). "Re: " subject, In-Reply-To and References keep it in the same thread for everyone.
  * `to` / `cc` (recipients the person typed) replace the ones worked out. Pure, tested.
  */
-/** The message a reply or forward is about: `msg` when it is in the thread, else the newest from someone else. Pure. */
-export function pickMessage(th, me, msg) {
+/** A forward copies the selected mail and its files. Never substitute another mail when that one is gone. */
+export function pickMessage(th, me, msg, mode) {
   const msgs = sentOf(th)
+  if (msg) {
+    const picked = msgs.find(m => m.id === msg)
+    if (picked) return picked
+    if (mode === 'forward') throw new Error('The message you chose to forward is no longer in this conversation.')
+  }
   const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
-  return (msg && msgs.find(m => m.id === msg)) || [...msgs].reverse().find(m => !mine(m)) || msgs.at(-1)
+  return [...msgs].reverse().find(m => !mine(m)) || msgs.at(-1)
 }
 
 /** One attachment as a MIME part (base64 in lines of 76). The name as an RFC 2231 parameter when it is not plain ASCII. */
@@ -1025,7 +1084,7 @@ export function gmailReply(th, me, text, to, opts = {}) {
   const msgs = th?.messages ?? []
   if (!msgs.length) throw new Error('the mail thread is empty or gone')
   const mode = opts.mode === 'reply' || opts.mode === 'forward' ? opts.mode : 'all'
-  const last = pickMessage(th, me, opts.msg)
+  const last = pickMessage(th, me, opts.msg, mode)
   const h = n => noBreaks(header(last.payload, n))
   // Address headers split while still encoded: a name like =?UTF-8?Q?M=C3=BCller=2C_Anna?= holds a comma once decoded.
   const addrs = n => splitAddresses(noBreaks(rawHeader(last.payload, n)))
@@ -1057,8 +1116,8 @@ export function gmailReply(th, me, text, to, opts = {}) {
     ? [`Content-Type: multipart/mixed; boundary="${boundary}"`, '', `--${boundary}`, ...textPart, ...files.flatMap(f => [`--${boundary}`, filePart(f)]), `--${boundary}--`, '']
     : textPart
   const lines = [
-    `To: ${primary.join(', ')}`,
-    ...(cc.length ? [`Cc: ${cc.join(', ')}`] : []),
+    `To: ${primary.map(mimeAddress).join(', ')}`,
+    ...(cc.length ? [`Cc: ${cc.map(mimeAddress).join(', ')}`] : []),
     `Subject: ${mimeWord(subject)}`,
     ...(mid ? [`In-Reply-To: ${mid}`] : []),
     ...(refs ? [`References: ${refs}`] : []),
@@ -1101,7 +1160,7 @@ async function sendGmail(s, c, { fetcher, dir }) {
   const skipped = []
   if (s.mode === 'forward') {
     const keep = Array.isArray(s.files) ? new Set(s.files) : null
-    const m = pickMessage(th, me, s.msg)
+    const m = pickMessage(th, me, s.msg, s.mode)
     let total = 0
     for (const [i, f] of mailParts(m?.payload).files.entries()) {
       if (keep && !keep.has(i)) continue
@@ -1168,7 +1227,7 @@ function recipients(v, seen) {
   const out = []
   for (const a of splitAddresses(noBreaks(v))) {
     const { name, email: e } = parseAddress(a)
-    if (!EMAIL.test(e)) throw new Error(`not a mail address: ${a.slice(0, 80)}`)
+    if (!EMAIL.test(e)) throw new Error(`not a mail address: ${cutText(a, 80)}`)
     if (seen.has(e)) continue
     seen.add(e)
     // The name as typed, quoted when it has specials, as an RFC 2047 word when it is not plain ASCII.
@@ -1269,7 +1328,7 @@ export async function mirrorAction(a, { fetcher = fetch, dir = CONFIG_DIR, clock
     }
     return { ok: true, skipped: true }
   } catch (e) {
-    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+    return { ok: false, error: cutText(String(e.message ?? e), 300) }
   }
 }
 
@@ -1312,7 +1371,7 @@ export async function gmailAction(a, { fetcher = fetch, dir = CONFIG_DIR } = {})
     await getJson(fetcher, `${thread}/modify`, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(change) })
     return { ok: true }
   } catch (e) {
-    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+    return { ok: false, error: cutText(String(e.message ?? e), 300) }
   }
 }
 
@@ -1325,7 +1384,19 @@ const MAX_INLINE_N = 8
  *  image, so a small mail that names one image a thousand times would grow to hundreds of MB; the input limits above
  *  only cover what is fetched. 8 images of MAX_INLINE, each named once, fit. */
 export const MAX_INLINE_TOTAL = 8_000_000
-const mentions = (html, needle) => html.split(needle).length - 1
+// A shorter Content-ID must not consume the start of another image's address.
+function splitCid(html, ref) {
+  const chunks = []
+  let start = 0
+  for (let i = html.indexOf(ref); i !== -1; i = html.indexOf(ref, i + ref.length)) {
+    const end = i + ref.length
+    if (end < html.length && !/["'\s>)]/.test(html[end])) continue
+    chunks.push(html.slice(start, i))
+    start = end
+  }
+  chunks.push(html.slice(start))
+  return chunks
+}
 
 /** The parts of a Gmail payload: the HTML body, the plain body, attachments and inline images (by Content-ID). Pure. */
 export function mailParts(payload) {
@@ -1345,6 +1416,10 @@ export function mailParts(payload) {
   }
   walk(payload)
   out.html = bodyPart(payload, 'text/html', (p) => Boolean(p.filename))
+  // An attached photo can have a Content-ID too: a named image that the HTML does not show is an attachment.
+  const attached = f => f.name && splitCid(out.html ?? '', `cid:${f.cid}`).length === 1
+  for (const { cid: _, ...f } of out.inline.filter(attached)) out.files.push(f)
+  out.inline = out.inline.filter(f => !attached(f))
   out.text = bodyPart(payload, 'text/plain', (p) => Boolean(p.filename))
   return out
 }
@@ -1365,11 +1440,11 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
     const messages = []
     for (const m of th.messages ?? []) {
       const parts = mailParts(m.payload)
-      let html = parts.html && parts.html.length <= MAX_HTML ? parts.html : null
+      let html = parts.html && parts.html.length <= MAX_HTML && parts.html.trim() ? parts.html : null
       if (html) {
         for (const img of parts.inline) {
-          const ref = `cid:${img.cid}`
-          const n = mentions(html, ref)
+          const chunks = splitCid(html, `cid:${img.cid}`)
+          const n = chunks.length - 1
           // An image that would not fit stays a cid: address and is not fetched (Gmail's size is the decoded size).
           if (!n || !img.id || img.size > MAX_INLINE || budget <= 0 || n * Math.ceil((img.size * 4) / 3) > room) continue
           budget--
@@ -1379,7 +1454,7 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
             const address = `data:${img.mime};base64,${data}`
             if (data.length > Math.ceil((MAX_INLINE * 4) / 3) + 4 || n * address.length > room) continue
             room -= n * address.length
-            html = html.split(ref).join(address)
+            html = chunks.join(address)
           } catch {}
         }
       }
@@ -1387,17 +1462,17 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
         id: m.id,
         html: html ?? undefined,
         text: html ? undefined : clip(tidyText(parts.text ?? '')) || undefined,
-        from: cutText(header(m.payload, 'From'), 400),
+        from: cutText(addressHeader(m.payload, 'From'), 400),
         // Where a reply goes (gmailReply answers Reply-To before From): the compose shows it in To.
-        replyTo: cutText(header(m.payload, 'Reply-To'), 400) || undefined,
-        to: cutText(header(m.payload, 'To'), 2000) || undefined,
-        cc: cutText(header(m.payload, 'Cc'), 2000) || undefined,
+        replyTo: cutText(addressHeader(m.payload, 'Reply-To'), 400) || undefined,
+        to: cutText(addressHeader(m.payload, 'To'), 2000) || undefined,
+        cc: cutText(addressHeader(m.payload, 'Cc'), 2000) || undefined,
         files: parts.files.slice(0, 30).map(f => ({ name: f.name, size: f.size, mime: f.mime })),
       })
     }
     return { ok: true, messages, labels }
   } catch (e) {
-    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+    return { ok: false, error: cutText(String(e.message ?? e), 300) }
   }
 }
 
@@ -1407,7 +1482,15 @@ const CALENDAR = 'https://www.googleapis.com/calendar/v3/calendars/primary/event
 /** Events one read returns at most (a day rarely has more). */
 export const AGENDA_MAX = 100
 // An HTML description escapes the & between query parameters (href="…?a=1&amp;pwd=x"): read it as & or Join loses the passcode.
-const urlsOf = t => [...String(t ?? '').matchAll(/https:\/\/[^\s<>"'()]+/g)].map(m => m[0].replace(/&(?:amp|#0*38|#x0*26);/gi, '&')).slice(0, 8)
+function urlsOf(t) {
+  // A link may appear in both the href and the visible text. Count it only once.
+  const urls = new Set()
+  for (const m of String(t ?? '').matchAll(/https:\/\/[^\s<>"'()]+/gi)) {
+    urls.add(m[0].replace(/&(?:amp|#0*38|#x0*26);/gi, '&'))
+    if (urls.size === 8) break
+  }
+  return [...urls]
+}
 
 /** The events of a Google account's primary calendar between two instants, trimmed to what the pane shows (no
  *  description, no attendees: only the web addresses of the description, for its meeting link). Read only.
@@ -1443,7 +1526,8 @@ export async function readAgenda(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) 
       location: typeof e.location === 'string' ? cutText(e.location, 500) : undefined,
       hangoutLink: typeof e.hangoutLink === 'string' ? e.hangoutLink : undefined,
       video: (e.conferenceData?.entryPoints ?? []).filter(p => p?.entryPointType === 'video' && typeof p.uri === 'string').map(p => p.uri).slice(0, 3),
-      urls: urlsOf(e.description),
+      // As text: an HTML non-breaking space ends a visible link just like a literal space.
+      urls: urlsOf(decodeEntities(e.description ?? '')),
       htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : undefined,
       self: (e.attendees ?? []).find(x => x?.self)?.responseStatus,
     }))
@@ -1452,7 +1536,7 @@ export async function readAgenda(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) 
     const msg = String(e.message ?? e)
     // A sign-in from before the calendar was part of the connector's scopes.
     if (e.status === 403 && /insufficient|scope/i.test(msg + (e.reasons ?? []).join(' '))) return { ok: false, error: 'no calendar access: sign in to the connector again' }
-    return { ok: false, error: msg.slice(0, 300) }
+    return { ok: false, error: cutText(msg, 300) }
   }
 }
 
@@ -1526,7 +1610,7 @@ export async function searchMail(a, { fetcher = fetch, dir = CONFIG_DIR, clock =
         } catch (e) {
           if (e.status === 404) return null
           if (!e.limited) throw e
-          error ??= e.message.slice(0, 300)
+          error ??= cutText(String(e.message ?? e), 300)
           return null
         }
       })
@@ -1542,7 +1626,7 @@ export async function searchMail(a, { fetcher = fetch, dir = CONFIG_DIR, clock =
     }
     return { ok: true, hits: [...seen.values()] }
   } catch (e) {
-    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+    return { ok: false, error: cutText(String(e.message ?? e), 300) }
   }
 }
 
@@ -1565,7 +1649,7 @@ export async function fetchThread(a, { fetcher = fetch, dir = CONFIG_DIR } = {})
     const labels = new Set((th.messages ?? []).flatMap(m => m.labelIds ?? []))
     return { ok: true, thread: { ...t, inbox: labels.has('INBOX'), unread: labels.has('UNREAD') } }
   } catch (e) {
-    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+    return { ok: false, error: cutText(String(e.message ?? e), 300) }
   }
 }
 
@@ -1597,7 +1681,7 @@ export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = 
       const r = kind === 'gmail' ? await syncGmail(src, c, { fetcher, dir, now, clock, sleep, deadline }) : await syncSlack(src, c, { fetcher, now })
       results.push({ id: src.id, ok: true, ...r })
     } catch (e) {
-      results.push({ id: src.id, ok: false, error: String(e.message ?? e).slice(0, 300) })
+      results.push({ id: src.id, ok: false, error: cutText(String(e.message ?? e), 300) })
     }
   }
   return { results }

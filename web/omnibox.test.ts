@@ -57,7 +57,7 @@ test('the address that starts with the input completes inline; titles never do',
 
 test('an address opens, words search', () => {
   for (const u of ['example.com', 'https://x.y', 'localhost:5173', 'a.b.c/d?e', '10.0.0.1:80', '[::1]:5173', '[::1]/a', 'localhost:3000?tab=1', 'localhost:5173#/x', 'localhost?a=1', '[::1]:3000?tab=1']) assert.ok(looksLikeUrl(u), u);
-  for (const w of ['hello world', 'taskdesk', 'what is 1.5', 'localhosting', 'localhost:abc']) assert.ok(!looksLikeUrl(w), w);
+  for (const w of ['hello world', 'taskdesk', 'what is 1.5', 'localhosting', 'localhost:abc', '192.0.2.10:abc', '192.0.2.10:8080foo']) assert.ok(!looksLikeUrl(w), w);
   // A number or a version is searched: a site's last label has a letter (3.14 is no address, 10.0.0.1 is).
   for (const w of ['3.14', '1.2.3', 'v1.2.3', '2.0.1-beta.4', '1.2.3.4.5', '3.14/2']) assert.ok(!looksLikeUrl(w), w);
   assert.equal(addressOrSearch('3.14'), 'https://www.google.com/search?q=3.14');
@@ -82,6 +82,20 @@ test('a site whose name starts with the input comes first, with its visits added
   assert.equal(inlineFor(top, 'git'), 'github.com');
   assert.deepEqual(siteEntries(h, 'git hub'), [], 'words: no site entry');
   assert.deepEqual(siteEntries(h, 'github.com/a'), [], 'a path: no site entry');
+});
+
+test('an address typed with www. or its scheme finds the page and completes as typed', () => {
+  const h = [e('https://www.example.com/', 'Example', 3, 1), e('https://news.example.org/item?id=1', 'News item')];
+  for (const q of ['www.exa', 'https://exa', 'https://www.exa', 'HTTPS://www.exa']) assert.equal(matches(h, q, NOW)[0]?.url, 'https://www.example.com/', q);
+  assert.deepEqual(matches(h, 'https://news.example.org/it', NOW).map((x) => x.url), ['https://news.example.org/item?id=1']);
+  assert.ok(suggestions('www.exa', [], [{ id: 't', url: 'https://www.example.com/', title: '' }], NOW).some((r) => r.tab === 't'), 'an open tab too');
+  assert.equal(inlineFor(h[0], 'www.exa'), 'www.example.com');
+  assert.equal(inlineFor(h[0], 'https://www.exa'), 'https://www.example.com');
+  // The completion is the address the page has: never another scheme, or a www. it does not have.
+  assert.equal(inlineFor(h[0], 'http://www.exa'), '');
+  assert.equal(inlineFor(h[1], 'www.news'), '');
+  // The prefix alone fits every page, so it offers none.
+  for (const q of ['www.', 'https://', 'https://www.']) assert.deepEqual(matches(h, q, NOW), [], q);
 });
 
 test('www, apex, http and https of one site are one site entry', () => {
@@ -119,4 +133,9 @@ test('the preview bar opens an address, else searches Google for the words', () 
 test('rows preserve ranked history without recreating a removed start page', () => {
   const deep = e('https://example.com/guide', 'Guide', 5);
   assert.deepEqual(suggestions('example', [deep], [], NOW).filter((row) => row.kind === 'history').map((row) => row.url), [deep.url]);
+});
+
+test('matches keeps a hidden site root out even when it is present in list', () => {
+  const h = [e('https://github.com/', 'GitHub', 5, 2), e('https://github.com/org/repo', 'Repo', 2)];
+  assert.deepEqual(matches(h, 'git', NOW, 8, new Set(['https://github.com/'])).map((x) => x.url), ['https://github.com/org/repo']);
 });

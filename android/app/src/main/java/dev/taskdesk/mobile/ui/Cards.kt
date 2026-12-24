@@ -60,6 +60,7 @@ import dev.taskdesk.mobile.CardParts
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.runtime.DisposableEffect
@@ -572,6 +573,7 @@ private fun PagedQuestions(card: ChatEvent, link: ComposerLink?, send: (String) 
 /** The icon of a proposal's tag (web PROPOSAL_ICON): a Bot takeover shows the Bot. */
 private fun proposalIcon(kind: String?): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
     "takeover" -> Glyphs.SmartToy
+    "teammate" -> Icons.Filled.Person
     "risky-login", "hard-site", "site-blocked" -> Glyphs.ErrorCircle
     "security-mode" -> Glyphs.Shield
     "merge" -> Glyphs.Merge
@@ -590,6 +592,7 @@ private fun ProposalCard(card: ChatEvent, a: CardActions) {
     val warns = kind == "risky-login" || kind == "hard-site" || kind == "site-blocked"
     val tag = when {
         kind == "takeover" -> tr("Handover from {name}", "name" to (card.proposal?.fromPerson?.takeIf { it.isNotEmpty() }?.let { dev.taskdesk.mobile.PeopleRules.name(it, emptyMap()) } ?: tr("Owner")))
+        kind == "teammate" -> tr("Message from {name}", "name" to (card.proposal?.fromPerson?.takeIf { it.isNotEmpty() }?.let { dev.taskdesk.mobile.PeopleRules.name(it, emptyMap()) } ?: ""))
         warns -> tr("Dreamshift warns")
         else -> tr("Dreamshift suggests")
     }
@@ -599,7 +602,8 @@ private fun ProposalCard(card: ChatEvent, a: CardActions) {
         Markdown(card.question.orEmpty(), card = true)
         // A bug offer, a handover and a warning say what it means in their first paragraph; Server Security's three
         // choices say what each one does, in full.
-        if (kind == "security-mode") card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+        // A teammate's held message: all of what they sent.
+        if (kind == "security-mode" || kind == "teammate") card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
         else if (kind == "bug" || kind == "takeover" || warns) card.context?.substringBefore("\n\n")?.trim()?.takeIf { it.isNotEmpty() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
         }
@@ -749,11 +753,16 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions, link: ComposerLink? = null) {
                             modifier = Modifier.padding(start = 8.dp, end = 8.dp).border(0.5.dp, p.line, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
                         )
                     }) else null,
-                    end = if (st.kind == "new") ({
-                        Text(tr("New chat"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+                    // The first of two or more steps is the recommended one (the foot's Start; the web's dock-rec tag).
+                    end = if ((k == 0 && keys.size > 1 && !RECOMMEND.containsMatchIn(st.label)) || st.kind == "new") ({
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 6.dp)) {
+                            if (k == 0 && keys.size > 1 && !RECOMMEND.containsMatchIn(st.label)) RecommendedTag()
+                            if (st.kind == "new") Text(tr("New chat"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                        }
                     }) else null,
                     trailing = {
-                        Checkbox(checked = on, onCheckedChange = { toggle() })
+                        // Alternatives (report_done `one_of`): no tick box, a tap starts exactly one (web Dock.tsx DockDone).
+                        if (card.oneOf != true) Checkbox(checked = on, onCheckedChange = { toggle() })
                         IconButton(onClick = { askOn(i, k + 1, st.label) }) {
                             Icon(Glyphs.Help, tr("Ask about this next step"), tint = p.inkFaint.copy(alpha = 0.7f), modifier = Modifier.size(IconSize.row))
                         }
@@ -773,7 +782,8 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions, link: ComposerLink? = null) {
         CardFoot(instructions, null, here = here) {
             if (keys.isNotEmpty()) {
                 val n = ticked.size
-                CardButton(if (n > 1) tr("Start {n} steps", "n" to n) else if (n == 1) tr("Start 1 step") else tr("Start step 1"), { start() }, primary = true, icon = Icons.Filled.PlayArrow)
+                // Nothing ticked: the button names the step it starts (web Dock.tsx DockDone), not "step 1".
+                CardButton(if (n > 1) tr("Start {n} steps", "n" to n) else if (n == 1) tr("Start 1 step") else tr("Start: {step}", "step" to recommended(steps[keys[0]].label).first), { start() }, primary = true, icon = Icons.Filled.PlayArrow)
             }
             if (remindMain) {
                 // The time the server read when the card went up ("Remind me tomorrow 9:00"), else the agent's label.

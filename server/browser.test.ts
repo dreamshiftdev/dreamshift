@@ -1242,3 +1242,42 @@ test('live view snapshot: a pending initial snapshot does not block pointer inpu
   releaseShot();
   await snap;
 });
+
+test('live view remove: closing the last active viewer while a parked viewer remains unpauses agents and stops screencast', async () => {
+  let paused = false;
+  const mux = { get paused() { return paused; }, setPaused(on: boolean) { paused = on; }, agentActive: () => false, listClients: () => [] };
+  const calls: string[] = [];
+  const view = new LiveView('default', () => mux as any) as any;
+  view.client = { closed: false };
+  view.session = 's1';
+  view.casting = true;
+  view.cdp = { call: async (method: string) => (calls.push(method), {}) };
+  const parked = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: null, parked: true };
+  const active = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: { w: 390, h: 700, dpr: 2, mobile: true } };
+  view.viewers.add(parked);
+  view.viewers.add(active);
+  await view.input(active, { t: 'pause', on: true, task: 't1' });
+  assert.equal(paused, true);
+  await view.remove(active);
+  assert.deepEqual([paused, view.manualPause, view.takenFrom, view.casting], [false, false, null, false]);
+  assert.ok(calls.includes('Page.stopScreencast'));
+  assert.ok(!calls.includes('Page.startScreencast'));
+});
+
+test("live view: closing the watched tab shows the chat's other tab, not the newest tab of another chat", async () => {
+  const view = new LiveView('default', () => null) as any;
+  const attached: string[] = [];
+  // Chrome has no tab a2 any more (alive), so the view picks another.
+  view.cdp = { call: async (method: string, params: any) => (method === 'Target.getTargets' ? { targetInfos: [] } : method === 'Target.attachToTarget' ? (attached.push(params.targetId), { sessionId: `s-${params.targetId}` }) : {}) };
+  // Chat A's tab, then a tab chat B's agent opened, then chat A's second tab, the one shown.
+  for (const [id, task] of [['a1', 'chat-a'], ['b1', 'chat-b'], ['a2', 'chat-a']]) {
+    view.tabs.set(id, { id, url: `https://example.com/${id}`, title: id });
+    claimTab('default', id, task);
+  }
+  view.target = 'a2';
+  view.session = 's-a2';
+  view.viewers.add({ ws: { readyState: WebSocket.OPEN, bufferedAmount: 0, send: () => {} }, fit: null });
+  view.onEvent('Target.targetDestroyed', { targetId: 'a2' });
+  await view.busy;
+  assert.deepEqual(attached, ['a1']);
+});

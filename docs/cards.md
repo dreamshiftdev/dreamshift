@@ -114,10 +114,11 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
 - **Typing for a card:** a card has no text field of its own. "Question or instructions" (⌘I, Ctrl+I) and an option's
   "?" point the chat's reply box at the card (a chip above the text says where it goes, × or esc writes a normal message
   again, `web/cardtarget.ts`). ↵ sends the text with `stack-ask`. On the whole card the server reads it first, in any
-  language: a "?" asks; else the task's small model says QUESTION or DECISION (no reading within 8 s, an error or an
-  unclear word: the server's word rule, `stackTextAsks` in `server/cardqaflow.ts`). A decision or an instruction ("Ja,
+  language: the task's small model says QUESTION or DECISION, also for a text with a "?" (an instruction that quotes a
+  question to send, or adds one, is a decision); no reading within 8 s, an error or an unclear word: the server's word
+  rule, where a "?" asks (`stackTextAsks` in `server/cardqaflow.ts`). A decision or an instruction ("Ja,
   folg deiner Empfehlung") decides the card like Skip with the text as its note (`decided: true` in the reply; the
-  clients go on like after a pick, with Undo); a question goes to the agent: the next card shows, this one comes back
+  clients go on like after a pick, with Undo, and never wait for this reading: the next card shows at once); a question goes to the agent: the next card shows, this one comes back
   with the agent's answer. A question on an option ("?") always stays a question. An option or Skip picked while text
   waits takes it along as the note. Once every
   card is decided, "Question on the stack" does the same for the stack. Older cards with `explain` and `risks` show them
@@ -156,7 +157,11 @@ the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
 - **To the agent:** the person's text as a message with `explain` (it answers no card, the chat stays where it is, a
   running turn gets it live) and `cardQ {card, stackCard?, q}` on the chat event, plus a note only the agent reads with
   the question id. The chat leaves these messages out (the card shows them).
-- **The answer:** the agent calls `card_answer {question, text, media?}`; the answer shows under the option. A turn that
+- **The answer:** the agent calls `card_answer {question, text, media?}`; the answer shows under the option. On a stack
+  card the same call also says whether the card still fits: `still_fits: true`, or `update` (context, options, question,
+  links, with `why`) or `withdraw` (why) when the agent did or changed something for it; without one of them the call
+  is refused, so a card never keeps offering a draft or a step that is already done (seen 2026-12-21: "Send + start bug
+  chat" after the bug chat had started). A turn that
   ends without one (and without an error) takes the agent's chat text after the question as the answer (`fillFromChat`,
   never Claude Code's own error lines), so a card never waits forever.
 - **Stack order:** a waiting card with an open question goes to the end of the person's queue, after the skipped ones
@@ -318,8 +323,9 @@ cannot sign itself; the page opens in a window of its own on the device the pers
   starts a new chat has the tag "New chat" and leaves this chat open: Archive stays its own click), a box on the right
   to tick several, a "?" next to each. A row starts its step at once; "?" points the reply box at the step ("Question on
   next step n · label"), the agent answers inside the card. No row is dark: the foot's first button is the main action.
-- The centred foot: **Start n steps** (⌘↵; the ticked ones, with nothing ticked "Start step 1" starts the first,
-  recommended one), **Archive** (E; dark when there are no next steps) and **Question or instructions** (⌘I). The text
+- The centred foot: **Start n steps** (⌘↵; the ticked ones, with nothing ticked "Start: <the first step's label>"
+  starts the first, recommended one; with two or more steps that row has the tag "Recommended", like a stack card's
+  first option), **Archive** (E; dark when there are no next steps) and **Question or instructions** (⌘I). The text
   typed for the card starts the ticked steps as their note; with nothing ticked it goes out as a normal message (a
   target's `send` answers `"message"`, `web/cardtarget.ts`). Only reminders: "Remind me …" is the first button.
 - Remind steps: bell chips. Links: chips.
@@ -345,6 +351,18 @@ A Bot takeover offer (proposal kind `takeover`, `server/handover.ts` `syncOfferC
 with **Take it over** / **No**, shown only to the person the Bot is offered to (`proposalShown` in `web/takeover.ts`,
 cases `web/takeover.cases.json`, run by the web, iPhone and Android): for everyone else it is not in the chat at all, and
 it puts the Bot in nobody's Needs you. It closes by itself when the offer ends.
+
+### A teammate's message
+
+On a shared server a chat's turns run as its owner, so what someone else sends there (a message, a card's answer, a next
+step, a stack decision, Resume, a side chat, an item for a Bot's work list; also an admin, also their agent) starts no turn: the server holds it on a
+card in the owner's chat (proposal kind `teammate`, `server/teammatemsg.ts` `holdRequest`), and the answer says
+`held: true`. The card ("Message from Bob", the text, **Allow** / **Decline**, keys 1 and 2, ⌘K "Allow Bob's message")
+shows only to the owner (`proposalShown`, cases `web/takeover.cases.json`) and goes first in the dock, before the agent's
+own cards. It counts as a question: Needs you and a push for the owner, also while the agent works. Only the owner's own
+click decides (`answerTeammate`; a teammate, an admin and every agent get 403): Allow sends the request as it was sent,
+in the teammate's name ("[Bob wrote this, not Ann …]"), Decline drops it; the activity row says which. The owner's own
+agents (from their other chats and Bots) and the people on a Bot's team or its manager are not held. Stop is never held.
 
 ## 2. Questions
 

@@ -35,7 +35,7 @@ import { mcpDispatch } from './mcpdispatch.ts';
 import { afterCardCommand } from './asks.ts';
 import { type MacAction, OUTPUT_MAX, actionLabel, outputMaxOf } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
-import { type GuardScope, scopeOf } from './macguardsig.ts';
+import { type GuardScope, jobReason, scopeOf } from './macguardsig.ts';
 import { type CuaConnector, cuaConnector, spawnAllowed } from './computercua.ts';
 import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
 import { type AgentsThere, agentsThereOf, computerBins } from './agentready.ts';
@@ -698,11 +698,14 @@ export const setPairingAskedForTest = (fn: typeof pairingAsked | null) => void (
 
 /** One computer under two names: the same host name, apart from case, ".local", the "-2" a network adds to a
  *  second device of the same name (a computer that joined again) and dots versus
- *  dashes (the network's name for "host.example.box" is "host-example-box"). */
+ *  dashes (the network's name for "host.example.box" is "host-example-box"). Two different numbers are two
+ *  computers ("office-1" and "office-2"). */
 export function sameComputer(a: { name: string; hostName?: string }, b: { name: string; hostName?: string }): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/\.local$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/-\d+$/, '');
-  const na = new Set([a.name, a.hostName].filter((x): x is string => !!x).map(norm));
-  return [b.name, b.hostName].filter((x): x is string => !!x).some((x) => na.has(norm(x)));
+  const norm = (s: string) => s.toLowerCase().replace(/\.local$/, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  const bare = (s: string) => s.replace(/-\d+$/, '');
+  const same = (x: string, y: string) => !!x && (x === y || bare(x) === y || x === bare(y));
+  const names = (c: { name: string; hostName?: string }) => [c.name, c.hostName].filter((x): x is string => !!x).map(norm);
+  return names(a).some((x) => names(b).some((y) => same(x, y)));
 }
 
 /** Adds (or renews) a paired computer; the first one becomes the default. */
@@ -1468,11 +1471,14 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     const context = jobContext(person, taskId);
     // Mac guard: the grant of this task for this Mac (asked on the Mac / iPhone when there is none).
     const scope = scopeOf(base);
+    // What the person approves: the whole job (its folder, a fingerprint where the text cannot show all of it); the
+    // computer checks a one-job grant against the same text (macguardsig.ts jobReason).
+    const reason = jobReason(base);
     let grant: string | null = null;
     let refused: string | null = null;
     if (scope) {
       try {
-        grant = await grantProvider(person, taskId, scope, `run_on_mac: ${shown}`.slice(0, 1200), macId);
+        grant = await grantProvider(person, taskId, scope, reason, macId);
       } catch (e) {
         refused = (e as Error).message;
       }
@@ -1498,7 +1504,7 @@ export async function runOnMac(person: string | null, taskId: string, cmd: MacCo
     if (grant && scope && !refused && r.exitCode === null && /needs an approval for/.test(r.error ?? '')) {
       grantRefused(person, grant, macId);
       try {
-        const again = await grantProvider(person, taskId, scope, `run_on_mac: ${shown}`.slice(0, 1200), macId);
+        const again = await grantProvider(person, taskId, scope, reason, macId);
         jobsOf(key, macId).delete(id);
         r = await send(again, randomUUID());
       } catch (e) {
@@ -1828,20 +1834,30 @@ export function approveCardCommand(taskId: string, askId: string, index: number,
   return 'running';
 }
 
+/** Card commands this server process is running right now (`taskId:askId:index`). */
+const liveCards = new Set<string>();
+const cardKey = (taskId: string, askId: string, index: number) => `${taskId}:${askId}:${index}`;
+
 async function runCard(taskId: string, askId: string, index: number, approver: string) {
   const ask0 = findAsk(taskId, askId);
   const cmd = ask0?.commands[index];
   const task = getTask(taskId);
   if (!ask0 || !cmd || !task) return;
-  setState(taskId, ask0, index, { state: 'running', by: approver });
-  const owner = task.owner ?? null;
-  const r = await runOnMac(owner, taskId, cmd, approver);
-  const ask = findAsk(taskId, askId);
-  // Queued again only for the same owner: after a handover the approval was the old owner's (endTaskMacQueue).
-  const isOffline = r.exitCode === null && (r.offline || r.error === 'The computer is not connected.') && (getTask(taskId)?.owner ?? null) === owner;
-  if (ask) setState(taskId, ask, index, isOffline ? { state: 'queued', by: approver } : null);
-  if (isOffline) return;
-  cardDone(taskId, cmd, r, { askId, index }, approver);
+  const key = cardKey(taskId, askId, index);
+  liveCards.add(key);
+  try {
+    setState(taskId, ask0, index, { state: 'running', by: approver });
+    const owner = task.owner ?? null;
+    const r = await runOnMac(owner, taskId, cmd, approver);
+    const ask = findAsk(taskId, askId);
+    // Queued again only for the same owner: after a handover the approval was the old owner's (endTaskMacQueue).
+    const isOffline = r.exitCode === null && (r.offline || r.error === 'The computer is not connected.') && (getTask(taskId)?.owner ?? null) === owner;
+    if (ask) setState(taskId, ask, index, isOffline ? { state: 'queued', by: approver } : null);
+    if (isOffline) return;
+    cardDone(taskId, cmd, r, { askId, index }, approver);
+  } finally {
+    liveCards.delete(key);
+  }
 }
 
 /** The command event and what the agent hears, as for a terminal command of a card. */
@@ -1876,7 +1892,9 @@ function cardDone(taskId: string, cmd: Command, r: MacResult, card: { askId: str
   else if (code !== 0) notify(taskId, `The command \`${cmd.command}\` failed on the computer (exit code ${r.exitCode ?? 'none'}${r.error ? `: ${r.error}` : ''}).${cmd.secret ? '' : `\nOutput (last lines):\n\`\`\`\n${tailOf(r)}\n\`\`\``}\nThe card stays open for its other commands; once each ran, you get all results.`, 'wait');
 }
 
-const tailOf = (r: MacResult) => (r.error ? `${r.output ? `${r.output.slice(-1500)}\n` : ''}${r.error}` : r.output.slice(-1500));
+export const outputTail = (text: string, max: number) => text.slice(-max).replace(/^[\uDC00-\uDFFF]/, '');
+
+const tailOf = (r: MacResult) => (r.error ? `${r.output ? `${outputTail(r.output, 1500)}\n` : ''}${r.error}` : outputTail(r.output, 1500));
 
 /** The task is archived, deleted or handed over (taskapprovals.ts): the card commands approved for a computer that was
  *  away do not run any more; a new owner's computer must never run what the old owner approved. */
@@ -1911,18 +1929,32 @@ async function runQueued(person: string | null, macId?: string) {
           if (target.ok && target.id !== macId) continue;
         }
         // Read again right before: a second runQueued (the Mac reconnected meanwhile) may have run it already.
-        const now = (findAsk(t.id, e.id) as { mac?: MacState } | undefined)?.mac?.[idx];
+        const fresh = findAsk(t.id, e.id);
+        const now = (fresh as { mac?: MacState } | undefined)?.mac?.[idx];
         if (s.state === 'queued' && now?.state === 'queued') await runCard(t.id, e.id, idx, s.by);
+        else if (s.state === 'running' && now?.state === 'running' && !liveCards.has(cardKey(t.id, e.id, idx)) && fresh && cmd) {
+          // Saved as running before a server restart; the job lived only in memory, so end it without running again.
+          setState(t.id, fresh, idx, null);
+          cardDone(t.id, cmd, { exitCode: null, output: '', ms: 0, error: 'Dreamshift restarted while it ran; its result is lost. It may still finish there.' }, { askId: e.id, index: idx }, s.by);
+        }
       }
     }
   }
 }
 
-/** For the agent's tool result and the log: the output (or error) of a run, cut to the end. */
-export function resultText(cmd: { command: string; secret?: boolean; mac?: string }, r: MacResult, why: string): string {
+/** What the agent reads of a run's output: a command's end (its result and errors are there), but a file's start
+ *  (file.read) with how much more there is, so the end of a file is never taken for the whole file. */
+function agentOutput(cmd: { action?: MacAction }, output: string, max = 8000): string {
+  if (cmd.action?.name !== 'file.read' || output.length <= max) return outputTail(output, max);
+  const head = output.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+  return `${head}\n… (${output.length - head.length} more characters not shown: read the rest with a command)`;
+}
+
+/** For the agent's tool result and the log: the output (or error) of a run, cut to the end (a file to its start). */
+export function resultText(cmd: { command: string; secret?: boolean; mac?: string; action?: MacAction }, r: MacResult, why: string): string {
   const on = cmd.mac && r.mac ? r.mac : 'the computer';
   if (r.exitCode === null) return `It did not run on ${on}: ${r.error ?? 'unknown error'}.`;
-  const out = cmd.secret ? '(Output not shown: secret.)' : `Output:\n\`\`\`\n${(r.output || '').slice(-8000)}\n\`\`\``;
+  const out = cmd.secret ? '(Output not shown: secret.)' : `Output:\n\`\`\`\n${agentOutput(cmd, r.output || '')}\n\`\`\``;
   return `Ran on ${on} (${why}), exit code ${r.exitCode}.\n${out}`;
 }
 
