@@ -251,6 +251,7 @@ test('CSV: separators, quotes, the columns of Jira, Asana and Trello, dates and 
   assert.equal(uk.items[0].at, Date.parse('2026-12-16T12:00:00Z'));
   assert.deepEqual(['Done', 'In Progress', "Won't Do", 'Code Review', 'Backlog', 'Selected for Development', ''].map(csvStatus), ['done', 'progress', 'canceled', 'review', 'backlog', 'todo', 'todo']);
   assert.deepEqual(['Not done', 'Not Completed', 'not closed', 'Not planned'].map(csvStatus), ['todo', 'todo', 'todo', 'canceled'], 'a leading "not" keeps the task open');
+  assert.deepEqual(['To be done', 'Ready to be released', 'Almost done', 'Partly done', 'In review, to be released'].map(csvStatus), ['todo', 'todo', 'todo', 'todo', 'review'], 'a done word that is still to come does not count');
   assert.deepEqual(['Highest', 'High', 'Medium', 'Low', '2', ''].map(csvPriority), [1, 2, 3, 4, 2, 0]);
   // Jira: Summary, Issue key, a Labels column twice, its date form; the project key becomes the group's.
   const jira = fromCsv(parseCsv('Summary,Issue key,Issue Type,Status,Priority,Assignee,Labels,Labels,Due date,Description,Project name\nFix login,ABC-12,Bug,In Progress,High,someone,auth,web,20/Dec/26 12:00 PM,It breaks,Alpha\nOld one,ABC-3,Task,Done,Low,,,,,,Alpha\n'), 'jira.csv');
@@ -301,6 +302,13 @@ test('CSV: a day without a year is in the current year, not 2001', () => {
   assert.deepEqual(['Dec 16', '16 Dec', 'December 16', 'Dec 16 10:00'].map((d) => csvDate(d)), Array(4).fill(`${year}-12-16`));
   assert.equal(csvDate('Dec 16, 2026'), '2026-12-16', 'a written year stays');
   assert.equal(csvDate('Dec 2026'), '2026-12-01', 'a month and a year keep their year');
+});
+
+test('CSV import: "Nicht erledigt" and "Noch nicht erledigt" stay open', () => {
+  const csv = 'Title,Status\nPlan,Nicht erledigt\nCall,Noch nicht erledigt\nSend,Erledigt\nReview,Not done\n';
+  const preview = previewCsv(csv, 'Tasks.csv');
+  assert.equal(preview.open, 3);
+  assert.deepEqual(preview.sample.map((i) => i.text), ['Plan', 'Call', 'Review']);
 });
 
 test('CSV import: unchecked completion flags keep existing to-dos open', () => {
@@ -408,6 +416,18 @@ test('GitHub: the repository picker lists every page, not only the first 100', a
   assert.equal(repos.length, 150);
   assert.equal(repos[149].name, 'acme/r150');
   assert.ok(fs.readFileSync(asked, 'utf8').split('\n').includes('--paginate'));
+});
+
+test('GitHub: an issue moved to another repository stays as it is, and never closes the one with its new number', async () => {
+  const issue = (number: number, state: 'open' | 'closed') => ({ number, title: `Issue ${number}`, state, labels: [], assignees: [], url: '', created: '2026-01-01T00:00:00Z' });
+  issues.importIssues(null, [7, 12].map((n) => fromGithub('acme/moved', issue(n, 'open'), () => null)));
+  // #7 is no longer in the open list; asked for it, GitHub follows the move and answers with #12 of the other repository.
+  const bin = path.join(dir, '.local', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\ncase "$*" in *state=open*) echo '${JSON.stringify(issue(12, 'open'))}' ;; *issues/7*) echo '${JSON.stringify(issue(12, 'closed'))}' ;; esac\n`, { mode: 0o755 });
+  const { importGithub } = await import('./issueimport.ts');
+  assert.equal((await importGithub(null, ['acme/moved'])).updated, 0);
+  assert.deepEqual(issues.openImported(null, 'github').map((e) => e.github).filter((id) => id?.startsWith('acme/moved')), ['acme/moved#7', 'acme/moved#12']);
 });
 
 test('CSV: a label or a group name cut at its limit is kept whole, never half an emoji', () => {

@@ -328,7 +328,7 @@ export type Subagent = {
 /** `title`: a short name for the job (2-5 words), shown in the app instead of the prompt (`nameJobs` in runner.ts). */
 export type JobTally = { checks: number; runs: number; quiet: number; since: number };
 /** `tally`: checks (gate asked or a due run), runs started and runs that ended quiet, since `since` (bumpTally). */
-export type WorkflowJob = { id: string; /** After a merge the job keeps its original state file. */ stateTaskId?: string; cron: string; prompt: string; title?: string; /** one sentence in plain words: what it checks or does (the work list shows it) */ about?: string; /** how its last run ended (worklist.ts jobLast) */ last?: JobLast; tally?: JobTally; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; /** the time zone its cron runs in (the app's when it was made or edited, cronzone.ts); none: the person's current one */ tz?: string; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
+export type WorkflowJob = { id: string; /** After a merge the job keeps its original state file. */ stateTaskId?: string; cron: string; prompt: string; title?: string; /** one sentence in plain words: what it checks or does (the work list shows it) */ about?: string; /** how its last run ended (worklist.ts jobLast) */ last?: JobLast; tally?: JobTally; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; /** the time zone its cron runs in (the app's when it was made or edited, cronzone.ts); none: the person's current one */ tz?: string; /** set up with New task's Repeat (addjob.ts): the person's own, never a forgotten monitor (straycron.ts) */ repeat?: boolean; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
 /** A fresh scheduled run in progress (WorkflowJob.fresh): its own session; follow-ups of the run (orchestrator, a
  *  crash retry, a restart) go on in it. The person's next message goes to the task's own session with a handover.
  *  `input`: what changes from run to run (the gate's output, cards still open). It is not in the run's first message,
@@ -368,7 +368,11 @@ export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 
 /** A card Dreamshift itself shows (streams.ts), answered by Dreamshift and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'security-mode' } | { kind: 'security-action'; action: string; args: Record<string, string | number>; reason: string } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'security-mode' } | { kind: 'security-action'; action: string; args: Record<string, string | number>; reason: string } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | TeammateProposal | HardSiteProposal | SiteBlockedProposal;
+
+/** A teammate's message held for the owner's OK (teammatemsg.ts). */
+export type { TeammateProposal } from './teammatemsg.ts';
+import type { TeammateProposal } from './teammatemsg.ts';
 
 /** The card of siteblock.ts: a site refused the server browser. */
 export type { SiteBlockedProposal } from './siteblock.ts';
@@ -1572,8 +1576,9 @@ function syncPlan(taskId: string) {
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding);
 
 /** A card Dreamshift itself suggests (a merge, split or move, a bug report, a budget, a level, a security or dictation step),
- *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
-export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
+ *  not one that holds the agent: a Mac command card (`mac`) and a teammate's message held for the owner's OK
+ *  (`teammate`, teammatemsg.ts) wait for the person like a question. */
+export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac' && e.proposal.kind !== 'teammate';
 /** A task takeover card (handover.ts): it is only for the recipient, so it puts the task in nobody's Needs you and
  *  no push of the task names it (the recipient gets a push of their own). */
 export const isTakeover = (e: ChatEvent): boolean => e.kind === 'ask' && e.proposal?.kind === 'takeover';

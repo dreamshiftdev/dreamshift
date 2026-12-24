@@ -1,7 +1,8 @@
 // Import into Dreamshift's own password manager: the export files of other password managers in, plain items out.
-// Pure and without dependencies: the CSV, ZIP and XML readers are here too. Tests in pwimport.test.ts.
+// Pure and without outside dependencies: the CSV, ZIP and XML readers are here too. Tests in pwimport.test.ts.
 // Nothing here logs, and no warning or error message ever carries a value of the file (secrets stay out).
 import zlib from 'node:zlib';
+import { csvText } from '../web/csvtext.ts';
 
 export type ImportFormat =
   | 'onepassword-1pux' | 'onepassword-csv' | 'bitwarden-json' | 'bitwarden-csv' | 'chrome-csv' | 'firefox-csv'
@@ -336,11 +337,9 @@ class Out {
   }
 }
 
-function text(data: Buffer): string {
-  let s = data.toString('utf8');
-  if (s.charCodeAt(0) === 0xfeff) s = s.slice(1);
-  return s;
-}
+/** The file's text, read like the to-do import's CSV: a byte order mark decides, else UTF-8, else Windows-1252 (a CSV
+ *  Excel saved again on Windows). Read as UTF-8 only, a password with an ü would come in damaged without a warning. */
+const text = (data: Buffer): string => csvText(data);
 
 function readJson(data: Buffer): unknown {
   // JSON.parse's own message can quote a piece of the file: never pass it on.
@@ -673,6 +672,9 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
 
 // ---------- KeePass XML ----------
 
+/** The strings where KeePassXC and KeePass2Android keep an entry's additional websites (as in keepassxc.ts). */
+const KEEPASS_MORE_URLS = /^(KP2A_URL(_\d+)?|URL_\d+)$/i;
+
 /** The strings of a KeePass entry the import has a place for; a protected string outside them goes into the notes. */
 const KEEPASS_KEYS = new Set(['Title', 'URL', 'UserName', 'Password', 'Notes', 'otp', 'TimeOtp-Secret-Base32', 'TOTP Seed']);
 
@@ -695,7 +697,7 @@ function parseKeepassXml(data: Buffer, out: Out) {
       }
       out.add({
         title: s.Title,
-        urls: [s.URL],
+        urls: [s.URL, ...Object.keys(s).filter((k) => KEEPASS_MORE_URLS.test(k)).map((k) => s[k])],
         username: s.UserName,
         password: s.Password,
         notes: s.Notes,

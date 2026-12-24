@@ -311,9 +311,11 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
   for (const id of gone) {
     const [repo, n] = id.split('#');
     try {
-      items.push(fromGithub(repo, JSON.parse(await ghApi(person, [`repos/${repo}/issues/${n}`, '--jq', GH_ISSUE])) as GithubIssue, personOf));
+      const g = JSON.parse(await ghApi(person, [`repos/${repo}/issues/${n}`, '--jq', GH_ISSUE])) as GithubIssue;
+      // Moved to another repository: GitHub answers with the issue there, whose number is another issue's here.
+      if (g.number === Number(n)) items.push(fromGithub(repo, g, personOf));
     } catch {
-      // deleted or moved there: it stays as it is here
+      // deleted there: it stays as it is here
     }
   }
   return importIssues(personId, items);
@@ -408,7 +410,8 @@ export function csvStatus(s: string): IssueStatus {
   if (/cancel|won['’]?t|wont|declined|rejected|duplicate|obsolete|not planned/.test(v)) return 'canceled';
   // "Not done", "Not completed": the word that follows says what is missing, so the task is still open.
   if (/^not\b/.test(v)) return 'todo';
-  if (/\b(done|closed|complete|completed|resolved|finished|shipped|released|erledigt)\b/.test(v)) return 'done';
+  // "To be done", "Almost done" and "(Noch) nicht erledigt" all describe unfinished work.
+  if (/(?<!\b(?:to be|almost|nearly|mostly|partly|partially|nicht)\s+)\b(done|closed|complete|completed|resolved|finished|shipped|released|erledigt)\b/.test(v)) return 'done';
   if (/review|qa\b|testing|to check|verify/.test(v)) return 'review';
   // Jira's "Selected for Development", "Ready", "Not started", "Unstarted": not begun yet.
   if (/^(to ?do|open|new|selected|ready|planned|next|not started|unstarted)\b/.test(v)) return 'todo';

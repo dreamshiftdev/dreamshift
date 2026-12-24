@@ -80,16 +80,17 @@ export function recipientsLine(to: string | undefined, cc: string | undefined, m
 
 // Sign-off lines after which a mail's tail (name, title, address, legal footer) folds away. One short line. "ß" is
 // also "ss", as Swiss German writes it ("Freundliche Grüsse", "Mit freundlichen Grüssen"), and "ü" also "ue", as a
-// keyboard or system without umlauts writes it ("Viele Gruesse"). In the app's languages, and the one list: the Email
+// keyboard or system without umlauts writes it ("Viele Gruesse"). English business mail's "Thanks & Regards" (also
+// "Thanks and Regards"), "Yours faithfully" and "Respectfully" are sign-offs too. In the app's languages, and the one list: the Email
 // channel reads it too (`commandOf` in server/email.ts).
 const SIGNOFF =
-  /^((with |many |warm |kind |best |warmest |kindest |many thanks and best )?(regards|wishes)|many thanks and best|best|kind|warm|cheers|thanks( again| a lot)?|thank you|many thanks|all the best|sincerely( yours)?|yours( sincerely| truly)?|take care|talk soon|speak soon|(mit )?(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en|(viele |beste |liebe |herzliche |freundliche |schöne |sonnige )?gr(ü|ue)(ß|ss)e|gru(ß|ss)|lg|vg|mfg|bg|danke( dir| euch| ihnen| schön)?|vielen dank|besten dank|beste|bis (bald|dann|später)|(muchas |mil )?gracias|(un |cordiales )?saludos?( cordiales)?|atentamente|cordialmente|merci( beaucoup| bien)?|(bien )?cordialement)[\s,.!]*$/i;
+  /^((with |many |warm |kind |best |warmest |kindest |many thanks and best )?(regards|wishes)|many thanks and best|thanks (and|&) (best |kind |warm )?regards|best|kind|warm|cheers|thanks( again| a lot)?|thank you|many thanks|all the best|sincerely( yours)?|yours( sincerely| truly| faithfully)?|respectfully( yours)?|take care|talk soon|speak soon|(mit )?(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en|(viele |beste |liebe |herzliche |freundliche |schöne |sonnige )?gr(ü|ue)(ß|ss)e|gru(ß|ss)|lg|vg|mfg|bg|danke( dir| euch| ihnen| schön)?|vielen dank|besten dank|beste|bis (bald|dann|später)|(muchas |mil )?gracias|(un |cordiales )?saludos?( cordiales)?|atentamente|cordialmente|merci( beaucoup| bien)?|(bien )?cordialement)[\s,.!]*$/i;
 
 /** Whether one line is a sign-off ("Viele Grüße", "Best,", "Cheers"). */
 // "Gruß Reiner", "Viele Grüße, Jakob", "Best, Jane Doe": a sign-off with the name on the same line.
 // The longer English ones need their comma: "All the best Christmas Markets" is a sentence.
 const SIGNOFF_WORD =
-  /^((viele|beste|liebe|herzliche|freundliche|schöne|sonnige) )?(gruß|grüße|grüsse|gruesse|gruss|vg|lg|bg|mfg|best|cheers|thanks|regards|best regards|kind regards)[,!]?$|^mit (freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en[,!]?$|^(warm regards|best wishes|all the best|sincerely),$/i;
+  /^((viele|beste|liebe|herzliche|freundliche|schöne|sonnige) )?(gruß|grüße|grüsse|gruesse|gruss|vg|lg|bg|mfg|best|cheers|thanks|regards|best regards|kind regards)[,!]?$|^mit (freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en[,!]?$|^(warm regards|best wishes|all the best|sincerely|thanks (and|&) regards),$/i;
 const NAME = /^\p{Lu}[\p{L}.'-]*( \p{Lu}[\p{L}.'-]*)?$/u;
 const signoffWithName = (l: string) => {
   const words = l.split(" ");
@@ -139,9 +140,10 @@ export function trimText(text: string): { body: string; rest: string } {
 export type Seg = { text: string; href?: string };
 
 // A web address in plain text. Brackets count after the host and in pairs ("…/wiki/Mercury_(planet)"), so the ")" of
-// "(see https://example.com/x)" and the "(" of "https://example.com(new)" stay text, like the punctuation after it.
+// "(see https://example.com/x)" and the "(" of "https://example.com(new)" stay text, like the punctuation after it,
+// also that of Chinese, Japanese, Amharic, Arabic, Urdu (its full stop, U+06D4) and Hindi (the danda, U+0964).
 const PAIR = String.raw`\((?:[^\s<>()]|\([^\s<>()]*\))*\)`;
-const URL_BREAK = String.raw`\s<>()，。；：！？、【】（）「」『』《》〈〉“”‘’`;
+const URL_BREAK = String.raw`\s<>()，。；：！？、【】（）「」『』《》〈〉“”‘’\u1361-\u1368\u060c\u061b\u061f\u06d4\u0964\u0965`;
 const URL_END = String.raw`[^${URL_BREAK}.,;:!?'"]`;
 const WEB_URL = String.raw`https?:\/\/(?:[^${URL_BREAK}/?#]+[/?#](?:[^${URL_BREAK}]|${PAIR})*(?:${URL_END}|${PAIR})|[^${URL_BREAK}]+${URL_END})`;
 
@@ -168,10 +170,17 @@ export function linkify(text: string): Seg[] {
     const i = m.index ?? 0;
     const before = src.slice(last, i);
     const line = before.slice(before.lastIndexOf("\n") + 1);
-    // A mention: from its "@" (up to 6 words back); else the last word.
+    // A mailto mention: from its nearest "@" (up to 6 words back); else the last word.
     const words = line.match(/\S+\s*/g) ?? [];
     let k = words.length - 1;
-    for (let j = words.length - 1; j >= Math.max(0, words.length - 6); j--) if (words[j].startsWith("@")) k = j;
+    if (/^mailto:/i.test(m[1])) {
+      for (let j = words.length - 1; j >= Math.max(0, words.length - 6); j--) {
+        if (words[j].startsWith("@")) {
+          k = j;
+          break;
+        }
+      }
+    }
     const label = words.slice(Math.max(0, k)).join("").trimEnd();
     if (!label || /\s$/.test(line)) {
       plain(before);
@@ -229,7 +238,7 @@ export function replyRecipients(from: string, to: string | undefined, cc: string
 
 /** CSS with its remote url()s swapped for the proxied ones (`via`), others emptied. */
 export function proxyCss(css: string, via: (u: string) => string | null): string {
-  return css.replace(/url\(\s*(["']?)\s*(https?:[^)"'\s]+?)\s*\1\s*\)/gi, (_, _q: string, u: string) => {
+  return css.replace(/url\(\s*(["']?)\s*((?:https?:)?\/\/[^)"'\s]+?)\s*\1\s*\)/gi, (_, _q: string, u: string) => {
     const p = via(u);
     return p ? `url("${p}")` : "none";
   });

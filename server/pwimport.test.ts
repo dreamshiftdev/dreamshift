@@ -438,6 +438,18 @@ test('1Password 1PUX: the secrets of Wireless Router, Email Account and SSH Key 
   }
 });
 
+test('CSV: a file Excel saved again on Windows keeps its ü, ß and €', () => {
+  const csv = 'name,url,username,password\r\nBank,https://bank.example,jürgen,Müller-ß€1\r\n';
+  // "CSV (Comma delimited)" is Windows-1252, "Unicode Text" UTF-16 with a byte order mark.
+  const windows = Buffer.from(csv.replace('€', '\x80'), 'latin1');
+  const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(csv, 'utf16le')]);
+  for (const data of [Buffer.from(csv), windows, utf16]) {
+    assert.equal(detectFormat('passwords.csv', data), 'chrome-csv');
+    const [item] = parseImport('passwords.csv', data).items;
+    assert.deepEqual([item.username, item.password], ['jürgen', 'Müller-ß€1']);
+  }
+});
+
 // ---------- KeePass XML ----------
 
 test('KeePass XML: nested groups as folders, entities, TOTP, the recycle bin and history skipped', () => {
@@ -629,6 +641,16 @@ test('CSV: a comma inside an address stays, a comma before a new address splits'
   const urls = (cell: string) => parseImport('1p.csv', Buffer.from(`Title,Url,Username,Password,Archived\nW,"${cell}",jane@example.com,fake-pw,\n`)).items[0].urls;
   assert.deepEqual(urls('https://example.com/a?scope=openid,profile&ids=1,2'), ['https://example.com/a?scope=openid,profile&ids=1,2']);
   assert.deepEqual(urls('https://example.com,example.org/login'), ['https://example.com', 'example.org/login']);
+});
+
+test('KeePass XML: the additional websites of an entry come in too', () => {
+  // KeePassXC (browser integration) and KeePass2Android keep them as KP2A_URL, KP2A_URL_1, …
+  const entry = (fields: Record<string, string>) => `<Entry>${Object.entries(fields).map(([k, v]) => `<String><Key>${k}</Key><Value>${v}</Value></String>`).join('')}</Entry>`;
+  const xml = `<KeePassFile><Root><Group><Name>DB</Name>${entry({
+    KP2A_URL_1: 'https://login.example.org', KP2A_URL: 'https://example.net', Title: 'Work', Password: 'pw', URL: 'https://example.com', URL_NOTE: 'https://no.example.com',
+  })}${entry({ Title: 'App', Password: 'pw', KP2A_URL: 'androidapp://com.example.app' })}</Group></Root></KeePassFile>`;
+  const r = read('Database.xml', buf(xml), 'keepass-xml');
+  assert.deepEqual(r.items.map((i) => i.urls), [['https://example.com', 'https://login.example.org', 'https://example.net'], ['androidapp://com.example.app']]);
 });
 
 test('KeePass XML: NUL and lone surrogate numeric entities stay intact', () => {

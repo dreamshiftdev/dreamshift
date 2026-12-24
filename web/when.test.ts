@@ -233,6 +233,33 @@ test('a bare hour after tonight or this afternoon or evening is in that part of 
   assert.deepEqual(suggestWhen('tonight 9', MORNING).map((s) => s.label), ['Tonight 9 PM']);
 });
 
+test('an hour with "Uhr" after a part of the day is in that part, like the bare hour', () => {
+  // "morgen abend um 8 uhr" was 8:00 in the morning, and "heute abend um 8 uhr" was not read at all after 8:00.
+  for (const [query, time] of [
+    ['heute Abend um 8 Uhr', d(2026, 11, 20, 20)],
+    ['morgen Abend um 8 Uhr', d(2026, 11, 21, 20)],
+    ['8 Uhr abends', d(2026, 11, 20, 20)],
+    ['morgen Abend 8:30 Uhr', d(2026, 11, 21, 20, 30)],
+    ['morgen Abend 8h', d(2026, 11, 21, 20)],
+    ['morgen Nachmittag um 3 Uhr', d(2026, 11, 21, 15)],
+    ['morgen Mittag 1 Uhr', d(2026, 11, 21, 13)],
+    ['heute Abend um 12 Uhr', d(2026, 11, 21, 0)],
+    ['heute Abend um 1 Uhr', d(2026, 11, 21, 1)],
+    // Without a part of the day, in the morning, with a leading 0 or from 13 on, the hour stays as written.
+    ['morgen 8 Uhr', d(2026, 11, 21, 8)],
+    ['morgen um 9 Uhr morgens', d(2026, 11, 21, 9)],
+    ['morgen Abend 08 Uhr', d(2026, 11, 21, 8)],
+    ['morgen Mittag 11:30 Uhr', d(2026, 11, 21, 11, 30)],
+    ['morgen Abend 17 Uhr', d(2026, 11, 21, 17)],
+    ['morgen Abend 20 Uhr', d(2026, 11, 21, 20)],
+  ] as const) {
+    assert.equal(parseWhen(query, NOW), time, query);
+    assert.equal(suggestWhen(query, NOW)[0]?.at, time, query);
+  }
+  // On its own it is the hour as written, so the picker offers no afternoon row beside it.
+  for (const query of ['morgen um 8 Uhr', 'morgen 8:30 Uhr', 'tomorrow 8h']) assert.equal(suggestWhen(query, NOW).length, 1, query);
+});
+
 test('12 after tonight is the midnight that ends it, not noon', () => {
   for (const now of [d(2026, 11, 20, 8), d(2026, 11, 20, 21)]) assert.equal(parseWhen('tonight at 12', now), d(2026, 11, 21, 0));
   assert.deepEqual(suggestWhen('tonight 12', d(2026, 11, 20, 8)).map((s) => s.label), ['Tonight 12 AM']);
@@ -329,6 +356,11 @@ test('an explicit zone determines today and selects a future occurrence of a rep
   assert.equal(remindAtOf('tomorrow 02:30', Date.parse('2027-03-13T20:00:00Z'), la), Date.parse('2027-03-14T10:30:00Z'));
 });
 
+test('autocomplete: a time with a dot offers that time first', () => {
+  for (const s of ['17.30', '9.30']) assert.equal(suggestWhen(s, NOW)[0].at, parseWhen(s, NOW), s);
+  assert.equal(suggestWhen('1.5', NOW)[0].at, NOW + 1.5 * H);
+});
+
 test('autocomplete: short forms complete, unclear input lists every reading', () => {
   const labels = (q: string) => suggestWhen(q, NOW).map((s) => s.label);
   assert.deepEqual(suggestWhen('2d', NOW), [{ label: 'In 2 days', at: NOW + 48 * H }]);
@@ -415,4 +447,13 @@ test('explicit 24-hour times 13:00-17:59 after an evening word keep their hour',
     const at = resolveReminder(readReminder(phrase), now, { timeZone: 'UTC' });
     assert.equal(at === null ? null : new Date(at).toISOString(), expected, phrase);
   }
+});
+
+test('a time with minutes and no am or pm offers the afternoon too', () => {
+  const two = d(2026, 11, 20, 14); // Friday 14:00
+  assert.deepEqual(suggestWhen('today 4:30', two), [{ label: 'Today 4:30 PM', at: d(2026, 11, 20, 16, 30) }]);
+  // The time as typed stays first.
+  const rows = suggestWhen('tomorrow 3:30', two);
+  assert.deepEqual(rows.map((r) => r.at), [d(2026, 11, 21, 3, 30), d(2026, 11, 21, 15, 30)]);
+  for (const r of rows) assert.equal(parseWhen(r.label, two), r.at, r.label);
 });

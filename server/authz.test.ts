@@ -438,7 +438,7 @@ describe('service: multiplayer', () => {
     // incognito: whether this server can run incognito tasks (the test wrapper has no box).
     const { people, caps: annCaps, ...ann } = (await as('ann@taskdesk.invalid', 'GET', '/api/me')).json();
     // No `tailscale` field any more: the Dreamshift network is the only way in (TAS-298).
-    assert.deepEqual(ann, { person: 'ann', name: 'Ann', admin: true, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false, brandRevealed: false, chatSteps: 'fold', chatStepsSet: null });
+    assert.deepEqual(ann, { person: 'ann', name: 'Ann', admin: true, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false, brandRevealed: false, chatSteps: 'fold', chatStepsSet: null, sharedChats: true });
     // What is set up here (caps.ts), per person: the admin flag is theirs.
     assert.equal(annCaps.multiplayer, true);
     assert.equal(annCaps.admin, true);
@@ -446,8 +446,12 @@ describe('service: multiplayer', () => {
     assert.deepEqual(people.map((p: Record<string, unknown>) => Object.keys(p).filter((k) => k !== 'color').sort()), [['admin', 'id', 'name'], ['admin', 'id', 'name']]);
     assert.deepEqual(people.map((p: { id: string }) => p.id).sort(), ['ann', 'bob']);
     const { people: _p, caps: bobCaps, ...bob } = (await as('BOB@taskdesk.invalid', 'GET', '/api/me')).json();
-    assert.deepEqual(bob, { person: 'bob', name: 'Bob', admin: false, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false, brandRevealed: false, chatSteps: 'fold', chatStepsSet: null });
+    assert.deepEqual(bob, { person: 'bob', name: 'Bob', admin: false, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false, brandRevealed: false, chatSteps: 'fold', chatStepsSet: null, sharedChats: true });
     assert.equal(bobCaps.admin, false);
+    // The shared server's one-time notice (teammates read your chats; what they send waits for your OK): closed per person.
+    assert.equal((await as('bob@taskdesk.invalid', 'POST', '/api/me/shared-chats-seen')).status, 200);
+    assert.equal((await as('bob@taskdesk.invalid', 'GET', '/api/me')).json().sharedChats, undefined, 'closed for Bob');
+    assert.equal((await as('ann@taskdesk.invalid', 'GET', '/api/me')).json().sharedChats, true, 'still shown to Ann');
   });
 
   test('to-dos, issues and Bots: an ETag, and 304 while unchanged (the phones read them with every list poll)', async () => {
@@ -525,8 +529,11 @@ describe('service: multiplayer', () => {
     assert.equal((await as('ann@taskdesk.invalid', 'GET', '/api/tasks/bobt/events')).status, 200);
   });
 
-  test('a teammate replies: the message records who wrote it', async () => {
-    assert.equal((await as('ann@taskdesk.invalid', 'POST', '/api/tasks/bobt/reply', { text: 'Looks good', mode: 'wait' })).status, 200);
+  test('a teammate replies: it waits for the owner\'s OK, then the message records who wrote it', async () => {
+    const held = await as('ann@taskdesk.invalid', 'POST', '/api/tasks/bobt/reply', { text: 'Looks good', mode: 'wait' });
+    assert.equal(held.status, 200);
+    assert.equal(held.json().held, true, 'a teammate\'s message waits for the owner (teammatemsg.ts)');
+    assert.equal((await as('bob@taskdesk.invalid', 'POST', '/api/tasks/bobt/reply', { text: 'teammate-allow', askId: held.json().card })).status, 200);
     const events = (await as('bob@taskdesk.invalid', 'GET', '/api/tasks/bobt/events')).json();
     const msg = events.find((e: { kind: string; text?: string }) => e.kind === 'user' && e.text === 'Looks good');
     assert.equal(msg.by, 'person');
@@ -738,7 +745,7 @@ describe('service: server mode refuses requests from this machine', () => {
     assert.equal(me.hub, "Ann's server");
   });
 
-  test('provider sharing: shared by default, admins can restrict, members can order and select only granted accounts', async (t) => {
+  test('provider sharing: private by default, admins can share and restrict, members can order and select only granted accounts', async (t) => {
     const as = (login: string, method: string, url: string, body?: unknown) => req({ socketPath: svc.sock }, method, url, serve(REMOTE, { 'Tailscale-User-Login': login }), body);
     t.after(() => fs.writeFileSync(path.join(svc.td, 'providers.json'), '[]'));
     fs.writeFileSync(path.join(svc.td, 'providers.json'), JSON.stringify([{ id: 'vendor-test', kind: 'ollama', name: 'Local test', models: [] }]));
@@ -752,12 +759,19 @@ describe('service: server mode refuses requests from this machine', () => {
     const [company] = await list('ann');
     const bobGrants = await list('bob');
     const own = bobGrants.find((g) => g.source === 'bob')!;
+    // Each person's account starts as their own: ann's is not offered to bob, bob's not to ann's tasks.
     assert.equal(company.source, 'ann');
-    assert.equal(company.owner, 'company');
-    assert.deepEqual(company.sharedWith, ['*']);
-    assert.equal(bobGrants.length, 2);
-    // Restricting ann's grant hides it from bob and blocks ordering/selection.
-    assert.equal((await action('bob', 'sharing', { accountId: company.id, sharedWith: [] })).status, 403);
+    assert.equal(company.owner, 'ann');
+    assert.deepEqual(company.sharedWith, []);
+    assert.deepEqual(bobGrants.map((g) => g.source), ['bob']);
+    assert.equal(own.owner, 'bob');
+    assert.deepEqual(own.sharedWith, []);
+    assert.equal((await action('bob', 'account-order', { order: [company.id] })).status, 400);
+    assert.equal((await action('bob', 'select-account', { pin: company.id })).json().account.id, own.id);
+    // Only an admin shares it; then restricting it hides it from bob again and blocks ordering/selection.
+    assert.equal((await action('bob', 'sharing', { accountId: company.id, sharedWith: ['*'] })).status, 403);
+    assert.equal((await action('ann', 'sharing', { accountId: company.id, owner: 'company', sharedWith: ['*'] })).status, 200);
+    assert.equal((await list('bob')).length, 2);
     assert.equal((await action('ann', 'sharing', { accountId: company.id, owner: 'ann', sharedWith: [] })).status, 200);
     assert.equal((await action('bob', 'account-order', { order: [company.id] })).status, 400);
     assert.equal((await action('bob', 'select-account', { pin: company.id })).json().account.id, own.id);
@@ -785,6 +799,8 @@ describe('service: server mode refuses requests from this machine', () => {
     assert.equal((await action('bob', 'key', { value: 'key-1' })).status, 200);
     const bobs = (await grants('ann')).find((g) => g.source === 'bob');
     assert.ok(bobs, "bob's key shows as an account");
+    assert.equal(bobs.owner, 'bob', "bob's key starts as his own");
+    assert.deepEqual(bobs.sharedWith, []);
     assert.equal((await action('ann', 'sharing', { accountId: bobs.id, owner: 'bob', sharedWith: [] })).status, 200);
     assert.equal((await grants('ann')).find((g) => g.source === 'bob')?.owner, 'bob');
     // A new key and a sign-in started again keep the admin's choice.

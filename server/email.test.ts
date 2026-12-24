@@ -16,7 +16,7 @@ process.env.HOME = path.join(dir, 'home');
 process.env.TASKDESK_KIT_HOME = path.join(dir, 'kit');
 process.env.TASKDESK_KIT_SECRETS = 'file';
 
-const { commandOf, internalAddress, isAutomatic, senderVerified, serversFor, splitMail, toEmail, withRest, isAddress } = await import('./email.ts');
+const { commandOf, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, splitMail, toEmail, withRest, isAddress } = await import('./email.ts');
 
 const headers = (h: Record<string, string>) => ({ headers: new Map(Object.entries(h)) }) as never;
 
@@ -71,6 +71,29 @@ test('a sender counts only when the provider confirmed the From domain', () => {
   const icloud = (dmarc: string) => ['bimi.icloud.com; bimi=none', 'arc.icloud.com; arc=none', `dmarc.icloud.com; dmarc=${dmarc} header.from=example.com`];
   assert.equal(senderVerified(icloud('pass'), from, ['icloud.com']), true, 'the verdict below bimi and arc');
   assert.equal(senderVerified([...icloud('fail'), ...icloud('pass')], from, ['icloud.com']), false, 'a forged pass below that verdict');
+});
+
+test('Authentication-Results is read by its RFC 8601 tokens, not by every ";"', () => {
+  const from = 'ada@example.com';
+  const G = ['google.com'];
+  const no = (h: string[], why: string) => assert.equal(senderVerified(h, from, G), false, why);
+  // A ";" or a space inside a quoted string (a local part the sender chose) never starts a clause or a property.
+  no(['mx.google.com; spf=pass smtp.mailfrom="a;dmarc=pass header.from=example.com b"@evil.test; dmarc=fail header.from=example.com'], 'a ";" in a quoted local part');
+  no(['mx.google.com; spf=pass smtp.mailfrom="a; dkim=pass header.d=example.com"@evil.test; dmarc=fail header.from=example.com'], 'a "; " in a quoted local part');
+  no(['mx.google.com; spf=pass smtp.mailfrom="a\\";dmarc=pass header.from=example.com b"@evil.test; dmarc=fail header.from=example.com'], 'an escaped quote does not end the quoted string');
+  // An escaped ")" (a quoted-pair) does not end a comment, nested comments are dropped whole.
+  no(['mx.google.com; spf=pass (domain of "x\\) \; dmarc=pass header.from=example.com y"@evil.test designates 192.0.2.1) smtp.mailfrom=evil.test; dmarc=fail header.from=example.com'], 'an escaped ")" in a comment');
+  no(['mx.google.com; spf=pass (a (b) ; dmarc=pass header.from=example.com) smtp.mailfrom=evil.test; dmarc=fail header.from=example.com'], 'a nested comment');
+  no(['mx.google.com; spf=pass (a \\( b) ; dmarc=pass header.from=example.com) smtp.mailfrom=evil.test'], 'an escaped "(" does not open a nested comment');
+  // "none" (the provider checked nothing) is the provider's verdict: a header below it never decides.
+  no(['mx.google.com; none', 'mx.google.com; dkim=pass header.d=example.com'], 'a forged pass below the provider\'s "none"');
+  no(['mx.google.com; none'], '"none" alone');
+  // What providers really write still counts.
+  const yes = (h: string[], why: string) => assert.equal(senderVerified(h, from, G), true, why);
+  yes(['mx.google.com; spf=pass (google.com: domain of "a;b"@example.com designates 192.0.2.1 as permitted sender) smtp.mailfrom="a;b"@example.com'], 'a quoted local part of the From domain');
+  yes(['mx.google.com;\r\n       dkim=pass header.i=@example.com header.s=s1 header.b=AbC;\r\n       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=example.com'], 'a folded header');
+  yes(['mx.google.com 1; dkim = pass header.d = example.com'], 'an authserv-id with a version, spaces around "="');
+  assert.deepEqual(resultClauses('MX.Example.com; spf=pass (a "(b)" \\) c) smtp.mailfrom="x;y z"@Example.com; none'), [['mx.example.com'], ['spf=pass', 'smtp.mailfrom="x;y z"@example.com'], ['none']]);
 });
 
 test('a forged Authentication-Results header in a parsed mail does not confirm the sender', async () => {
@@ -142,6 +165,8 @@ test('a quote of the agent\'s own mail is left out, wrapped or not', () => {
   for (const end of ['Thanks', 'Danke', 'Gracias', 'Muchas gracias,', 'Un saludo', 'Merci', 'Merci beaucoup !', 'Cordialement,']) assert.equal(commandOf(`stop\n\n${end}\nAda`), '/stop', end);
   // A sign-off the Inbox folds counts too (web/mailview.ts `isSignoff`): Swiss "Freundliche Grüsse", "Gruss Ada".
   for (const end of ['Freundliche Grüsse\nAda', 'Freundliche Grüße\nAda', 'Gruss\nAda', 'Gruss Ada', 'Danke Ihnen\nAda']) assert.equal(commandOf(`stop\n\n${end}`), '/stop', end);
+  // English business sign-offs: "Thanks & Regards", "Yours faithfully", "Respectfully".
+  for (const end of ['Thanks & Regards,\nAda', 'Thanks and Regards,\nAda', 'Yours faithfully,\nAda', 'Respectfully,\nAda', 'Thanks & Regards, Ada']) assert.equal(commandOf(`stop\n\n${end}`), '/stop', end);
   // The same words with more after them are the person's own.
   assert.equal(commandOf('stop\nMerci de payer la facture'), null);
   assert.equal(commandOf('stop\nFreundliche Grüsse an alle im Team'), null);
@@ -149,6 +174,15 @@ test('a quote of the agent\'s own mail is left out, wrapped or not', () => {
   assert.equal(commandOf('stop\nPlease look at the invoice from Bob'), null);
   assert.equal(commandOf('Please stop'), null);
   assert.equal(commandOf(''), null);
+});
+
+test('toEmail: code goes out as written, links around it are still read', () => {
+  const block = '```md\n[docs](https://example.com)\n![logo](https://example.com/a.png)\n\n\n\nend\n```';
+  assert.equal(toEmail(`Put this in the README:\n\n${block}\n\nSee [the PR](https://example.com/1).`), `Put this in the README:\n\n${block}\n\nSee the PR (https://example.com/1).`);
+  assert.equal(toEmail('Write `[docs](https://example.com)` or `![x](https://example.com/a.png)`'), 'Write `[docs](https://example.com)` or `![x](https://example.com/a.png)`');
+  assert.equal(toEmail('[`npm test`](https://example.com/ci) is green'), '`npm test` (https://example.com/ci) is green');
+  // The mark of a part set aside, in the message itself, is no such mark.
+  assert.equal(toEmail('\u00000\u0000 and `code`'), '0 and `code`');
 });
 
 test('toEmail: keeps balanced parentheses whole in link URLs', () => {
@@ -266,4 +300,10 @@ test('an address taken off the list is no longer the reply address; one still on
   setEmailAllow(null, ['ada@example.com']);
   assert.equal(cfg().to, null);
   assert.deepEqual(cfg().allow, ['ada@example.com']);
+});
+
+test('a parsed mail from a mailing list is automatic (mailparser keeps the List-* headers under one key)', async () => {
+  const parsed = (line: string) => simpleParser(`From: Ada <ada@example.com>\r\nTo: agent@example.com\r\nSubject: Hi\r\n${line}\r\n\r\nHello`);
+  for (const line of ['List-Id: Team <team.example.com>', 'List-Unsubscribe: <mailto:leave@example.com>']) assert.equal(isAutomatic(await parsed(line), 'ada@example.com'), true, line);
+  assert.equal(isAutomatic(await parsed('X-Test: 1'), 'ada@example.com'), false);
 });
