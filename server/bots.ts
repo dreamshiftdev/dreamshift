@@ -4,7 +4,7 @@
 // This module keeps the pure parts (validation, the run note, budget, stats) and the budget check before a wake-up.
 import type { ChatEvent, Task } from './store.ts';
 import { costOf, paidOf, paidPerUse, tokensOfRow, type LedgerRow, type UsageRow } from './usagelog.ts';
-import { botDirOf, slugOf, type BotDataDir } from '../web/botdir.ts';
+import { assistantJob, botDirOf, ownJob, slugOf, type BotDataDir } from '../web/botdir.ts';
 import { instantOf, wallOf } from '../web/wallclock.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -458,13 +458,11 @@ export function assistantStats(
   const fromYou = week.filter((e) => e.from === 'person').length;
   const fromAssistant = week.length - fromYou;
   const lastAt = chat.length ? Math.max(...chat.map((e) => e.at)) : null;
-  const where = wa.via?.length ? wa.via.join(', ') : 'WhatsApp';
-  const job = `Your personal assistant in ${where}: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.`;
   const baseBot: Bot = {
     ...(t.bot?.goal ? { goal: t.bot.goal, moreGoals: t.bot.moreGoals } : {}),
     name: t.bot?.name || 'Personal Assistant',
     face: t.bot?.face || DEFAULT_BOT_FACE,
-    job: t.bot?.job || job,
+    job: ownJob(t.bot?.job) ?? assistantJob(wa.via),
     budget: t.bot?.budget ?? 0,
     level: t.bot?.level ?? 1,
     dir: t.bot?.dir ?? '',

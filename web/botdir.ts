@@ -24,6 +24,23 @@ export type BotDataDir = '.dreamshift' | '.taskdesk';
 export const botDirOf = (name: string, taskId: string, data: BotDataDir = '.taskdesk') =>
   `~/${data}/bots/${slugOf(name.trim().slice(0, 40))}-${taskId.slice(0, 6)}`;
 
+const ASSISTANT_START = 'Your personal assistant in ';
+const ASSISTANT_END = ': travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.';
+
+/** The Personal Assistant's description while the person wrote none: it names the messengers linked now. */
+export const assistantJob = (via: string[] = []) => `${ASSISTANT_START}${via.join(', ') || 'WhatsApp'}${ASSISTANT_END}`;
+
+// Names used in saved assistant descriptions. A person may have edited just the words between the two fixed parts.
+const MESSENGERS = ['WhatsApp', 'Telegram', 'Slack', 'Discord', 'Email'];
+
+/** Ignore saved copies of the default so the description follows the messengers linked now. */
+export function ownJob(job?: string) {
+  if (!job) return undefined;
+  if (!job.startsWith(ASSISTANT_START) || !job.endsWith(ASSISTANT_END)) return job;
+  const via = job.slice(ASSISTANT_START.length, -ASSISTANT_END.length);
+  return via.split(', ').every((name) => MESSENGERS.includes(name)) ? undefined : job;
+}
+
 /** The setup steps after the Bot has its name: bot.md, wake-ups, one look around, one card. */
 const setupSteps = (id: string, dir: string, wake: string, first: number) => [
   `${first}. Write your bot.md in your Bot folder ${dir} (make it if it is missing; GET /api/tasks/${id}/bot gives your settings with the folder as \`dir\`): the outcome you own, how you measure it, your routines, what needs a card first, and your style. Start memory.md, threads.md and journal.md there.`,

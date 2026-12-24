@@ -171,7 +171,7 @@ import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./sk
 import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover, NewFolderButton } from "./BotFolders.tsx";
-import { builderPrompt } from "./botdir.ts";
+import { builderPrompt, ownJob } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { LIST_PAGES, chatOnScreen, parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
@@ -3228,7 +3228,9 @@ export function App() {
       since: task.createdAt,
       spends: [],
     };
-    return { ...task, bot: { ...baseBot, ...(task.bot ?? {}) } };
+    const bot = { ...baseBot, ...(task.bot ?? {}) };
+    if (task.channel === "whatsapp") bot.job = ownJob(task.bot?.job) ?? baseBot.job;
+    return { ...task, bot };
   }, [task, isFixedBot, fixedBotStats, tr]);
   const botId = botTask?.bot ? botTask.id : null;
   const [botPanel, setBotPanel] = useState<{ id: string; open: boolean } | null>(null);

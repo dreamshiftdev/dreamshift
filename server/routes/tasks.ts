@@ -64,7 +64,7 @@ import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { answerTeammate, heldFor, holdRequest } from '../teammatemsg.ts';
 import { addJob, checkCron, normalizeCron } from '../addjob.ts';
-import { botDirOf } from '../../web/botdir.ts';
+import { assistantJob, botDirOf } from '../../web/botdir.ts';
 import { botDataDirFor } from '../botdatadir.ts';
 import { aiLimitEqual, aiLimitText, backToBots, botFrom, botTitle, DEFAULT_BOT_FACE, LEVELS, raisesBudget, standingBot, type Bot, type Level } from '../bots.ts';
 import { isFixedBot } from '../fixedbots.ts';
@@ -2089,7 +2089,7 @@ export function register(router: Router) {
                 name: task.channel === 'whatsapp' ? 'Personal Assistant' : 'Inbox manager',
                 face: DEFAULT_BOT_FACE,
                 job: task.channel === 'whatsapp'
-                  ? 'Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.'
+                  ? assistantJob()
                   : 'Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know.',
                 budget: 0,
                 level: 1,
