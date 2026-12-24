@@ -11,11 +11,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { linearKey } from './linear.ts';
+import { linearKeyFor } from './linear.ts';
 import { importIssues, importedCount, openImported, type ImportedIssue } from './issues.ts';
 import { DATA_DIR } from './store.ts';
 import { getPerson, isMultiplayer, listPeople, type Person } from './people.ts';
-import { serverSecret } from './secrets.ts';
 import { githubLogin, githubLoginNow } from './github.ts';
 import { runAs } from './runas.ts';
 import { capOutput } from './capout.ts';
@@ -23,6 +22,7 @@ import { cleanEnv } from './env.ts';
 import type { IssueStatus } from '../web/issues.ts';
 import { personZone } from './cronzone.ts';
 import { wallOf } from '../web/wallclock.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type ImportResult = { added: number; updated: number; skipped: number; groups: string[] };
 
@@ -71,14 +71,15 @@ export function statusOf(state: { name: string; type: string }): IssueStatus {
 export function fromLinear(n: LinearNode, personOf: (email: string) => string | null): ImportedIssue {
   const labelColors: Record<string, string> = {};
   const labels = n.labels.nodes.map((l) => {
-    const name = (l.parent?.name ? `${l.parent.name}: ${l.name}` : l.name).slice(0, 30);
+    // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+    const name = clip(l.parent?.name ? `${l.parent.name}: ${l.name}` : l.name, 30);
     if (l.color) labelColors[name] = l.color;
     return name;
   });
   const assignee = n.assignee?.email ? personOf(n.assignee.email) : null;
   const status = n.trashed ? 'canceled' : statusOf(n.state);
   return {
-    ext: { linear: n.id, url: n.url },
+    ext: { linear: n.id, linearTeam: n.team.key, url: n.url },
     key: n.identifier,
     text: n.title,
     ...(n.description ? { notes: n.description } : {}),
@@ -96,18 +97,12 @@ export function fromLinear(n: LinearNode, personOf: (email: string) => string | 
 
 const FIELDS = 'id identifier title description priority dueDate url createdAt state { name type } team { key name } labels { nodes { name color parent { name } } } assignee { email name } trashed';
 const QUERY = `query($after: String, $teams: [String!]) { issues(first: 100, after: $after, filter: { state: { type: { nin: ["completed", "canceled"] } }, team: { key: { in: $teams } } }) { nodes { ${FIELDS} } pageInfo { hasNextPage endCursor } } }`;
-const QUERY_ALL = QUERY.replace(', $teams: [String!]', '').replace(', team: { key: { in: $teams } }', '');
+const allTeams = (query: string) => query.replace(', $teams: [String!]', '').replace(', team: { key: { in: $teams } }', '');
+const QUERY_ALL = allTeams(QUERY);
 // With the archived ones: Linear archives a done issue after a while and a deleted one at once (its trash), and lists
 // neither without includeArchived, so they would stay open here for good.
-const QUERY_IDS = `query($ids: [ID!]) { issues(first: 100, includeArchived: true, filter: { id: { in: $ids } }) { nodes { ${FIELDS} } } }`;
-
-/** The Linear key this person imports with: their own (LINEAR_API_KEY in their Keys), else the server's. */
-export function linearKeyFor(person: string | null): { key: string; own: boolean } | null {
-  const own = serverSecret(person, 'LINEAR_API_KEY') ?? serverSecret(person, 'LINEAR_ADMIN_API_KEY');
-  if (own) return { key: own, own: true };
-  const k = linearKey();
-  return k ? { key: k, own: false } : null;
-}
+const QUERY_IDS = `query($ids: [ID!], $teams: [String!]) { issues(first: 100, includeArchived: true, filter: { id: { in: $ids }, team: { key: { in: $teams } } }) { nodes { ${FIELDS} } } }`;
+const QUERY_IDS_ALL = allTeams(QUERY_IDS);
 
 export const NO_LINEAR_KEY = 'No Linear key yet: add your Linear API key as LINEAR_API_KEY (Settings › Passwords and keys › Keys). Linear makes one under Settings › Account › Security & access › Personal API keys.';
 
@@ -141,25 +136,38 @@ function personByEmail(): (email: string) => string | null {
 
 export async function importLinear(person: string | null, key: string, teams?: string[]): Promise<ImportResult> {
   const nodes: LinearNode[] = [];
+  const selection = teams?.length ? { teams } : undefined;
   let after: string | null = null;
   // To the last page, however many: a run that stopped early would stop at the same issue every time.
   const read = new Set<string | null>();
   for (;;) {
     read.add(after);
     type Page = { issues: { nodes: LinearNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
-    const d: Page = await linear<Page>(key, teams?.length ? QUERY : QUERY_ALL, { after, ...(teams?.length ? { teams } : {}) });
+    const d: Page = await linear<Page>(key, selection ? QUERY : QUERY_ALL, { after, ...selection });
     nodes.push(...d.issues.nodes);
     if (!d.issues.pageInfo.hasNextPage) break;
     after = d.issues.pageInfo.endCursor;
     // More to come, but from no new place: never ask for the same page forever.
     if (read.has(after)) throw new Error('Linear stopped sending the list of issues partway. Nothing was imported; try again.');
   }
-  // Imported before and still open here, but not in the open list now: closed (or moved) there. Ask for their state.
+  // Spend the lookup budget on picked teams first. Keep the provider's team filter: an issue may have moved
+  // since the last import, and an unchecked team's issues must not be changed.
   const open = new Set(nodes.map((n) => n.id));
-  const gone = openImported(person, 'linear').map((e) => e.linear!).filter((id) => !open.has(id));
-  for (let i = 0; i < gone.length && i < 1000; i += 100) {
-    const d = await linear<{ issues: { nodes: LinearNode[] } }>(key, QUERY_IDS, { ids: gone.slice(i, i + 100) });
-    nodes.push(...d.issues.nodes);
+  const picked = new Set(selection?.teams.map((team) => team.toUpperCase()));
+  const matching: string[] = [], unknown: string[] = [], other: string[] = [];
+  for (const ext of openImported(person, 'linear')) {
+    const id = ext.linear!;
+    if (open.has(id)) continue;
+    // Older rows have no saved team. The original Linear URL is independent of the to-do's local key or group.
+    const team = selection && (ext.linearTeam ?? /^https:\/\/linear\.app\/[^/]+\/issue\/([a-z0-9][a-z0-9-]*)-\d+(?:[/?#]|$)/i.exec(ext.url ?? '')?.[1]);
+    if (!team) unknown.push(id);
+    else if (picked.has(team.toUpperCase())) matching.push(id);
+    else other.push(id);
+  }
+  const gone = matching.concat(unknown, other).slice(0, 1000);
+  for (let i = 0; i < gone.length; i += 100) {
+    const d = await linear<{ issues: { nodes: LinearNode[] } }>(key, selection ? QUERY_IDS : QUERY_IDS_ALL, { ids: gone.slice(i, i + 100), ...selection });
+    nodes.push(...d.issues.nodes.filter((n) => !selection || selection.teams.includes(n.team.key)));
   }
   const personOf = personByEmail();
   return importIssues(person, nodes.map((n) => fromLinear(n, personOf)));
@@ -197,8 +205,9 @@ export function priorityFromLabels(labels: string[]): number {
 /** One GitHub issue of `repo` ("owner/name") as ours. */
 export function fromGithub(repo: string, g: GithubIssue, personOf: (login: string) => string | null): ImportedIssue {
   const name = repo.split('/')[1] ?? repo;
-  const labels = g.labels.map((l) => l.name.slice(0, 30));
-  const labelColors = Object.fromEntries(g.labels.filter((l) => l.color).map((l) => [l.name.slice(0, 30), l.color!]));
+  // clip, not slice (the color is keyed by the same cut name): no label name ends in half an emoji.
+  const labels = g.labels.map((l) => clip(l.name, 30));
+  const labelColors = Object.fromEntries(g.labels.filter((l) => l.color).map((l) => [clip(l.name, 30), l.color!]));
   const assignee = g.assignees.map(personOf).find((p) => p) ?? null;
   const status: IssueStatus = g.state === 'closed' ? (g.reason === 'not_planned' ? 'canceled' : 'done') : assignee ? 'todo' : 'backlog';
   return {
@@ -211,7 +220,7 @@ export function fromGithub(repo: string, g: GithubIssue, personOf: (login: strin
     priority: priorityFromLabels(labels),
     labels,
     labelColors,
-    group: { name, key: keyFrom(name) },
+    group: { name, key: keyFrom(name), generatedKey: true },
     assignee,
     ...(g.due ? { due: g.due.slice(0, 10) } : {}),
     at: Date.parse(g.created) || Date.now(),
@@ -277,6 +286,14 @@ async function personByGithub(person: Person | undefined): Promise<(login: strin
   return (l) => people.find((p) => githubLogin(p)?.toLowerCase() === l.toLowerCase())?.id ?? null;
 }
 
+/** Previously imported issues missing from the selected repositories' open lists. */
+export function missingGithubIssues(repos: string[], current: string[], previous: string[]): string[] {
+  // GitHub ignores case in both owner and repository names. Keep the original spelling for the lookup.
+  const selected = new Set(repos.map((repo) => repo.toLowerCase()));
+  const open = new Set(current.map((id) => id.toLowerCase()));
+  return previous.filter((id) => !open.has(id.toLowerCase()) && selected.has(id.split('#')[0].toLowerCase()));
+}
+
 export async function importGithub(personId: string | null, repos: string[]): Promise<ImportResult> {
   const person = personId && isMultiplayer() ? getPerson(personId) : undefined;
   const list = repos.filter((r) => REPO.test(r));
@@ -289,17 +306,16 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
     items.push(...lines<GithubIssue>(out).map((g) => fromGithub(repo, g, personOf)));
   }
   // Imported before, still open here, no longer open there: ask each one's state (closed, or gone: left as it is).
-  const open = new Set(items.map((x) => x.ext.github));
-  const gone = openImported(personId, 'github')
-    .map((e) => e.github!)
-    .filter((id) => !open.has(id) && list.includes(id.split('#')[0]))
-    .slice(0, 200);
+  const previous = openImported(personId, 'github').map((e) => e.github!);
+  const gone = missingGithubIssues(list, items.map((x) => x.ext.github!), previous).slice(0, 200);
   for (const id of gone) {
     const [repo, n] = id.split('#');
     try {
-      items.push(fromGithub(repo, JSON.parse(await ghApi(person, [`repos/${repo}/issues/${n}`, '--jq', GH_ISSUE])) as GithubIssue, personOf));
+      const g = JSON.parse(await ghApi(person, [`repos/${repo}/issues/${n}`, '--jq', GH_ISSUE])) as GithubIssue;
+      // Moved to another repository: GitHub answers with the issue there, whose number is another issue's here.
+      if (g.number === Number(n)) items.push(fromGithub(repo, g, personOf));
     } catch {
-      // deleted or moved there: it stays as it is here
+      // deleted there: it stays as it is here
     }
   }
   return importIssues(personId, items);
@@ -310,11 +326,14 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
 /** RFC 4180 rows; the separator is the one of , ; or tab the header line has most of. A header with none of them is a
  * list of one column: each line is one cell, so a title with a comma ("Buy milk, eggs and bread") stays whole. */
 export function parseCsv(text: string): string[][] {
-  const t = text.replace(/^﻿/, '');
+  // Blank lines are ignored by the parser; skip them when finding the header, too.
+  const input = text.replace(/^﻿?(?:[^\S\r\n]*(?:\r\n|\r|\n))*/, '');
+  const directive = /^sep=([,;\t|])(?:\r\n?|\n)/i.exec(input);
+  const t = directive ? input.slice(directive[0].length) : input;
   // The header line without its quoted names, so "Due date, local" in a ;-file is no comma separator.
-  const head = t.slice(0, t.search(/\r?\n/) >>> 0 || t.length).replace(/"(?:[^"]|"")*"/g, '');
+  const head = t.slice(0, t.search(/\r\n?|\n/) >>> 0 || t.length).replace(/"(?:[^"]|"")*"/g, '');
   const [best, parts] = [',', ';', '\t'].map((s) => [s, head.split(s).length] as const).sort((a, b) => b[1] - a[1])[0];
-  const sep = parts > 1 ? best : null;
+  const sep = directive?.[1] ?? (parts > 1 ? best : null);
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -325,8 +344,10 @@ export function parseCsv(text: string): string[][] {
       if (c === '"' && t[i + 1] === '"') (cell += '"'), i++;
       else if (c === '"') quoted = false;
       else cell += c;
-    } else if (c === '"' && cell === '') quoted = true;
-    else if (c === sep) row.push(cell), (cell = '');
+    } else if (c === '"' && cell.trim() === '') {
+      cell = '';
+      quoted = true;
+    } else if (c === sep) row.push(cell), (cell = '');
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && t[i + 1] === '\n') i++;
       row.push(cell), rows.push(row), (row = []), (cell = '');
@@ -371,6 +392,10 @@ export function csvColumns(header: string[]): Partial<Record<CsvField, number[]>
       if (at < 0) continue;
       out[f] = [at];
       used.add(at);
+      if (f === 'assignee' && name === 'assignee') {
+        const email = norm.indexOf('assignee email');
+        if (email >= 0) out[f].push(email);
+      }
       break;
     }
   }
@@ -381,11 +406,15 @@ export function csvColumns(header: string[]): Partial<Record<CsvField, number[]>
 export function csvStatus(s: string): IssueStatus {
   const v = s.trim().toLowerCase();
   if (!v) return 'todo';
-  if (/cancel|won'?t|wont|declined|rejected|duplicate|obsolete|not planned/.test(v)) return 'canceled';
-  if (/\b(done|closed|complete|completed|resolved|finished|shipped|released|erledigt)\b/.test(v)) return 'done';
+  // "Won’t Do" with a curly apostrophe, as a spreadsheet or an export may write it, is the same status.
+  if (/cancel|won['’]?t|wont|declined|rejected|duplicate|obsolete|not planned/.test(v)) return 'canceled';
+  // "Not done", "Not completed": the word that follows says what is missing, so the task is still open.
+  if (/^not\b/.test(v)) return 'todo';
+  // "To be done", "Almost done" and "(Noch) nicht erledigt" all describe unfinished work.
+  if (/(?<!\b(?:to be|almost|nearly|mostly|partly|partially|nicht)\s+)\b(done|closed|complete|completed|resolved|finished|shipped|released|erledigt)\b/.test(v)) return 'done';
   if (/review|qa\b|testing|to check|verify/.test(v)) return 'review';
-  // Jira's "Selected for Development", "Ready", "Not started": not begun yet.
-  if (/^(to ?do|open|new|selected|ready|planned|next|not started)\b/.test(v)) return 'todo';
+  // Jira's "Selected for Development", "Ready", "Not started", "Unstarted": not begun yet.
+  if (/^(to ?do|open|new|selected|ready|planned|next|not started|unstarted)\b/.test(v)) return 'todo';
   if (/progress|doing|started|active|in dev|development|working|blocked/.test(v)) return 'progress';
   if (/backlog|icebox|triage|someday|idea|later|unscheduled/.test(v)) return 'backlog';
   return 'todo';
@@ -404,19 +433,40 @@ export function csvPriority(s: string): number {
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (y: number, m: number, d: number) => (m >= 1 && m <= 12 && d >= 1 && d <= 31 ? `${y < 100 ? 2000 + y : y}-${pad(m)}-${pad(d)}` : null);
-
-const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/;
-
-/** Whether a column's d/d/yyyy dates put the day first (UK, Europe, India: 16/12/2026) rather than the month (US):
- *  one date whose first number cannot be a month, and none whose second one cannot, as a spreadsheet decides. */
-export function dayFirstDates(cells: string[]): boolean {
-  const slash = cells.map((c) => SLASH_DATE.exec(c.trim())).filter((m) => m !== null);
-  return slash.some((m) => +m[1] > 12) && !slash.some((m) => +m[2] > 12);
+function ymd(y: number, m: number, d: number): string | null {
+  if (m < 1 || m > 12 || d < 1) return null;
+  const year = y < 100 ? 2000 + y : y;
+  const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  return d <= lastDay ? `${year}-${pad(m)}-${pad(d)}` : null;
 }
 
-/** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026 (16/12/2026 with `dayFirst`, see
- *  dayFirstDates), German 16.12.2026, "Dec 16, 2026",
+// 12/16/2026 or 16-12-2026: the same separator twice, so 16/12-2026 is no date.
+const NUMERIC_DATE = /^(\d{1,2})([/-])(\d{1,2})\2(\d{2,4})/;
+
+/** Whether a column's d/d/yyyy dates put the day first (UK, Europe, India: 16/12/2026, 16-12-2026) rather than the
+ *  month (US): one date whose first number cannot be a month, and none whose second one cannot, as a spreadsheet
+ *  decides. */
+export function dayFirstDates(cells: string[]): boolean {
+  let dayFirst = false;
+  for (const cell of cells) {
+    const match = NUMERIC_DATE.exec(cell.trim());
+    if (!match) continue;
+    const [first, second, year] = [match[1], match[3], match[4]].map(Number);
+    // Only a real date can decide the order. A valid US date still wins in a mixed column.
+    if (second > 12 && ymd(year, first, second)) return false;
+    if (first > 12 && ymd(year, second, first)) dayFirst = true;
+  }
+  return dayFirst;
+}
+
+function dayInZone(ms: number, tz?: string | null): string | null {
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(wallOf(ms, tz ?? undefined));
+  return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+}
+
+/** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026 or 12-16-2026 (16/12/2026 with
+ *  `dayFirst`, see dayFirstDates), German 16.12.2026, "Dec 16, 2026", "Dec 16" in the current year,
  *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns),
  *  as the day it is in `tz` (the person's zone, personZone; the service's own without one). */
 export function csvDate(s: string, dayFirst = false, tz?: string | null): string | null {
@@ -424,19 +474,35 @@ export function csvDate(s: string, dayFirst = false, tz?: string | null): string
   if (/^\d{10}(?:\d{3})?$/.test(v)) {
     // ClickUp keeps a day without a time at 4:00 where the person set it: in UTC that is still the day before for
     // anyone more than 4 hours east, so a server reads the day in the person's zone (#4696).
-    const d = new Date(wallOf(v.length === 10 ? +v * 1000 : +v, tz ?? undefined));
-    return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+    return dayInZone(v.length === 10 ? +v * 1000 : +v, tz);
+  }
+  const iso = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s*(Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?)$/i.exec(v);
+  if (iso) {
+    // Date.parse can roll an impossible date such as February 30 into March.
+    if (!ymd(+iso[1], +iso[2], +iso[3])) return null;
+    const zone = /^[+-]/.test(iso[5]) ? iso[5].replace(/^([+-]\d{2})$/, '$1:00') : 'Z';
+    return dayInZone(Date.parse(`${v.slice(0, 10)}T${iso[4]}${zone}`), tz);
   }
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
   if (m) return ymd(+m[1], +m[2], +m[3]);
   m = /^(\d{1,2})\/([A-Za-z]{3})[a-z]*\/(\d{2,4})/.exec(v);
   if (m && MONTHS.includes(m[2].toLowerCase())) return ymd(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1]);
-  m = SLASH_DATE.exec(v);
-  if (m) return dayFirst ? ymd(+m[3], +m[2], +m[1]) : ymd(+m[3], +m[1], +m[2]);
+  m = NUMERIC_DATE.exec(v);
+  if (m) return dayFirst ? ymd(+m[4], +m[3], +m[1]) : ymd(+m[4], +m[1], +m[3]);
   m = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/.exec(v);
   if (m) return ymd(+m[3], +m[2], +m[1]);
-  const t = Date.parse(v);
+  let t = Date.parse(v);
+  // Date.parse puts a day without a year ("Dec 16", "16 Dec") in 2001. A spreadsheet reads it in the current year;
+  // so do we, the year as it is in `tz`. The only number left without the time and zone is then the day.
+  const numbers = v.replace(/\d{1,2}:\d{2}(?::\d{2})?|[+-]\d{2}:?\d{2}\b/g, ' ').match(/\d+/g) ?? [];
+  if (!Number.isNaN(t) && numbers.length === 1 && numbers[0].length <= 2) {
+    t = Date.parse(`${v} ${dayInZone(Date.now(), tz)?.slice(0, 4)}`);
+  }
   if (!Number.isNaN(t) && /[a-z]/i.test(v)) {
+    // Text timestamps that carry a time and zone (RFC 2822, "Dec 16, 2026 11:30 PM UTC") read as the day in `tz`;
+    // date-only text ("Dec 16, 2026") keeps its written day.
+    const zoned = /\d:\d/.test(v) && /(?:[+-]\d{2}:?\d{2}\b|\b(?:utc|gmt|z|[ecmp][sd]t)\b)/i.test(v);
+    if (zoned) return dayInZone(t, tz);
     const d = new Date(t);
     return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
   }
@@ -458,6 +524,14 @@ function personByCell(): (cell: string) => string | null {
   };
 }
 
+/** A cell that lists several values, without the square brackets ClickUp puts around the whole list: its Assignees
+ *  are "[Ada Lovelace,Bob Marsh]", its Tags "[bug,urgent]", an empty list "[]". Only a pair around the whole cell
+ *  goes, so a single label that has brackets inside ("[WIP] docs") stays as it is. */
+export const listCell = (cell: string): string => {
+  const c = cell.trim();
+  return c.startsWith('[') && c.endsWith(']') ? c.slice(1, -1) : c;
+};
+
 /** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
  *  person's time zone, for Unix times (csvDate). */
 export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell(), tz?: string | null): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
@@ -468,28 +542,40 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
   const cell = (r: string[], f: CsvField) => (col[f] ? (r[col[f]![0]] ?? '').trim() : '');
   // Each date column reads its d/d/yyyy dates in one order, the one its cells show.
   const dayFirst = (f: CsvField) => dayFirstDates(body.map((r) => cell(r, f)));
+  // Asana's Projects lists several projects. A single Project or Board name can contain punctuation.
+  const multipleProjects = col.group && header[col.group[0]].trim().toLowerCase() === 'projects';
   const dueDayFirst = dayFirst('due');
   const createdDayFirst = dayFirst('created');
-  const fileGroup = name.replace(/\.(csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 60) || 'Imported';
+  const fileGroup = clip(name.replace(/\.(csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim(), 60) || 'Imported';
   const items: ImportedIssue[] = [];
+  const seen = new Map<string, number>();
   for (const r of body) {
     const text = cell(r, 'title');
     if (!text) continue;
     const id = cell(r, 'id');
     const key = KEY_LIKE.test(id) ? id.toUpperCase() : '';
-    const groupName = cell(r, 'group').split(/[,;]/)[0].trim().slice(0, 60) || fileGroup;
+    const group = cell(r, 'group');
+    const groupName = clip(multipleProjects ? group.split(/[,;]/)[0].trim() : group, 60) || fileGroup;
     const completed = cell(r, 'completed');
     let status = csvStatus(cell(r, 'status'));
-    if (completed && !/^(false|no|0)$/i.test(completed) && status !== 'canceled') status = 'done';
-    const assignee = personOf(cell(r, 'assignee'));
+    if (completed && !/^(false|no|n|off|unchecked|0)$/i.test(completed) && status !== 'canceled') status = 'done';
+    const email = col.assignee?.[1];
+    const assignee = personOf(listCell(cell(r, 'assignee'))) ?? (email === undefined ? null : personOf(listCell(r[email] ?? '')));
     if (status === 'todo' && !assignee) status = 'backlog';
-    const labels = [...new Set((col.labels ?? []).flatMap((i) => (r[i] ?? '').split(/[,;|]/).map((l) => l.trim().slice(0, 30)).filter(Boolean)))];
+    const labels = [...new Set((col.labels ?? []).flatMap((i) => listCell(r[i] ?? '').split(/[,;|]/).map((l) => clip(l.trim(), 30)).filter(Boolean)))];
     const due = csvDate(cell(r, 'due'), dueDayFirst, tz);
     const created = csvDate(cell(r, 'created'), createdDayFirst, tz);
     const notes = cell(r, 'notes');
     const url = cell(r, 'url');
     // The same row again (the same file once more, or a newer export): its id, else its title, group and date.
-    const ext = `${groupName.toLowerCase()}/${id || createHash('sha1').update(`${text}\n${created ?? ''}`).digest('hex').slice(0, 12)}`;
+    // Two id-less rows can share that identity (monthly "Pay rent" rows with different due dates): number the
+    // repeats within the file, so both import and the same file again still matches row for row.
+    let ext = `${groupName.toLowerCase()}/${id || createHash('sha1').update(`${text}\n${created ?? ''}`).digest('hex').slice(0, 12)}`;
+    if (!id) {
+      const n = (seen.get(ext) ?? 0) + 1;
+      seen.set(ext, n);
+      if (n > 1) ext = `${ext}#${n}`;
+    }
     items.push({
       ext: { csv: ext, ...(/^https?:\/\//.test(url) ? { url } : {}) },
       key,
@@ -499,7 +585,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
       status,
       priority: csvPriority(cell(r, 'priority')),
       labels,
-      group: { name: groupName, key: key ? KEY_LIKE.exec(key)![1].toUpperCase().slice(0, 6) : keyFrom(groupName) },
+      group: { name: groupName, key: key ? KEY_LIKE.exec(key)![1].toUpperCase().slice(0, 6) : keyFrom(groupName), generatedKey: !key },
       assignee,
       ...(due ? { due } : {}),
       at: created ? Date.parse(`${created}T12:00:00Z`) : Date.now(),

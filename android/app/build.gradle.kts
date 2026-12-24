@@ -28,7 +28,7 @@ android {
 
     defaultConfig {
         // Forks: your own id here (and in your Firebase project).
-        applicationId = prop("taskdesk.applicationId").ifEmpty { "dev.taskdesk.mobile" }
+        applicationId = prop("taskdesk.applicationId").ifEmpty { "dev.dreamshift.mobile" }
         minSdk = 28
         targetSdk = 36  // Google Play: new apps and updates need 36 since 31.08.2026
         versionCode = prop("taskdesk.versionCode").ifEmpty { "1" }.toInt()
@@ -75,6 +75,8 @@ android {
     sourceSets["test"].resources.srcDir("../../shared/items")
     sourceSets["test"].resources.srcDir("../../shared/feed")
     sourceSets["test"].resources.srcDir("../../shared/contracts")
+    // When a token refresh is tried again (shared/oauth/tokenretry.cases.json) for ConnMintTest.
+    sourceSets["test"].resources.srcDir("../../shared/oauth")
     // Shared chat canary scenario catalog (scripts/chat-canary.scenarios.json) for ChatScenarioUiTest.
     sourceSets["test"].resources.srcDir("../../scripts")
     // The 1Password SDK for website logins (scripts/onepassword-sdk-android.sh fetches and checks it; not in git).

@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 import { setAside } from './setaside.ts';
 import { findThread, markSent, readInbox, updateThread, type InboxThread } from './inbox.ts';
 import { isMultiplayer, listPeople } from './people.ts';
@@ -88,7 +89,8 @@ export function setUndoSeconds(person: string | null, v: unknown): UndoSeconds {
   return data.undoSeconds;
 }
 
-const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+// clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+const str = (v: unknown, max: number) => (typeof v === 'string' ? clip(v, max) : undefined);
 /** The person's send, only its known fields (exactly as typed: no trimming, Undo puts it back as it was). */
 function cleanBody(kind: 'reply' | 'compose', b: Record<string, unknown>): OutBody {
   const out: OutBody = {};

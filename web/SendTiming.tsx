@@ -13,7 +13,7 @@ import { t, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
-import { attemptKey, cancelInFlight, endAttempt, isNetworkError, UNDO_DEFAULT } from "./sendlater.ts";
+import { attemptKey, cancelInFlight, endAttempt, isNetworkError, restoreOnScheduleUndo, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
 import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type UndoSeconds } from "./sendlater.ts";
 import { channelName, type InboxSource, type InboxThread } from "./inbox-rules.ts";
@@ -141,7 +141,15 @@ async function undoHeld(id: string) {
  * Send feels instant. On failure before the send is held, restores the compose and rejects.
  */
 export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string; source?: string; body: OutBody; sendAt?: number; remind?: Remind | null; what: string; snapshot?: Snapshot; key?: string; scope?: string }): Promise<{ item: OutItem; thread?: InboxThread }> {
-  const key = o.key ?? (o.scope ? attemptKey(o.scope, JSON.stringify(o.body)) : newKey());
+  const request = {
+    kind: o.kind,
+    ...(o.thread ? { thread: o.thread } : {}),
+    ...(o.source ? { source: o.source } : {}),
+    body: o.body,
+    ...(o.sendAt ? { sendAt: o.sendAt } : {}),
+    ...(o.remind ? { remind: o.remind } : {}),
+  };
+  const key = o.key ?? (o.scope ? attemptKey(o.scope, request) : newKey());
   const entry: SnapEntry = { snap: o.snapshot, kind: o.kind, thread: o.thread, source: o.source, body: o.body };
   snaps.set(key, entry);
   let step: UndoStep | null = null;
@@ -152,7 +160,7 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
     else recordCant(o.what, t("It went out already."));
     show({ id: key, what: o.what, step, sendAt: optimisticAt });
   }
-  const req = api.inboxOutSend({ key, kind: o.kind, ...(o.thread ? { thread: o.thread } : {}), ...(o.source ? { source: o.source } : {}), body: o.body, ...(o.sendAt ? { sendAt: o.sendAt } : {}), tz: localZone(), ...(o.remind ? { remind: o.remind } : {}) });
+  const req = api.inboxOutSend({ key, ...request, tz: localZone() });
   inflight.set(key, req);
   let r: { item: OutItem; thread?: InboxThread };
   try {
@@ -164,11 +172,11 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
     dismiss(key);
     if (!wasCancelled) giveBackEntry(entry);
     if (isNetworkError(e)) throw Object.assign(new Error(t("No answer from Dreamshift. Send again: it will not go out twice.")), { network: true });
-    if (o.scope) endAttempt(o.scope);
+    if (o.scope) endAttempt(o.scope, key);
     throw e;
   }
   inflight.delete(key);
-  if (o.scope) endAttempt(o.scope);
+  if (o.scope) endAttempt(o.scope, key);
   const it = r.item;
   snaps.set(it.id, { ...entry, item: it, body: it.body, thread: it.thread ?? entry.thread, source: it.source });
   if (cancelledEarly.has(key)) {
@@ -200,14 +208,14 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
 }
 
 /** Cancel (or Edit: its text back into the compose) of a send later. Z brings it back (`restore`). */
-export function cancelHeld(item: OutItem, edit: boolean, quietly = false): Promise<unknown> {
+export function cancelHeld(item: OutItem, edit: boolean, undoSchedule = false): Promise<unknown> {
   const run = () =>
     api.inboxOutCancel(item.id).then((r) => {
-      if (edit) giveBack(r.item);
+      if (edit || (undoSchedule && restoreOnScheduleUndo(r.item, () => localStorage.getItem("inbox:compose")))) giveBack(r.item);
       loadOutbox();
       return r;
     });
-  if (quietly) return run();
+  if (undoSchedule) return run();
   return undoable(edit ? t("Took the scheduled send back to edit it") : t("Cancelled a scheduled send"), run, () => api.inboxOutRestore(item.id).then(() => loadOutbox()));
 }
 

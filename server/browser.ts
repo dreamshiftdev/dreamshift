@@ -30,7 +30,7 @@ import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { pinBox, pinValue } from '../web/pin.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
 import { numberLike } from '../web/omnibox.ts';
-import { keepTabs, maxTabs, openerTask, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
+import { keepTabs, maxTabs, openerTask, savedWhole, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { getTask, onChange, openSignInCards } from './store.ts';
 import { openApprovalTaskIds } from './taskapprovals.ts';
 import { startDisplay, xvfbBin } from './xdisplay.ts';
@@ -50,9 +50,10 @@ import { macConnected, macPasskeys, passkeyOnMac } from './macchannel.ts';
 import { type FillRequest, type FillResult, fillTab, pickTab } from './loginfill.ts';
 import { type CardRequest, type CardResult, fillCardTab } from './cardfill.ts';
 import { CARD_COOLDOWN_MS, CARD_HOLD_MS, cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
+import { homeData } from './datahome.ts';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
+const DATA_DIR = process.env.TASKDESK_DATA ?? homeData();
 
 // ---------------------------------------------------------------------------------------------------------------
 // Chrome
@@ -96,6 +97,20 @@ export function chromeMajor(bin: string): number | null {
     return null;
   }
 }
+
+/** A GPU render node (/dev/dri/renderD*): without one Chrome has no hardware WebGL. */
+export function hasGpu(dir = '/dev/dri'): boolean {
+  try {
+    return fs.readdirSync(dir).some((f) => f.startsWith('renderD'));
+  } catch {
+    return false;
+  }
+}
+
+/** WebGL on a Linux server without a GPU (Xvfb or headless): SwiftShader, as in cfsolve.ts. Without it
+ * getContext('webgl') is null and maps and other WebGL pages never render. A Mac or a Linux host with a GPU keeps it. */
+export const webglArgs = (platform: NodeJS.Platform = process.platform, gpu = hasGpu()): string[] =>
+  platform === 'linux' && !gpu ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
 
 /** The system the server browser shows itself as: linux (the real one) or mac (TASKDESK_BROWSER_OS=mac, uapersona.ts). */
 export const browserOs = (env: NodeJS.ProcessEnv = process.env): 'mac' | 'linux' => (/^(mac|macos|darwin)$/i.test(env.TASKDESK_BROWSER_OS?.trim() ?? '') ? 'mac' : 'linux');
@@ -176,6 +191,7 @@ export class ServerBrowser {
       // Lets Dreamshift load its live video extension over the pipe (livevideo.ts; Chrome ignores --load-extension).
       // Agents cannot use it: cdpmux.ts refuses Extensions.* from them.
       '--enable-unsafe-extension-debugging',
+      ...webglArgs(),
       // The live view's video: Dreamshift's own extension may capture the viewed tab without a click (livevideo.ts).
       ...liveVideoArgs(),
       ...(this.version ? [`--user-agent=${desktopUA(this.version)}`] : []),
@@ -907,15 +923,15 @@ const UPLOAD_KEEP_MS = 2 * 60 * 60 * 1000;
 /** Before a long-press's right-click: notes whether the page handles the context menu itself (its own menu). */
 // The probe touch of touchFactor: recorded and stopped before the page's own listeners (window, capture phase).
 const TOUCH_PROBE_JS = `(() => {
-  window.__taskdeskT = null;
-  window.__taskdeskTOn = true;
-  if (window.__taskdeskTSet) return;
-  window.__taskdeskTSet = true;
+  window.__dreamshiftT = null;
+  window.__dreamshiftTOn = true;
+  if (window.__dreamshiftTSet) return;
+  window.__dreamshiftTSet = true;
   const stop = (e) => {
-    if (!window.__taskdeskTOn) return;
-    if (!window.__taskdeskT) {
+    if (!window.__dreamshiftTOn) return;
+    if (!window.__dreamshiftT) {
       const p = e.touches && e.touches[0] ? e.touches[0] : e;
-      if (typeof p.clientX === 'number' && (e.type === 'pointerdown' || e.type === 'touchstart')) window.__taskdeskT = [p.clientX, p.clientY];
+      if (typeof p.clientX === 'number' && (e.type === 'pointerdown' || e.type === 'touchstart')) window.__dreamshiftT = [p.clientX, p.clientY];
     }
     e.stopImmediatePropagation();
     if (e.cancelable) e.preventDefault();
@@ -924,8 +940,8 @@ const TOUCH_PROBE_JS = `(() => {
 })()`;
 
 const CONTEXT_ARM_JS = `(() => {
-  window.__taskdeskCtx = { seen: false, prevented: false };
-  addEventListener('contextmenu', (e) => { window.__taskdeskCtx = { seen: true, prevented: e.defaultPrevented }; }, { once: true });
+  window.__dreamshiftCtx = { seen: false, prevented: false };
+  addEventListener('contextmenu', (e) => { window.__dreamshiftCtx = { seen: true, prevented: e.defaultPrevented }; }, { once: true });
 })()`;
 
 /**
@@ -933,7 +949,7 @@ const CONTEXT_ARM_JS = `(() => {
  * menu. \`handled\`: the page showed its own menu (or stopped the event), then the phone shows none.
  */
 export const contextInfoJs = (x: number, y: number) => `((x, y) => {
-  const c = window.__taskdeskCtx; delete window.__taskdeskCtx;
+  const c = window.__dreamshiftCtx; delete window.__dreamshiftCtx;
   const handled = !c || !c.seen || c.prevented;
   let el = document.elementFromPoint(x, y);
   while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
@@ -1951,6 +1967,8 @@ export class LiveView {
     if (this.viewers.size === 0) {
       if (this.timer) clearInterval(this.timer);
       this.timer = null;
+    }
+    if (!this.watching()) {
       // Nobody watches: stop the screencast, keep the tab. Agents go on (a pause by the person ends with the view).
       this.manualPause = false;
       this.takenFrom = null;
@@ -2096,11 +2114,13 @@ export class LiveView {
     if (!u) {
       const dir = fs.mkdtempSync(path.join(uploadRoot(), 'taskdesk-upload-'));
       fs.chmodSync(dir, 0o700);
-      const name = (typeof m.name === 'string' ? path.basename(m.name) : '').replace(/[\u0000-\u001f/\\]/g, '').slice(0, 120) || 'file';
+      // "." and ".." are no file names: the file would be its own folder or the uploads folder above it.
+      const base = (typeof m.name === 'string' ? path.basename(m.name) : '').replace(/[\u0000-\u001f/\\]/g, '').slice(0, 120);
+      const name = base && base !== '.' && base !== '..' ? base : 'file';
       u = { path: path.join(dir, name), bytes: 0 };
       v.uploads.set(m.id, u);
-      const gone = u.path;
-      setTimeout(() => fs.rmSync(path.dirname(gone), { recursive: true, force: true }), UPLOAD_KEEP_MS).unref();
+      // Its own temp folder goes, never a folder worked out from the name.
+      setTimeout(() => fs.rmSync(dir, { recursive: true, force: true }), UPLOAD_KEEP_MS).unref();
     }
     const buf = Buffer.from(m.data, 'base64');
     if (u.bytes + buf.length > UPLOAD_MAX) throw new Error(`Files up to ${UPLOAD_MAX / 1024 / 1024} MB.`);
@@ -2127,10 +2147,10 @@ export class LiveView {
     const px = Math.max(x, 50), py = Math.max(y, 50);
     if (touch) return (this.inputK = await this.touchFactor(s, px, py));
     // Two moves: Chrome sends no event for a move to where the pointer already is (the last measure was there).
-    await this.cdp.call('Runtime.evaluate', { expression: `window.__taskdeskK = null; if (!window.__taskdeskKOn) { window.__taskdeskKOn = true; addEventListener('mousemove', (e) => { window.__taskdeskK = [e.clientX, e.clientY]; }, { capture: true, passive: true }); }` }, s, INPUT_MS).catch(() => {});
+    await this.cdp.call('Runtime.evaluate', { expression: `window.__dreamshiftK = null; if (!window.__dreamshiftKOn) { window.__dreamshiftKOn = true; addEventListener('mousemove', (e) => { window.__dreamshiftK = [e.clientX, e.clientY]; }, { capture: true, passive: true }); }` }, s, INPUT_MS).catch(() => {});
     await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px + 13, y: py + 13, button: 'none', buttons: 0 }, s, INPUT_MS).catch(() => {});
     await this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py, button: 'none', buttons: 0 }, s, INPUT_MS).catch(() => {});
-    const r = await this.cdp.call<{ result?: { value?: [number, number] | null } }>('Runtime.evaluate', { expression: '(() => { const v = window.__taskdeskK; delete window.__taskdeskK; return v; })()', returnByValue: true }, s, INPUT_MS).catch(() => null);
+    const r = await this.cdp.call<{ result?: { value?: [number, number] | null } }>('Runtime.evaluate', { expression: '(() => { const v = window.__dreamshiftK; delete window.__dreamshiftK; return v; })()', returnByValue: true }, s, INPUT_MS).catch(() => null);
     const v = r?.result?.value;
     let k = Array.isArray(v) && v[0] > 0 ? v[0] / px : 1;
     if (!(k > 0.15 && k < 1.5) || Math.abs(k - 1) < 0.05) k = 1;
@@ -2154,7 +2174,7 @@ export class LiveView {
       await cdp.call('Runtime.evaluate', { expression: TOUCH_PROBE_JS }, s, INPUT_MS).catch(() => {});
       await cdp.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: px, y: py, id: 0 }] }, s, INPUT_MS).catch(() => {});
       await cdp.call('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] }, s, INPUT_MS).catch(() => {});
-      const r = await cdp.call<{ result?: { value?: [number, number] | null } }>('Runtime.evaluate', { expression: '(() => { const v = window.__taskdeskT; window.__taskdeskTOn = false; delete window.__taskdeskT; return v; })()', returnByValue: true }, s, INPUT_MS).catch(() => null);
+      const r = await cdp.call<{ result?: { value?: [number, number] | null } }>('Runtime.evaluate', { expression: '(() => { const v = window.__dreamshiftT; window.__dreamshiftTOn = false; delete window.__dreamshiftT; return v; })()', returnByValue: true }, s, INPUT_MS).catch(() => null);
       const v = r?.result?.value;
       k = Array.isArray(v) && v[0] > 0 ? v[0] / px : 1;
       if (!(k > 0.15 && k < 1.5) || Math.abs(k - 1) < 0.05) k = 1;
@@ -2547,7 +2567,7 @@ export async function importLogin(mux: CdpMux, body: ImportBody): Promise<Import
   // browser and IP, and here they only make the site's check loop (the server earns its own, cfsolve.ts).
   const cookies = cookiesForSite(raw, site).filter((c) => !isCloudflareCookie(c.name));
   const storage = storageForSite(Array.isArray(body.storage) ? (body.storage as StorageEntry[]) : [], site);
-  if (!cookies.length && !storage.length) throw new Error(`Nothing for ${site} came along: sign in to ${site} first (the Dreamshift Chrome on the Mac, or the Dreamshift app on the phone), then send again.`);
+  if (!cookies.length && !storage.length) throw new Error(`Nothing for ${site} came along: sign in to ${site} first (the Dreamshift Chrome on your computer, or the phone app), then send again.`);
   const { client, cdp } = await mux.caller();
   try {
     if (cookies.length) {
@@ -2607,6 +2627,7 @@ const tabTasks: Map<string, Map<string, TabTask>> = (() => {
     return new Map();
   }
 })();
+const writeTabTasks = savedWhole(TAB_TASKS_FILE);
 let saveTimer: NodeJS.Timeout | null = null;
 function saveTabTasks() {
   if (saveTimer) return;
@@ -2614,7 +2635,7 @@ function saveTabTasks() {
     saveTimer = null;
     const o: Record<string, Record<string, TabTask>> = {};
     for (const [k, v] of tabTasks) o[k] = Object.fromEntries(v);
-    fs.promises.writeFile(TAB_TASKS_FILE, JSON.stringify(o), { mode: 0o600 }).catch(() => {});
+    writeTabTasks(JSON.stringify(o));
   }, 2_000);
   saveTimer.unref();
 }

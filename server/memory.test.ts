@@ -147,6 +147,12 @@ test('the day keeps the newest messages across tasks with their own context', ()
   const full = dayMessages(tasks, id => id === 'a' ? [user(1), user(401)] : Array.from({ length: 399 }, (_, i) => user(i + 2)), null, 0);
   assert.equal(full.messages, 400);
   assert.deepEqual(full.tasks.map(t => t.messages[0].at), [2, 401]);
+  const emoji = dayMessages([tasks[0]], () => [
+    { id: 'e1', kind: 'assistant', at: 1, text: 'a'.repeat(299) + '🚀tail' },
+    { id: 'e2', kind: 'user', by: 'person', mode: 'continue', at: 2, text: 'b'.repeat(9) + '🚀tail' },
+  ], null, 0, { text: 10 });
+  assert.equal(emoji.tasks[0].messages[0].before, 'a'.repeat(299) + ' …');
+  assert.equal(emoji.tasks[0].messages[0].text, 'b'.repeat(9) + ' …');
 });
 
 test('the retro runs the memory step every night, and existing retro jobs get the new prompt', () => {
@@ -155,6 +161,12 @@ test('the retro runs the memory step every night, and existing retro jobs get th
   const t = store.getTask(made[0])!;
   // The text Dreamshift wrote before the Memory step is brought up to date …
   store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs![0], prompt: retro.retroRunPromptV1(null) }] } });
+  assert.equal(retro.promptFix(store.getTask(t.id), null), true);
+  assert.equal(store.getTask(t.id)!.workflow!.jobs![0].prompt, prompts.retroRunPrompt(null));
+  // … and so is the one that still offered "Skip tonight's changes" (before cards had their own Skip) …
+  const v2 = prompts.retroRunPrompt(null).replace(`"Review one by one" (the card's own Skip leaves tonight's changes out).`, `"Review one by one", "Skip tonight's changes".`);
+  assert.notEqual(v2, prompts.retroRunPrompt(null));
+  store.updateTask(t.id, { workflow: { jobs: [{ ...t.workflow!.jobs![0], prompt: v2 }] } });
   assert.equal(retro.promptFix(store.getTask(t.id), null), true);
   assert.equal(store.getTask(t.id)!.workflow!.jobs![0].prompt, prompts.retroRunPrompt(null));
   // … one that starts the same but was changed stays as it is.

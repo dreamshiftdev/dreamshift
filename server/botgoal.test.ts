@@ -52,6 +52,15 @@ test('reject invalid baselines, keep zero, bound history and preserve first samp
   assert.equal(reached(g), true);
 });
 
+test('a failed check after the target is met keeps the goal reached and allows no new attempts', () => {
+  const tracked = ok(changeGoal(undefined, [], { ...proposal, tracking: true }, true, 'UTC')).goal!;
+  const id = tracked.id;
+  const met = ok(changeGoal(tracked, [], { action: 'read', id, value: 5 }, false, 'UTC')).goal!;
+  const failed = ok(changeGoal(met, [], { action: 'read', id, value: null, note: 'source offline' }, false, 'UTC')).goal!;
+  assert.equal(reached(failed), true);
+  assert.ok('error' in changeGoal(failed, [], { action: 'approve', id }, true, 'UTC'));
+});
+
 test('the Bot can restyle a metric without touching measurements, schedules or permissions', () => {
   const g = { ...ok(changeGoal(undefined, [], proposal, false, 'UTC')).goal!, tracking: true, remaining: 2 };
   const id = g.id;
@@ -245,4 +254,27 @@ test('propose and history accept chronological historical readings, validate tim
   // Pending null baseline rejects history until measured.
   const pending = ok(changeGoal(undefined, [], { ...proposal, value: null, note: 'No runs yet' }, false, 'UTC', now)).goal!;
   assert.ok('error' in changeGoal(pending, [], { action: 'history', id: pending.id, readings: [{ at: d1, value: 10 }] }, false, 'UTC', now));
+});
+
+test('the tracking job title cut at 48 keeps a whole emoji', () => {
+  const now = Date.now();
+  const g = ok(changeGoal(undefined, [], { ...proposal, metric: `${'m'.repeat(47)}📅` }, false, 'UTC', now)).goal!;
+  const job = trackingJob(g, [], true, 'UTC', now);
+  assert.ok(!('error' in job));
+  assert.equal(job.title, 'm'.repeat(47));
+});
+
+test('goal text limits keep whole emoji after normalizing whitespace', () => {
+  const crossing = (limit: number) => 'x'.repeat(limit - 1) + '📅';
+  const input = { ...proposal, metric: crossing(80), unit: crossing(16), source: crossing(240), description: crossing(240), note: crossing(180) };
+  const g = ok(changeGoal(undefined, [], input, false, 'UTC')).goal!;
+  assert.equal(g.metric, 'x'.repeat(79));
+  assert.equal(g.unit, 'x'.repeat(15));
+  assert.equal(g.source, 'x'.repeat(239));
+  assert.equal(g.description, 'x'.repeat(239));
+  assert.equal(g.readings[0].note, 'x'.repeat(179));
+
+  const exact = 'x'.repeat(13) + ' 📅';
+  const fit = ok(changeGoal(undefined, [], { ...proposal, unit: '  ' + 'x'.repeat(13) + '   📅  ' }, false, 'UTC')).goal!;
+  assert.equal(fit.unit, exact);
 });

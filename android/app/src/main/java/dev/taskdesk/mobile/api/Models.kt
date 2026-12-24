@@ -60,6 +60,8 @@ data class TaskItem(
     val localBrowserPages: List<PreviewRef>? = null,
     /** Legacy key from servers before `localBrowserPages`; kept so older servers still decode. */
     val previews: List<PreviewRef>? = null,
+    /** The newest of Dreamshift's own Settings pages the agent opened for this chat: it opens over the chat once (SettingsAsk.kt). */
+    val settingsAsk: dev.taskdesk.mobile.SettingsAsk.Ask? = null,
     /** Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now starts it on the server. */
     val placeWait: PlaceWait? = null,
     /** Where it runs (a GET /api/places id; null: this machine, "mac"). The chat menu's "Runs on" ticks it. */
@@ -90,8 +92,8 @@ data class TaskItem(
     /** All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`. */
     val effectiveLocalBrowserPages: List<PreviewRef> get() = localBrowserPages ?: previews.orEmpty()
 
-    /** One page of the local browser: a task's file (`/local-browser/…` or legacy `/preview/…`) or a web address, the agent's label, when (ms); `path`: a file's path on the server (server/tools.ts `sourcePath`; older servers leave it out). */
-    @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0, val path: String? = null)
+    /** One page of the local browser: a task's file (`/local-browser/…` or legacy `/preview/…`) or a web address, the agent's label, when (ms); `path`: a file's path on the server (server/tools.ts `sourcePath`; older servers leave it out); `byPerson`: the person opened it (a path tapped or clicked in the chat, server/openpath.ts), not the agent, so it is never the agent's new page (`PreviewSeen.unseen`). */
+    @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0, val path: String? = null, val byPerson: Boolean = false)
     @Serializable data class PlaceWait(val since: Double = 0.0, val reason: String = "")
     /** One item of a Bot's work list. `status`: backlog | doing | done. */
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
@@ -119,6 +121,8 @@ data class TaskItem(
 
     override val hasWorkflow: Boolean get() = !workflow?.jobs.isNullOrEmpty()
     override val isBot: Boolean get() = bot != null
+    /** A Bot of its own (not a messenger chat): Archive on it is Back to Bots and never ends it (server bots.ts backToBots). */
+    val isStandingBot: Boolean get() = bot != null && channel == null
     override val botTeam: List<String>? get() = bot?.team
     override val botManager: String? get() = bot?.manager
     override val botNotify: String? get() = bot?.notify
@@ -165,13 +169,16 @@ data class TaskItem(
 @Serializable data class Command(val label: String = "", val command: String = "", val cwd: String? = null, val secret: Boolean? = null, val where: String? = null)
 @Serializable data class Todo(val text: String = "", val done: Boolean? = null)
 /** An approval card's page; `expires` when the site's request ends, `expired` when Dreamshift saw it end (web/approval.ts). */
-@Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null, val expires: Double? = null, val expired: Double? = null) {
+@Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null, val expires: Double? = null, val expired: Double? = null, /** an address Dreamshift asks till the site says approved: the card closes by itself */ val check: String? = null) {
     /** The site's request ended: its page has nothing to approve any more (web `approvalGone`). */
     fun gone(nowMs: Double = System.currentTimeMillis().toDouble()): Boolean = done == null && (expired != null || (expires != null && expires <= nowMs))
 }
 /** "Dreamshift suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
 /** A card's tickbox: its label and whether it is ticked (the person's own tap, `card-tick`). */
+/** A card's watch (server/cardwatch.ts): when Dreamshift saw the step work and answered the card. */
+@Serializable data class CardWatch(val done: Double? = null)
+
 @Serializable data class CardTick(val label: String = "", val on: Boolean = true, val hint: String? = null)
 
 @Serializable data class Proposal(
@@ -243,8 +250,13 @@ data class ChatEvent(
     /** A tickbox under a card's buttons (a blocked-site card's Report to Dreamshift, server/siteblock.ts). */
     val tick: CardTick? = null,
     val nextSteps: List<NextStep>? = null,
+    /** A done card's next steps are alternatives (report_done `one_of`): no tick boxes, one is started. */
+    val oneOf: Boolean? = null,
     val todos: List<Todo>? = null,
+    /** A done card's picked next step, or a proposal's picked option (its folded line shows it, web/dock.ts foldLine). */
     val chosen: Int? = null,
+    /** Dreamshift watches whether the card's step worked (server/cardwatch.ts): `done` once it saw it work. */
+    val watch: CardWatch? = null,
     val chosenMany: List<Int>? = null,
     @Serializable(with = LossyStringSerializer::class)
     val action: String? = null,
@@ -253,6 +265,9 @@ data class ChatEvent(
     val label: String? = null,
     val command: String? = null,
     val exitCode: Int? = null,
+    /** A card's command run (kind "command"): the card and the command's place on it (web cardRuns), for its ✓/✗ on the card. */
+    val askId: String? = null,
+    val index: Int? = null,
     val queued: Boolean? = null,
     val sendingNow: Boolean? = null,
     val uuid: String? = null,
@@ -394,7 +409,8 @@ data class ChatEvent(
 )
 
 @Serializable data class StackSnapshot(val id: String? = null, val title: String? = null, val cards: List<StackCard> = emptyList(), val closed: String? = null)
-@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null)
+/** `decided` (`stack-ask`): the server read the text as a decision or instructions and decided the card with it. */
+@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null, val decided: Boolean? = null)
 
 /** A folder for a new task (GET /api/folders). */
 @Serializable data class Folder(val path: String = "", val recent: Boolean = false) {
@@ -431,6 +447,8 @@ data class ChatEvent(
 @Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
+/** POST /api/mesh/join with a `claim` (server/phonejoin.ts): the code went to the computer, which asks its person. */
+@Serializable data class MeshClaimSent(val sent: Boolean = false, val control: String = "", val expires: String = "")
 /** Server health (GET /api/system, server/system.ts; web/api.ts SystemStatus). */
 @Serializable data class SystemStatus(
     val free: Double = 0.0,
@@ -493,13 +511,26 @@ data class ChatEvent(
     val incognito: Boolean? = null,
     /** New tasks are named in the app's language (web Settings › Profile); null: an older server that does not say it. */
     val namesInAppLanguage: Boolean? = null,
+    /** v0.6.0 rebrand reveal completion (BrandReveal.kt). */
+    val brandRevealed: Boolean? = null,
+    /** Admins: the server's automatic switch to the Dreamshift network (server/meshswitch.ts, ServerInfo.meshNotice). */
+    /** This server's own name ("Janik's server", server/servername.ts): the saved server's name in the switcher; null off a server or from an older one. */
+    val hub: String? = null,
+    val meshSwitch: MeshSwitchFacts? = null,
+    /** A shared server's one-time notice is still open: teammates read your chats, their messages wait for your OK (server/teammatemsg.ts, ServerInfo.sharedChatsNotice). */
+    val sharedChats: Boolean? = null,
 ) {
-    /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. */
-    @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null)
+    /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. `team`:
+     *  Settings › Team, a server's admins and the one person of a server for one person (null: an older server). */
+    @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null, val team: Boolean? = null)
 
     /** The mic shows: voice input is on and speech to text works on the server. null (an older server): yes, as before. */
     val micShown: Boolean get() = voice != false && caps?.dictation != false
 }
+
+/** GET /api/me `meshSwitch` (server/meshswitch.ts, admins only): `failed` with a `reason` (port443 | noip | firewall |
+ *  failed) while the server has no Dreamshift network, or `switched` once until the person closes it. */
+@Serializable data class MeshSwitchFacts(val state: String? = null, val reason: String? = null, val at: Double? = null)
 
 /** Settings › Profile › Profile picture (GET/POST /api/profile-picture): `mode` upload | initials; `url`: the uploaded picture. */
 @Serializable data class ProfilePicture(val mode: String = "initials", val url: String? = null)
@@ -636,9 +667,13 @@ data class ChatEvent(
     val agent: String? = null,
     val label: String = "",
     val hint: String = "",
+    /** One short line for the welcome tour's AI account picker (setup/TourModel.kt). */
+    val short: String? = null,
     val vendor: String? = null,
     val docs: String? = null,
     val installed: Boolean? = null,
+    /** An agent on this machine or one Dreamshift can install; the tour lists only these. */
+    val installable: Boolean? = null,
     val install: String? = null,
     val multi: Boolean = false,
     val account: Boolean? = null,
@@ -768,6 +803,10 @@ data class ChatEvent(
     val taskId: String? = null,
     /** The task an agent does it in. */
     val agentTask: String? = null,
+    /** Waits for (docs/todos.md): the ids of the to-dos it waits for. */
+    val blockedBy: List<String>? = null,
+    /** Let an agent do it once every blocker is done (the server starts its chat). */
+    val agentWhenReady: Boolean? = null,
     val order: Double = 0.0,
     val at: Double = 0.0,
     val updatedAt: Double = 0.0,
@@ -830,7 +869,7 @@ data class ChatEvent(
 
 @Serializable data class BotTrackingPreview(val firstCheck: Long, val timeZone: String) {
     fun firstCheckText(): String {
-        val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+        val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale)
         format.timeZone = java.util.TimeZone.getTimeZone(timeZone)
         return format.format(java.util.Date(firstCheck)) + " · " + timeZone
     }
@@ -893,6 +932,9 @@ data class ChatEvent(
     val removable: Boolean = false,
 )
 
+/** What changed in the list since the one the app has (GET /api/tasks?delta=1, server/routes/router.ts jsonListBy). */
+@Serializable data class ListDelta(val changed: List<TaskItem> = emptyList(), val gone: List<String> = emptyList())
+
 /** One page of the archive (GET /api/tasks/archive, server/tasklist.ts): newest first; `next` null at the end. */
 @Serializable data class ArchivePage(val tasks: List<TaskItem> = emptyList(), val next: String? = null)
 @Serializable data class VoiceUpload(val id: String = "", val seconds: Double = 0.0)
@@ -904,7 +946,7 @@ data class ChatEvent(
     val sending: Boolean = true,
     val offers: Boolean = true,
     val reports: List<BugReportRow> = emptyList(),
-    /** Where "Take it to GitHub" opens the issue, e.g. "taskdeskdev/taskdesk". */
+    /** Where "Take it to GitHub" opens the issue, e.g. "dreamshiftdev/dreamshift". */
     val repo: String? = null,
     /** The person's GitHub login, null when not signed in (the agent then asks). */
     val github: String? = null,
@@ -934,6 +976,8 @@ data class ChatEvent(
  *  page then shows only the total. */
 @Serializable data class UsageSummary(
     val days: Int = 7,
+    /** Today as the days are counted (the viewer's zone; servers before 2026-12-21 send none). */
+    val today: String? = null,
     val scope: String = "mine",
     val total: Total = Total(),
     val fees: List<Fee> = emptyList(),
@@ -995,6 +1039,72 @@ data class ChatEvent(
     val admins: List<String>? = null,
     val version: VersionInfo? = null,
 )
+
+/** GET /api/server-security (server/routes/update.ts; admins only, 403 for anyone else): the hardening (`installed`) and
+ *  Server Security's `guard` (server/securityguard.ts `guardStatus`); POST /api/server-security/settings answers the
+ *  same. The web's and the iPhone's ServerSecurity. */
+@Serializable data class ServerSecurity(
+    val installed: Boolean = false,
+    val guard: Guard? = null,
+) {
+    /** `installed`: the root side is on the server (it comes with a server update). */
+    @Serializable data class Guard(
+        val installed: Boolean = false,
+        val settings: Settings = Settings(),
+        val scan: Scan? = null,
+        val updates: Updates? = null,
+        val actions: List<Action> = emptyList(),
+        val bot: Bot? = null,
+    )
+    /** `mode` off, basic (the base layer) or full (with the bot); `pausedUntil` ms, 0: not paused. */
+    @Serializable data class Settings(
+        val mode: String = "off",
+        val delayDays: Int = 3,
+        val rebootWindow: String = "04:00-06:00",
+        val emergency: Boolean = true,
+        val pausedUntil: Double = 0.0,
+        val chosenAt: Double? = null,
+        val chosenBy: String? = null,
+    )
+    /** The last scan in short: act and watch findings (at most 50), `stale` when older than 3 h. */
+    @Serializable data class Scan(
+        val at: Double = 0.0,
+        val ok: Boolean = true,
+        val errors: List<String> = emptyList(),
+        val counts: Counts = Counts(),
+        val host: Host? = null,
+        val ports: List<Port> = emptyList(),
+        val stale: Boolean = false,
+        val findings: List<Finding> = emptyList(),
+    )
+    @Serializable data class Counts(val act: Int = 0, val watch: Int = 0, val info: Int = 0, val kev: Int = 0, val exposed: Int = 0)
+    @Serializable data class Host(val kernel: String? = null, val newestKernel: String? = null, val rebootRequired: Boolean? = null, val aptSecurity: Int? = null, val aptOther: Int? = null)
+    @Serializable data class Port(val proto: String = "", val port: Int = 0, val exposure: String = "", val what: String? = null)
+    /** `level` act, watch or info; `kev` the CVEs on CISA's list of known exploited vulnerabilities. */
+    @Serializable data class Finding(
+        val id: String = "",
+        val kind: String = "host",
+        val target: String = "",
+        val image: String? = null,
+        val pkg: String = "",
+        val installed: String = "",
+        val fixed: List<String> = emptyList(),
+        val severity: String = "",
+        val cves: List<String> = emptyList(),
+        val cveCount: Int = 0,
+        val kev: List<String> = emptyList(),
+        val exposed: Boolean = false,
+        val why: String = "",
+        val level: String = "info",
+        val ignored: String? = null,
+    )
+    /** `now`: how many updates go in at once; `waiting` the ones held back by the safety delay until `until` (ms). */
+    @Serializable data class Updates(val at: Double? = null, val on: Boolean = false, val days: Int? = null, val now: Int = 0, val waiting: List<Waiting> = emptyList())
+    @Serializable data class Waiting(val pkg: String = "", val from: String? = null, val to: String? = null, val until: Double = 0.0)
+    /** One request to root's broker and its answer: done (`ok`) or refused, `message` why. */
+    @Serializable data class Action(val id: String = "", val at: Double = 0.0, val ok: Boolean = false, val action: String? = null, val by: String? = null, val reason: String? = null, val message: String = "")
+    @Serializable data class Bot(val taskId: String? = null)
+}
 
 /** GET /api/track (server/track.ts `TrackReport`): SERVER = DESKTOP = MOBILE. Whether this app's build can be on the
  *  server's channel and, when not, the warning and what to do about it; the iPhone's TrackReport. */
@@ -1110,8 +1220,10 @@ data class KeybindingAction(
 @Serializable
 data class KeybindingAsk(
     val id: String = "",
+    /** The clashing key(s) to show; a reset keeps its target in [reset] (`keys: null` on the retry). */
     val keys: String = "",
     val taken: List<String> = emptyList(),
+    val reset: Boolean = false,
 )
 
 @Serializable

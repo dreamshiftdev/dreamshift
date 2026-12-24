@@ -22,10 +22,13 @@ test('usage-limit move: the agent note right after its activity row is hidden', 
   assert.ok(hiddenRow(signedOut, moved));
   // An old stored event: "task" instead of "chat", with its label already set.
   assert.ok(hiddenRow({ ...note, text: note.text.replace('chat', 'task'), labelKey: '{from} ran out of quota ({why}). Dreamshift moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', why: 'x', to: 'Google Antigravity 2' } }, moved));
+  // A chat from before the rename (#4736): "Taskdesk moved this chat".
+  assert.ok(hiddenRow({ ...note, text: note.text.replace('Dreamshift', 'Taskdesk'), labelKey: '{from} ran out of quota ({why}). Taskdesk moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', why: 'Your workspace is out of credits', to: 'Google Antigravity 2' } }, moved));
   // The automatic fallback's move note ("{to} has room while {from} is at its usage limit…").
   const fallback = { ...note, at: 1020, text: 'Google Antigravity 2 has room while OpenAI Codex is at its usage limit. Dreamshift moved this chat to Google Antigravity 2. Continue where you stopped.' };
   assert.ok(hiddenRow(fallback, moved));
   assert.ok(hiddenRow({ ...fallback, labelKey: '{to} has room while {from} is at its usage limit. Dreamshift moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', to: 'Google Antigravity 2' } }, moved));
+  assert.ok(hiddenRow({ ...fallback, text: fallback.text.replace('Dreamshift', 'Taskdesk'), labelKey: '{to} has room while {from} is at its usage limit. Taskdesk moved this task to {to}. Continue where you stopped.', labelVars: { from: 'OpenAI Codex', to: 'Google Antigravity 2' } }, moved), 'from before the rename');
   assert.ok(!hiddenRow({ ...fallback, text: fallback.text.replace('OpenAI Codex', 'Claude') }, moved), 'another move');
 });
 
@@ -79,8 +82,10 @@ test('other limit banners (no-model, usage limit, failed, removed) suppress matc
   const noModel = { id: 'nm', at: 10, kind: 'status', text: 'No AI model is connected yet. Connect one in Settings › AI providers (⇧A), then reply to go on.' };
   const usage = { id: 'ul', at: 20, kind: 'status', text: 'Claude hit its usage limit. Switch the account or provider (⇧A) to go on.' };
   const failed = { id: 'fl', at: 30, kind: 'status', text: 'Codex could not finish the turn: 500 error. Dreamshift goes on when another subscription has room.' };
-  const removed = { id: 'rm', at: 40, kind: 'error', text: 'The provider "Custom" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).' };
+  const removed = { id: 'rm', at: 40, kind: 'error', text: 'The provider "Custom" of this chat was removed. Pick another model: ⌘⇧M (⌘K → Model…).' };
   const ok = { id: 'ok', at: 50, kind: 'assistant', text: 'Here is what I checked.' };
   assert.deepEqual(shownRows([noModel, usage, failed, removed, ok], { limitBanner: true }).map((e) => e.id), ['ok']);
+  assert.deepEqual(shownRows([{ ...failed, text: failed.text.replace('Dreamshift', 'Taskdesk') }], { limitBanner: true }), [], 'from before the rename');
+  assert.deepEqual(shownRows([{ ...removed, text: removed.text.replace('this chat', 'this task') }], { limitBanner: true }), [], 'from before chats were called chats');
   assert.deepEqual(shownRows([noModel, usage, failed, removed, ok], { limitBanner: false }).map((e) => e.id), ['nm', 'ul', 'fl', 'rm', 'ok']);
 });

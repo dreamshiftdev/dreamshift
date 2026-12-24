@@ -16,6 +16,7 @@ import path from 'node:path';
 import { clip } from './channels.ts';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
+import { onServer } from './people.ts';
 
 /** One browser's subscription (PushSubscription.toJSON()), the person it belongs to (single-user: null). off: the kinds
  *  of notifications this browser does not want (push.ts `NOTIFY_KINDS`, Settings › Notifications › What reaches this
@@ -117,13 +118,21 @@ export function removeWebSub(endpoint: string, person?: string | null) {
   if (keep.length !== list.length) saveSubs(keep);
 }
 
+/** A person was removed from the server (removeperson.ts): their browsers are forgotten. The number forgotten. */
+export function forgetBrowsers(person: string): number {
+  const list = webSubscriptions();
+  const keep = list.filter((s) => s.person !== person);
+  if (keep.length !== list.length) saveSubs(keep);
+  return list.length - keep.length;
+}
+
 // ---------- VAPID ----------
 
 type Vapid = { key: KeyObject; publicKey: string; subject: string };
 let cachedVapid: Vapid | null | undefined;
 
 /** The P-256 key from its 32-byte private part (base64url): the public point comes from it. */
-export function vapidFrom(d: string, subject = 'https://github.com/taskdeskdev/taskdesk'): Vapid {
+export function vapidFrom(d: string, subject = 'https://github.com/dreamshiftdev/dreamshift'): Vapid {
   // Node's getPrivateKey() drops leading zero bytes (about 1 key in 256 is 31 bytes): put them back.
   const raw = unb64(d.trim());
   if (raw.length < 1 || raw.length > 32) throw new Error('the VAPID private key must be 32 bytes, base64url');
@@ -246,7 +255,8 @@ export async function sendWebPush(sub: WebSub, n: WebNote, f: typeof fetch = fet
 
 /** To every browser that matches, one note or one built for each browser (its person's language); the number that took it. */
 export async function notifyBrowsers(match: (s: WebSub) => boolean, n: WebNote | ((s: WebSub) => WebNote)): Promise<number> {
-  const subs = webSubscriptions().filter(match);
+  // None of a person no longer on the server (removed: removeperson.ts forgets them, this holds in between too).
+  const subs = webSubscriptions().filter((s) => onServer(s.person) && match(s));
   if (!subs.length) return 0;
   const done = await Promise.all(subs.map((s) => sendWebPush(s, typeof n === 'function' ? n(s) : n)));
   return done.filter((r) => r.ok).length;

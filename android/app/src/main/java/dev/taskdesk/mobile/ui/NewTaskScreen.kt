@@ -205,19 +205,13 @@ fun NewTaskScreen(
                     label = { Text(tr("What should the agent do?")) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
                 )
-                val addFiles: (List<Uri>) -> Unit = { next ->
-                    val added = if (next.size > files.size) next.drop(files.size) else emptyList()
-                    var n = files.count { isImageUri(ctx, it) }
-                    var updated = prompt
-                    added.forEach { u -> if (isImageUri(ctx, u)) updated = dev.taskdesk.mobile.Attachments.insertRef(updated, ++n) }
-                    prompt = updated
-                    files = next
-                }
+                // An added image only goes into the attachments, never as "[image #n]" into the text.
+                val addFiles: (List<Uri>) -> Unit = { next -> files = next }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AttachButton(files, addFiles, enabled = !offline, onFolderRef = if (api != null && !offline && !(incognito && incognitoOn && project == null)) ({ folderRefFromAt = false; folderRef = true }) else null)
                     if (voiceOn) MicButton(!offline && !sending && Recordings.owner.mayStart(dev.taskdesk.mobile.RecordOwner.NEW_TASK), false) { Recordings.start(ctx, dev.taskdesk.mobile.RecordOwner.NEW_TASK) }
                 }
-                FileChips(files, { files = it }, onInsertRef = { n -> prompt = dev.taskdesk.mobile.Attachments.insertRef(prompt, n) }, onRemoveImage = { n -> prompt = dev.taskdesk.mobile.Attachments.dropRef(prompt, n) })
+                FileChips(files, { files = it }, onRemoveImage = { n -> prompt = dev.taskdesk.mobile.Attachments.dropRef(prompt, n) })
             }
             if (!isIncognito) {
                 Box(Modifier.fillMaxWidth()) {
@@ -312,7 +306,7 @@ fun NewTaskScreen(
                     if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to projectCwd) else tr("Dreamshift picks the folder from the chat, or makes a new one."),
                     style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
                 ) else Text(cwd, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "") { place = it }
+                if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "", icon = { id -> PlaceIcon(places.firstOrNull { it.id == id }) }) { place = it }
                 else if (loading) Skeleton(height = 56.dp, radius = 4.dp)
                 ModelField(model, traits, models, providers) { picking = true }
             }
@@ -432,7 +426,7 @@ data class NewTask(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Picker(label: String, items: List<Pair<String, String>>, value: String, onPick: (String) -> Unit) {
+private fun Picker(label: String, items: List<Pair<String, String>>, value: String, icon: (@Composable (String) -> Unit)? = null, onPick: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
         OutlinedTextField(
@@ -440,11 +434,13 @@ private fun Picker(label: String, items: List<Pair<String, String>>, value: Stri
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
+            // Each place with its kind icon, as on Environments (red while it cannot be reached).
+            leadingIcon = icon?.let { i -> { i(value) } },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            items.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { onPick(id); open = false }) }
+            items.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, leadingIcon = icon?.let { i -> { i(id) } }, onClick = { onPick(id); open = false }) }
         }
     }
 }

@@ -1,21 +1,28 @@
 // A Bot's folder (docs/bots.md): one rule for the server (bots.ts botFrom) and the web (Hire a Bot's first message
 // names it), so the agent knows where its folder is from its first turn, not only from a later wake-up note.
+import { spellLetters } from '../kit/lib/letters.mjs';
 
-/** Lowercase letters, digits and dashes. Accents are dropped ("Müller Bot" → "muller-bot") and ß becomes ss, as in
- *  the folder slug (server/folderpick.ts). */
+/** Lowercase letters, digits and dashes. Accents are dropped ("Müller Bot" → "muller-bot") and letters NFKD does not
+ *  split (ß, ø, ł, ı, ə, …) are spelled in ASCII via spellLetters, as in the folder slug (server/folderpick.ts). */
 export const slugOf = (name: string) =>
-  name
+  spellLetters(name)
     .toLowerCase()
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
-    .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40) || 'bot';
 
+/** The data folder a new Bot's folder goes under: `.dreamshift` once that home's data folder moved to the name
+ *  Dreamshift (`~/.taskdesk` is then a link to it), else `.taskdesk`, the name that works in every state
+ *  (docs/dreamshift-paths.md). The server decides per home (`botDataDirFor` in server/botdatadir.ts). */
+export type BotDataDir = '.dreamshift' | '.taskdesk';
+
 /** The folder a new Bot gets, under the person's home ("~/..."). It stays when the Bot is renamed. The name is cut
- *  like botFrom cuts it, so Hire a Bot names the same folder before the Bot is saved. */
-export const botDirOf = (name: string, taskId: string) => `~/.taskdesk/bots/${slugOf(name.trim().slice(0, 40))}-${taskId.slice(0, 6)}`;
+ *  like botFrom cuts it, so Hire a Bot names the same folder before the Bot is saved. Without `data`: the old name,
+ *  which is right before and after the move (never makes a `~/.dreamshift` that would stop the move). */
+export const botDirOf = (name: string, taskId: string, data: BotDataDir = '.taskdesk') =>
+  `~/${data}/bots/${slugOf(name.trim().slice(0, 40))}-${taskId.slice(0, 6)}`;
 
 /** The setup steps after the Bot has its name: bot.md, wake-ups, one look around, one card. */
 const setupSteps = (id: string, dir: string, wake: string, first: number) => [

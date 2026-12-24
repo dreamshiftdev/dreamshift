@@ -15,6 +15,7 @@
 import { openCards, stackWaits } from './stack.ts';
 import { viewOf, type View, needsPerson, offeredTo, quietAway, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
+import { noMarks } from '../web/headline.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { getSettings } from './settings.ts';
 import fs from 'node:fs';
@@ -29,6 +30,9 @@ import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm
 import { notifyBrowsers, type WebNote, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
 import { onMintEvent } from './sitelogins.ts';
+import { isHiddenTask } from './store.ts';
+import { fixedBotShown } from './fixedbots.ts';
+import { onServer } from './people.ts';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -122,8 +126,8 @@ function loadDevices(): Device[] {
   }
 }
 
-/** The devices pushes go to: not the muted ones. */
-const liveDevices = () => loadDevices().filter((d) => !d.muted);
+/** The devices pushes go to: not the muted ones, none of a person no longer on the server. */
+const liveDevices = () => loadDevices().filter((d) => !d.muted && onServer(d.person));
 
 /** The person's paired phones (muted ones too): the setup checklist's "Phone app" item. */
 export const phonesOf = (person: string | null) => loadDevices().filter((d) => d.person === person);
@@ -178,7 +182,8 @@ export function registerDevice(input: { token?: unknown; env?: unknown; name?: u
   const token = fcm ? String(input.token ?? '') : String(input.token ?? '').toLowerCase();
   if (!validToken({ token, platform: fcm ? 'fcm' : undefined })) throw new Error('Bad device token');
   const env: ApnsEnv = input.env === 'production' ? 'production' : 'development';
-  const name = typeof input.name === 'string' ? input.name.slice(0, 80) : undefined;
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const name = typeof input.name === 'string' ? clip(input.name, 80) : undefined;
   const off = kindsOf(input.off);
   const sid = sidOf(input.sid);
   const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}), ...(fcm ? { platform: 'fcm' as const } : {}), ...(more.bundle ? { bundle: more.bundle } : {}), ...(more.project ? { project: more.project } : {}), ...(more.key ? { key: more.key } : {}), ...(more.relay ? { relay: more.relay } : {}), ...(sid ? { sid } : {}), ...(input.badgeSum === true ? { badgeSum: true as const } : {}) };
@@ -256,6 +261,17 @@ export function removeDevice(token: string) {
   if (relayUrl()) for (const d of gone) if (d.relay) void relayUnregister(d.relay.url, d.relay);
 }
 
+/** A person was removed from the server (removeperson.ts): their phones are forgotten, a relay phone signed off there
+ *  while the relay is on (best effort). The number forgotten. */
+export function forgetPhones(person: string): number {
+  const list = loadDevices();
+  const gone = list.filter((d) => d.person === person);
+  if (!gone.length) return 0;
+  saveDevices(list.filter((d) => !gone.includes(d)));
+  if (relayUrl()) for (const d of gone) if (d.relay) void relayUnregister(d.relay.url, d.relay);
+  return gone.length;
+}
+
 /** The phones of the person a task belongs to. Single-user: every phone. */
 export function devicesFor(task: Pick<Task, 'owner'> & PeopleTask, list: Device[] = liveDevices()): Device[] {
   return list.filter((d) => !d.muted && (d.person === null || needsPerson(task, d.person)));
@@ -289,13 +305,18 @@ const WHY: Record<string, string> = {
   reply: 'Waits for your reply',
 };
 
+/** Text without Markdown marks: `_` only as emphasis, so `user_id` keeps it (`noMarks`, as the open card's folded line),
+ *  and `#`/`>` only where they start a heading or a quote, so "#4512" and "a > b" keep theirs. A done or error text goes
+ *  through it before its prefix, while its heading still starts the line. */
+const plain = (t: string) => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, ''))).join(' ');
+
 /** The text of a notification: the open question or the done summary, else why the task waits. */
 export function message(task: Task, events = getEvents(task.id)): { title: string; body: string } {
   const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || e.kind === 'done' || e.kind === 'error');
   let body = WHY[task.pending ?? ''] ?? 'Needs you';
   if (task.pending === 'ask' && last?.kind === 'ask') body = last.approval && !last.answered && !last.closed ? `${last.approval.label ?? last.question} waits for your passkey` : last.question;
-  else if (task.pending === 'done' && last?.kind === 'done') body = `Done: ${last.summary}`;
-  else if (task.pending === 'error' && last?.kind === 'error') body = `Error: ${last.text}`;
+  else if (task.pending === 'done' && last?.kind === 'done') body = `Done: ${plain(last.summary)}`;
+  else if (task.pending === 'error' && last?.kind === 'error') body = `Error: ${plain(last.text)}`;
   else if (task.asking && task.status === 'working') {
     // A card while the agent goes on working (a split proposal, a Mac command): its question.
     const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed && !isTakeover(e));
@@ -308,7 +329,7 @@ export function message(task: Task, events = getEvents(task.id)): { title: strin
     const n = openCards(stack).length;
     body = `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${stack.title}`;
   }
-  body = body.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
+  body = plain(body).replace(/\s+/g, ' ').trim();
   return { title: task.title || 'Dreamshift', body: body.length > 240 ? `${clip(body, 239)}…` : body };
 }
 
@@ -333,9 +354,9 @@ export function cardOf(task: Pick<Task, 'pending' | 'asking'>, events: ReturnTyp
     const first = open.options.find((o) => o.kind !== 'remind');
     // A card that asks for a written answer gets no one-tap answer: its options are only suggestions.
     // Nor a card with several questions: one tap would answer only the first.
-    // Nor a merge, split or Mac proposal: Dreamshift's own question, never answered blind from the lock screen.
+    // Nor a merge, split or Mac proposal, or an agent's GitHub draft (report): never answered blind from the lock screen.
     // Nor an approval card: only the passkey on its page answers it.
-    return first && !open.input && !open.more?.length && !open.proposal && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
+    return first && !open.input && !open.more?.length && !open.proposal && !open.report && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
   }
   return task.pending === 'done' ? { kind: 'done' } : null;
 }
@@ -468,8 +489,17 @@ function post(c: Config, env: ApnsEnv, token: string, payload: object, collapseI
   });
 }
 
+/** A failure answer comes late: by then the phone may have signed up again (a new relay handle, or it moved between
+ *  the relay and its own token). Only the registration the send used may be dropped or changed. */
+function stillCurrent(d: Device): boolean {
+  const now = loadDevices().find((x) => x.token === d.token);
+  return !!now && now.relay?.handle === d.relay?.handle;
+}
+
 /** Sends to one phone. A token from the other environment (a development build vs. TestFlight) is tried there once. */
 async function sendTo(d: Device, payload: object, collapseId: string, type: 'alert' | 'background' = 'alert'): Promise<boolean> {
+  // Also a phone picked before its person was removed from the server.
+  if (!onServer(d.person)) return false;
   // Every push says which server it is from, and groups per server (a phone with several servers).
   // A phone that sums its servers' badges gets the count inside the payload (forDevice).
   ({ payload, type } = forDevice(d, payload as Payload, type));
@@ -484,7 +514,7 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
     if (type === 'alert' && !(payload as { aps?: { alert?: unknown } }).aps?.alert) return true;
     const r = await fcmSend(f, d.token, fcmData(payload as Record<string, unknown>), collapseId);
     if (r.ok) return true;
-    if (r.gone) removeDevice(d.token);
+    if (r.gone && stillCurrent(d)) removeDevice(d.token);
     console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: FCM ${r.status} ${r.reason ?? ''}`.trim());
     return false;
   }
@@ -502,7 +532,8 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
   }
   if (r.status === 200) return true;
   // The app was deleted or the token is gone: forget the phone.
-  if (r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'))) removeDevice(d.token);
+  const gone = r.status === 410 || (r.status === 400 && (r.reason === 'BadDeviceToken' || r.reason === 'DeviceTokenNotForTopic'));
+  if (gone && stillCurrent(d)) removeDevice(d.token);
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: ${r.status} ${r.reason ?? ''}`.trim());
   return false;
 }
@@ -515,18 +546,21 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
   if (!body) return true;
   const r = await relaySend(relay.url, relay, body);
   if (r.ok) return true;
-  if (r.gone) removeDevice(d.token);
+  const current = (r.gone || r.unknown) && stillCurrent(d);
+  if (r.gone && current) removeDevice(d.token);
   // The relay forgot the phone (unused for 90 days): it signs up again at the app's next start.
-  else if (r.unknown) saveDevices(loadDevices().map((x) => (x.token === d.token ? { ...x, relay: undefined } : x)));
+  else if (r.unknown && current) saveDevices(loadDevices().map((x) => (x.token === d.token ? { ...x, relay: undefined } : x)));
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: relay ${r.status} ${r.reason ?? ''}`.trim());
   return false;
 }
 
 /** The badge: the tasks in Needs input of this person (single-user: all). */
-function badgeFor(person: string | null): number {
+export function badgeFor(person: string | null): number {
   const now = Date.now();
+  // Only what the lists show (server/mobile.ts, web/App.tsx): a hidden task (store.ts isHiddenTask: the assistant's
+  // chat between its answers, the Inbox's conversation sessions) counts only as a fixed Bot with a row (fixedbots.ts).
   // A teammate's task offered to the person counts too (web/view.ts viewFor): it waits for their Take it over.
-  return listTasks().filter((t) => (person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)))).length;
+  return listTasks().filter((t) => (!isHiddenTask(t) || fixedBotShown(t, now)) && ((person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person))))).length;
 }
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
@@ -620,15 +654,19 @@ export async function retractTask(task: Task): Promise<number> {
   return sent;
 }
 
-/** A notification about the person, not a task (a broken login): to their phones only; a tap opens Logins. */
-export async function notifyPerson(person: string, title: string, body: string): Promise<number> {
+/** A notification about the person, not a task (a broken login; a new device on their network, meshwatch.ts, with
+ *  `open: null`): to their phones and browsers; a tap opens Logins (`open`), or just the app. */
+export async function notifyPerson(person: string | null, title: string, body: string, open: 'logins' | null = 'logins'): Promise<number> {
   title = inLang(person, title);
   body = inLang(person, body);
-  const web = notifyBrowsers((s) => s.person === person && wants(s, 'account'), { title, body, tag: 'logins' });
+  // A new device on the network (open: null) is a security alert: it goes also where the account kind is off (only a
+  // muted phone, Notifications off, gets nothing).
+  const ok = (s: Parameters<typeof wants>[0]) => (open === null ? !s.muted : wants(s, 'account'));
+  const web = notifyBrowsers((s) => s.person === person && ok(s), { title, body, tag: open ?? 'device' });
   if (!pushConfigured()) return web;
   let sent = await web;
-  for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'account'))) {
-    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default' }, open: 'logins' }, 'logins')) sent++;
+  for (const d of liveDevices().filter((x) => x.person === person && ok(x))) {
+    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default' }, ...(open ? { open } : {}) }, open ?? 'device')) sent++;
   }
   return sent;
 }
@@ -638,10 +676,10 @@ export async function notifyPerson(person: string, title: string, body: string):
 export async function notifyPersonTask(person: string, taskId: string, title: string, body: string): Promise<number> {
   title = inLang(person, title);
   body = inLang(person, body);
-  const web = notifyBrowsers((s) => s.person === person && wants(s, 'question'), { title, body, tag: `offer-${taskId}`, taskId });
+  const web = notifyBrowsers((s) => s.person === person && wants(s, 'account'), { title, body, tag: `offer-${taskId}`, taskId });
   if (!pushConfigured()) return web;
   let sent = await web;
-  for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'question'))) {
+  for (const d of liveDevices().filter((x) => x.person === person && wants(x, 'account'))) {
     if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', 'thread-id': taskId }, taskId }, `offer-${taskId}`)) sent++;
   }
   return sent;

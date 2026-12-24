@@ -42,7 +42,7 @@ import { I } from "./icons.tsx";
 import { toggleAllJobs, toggleJob } from "./jobs.tsx";
 import { ago } from "./md.tsx";
 import { cronText, schedTitle } from "./Panel.tsx";
-import { amAdmin, getMe, initial, isMine, isMultiplayer, myId, personColor, personName } from "./team.ts";
+import { amAdmin, firstChar, getMe, initial, isMine, isMultiplayer, myId, personColor, personName } from "./team.ts";
 import { Button, Chip, Dialog, IconButton, IconRow, Select, Skeleton, Switch } from "./ui.tsx";
 import { record, undoable } from "./undo.ts";
 import { safeHref } from "./links.ts";
@@ -412,7 +412,7 @@ function GoalDetailView({
           )}
           <span className="bento-badge bento-outline">
             <I.history />
-            {tr("{n} readings", { n: valid.length })}
+            {valid.length === 1 ? tr("1 reading") : tr("{n} readings", { n: valid.length })}
           </span>
         </div>
         <GoalDetailChart goal={goal} />
@@ -916,9 +916,11 @@ function ProfileEditView({ task, onBack }: { task: Task; onBack: () => void }) {
               <Button
                 key={c.id || "mint"}
                 variant="ghost"
-                aria-label={c.id || tr("Default")}
+                aria-label={c.id === "orange" ? "amber" : c.id || tr("Default")}
                 aria-pressed={active}
                 className={`bento-sw rim-v-c${active ? " on" : ""}`}
+                // The Bot's own color (data, not a tone): set on the swatch itself, as the design audit expects of a data color.
+                style={{ background: "var(--rim-c-face)" }}
                 data-c-color={c.id || undefined}
                 onClick={() => setColor(c.id)}
               />
@@ -1783,7 +1785,7 @@ function TeamView({ task }: { task: Task }) {
           {members.map((m) => (
             <div key={m.id} className="bento-li">
               <span className="bento-person" style={{ background: m.color }}>
-                {m.name.trim()[0]?.toUpperCase() || initial(m.id)}
+                {firstChar(m.name).toUpperCase() || initial(m.id)}
               </span>
               <span className="bento-li-grow">
                 <span className="bento-li-t">{m.name}</span>
@@ -2199,7 +2201,7 @@ export function BotDetails({ task, stats, sheet, onClose, ask, onChannelSettings
   const teamAvatars = [
     {
       id: task.owner ?? me.person ?? "owner",
-      letter: (task.owner ? personName(task.owner) : me.name || "Y").trim()[0]?.toUpperCase() || "Y",
+      letter: firstChar(task.owner ? personName(task.owner) : me.name || "Y").toUpperCase() || "Y",
       color: personColor(task.owner) || "var(--tile-orange)",
     },
     ...(bot.team ?? [])

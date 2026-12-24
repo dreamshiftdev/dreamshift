@@ -12,6 +12,11 @@
 // switches through POST /api/server-update.
 // GET /api/server-security: the security hardening of this server (serversecurity.ts): firewall, updates, fail2ban,
 // how SSH is reached, the ports that listen.
+// Server Security (securityguard.ts): GET /api/server-security has `guard` (settings, last scan, updates, actions, bot);
+// GET /api/server-security/findings every finding; POST /api/server-security/settings {mode, delayDays, rebootWindow,
+// emergency, pauseHours} (the person only; an agent puts the three-choice card up, 202); POST /api/server-security/action {action, args, reason} leaves a request for
+// root's broker (an agent counts as the bot; open-port and start-container from an agent put a card up, 202);
+// GET /api/server-security/action/<id> root's answer.
 // GET /api/server-dictation: local speech to text on this server (serverdictation.ts): whether whisper.cpp works here and
 // the last install. POST {action: install}: an admin asks root to build whisper.cpp, download its model and turn it on
 // (scripts/server/dictation.sh); an agent puts a card up instead (202), applied on an admin's click. Server mode only. POST {action: check|apply|undo|confirm, closeSsh?}: an admin (or their
@@ -25,14 +30,16 @@ import { getTask } from '../store.ts';
 import { publicPeople } from '../people.ts';
 import { desktopService, isServer } from '../mode.ts';
 import { channelOf, computerChannel, readRequest, requestUpdate, serverUpdate, setComputerChannel } from '../serverupdate.ts';
+import { followChannel } from '../channelfollow.ts';
 import { versionInfo } from '../serverversion.ts';
 import { dictationRequest, proposeDictation, requestDictation, serverDictation } from '../serverdictation.ts';
-import { PERSON_ONLY, SECURITY_ACTIONS, proposeSecurity, requestSecurity, securityRequest, serverSecurity, type SecurityAction } from '../serversecurity.ts';
+import { PERSON_ONLY, SECURITY_ACTIONS, byHandNote, personActionsInApp, proposeSecurity, requestSecurity, securityRequest, serverSecurity, type SecurityAction } from '../serversecurity.ts';
+import { PERSON_ONLY_ACTIONS, actionRequest, actionResult, applyGuardSettings, guardInstalled, guardOverview, proposeGuardAction, proposeGuardMode, readScan, requestAction, settingsPatch } from '../securityguard.ts';
 import { knownBuilds, phoneChannels, trackReport, type Platform, type Source } from '../track.ts';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { noteDevice, seenDevices, type SeenDevice } from '../devices.ts';
+import { noteDevice, seenDevices, thisComputerChannel, type SeenDevice } from '../devices.ts';
 
 /** The origin of the running checkout (its own repository, so a fork compares against itself). */
 function originOf(): string | null {
@@ -53,7 +60,7 @@ export function register(router: Router) {
       return json(res, 200, { mode: isServer() ? 'server' : 'mac', ...(desktopService() ? { desktop: true } : {}), ...(channel ? { channel } : {}), ...versionInfo(channel ?? (isServer() ? undefined : 'edge')) });
     }
     if (parts[1] === 'track' && parts.length === 2 && method === 'GET') {
-      const server = (isServer() ? serverUpdate().channel : computerChannel()) ?? 'edge';
+      const server = isServer() ? (serverUpdate().channel ?? 'edge') : thisComputerChannel(ctx.person);
       const platform = url.searchParams.get('platform') === 'android' ? 'android' : url.searchParams.get('platform') === 'ios' ? 'ios' : null;
       const build = Number(url.searchParams.get('build'));
       const src = url.searchParams.get('source');
@@ -75,7 +82,7 @@ export function register(router: Router) {
         name: os.hostname().replace(/\.local$/, ''),
         ...(v.version ? { version: v.version } : {}),
         ...(v.commit ? { commit: v.commit.slice(0, 7) } : {}),
-        channel: (isServer() ? serverUpdate().channel : computerChannel()) ?? 'edge',
+        channel: isServer() ? (serverUpdate().channel ?? 'edge') : thisComputerChannel(ctx.person),
         at: Date.now(),
       };
       return json(res, 200, { devices: [self, ...seenDevices(ctx.person)] });
@@ -97,10 +104,48 @@ export function register(router: Router) {
       setComputerChannel(channel);
       return json(res, 200, { mode: 'mac', channel, ...versionInfo(channel) });
     }
+    // Server Security (securityguard.ts, docs/server-security.md): settings, every finding, actions through root's broker.
+    if (parts[1] === 'server-security' && (parts.length === 3 || (parts.length === 4 && parts[2] === 'action'))) {
+      if (!isServer()) return json(res, 404, { error: 'Server Security runs on a server only.' });
+      if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server can see or change its security.' });
+      const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
+      const task = agentTask ? getTask(agentTask) : undefined;
+      const canPropose = task && (task.owner ?? null) === ctx.person;
+      if (parts[2] === 'findings' && parts.length === 3 && method === 'GET') return json(res, 200, { scan: readScan() });
+      if (parts[2] === 'action' && parts.length === 4 && method === 'GET') {
+        const r = actionResult(parts[3]!);
+        return json(res, 200, r ?? { id: parts[3], pending: true });
+      }
+      if (method !== 'POST') return false;
+      if (parts[2] === 'settings') {
+        // The person's own choice (Settings, or Dreamshift's card): an agent only puts that card up (202).
+        if (agentTask) {
+          if (!canPropose) return json(res, 403, { error: 'Only the person changes Server Security.' });
+          return json(res, 202, { asked: true, note: proposeGuardMode(task.id) });
+        }
+        const patch = settingsPatch(await readBody(req));
+        if (typeof patch === 'string') return json(res, 400, { error: patch });
+        await applyGuardSettings(patch, ctx.person ?? null);
+        return json(res, 200, { ...serverSecurity(), guard: guardOverview() });
+      }
+      if (parts[2] === 'action' && parts.length === 3) {
+        const r = actionRequest(await readBody(req));
+        if (typeof r === 'string') return json(res, 400, { error: r });
+        if (!guardInstalled()) return json(res, 409, { error: 'Server Security is not set up on this server yet. It comes with the next update (Settings › Maintenance › Server updates › Update now).' });
+        if (agentTask && PERSON_ONLY_ACTIONS.includes(r.action)) {
+          if (!canPropose) return json(res, 403, { error: 'Only the person takes this step.' });
+          return json(res, 202, { asked: true, note: proposeGuardAction(task.id, r) });
+        }
+        // An agent is always the bot to root (its narrower rules); the person's own click is the person.
+        const id = requestAction(r, agentTask ? 'bot' : 'person', ctx.person ?? null);
+        return json(res, 202, { id, pending: true, note: `Root checks it now: GET /api/server-security/action/${id} gives the result.` });
+      }
+      return false;
+    }
     if (parts[1] === 'server-security' && parts.length === 2) {
       if (!isServer()) return json(res, 404, { error: 'Only a server is hardened this way.' });
       if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server can see or change its security.' });
-      if (method === 'GET') return json(res, 200, serverSecurity());
+      if (method === 'GET') return json(res, 200, { ...serverSecurity(), guard: guardOverview() });
       if (method !== 'POST') return false;
       const a = securityRequest(await readBody(req));
       if (!SECURITY_ACTIONS.includes(a as SecurityAction)) return json(res, 400, { error: a });
@@ -112,6 +157,8 @@ export function register(router: Router) {
         if (!agentTask || agentTask === LOCAL_AGENT || !getTask(agentTask)) return json(res, 403, { error: 'Only the person closes or opens SSH.' });
         return json(res, 202, { asked: true, note: proposeSecurity(agentTask, a as SecurityAction) });
       }
+      // A single-user server: root does not take these from the app (its agents could write the request too).
+      if (PERSON_ONLY.includes(a as SecurityAction) && !personActionsInApp()) return json(res, 409, { error: byHandNote(a as SecurityAction) });
       if (!serverSecurity().installed) {
         return json(res, 409, { error: 'The security hardening is not set up on this server yet. It comes with the next update (Settings › Maintenance › Server updates › Update now), or run once as root: sudo /opt/taskdesk-deploy/scripts/server/secure.sh apply' });
       }
@@ -160,6 +207,8 @@ export function register(router: Router) {
       });
     }
     requestUpdate(r);
+    // One channel: every connected computer moves with the server (offline ones when they are back, channelfollow.ts).
+    if (r.channel) followChannel(r.channel);
     return json(res, 200, { ...serverUpdate(), admin });
   });
 }

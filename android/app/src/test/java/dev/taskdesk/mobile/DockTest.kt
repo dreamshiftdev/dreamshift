@@ -67,6 +67,11 @@ class DockTest {
         assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("Why X?", asks = true), said("Because.")))?.id)
     }
 
+    @Test fun doneCardClosedByBackToBotsIsNotOpen() {
+        val d = ChatEvent(id(), kind = "done", summary = "Done.", closed = "Back to Bots")
+        assertNull(Cards.openDoneOf(listOf(user("a"), d)))
+    }
+
     @Test fun emptyVoiceDoesNotCloseDoneCard() {
         val d = done()
         assertEquals(d.id, Cards.openDoneOf(listOf(user("a"), d, user("", voice = "empty")))?.id)
@@ -87,6 +92,14 @@ class DockTest {
         assertNull(Cards.replyArchive(events, dock, true, "input"))
         assertNull(Cards.replyArchive(events, dock, false, "working"))
         assertNull(Cards.replyArchive(events + user("more"), dock, false, "input"))
+        // A quiet scheduled run (system prompt + hidden quiet line) after an earlier reply keeps Back to Bots / Archive visible.
+        val afterQuiet = events + listOf(
+            user("[scheduled run]", by = "system"),
+            said("Quiet: nothing new").copy(hidden = "cancelled"),
+        )
+        assertEquals(s.id, Cards.replyArchive(afterQuiet, Cards.dockOf(afterQuiet, true), false, "input"))
+        val afterOrch = events + user("Continue", by = "orchestrator")
+        assertEquals(s.id, Cards.replyArchive(afterOrch, Cards.dockOf(afterOrch, true), false, "input"))
         // A reply that asks something ("Which demo do you mean?") still gets Archive: the person may just end the task.
         val asking = listOf(user("Try the demo"), said("Which demo do you mean?"))
         assertEquals(asking[1].id, Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input"))
@@ -187,11 +200,29 @@ class DockTest {
         assertEquals(emptySet<String>(), Cards.voiceAnswered(listOf(a, user("", explain = true, voice = "pending"))))
     }
 
+    @Test fun noMarks() {
+        // A past question card's folded line: names keep their underscores, an issue number its #, inline code its signs.
+        assertEquals("Rename user_id in #4512?", Cards.noMarks("**Rename** `user_id` in #4512?"))
+        assertEquals("Ship it\nnow", Cards.noMarks("## Ship _it_\n> now"))
+        assertEquals("Fixed __init__.py and **kwargs?", Cards.noMarks("Fixed `__init__.py` and `**kwargs`?"))
+        // A link reads as its text, outside inline code (web/headline.test.ts).
+        assertEquals("Merge the PR now?", Cards.noMarks("Merge [the PR](https://example.com/pull/1) now?"))
+        assertEquals("See the docs and [x](y)", Cards.noMarks("See [**the docs**](https://example.com/d) and `[x](y)`"))
+        assertEquals("Renamed user_id and logo.", Cards.firstSentence("Renamed [`user_id`](https://example.com/a) and ![logo](a.png). More."))
+        assertEquals("Rust and **kwargs", Cards.noMarks("[Rust](https://w.org/Rust_(lang)) and [`**kwargs`](u)"))
+        assertEquals("Check [draft\nSee the PR", Cards.noMarks("Check [draft\nSee [the PR](u)"))
+    }
+
     @Test fun firstSentence() {
         assertEquals("Removed the old demo tasks.", Cards.firstSentence("**Removed the old demo tasks.** Then more."))
         assertEquals("No dot here", Cards.firstSentence("No dot here\nsecond line"))
         assertEquals("Fixed the parse_date helper in date_utils.ts.", Cards.firstSentence("Fixed the `parse_date` helper in date_utils.ts. 3 tests fixed."))
         assertEquals("Done, all tests pass.", Cards.firstSentence("_Done_, **all** tests __pass__."))
+        assertEquals("Fixed the login bug.", Cards.firstSentence("1. Fixed the login bug.\n2. Added tests."))
+        assertEquals("step one done.", Cards.firstSentence("- 2. step one done. Then more."))
+        assertEquals("2026 was the year.", Cards.firstSentence("2026 was the year. More."))
+        // Inline code keeps every sign it holds (web/headline.test.ts).
+        assertEquals("Moved __main__.py into src/.", Cards.firstSentence("Moved `__main__.py` into `src/`. Then more."))
     }
 
     /** Every case of web/cardfold.cases.json (the test resources include web/): the open card folds to one line once
@@ -214,8 +245,27 @@ class DockTest {
             )
             assertEquals(o["name"]!!.jsonPrimitive.content, o["folded"]!!.jsonPrimitive.boolean, got)
         }
+        // "line": what every folded card shows (icon, title, the answer on the right), web/dock.ts foldLine.
+        val lines = cases["line"]!!.jsonArray
+        org.junit.Assert.assertTrue(lines.size >= 10)
+        for (c in lines) {
+            val o = c.jsonObject
+            val name = o["name"]!!.jsonPrimitive.content
+            val card = dev.taskdesk.mobile.api.json.decodeFromJsonElement(ChatEvent.serializer(), o["card"]!!)
+            val ans = o["answer"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.jsonObject?.let { a ->
+                Cards.FoldAnswer(a["picked"]!!.jsonArray.map { it.jsonPrimitive.int }, a["note"]?.jsonPrimitive?.content.orEmpty())
+            }
+            val want = o["line"]!!.jsonObject
+            val got = Cards.foldLine(card, ans)
+            assertEquals(name, want["icon"]!!.jsonPrimitive.content, got.icon)
+            assertEquals(name, want["title"]!!.jsonPrimitive.content, got.title)
+            assertEquals(name, want["answer"]?.jsonPrimitive?.content, got.answer)
+            assertEquals(name, want["answerKey"]?.jsonPrimitive?.content, got.answerKey)
+            assertEquals(name, want["n"]?.jsonPrimitive?.int, got.n)
+        }
         assertEquals("Done · Shipped the fix.", Cards.foldLineText(ChatEvent("d", kind = "done", summary = "**Shipped** the fix.\n\nMore text.")))
         assertEquals("Which region?", Cards.foldLineText(ask("Which `region`?")))
+        assertEquals("Fixed __init__.py and **kwargs?", Cards.foldLineText(ask("Fixed `__init__.py` and `**kwargs`?")))
         assertEquals("Dreamshift suggests · Merge with X?", Cards.foldLineText(ask("Merge with X?", proposal = Proposal("merge"))))
     }
 
@@ -226,5 +276,20 @@ class DockTest {
         assertEquals("#4512 is merged: close it if a > b?", Cards.foldLineText(ask("#4512 is merged: close it if a > b?")))
         assertEquals("Done · Shipped the fix", Cards.foldLineText(ChatEvent("d", kind = "done", summary = "## _Shipped_ the __fix__\n\nMore text.")))
         assertEquals("Sign in again?", Cards.foldLineText(ask("> **Sign in** again?")))
+    }
+
+    @Test fun bugOfferClosesOnDirectReplyOrDoneButStaysBehindPlainQuestionAnswer() {
+        val bug = ask("Report this error?", proposal = Proposal("bug"))
+        assertEquals(bug.id, Cards.dockOf(listOf(user("a"), bug), true).proposal?.id)
+        val q = ask("Which draft?", answered = true)
+        assertNull(Cards.dockOf(listOf(user("a"), bug, user("Fix that error directly"), q, user("(skipped)")), true).proposal)
+        val d = done()
+        assertNull(Cards.dockOf(listOf(user("a"), bug, d), true).proposal)
+        assertEquals(d.id, Cards.dockOf(listOf(user("a"), bug, d), true).done?.id)
+        val bugAfterDone = ask("Report this error?", proposal = Proposal("bug"))
+        assertEquals(bugAfterDone.id, Cards.dockOf(listOf(user("a"), d, bugAfterDone), true).proposal?.id)
+        assertEquals(bug.id, Cards.dockOf(listOf(user("a"), bug, q, user("(skipped)")), true).proposal?.id)
+        val merge = ask("Merge with X?", proposal = Proposal("merge"))
+        assertEquals(merge.id, Cards.dockOf(listOf(user("a"), merge, user("More work")), true).proposal?.id)
     }
 }

@@ -103,6 +103,8 @@ export function scanSource(file, src) {
 
 // The UI files: every .tsx and .ts of web/ but tests and the dictionaries. keymap.data.ts is data: its labels, notes and
 // groups are translated where they show (Keybindings.tsx), and web/keymap.data.test.ts checks each has German.
+// A pull request that changes one runs the tests that scan them (scripts/affected-tests.mjs).
+// scans: web/*.ts web/*.tsx
 export function webFiles() {
   return readdirSync(join(root, 'web'))
     .filter((f) => /\.tsx?$/.test(f) && !/\.test\.ts$/.test(f) && !/^i18n/.test(f) && f !== 'keymap.data.ts')
@@ -125,9 +127,15 @@ export function keysUsed(files) {
       if (n.type === 'CallExpression') {
         const name = calleeName(n.callee);
         if (T_CALLS.has(name)) {
-          const arg = n.arguments[name === 'translate' || name === 'translateNodes' ? 1 : 0];
-          if (arg?.type === 'Literal' && typeof arg.value === 'string') out.push({ file, key: arg.value });
-          else if (arg?.type === 'TemplateLiteral' && arg.expressions.length === 0) out.push({ file, key: arg.quasis[0].value.cooked });
+          // A key picked with ?:, || or ?? (t(n === 1 ? 'A' : 'B')) counts with each of its texts, so it needs them too.
+          const add = (arg) => {
+            if (arg?.type === 'Literal' && typeof arg.value === 'string') { if (arg.value) out.push({ file, key: arg.value }); }
+            else if (arg?.type === 'TemplateLiteral' && arg.expressions.length === 0) out.push({ file, key: arg.quasis[0].value.cooked });
+            else if (arg?.type === 'ConditionalExpression') { add(arg.consequent); add(arg.alternate); }
+            else if (arg?.type === 'LogicalExpression') { add(arg.left); add(arg.right); }
+            else if (arg?.type === 'ParenthesizedExpression') add(arg.expression);
+          };
+          add(n.arguments[name === 'translate' || name === 'translateNodes' ? 1 : 0]);
         }
       }
       for (const c of children(n)) visit(c);

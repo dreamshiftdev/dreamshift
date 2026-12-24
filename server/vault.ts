@@ -143,7 +143,7 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
       tokenUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
       // The app's MSAL redirect: msauth.<bundle id>://auth (the bundle id is the push topic).
       redirectUri: android
-        ? env.TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT?.trim() || `msauth.${env.TASKDESK_ANDROID_PACKAGE?.trim() || 'dev.taskdesk.mobile'}://auth`
+        ? env.TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT?.trim() || `msauth.${env.TASKDESK_ANDROID_PACKAGE?.trim() || 'dev.dreamshift.mobile'}://auth`
         : env.TASKDESK_VAULT_MICROSOFT_REDIRECT?.trim() || `msauth.${env.TASKDESK_APNS_TOPIC?.trim() || 'dev.taskdesk.mobile'}://auth`,
       ...cfg('microsoft'),
       authorizeExtra: { prompt: 'select_account' },

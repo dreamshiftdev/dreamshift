@@ -6,6 +6,8 @@
 {"method":"hook/started","params":{"threadId":"thr-env","turnId":"turn-1","run":{"id":"pre-1","eventName":"preToolUse"}}}
 {"method":"hook/completed","params":{"threadId":"thr-env","turnId":"turn-1","run":{"id":"pre-1","eventName":"preToolUse"}}}
 {"method":"thread/goal/cleared","params":{"threadId":"thr-env"}}
+{"method":"item/started","params":{"threadId":"thr-env","turnId":"turn-1","item":{"type":"imageView","id":"img-1","path":"/tmp/sample.png"}}}
+{"method":"item/completed","params":{"threadId":"thr-env","turnId":"turn-1","item":{"type":"imageView","id":"img-1","path":"/tmp/sample.png"}}}
 {"method":"item/started","params":{"threadId":"thr-env","turnId":"turn-1","item":{"type":"agentMessage","id":"msg-1","text":"","phase":"final_answer"}}}
 {"method":"item/completed","params":{"threadId":"thr-env","turnId":"turn-1","item":{"type":"agentMessage","id":"msg-1","text":"Codex envelope ok.","phase":"final_answer"}}}
 {"method":"turn/completed","params":{"threadId":"thr-env","turn":{"id":"turn-1","status":"completed"}}}

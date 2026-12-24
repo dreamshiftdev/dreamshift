@@ -53,7 +53,10 @@ export function excerptOf(text: string): string {
   let out = lines.slice(0, QUOTE_LINES).join("\n");
   let cut = lines.length > QUOTE_LINES;
   if (out.length > QUOTE_CHARS) {
-    out = out.slice(0, QUOTE_CHARS).replace(/\s+\S*$/, "");
+    // Never half an emoji: a cut right after the first half of a surrogate pair goes one unit earlier (a lone half is
+    // not text, and strict model APIs refuse it).
+    const end = /[\uD800-\uDBFF]/.test(out[QUOTE_CHARS - 1]) ? QUOTE_CHARS - 1 : QUOTE_CHARS;
+    out = out.slice(0, end).replace(/\s+\S*$/, "");
     cut = true;
   }
   return cut ? `${out.trimEnd()} …` : out;
@@ -103,6 +106,15 @@ export function sourceOf<E extends { id: string; text: string }>(events: E[], qu
   const at = reply === undefined ? -1 : events.findIndex((e) => e.id === reply);
   for (let i = (at >= 0 ? at : events.length) - 1; i >= 0; i--) if (excerptOfEvent(events[i]) === quote.excerpt) return events[i];
   return undefined;
+}
+
+/** The messages a reply can quote (⌥↑ ⌥↓, A, ↩): the agent's and the people's as the chat shows them. No picks, no
+ *  system lines, no reply still on its way, and not the orchestrator's message to the agent: the chat never draws it
+ *  (chatitems.ts), so a quote of it would be a message the person never saw. No question on a card unless it is still
+ *  queued (the card shows it, not the chat). The phone apps' rule (Android `Quotes.quotable`, the iPhone's
+ *  ChatModel.swift); the card clause is in the iPhone's rows, not in Android's `Quotes.quotable`. */
+export function isQuotable(e: { id: string; kind: string; by?: string; hidden?: unknown; local?: unknown; cardQ?: unknown; queued?: unknown; text?: string }, picks: Set<string>): boolean {
+  return !e.hidden && (e.kind === "assistant" || (e.kind === "user" && e.by !== "system" && e.by !== "orchestrator" && !picks.has(e.id) && !e.local && !(e.cardQ && !e.queued))) && !!excerptOfEvent(e as { text: string });
 }
 
 /** A (App's key) and ⌘K "Reply to a message": quote the agent's last message in the reply box. */

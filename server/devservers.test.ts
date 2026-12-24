@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import { devScript, devUnit, devUrl, parseLaunch, portAnswers, readLaunch, safeRel, shq } from './devservers.ts';
+import { devScript, devUnit, devUrl, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -21,6 +21,12 @@ test('parseLaunch reads the configurations', () => {
   assert.deepEqual(r.configs[0], { name: 'web', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev'], port: 5774, env: { NODE_ENV: 'development' }, autoPort: false });
   assert.equal(r.configs[1].cwd, 'api');
   assert.equal(r.configs[1].autoPort, true);
+});
+
+test('parseLaunch reads a launch.json saved with a byte order mark', () => {
+  const r = parseLaunch('\uFEFF' + JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev'], port: 5774 }] }));
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.configs[0]?.name, 'web');
 });
 
 test('parseLaunch skips bad entries with a reason', () => {
@@ -161,6 +167,29 @@ test('a detached dev-server spawn failure is reported without crashing the calle
   }
 });
 
+test('stopDevServer ends the server too when its wrapper is gone first', { skip: process.platform === 'win32' }, async () => {
+  const probe = net.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as net.AddressInfo;
+  probe.close();
+  await once(probe, 'close');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devstop-'));
+  // The wrapper ends at SIGTERM; the server it started ignores it (and ends by itself after 30 s, should Stop miss it).
+  const server = `process.on('SIGTERM', () => {}); require('node:net').createServer().listen(${port}, '127.0.0.1'); setTimeout(() => process.exit(), 30000)`;
+  const wrapper = `trap 'exit 0' TERM; ${shq(process.execPath)} -e ${shq(server)} & wait`;
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: '/bin/bash', runtimeArgs: ['-c', wrapper], port }] }));
+  const task = { id: 'stop-group-test', cwd: root } as Parameters<typeof readLaunch>[0];
+  try {
+    const started = await startDevServer(task, 'web');
+    assert.equal(started.ok, true, started.error);
+    await stopDevServer(task, 'web');
+    assert.equal(await portAnswers(port), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('devShare: on the Dreamshift network a dev server gets one share link (the same across restarts)', async () => {
   const { devShare } = await import('./devservers.ts');
   const { getShare, deleteShare, listShares } = await import('./meshshare.ts');
@@ -172,9 +201,11 @@ test('devShare: on the Dreamshift network a dev server gets one share link (the 
   assert.match(a ?? '', /^taskdesk:\/\/netshare\/[a-f0-9]{16}$/);
   const b = devShare(task, 'web', 5199, { create: true, env: mesh });
   assert.equal(b, a, 'a restart keeps the link');
-  assert.equal(devShare(task, 'web', 5199, { env: mesh }), a, 'the list finds it without making one');
+  const c = devShare(task, 'web', 5201, { create: true, env: mesh });
+  assert.equal(c, a, 'an autoPort port change keeps the same deterministic link');
+  assert.equal(devShare(task, 'web', 5201, { env: mesh }), a, 'the list finds it without making one');
   const id = a!.split('/').pop()!;
-  assert.equal(getShare(id)?.port, 5199);
+  assert.equal(getShare(id)?.port, 5201);
   for (const s of listShares(null, false)) if (s.task === task.id) deleteShare(s.id, null, false, true);
 });
 

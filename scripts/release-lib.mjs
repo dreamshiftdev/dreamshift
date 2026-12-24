@@ -327,7 +327,7 @@ export const notesFromCommits = (subjects) => subjects.length ? subjects.map((s)
 export const thanksLines = (logins) => {
   const people = [...new Set(logins.filter((l) => l && !/\[bot\]$|-bot$/i.test(l)))].sort((a, b) => a.localeCompare(b))
   const thanks = people.length ? `Thanks to everyone who contributed to this release: ${people.map((l) => `@${l}`).join(', ')}.` : ''
-  return [thanks, 'If this release helped you, [star Dreamshift on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'].filter(Boolean).join('\n\n')
+  return [thanks, 'If this release helped you, [star Dreamshift on GitHub](https://github.com/dreamshiftdev/dreamshift) so others can find it.'].filter(Boolean).join('\n\n')
 }
 
 /** Bind the approved text to the exact candidate and keep its machine-read metadata in the publisher. */
@@ -542,7 +542,7 @@ export function reviewOutcome(status, body = '') {
 export function betaDownloadNotes(repo, site = 'https://dreamshift.dev') {
   return [
     '**Downloads**',
-    `- Beta (this build): desktop app ${site}/download.html?channel=beta (the files are attached to this release, with the Chrome extension); iPhone: https://testflight.apple.com/join/5MjGPRa6 (TestFlight); Android: https://play.google.com/apps/testing/dev.taskdesk.mobile (open testing).`,
+    `- Beta (this build): desktop app ${site}/download.html?channel=beta (the files are attached to this release, with the Chrome extension); iPhone: https://testflight.apple.com/join/5MjGPRa6 (TestFlight); Android: https://play.google.com/apps/testing/dev.dreamshift.mobile (open testing).`,
     `- Stable: ${site}/download.html; iPhone: the App Store; Android: Google Play.`,
     '- Edge (every merge): no download; switch an install in Settings › Maintenance › Channel.',
   ].join('\n')
@@ -583,8 +583,8 @@ export function newestChromeTag(tags, item) {
  * it exists (`betaItem`: CHROME_BETA_ID is set), the extension changed since its last tag (`changedSince(sha)`) and
  * the new store version is higher than that tag's.
  */
-export function chromeItems({ to, taskdeskVersion, tags, changedSince, betaItem = true }) {
-  const version = chromeStoreVersion(taskdeskVersion)
+export function chromeItems({ to, dreamshiftVersion, tags, changedSince, betaItem = true }) {
+  const version = chromeStoreVersion(dreamshiftVersion)
   const items = to === 'stable' ? ['stable', 'beta'] : ['beta']
   return items.filter((item) => item === 'stable' || betaItem).flatMap((item) => {
     const last = newestChromeTag(tags, item)

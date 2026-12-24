@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { CHAT_ITEM_TYPES, type ChatItem, type ItemStatus } from '../../shared/contracts/chatitem.gen.ts';
 import { itemProblems } from '../../shared/contracts/validate.ts';
 import type { EngineAdapter, ItemUpdate } from './adapter.ts';
+import { summarizeToolInput } from './adapter.ts';
 import { claudeAdapter } from './claude/items.ts';
 import { codexAdapter } from './codex/items.ts';
 import { acpAdapter } from './acp/items.ts';
@@ -266,11 +267,12 @@ test('acp: live session envelope notifications (available_commands, config, sess
   assert.equal(msgs[0].text, 'ACP envelope ok.');
 });
 
-test('codex: app-server session envelope notifications are ignored cleanly without breaking text', () => {
+test('codex: app-server session envelope and imageView notifications are ignored cleanly without breaking text', () => {
   const r = replayFile(codexAdapter, path.join(FIXTURES_DIR, 'codex', 'session-envelope.ndjson'), 'completed');
   const msgs = [...r.finalItems.values()].filter((i) => i.type === 'assistant_message');
   assert.equal(msgs.length, 1);
   assert.equal(msgs[0].text, 'Codex envelope ok.');
+  assert.equal(r.finalItems.size, 1);
 });
 
 test('loop: compaction, error failure/retry, and [exit code N] fallback', () => {
@@ -298,4 +300,14 @@ test('loop: compaction, error failure/retry, and [exit code N] fallback', () => 
   } else {
     assert.fail('expected failed command item');
   }
+});
+
+test('summarizeToolInput keeps a long tool summary whole at 160 characters', () => {
+  const text = `${'a'.repeat(159)}\u{1F600}tail`;
+  assert.equal(summarizeToolInput('Bash', { description: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('Read', { file_path: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('Grep', { pattern: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('WebFetch', { url: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('WebSearch', { query: text }), 'a'.repeat(159));
+  assert.equal(summarizeToolInput('Custom', { note: text }), 'a'.repeat(159));
 });

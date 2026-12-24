@@ -1,5 +1,7 @@
 // Dreamshift's own password manager (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys.
-//   GET  /api/passwords                     { available, vaults, formats, phone, computers, viewer, connected }
+//   GET  /api/passwords                     { available, vaults, formats, phone, computers, viewer, connected, connectGuides }
+//                                           connectGuides: step-by-step guides for connecting 1Password, Bitwarden or
+//                                           KeePassXC, with their pitfalls (server/pwguides.ts), for the agent that walks the person through it
 //   GET  /api/passwords/switch              { phone, viewer, computers }: the one-time switch to the bound key
 //   POST /api/passwords/switch-phone        { mac }: a push to the person's phone that opens linking that computer again
 //                                           (the switch's last step; the person only)
@@ -44,6 +46,7 @@ import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
 import { OWN_FILES, WIN_FILE, readWindowsFile, recycleWindowsFile } from '../winfile.ts';
 import { checkMoveItems, copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, moveItems, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, splitSuggestionsOf, stopSync, storedVaults, syncDue, macShareNeeds } from '../pwstore.ts';
 import { computerLabel } from '../../web/device.ts';
+import { CONNECT_GUIDES, GUIDE_RULES } from '../pwguides.ts';
 
 // What an agent may do here (the setup agent makes the person's first vault, only while there is none, and imports into it, after the person said
 // yes on its card). It only adds: a vault, items, an import. Deleting, renaming, a lower level, revealing and copying
@@ -56,9 +59,11 @@ const formatOf = (body: Record<string, unknown>) =>
   typeof body.format === 'string' && FORMATS.some((f) => f.id === body.format) ? (body.format as ImportFormat) : undefined;
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** POSIX shell guard: must be a regular non-symlink file whose real resolved path is not under Dreamshift's own folders. */
+/** POSIX shell guard: must be a regular non-symlink file whose real resolved path is not under Dreamshift's own folders.
+ *  Both names: after the Dreamshift move (docs/dreamshift-paths.md) `~/.taskdesk` is a link and the real path is
+ *  `~/.dreamshift`, so a guard on the old name alone would let the person's own keys through. */
 const POSIX_SAFE_FILE = (fileExpr: string) =>
-  `f=${fileExpr}; [ -f "$f" ] && [ ! -L "$f" ] || { echo "not a file" >&2; exit 2; }; real=$(cd -P -- "$(dirname -- "$f")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename -- "$f")") || { echo "not a file" >&2; exit 2; }; case "$(printf '%s' "$real" | tr '[:upper:]' '[:lower:]')" in */.taskdesk|*/.taskdesk/*|*/taskdesk|*/taskdesk/*) echo "Dreamshift's own files stay on the computer" >&2; exit 4 ;; esac`;
+  `f=${fileExpr}; [ -f "$f" ] && [ ! -L "$f" ] || { echo "not a file" >&2; exit 2; }; real=$(cd -P -- "$(dirname -- "$f")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename -- "$f")") || { echo "not a file" >&2; exit 2; }; case "$(printf '%s' "$real" | tr '[:upper:]' '[:lower:]')" in */.taskdesk|*/.taskdesk/*|*/taskdesk|*/taskdesk/*|*/.dreamshift|*/.dreamshift/*|*/dreamshift|*/dreamshift/*) echo "Dreamshift's own files stay on the computer" >&2; exit 4 ;; esac`;
 
 /** Shell script that reads an export file on a macOS/Linux computer after verifying it is not a symlink or inside Dreamshift's own folders. */
 export function macReadScript(p: string, maxBytes = MAX_FILE): string {
@@ -78,7 +83,7 @@ export async function readMacFile(person: string | null, taskId: string, macPath
   const p = typeof macPath === 'string' ? macPath.trim() : '';
   if (!p || p.length > 1024 || !(p.startsWith('/') || p.startsWith('~/') || WIN_FILE.test(p)) || /[\0\n\r]/.test(p)) throw new Error('macPath: an absolute path on the computer (or ~/…).');
   // Dreamshift's own files there (the guard and logins keys, tokens, its own tasks) are never read this way.
-  if (OWN_FILES.test(p)) throw new Error('Taskdesk\'s own files on the computer stay there.');
+  if (OWN_FILES.test(p)) throw new Error('Dreamshift\'s own files on the computer stay there.');
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
   if (!m.ok) throw new Error(m.error);
   if (!m.online) throw new Error(`${m.name} is not connected.`);
@@ -105,7 +110,7 @@ async function trashMacFile(person: string | null, taskId: string, macPath: stri
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
   if (!m.ok || !m.online) return 'the computer is not connected';
   const p = macPath.trim();
-  if (OWN_FILES.test(p)) return 'Taskdesk\'s own files stay on the computer';
+  if (OWN_FILES.test(p)) return 'Dreamshift\'s own files stay on the computer';
   if (computerPlatform(person, m.id) === 'windows') return recycleWindowsFile({ person, taskId, mac: m.id, by: `move ${p} to the Recycle Bin after the password import` }, p).catch((e) => (e as Error).message);
   const script = macTrashScript(p);
   const r = await execOnMac(person, { script, cwd: '~', taskId, label: `move ${p} to the Trash after the password import`, timeoutMs: 60_000, maxBytes: 4096, mac: m.id });
@@ -196,6 +201,8 @@ export function register(router: Router) {
           available: true,
           vaults: overviewOf(p),
           formats: FORMATS,
+          // How to connect a password manager, step by step (pwguides.ts): read by agents, not shown in the app.
+          connectGuides: { rules: GUIDE_RULES, managers: CONNECT_GUIDES },
           phone: !!phoneKeyOf(p),
           // The person's computers as devices of their own (computersView).
           computers: computersView(p, here),
@@ -225,6 +232,22 @@ export function register(router: Router) {
       }
       if (method !== 'POST' || parts.length !== 3) return json(res, 404, { error: 'Not found' });
       const what = parts[2];
+      // An agent that wants a secret is pointed to the tool that uses it without showing it: card_fill for a card.
+      if (byAgent(ctx) && (what === 'reveal' || what === 'code')) {
+        const b = await readBody(req, 64 * 1024).catch(() => ({}) as Record<string, unknown>);
+        let kind: string | undefined;
+        try {
+          kind = itemsOf(p, b.slug).find((i) => i.id === b.id)?.kind;
+        } catch {
+          // no such vault: the general answer
+        }
+        return json(res, 403, {
+          error:
+            kind === 'card'
+              ? "Agents never see a card's number or code. Pay with card_fill: it types the card into the payment form after the person's approval (card_list lists the cards)."
+              : 'Only the person sees a secret, in Settings › Passwords and keys. Agents sign in with login_fill and login_otp, pay with card_fill (card_list lists the cards), and save and change logins with login_change.',
+        });
+      }
       if (byAgent(ctx) && !AGENT_OK.has(what)) return json(res, 403, { error: 'Only the person does that, in Settings › Passwords and keys. Agents save and change logins with login_change.' });
       const body = await readBody(req, 45 * 1024 * 1024);
       // An agent adds; changing an item is login_change (which keeps the old values).

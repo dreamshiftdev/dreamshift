@@ -244,12 +244,12 @@ function noteLabel(ev: ItemEvent) {
   return { tone, label: clean({ labelKey: n.labelKey, vars: n.labelVars && Object.keys(n.labelVars).length ? n.labelVars : undefined, subs: partMap(n.labelSubs as Record<string, NotePart> | undefined), label: text || undefined, icon }) };
 }
 
-function noticePresentation(kind: string, text: string, label: ReturnType<typeof noteLabel>['label'], tone: Tone) {
+function noticePresentation(kind: string, text: string, label: ReturnType<typeof noteLabel>['label'], tone: Tone, action?: string) {
   const { labelKey, vars, subs } = label;
   const detail = kind === 'user' ? text.split('\n')[0].trim() : text.trim();
   const shown = labelKey ? fillNoteEnglish(labelKey, vars, subs) : detail;
   return {
-    summaryKey: infoSummary(kind, kind === 'user' ? shown : detail, { labelKey, tone }),
+    summaryKey: infoSummary(kind, kind === 'user' ? shown : detail, { labelKey, tone, action }),
     detail: shown !== detail && detail ? detail : undefined,
   };
 }
@@ -264,7 +264,8 @@ function actionOf(x: unknown): Action | undefined {
 }
 
 const AGENT_NOTE_PREFIX = /^\[A note from the agent of the task "([^"]+)"/;
-const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[Dreamshift: a scheduled run\b|\[Dreamshift care:|\[Dreamshift Inbox:|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
+// Messages from before the rename (#4736) open with "[Taskdesk".
+const AUTOMATION_PREFIX = /^(?:Scheduled run\b|\[Scheduled\b|\[(?:Dreamshift|Taskdesk)(?:: a scheduled run\b| care:| Inbox:)|Gate\b|Setup with |Inbox\b|Care repair\b|New items in your Inbox\b)/;
 
 /** Who made a user message: as stored, else from `by` and known legacy prompt prefixes. */
 export function originOf(ev: ItemEvent): Origin {
@@ -339,8 +340,9 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
     case 'status': {
       const n = noteLabel(ev);
       const text = str(ev.text) ?? '';
-      const presentation = noticePresentation('status', text, n.label, n.tone);
-      const action = actionOf(ev.action) ?? (presentation.summaryKey === 'Waiting for room' ? { key: 'prioritize' as const } : undefined);
+      const given = actionOf(ev.action);
+      const presentation = noticePresentation('status', text, n.label, n.tone, given?.key);
+      const action = given ?? (presentation.summaryKey === 'Waiting for room' ? { key: 'prioritize' as const } : undefined);
       return clean({ ...base(ev, 'notice', 'completed'), ...n.label, ...presentation, tone: n.tone, text, action });
     }
     case 'error': {
@@ -393,8 +395,9 @@ function itemOf(ev: ItemEvent, o: ToItemOptions): ChatItem | null {
       return request(ev, 'ask', rs, str(ev.question), str(ev.closed));
     }
     case 'done': {
-      const chosen = num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
-      return request(ev, 'done', chosen ? 'answered' : 'pending', str(ev.summary));
+      const closed = str(ev.closed);
+      const rs: RequestStatus = closed ? 'closed' : doneChosen(ev) ? 'answered' : 'pending';
+      return request(ev, 'done', rs, str(ev.summary), closed);
     }
     case 'stack': {
       const cards = Array.isArray(ev.cards) ? ev.cards.filter(isObj) : [];
@@ -452,6 +455,9 @@ export function editedFilesOf(ev: ItemEvent, item?: ChatItem | null): string[] {
   return [];
 }
 
+const doneChosen = (ev: ItemEvent) =>
+  num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
+
 /** Refine `requestStatus` on every `Request` item using the full event list and task state (matching web/dock.ts). */
 function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archived: boolean) {
   let lastClose = -1;
@@ -477,8 +483,7 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       if (ev.hidden) continue;
       if (movesOn(ev)) break;
       if (ev.kind === 'done') {
-        const chosen = num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
-        if (!chosen) openDone = i;
+        if (!doneChosen(ev) && !str(ev.closed)) openDone = i;
         break;
       }
     }
@@ -495,7 +500,8 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       else if (archived || (!ev.proposal && newestOpenAsk >= 0 && i !== newestOpenAsk)) rs = 'closed';
       else rs = 'pending';
     } else if (it.requestKind === 'done') {
-      if (it.requestStatus === 'answered') rs = 'answered';
+      if (str(ev.closed)) rs = 'closed';
+      else if (it.requestStatus === 'answered') rs = 'answered';
       else rs = i === openDone ? 'pending' : 'closed';
     } else if (it.requestKind === 'stack') {
       if (str(ev.closed)) rs = 'closed';
@@ -599,6 +605,10 @@ export function withItems<E extends object>(all: E[], o: WithItemsOptions = {}):
 export type FoldStubEvent = {
   id: string;
   at: number;
+  /** When its earliest and its latest step happened (a clock that went back can make them other than the first and the
+   *  last): a later change of an event in between that the client does not have is one of its steps. */
+  start: number;
+  end: number;
   kind: 'fold';
   foldId: string;
   ms: number | null;
@@ -627,9 +637,12 @@ export function foldEventsForWire<E extends object>(list: (E & { item?: ChatItem
       const files = new Set<string>();
       for (const i of x.rows) for (const f of rows[i].files ?? []) if (f) files.add(f);
       const firstId = str(firstEv.id) ?? String(x.rows[0]);
+      const times = x.rows.map((i) => num(evs[visibleIdx[i]].at) ?? 0);
       result.push({
         id: x.id,
         at: num(firstEv.at) ?? 0,
+        start: times.reduce((a, b) => Math.min(a, b)),
+        end: times.reduce((a, b) => Math.max(a, b)),
         kind: 'fold',
         foldId: firstId,
         ms: x.ms,

@@ -130,7 +130,7 @@ test('a PDF opens in the pdf.js viewer page; ?raw=1 is the file itself, without 
   assert.match(page.h.get('content-type') ?? '', /^text\/html/);
   assert.match(page.h.get('content-security-policy') ?? '', /sandbox allow-scripts/);
   const token = url.split('/')[2];
-  assert.ok(page.body.includes(`/local-browser/${token}/_taskdesk/pdfjs/`), 'the viewer loads pdf.js under the same token');
+  assert.ok(page.body.includes(`/local-browser/${token}/_dreamshift/pdfjs/`), 'the viewer loads pdf.js under the same token');
   const r = await get(`${url}?raw=1`);
   assert.equal(r.h.get('content-type'), 'application/pdf');
   assert.equal(r.h.get('content-security-policy'), null);
@@ -143,17 +143,19 @@ test('a PDF opens in the pdf.js viewer page; ?raw=1 is the file itself, without 
 
 test('pdf.js files are served under a known token only, and only the viewer’s own files', async () => {
   const token = pv.localBrowserUrlFor(task, 'site/doc.pdf').split('/')[2];
-  const lib = await get(`/local-browser/${token}/_taskdesk/pdfjs/build/pdf.min.mjs`);
+  const lib = await get(`/local-browser/${token}/_dreamshift/pdfjs/build/pdf.min.mjs`);
   assert.equal(lib.status, 200);
   assert.match(lib.h.get('content-type') ?? '', /^text\/javascript/);
   assert.equal(lib.h.get('access-control-allow-origin'), '*');
+  assert.equal((await get(`/local-browser/${token}/_dreamshift/pdfjs/build/pdf.worker.min.mjs`)).status, 200);
+  // The segment before the rename stays served until 2027-06-30 (localbrowser.ts): a viewer opened before an update.
   assert.equal((await get(`/local-browser/${token}/_taskdesk/pdfjs/build/pdf.worker.min.mjs`)).status, 200);
-  assert.equal((await get(`/local-browser/${token}/_taskdesk/pdfjs/package.json`)).status, 404);
-  assert.equal((await get(`/local-browser/${token}/_taskdesk/pdfjs/../../package.json`)).status, 404);
+  assert.equal((await get(`/local-browser/${token}/_dreamshift/pdfjs/package.json`)).status, 404);
+  assert.equal((await get(`/local-browser/${token}/_dreamshift/pdfjs/../../package.json`)).status, 404);
   for (const name of ['constructor', '__proto__', 'toString']) {
-    assert.equal((await get(`/local-browser/${token}/_taskdesk/${name}/x`)).status, 404, name);
+    assert.equal((await get(`/local-browser/${token}/_dreamshift/${name}/x`)).status, 404, name);
   }
-  assert.equal((await get(`/local-browser/AAAAAAAAAAAAAAAAAAAAAA/_taskdesk/pdfjs/build/pdf.min.mjs`)).status, 404);
+  assert.equal((await get(`/local-browser/AAAAAAAAAAAAAAAAAAAAAA/_dreamshift/pdfjs/build/pdf.min.mjs`)).status, 404);
 });
 
 test('the shim is one script that parses, and goes in whatever shape the page has', () => {
@@ -246,4 +248,47 @@ test('fileTarget: path, file:// and a bare absolute path are files; web and Drea
   assert.equal(fileTarget('http://localhost:5173'), undefined);
   assert.equal(fileTarget('https://host.example.com:8443'), undefined);
   assert.equal(fileTarget(undefined), undefined);
+});
+
+test('a Markdown file saved with a UTF-8 byte order mark shows its first heading as a heading, and as the title', async () => {
+  fs.writeFileSync(path.join(work, 'site/bom.md'), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('# Grüße\n\nText\n')]));
+  const { body } = await get(pv.localBrowserUrlFor(task, 'site/bom.md'));
+  assert.match(body, /<h1[^>]*>Grüße<\/h1>/);
+  assert.match(body, /<title>Grüße<\/title>/);
+  assert.doesNotMatch(body, /\uFEFF/);
+});
+
+test('a Markdown page is titled by its first heading, never by a # comment in a code block; without one, by its name', () => {
+  const title = (md: string) => /<title>([^<]*)<\/title>/.exec(pv.markdownPage('notes.md', md, ''))?.[1];
+  assert.equal(title('Intro.\n\n```python\n# load the data\nimport csv\n```\n\n# Sales report\n'), 'Sales report');
+  assert.equal(title('Sales report\n============\n'), 'Sales report');
+  assert.equal(title('## Steps\n\n```bash\n# install the tools\npnpm install\n```\n'), 'notes.md');
+});
+
+test('a UTF-16 text file reads as text, as a UTF-16 CSV does (what Windows PowerShell writes for >) (#4715)', async () => {
+  fs.writeFileSync(path.join(work, 'site/files.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Grüße aus Köln\r\n', 'utf16le')]));
+  const { body } = await get(pv.localBrowserUrlFor(task, 'site/files.txt'));
+  assert.match(body, /<pre>Grüße aus Köln\r?\n/);
+});
+
+test('unreadable parent folders or files report a permission error instead of "does not exist"', (t) => {
+  if (process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+    t.skip('chmod 000 does not trigger EACCES on Windows or as root');
+    return;
+  }
+  const privDir = path.join(work, 'private-dir');
+  const nestedFile = path.join(privDir, 'preview.html');
+  fs.mkdirSync(privDir, { recursive: true });
+  fs.writeFileSync(nestedFile, '<p>secret</p>');
+  const unreadableFile = path.join(work, 'site/unreadable.html');
+  fs.writeFileSync(unreadableFile, '<p>locked</p>');
+  try {
+    fs.chmodSync(privDir, 0o000);
+    assert.throws(() => pv.localBrowserUrlFor(task, nestedFile), /not readable by the Dreamshift service.*0700/);
+    fs.chmodSync(unreadableFile, 0o000);
+    assert.throws(() => pv.localBrowserUrlFor(task, unreadableFile), /not readable by the Dreamshift service.*chmod/);
+  } finally {
+    fs.chmodSync(privDir, 0o700);
+    fs.chmodSync(unreadableFile, 0o644);
+  }
 });

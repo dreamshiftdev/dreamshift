@@ -16,7 +16,8 @@ function viewOf(t, now = Date.now()) {
   if (!t.asking && (t.busy || t.status === 'working')) return 'working';
   if (t.remindAt && t.remindAt > now) return 'reminders';
   if (needsYou(t)) return 'input';
-  if (workflow && !(t.status === 'input' && t.pending === 'reply')) return 'workflows';
+  // A Bot that is not ended counts like a schedule even without routines (web/view.ts viewOf, rule 5).
+  if ((workflow || !!t.bot) && !(t.status === 'input' && t.pending === 'reply')) return 'workflows';
   return 'input';
 }
 
@@ -35,9 +36,14 @@ function needsPerson(t, person) {
 /** A teammate's task offered to the person, not taken yet (web/view.ts offeredTo): it waits for their Take it over. */
 const offeredTo = (t, person) => person !== null && person !== undefined && t.owner !== person && !!t.ownerOffer && t.ownerOffer.to === person && !t.ownerOffer.taken;
 
+/** A task the lists hide (server/store.ts isHiddenTask): the assistant's chat, the Inbox's sessions. The server counts one
+ *  only as a fixed Bot with a row (server/fixedbots.ts: it works or needs the person). Which Inbox session is the
+ *  manager is in the server's inbox.json, not in this list, so here a hidden task counts while it needs the person. */
+const hiddenTask = (t) => t.channel === 'whatsapp' || (t.channel === 'inbox' && !t.listed);
+
 /** The tasks of a server's list that need the person now (the server's own badge count, also the offers to them). */
 function needing(tasks, person, now = Date.now()) {
-  return (Array.isArray(tasks) ? tasks : []).filter((t) => t && typeof t.id === 'string' && (offeredTo(t, person) || (viewOf(t, now) === 'input' && !quietAway(t) && needsPerson(t, person))));
+  return (Array.isArray(tasks) ? tasks : []).filter((t) => t && typeof t.id === 'string' && (!hiddenTask(t) || needsYou(t)) && (offeredTo(t, person) || (viewOf(t, now) === 'input' && !quietAway(t) && needsPerson(t, person))));
 }
 
 /**
@@ -63,10 +69,11 @@ function notifyText(server, fresh, L = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) 
 }
 
 /**
- * One watcher: reads the list of `base` with `headers` through `fetchImpl` and reports {count, fresh} after each read
- * that worked. start/stop; nothing runs after stop. `person` comes from GET /api/me once.
+ * One watcher: reads the list of `base` with `headers` through `fetchImpl` and reports {count, fresh, seen} after each read
+ * that worked. start/stop; nothing runs after stop. `person` comes from GET /api/me once. `seen` (the last watcher's for this
+ * server) carries what it saw, so a watcher made again notifies what began to wait in between.
  */
-function createWatcher({ base, headers = {}, fetchImpl, onRead, log = () => {}, delay = nextDelay, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createWatcher({ base, headers = {}, seen: seenBefore = null, fetchImpl, onRead, log = () => {}, delay = nextDelay, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let timer = null;
   let stopped = false;
   let inFlight = false;
@@ -75,7 +82,7 @@ function createWatcher({ base, headers = {}, fetchImpl, onRead, log = () => {}, 
   let etag = '';
   let tasks = [];
   let person;
-  let seen = null;
+  let seen = seenBefore;
   const get = (p, extra = {}) => fetchImpl(`${base}${p}`, { headers: { 'x-taskdesk': '1', ...headers, ...extra }, cache: 'no-store', signal: AbortSignal.timeout(20_000) });
   async function read() {
     if (person === undefined) {
@@ -98,7 +105,7 @@ function createWatcher({ base, headers = {}, fetchImpl, onRead, log = () => {}, 
     const now = needing(tasks, person);
     const { fresh, ids } = freshOf(seen, now);
     seen = ids;
-    onRead({ count: now.length, fresh });
+    onRead({ count: now.length, fresh, seen });
   }
   async function tick() {
     timer = null;

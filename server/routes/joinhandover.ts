@@ -17,7 +17,7 @@ import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { cloudAccountUrl, isServer } from '../mode.ts';
 import { isMultiplayer } from '../people.ts';
-import { actingPerson, ctxPerson } from '../authz.ts';
+import { actingPerson, ctxPerson, isAdmin } from '../authz.ts';
 import { DATA_DIR, addEvent, broadcast, getEvents, getTask } from '../store.ts';
 import { activity } from '../activity.ts';
 import { adoptSettings, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
@@ -185,7 +185,7 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
   // The computer's answer to "How will you use Dreamshift?" is the Developer switch here too (when none is set yet).
   const dev = tourDeveloper(movedTour);
   if (dev !== undefined && typeof getSettings(person).features.developer !== 'boolean') saveSettings({ features: { ...getSettings(person).features, developer: dev } }, person);
-  if (fresh && toured) saveSettings({ onboardedAt: Date.now() }, person);
+  if (fresh && toured) saveSettings({ onboardedAt: Date.now(), brandRevealed: true }, person);
   saveStored(person, mergedItems(loadStored(person), b.items));
   moved.push(toured ? 'the welcome tour and the setup checklist' : 'the setup checklist');
   const input = kitImport(b);
@@ -235,7 +235,7 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     const card = !!(claudeEmail || github);
     const t = await startMovedSetup(ctx, {
       title: b.task.title,
-      lead: movedNote({ name: p?.name ?? userName(person), from: b.from, result: { moved, signIn, failed }, claudeReady, githubReady, security: sec.installed && !securityDone(sec), signInCard: card }),
+      lead: movedNote({ name: p?.name ?? userName(person), from: b.from, result: { moved, signIn, failed }, claudeReady, githubReady, security: isAdmin(ctx) && sec.installed && !securityDone(sec), signInCard: card }),
       copy: (id) => {
         for (const ev of events) {
           if (ev.kind === 'user') addEvent(id, { kind: 'user', text: ev.text, by: 'person', mode: 'continue', ...(person ? { person } : {}) });

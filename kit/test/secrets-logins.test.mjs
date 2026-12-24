@@ -114,6 +114,12 @@ test('checks: the built-in ones by prefix, and hasCheck says whether a Check can
   assert.equal(chk.hasCheck('example-h', 'missing'), false)
 })
 
+test('checks: an sk- key of another provider is never sent to OpenAI, an OpenAI key still is (#4728)', () => {
+  const what = v => chk.checkFor('x', 'y', v, {})?.what ?? null
+  assert.equal(what(`sk-${'0123456789abcdef'.repeat(2)}`), null, 'DeepSeek: sk- and 32 hex digits')
+  assert.equal(what('sk-proj-0123456789abcdefghijKLMN'), 'OpenAI')
+})
+
 test('verdict: what an answer says about a key, the same for the kit and the server', () => {
   const stripe = chk.checkFor('x', 'y', 'sk_test_abc', {})
   const resend = chk.checkFor('x', 'y', 're_abc', {})
@@ -121,6 +127,7 @@ test('verdict: what an answer says about a key, the same for the kit and the ser
   const v = (c, status, j = null) => chk.verdict(c, status, j)
   assert.deepEqual(v(stripe, 200), { ok: true, detail: 'Stripe accepted it' })
   assert.deepEqual(v(stripe, 401, { error: { message: 'Invalid API Key provided' } }), { ok: false, detail: 'Stripe refused it (401: Invalid API Key provided)' })
+  assert.deepEqual(v({ what: 'Hugging Face' }, 401, { error: 'Invalid credentials in Authorization header' }), { ok: false, detail: 'Hugging Face refused it (401: Invalid credentials in Authorization header)' })
   assert.equal(v(stripe, 403).ok, true, 'a restricted Stripe key')
   assert.equal(v(resend, 401, { name: 'restricted_api_key', message: 'This API key is restricted to only send emails' }).ok, true)
   assert.equal(v(resend, 401, { message: 'API key is invalid' }).ok, false)
@@ -148,6 +155,28 @@ test('login state: a failed renewal is kept on the login and shown until it work
   const ok = async u => (String(u).includes('/token') ? new Response(JSON.stringify({ access_token: 'AT2', expires_in: 3600 }), { status: 200 }) : new Response('{}', { status: 404 }))
   assert.equal(await gw.accessToken(store, 'svc', { url }, { f: ok }), 'AT2')
   assert.equal(store.logins().svc.error, undefined, 'a working renewal clears it')
+})
+
+test('login state: a provider blip is tried again and never marks the login broken', async () => {
+  const dir = fs.mkdtempSync(path.join(root, 'p-'))
+  fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ 'taskdesk': {} }))
+  const store = gw.storeAt(dir, 'kim')
+  const url = 'https://mcp.example.com/mcp'
+  store.saveLogin('svc', { serverUrl: url, tokenEndpoint: 'https://mcp.example.com/token', clientId: 'cid', accessToken: 'AT', refreshToken: 'RT', expiresAt: Date.now() - 1000 })
+  const slept = []
+  const sleep = async ms => void slept.push(ms)
+  let calls = 0
+  const blip = async () => (++calls === 1 ? new Response(JSON.stringify({ error: 'internal_failure' }), { status: 500 }) : new Response(JSON.stringify({ access_token: 'AT2', expires_in: 3600 }), { status: 200 }))
+  assert.equal(await gw.accessToken(store, 'svc', { url }, { f: blip, sleep }), 'AT2')
+  assert.equal(calls, 2)
+  assert.deepEqual(slept, [500])
+  store.saveLogin('svc', { ...store.logins().svc, expiresAt: Date.now() - 1000 })
+  calls = 0
+  const down = async () => (calls++, new Response(JSON.stringify({ error: 'temporarily_unavailable' }), { status: 503 }))
+  await assert.rejects(gw.accessToken(store, 'svc', { url }, { f: down, sleep }), /could not be renewed just now \(token endpoint 503 temporarily_unavailable\): the provider had a temporary problem/)
+  assert.equal(calls, 3, 'three tries')
+  assert.equal(store.logins().svc.error, undefined, 'not marked broken')
+  assert.equal(gw.loginState(store.logins().svc), 'ok')
 })
 
 test('a sign-in made at another address under the same name is none: never sent, never renewed there, shown as needs-login', async () => {

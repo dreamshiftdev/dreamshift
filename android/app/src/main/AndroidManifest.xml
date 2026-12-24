@@ -35,16 +35,16 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
-        android:name=".TaskdeskApp"
+        android:name=".DreamshiftApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_dreamshift"
+        android:roundIcon="@mipmap/ic_launcher_dreamshift"
         android:label="Dreamshift"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Taskdesk"
+        android:theme="@style/Theme.Dreamshift"
         tools:targetApi="35">
 
         <activity
@@ -52,10 +52,6 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- Each link below also under the new name, dreamshift:// (DeepLink.kt makes it taskdesk:// for the handlers). The
                  data elements of one filter combine as every scheme with every host, so with one host per filter the second
                  scheme adds exactly dreamshift://<that host> and nothing else. -->
@@ -67,7 +63,7 @@
                 <data android:scheme="taskdesk" android:host="pair" />
                 <data android:scheme="dreamshift" />
             </intent-filter>
-            <!-- An invite link of the Dreamshift network (Settings › Environments › Dreamshift network › Add a phone, docs/mesh.md). -->
+            <!-- An invite link of the Dreamshift network (Settings › Environments › Add › Add phone, docs/mesh.md). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -112,12 +108,41 @@
             </intent-filter>
         </activity>
 
+        <!-- v0.6.0 switchable launcher aliases (BrandReveal.kt): dev.dreamshift.mobile is a fresh Dreamshift Play app,
+             so .LauncherDreamshift is enabled by default; .LauncherTaskdesk remains available for reveal testing. -->
+        <activity-alias
+            android:name=".LauncherTaskdesk"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:label="Taskdesk"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherDreamshift"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_dreamshift"
+            android:roundIcon="@mipmap/ic_launcher_dreamshift"
+            android:label="Dreamshift"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Verification codes: an otpauth:// link (a site's QR code, a tapped link) to keep in a vault (docs/passwords.md). -->
         <activity
             android:name=".autofill.AddCodeActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:theme="@style/Theme.Taskdesk">
+            android:theme="@style/Theme.Dreamshift">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -142,7 +167,7 @@
         <service
             android:name=".autofill.TaskdeskCredentials"
             android:label="Dreamshift"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_dreamshift"
             android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
             android:exported="true"
             tools:targetApi="34">
@@ -174,14 +199,14 @@
             android:windowSoftInputMode="adjustResize" />
 
         <service
-            android:name=".push.TaskdeskMessaging"
+            android:name=".push.DreamshiftMessaging"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
 
-        <!-- Firebase starts only when the build has its values (TaskdeskApp), never from a google-services.json. -->
+        <!-- Firebase starts only when the build has its values (DreamshiftApp), never from a google-services.json. -->
         <provider
             android:name="com.google.firebase.provider.FirebaseInitProvider"
             android:authorities="${applicationId}.firebaseinitprovider"
