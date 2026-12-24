@@ -825,7 +825,8 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   const tail = keepTail ? s.messages.slice(last) : [];
   const text = asText(head, Math.floor(window * 0.5 * 4));
   const focus = instructions.trim() ? `Focus on: ${instructions.trim()}\n\n` : '';
-  const ans = await complete({ ...o, maxTokens: 4000 }, [
+  // No output limit of its own: a reasoning model's thinking counts against it and can leave no room for the summary.
+  const ans = await complete(o, [
     { role: 'system', content: SUMMARY_SYSTEM },
     { role: 'user', content: `The conversation so far:\n\n${text}\n\n${focus}Write the summary now.` },
   ], []);
@@ -969,7 +970,11 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
         else if (ext.has(name)) result = await orAbort(ext.get(name)!.call(args), o.signal, stopped);
         else result = { text: `There is no tool "${name}". Use one of: ${[...builtinNames, ...ext.keys()].join(', ')}.`, isError: true };
       } catch (e) {
-        if (!started) o.onTool?.(c.id, display, args);
+        if (!started) {
+          // Strict servers (vLLM, llama.cpp) parse the arguments of earlier calls again: broken ones would fail every later request.
+          c.function.arguments = '{}';
+          o.onTool?.(c.id, display, args);
+        }
         result = { text: e instanceof SyntaxError ? `The arguments are not valid JSON (${e.message}). Call the tool again with a JSON object.` : `Error: ${(e as Error).message}`, isError: true };
       }
       o.onTool?.(c.id, display, args, result);

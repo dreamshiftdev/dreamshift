@@ -95,6 +95,11 @@ test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
   assert.equal(s.isAutoAddress('no_reply@example.com'), true)
 })
 
+test('isAutoAddress: only the part before the @ counts (#6221)', () => {
+  assert.equal(s.isAutoAddress('jane@city-alert.example'), false)
+  assert.equal(s.isAutoAddress('alerts@city.example'), true)
+})
+
 test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Hi</p>') } }, { mimeType: 'text/plain', body: { data: enc('Hi plain') } }] }), 'Hi plain')
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
@@ -1493,7 +1498,12 @@ test('Gmail uses the outer message body even when an attached message is listed 
     mimeType: 'message/rfc822',
     filename: 'original.eml',
     body: { attachmentId: 'attached-message' },
-    parts: [part('text/plain', 'The attached message'), part('text/html', '<p>The attached message</p>')],
+    parts: [
+      part('text/plain', 'The attached message'),
+      part('text/html', '<p>The attached message <img src="cid:inner-logo"></p>'),
+      { mimeType: 'application/pdf', filename: 'inner.pdf', body: { attachmentId: 'inner-pdf', size: 120 } },
+      { mimeType: 'image/png', headers: [{ name: 'Content-ID', value: '<inner-logo>' }], body: { attachmentId: 'inner-img', size: 80 } },
+    ],
   }
   const html = '<p>Please read the attachment.</p>'
   const payload = { mimeType: 'multipart/mixed', parts: [attachment, part('text/html', html)] }

@@ -5,7 +5,7 @@ import { DrawerHead, FrameNav, SideBrand, SideNewChat, SideViews } from "./SideC
 import { BotDetails, BotTopBento, type BentoViewKind } from "./BotDetails.tsx";
 import type { AskGoal } from "./BotGoal.tsx";
 import { expression } from "./botface.ts";
-import { ariaKeys, keyText, isPanelKey, modKey, onlyModKey } from "./keys.ts";
+import { ariaKeys, keyText, isPanelKey, modKey, numberKey, onlyModKey } from "./keys.ts";
 import { buildBotSidebar, isModHoldEnd, isModHoldKey, jumpDigit, jumpIndexMap, jumpLabel, MOD_HOLD_DELAY_MS, type BotFolderNode } from "./sidejump.ts";
 import { environmentsAction } from "./envaction.ts";
 import { setCustomKeys, type KeyAction } from "./keymap.ts";
@@ -65,7 +65,7 @@ import { ROW_WORD_TEXT, nextRunOf, rowKind, rowMark, rowMarkText, rowWord } from
 import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { AwakeStep } from "./AwakeStep.tsx";
-import { agoText, dayMonth } from "./ago.ts";
+import { agoText } from "./ago.ts";
 import { ServerSecurity } from "./ServerSecurity.tsx";
 import { StartAtSignIn } from "./StartAtSignIn.tsx";
 import { splitIssueKey } from "./issuekey.ts";
@@ -83,7 +83,7 @@ import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNe
 import { abortStaleReads, NO_ANSWER_EVENT, nowLine, setViewOnly } from "./api.ts";
 import { check as checkProbe, CHECK_MS as PROBE_CHECK_MS, fresh as freshProbe, pinged, received as receivedProbe } from "./liveprobe.ts";
 import { remindAtOf, whenText } from "./when.ts";
-import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewFor, viewOf, type View } from "./view.ts";
+import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, scheduledTasks, viewFor, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane } from "./TerminalLazy.tsx";
 import type { TermSpec } from "./Terminal.tsx";
@@ -150,7 +150,7 @@ import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
-import { boldRow, isUnread, newsAt } from "./unread.ts";
+import { isUnread, newsAt } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize, sidebarEntries, sidebarOf, updateProject, withGroupProjects } from "./sidesort.ts";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, inboxOpensChannels, useInbox } from "./InboxPage.tsx";
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
@@ -173,7 +173,7 @@ import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover, NewFolderButton } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
-import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
+import { LIST_PAGES, chatOnScreen, parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { useCatalogPage } from "./catalogstore.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
@@ -308,9 +308,8 @@ const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
     { id: "reminders", label: "Later", key: "R", icon: "clock" }, // i18n-ignore
     { id: "workflows", label: "Scheduled", key: "F", icon: "repeat" }, // i18n-ignore
   ];
-/** Views with a page of their own on a wide screen (web/TaskPages.tsx), and the pages that list tasks or to-dos. */
+/** Views with a page of their own on a wide screen (web/TaskPages.tsx); the pages that list tasks or to-dos are LIST_PAGES (web/route.ts). */
 const VIEW_PAGE: Partial<Record<View, "later" | "workflows">> = { reminders: "later", workflows: "workflows" };
-const LIST_PAGES = new Set<string>(["todos", "later", "workflows", "inbox", "project"]);
 const TAB_NAME = Object.fromEntries(TABS.map((t) => [t.id, t.label])) as Record<
   View,
   string
@@ -342,8 +341,6 @@ const archivedTime = (t: Task) => t.archivedAt ?? t.updatedAt;
 
 /** How many tasks from the top of the open list load before they are opened. */
 const PREFETCH_TOP = 8;
-const nextRun = (t: Task) => nextRunOf(t);
-/** Whether a media query matches, following changes (window size, a mouse attached). */
 /** The right panel's tools: icon and name (RightPanel.tsx; the name goes through tr() where shown). */
 const TOOL_LOOK: Record<Tool, { label: string; icon: ReactNode }> = {
   "local-browser": { label: "Local browser", icon: <I.artifact /> }, // i18n-ignore: translated where shown
@@ -2893,8 +2890,10 @@ export function App() {
         setReconnect(null);
         setViewOnly(false);
         document.body.classList.remove("view-only");
-        // Changes made while the connection was down (a restart) sent no live message: read the Inbox again.
+        // Changes made while the connection was down (a restart) sent no live message: read the Inbox and the to-dos
+        // again. A tick whose save failed meanwhile would stay on screen as done.
         window.dispatchEvent(new Event(INBOX_EVENT));
+        window.dispatchEvent(new Event(TODOS_EVENT));
         // The same for everything read once at start (settings, feature switches, keys): a start or reload while the
         // service restarted (a deploy) left them at their defaults until the app restarted.
         window.dispatchEvent(new Event(SETTINGS_EVENT));
@@ -3173,7 +3172,7 @@ export function App() {
     for (const v of Object.keys(out) as View[]) out[v].sort(sort);
     out.archived.sort((a, b) => archivedTime(b) - archivedTime(a));
     out.reminders.sort((a, b) => (a.remindAt ?? 0) - (b.remindAt ?? 0));
-    out.workflows.sort((a, b) => (nextRun(a) ?? 0) - (nextRun(b) ?? 0));
+    out.workflows.sort((a, b) => (nextRunOf(a) ?? 0) - (nextRunOf(b) ?? 0));
     // Priority tasks (web/priority.ts) are pinned at the top of every list.
     out.input = rankFirst(out.input); // smart order (server/rank.ts), quiet
     for (const v of Object.keys(out) as View[]) out[v] = priorityFirst(out[v], now);
@@ -3678,9 +3677,9 @@ export function App() {
   const lastIndex = useRef(0);
   // Where a task the person just decided on stood in the list (web/inbox.ts stepFromLeft): J/K go on from there.
   const leftAt = useRef(-1);
-  // The Workflows page (wide screen): every task with a workflow, also while it runs or needs the person (no Bots).
+  // The Workflows page (wide screen): every task with a workflow, also while it runs, needs the person or waits in Later (no Bots).
   const flowTasks = useMemo(
-    () => [...byTab.workflows, ...byTab.input, ...byTab.working, ...filterTasks(tasks, who).filter((t) => t.quiet && t.status !== "archived")].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i),
+    () => scheduledTasks(byTab, filterTasks(tasks, who).filter((t) => t.quiet && t.status !== "archived")),
     [byTab, tasks, who], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // The sidebar groups its rows by the person's groups (Personal and the companies): a Bot by its company, any other
@@ -7167,7 +7166,10 @@ export function App() {
       // After a click outside the box they are shortcuts again.
       // The side chat in the side panel has the input: the task keys act on it (`kt`), never on the main chat behind it.
       const sideKeys = sideOwns() && !!sideChatRef.current;
-      const kt = sideKeys ? sideChatRef.current : task;
+      // The chat the person sees: To-dos, Later, Scheduled and the other pages cover it, and so does New chat. The keys that
+      // change a chat (E, X, H, I …) act on this one, never on the chat still selected behind the page.
+      const seen = chatOnScreen(routeRef.current.page, creating) ? task : null;
+      const kt = sideKeys ? sideChatRef.current : seen;
       if (composingNow() && !leftComposer.current && !sideKeys) {
         if (e.key.length === 1 || e.key === 'Enter') composerRef.current?.focus();
         return;
@@ -7258,13 +7260,13 @@ export function App() {
       else if (sk === "E" && task?.bot && !task.channel) act(() => openWork("backlog", true));
       else if (sk === "W" && !server) act(toggleAwake);
       else if (sk === "P" && placesShown) act(() => (task?.incognito ? flash(tr("An incognito chat stays in its box on this server.")) : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
-      else if (sk === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
+      else if (sk === "R" && seen) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
       else if (sk === "K" && kt) act(() => void toggleContext(kt));
       else if (sk === "X" && kt) act(() => void setPriority(kt, !isPriority(kt)));
-      else if (sk === "L" && task && mp) act(() => (handoverShown(task, myId()) ? window.dispatchEvent(new Event(HANDOVER_EVENT)) : flash(task.bot ? tr("Hand a Bot over in its Bot settings (⇧G).") : tr("Only the owner can hand this chat over."))));
+      else if (sk === "L" && seen && mp) act(() => (handoverShown(seen, myId()) ? window.dispatchEvent(new Event(HANDOVER_EVENT)) : flash(seen.bot ? tr("Hand a Bot over in its Bot settings (⇧G).") : tr("Only the owner can hand this chat over."))));
       else if (sk === "C" && kt) act(() => void compactTask(kt));
-      else if (sk === "F" && task?.workflow?.jobs.length && isMine(task)) act(() => runNextNow(task));
-      else if (sk === "Z" && task?.workflow?.jobs.length && isMine(task)) act(() => toggleAllJobs(task));
+      else if (sk === "F" && seen?.workflow?.jobs.length && isMine(seen)) act(() => runNextNow(seen));
+      else if (sk === "Z" && seen?.workflow?.jobs.length && isMine(seen)) act(() => toggleAllJobs(seen));
       // ⇧B closes the browser when it shows, gives its tab the focus when it is open behind another tab, else opens it.
       else if (sk === "B" && browserOpen && browserDockMode && !browserDocked && task && !creating) act(() => openTool("browser"));
       else if (sk === "B" && browserOpen) act(() => setBrowserOpen(null));
@@ -7284,17 +7286,17 @@ export function App() {
       else if ((k === "r" || e.key === "Enter") && sideKeys) act(openSideComposer);
       else if ((k === "r" || e.key === "Enter") && task && !LIST_PAGES.has(routeRef.current.page)) act(openComposer);
       else if (k === "e" && sideKeys && kt) act(() => archiveSideChat(kt));
-      else if (k === "e") act(() => void archive());
+      else if (k === "e" && seen) act(() => void archive());
       else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
       else if (k === "z") act(() => void undo());
       else if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && sideTabs.length) act(() => stepSideChat(e.key === "ArrowLeft" ? -1 : 1));
       else if (k === "n" && mainTask && !creating) act(() => void newSideChat());
       else if (e.key === "ArrowRight" && toastRef.current?.next && !document.querySelector(".stack-card")?.getClientRects().length) act(toastNext);
-      else if (k === "h" && task && task.status !== "archived" && !sideKeys)
-        act(() => !denied(task, "remind") && setRemind(true));
+      else if (k === "h" && seen && seen.status !== "archived" && !sideKeys)
+        act(() => !denied(seen, "remind") && setRemind(true));
       else if (sk === "O" && mp) act(toggleOnlyMine);
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
-      else if (k === "i" && task && task.status !== "archived" && !task.channel && !sideKeys) act(() => void setPinned(task, !isPinned(task, pinWho())));
+      else if (k === "i" && seen && seen.status !== "archived" && !seen.channel && !sideKeys) act(() => void setPinned(seen, !isPinned(seen, pinWho())));
       else if (k === "x" && kt && canStop(kt))
         act(() => void stopTask(kt));
       else if (k === "x" && kt && canResume(kt))
@@ -7311,7 +7313,7 @@ export function App() {
       else if (e.key === "+" && task && !creating) act(openLauncher);
       else if (e.key === "-" && panelActiveRef.current) act(closeActiveTab);
       else if (e.key === "?") act(() => setSettings("keybindings"));
-      else if (/^[1-9]$/.test(e.key) && task) act(() => window.dispatchEvent(new CustomEvent(DOCK_KEY, { detail: Number(e.key) }))); // the open card (Dock.tsx)
+      else if (numberKey(e) && task) act(() => window.dispatchEvent(new CustomEvent(DOCK_KEY, { detail: numberKey(e) }))); // the open card (Dock.tsx)
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
