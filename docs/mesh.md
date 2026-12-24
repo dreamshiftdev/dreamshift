@@ -136,12 +136,12 @@ the window waited 50 s of silence (its old rule, kept for a service that does no
    id), a voice recording's `voice:<recording id>`, a reply keeps its key while it has no answer (10 min, so the
    person's "send again" of the same text is the same request), every other send gets a new key. The phone listener
    (`server/idempotency.ts`, in `server/mobile.ts`) keeps the answer of each keyed send per person, method, path and
-   key for 15 minutes and answers a repeat with it (`Idempotent-Replay: true`), also when the phone left before the
-   answer came; a repeat that comes while the first still runs waits for it, and of several waiting repeats of a first
+   key for 15 minutes (a reply it took: for the 24 hours the outbox may send it again) and answers a repeat with it
+   (`Idempotent-Replay: true`), also when the phone left before the answer came; a repeat that comes while the first still runs waits for it, and of several waiting repeats of a first
    that kept nothing only one runs. Only answers that would be the same again are kept (2xx, and 4xx but 408, 409 and
    429; never 5xx or a send whose handler threw), at most 2000 of them and 32 MB. The body's hash is kept too: the
-   same key with another body gets 422. After the 15 minutes a repeat runs again: a new chat is still the same chat
-   (its id), a voice recording from the outbox is saved a second time (an unused copy). Its answers say `X-Taskdesk-Idempotent: 1`, so an
+   same key with another body gets 422 (within the 15 minutes). After that time a repeat runs again: a new chat is
+   still the same chat (its id), a voice recording from the outbox is saved a second time (an unused copy). Its answers say `X-Taskdesk-Idempotent: 1`, so an
    app knows it may send a lost send again (an older server: only sends with the app's own key, whose route dedups by
    id anyway: `POST /api/tasks` with the same id and prompt answers the same chat).
 4. **Calm errors, only after the budget.** "Dreamshift is not reachable right now. Check your phone's connection.", with the detail in the error log. A list load that waited its whole budget makes the app view
@@ -182,8 +182,9 @@ Android `OutboxRules.kt`; all three run every case):
 - **Never twice.** Before it goes out again, the task's chat is loaded after the connection came back, and a copy
   settles it: a message of mine (the same `person` in a team task) with the same text, newer than the newest event the
   chat had when it was sent (`after`, the service's clock); each copy settles one message, oldest first. The request
-  goes with its own key, so within the service's 15 minutes (rule 3) a send that did arrive is answered from the
-  service's memory and not run again; after that the copy in the chat is what keeps it from running twice.
+  goes with its own key, and the service remembers a reply it took for as long as the outbox may send it (rule 3), so
+  a send that did arrive is answered from its memory and not run again, also when a long chat's loaded page no longer
+  shows the copy. After a restart of the service the copy in the chat is what keeps it from running twice.
 - **Once per connection.** It goes by itself when it is "Not sent", the connection is open, the chat was loaded since
   and no try of it ran on this connection (it failed on it, or an automatic try ran): it waits for the next reconnect,
   so it never loops. A message older than a day (`AUTO_RESEND_MS`) waits for the person's Retry. While it waits the

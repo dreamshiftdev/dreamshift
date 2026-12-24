@@ -4,10 +4,11 @@
 // repeat gets that answer instead of doing the thing a second time (a second task, the reply twice). A repeat that comes
 // while the first still runs waits for it.
 //
-// Kept in memory only: a repeat comes within seconds or minutes, and a restart between the two is rare; a new task's
-// own id (routes/tasks.ts, "the same id again is the same request") still covers that case for new tasks.
+// Kept in memory only: a restart between a send and its repeat is rare; a new task's own id
+// (routes/tasks.ts, "the same id again is the same request") still covers that case for new tasks.
 import crypto from 'node:crypto';
 import type http from 'node:http';
+import { AUTO_RESEND_MS } from '../web/outbox.ts';
 
 /** Set on every answer of the phone listener: this server dedups sends with an Idempotency-Key. */
 export const IDEMPOTENT_SERVER_HEADER = 'x-taskdesk-idempotent';
@@ -20,6 +21,9 @@ export const IDEMPOTENCY_HEADER = 'idempotency-key';
  * unused copy: only the id the app got is sent with the message).
  */
 export const KEEP_MS = 15 * 60_000;
+/** A reply that was taken is kept as long as an app's outbox may send it again by itself (web/outbox.ts): the chat
+ *  page a phone loads after a long turn may no longer show the copy that would settle it. */
+const REPLY_PATH = /^\/api\/tasks\/[^/]+\/reply$/;
 /** At most this many answers are kept (the oldest go first)… */
 export const MAX_KEPT = 2000;
 /** …and at most this many bytes of them. */
@@ -30,7 +34,7 @@ export const MAX_BODY = 512 * 1024;
 const END_GRACE_MS = 120_000;
 
 type Answer = { status: number; headers: Record<string, string>; body: Buffer };
-type Entry = { at: number; answer?: Answer; body?: string; waiting: Promise<Answer | null> };
+type Entry = { at: number; keep: number; answer?: Answer; body?: string; waiting: Promise<Answer | null> };
 
 const kept = new Map<string, Entry>();
 let bytes = 0;
@@ -59,10 +63,8 @@ function drop(id: string) {
 
 function sweep(now: number) {
   for (const [k, e] of kept) {
-    // Map keeps insertion order: the oldest come first. A running first request is never dropped here.
-    if (now - e.at < KEEP_MS && kept.size <= MAX_KEPT && bytes <= MAX_BYTES) break;
-    if (!e.answer) continue;
-    drop(k);
+    // Map keeps insertion order: the oldest go first when over a limit. A running first request is never dropped here.
+    if (e.answer && (now - e.at >= e.keep || kept.size > MAX_KEPT || bytes > MAX_BYTES)) drop(k);
   }
 }
 
@@ -125,7 +127,7 @@ export async function idempotent(who: string, req: http.IncomingMessage, res: ht
   for (;;) {
     const have = kept.get(id);
     if (!have) break;
-    if (have.answer && now - have.at >= KEEP_MS) {
+    if (have.answer && now - have.at >= have.keep) {
       drop(id);
       break;
     }
@@ -136,7 +138,8 @@ export async function idempotent(who: string, req: http.IncomingMessage, res: ht
     // A repeat runs no handler: read its body to compare it.
     req.resume?.();
     const body = await digestOf(req, 30_000);
-    if (have.body && body && body !== have.body) {
+    // A late repeat is the outbox's: its key names one message, and an app that restarted may encode it otherwise.
+    if (now - have.at < KEEP_MS && have.body && body && body !== have.body) {
       res.writeHead(422, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: 'This Idempotency-Key was used for another request.' }));
       return;
@@ -144,7 +147,7 @@ export async function idempotent(who: string, req: http.IncomingMessage, res: ht
     return replay(res, have.answer);
   }
   let done: (a: Answer | null) => void = () => {};
-  const entry: Entry = { at: now, waiting: new Promise((r) => (done = r)) };
+  const entry: Entry = { at: now, keep: KEEP_MS, waiting: new Promise((r) => (done = r)) };
   kept.set(id, entry);
   const answer = capture(res);
   let a: Answer | null = null;
@@ -160,6 +163,8 @@ export async function idempotent(who: string, req: http.IncomingMessage, res: ht
   if (a && keepable(a.status) && kept.get(id) === entry) {
     entry.body = await digestOf(req, 5_000);
     entry.answer = a;
+    // A refusal stays short: what it refused may be fine later.
+    if (a.status < 300 && REPLY_PATH.test((req.url ?? '').split('?')[0])) entry.keep = AUTO_RESEND_MS;
     bytes += a.body.length;
     sweep(Date.now());
   } else if (kept.get(id) === entry) {
