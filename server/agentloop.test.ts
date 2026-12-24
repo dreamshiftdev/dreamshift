@@ -613,6 +613,17 @@ test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CL
   assert.equal(loopInstructions(fs.mkdtempSync(path.join(dir, 'none-')), fs.mkdtempSync(path.join(dir, 'nohome-'))), '');
 });
 
+test('instructions: a project\'s .claude/CLAUDE.md loads, as in Claude Code, with its imports relative to it', () => {
+  const home = fs.mkdtempSync(path.join(dir, 'dot-home-'));
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.claude'));
+  fs.writeFileSync(path.join(repo, '.claude', 'style.md'), 'STYLE RULE');
+  fs.writeFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'DOT RULE\n@style.md\n');
+  const text = loopInstructions(repo, home);
+  assert.ok(text.includes('DOT RULE') && text.includes('STYLE RULE'));
+});
+
 test('instructions: @ imports as Claude Code reads them: inside a sentence too, never in code, relative to the file', () => {
   const home = fs.mkdtempSync(path.join(dir, 'imp-home-'));
   const repo = path.join(home, 'repo');

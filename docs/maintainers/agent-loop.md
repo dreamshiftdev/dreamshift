@@ -111,7 +111,7 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 ## Instructions files
 
 The system prompt ends with the instructions Claude Code would load (`loopInstructions` in `loopturn.ts`): the
-person's `~/.claude/CLAUDE.md`, then each `CLAUDE.md` and `AGENTS.md` from the repository root down to the task folder,
+person's `~/.claude/CLAUDE.md`, then each `CLAUDE.md`, `.claude/CLAUDE.md` and `AGENTS.md` from the repository root down to the task folder,
 with `@path` imports resolved as Claude Code reads them, by the rule `taskdesk doctor` counts them with
 (`importRefs` and `importTarget` in `kit/lib/claudeimports.mjs`): anywhere in the text, "See @README.md for …" too, relative to
 the file, `\ ` for a space; none in a code span, a fenced code block or quotes; four hops deep; a line that is only an

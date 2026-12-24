@@ -161,7 +161,7 @@ const capped = (file: string, text: string, max: number) =>
 
 /**
  * The instructions Claude Code would load for a session in `cwd`: the person's `~/.claude/CLAUDE.md`, then each
- * CLAUDE.md and AGENTS.md from the repository's root (the folder with .git, at most up to the home folder) down to
+ * CLAUDE.md, .claude/CLAUDE.md (Claude Code reads a project's instructions from either) and AGENTS.md from the repository's root (the folder with .git, at most up to the home folder) down to
  * `cwd`, with `@` imports, each part capped (INSTRUCTIONS_MAX). '' when there are none.
  */
 export function loopInstructions(cwd: string, home = os.homedir()): string {
@@ -180,7 +180,7 @@ export function loopInstructions(cwd: string, home = os.homedir()): string {
   }
   let left = INSTRUCTIONS_MAX.project;
   for (const d of dirs)
-    for (const name of ['CLAUDE.md', 'AGENTS.md']) {
+    for (const name of ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'AGENTS.md']) {
       const f = path.join(d, name);
       if (left <= 0 || !fs.existsSync(f)) continue;
       const text = withImports(f, home).trim();
