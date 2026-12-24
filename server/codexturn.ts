@@ -433,8 +433,9 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
   };
 
   let last = 0;
-  /** The next message; 'end' once the output ended, 'timeout' after `ms`, 'abort' on a stop before the turn started. */
-  const next = async (ms?: number): Promise<Rpc | 'end' | 'timeout' | 'abort'> => {
+  /** The next message; 'end' once the output ended, 'timeout' after `limit()` ms, 'abort' on a stop before the turn
+   *  started. The limit is asked again after every wake: a stop that comes during the wait sets one. */
+  const next = async (limit: () => number | undefined): Promise<Rpc | 'end' | 'timeout' | 'abort'> => {
     // The message handed out before this one is handled now (its events went out).
     if (last) state.lines = last;
     for (;;) {
@@ -446,6 +447,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
       }
       if (closed) return 'end';
       if (signal?.aborted && !state.started) return 'abort';
+      const ms = limit();
       let timer: NodeJS.Timeout | undefined;
       const timedOut = await new Promise<boolean>((resolve) => {
         wake = () => resolve(false);
@@ -484,7 +486,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
   const answer = async function* (id: number, ms: number, before: string): AsyncGenerator<CodexTurnEvent, Rpc> {
     const deadline = Date.now() + ms;
     for (;;) {
-      const m = await next(Math.max(1, deadline - Date.now()));
+      const m = await next(() => Math.max(1, deadline - Date.now()));
       if (m === 'abort') throw new Error('aborted');
       if (m === 'timeout') throw new AppServerUnavailable(`Codex app-server did not answer ${before} in time`);
       if (m === 'end') throw new AppServerUnavailable(spawnError ? `Codex app-server did not start: ${(spawnError as Error).message}` : `Codex app-server ended before ${before}: ${clipEnd(stderr.trim(), 500)}`);
@@ -622,7 +624,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
       if (signal?.aborted) onAbort();
       let stopAt = 0;
       while (!mapper.ended) {
-        const m = await next(interrupted ? Math.max(1, (stopAt ||= Date.now() + INTERRUPT_GRACE_MS) - Date.now()) : undefined);
+        const m = await next(() => (interrupted ? Math.max(1, (stopAt ||= Date.now() + INTERRUPT_GRACE_MS) - Date.now()) : undefined));
         if (m === 'timeout' || m === 'abort') break; // a stop the app-server did not finish in time
         if (m === 'end') {
           if (interrupted) break;

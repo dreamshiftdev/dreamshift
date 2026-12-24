@@ -178,6 +178,18 @@ test('appServerThread: Stop interrupts the turn and ends the process', async () 
   await until('the app-server ended after the stop', () => gone(f.spawned[0]), 5000);
 });
 
+test('appServerThread: Stop ends the process also when it hangs and never answers the interrupt', { timeout: 20_000 }, async () => {
+  const f = fake('interrupt');
+  const ac = new AbortController();
+  const { error } = await collect((await appServerThread(f.spawnChild, opts).runStreamed('sleep', { signal: ac.signal })).events, (e) => {
+    if (e.type !== 'item.started' || e.item.type !== 'command_execution') return;
+    f.spawned[0].stdin!.write = () => true; // it hears nothing any more
+    setTimeout(() => ac.abort(), 50); // while the turn waits for its next message
+  });
+  assert.match(String((error as Error)?.message), /aborted/);
+  await until('the app-server ended after the stop', () => gone(f.spawned[0]), 5000);
+});
+
 test('appServerThread: Stop before the turn started sends no turn', async () => {
   const f = fake('plain');
   const ac = new AbortController();
