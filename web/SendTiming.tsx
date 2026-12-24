@@ -12,6 +12,7 @@ import { I } from "./icons.tsx";
 import { t, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
+import { restoreMailDraft } from "./mailcompose.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
 import { attemptKey, cancelInFlight, endAttempt, isNetworkError, restoreOnScheduleUndo, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
@@ -76,7 +77,7 @@ const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math
 
 /** What the compose looked like at Send (the page's own state), so Undo puts it back exactly. */
 export type Snapshot = Record<string, unknown>;
-type SnapEntry = { item?: OutItem; snap?: Snapshot; kind: OutKind; thread?: string; source?: string; body: OutBody };
+type SnapEntry = { item?: OutItem; snap?: Snapshot; kind: OutKind; thread?: string; source?: string; body: OutBody; remind?: Remind };
 const snaps = new Map<string, SnapEntry>();
 /** POST /api/inbox/outbox requests still in flight, keyed by the send's idempotency key. */
 const inflight = new Map<string, Promise<unknown>>();
@@ -98,7 +99,7 @@ export const takeRestore = (thread: string) => {
 let openThread: ((id: string) => void) | null = null;
 
 /** The text of a cancelled or failed send back where it was written: its conversation's compose, or New mail. */
-function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "body" | "snap">) {
+function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "body" | "remind" | "snap">) {
   if (entry.kind === "reply" && entry.thread) {
     onRestoreThread?.(entry.thread);
     restores.set(entry.thread, { body: entry.body, snap: entry.snap });
@@ -106,8 +107,7 @@ function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "bo
     window.dispatchEvent(new CustomEvent(INBOX_RESTORE, { detail: entry.thread }));
     return;
   }
-  const b = entry.body;
-  const draft = entry.snap ?? { source: entry.source, to: b.to ?? "", cc: b.cc ?? "", bcc: b.bcc ?? "", subject: b.subject ?? "", text: b.text ?? "", extra: !!(b.cc || b.bcc) };
+  const draft = entry.snap ?? restoreMailDraft(entry);
   try {
     localStorage.setItem("inbox:compose", JSON.stringify(draft));
   } catch {}
@@ -115,7 +115,7 @@ function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "bo
 }
 
 function giveBack(item: OutItem) {
-  giveBackEntry({ kind: item.kind, thread: item.thread, source: item.source, body: item.body, snap: snaps.get(item.id)?.snap });
+  giveBackEntry({ ...item, snap: snaps.get(item.id)?.snap });
 }
 
 /** Undo of a send in its undo window: cancels the held send on the service, then restores the compose. Still in flight: cancelled by its key at once (`cancelInFlight`). */
@@ -150,7 +150,7 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
     ...(o.remind ? { remind: o.remind } : {}),
   };
   const key = o.key ?? (o.scope ? attemptKey(o.scope, request) : newKey());
-  const entry: SnapEntry = { snap: o.snapshot, kind: o.kind, thread: o.thread, source: o.source, body: o.body };
+  const entry: SnapEntry = { snap: o.snapshot, kind: o.kind, thread: o.thread, source: o.source, body: o.body, remind: request.remind };
   snaps.set(key, entry);
   let step: UndoStep | null = null;
   if (!o.sendAt) {

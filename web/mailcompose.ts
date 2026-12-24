@@ -1,7 +1,7 @@
 // New mail (C) in the Inbox, like Superhuman's compose (docs/inbox.md "New mail"): the rules behind MailCompose.tsx,
 // shared with the server's contacts route. Pure, tested (mailcompose.test.ts).
 import { parseAddrs, formatAddr, splitAddressList } from "./mailview.ts";
-import type { Remind } from "./sendlater.ts";
+import type { OutBody, Remind } from "./sendlater.ts";
 import { norm } from "./inboxsearch.ts";
 import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 
@@ -12,6 +12,12 @@ export type Contact = { name: string; email: string; n: number; at: number };
 export type MailDraft = { source: string | null; to: string; cc: string; bcc: string; subject: string; text: string; extra?: boolean; remind?: Remind | null };
 export const emptyDraft = (source: string | null = null): MailDraft => ({ source, to: "", cc: "", bcc: "", subject: "", text: "" });
 export const isBlank = (d: MailDraft) => !d.to.trim() && !d.cc.trim() && !d.bcc.trim() && !d.subject.trim() && !d.text.trim();
+
+/** Restore a new mail from the outbox when the browser no longer has its draft snapshot. */
+export function restoreMailDraft({ source, body, remind }: { source?: string; body: OutBody; remind?: Remind }): MailDraft {
+  const { to = "", cc = "", bcc = "", subject = "", text = "" } = body;
+  return { source: source ?? null, to, cc, bcc, subject, text, extra: !!(cc || bcc), ...(remind ? { remind } : {}) };
+}
 
 /** The reminder is part of the retry key. Restore it with the draft if the send response is lost. */
 export function composePayload(draft: MailDraft) {

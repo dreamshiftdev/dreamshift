@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { attemptKey, endAttempt } from "./sendlater.ts";
-import { composePayload, contactsOf, emailsIn, isBlank, emptyDraft, lastPart, matchContacts, pickInto, recipientsProblem, sendingSource } from "./mailcompose.ts";
+import { composePayload, contactsOf, emailsIn, isBlank, emptyDraft, lastPart, matchContacts, pickInto, recipientsProblem, restoreMailDraft, sendingSource } from "./mailcompose.ts";
 import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 
 const msg = (o: Partial<InboxThread["messages"][number]>) => ({ id: "m", from: "", at: 1, text: "x", ...o });
@@ -103,6 +103,15 @@ test("retrying a restored new mail keeps the same reminder and send key", () => 
     assert.equal(attemptKey(scope, { kind: "compose", source: "work", body: retry.body, remind: retry.remind ?? undefined }), key);
     assert.notEqual(attemptKey(scope, { kind: "compose", source: "work", body: retry.body }), key);
     endAttempt(scope);
+  }
+});
+
+test("editing scheduled new mail after reload keeps its saved follow-up", () => {
+  const body = { to: "recipient@example.com", subject: "Follow-up", text: "Hello" };
+  for (const remind of [{ after: 3 * 86_400_000 }, { at: 1_900_000_000_000 }, undefined]) {
+    const restored = restoreMailDraft({ source: "work", body, remind });
+    assert.equal(restored.source, "work");
+    assert.deepEqual(composePayload(restored).remind, remind);
   }
 });
 
