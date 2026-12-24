@@ -8,7 +8,8 @@
 import http from 'node:http';
 import { relayStatus } from './relaystatus.ts';
 
-const PATH = /^\/gateway(\/u\/([a-z0-9][a-z0-9-]{0,62})\/(?:connectors|mcp\/[a-z0-9][a-z0-9-]*)\/?)$/;
+// A connector imported from a computer keeps its name (brave_search, postgres.local; CONNECTOR_NAME in kit/lib/export.mjs).
+const PATH = /^\/gateway(\/u\/([a-z0-9][a-z0-9-]{0,62})\/(?:connectors|mcp\/[A-Za-z0-9][A-Za-z0-9._-]*)\/?)$/;
 export const DEFAULT_GATEWAY_PORT = 7391;
 
 /**
