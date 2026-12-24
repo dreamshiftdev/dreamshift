@@ -90,8 +90,11 @@ export function signInFrom(out: string, accept: (url: string) => boolean = () =>
   const url = urls[urls.length - 1];
   // "Enter this one-time code (expires in 15 minutes)\n   ABCD-12345", or GitHub's "one-time code: 1A2B-3C4D" before its
   // link: the newest code-like word after the first mention of a code (a warning about the code may follow it).
-  const from = text.search(/code/i);
-  const codes = from < 0 ? [] : [...text.slice(from).matchAll(/\b([A-Z0-9]{4,}(?:-[A-Z0-9]{4,})+)\b/g)];
+  // Strip URLs before looking for the one-time code so OAuth query parameters (such as response_type=code with a
+  // UUID client_id, state, or PKCE token) are never shown as a device code or overwrite a real one printed earlier.
+  const prose = text.replace(URL_RE, ' ');
+  const from = prose.search(/code/i);
+  const codes = from < 0 ? [] : [...prose.slice(from).matchAll(/\b([A-Z0-9]{4,}(?:-[A-Z0-9]{4,})+)\b/g)];
   const m = codes.length ? codes[codes.length - 1] : null;
   return m ? { url, code: m[1] } : { url };
 }

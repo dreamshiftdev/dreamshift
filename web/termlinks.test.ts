@@ -56,6 +56,23 @@ test('GitHub CLI device sign-in: the code comes before the link', () => {
   assert.deepEqual(signInFrom(gh), { url: 'https://github.com/login/device', code: '1A2B-3C4D' });
 });
 
+test('code-like tokens inside OAuth or device URLs are never picked as a one-time code', () => {
+  const oauth =
+    'Browser did not open? Visit https://claude.ai/oauth/authorize?code=true&client_id=9D1C250A-E61B-44D9-88ED-5944D1962F5E&response_type=code&state=ABCD-1234\r\n' +
+    'Paste code here if prompted >';
+  assert.deepEqual(signInFrom(oauth), {
+    url: 'https://claude.ai/oauth/authorize?code=true&client_id=9D1C250A-E61B-44D9-88ED-5944D1962F5E&response_type=code&state=ABCD-1234',
+  });
+
+  const device =
+    '! First copy your one-time code: 1A2B-3C4D\r\n' +
+    'Open https://login.example.com/device?session=9A8B-7C6D-5E4F\r\n';
+  assert.deepEqual(signInFrom(device), {
+    url: 'https://login.example.com/device?session=9A8B-7C6D-5E4F',
+    code: '1A2B-3C4D',
+  });
+});
+
 test('an installer is never the sign-in page: the echoed command and script links are left out', () => {
   // The app's terminal echoes the command first (server/terminal.ts); an old build offered this link as "Open sign-in page".
   const install = '\x1b[2m$ curl -fsSL https://claude.ai/install.sh | bash\x1b[0m\r\nSetting up Claude Code...\r\n';
