@@ -563,7 +563,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
           {(card.qa?.some((q) => !q.a) || askingCard(card)) && <div className="stack-banner asking" role="status">{tr("Waiting for the agent’s reply. You can decide the other cards now.")}</div>}
           {info && card.id !== info.card && <div className="stack-banner info">{info.text}</div>}
           {error && <div className="stack-banner error">{error}</div>}
-          <Md text={card.question} className="dock-q" card />
+          <Md text={card.question} className="dock-q" card heading />
           {(card.context || card.explain || !!card.risks?.length) && (
             <div className="dock-text dock-ctx">
               <Md text={cardText(card)} />

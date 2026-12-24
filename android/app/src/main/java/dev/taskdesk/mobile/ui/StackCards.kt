@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -440,7 +441,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
                 if (Stacks.asking(card)) Banner(tr("Waiting for the agent’s reply. You can decide the other cards now."), p.info.copy(alpha = 0.12f))
                 info?.let { (from, text) -> if (card.id != from) Banner(text, p.bubble) }
                 error?.let { Banner(it, p.danger.copy(alpha = 0.14f)) }
-                Markdown(card.question, card = true)
+                Markdown(card.question, Modifier.semantics(mergeDescendants = true) { heading() }, card = true)
                 stackCardText(card).takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
                 card.media?.takeIf { it.isNotEmpty() }?.let { MediaList(it, card.captions) }
                 card.links.orEmpty().forEach { l ->

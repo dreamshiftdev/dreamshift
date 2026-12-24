@@ -353,3 +353,15 @@ test('a bug-report offer card closes when superseded by a direct reply or a done
   const merge = ask('Merge with X?', { proposal: { kind: 'merge' } });
   assert.equal(dockOf([user('a'), merge, user('More work')], true).proposal?.id, merge.id);
 });
+
+test('the question of every open card is a heading, so a screen reader jumps straight to it (#6266)', () => {
+  const read = (name: string) => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
+  const cards = read('./Dock.tsx') + read('./Stack.tsx');
+  const questions = cards.match(/<\w+ [^<>]*className="dock-q"[^<>]*>/g) ?? [];
+  assert.equal(questions.length, cards.match(/\bdock-q\b/g)?.length);
+  for (const q of questions) assert.match(q, /\bheading\b/);
+  // The phones draw the same five questions; their code cannot run here, so the headings are counted.
+  const phones = { '../ios/Dreamshift/Dock.swift': 3, '../ios/Dreamshift/MultiAsk.swift': 1, '../ios/Dreamshift/Stack.swift': 1, '../android/app/src/main/java/dev/taskdesk/mobile/ui/Cards.kt': 4, '../android/app/src/main/java/dev/taskdesk/mobile/ui/StackCards.kt': 1 };
+  for (const [file, count] of Object.entries(phones)) assert.equal(read(file).match(/\.isHeader\b|\{ heading\(\) \}/g)?.length, count, file);
+  assert.match(read('./md.tsx'), /role=\{heading \? 'heading' : undefined\}/);
+});

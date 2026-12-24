@@ -214,7 +214,7 @@ struct DockAskCard: View {
             tag
             if !paged {
                 Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             }
             if let c = event.context, !c.isEmpty {
                 Markdown(text: c, card: true).font(.subheadline).foregroundStyle(Palette.inkMuted)
@@ -861,7 +861,7 @@ struct SuggestBar: View {
     @ViewBuilder private var proposalBody: some View {
         CardTag(icon: icon, text: tagText, tone: warns ? .warn : .info)
         Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         // Server Security's three choices (server/securityguard.ts proposeGuardMode) say what each one does, in full; a
         // bug offer, a handover and a warning say what it means in their first paragraph.
         // A teammate's held message: all of what they sent.
@@ -904,7 +904,7 @@ struct SuggestBar: View {
         let here = opts.firstIndex(where: { $0.reply == "together" }) ?? 1
         CardTag(icon: icon, text: tr("Suggested chat"), tone: .info)
         Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         if whole {
             Markdown(text: brief).font(.subheadline).foregroundStyle(Palette.ink)
             if let context = event.context {
