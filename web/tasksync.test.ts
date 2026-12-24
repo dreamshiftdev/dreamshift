@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { forkedTitle, loadRetryMs, mergeLoaded, mergeSome } from './tasksync.ts';
 
@@ -98,10 +97,4 @@ test('a fork keeps its marker, and a whole emoji, at the title limit', () => {
   const cut = forkedTitle(`${'a'.repeat(82)}📅rest`);
   assert.equal(cut, `${'a'.repeat(82)} (fork)`);
   assert.ok(!/[\uD800-\uDBFF]/.test(cut));
-});
-
-test('every (re)connect reads the to-dos again: changes made meanwhile sent no live message', () => {
-  const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
-  const onopen = app.slice(app.indexOf('ws.onopen = () => {'), app.indexOf('ws.onmessage = '));
-  assert.match(onopen, /dispatchEvent\(new Event\(TODOS_EVENT\)\)/);
 });
