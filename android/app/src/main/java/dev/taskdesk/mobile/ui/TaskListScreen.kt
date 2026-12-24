@@ -63,8 +63,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -254,10 +252,10 @@ fun TaskListScreen(
     /** A project heading's menu: its page, New task in it, edit and remove. */
     onOpenProject: ((String) -> Unit)? = null,
     onNewInProject: ((String) -> Unit)? = null,
-    onCreateProject: (suspend (name: String, cwd: String, instructions: String, icon: String?, color: String?) -> String?)? = null,
-    onEditProject: (suspend (id: String, cwd: String, instructions: String, icon: String?, color: String?) -> Unit)? = null,
-    onRemoveProject: (suspend (id: String) -> Unit)? = null,
-    folders: List<dev.taskdesk.mobile.api.Folder> = emptyList(),
+    /** Open a project dialog (ProjectDialogs, which MainActivity shows). */
+    onNewProject: (() -> Unit)? = null,
+    onEditProject: ((String) -> Unit)? = null,
+    onRemoveProject: ((String) -> Unit)? = null,
     /** The filter menu's Sort into: one list ("list") or by projects ("folders"), the person's own setting. */
     onSort: (String) -> Unit = {},
     /** The server browser's live view (the globe in the top bar); null: this server has none for me. */
@@ -271,7 +269,6 @@ fun TaskListScreen(
     onScheduleAction: ((String, String, Map<String, Any?>) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
-    val scope = rememberCoroutineScope()
     var editSchedule by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var deleteSchedule by remember { mutableStateOf<Pair<String, String>?>(null) }
     fun scheduledRunNow(taskId: String, jobId: String) {
@@ -291,9 +288,6 @@ fun TaskListScreen(
     var renameText by remember { mutableStateOf("") }
     var movingTask by remember { mutableStateOf<TaskItem?>(null) }
     var remindingTask by remember { mutableStateOf<TaskItem?>(null) }
-    var creatingProject by remember { mutableStateOf(false) }
-    var editingProject by remember { mutableStateOf<dev.taskdesk.mobile.Project?>(null) }
-    var removingProject by remember { mutableStateOf<dev.taskdesk.mobile.Project?>(null) }
 
     val closeSearch = { searching = false; query = "" }
     if (sub) androidx.activity.compose.BackHandler { closeSearch(); onSegment(Segment.ACTIVE) }
@@ -376,7 +370,7 @@ fun TaskListScreen(
                         whoShown = whoShown,
                         projects = projects,
                         onSort = onSort,
-                        onNewProject = if (!offline && onCreateProject != null) ({ creatingProject = true }) else null,
+                        onNewProject = onNewProject.takeIf { !offline },
                     )
                     if (onBrowser != null) IconButton(onClick = onBrowser) { Icon(Glyphs.Globe, tr("Server browser"), tint = p.inkMuted) }
                 },
@@ -614,8 +608,8 @@ fun TaskListScreen(
                                 onFold = { onFoldProject(pid) },
                                 onOpen = onOpenProject?.let { { it(pid) } },
                                 onNew = onNewInProject?.takeIf { !offline }?.let { { it(pid) } },
-                                onEdit = if (!offline && onEditProject != null && proj != null) ({ editingProject = proj }) else null,
-                                onRemove = if (!offline && onRemoveProject != null && proj != null) ({ removingProject = proj }) else null,
+                                onEdit = if (!offline && onEditProject != null && proj != null) ({ onEditProject(pid) }) else null,
+                                onRemove = if (!offline && onRemoveProject != null && proj != null) ({ onRemoveProject(pid) }) else null,
                             )
                         }
                         rowItems(ps.ids.mapNotNull { projectRowOf[it] })
@@ -749,47 +743,6 @@ fun TaskListScreen(
         )
     }
 
-    // Create / edit / remove project dialogs (projects.manage)
-    if (creatingProject && onCreateProject != null) {
-        ProjectEditDialog(
-            project = null,
-            folders = folders,
-            onDismiss = { creatingProject = false },
-            onSave = { name, cwd, instructions, icon, color ->
-                onCreateProject(name, cwd, instructions, icon, color)
-                creatingProject = false
-            },
-        )
-    }
-    editingProject?.let { proj ->
-        if (onEditProject != null) {
-            ProjectEditDialog(
-                project = proj,
-                folders = folders,
-                onDismiss = { editingProject = null },
-                onSave = { _, cwd, instructions, icon, color ->
-                    onEditProject(proj.id, cwd, instructions, icon, color)
-                    editingProject = null
-                },
-                onRemove = if (onRemoveProject != null) ({ editingProject = null; removingProject = proj }) else null,
-            )
-        }
-    }
-    removingProject?.let { proj ->
-        AlertDialog(
-            onDismissRequest = { removingProject = null },
-            title = { Text(tr("Remove project {name}", "name" to proj.name)) },
-            text = { Text(tr("Remove the project (its chats stay)")) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val target = proj
-                    removingProject = null
-                    scope.launch { runCatching { onRemoveProject?.invoke(target.id) } }
-                }) { Text(tr("Remove project"), color = p.danger) }
-            },
-            dismissButton = { TextButton(onClick = { removingProject = null }) { Text(tr("Cancel")) } },
-        )
-    }
     editSchedule?.let { (taskId, jobId, currentCron) ->
         RepeatPickerSheet(
             initial = dev.taskdesk.mobile.RepeatSchedule.fromCron(currentCron),

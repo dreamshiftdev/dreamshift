@@ -246,6 +246,9 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(newTask) { if (!newTask) newTaskProject = null }
                 var projectPage by rememberSaveable { mutableStateOf<String?>(null) }
                 val projectsInfo by store.projects.collectAsStateWithLifecycle()
+                // The project dialog the list opened (ProjectDialogs): "" = New project, else the project's id.
+                var projectForm by rememberSaveable { mutableStateOf<String?>(null) }
+                var removingProject by rememberSaveable { mutableStateOf<String?>(null) }
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a
                 // tablet: ui/Beside.kt), else full screen over the chat.
                 // Kept across folding and unfolding (the activity starts again), so the page stays open.
@@ -305,6 +308,7 @@ class MainActivity : ComponentActivity() {
                         if (!newTask) { store.loadNewTask(); newTaskProject = null; newTask = true }
                     },
                 )
+                if (pairing != null) ListProjectDialogs(projectForm, removingProject, projectsInfo?.projects.orEmpty(), onForm = { projectForm = it }, onRemoving = { removingProject = it })
                 // A wide window (a tablet, an opened foldable, a phone turned): rail, list and chat side by side (Wide.kt).
                 val frame = dev.taskdesk.mobile.ui.isWideWindow() && pairing != null
                 val fullWidthDefault by Wide.fullWidth(this@MainActivity).collectAsStateWithLifecycle()
@@ -423,6 +427,9 @@ class MainActivity : ComponentActivity() {
                         onOpen = { id -> newTask = false; if (pick != null) store.shareInto(id) else store.open(id) },
                         onNew = { if (pick != null) store.shareToNew() else { KeyHints.tapped(this@MainActivity, "new"); store.loadNewTask(); newTaskRepeat = false; newTask = true } },
                         onOpenProject = { pid -> newTask = false; store.open(null); projectPage = pid },
+                        onNewProject = { projectForm = "" },
+                        onEditProject = { pid -> projectForm = pid },
+                        onRemoveProject = { pid -> removingProject = pid },
                         onNewInProject = { pid -> store.loadNewTask(pid); newTaskProject = pid; newTaskRepeat = false; newTask = true },
                         onBrowser = if (pick == null && hasBrowser) ({ liveUrl = "" }) else null,
                         onNewScheduled = if (pick == null) ({ store.loadNewTask(); newTaskProject = null; newTaskRepeat = true; newTask = true }) else null,
@@ -830,7 +837,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (pairing != null) dev.taskdesk.mobile.ui.ApprovalPopup(store.vault)
-                    val editing = newTask || sharePick != null || bugSheetOpen || addAccount || accountSwitch != null || addingServer
+                    val editing = newTask || projectForm != null || sharePick != null || bugSheetOpen || addAccount || accountSwitch != null || addingServer
                     NotificationDestination(store, editing) { page ->
                         preview = null
                         liveUrl = null
@@ -840,6 +847,7 @@ class MainActivity : ComponentActivity() {
                         subpage.value = page?.takeIf { it == "vault" || it == "mac" }
                         settingsOver = false
                         newTask = false
+                        projectForm = null
                     }
                     // A priority task entered Needs you while its chat is not open: the banner at the top. Below it, a voice
                     // recording whose box no screen shows (another task, the list, New task closed): it goes on until the
@@ -881,6 +889,9 @@ class MainActivity : ComponentActivity() {
         onOpen: (String) -> Unit,
         onNew: () -> Unit,
         onOpenProject: (String) -> Unit,
+        onNewProject: () -> Unit,
+        onEditProject: (String) -> Unit,
+        onRemoveProject: (String) -> Unit,
         onNewInProject: (String) -> Unit,
         onBrowser: (() -> Unit)?,
         onNewScheduled: (() -> Unit)?,
@@ -909,7 +920,6 @@ class MainActivity : ComponentActivity() {
         val meshNoticeClosed by store.meshNoticeClosed.collectAsStateWithLifecycle()
         val sharedNoticeClosed by store.sharedNoticeClosed.collectAsStateWithLifecycle()
         val foldedProjects by store.foldedProjects.collectAsStateWithLifecycle()
-        val folders by store.folders.collectAsStateWithLifecycle()
         // Until the app knows who it acts as (GET /api/me, else who it was when the list was saved) the Mine filter
         // cannot work: the list shows its shadow rows and no count, instead of everyone's tasks for a moment before it
         // switches to mine.
@@ -959,15 +969,26 @@ class MainActivity : ComponentActivity() {
             projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,
             onOpenProject = onOpenProject,
             onNewInProject = onNewInProject,
-            onCreateProject = store::createProject,
-            onEditProject = store::editProject,
-            onRemoveProject = store::removeProject,
-            folders = folders,
+            onNewProject = onNewProject,
+            onEditProject = onEditProject,
+            onRemoveProject = onRemoveProject,
             onBrowser = onBrowser,
             showLater = showLater,
             showScheduled = showScheduled,
             onNewScheduled = onNewScheduled,
             onScheduleAction = if (pick == null) ({ tid, act, body -> store.act(tid, act, body) {} }) else null,
+        )
+    }
+
+    /** The project dialogs of the list; the folders they offer are collected here, not at the root. */
+    @Composable
+    private fun ListProjectDialogs(form: String?, removing: String?, projects: List<Project>, onForm: (String?) -> Unit, onRemoving: (String?) -> Unit) {
+        val folders by store.folders.collectAsStateWithLifecycle()
+        dev.taskdesk.mobile.ui.ProjectDialogs(
+            form, removing, projects, folders, onForm, onRemoving,
+            onCreate = { name, cwd, instructions, icon, color -> store.createProject(name, cwd, instructions, icon, color) },
+            onEdit = store::editProject,
+            onRemove = store::removeProject,
         )
     }
 

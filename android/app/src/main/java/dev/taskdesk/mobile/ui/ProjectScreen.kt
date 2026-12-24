@@ -47,9 +47,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,7 +105,8 @@ fun ProjectScreen(
     var filesBusy by remember(project.id) { mutableStateOf(false) }
     var filesError by remember(project.id) { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
+    // The project whose settings are open: saved by its id, so they never open on another project's page.
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
     var removeError by remember { mutableStateOf<String?>(null) }
 
@@ -162,7 +165,7 @@ fun ProjectScreen(
                     if (!offline) Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, tr("Project settings")) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(tr("Project settings")) }, onClick = { menu = false; editing = true })
+                            DropdownMenuItem(text = { Text(tr("Project settings")) }, onClick = { menu = false; editing = project.id })
                             DropdownMenuItem(text = { Text(tr("Remove project"), color = p.danger) }, onClick = { menu = false; confirmRemove = true })
                         }
                     }
@@ -245,17 +248,17 @@ fun ProjectScreen(
         }
     }
 
-    if (editing) {
+    if (editing == project.id) key(project.id) {
         ProjectEditDialog(
             project = project,
             folders = folders,
-            onDismiss = { editing = false },
+            onDismiss = { editing = null },
             onSave = { _, cwd, instructions, icon, color ->
                 onEdit(cwd, instructions, icon, color)
-                editing = false
+                editing = null
             },
             onRemove = {
-                editing = false
+                editing = null
                 confirmRemove = true
             },
         )
@@ -281,6 +284,54 @@ fun ProjectScreen(
     }
 }
 
+/**
+ * The project dialogs the Chats list opens: the form (`form`: "" = New project, else the project's id) and Remove project
+ * (`removing`: its id). MainActivity shows them and holds what is open, not the list: turned sideways, a phone has the list
+ * in another place (WideFrame) or under a chat, and what the list itself saved would not come back there.
+ */
+@Composable
+fun ProjectDialogs(
+    form: String?,
+    removing: String?,
+    projects: List<Project>,
+    folders: List<Folder>,
+    onForm: (String?) -> Unit,
+    onRemoving: (String?) -> Unit,
+    onCreate: suspend (name: String, cwd: String, instructions: String, icon: String?, color: String?) -> Unit,
+    onEdit: suspend (id: String, cwd: String, instructions: String, icon: String?, color: String?) -> Unit,
+    onRemove: suspend (id: String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val project = projects.firstOrNull { it.id == form }
+    // key: one project's unsaved text never fills another one's form.
+    if (form == "" || project != null) key(form) {
+        ProjectEditDialog(
+            project = project,
+            folders = folders,
+            onDismiss = { onForm(null) },
+            onSave = { name, cwd, instructions, icon, color ->
+                if (project == null) onCreate(name, cwd, instructions, icon, color) else onEdit(project.id, cwd, instructions, icon, color)
+                onForm(null)
+            },
+            onRemove = project?.let { { onForm(null); onRemoving(it.id) } },
+        )
+    }
+    projects.firstOrNull { it.id == removing }?.let { proj ->
+        AlertDialog(
+            onDismissRequest = { onRemoving(null) },
+            title = { Text(tr("Remove project {name}", "name" to proj.name)) },
+            text = { Text(tr("Remove the project (its chats stay)")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRemoving(null)
+                    scope.launch { runCatching { onRemove(proj.id) } }
+                }) { Text(tr("Remove project"), color = LocalPalette.current.danger) }
+            },
+            dismissButton = { TextButton(onClick = { onRemoving(null) }) { Text(tr("Cancel")) } },
+        )
+    }
+}
+
 /** Dialog to create a new project or edit an existing project's folder, instructions, icon and color. */
 @Composable
 fun ProjectEditDialog(
@@ -292,11 +343,12 @@ fun ProjectEditDialog(
 ) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(project?.name.orEmpty()) }
-    var cwd by remember { mutableStateOf(project?.cwd.orEmpty()) }
-    var instructions by remember { mutableStateOf(project?.instructions.orEmpty()) }
-    var icon by remember { mutableStateOf(project?.icon ?: "default") }
-    var color by remember { mutableStateOf(project?.color ?: "default") }
+    // Kept when the activity starts again (a turned phone, dark mode).
+    var name by rememberSaveable { mutableStateOf(project?.name.orEmpty()) }
+    var cwd by rememberSaveable { mutableStateOf(project?.cwd.orEmpty()) }
+    var instructions by rememberSaveable { mutableStateOf(project?.instructions.orEmpty()) }
+    var icon by rememberSaveable { mutableStateOf(project?.icon ?: "default") }
+    var color by rememberSaveable { mutableStateOf(project?.color ?: "default") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pickingFolder by remember { mutableStateOf(false) }
