@@ -464,6 +464,18 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   assert.match(cc.lastText, /^Half\n\n\[Dreamshift: this answer was cut/);
 });
 
+test('an answer the model declines shows its words: OpenAI and OpenRouter send them as `refusal`, not as content', async () => {
+  const s = await fakeServer([{ raw: [{ choices: [{ delta: { refusal: "I can't " } }] }, { choices: [{ delta: { refusal: 'help with that.' } }] }], finish: 'content_filter' }, { text: 'Sure.' }]);
+  const shown: string[] = [];
+  const o = { ...base(s.url, 'refusal'), onText: (t: string) => void shown.push(t) };
+  await runLoop(o, 'first', 'loop-refusal');
+  await runLoop(o, 'second', 'loop-refusal');
+  await s.close();
+  assert.deepEqual(shown, ["I can't help with that.", 'Sure.']);
+  // The next turn knows what was said.
+  assert.deepEqual(s.seen[1].req.messages.slice(1).map((m) => m.content), ['first', "I can't help with that.", 'second']);
+});
+
 test('compaction: never because the system prompt and tools alone are big, at most once per step', async () => {
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: 'true' } }], usage: { prompt: 900, completion: 5 } }, { text: 'ok', usage: { prompt: 900, completion: 5 } }]);
   let n = 0;
