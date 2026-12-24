@@ -570,8 +570,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     const onlyNegative = matched && !numberFormatCondition(pick, 0) && !numberFormatCondition(pick, -v);
     negativeSection = onlyNegative || /[(-]/.test(barePick) ? barePick : undefined;
   }
-  // `_x` is a gap as wide as x, `*x` fills the cell with x: that x is no percent sign, date letter or digit.
-  const bare = pick.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(BRACKETS, '').replace(/[_*]./g, '');
+  // `_x` is a gap as wide as x, `*x` fills the cell with x: that x is no percent sign, date letter or digit. An escaped
+  // space is a space, as in Excel's own Time format `[$-F400]h:mm:ss\ AM/PM` (1:30:00 PM, not 1:30:00PM).
+  const bare = pick.replace(/"[^"]*"/g, '').replace(/\\(.)/g, (_, c: string) => (c === ' ' ? ' ' : '')).replace(BRACKETS, '').replace(/[_*]./g, '');
   // An elapsed time counts on past a day: `[h]:mm` (also `[hh]`, or after `[Red]` or `[$-409]`) is 36:00 for 1.5 days,
   // `[mm]:ss` 2160:00, `[ss]` 129600; the unit in brackets has no limit, the ones after it wrap as on a clock.
   const elapsed = /\[(h+|m+|s+)\]/i.exec(pick.replace(/"[^"]*"/g, '').replace(/\\./g, ''))?.[1];
