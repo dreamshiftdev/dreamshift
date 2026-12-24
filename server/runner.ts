@@ -106,7 +106,7 @@ import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, engineSafeAnswer, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
 import { WATCH_EVERY_MS, stalledFor, stalledText, turnClock } from './turnwatch.ts';
 import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
-import { LoopHttpError, apiMessage, askOnce, holdsMessage, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { LoopHttpError, apiMessage, askOnce, holdsMessage, lineCount, runLoop, takeBackMessages, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { claudeCodeContextProblem } from './ollamacontext.ts';
 import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -1498,8 +1498,9 @@ type Run = {
   /** The turn is only the person's `/compact`: when it fails there is no work to go on with (settleTurn). A message that
    *  comes while it runs makes it an ordinary turn. */
   compactOnly?: boolean;
-  /** Dreamshift's own loop: the session file and the message it put in there before the model read it (settleTurn). */
-  loopMessage?: { file: string; text: string };
+  /** The loop saves the opening prompt and each later batch before the model answers. Keep the current batch's
+   *  events so a failed call can return each follow-up to the queue (settleTurn). */
+  loopMessage?: { file: string; text: string; pending: Pushed[] };
   /** The silence watchdog ended this turn (turnwatch.ts): how long the engine had sent nothing. Its end is an error. */
   stalled?: number;
   /** When the engine last showed life for the silence watchdog: new or changed `assistant`/`tool` events, streamed
@@ -4499,6 +4500,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     const window = await loopTaskWindow(task, provider, target);
     const env = loopEnv(task);
     const sessionFile = path.join(DATA_DIR, 'loop', `${sessionId}.json`);
+    const loop = { file: sessionFile, text: message, pending: [] as Pushed[] };
     const opts: LoopOptions = {
       ...target,
       system,
@@ -4513,9 +4515,9 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       takeMessages: () => {
         // Between tool batches the loop's turn reads what came, unless it is being stopped (Send now stops it too).
         if (!canSteer(run.session.now)) return [];
-        const next = run.inbox.takeUnsent();
-        for (const p of next) markTaken(task.id, p);
-        return next.map((p) => p.text);
+        loop.pending = run.inbox.takeUnsent();
+        for (const p of loop.pending) markTaken(task.id, p);
+        return loop.pending.map((p) => p.text);
       },
       contextWindow: window,
       // Ollama gets the window as its num_ctx: else it runs the model with its default (often 4k) and cuts the prompt.
@@ -4545,7 +4547,8 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         else toolEvents.set(id, addEvent(task.id, ev).id);
       },
       onAnswer: () => {
-        run.outcome.read = true; // it read the message
+        run.outcome.read = true;
+        loop.pending = [];
       },
       onUsage: (u) => {
         loopUsage(task, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', provider)(u);
@@ -4559,7 +4562,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         updateTask(task.id, { reportedContext: { provider: provider.id, used: after, capacity: window }, contextUsed: after, contextUsedAt: Date.now() });
       },
     };
-    run.loopMessage = { file: sessionFile, text: message };
+    run.loopMessage = loop;
     // The loop's turn runs from here until runLoop returns (its own state, like the other engines').
     run.session.on({ type: compactRequest(message) ? 'compact' : 'prompt' });
     const r = await runLoop(opts, message, sessionId).finally(() => run.session.on({ type: 'turnEnd' }));
@@ -6257,7 +6260,12 @@ async function settleTurn(taskId: string, run: Run) {
     const started = !unreadTurn(outcome);
     const first = !run.first || outcome.read || (run.fresh && started) ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
     // The own loop's session holds the message already: out of it, else the agent reads it twice, or after a Delete.
-    if (first.length && run.loopMessage) takeBackMessage(run.loopMessage.file, run.loopMessage.text);
+    const loop = run.loopMessage;
+    if (loop && first.length) takeBackMessages(loop.file, [loop.text]);
+    if (loop?.pending.length) {
+      takeBackMessages(loop.file, loop.pending.map((p) => p.text));
+      first.push(...loop.pending);
+    }
     keepUnread(taskId, [...first, ...run.inbox.left(run.firstUuid ?? undefined)]);
   }
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
