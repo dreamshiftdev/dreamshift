@@ -20,7 +20,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 let body = '';
 const api = http.createServer((q, res) => {
   q.resume();
-  q.on('end', () => void res.writeHead(403, { 'content-type': 'application/json' }).end(body));
+  q.on('end', () => void res.writeHead(body.startsWith('data:') ? 200 : 403, { 'content-type': body.startsWith('data:') ? 'text/event-stream' : 'application/json' }).end(body));
 });
 await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
 
@@ -48,11 +48,24 @@ test('own loop: a 403 for a used-up spending limit says so, another 403 still na
   assert.match(await errorFor('{"error":{"message":"Key not allowed","code":403}}'), /^My endpoint refused the key \(.*Key not allowed.*\)\. Check the key in Settings › AI providers\.$/);
 });
 
+test('own loop: a 403 for what the request says does not blame the key', async () => {
+  const said = (words: string) => `My endpoint refused this request, not the key (HTTP 403: ${words}). Start a new chat without that text, or pick a model of another provider: ⌘⇧M (⌘K → Model…).`;
+  const blocked = await errorFor('{"error":{"message":"Request blocked: prompt injection patterns detected","code":403,"metadata":{"patterns":["role_tag_injection"],"provider_name":null}}}');
+  assert.equal(blocked, said('Request blocked: prompt injection patterns detected'));
+  assert.ok(notABug(blocked), 'no bug report offered');
+  assert.equal(await errorFor('{"error":{"message":"Your input was flagged","code":403,"metadata":{"reasons":["violence"],"flagged_input":"hello","provider_name":"OpenAI","model_slug":"mock"}}}'), said('Your input was flagged'));
+  // A provider's own filter answers after OpenRouter's 200, inside the stream.
+  assert.equal(await errorFor('data: {"id":"gen-1","error":{"code":403,"message":"Blocked by the safety filter","metadata":{"error_type":"content_policy_violation"}},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}\n\n'), said('Blocked by the safety filter'));
+});
+
 test('Claude Code: the same words of another provider', () => {
   assert.match(keyRefusedText('OpenRouter', 'API Error: 403 Key limit exceeded (total limit).'), /^OpenRouter: a spending limit is used up \(API Error: 403 Key limit exceeded \(total limit\)\)\. Raise/);
   const budget = 'API Error: 403 Org member budget limit exceeded (weekly limit). Contact your org admin.';
   assert.equal(keyRefused([budget, 'Claude Code process exited with code 1']), budget, 'not a crash to try again');
   assert.match(keyRefusedText('OpenRouter', budget), /spending limit is used up/);
   assert.equal(keyRefused(['I raised the budget limit exceeded by the 403 test.']), null, 'the agent writing about it');
+  const blocked = 'API Error: 403 Request blocked: prompt injection patterns detected';
+  assert.match(keyRefusedText('OpenRouter', keyRefused([blocked, 'Claude Code process exited with code 1'])!), /^OpenRouter refused this request, not the key \(/);
+  assert.equal(keyRefused(['API Error: 403 Request blocked. We can\'t connect to the server for this app or website at this time.']), null, 'a firewall in front of the API');
   assert.equal(keyRefusedText('OpenRouter', 'API Error: 401 API key is invalid.'), 'OpenRouter refused the key (API Error: 401 API key is invalid). Check the key in Settings › AI providers.');
 });

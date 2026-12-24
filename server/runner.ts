@@ -637,7 +637,7 @@ function wakeAtReset(t: Task, w: Wake) {
  *  counts, so an agent that writes about a 401 is not taken for one. */
 const KEY_ERROR_START = /^(API Error|Failed to authenticate|Invalid API key|Invalid bearer token|Authentication|Unauthori[sz]ed|Forbidden|Error)\b/i;
 const KEY_REFUSED =
-  /\b(401|403)\b.*\b(api[ _-]?key|x-api-key|key|token|unauthori[sz]ed|forbidden|authenticat\w*|credentials?|budget limit exceeded)\b|\bAPI key is (invalid|expired|revoked)|invalid (api key|x-api-key|bearer token|authentication)|authentication_error|permission_error|Failed to authenticate/i;
+  /\b(401|403)\b.*\b(api[ _-]?key|x-api-key|key|token|unauthori[sz]ed|forbidden|authenticat\w*|credentials?|budget limit exceeded|request blocked(?=:| by\b))\b|\bAPI key is (invalid|expired|revoked)|invalid (api key|x-api-key|bearer token|authentication)|authentication_error|permission_error|Failed to authenticate/i;
 export function keyRefused(texts: (string | null | undefined)[]): string | null {
   for (const t of texts) {
     const line = t?.trim().split('\n')[0]?.trim();
@@ -649,9 +649,14 @@ export function keyRefused(texts: (string | null | undefined)[]): string | null 
 /** OpenRouter's 403 for a good key whose spending limit is used up: the key's own limit ("Key limit exceeded (weekly
  *  limit)") or a budget an admin set ("Org member budget limit exceeded (weekly limit)"). */
 const SPENDING_LIMIT = /\b(?:key|budget) limit exceeded\b/i;
-/** The error of a chat whose provider refused its key, in `words`, and what to do: a used-up spending limit is no bad key. */
-export function keyRefusedText(name: string, words: string): string {
+/** OpenRouter's 403 for what the request says, with a good key: a guardrail ("Request blocked: prompt injection patterns
+ *  detected"), its moderation (`flagged_input`), a provider's content filter or refusal (`error_type`). */
+const CONTENT_REFUSED = /\bRequest blocked(?::| by\b)|"flagged_input"|"error_type":\s*"(?:content_policy_violation|refusal)"/i;
+/** The error of a chat whose provider refused its key, in `words` (the API's answer in `body`), and what to do: a used-up
+ *  spending limit or a refused text is no bad key. The refused text stays in the session, so each next message fails too. */
+export function keyRefusedText(name: string, words: string, body = words): string {
   const said = words.replace(/\.$/, '');
+  if (CONTENT_REFUSED.test(body)) return `${name} refused this request, not the key (${said}). Start a new chat without that text, or pick a model of another provider: ⌘⇧M (⌘K → Model…).`;
   return SPENDING_LIMIT.test(words)
     ? `${name}: a spending limit is used up (${said}). Raise the limit or wait until it resets, then press Resume.`
     : `${name} refused the key (${said}). Check the key in Settings › AI providers.`;
@@ -4583,7 +4588,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       const onLocal = provider.kind === 'ollama' || provider.kind === 'lmstudio';
       const local = e instanceof LoopHttpError && e.status >= 500 && onLocal;
       if (local) failure = { ...failure, kind: 'request' };
-      run.outcome.error = failure.kind === 'auth' && e instanceof LoopHttpError ? keyRefusedText(provider.name, `HTTP ${e.status}: ${apiMessage(e.body)}`.slice(0, 200))
+      run.outcome.error = failure.kind === 'auth' && e instanceof LoopHttpError ? keyRefusedText(provider.name, `HTTP ${e.status}: ${apiMessage(e.body)}`.slice(0, 200), e.body)
         : e instanceof LoopHttpError && onLocal ? loopHttpText(provider, e.status, apiMessage(e.body), local)
         : text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
       run.outcome.failure = failure;

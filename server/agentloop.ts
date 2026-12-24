@@ -444,7 +444,8 @@ async function readStream(res: Response, model: string): Promise<Answer> {
   let usedModel = model;
   const take = (c: Chunk) => {
     if (typeof c.error === 'string') throw new LoopHttpError(500, c.error);
-    if (c.error) throw new LoopHttpError(Number(c.error.code) || 500, c.error.message ?? JSON.stringify(c.error));
+    // A 403 keeps its metadata: it tells a refused text from a refused key (keyRefusedText).
+    if (c.error) throw new LoopHttpError(Number(c.error.code) || 500, Number(c.error.code) === 403 ? JSON.stringify(c) : (c.error.message ?? JSON.stringify(c.error)));
     if (c.id) id = c.id;
     if (c.model) usedModel = c.model;
     for (const ch of c.choices ?? []) {
