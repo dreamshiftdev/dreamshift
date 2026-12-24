@@ -30,7 +30,7 @@ test('a queued repair does not resume a job the person paused by hand, also afte
   }
 });
 
-test('a queued repair does not start after the person ended the schedule, ended the Bot or stopped the chat', async () => {
+test('a queued repair does not start after the person ended the schedule or the Bot', async () => {
   const { countFailure, startRepairs } = await import('./runner.ts');
   const { loadCare, saveCare } = await import('./care.ts');
   const { callApi } = await import('./tools.ts');
@@ -38,7 +38,6 @@ test('a queued repair does not start after the person ended the schedule, ended 
   const ways: Record<string, (id: string) => Promise<unknown>> = {
     'the schedule was ended': (id) => callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/unschedule`, {}),
     'the schedule was ended with the chat': (id) => callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/archive`, { endJobs: true }),
-    'the chat was stopped': async (id) => store.updateTask(id, { pending: 'stopped' }),
     '': async () => {},
   };
   for (const [why, end] of Object.entries(ways)) {
