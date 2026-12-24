@@ -1567,8 +1567,8 @@ struct API {
     /// leaves the phone, so nothing waits locally and nothing has to be synced later. Reads still go out (they bring
     /// the connection back). Set by the Store on the main actor, read before each request.
     nonisolated(unsafe) static var viewOnly = false
-    /// A notification button: it runs straight against the server and fails there when it is down (nothing waits on
-    /// the phone), so the app's view-only state does not hold it back.
+    /// A notification button: it runs straight against the server and fails there when it is down (only a typed reply
+    /// waits on the phone, `MessageOutbox.deliver`), so the app's view-only state does not hold it back.
     var direct = false
     /// The phone's own decisions and sign-ins (`/api/vault/…`: approvals, denials, pairing): they never wait on the
     /// phone, they only work against the live server and show its error when it is down. The approval popup opens

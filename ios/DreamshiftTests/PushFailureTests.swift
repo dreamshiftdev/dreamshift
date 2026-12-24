@@ -6,5 +6,6 @@ final class PushFailureTests: XCTestCase {
         XCTAssertEqual(Push.failureText(APIError.http(403, "Only Max can set a reminder on this chat.")), "Only Max can set a reminder on this chat.")
         XCTAssertEqual(Push.failureText(APIError.http(502, "")), "Error 502")
         XCTAssertEqual(Push.failureText(APIError.offline("timeout")), "Dreamshift was not reachable. Open the chat to answer.")
+        XCTAssertEqual(Push.failureText(APIError.offline("timeout"), reply: true), "Dreamshift was not reachable. Your reply waits in the chat.")
     }
 }

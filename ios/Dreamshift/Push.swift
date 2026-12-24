@@ -232,17 +232,19 @@ final class Push: NSObject, ObservableObject {
         ]
     }
 
-    /// What a failed button says: the server's own reason when it answered.
-    nonisolated static func failureText(_ error: Error) -> String {
+    /// What a failed button says: the server's own reason when it answered. `reply`: a typed text, which waits in the chat.
+    nonisolated static func failureText(_ error: Error, reply: Bool = false) -> String {
         if case APIError.http = error { return error.localizedDescription }
-        return tr("Dreamshift was not reachable. Open the chat to answer.")
+        return reply ? tr("Dreamshift was not reachable. Your reply waits in the chat.") : tr("Dreamshift was not reachable. Open the chat to answer.")
     }
 
     /// Runs a notification button against the paired Dreamshift (the app may only be woken in the background for it).
     /// The button goes to the server the notification came from (`sid`), with that server's saved token, also when the
     /// app is on another one. A server on the Dreamshift network that is not the current one while the app is in front:
     /// its node cannot run next to the current one's, so the app switches to it and opens the task instead.
-    nonisolated static func perform(_ action: String, info: [AnyHashable: Any], text: String?) async {
+    /// `shownAt`: when the notification came. A typed reply is newer than that, so an older message with the same words
+    /// is never taken for its copy (`OutboxRules.isEcho`).
+    nonisolated static func perform(_ action: String, info: [AnyHashable: Any], text: String?, shownAt: Date) async {
         guard let id = info["taskId"] as? String else { return }
         let sid = info["sid"] as? String
         let current = Servers.currentId
@@ -264,7 +266,11 @@ final class Push: NSObject, ObservableObject {
             case replyAction:
                 let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !t.isEmpty else { return }
-                try await api.reply(id, text: t, askId: askId)
+                let person = await MainActor.run { Store.live?.pairing?.id == pairing.id ? Store.live?.me?.person : nil }
+                try await MessageOutbox.shared.deliver(taskId: id, text: t, askId: askId, after: shownAt.timeIntervalSince1970 * 1000,
+                                                       person: person, sid: pairing.id) { [api] key in
+                    try await api.reply(id, text: t, askId: askId, key: key)
+                }
             case remindAction:
                 try await api.action(id, "remind", body: ["until": remindIn(hours: 1)])
             case archiveAction:
@@ -279,7 +285,7 @@ final class Push: NSObject, ObservableObject {
             // Not sent: say so, so the answer is not silently lost (a tap opens the task).
             let c = UNMutableNotificationContent()
             c.title = tr("Not sent")
-            c.body = failureText(error)
+            c.body = failureText(error, reply: action == replyAction)
             c.userInfo = sid.map { ["taskId": id, "sid": $0] } ?? ["taskId": id]
             c.threadIdentifier = PushBadges.thread(sid: sid, taskId: id)
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "failed-\(PushBadges.thread(sid: sid, taskId: id))", content: c, trigger: nil))
@@ -384,8 +390,9 @@ extension Push: UNUserNotificationCenterDelegate {
         let info = PushSeal.opened(response.notification.request.content.userInfo)
         let action = response.actionIdentifier
         let text = (response as? UNTextInputNotificationResponse)?.userText
+        let shownAt = response.notification.date
         Task {
-            await Push.handleTap(action: action, info: info, text: text)
+            await Push.handleTap(action: action, info: info, text: text, shownAt: shownAt)
             await MainActor.run { completionHandler() }
         }
     }
@@ -399,7 +406,7 @@ extension Push: UNUserNotificationCenterDelegate {
     }
 
     /// What a tap on a notification (or one of its buttons) does.
-    private nonisolated static func handleTap(action: String, info: [AnyHashable: Any], text: String?) async {
+    private nonisolated static func handleTap(action: String, info: [AnyHashable: Any], text: String?, shownAt: Date) async {
         // An agent's text for the clipboard (server/clipboard.ts): Copy, or a tap on the notification, copies it.
         if info["open"] as? String == "clipboard", action != UNNotificationDismissActionIdentifier {
             Servers.migrate()
@@ -414,7 +421,7 @@ extension Push: UNUserNotificationCenterDelegate {
             return
         }
         if action != UNNotificationDefaultActionIdentifier && action != UNNotificationDismissActionIdentifier {
-            await Push.perform(action, info: info, text: text)
+            await Push.perform(action, info: info, text: text, shownAt: shownAt)
             return
         }
         // Dismissing a linking banner must not switch servers or start a pairing.
