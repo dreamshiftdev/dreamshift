@@ -56,6 +56,13 @@ test("contact suggestions replace the whole quoted name, including its commas", 
   assert.equal(recipientsProblem({ to, cc: "", bcc: "" }), null);
 });
 
+test("matchContacts: the typed words fit in any order, so \"Doe, Max\" is found as \"max doe\"", () => {
+  const max = { name: "Doe, Max", email: "m.d@example.com", n: 1, at: 1 };
+  const other = { name: "Max Weber", email: "weber@example.com", n: 9, at: 1 };
+  assert.deepEqual(matchContacts([max, other], "max d"), [max], "every word has to fit");
+  assert.deepEqual(matchContacts([max, other], "Max Doe"), [max]);
+});
+
 test("contact suggestions keep escaped quotes inside the name being typed", () => {
   const max = { name: 'Doe, "Max, Jr."', email: "max@example.com", n: 1, at: 1 };
   const input = String.raw`"Doe, \"Max, J`;
