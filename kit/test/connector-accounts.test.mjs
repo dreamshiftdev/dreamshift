@@ -95,3 +95,8 @@ test('rename by account: the name and the account follow, the keys stay as they 
   assert.equal(serviceOf('docs-a', { source: 'url', account: 'a' }), 'docs')
   assert.equal(serviceOf('weather-2', { source: 'registry' }), 'weather-2')
 })
+
+test('an imported name gets an account name that rename takes (#7165)', () => {
+  saveConnectors({ brave_search: { type: 'http', url: 'https://example.com/mcp' } })
+  assert.equal(accountRename('brave_search', 'work'), 'brave-search-work')
+})

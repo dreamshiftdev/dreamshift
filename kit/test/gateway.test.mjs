@@ -1224,3 +1224,17 @@ test('a login error saved for the status line is cut at 300 without half an emoj
   gw.noteError(store, 'em', `${'e'.repeat(299)}📅tail`)
   assert.equal(store.logins().em.error.length, 299)
 })
+
+test('an imported connector with an underscore, dot or capital in its name is reached (#7165)', async () => {
+  const c = { type: 'stdio', command: process.execPath, args: [fakeServer] }
+  const { g, u } = await start({ brave_search: c, 'postgres.local': c, GitHub: c })
+  try {
+    for (const name of ['brave_search', 'postgres.local', 'GitHub']) {
+      const r = await post(`${u}/mcp/${name}`, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } })
+      assert.equal(r.status, 200, name)
+      await r.text()
+    }
+  } finally {
+    await g.close()
+  }
+})

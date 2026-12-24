@@ -142,3 +142,8 @@ test('proxyGateway: an upstream that breaks after the header breaks the answer, 
     gw.close();
   }
 });
+
+test('a connector imported with an underscore, dot or capital in its name is reached (#7165)', () => {
+  for (const name of ['brave_search', 'postgres.local', 'GitHub']) assert.deepEqual(gatewayTarget(`/gateway/u/alice/mcp/${name}`, '', multi('alice')), { port: 7391, path: `/u/alice/mcp/${name}` });
+  assert.equal(gatewayTarget('/gateway/u/alice/mcp/..', '', multi('alice')), null);
+});

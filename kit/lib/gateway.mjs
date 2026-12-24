@@ -972,7 +972,8 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://gateway')
     if (url.pathname === '/health') return send(res, 200, { ok: true })
-    const m = url.pathname.match(/^\/u\/([^/]+)\/(connectors|grant|mcp\/([a-z0-9][a-z0-9-]*))\/?$/)
+    // A connector imported from a computer keeps its name (brave_search, postgres.local; CONNECTOR_NAME in export.mjs).
+    const m = url.pathname.match(/^\/u\/([^/]+)\/(connectors|grant|mcp\/([A-Za-z0-9][A-Za-z0-9._-]*))\/?$/)
     const store = m && m[1] === single.name ? storeAt(single.dir, single.name) : null
     // One answer for a wrong key, an unknown person and a wrong path: nothing tells who is on this server.
     const want = store?.secret(TOKEN_NAME)

@@ -349,7 +349,8 @@ export function accountRename(from, account) {
   const label = account ? slug(account) : ''
   if (account && !label) throw new Error(`--account ${account}: use a name with a Latin letter or digit (it becomes part of the connector's name, e.g. --account work)`)
   const base = serviceOf(from, c)
-  return label ? `${base}-${label}` : base
+  // An imported name (brave_search) becomes one renameConnector takes (NAME_RULE).
+  return label ? `${slug(base)}-${label}` : base
 }
 
 /**
