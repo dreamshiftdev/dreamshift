@@ -66,6 +66,15 @@ export function calloutOf(text: string): { kind: Callout; rest: string } | null 
   return { kind: m[1].toLowerCase() as Callout, rest: text.trimStart().slice(m[0].length).trim() };
 }
 
+/** What Copy on a card's quote (a text to send) writes for a link in it: the whole address, with the link's own words in
+ *  front when it has any. Not what the card shows there: a link row shows a shortened address and an Open button. */
+export function linkCopy(text: string, href: string): string {
+  if (!/^https?:/i.test(href) || !URL.canParse(href)) return text;
+  const same = (t: string) => URL.canParse(t) && new URL(t).href === new URL(href).href;
+  if (same(text) || same(`http://${text}`)) return text;
+  return text.trim() ? `${text}: ${href}` : href;
+}
+
 /** The message a card's form sends (ask_user `fields`): one "label: value" line per field; a value of several lines
  *  goes below its label, indented. Empty fields say so, so the agent knows they were left out on purpose. */
 export function fieldsReply(fields: { label: string }[], values: string[]): string {

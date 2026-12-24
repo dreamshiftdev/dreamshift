@@ -24,6 +24,8 @@ Questions on a card (docs/cards.md "Questions on a card"): "?" next to an option
 
 Replaced `ask_user` cards are never hidden (`server/tools.ts`, `server/store.ts`): they stay folded in the chat with "Replaced by a newer card.". In `web/Chat.tsx`, only the card currently shown in the dock (`dock.asks[0]` or `dock.proposal`, or the active stack) is suppressed in the stream so other open cards remain visible.
 
+Copy on a card's quote (a text to send) takes the text as shown, but each link as its whole address with its own words in front (`linkCopy` in `web/cardparts.ts`, tested; set as `data-copy` in `web/md.tsx`): a link row shows only a shortened address and "Open". The phone apps copy the quote's source.
+
 Markup inside Markdown text stays inside its message (`web/md.tsx`: messages, replies, cards and Markdown files in Files are drawn by the same component, and a webhook's text, a teammate's message or a repository's README is rendered there too). `web/mdclean.ts` has the rule the sanitizer gets: no `style` attribute, no `<style>`, `<form>`, `<button>`, `<textarea>`, `<select>` or `<dialog>` (their text stays), of the inputs only a task list's check box, and of the class names only a code block's `language-…` and the chat's own chips (`img-ref`, `pick-ref`, `pick-ico`), so markup can neither cover the window with one of the app's classes nor post a typed value elsewhere. What the app adds itself (copy buttons, card parts) is added after sanitizing. Test `web/mdclean.test.ts`.
 
 See also (notes that name the same files; read them before you change shared rules): `android-app`, `inbox`.
