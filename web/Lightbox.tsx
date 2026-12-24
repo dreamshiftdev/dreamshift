@@ -27,13 +27,20 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; px: number; py: number; moved: boolean } | null>(null);
-  const path = paths[index];
+  const pathKey = paths.join("\0");
+  const shownIndex = Math.min(index, Math.max(0, paths.length - 1));
+  const path = paths[shownIndex] ?? "";
+  useEffect(() => {
+    setIndex(start);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [pathKey, start]);
   // The open image tries again when it fails to load (mediaretry.ts).
   const img = useRetrySrc(mediaSrc(path));
   const grown = useRef(false);
   /** The first image grows from the preview to its place (only once, only without reduced motion). */
   const grow = (img: HTMLImageElement) => {
-    if (grown.current || !from || index !== start || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (grown.current || !from || shownIndex !== start || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     grown.current = true;
     const to = img.getBoundingClientRect();
     if (!to.width || !to.height) return;
@@ -49,7 +56,7 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
     setZoom(1);
     setPan({ x: 0, y: 0 });
   };
-  const go = (d: number) => show((index + d + paths.length) % paths.length);
+  const go = (d: number) => show((shownIndex + d + paths.length) % paths.length);
   const zoomTo = (z: number) => {
     const next = Math.min(MAX, Math.max(1, z));
     setZoom(next);
@@ -73,7 +80,7 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
   });
 
   const nameOf = (i: number) => names?.[i] ?? paths[i].split("/").pop() ?? paths[i];
-  const name = nameOf(index);
+  const name = nameOf(shownIndex);
   // shadcn's Dialog (Radix): focus stays inside, the app under it is inert. Its keys (Esc too) are this component's own
   // (the window listener above runs first), and a click on the backdrop closes it.
   const keep = (e: Event) => e.preventDefault();
@@ -83,9 +90,9 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
     <DialogContent className="lightbox" aria-describedby={undefined} onClick={onClose} onEscapeKeyDown={keep} onPointerDownOutside={keep} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus({ preventScroll: true }); }}>
       <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
         <DialogTitle asChild>
-        <span className="lightbox-name" title={names?.[index] ?? path}>
+        <span className="lightbox-name" title={names?.[shownIndex] ?? path}>
           {name}
-          {many && <span className="lightbox-count">{index + 1} / {paths.length}</span>}
+          {many && <span className="lightbox-count">{shownIndex + 1} / {paths.length}</span>}
         </span>
         </DialogTitle>
         {!isVideo(path) && (
@@ -156,10 +163,10 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
             <button
               type="button"
               key={p}
-              className={`lightbox-strip-item${i === index ? " on" : ""}`}
+              className={`lightbox-strip-item${i === shownIndex ? " on" : ""}`}
               onClick={() => show(i)}
               aria-label={tr("Show {name}", { name: nameOf(i) })}
-              aria-current={i === index}
+              aria-current={i === shownIndex}
             >
               {isVideo(p) ? <video src={mediaSrc(p)} preload="metadata" muted playsInline /> : <img src={mediaSrc(p)} alt="" draggable={false} />}
             </button>
