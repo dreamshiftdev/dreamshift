@@ -320,6 +320,11 @@ test('CSV import: unchecked completion flags keep existing to-dos open', () => {
   assert.equal(issues.listIssues(null).issues.find((i) => i.text === 'Publish')!.status, 'done');
 });
 
+test('CSV import: a ticked "Done" column means the task is done', () => {
+  const csv = 'Name,Done\nBook flight,Yes\nPack bags,No\n';
+  assert.deepEqual(previewCsv(csv, 'Trip.csv').sample.map((i) => i.text), ['Pack bags']);
+});
+
 test('CSV import: closed rows are not added, the same file again adds nothing, a newer export closes the done ones', () => {
   const v1 = 'Title,ID,Status\nShip it,R-1,Todo\nTest it,R-2,In Progress\nGone,R-3,Done\n';
   const p = previewCsv(v1, 'Release.csv');
