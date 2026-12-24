@@ -14,7 +14,7 @@ import {
   WEBHOOK_PREFIX,
   checkWebhookRateLimit,
   createWebhook,
-  deliveryLinks,
+  routeLinks,
   extractWebhookToken,
   formatWebhookPrompt,
   hasAnyWebhooks,
@@ -29,7 +29,7 @@ import {
   webhookTaskNote,
 } from '../webhooks.ts';
 import { idempotent } from '../idempotency.ts';
-import { allowedHost, expandHome, json, readBody, requestHost, route, type Router } from './router.ts';
+import { allowedHost, chunksOf, expandHome, json, readBody, requestHost, route, tooLarge, type Router } from './router.ts';
 import { replyTaskFromWebhook, startTaskFromWebhook } from './tasks.ts';
 
 const byAgent = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
@@ -93,16 +93,13 @@ export function webhookBase(req: http.IncomingMessage): { url: string; public: b
   });
 }
 
-async function readRawBody(req: http.IncomingMessage, limit: number): Promise<{ ok: true; raw: string } | { ok: false; status: 413; error: string }> {
+async function readRawBody(req: http.IncomingMessage, limit: number): Promise<{ ok: true; raw: string } | { ok: false; error: string }> {
   let size = 0;
   const chunks: Buffer[] = [];
-  for await (const chunk of req) {
+  for await (const chunk of chunksOf(req)) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buf.length;
-    if (size > limit) {
-      req.resume();
-      return { ok: false, status: 413, error: `Webhook payload exceeds ${limit} bytes.` };
-    }
+    if (size > limit) return { ok: false, error: `Webhook payload exceeds ${limit} bytes.` };
     chunks.push(buf);
   }
   return { ok: true, raw: Buffer.concat(chunks).toString('utf8') };
@@ -170,7 +167,7 @@ export async function handleIncomingWebhook(
 
     const bodyRes = await readRawBody(req, ev ? WEBHOOK_SENDER_BODY_LIMIT : WEBHOOK_BODY_LIMIT);
     if (!bodyRes.ok) {
-      json(res, bodyRes.status, { error: bodyRes.error });
+      tooLarge(req, res, bodyRes.error);
       return;
     }
 
@@ -189,7 +186,7 @@ export async function handleIncomingWebhook(
     const result = await asPerson(rec.person, async () => {
       // With replies allowed, a delivery that names a link one of the person's open tasks produced (its PR, issue,
       // deploy) goes into that task instead of starting one.
-      const hit = !payload.taskId && rec.allowReply ? taskForLinks(rec.person, deliveryLinks(payload.text)) : null;
+      const hit = !payload.taskId && rec.allowReply ? taskForLinks(rec.person, routeLinks(payload)) : null;
       if (hit) return replyTask(ctx, hit.taskId, { prompt: formatWebhookPrompt(rec.name, payload, hit.link), webhookName: rec.name });
       if (payload.taskId) {
         if (!rec.allowReply) {

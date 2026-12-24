@@ -79,7 +79,10 @@ export function pruneItems(items: OutItem[], now: number): OutItem[] {
   // Waiting and sending ones always stay (dropping one would lose a send, or let a retry with its key send it twice);
   // the cap of 500 counts only finished ones, the newest kept.
   const open = (i: OutItem) => i.state === "waiting" || i.state === "sending";
-  const done = items.filter((i) => !open(i) && now - Math.max(i.sentAt ?? 0, i.cancelledAt ?? 0, i.sendAt, i.createdAt) < 7 * DAY);
+  // Queue order and send time can differ, especially for sends scheduled well in advance.
+  const finishedAt = (i: OutItem) => i.cancelledAt ?? i.sentAt ?? Math.max(i.sendAt, i.createdAt);
+  const done = items.filter((i) => !open(i) && now - finishedAt(i) < 7 * DAY);
+  done.sort((a, b) => finishedAt(a) - finishedAt(b));
   const kept = new Set(done.slice(-500));
   return items.filter((i) => open(i) || kept.has(i));
 }
@@ -208,10 +211,10 @@ export function cleanSendAt(v: unknown, now: number): number | null {
 /** Seconds left of an undo window (for the toast's countdown), never below 0. */
 export const secondsLeft = (sendAt: number, now: number) => Math.max(0, Math.ceil((sendAt - now) / 1000));
 
-/** A fetch that got no answer (the network, a timeout) or only a proxy's bare 502/503/504 (no error of the service's
- *  own): the service may have the send or not. */
+/** A fetch that got no answer (the network, a timeout), a proxy's bare 502/503/504 (no error of the service's own) or
+ *  api.ts's LostError (every try of the request rule got no answer): the service may have the send or not. */
 export const isNetworkError = (e: unknown): boolean =>
-  e instanceof TypeError || (typeof DOMException !== "undefined" && e instanceof DOMException && (e.name === "AbortError" || e.name === "TimeoutError")) || (e instanceof Error && /^HTTP 50[234]$/.test(e.message));
+  e instanceof TypeError || (e instanceof Error && e.name === "LostError") || (typeof DOMException !== "undefined" && e instanceof DOMException && (e.name === "AbortError" || e.name === "TimeoutError")) || (e instanceof Error && /^HTTP 50[234]$/.test(e.message));
 
 const newAttempt = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, "");
 
@@ -234,6 +237,17 @@ export function attemptKey(
 // A later send in the same compose may already own the retry key when this answer arrives.
 export function endAttempt(scope: string, key?: string): void {
   if (key === undefined || attempts.get(scope)?.key === key) attempts.delete(scope);
+}
+
+/** Replies get their draft back on the server. New mail has one local draft slot, which may
+ *  have been filled while the cancellation was in flight. */
+export function restoreOnScheduleUndo(item: OutItem, read: () => string | null): boolean {
+  if (item.kind !== "compose") return false;
+  try {
+    return !read();
+  } catch {
+    return false;
+  }
 }
 
 /** The reply box when a send's text comes back (Undo, Edit of a send later, a failure): what is in the box now (a newer

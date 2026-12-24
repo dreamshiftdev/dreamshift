@@ -55,7 +55,7 @@ test("cronText: a step of 1 is every value, never \"Every 1 hours\"", () => {
 });
 
 test("cronText: what it cannot say plainly stays the cron line", () => {
-  for (const cron of ["0 9 31 4 *", "0 9 30 2 *", "0 9 1 13 *", "0 9 1,15 * *", "0 9 * * mon", "0 9 1 1-3 *", "*/7 */2 * * *x", "5 9", "garbage"]) assert.equal(cronText(cron), cron, cron);
+  for (const cron of ["0 9 31 4 *", "0 9 30 2 *", "0 9 1 13 *", "0 9 1,15 * *", "0 9 * * mon", "0 9 1 1-3 *", "0 9 * * ,1", "0 9 * * 1,", "0 9 * * 1-2-3", "0, * * * *", "0- * * * *", "*/7 */2 * * *x", "5 9", "garbage"]) assert.equal(cronText(cron), cron, cron);
 });
 
 // #4914: "Monthly" and "Every N months" only for a day every month it names has (February with 29 days, as the yearly
@@ -98,6 +98,13 @@ test("the next run keeps its day when it is on another day, also late in the eve
   const tomorrow = new Date(2026, 0, 6, 9, 0, 0).getTime();
   assert.doesNotMatch(nextRunText(tomorrow, evening), /^at /);
   assert.match(nextRunText(tomorrow, evening), /09:00$/);
+});
+
+test("a next run in another year names its year (a yearly job)", () => {
+  const now = new Date(2026, 11, 18, 10, 0, 0).getTime();
+  assert.match(nextRunText(new Date(2027, 11, 17, 9, 0, 0).getTime(), now), /2027/);
+  assert.doesNotMatch(nextRunText(new Date(2026, 11, 24, 9, 0, 0).getTime(), now), /2026/);
+  assert.match(nextRunText(new Date(2027, 0, 5, 9, 0, 0).getTime(), now), /2027/);
 });
 
 test("the day of the month is written the language's own way", () => {

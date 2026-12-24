@@ -16,6 +16,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Ctx } from './ctx.ts';
 import { viaUnixSocket } from './identity.ts';
+import { clip } from '../web/imagerefs.ts';
 import { DATA_DIR, broadcast } from './store.ts';
 import { macAgentFilter } from './macrules.ts';
 import { TabClaims } from './tabclaims.ts';
@@ -684,7 +685,8 @@ export function handleChromeBridgeUpgrade(req: http.IncomingMessage, socket: Dup
 export function attachBridgeClient(person: string | null, ws: WebSocket, opts: { taskId?: string; label?: string } = {}) {
   const b = bridgeOf(person);
   const cid = b.nextCid++;
-  const label = (opts.label || opts.taskId || `agent #${cid}`).slice(0, 80);
+  // clip, not slice: the label the extension shows never ends in half an emoji.
+  const label = clip(opts.label || opts.taskId || `agent #${cid}`, 80);
   const entry: ClientEntry = { cid, ws, label, taskId: opts.taskId, pending: new Map(), sessions: new Map(), tops: new Map(), own: new Set(), via: new Map(), creating: 0, held: [] };
   b.clients.set(cid, entry);
   if (b.ext?.readyState === WebSocket.OPEN) {
@@ -875,6 +877,8 @@ export async function shareChromeTab(person: string | null | undefined, taskId: 
   if (tab.claimedBy && tab.claimedBy !== 'this chat') throw status(`Tab "${tab.title || tab.url}" is in use by another agent (${tab.claimedBy}). Share another tab or wait until it finishes.`, 409);
   // A tab Chrome put to sleep runs no page script until it loads again; the extension reloads it first (1.1.1+).
   if (t.asleep) await ctlRequest(b, { wakeTab: tabId }).catch(() => {});
+  const ownerNow = b.shareOwner.get(tabId);
+  if (ownerNow && ownerNow !== taskId) throw status(`Tab "${tab.title || tab.url}" is shared with another chat. It can use it until that chat unshares it.`, 409);
   let map = b.shares.get(taskId);
   if (!map) b.shares.set(taskId, (map = new Map()));
   const had = map.has(tabId);

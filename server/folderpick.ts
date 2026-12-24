@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spellLetters } from '../kit/lib/letters.mjs';
 import { readTextSafe } from './safefile.ts';
+import { clip } from '../web/imagerefs.ts';
+import { firstJsonObject } from './modeljson.ts';
 import { execFile } from 'node:child_process';
 
 export const AUTO_FOLDER = 'auto';
@@ -42,7 +44,8 @@ export function aboutFolder(dir: string): string | undefined {
   const read = (f: string) => readTextSafe(path.join(real, f), { roots: [real], uid, maxBytes: ABOUT_MAX });
   try {
     const d = JSON.parse(read('package.json') ?? '').description;
-    if (typeof d === 'string' && d.trim()) return d.trim().slice(0, 160);
+    // clip, not slice: the project's one-line description never ends in half an emoji.
+    if (typeof d === 'string' && d.trim()) return clip(d.trim(), 160);
   } catch {
     // no package.json
   }
@@ -53,7 +56,7 @@ export function aboutFolder(dir: string): string | undefined {
       .split('\n')
       .map((l) => l.replace(/[#>*`_[\]]/g, '').trim())
       .find((l) => l.length > 20 && !/^(!|<|http|\$)/.test(l) && !NOISE.test(l));
-    if (line) return line.slice(0, 160);
+    if (line) return clip(line, 160);
   }
   return undefined;
 }
@@ -165,13 +168,9 @@ export function facts(candidates: Candidate[], root: string, fallback: string = 
 
 /** Reads the model's answer. Unknown paths and empty answers give null (the caller falls back). */
 export function readChoice(out: string, candidates: Candidate[], root: string, exists: (p: string) => boolean = fs.existsSync, fallback: string = root): FolderChoice | null {
-  let j: { folder?: unknown; new?: unknown; reason?: unknown };
-  try {
-    j = JSON.parse(/\{[\s\S]*\}/.exec(out)?.[0] ?? '');
-  } catch {
-    return null;
-  }
-  const reason = String(j.reason ?? '').trim().replace(/\.$/, '').slice(0, 120) || 'best fit';
+  const j = firstJsonObject(out, (o) => 'folder' in o || 'new' in o) as { folder?: unknown; new?: unknown; reason?: unknown } | null;
+  if (!j) return null;
+  const reason = clip((typeof j.reason === 'string' ? j.reason : '').trim().replace(/\.$/, ''), 120) || 'best fit';
   if (typeof j.folder === 'string') {
     const want = j.folder.trim().replace(/\/+$/, '');
     if (want === root.replace(/\/+$/, '')) return { cwd: root, reason };

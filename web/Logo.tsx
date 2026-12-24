@@ -68,7 +68,8 @@ export function TaskdeskMark({ className = 'side-logo', tile = false }: { classN
 }
 
 /** The official Dreamshift mark (00j Obsidian Corona v6, Rising 3/4 squircle). Uses per-instance IDs so multiple marks never collide. */
-export function DreamshiftMark({ className = 'side-logo', square = false }: { className?: string; square?: boolean }) {
+/** `animate` puts the classes Eclipse Rising (web/css/eclipse.css) moves: the planet rises, the light and the rim open. */
+export function DreamshiftMark({ className = 'side-logo', square = false, animate = false }: { className?: string; square?: boolean; animate?: boolean }) {
   const uid = useId().replace(/:/g, '');
   const sq = `${uid}_sq`;
   const bg = `${uid}_bg`;
@@ -119,13 +120,15 @@ export function DreamshiftMark({ className = 'side-logo', square = false }: { cl
       <g clipPath={square ? undefined : `url(#${sq})`}>
         <rect width="100" height="100" fill={`url(#${bg})`} />
         <g transform="translate(-33 5) scale(1.38)">
-          <circle cx="68" cy="29" r="32" fill={`url(#${sun})`} filter={`url(#${blur})`} />
-          <circle cx="49" cy="51" r="36.6" fill="none" stroke="#FFDC82" strokeWidth="3.6" opacity="0.68" filter={`url(#${blur})`} />
-          <g clipPath={`url(#${pclip})`}>
-            <circle cx="48" cy="52" r="35" fill={`url(#${planet})`} />
-            <circle cx="48" cy="52" r="35" fill={`url(#${bleed})`} />
+          <circle className={animate ? 'ds-lt' : undefined} cx="68" cy="29" r="32" fill={`url(#${sun})`} filter={`url(#${blur})`} />
+          <circle className={animate ? 'ds-lt' : undefined} cx="49" cy="51" r="36.6" fill="none" stroke="#FFDC82" strokeWidth="3.6" opacity="0.68" filter={`url(#${blur})`} />
+          <g className={animate ? 'ds-pl' : undefined}>
+            <g clipPath={`url(#${pclip})`}>
+              <circle cx="48" cy="52" r="35" fill={`url(#${planet})`} />
+              <circle cx="48" cy="52" r="35" fill={`url(#${bleed})`} />
+            </g>
+            <circle className={animate ? 'ds-rm' : undefined} cx="48" cy="52" r="34.6" fill="none" stroke={`url(#${rim})`} strokeWidth="1.8" />
           </g>
-          <circle cx="48" cy="52" r="34.6" fill="none" stroke={`url(#${rim})`} strokeWidth="1.8" />
         </g>
       </g>
       {!square && <rect x="0.5" y="0.5" width="99" height="99" rx="22" ry="22" fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="0.9" />}
@@ -192,29 +195,32 @@ export function MascotFace({ size = 56, trackWindow = true }: { size?: number; t
       window.removeEventListener('blur', reset);
     };
   }, [trackWindow]);
+  const lightId = `mascot-light-${useId().replace(/:/g, '')}`;
   return (
     <svg ref={ref} className="mascot-face" width={size} height={size} viewBox="20 24 140 140" aria-hidden="true">
       <defs>
-        <linearGradient id="mascot-light" x1="38.4" y1="145.6" x2="141.6" y2="42.4" gradientUnits="userSpaceOnUse">
+        <linearGradient id={lightId} x1="38.4" y1="145.6" x2="141.6" y2="42.4" gradientUnits="userSpaceOnUse">
+          {/* design-lint: allow the mascot's Corona sunrise light (matches .rim-v-c in bots-parts.css) */}
           <stop offset="0.25" stopColor="#f56e1e" stopOpacity="0" />
           <stop offset="0.6" stopColor="#f56e1e" />
-          <stop offset="1" stopColor="#fdd2b6" />
+          <stop offset="1" stopColor="#ffe2c6" />
         </linearGradient>
       </defs>
-      {/* design-lint: allow the mascot is the default Bot: pastel Corona face, Corona sunrise light (matches .rim-v-c in bots-parts.css) */}
-      <circle cx="90" cy="94" r="58" fill="#fdc9a4" />
-      <circle cx="90" cy="94" r="58" fill="none" stroke="#f9a06c" strokeWidth="7.7" />
+      <circle cx="90" cy="94" r="58" fill="var(--mascot-face)" />
+      <circle cx="90" cy="94" r="58" fill="none" stroke="var(--mascot-rim)" strokeWidth="7.7" />
       <g className="mascot-light">
-        <circle cx="90" cy="94" r="59" fill="none" stroke="url(#mascot-light)" strokeWidth="13" className="mascot-glow" />
-        <circle cx="90" cy="94" r="58" fill="none" stroke="url(#mascot-light)" strokeWidth="11.8" />
+        <circle cx="90" cy="94" r="59" fill="none" stroke={`url(#${lightId})`} strokeWidth="13" className="mascot-glow" />
+        <circle cx="90" cy="94" r="58" fill="none" stroke={`url(#${lightId})`} strokeWidth="11.8" />
       </g>
       <g className="mascot-gaze">
         <g className="mascot-eyes">
+          {/* design-lint: allow dark eyes/mouth on the pastel Corona face in both themes */}
           <rect x="68.1" y="72.3" width="14.2" height="25.8" rx="7.1" fill="#18181b" />
           <rect x="97.7" y="72.3" width="14.2" height="25.8" rx="7.1" fill="#18181b" />
         </g>
       </g>
       <g className="mascot-mouth">
+        {/* design-lint: allow dark eyes/mouth on the pastel Corona face in both themes */}
         <path d="M77.1 112.6q12.9 13.4 25.8 0" stroke="#18181b" fill="none" strokeWidth="9.3" strokeLinecap="round" />
       </g>
     </svg>

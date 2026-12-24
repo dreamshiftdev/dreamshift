@@ -35,6 +35,25 @@ object ServerInfo {
         return if (n == 1) tr("{n} change behind", "n" to n) else tr("{n} changes behind", "n" to n)
     }
 
+    /** The Updates row's badge (web/serverinfo.ts updateBadge): the update state, and when the server says it is up to
+     *  date or paused but a newer version of its channel is out, how far it is behind instead. */
+    fun updateBadge(update: ServerUpdate?, behind: Int?): Label? {
+        val u = updateLabelEn(update)
+        if (u != null && (u.text == "Up to date" || u.text == "Paused")) behindLabel(behind)?.let { return Label(it, "now") } // i18n-ignore: the English the rules compare
+        return u?.let { it.copy(text = tr(it.text)) }
+    }
+
+    /** Update now only when it has something to do (web/serverinfo.ts updateNowLabel): a new version waits for working
+     *  chats, the last update failed, or a newer version of the channel is out. Its label; null: no button (up to
+     *  date, not set up, or an update already runs). */
+    fun updateNowLabel(update: ServerUpdate?, behind: Int?): String? {
+        val u = update ?: return null
+        if (!u.installed || u.pending == true || u.state == "updating") return null
+        if (u.state == "waiting") return tr("Update now, chats resume")
+        if (u.state == "failed") return tr("Try again")
+        return if ((behind ?: 0) > 0) tr("Update now") else null
+    }
+
     fun summary(offline: Boolean, update: ServerUpdate?, behind: VersionInfo.Behind?): String {
         if (offline) return tr("Offline")
         val u = updateLabelEn(update)
@@ -64,6 +83,11 @@ object ServerInfo {
 
     /** The admins' notice at the top of the list about the server's automatic switch to the Dreamshift network
      *  (web/serverinfo.ts meshNotice): why it is still missing, with the command, or once that it switched. */
+    /** A shared server's one-time notice (GET /api/me `sharedChats`, web/serverinfo.ts sharedChatsNotice): teammates
+     *  read your chats, and what they send waits for your OK. In the network notice's place, closed once everywhere. */
+    fun sharedChatsNotice(on: Boolean?): MeshNotice? =
+        if (on != true) null else MeshNotice(tr("Chats are shared on this server"), tr("Your teammates can read your chats and write in them. What they send waits for your OK: it reaches your agent only once you allow it."), null)
+
     fun meshNotice(s: MeshSwitchFacts?): MeshNotice? {
         if (s?.state == "switched") return MeshNotice(tr("This server now uses the Dreamshift network"), tr("Pair your phone and other computers again: Settings › Environments › Add"), null)
         if (s?.state != "failed") return null

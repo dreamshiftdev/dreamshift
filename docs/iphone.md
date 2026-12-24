@@ -44,8 +44,9 @@ approvals (website logins, payments, jobs on your computer) with Face ID. With a
    team, so Xcode would refuse it. The script finds your team from the "Apple Development" certificate Xcode made
    (`TASKDESK_TEAM=<team id>` picks another one), builds, installs on every paired iPhone and iPad it finds, and pairs
    the app when `TASKDESK_PAIR` holds a phone code (below).
-3. The first start asks for notifications (allow them if your build has push) and may ask to find devices on the local
-   network (allow it: a direct path to Dreamshift can need it).
+3. Once the app is paired with a server it asks for notifications (allow them if your build has push; the setup
+   screens before never ask) and may ask to find devices on the local network (allow it: a direct path to Dreamshift
+   can need it).
 
 Put the settings into `~/.taskdesk/mobile.env` once, so later runs need no variables:
 
@@ -100,7 +101,7 @@ The web UI and the desktop app can notify you too (⌘K → "Browser notificatio
   with the shared text, links and files attached; an existing chat opens with the files attached and the text in the
   reply box, so you write your message there (an archived chat or one in Later comes back when you send). The Android app's
   share target does the same (the search rule is `web/sharetargets.ts`). The share extension
-  (`ios/TaskdeskShare`) hands them to the app through an App Group (`group.<bundle id>`, `ios/Taskdesk/ShareInbox.swift`),
+  (`ios/DreamshiftShare`) hands them to the app through an App Group (`group.<bundle id>`, `ios/Dreamshift/ShareInbox.swift`),
   which the signed builds (TestFlight, `pnpm mobile:install` with push) register by themselves; a build without
   entitlements has no share target.
 

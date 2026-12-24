@@ -516,16 +516,27 @@ chown -R root:root "$KIT_DIR"
 chmod -R u+rwX,go+rX,go-w "$KIT_DIR"
 # The command on everyone's PATH: dreamshift, and its old name taskdesk until 2027-06-30 (CLI_COMPAT_UNTIL in
 # kit/lib/cliname.mjs); after that date the old link goes. A file at either path that is not our link stays.
-if { [ ! -e /usr/local/bin/dreamshift ] && [ ! -L /usr/local/bin/dreamshift ]; } || [ "$(readlink /usr/local/bin/dreamshift)" = "$KIT_DIR/bin/dreamshift" ]; then
-  ln -sfn "$KIT_DIR/bin/dreamshift" /usr/local/bin/dreamshift
+# dreamshift:cmd-links (scripts/install-server-move.test.mjs runs this block)
+# Our link points into the kit under either folder name: a link made before the folder move still points into
+# /opt/taskdesk/kit, now $KIT_DIR's old name, and is ours too (it is set to $KIT_DIR's own name below).
+CMD_BIN="${TASKDESK_TEST_ROOT:-}/usr/local/bin"
+our_cmd_link() {
+  local to
+  to="$(readlink "$CMD_BIN/$1" 2>/dev/null)" || return 1
+  [ "$to" = "$KIT_DIR/bin/$1" ] || [ "$to" = "${TASKDESK_TEST_ROOT:-}/opt/taskdesk/kit/bin/$1" ] \
+    || [ "$to" = "${TASKDESK_TEST_ROOT:-}/opt/dreamshift/kit/bin/$1" ]
+}
+if { [ ! -e "$CMD_BIN/dreamshift" ] && [ ! -L "$CMD_BIN/dreamshift" ]; } || our_cmd_link dreamshift; then
+  ln -sfn "$KIT_DIR/bin/dreamshift" "$CMD_BIN/dreamshift"
 else
-  warn "/usr/local/bin/dreamshift is not Taskdesk's: left as it is (run $KIT_DIR/bin/dreamshift)"
+  warn "$CMD_BIN/dreamshift is not Dreamshift's: left as it is (run $KIT_DIR/bin/dreamshift)"
 fi
 if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ]; then
-  ln -sfn "$KIT_DIR/bin/taskdesk" /usr/local/bin/taskdesk
-elif [ "$(readlink /usr/local/bin/taskdesk 2>/dev/null)" = "$KIT_DIR/bin/taskdesk" ]; then
-  rm -f /usr/local/bin/taskdesk
+  ln -sfn "$KIT_DIR/bin/taskdesk" "$CMD_BIN/taskdesk"
+elif our_cmd_link taskdesk; then
+  rm -f "$CMD_BIN/taskdesk"
 fi
+# dreamshift:cmd-links end
 gw_unit_changed=0
 cmp -s "$APP/deploy/taskdesk-gateway@.service" /etc/systemd/system/taskdesk-gateway@.service || gw_unit_changed=1
 install -m 0644 "$APP/deploy/taskdesk-gateway@.service" /etc/systemd/system/taskdesk-gateway@.service
@@ -972,7 +983,11 @@ if ! systemd_up; then
 elif [ -n "${UPD_DIR:-}" ]; then
   install -d -m 0755 -o root -g root /var/lib/taskdesk-security
   user_dir 0750 "$DATA/security"
-  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.service" >/etc/systemd/system/taskdesk-security.service
+  # Closing public SSH, undo and confirm from the app only with several people (agents as their own td-* users, who
+  # cannot write $DATA/security); on a single-user server the agents share the service's user (secure.sh).
+  trust_person=0
+  [ -f "$DROPIN" ] && trust_person=1
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" -e "s#@TRUST_PERSON@#$trust_person#g" "$APP/deploy/taskdesk-security.service" >/etc/systemd/system/taskdesk-security.service
   sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.path" >/etc/systemd/system/taskdesk-security.path
   chmod 0644 /etc/systemd/system/taskdesk-security.service /etc/systemd/system/taskdesk-security.path
   systemctl daemon-reload
@@ -987,8 +1002,6 @@ elif [ -n "${UPD_DIR:-}" ]; then
   # Server Security's hourly scan (docs/server-security.md): installed always, it does nothing while the feature is off.
   # Its broker: the only way the Server Security bot or the app changes something (requests checked as root).
   user_dir 0750 "$DATA/security/requests"
-  trust_person=0
-  [ -f "$DROPIN" ] && trust_person=1
   for u in taskdesk-security-scan.service taskdesk-security-scan.timer taskdesk-security-broker.service taskdesk-security-broker.path; do
     sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" -e "s#@TRUST_PERSON@#$trust_person#g" "$APP/deploy/$u" >"/etc/systemd/system/$u"
     chmod 0644 "/etc/systemd/system/$u"

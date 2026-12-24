@@ -33,12 +33,13 @@ import { DATA_DIR } from './store.ts';
 import { type Sealed, aadFor, isSealed, keyCode as keyCodeOf, open, seal } from './sealed.ts';
 import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers.ts';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, parseTotp, slugOf, totpCode, totpLeft } from './onepass.ts';
-import { type MacKey, COMPUTERS_COMPAT_UNTIL, boxFor, byName, computersOf, macKeyOf, onComputerRemoved, phoneKeyOf, withBox, withoutBox, putVault, setPhoneRelease, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
+import { type MacKey, COMPUTERS_COMPAT_UNTIL, boxFor, byName, computersOf, forgetHeldItem, macKeyOf, onComputerRemoved, phoneKeyOf, withBox, withoutBox, putVault, setPhoneRelease, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
 import { readLoginToken as readVaultToken } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
 import { OWN as KIT_OWN_SERVICES } from '../kit/lib/secrets.mjs';
+import { clip } from '../web/imagerefs.ts';
 
 export type Level = 'free' | 'approval' | 'never';
 export const LEVELS: Level[] = ['free', 'approval', 'never'];
@@ -383,8 +384,8 @@ export function cleanPasskey(v: unknown): Passkey {
   if (o.alg !== -7) throw new Error('Only ES256 passkeys (alg -7).');
   const key = b('key', 43, 43);
   if (Buffer.from(key, 'base64url').length !== 32) throw new Error('passkey.key must be a 32-byte P-256 key.');
-  const userName = typeof o.userName === 'string' ? o.userName.slice(0, 200) : '';
-  const display = typeof o.userDisplayName === 'string' && o.userDisplayName ? o.userDisplayName.slice(0, 200) : undefined;
+  const userName = typeof o.userName === 'string' ? clip(o.userName, 200) : '';
+  const display = typeof o.userDisplayName === 'string' && o.userDisplayName ? clip(o.userDisplayName, 200) : undefined;
   return { v: 1, rpId, credentialId: b('credentialId', 16, 1366), userHandle: b('userHandle', 1, 86), userName, ...(display ? { userDisplayName: display } : {}), key, alg: -7, createdAt: typeof o.createdAt === 'number' ? o.createdAt : Date.now() };
 }
 
@@ -431,8 +432,11 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   const it: StoredItem = had ?? { id: newIdGiven ?? newId(), kind, title: '', urls: [], hosts: [], createdAt: now, updatedAt: now, fields: {} };
   it.kind = kind;
   if (input.urls !== undefined) {
+    const before = [...it.hosts].sort().join(' ');
     it.urls = cleanUrls(input.urls);
     it.hosts = [...new Set(it.urls.map((u) => hostOf(u)).filter((h): h is string => !!h))];
+    // Other websites: an approval's copy of the item was for the old ones, so it goes (the next fill asks again).
+    if (had && [...it.hosts].sort().join(' ') !== before) forgetHeldItem(person, v.slug, it.id);
   }
   if (input.folder !== undefined) {
     const f = str(input.folder, 100)?.trim();
@@ -450,6 +454,7 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   if (secret) {
     if (input.agent === true) it.agentSet = true;
     else delete it.agentSet;
+    forgetHeldItem(person, v.slug, it.id);
   }
   for (const f of ['username', 'password', 'otp', 'notes'] as const) {
     const val = input[f];
@@ -519,7 +524,10 @@ export function putSealedItem(person: string, slug: unknown, input: { id?: unkno
   if (known && changes && Object.keys(it.fields).length) {
     it.history = trimHistory([{ at: now, fields: { ...it.fields }, ...(it.agentSet ? { agent: true as const } : {}) }, ...(it.history ?? [])]);
   }
-  if (changes) delete it.agentSet;
+  if (changes) {
+    delete it.agentSet;
+    forgetHeldItem(person, v.slug, it.id);
+  }
   for (const [f, s] of Object.entries(fields)) {
     if (s === null) delete it.fields[f as Field];
     else it.fields[f as Field] = s as Sealed;
@@ -589,6 +597,7 @@ export function deleteItem(person: string, slug: unknown, id: unknown, archive =
   if (archive) it.archivedAt = Date.now();
   else v.items = v.items.filter((i) => i !== it);
   write(person, v);
+  forgetHeldItem(person, v.slug, it.id);
   publishIndex(person, v);
   return true;
 }
@@ -801,8 +810,9 @@ function publish(person: string, v: StoredVault, token: string) {
   if (had && had.tier !== tier) removeLoginVault(person, v.slug);
   if (!tier) return;
   const index = indexOf(person, v, v.level === 'free' ? keyOfToken(token).priv : null);
+  const cards = cardsOf(v);
   // The slug stays the vault's id after a rename (renameVault): never the slug of its name now.
-  if (tier === 'free') putVault(person, { slug: v.slug, name: v.name, account: 'Taskdesk', tier, manager: 'taskdesk', token, index });
+  if (tier === 'free') putVault(person, { slug: v.slug, name: v.name, account: 'Taskdesk', tier, manager: 'taskdesk', token, index, cards });
   else {
     putVault(person, {
       slug: v.slug,
@@ -814,6 +824,7 @@ function publish(person: string, v: StoredVault, token: string) {
       ...(computers.length ? { sealedMac: computers.map((m) => seal(m.publicKey, token, aadFor('release', person, v.slug))) } : {}),
       tokenHash: tokenHashOf(token),
       index,
+      cards,
     });
   }
 }
@@ -945,6 +956,28 @@ const sourceKey = (kind: string, parts: string[]) => `${kind}:${createHash('sha2
 const syncHash = (key: string, source: string, field: string, value: string) =>
   createHmac('sha256', key).update(`${source}\u0000${field}\u0000${value}`).digest('base64url');
 
+/** A card import whose number cleanCard refuses (a library/loyalty card, or only the last 4 digits) is kept as a note
+ *  with its fields instead of being dropped. */
+function keepableCard(it: ImportedItem): ImportedItem {
+  if (!it.card) return it;
+  try {
+    cleanCard(it.card);
+    return it;
+  } catch {
+    const c = it.card;
+    const lines = [
+      it.notes,
+      c.number ? `Card number: ${c.number}` : '',
+      c.name ? `Name on card: ${c.name}` : '',
+      c.expMonth && c.expYear ? `Expiry: ${c.expMonth}/${c.expYear}` : '',
+      c.cvc ? `Security code: ${c.cvc}` : '',
+      c.zip ? `Billing ZIP: ${c.zip}` : '',
+    ].filter(Boolean);
+    const { card: _, ...rest } = it;
+    return { ...rest, kind: 'note', notes: lines.join('\n') || undefined };
+  }
+}
+
 /** Imported items (pwimport.ts) into a vault. The same item imported again (same source id, or the same title,
  *  websites and username) is updated, not added twice. */
 /** `addOnly` (an agent's import): items already in the vault stay as they are (counted as skipped), only new ones go in. */
@@ -956,8 +989,8 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
   let kept = 0;
   const moved = new Set(v.movedSources ?? []);
   const seen = new Map<string, number>();
-  for (const it of items) {
-    const base = it.sourceId ? sourceKey(origin, [it.sourceId]) : sourceKey('file', [it.kind, it.title, ...it.urls, it.username ?? '', it.card?.number.slice(-4) ?? '']);
+  for (const raw of items) {
+    const base = raw.sourceId ? sourceKey(origin, [raw.sourceId]) : sourceKey('file', [raw.kind, raw.title, ...raw.urls, raw.username ?? '', raw.card?.number.slice(-4) ?? '']);
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     const key = n === 1 ? base : `${base}#${n}`;
@@ -970,6 +1003,7 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
       kept++;
       continue;
     }
+    const it = keepableCard(raw);
     try {
       const input: ItemInput = { kind: it.kind, title: it.title, urls: it.urls.length ? it.urls : undefined, folder: it.folder };
       let synced: Record<string, string> | undefined;
@@ -1106,7 +1140,7 @@ function itemOf(token: string, id: string) {
 }
 
 /** Dreamshift's own vaults as a password manager: the token is the vault's key, the scope its name. */
-export const taskdeskManager: Manager = {
+export const dreamshiftManager: Manager = {
   id: 'taskdesk',
   label: 'Dreamshift',
   async listItems(token) {

@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Every case of web/serverinfo.cases.json (the test resources include web/), the cases web/serverinfo.test.ts and
- *  ios/TaskdeskTests/ServerInfoTests.swift run too. */
+ *  ios/DreamshiftTests/ServerInfoTests.swift run too. */
 class ServerInfoTest {
     private val cases = Json.parseToJsonElement(javaClass.classLoader!!.getResource("serverinfo.cases.json")!!.readText()).jsonObject
 
@@ -50,6 +50,29 @@ class ServerInfoTest {
         for (c in cases["behind"]!!.jsonArray) {
             val o = c.jsonObject
             assertEquals(str(o["name"]), str(o["out"]), ServerInfo.behindLabel(obj(o["in"])?.get("commits")?.jsonPrimitive?.intOrNull))
+        }
+    }
+
+    @Test
+    fun badgeCases() {
+        val list = cases["badge"]!!.jsonArray
+        assertTrue(list.size >= 6)
+        for (c in list) {
+            val o = c.jsonObject
+            val i = o["in"]!!.jsonObject
+            val want = obj(o["out"])?.let { ServerInfo.Label(str(it["text"])!!, str(it["tone"])!!) }
+            assertEquals(str(o["name"]), want, ServerInfo.updateBadge(update(i["update"]), behind(i["behind"])?.commits))
+        }
+    }
+
+    @Test
+    fun updateNowCases() {
+        val list = cases["updateNow"]!!.jsonArray
+        assertTrue(list.size >= 10)
+        for (c in list) {
+            val o = c.jsonObject
+            val i = o["in"]!!.jsonObject
+            assertEquals(str(o["name"]), str(o["out"]), ServerInfo.updateNowLabel(update(i["update"]), behind(i["behind"])?.commits))
         }
     }
 

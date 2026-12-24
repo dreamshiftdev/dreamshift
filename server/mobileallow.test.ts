@@ -325,6 +325,7 @@ test('the phone may read the brief of a Connect, list, search, add and remove co
     ['GET', '/api/connectors/search'],
     ['POST', '/api/connectors/add'],
     ['POST', '/api/connectors/remove'],
+    ['POST', '/api/connectors/rename'],
   ]) assert.equal(ok(m, p), true, `${m} ${p}`);
   for (const [m, p] of [
     ['POST', '/api/connectors/prompt'],
@@ -332,6 +333,7 @@ test('the phone may read the brief of a Connect, list, search, add and remove co
     ['GET', '/api/connectors/add'],
     ['POST', '/api/connectors/list'],
     ['GET', '/api/connectors/remove'],
+    ['GET', '/api/connectors/rename'],
     ['GET', '/api/connectors/keys'],
     ['POST', '/api/connectors/keys'],
     ['POST', '/api/connectors/login'],
@@ -565,15 +567,16 @@ test('the phone may sign a Microsoft account in again with a code: start it, rea
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('the phone may check a connector and set its level (the route refuses agents); nothing else of logins', () => {
+test('the phone may check a connector, set its level (the route refuses agents) and read an OAuth app\'s redirect address; nothing else of logins', () => {
   assert.equal(ok('POST', '/api/logins/check'), true);
   assert.equal(ok('POST', '/api/logins/level'), true);
+  assert.equal(ok('GET', '/api/logins/redirect'), true);
+  assert.equal(ok('POST', '/api/logins/redirect'), false);
   for (const [m, p] of [
     ['GET', '/api/logins/level'],
     ['GET', '/api/logins/check'],
     ['POST', '/api/logins/level/x'],
     ['POST', '/api/logins/finish'],
-    ['GET', '/api/logins/redirect'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
@@ -654,4 +657,10 @@ test('Settings › Keybindings on the phone reads and changes the person’s sho
   assert.equal(ok('POST', '/api/keybindings'), true);
   assert.equal(ok('DELETE', '/api/keybindings'), false);
   assert.equal(ok('GET', '/api/keybindings/extra'), false);
+});
+
+test('Settings › Your computer › Keep awake on the phone switches keep awake on a paired computer', () => {
+  assert.equal(ok('POST', '/api/mac/awake'), true);
+  assert.equal(ok('GET', '/api/mac/awake'), false);
+  assert.equal(ok('POST', '/api/mac/awake/extra'), false);
 });

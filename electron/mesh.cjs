@@ -339,6 +339,7 @@ function errorText(stderr, code) {
   // A join that timed out: the helper names the step that failed (mesh/meshclient/reach.go).
   const timedOut = /joining the mesh timed out: (.*?)(?::\s*tsnet\.Up: .*)?$/.exec(last);
   if (timedOut) return `This computer cannot reach the server’s network: ${timedOut[1]}.`;
+  if (/device removed from the network/i.test(last)) return 'This computer was removed from the Dreamshift network. Connect it again with a new invite link.';
   if (/context deadline exceeded/i.test(last)) return 'This computer cannot reach the server’s network in time. Check its network, firewall or VPN.';
   if (/invalid key|authkey|auth key|expired|not valid|key.*(used|unknown)/i.test(last)) return 'The invite link is used up or expired (they hold 30 minutes). Make a new one in Settings › Environments › Add › Add computer.';
   if (/address already in use|bind/i.test(last)) return 'The port of the Dreamshift network is taken on this computer.';
@@ -393,7 +394,11 @@ function start({ bin, control, target, state, hostname = deviceName(), port, ssh
       if (ready) finish(null, ready);
       else finish(new Error('The Dreamshift network helper answered something unexpected.'));
     });
-    child.on('exit', (code) => finish(new Error(errorText(err, code))));
+    child.on('exit', (code) => {
+      const e = new Error(errorText(err, code));
+      if (/device removed from the network/i.test(err)) e.removed = true;
+      finish(e);
+    });
     child.stdin.on('error', () => {});
     if (key) child.stdin.write(`${key}\n`);
   });
@@ -472,7 +477,7 @@ function withShareSecret(requestHeaders, reqUrl, baseUrl, secret) {
     const base = new URL(baseUrl);
     if (u.protocol !== 'http:' && u.protocol !== 'ws:') return requestHeaders;
     if (!/^[a-f0-9]{12,32}\.share\.localhost$/i.test(u.hostname) || !base.port || u.port !== base.port) return requestHeaders;
-    if (!['127.0.0.1', 'localhost'].includes(base.hostname)) return requestHeaders;
+    if (!['127.0.0.1', 'localhost', 'taskdesk.localhost', 'dreamshift.localhost'].includes(base.hostname.toLowerCase())) return requestHeaders;
   } catch {
     return requestHeaders;
   }

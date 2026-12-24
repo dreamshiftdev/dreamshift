@@ -9,6 +9,7 @@ import { ModelLabel } from './Models.tsx';
 import { contextPct } from './panelorder.ts';
 import { placeName, usePlaces } from './Places.tsx';
 import { Button, Count, Dialog, Dot, IconButton } from './ui.tsx';
+import { cutLine } from './imagerefs.ts';
 
 export { cronText, nextRunText } from './cron.ts';
 
@@ -91,7 +92,7 @@ function AgentDetails({ agents }: { agents: Subagent[] }) {
         const facts = [
           elapsed,
           agent.type && agent.type !== 'general-purpose' ? agent.type : null,
-          agent.toolUses ? tr('{n} tools', { n: agent.toolUses }) : null,
+          agent.toolUses ? (agent.toolUses === 1 ? tr('1 tool') : tr('{n} tools', { n: agent.toolUses })) : null,
           agent.tokens ? tr('{n} tokens', { n: kTok(agent.tokens) }) : null,
         ].filter(Boolean);
         const badgeTone = agent.status === 'running' || agent.status === 'completed' ? 'ok' : agent.status === 'failed' ? 'off' : '';
@@ -601,5 +602,5 @@ export function Panel({ task, events, info, onPreview, onOpenFile, onCompact, on
 /** A short name for a job: its prompt up to the first "run." or sentence end. */
 export function schedTitle(prompt: string) {
   const t = prompt.trim().split(/\s+run\b|(?<=[.!?])\s/)[0] ?? prompt;
-  return t.length > 60 ? `${t.slice(0, 57)}…` : t;
+  return cutLine(t, 60);
 }

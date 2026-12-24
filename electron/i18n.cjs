@@ -152,6 +152,7 @@ const DE = {
   // A server this app created (main.cjs: cloudItems, askCreated, createdNotice) and the setup watch's notification (onJoin)
   'Your Dreamshift server is ready': 'Dein Dreamshift-Server ist bereit',
   'Dreamshift asks once, then connects to it.': 'Dreamshift fragt einmal nach und verbindet sich dann mit ihm.',
+  'Dreamshift connects to it now.': 'Dreamshift verbindet sich jetzt mit ihm.',
   'Open Dreamshift to connect to it.': 'Öffne Dreamshift, um dich mit ihm zu verbinden.',
   'This setup link does not work': 'Dieser Einrichtungslink funktioniert nicht',
   'You created this server at {provider}, and it reported {reported}.': 'Du hast diesen Server bei {provider} erstellt, und er hat {reported} gemeldet.',
@@ -169,8 +170,8 @@ const DE = {
   'A server Dreamshift created at {provider} is not connected yet: {server}': 'Ein Server, den Dreamshift bei {provider} erstellt hat, ist noch nicht verbunden: {server}',
   'Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.':
     'Erstellt {time}, ID {id}. {provider} berechnet ihn, bis du ihn löschst. Verbinde dich mit ihm über Datei › Neuen Server einrichten … oder lösche ihn in der Konsole von {provider}.',
-  'Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.':
-    'Sein Einrichtungsskript „Taskdesk setup …“ (es enthält ein Einrichtungs-Token) ist vielleicht noch in deinem Hostinger-Konto: Lösche es unter VPS › Settings › Post-install scripts.',
+  'Its setup script “Dreamshift setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.':
+    'Sein Einrichtungsskript „Dreamshift setup …“ (es enthält ein Einrichtungs-Token) ist vielleicht noch in deinem Hostinger-Konto: Lösche es unter VPS › Settings › Post-install scripts.',
   'Yes, it is deleted': 'Ja, er ist gelöscht',
   'Forget the server {server} at {provider}?': 'Den Server {server} bei {provider} vergessen?',
   'Only when you deleted it in the console: Dreamshift then stops reminding you of it.': 'Nur wenn du ihn in der Konsole gelöscht hast: Dreamshift erinnert dich dann nicht mehr daran.',
@@ -273,6 +274,7 @@ const DE = {
     'Die App zeigt, was auf dem Server läuft, also erscheinen neue Funktionen und Texte erst nach dem Update des Servers. Admins: Einstellungen › Wartung › Server-Updates › Jetzt aktualisieren (⇧U). Ein Server ohne diesen Bereich aktualisiert sich einmal mit diesem Befehl als root (er richtet auch automatische Updates ein):',
 
   // The start page (connect.cjs)
+  'Connecting to Dreamshift': 'Verbinde mit Dreamshift',
   'Connecting to Dreamshift…': 'Verbinde mit Dreamshift …',
   'Starting Dreamshift…': 'Dreamshift startet …',
   'The Dreamshift service on this computer is not up yet. This is normal right after you log in or on the first start.':
@@ -283,6 +285,9 @@ const DE = {
   'Can’t reach the Dreamshift server': 'Dreamshift-Server nicht erreichbar',
   'Your network is on, but the server does not answer over the Dreamshift network. Your chats keep running on the server.':
     'Dein Netzwerk ist an, aber der Server antwortet nicht über das Dreamshift-Netzwerk. Deine Chats laufen auf dem Server weiter.',
+  'This computer was removed from the Dreamshift network': 'Dieser Computer wurde aus dem Dreamshift-Netzwerk entfernt',
+  'Paste a new invite link from Settings › Environments › Add › Add computer on a device that is in already, or run sudo taskdesk-join on the server.':
+    'Füge einen neuen Einladungslink aus Einstellungen › Umgebungen › Hinzufügen › Computer hinzufügen auf einem Gerät ein, das schon drin ist, oder führe sudo taskdesk-join auf dem Server aus.',
   'Connecting to the Dreamshift network…': 'Verbinde mit dem Dreamshift-Netzwerk …',
   'This computer is connecting to your server’s network. This takes a few seconds.': 'Dieser Computer verbindet sich mit dem Netzwerk deines Servers. Das dauert ein paar Sekunden.',
   'You are offline': 'Du bist offline',
@@ -430,6 +435,11 @@ const DE = {
   'Dreamshift Cloud answered with something this app does not know. Update the app.': 'Dreamshift Cloud hat etwas geantwortet, das diese App nicht kennt. Aktualisiere die App.',
   'You were signed out of Dreamshift Cloud. Sign in again.': 'Du wurdest von Dreamshift Cloud abgemeldet. Melde dich erneut an.',
   'Dreamshift Cloud has a problem right now. Dreamshift tries again by itself.': 'Dreamshift Cloud hat gerade ein Problem. Dreamshift versucht es von selbst erneut.',
+  // A page with unsaved changes (main.cjs will-prevent-unload)
+  'Leave this page?': 'Diese Seite verlassen?',
+  'Changes you made may not be saved.': 'Deine Änderungen werden möglicherweise nicht gespeichert.',
+  Leave: 'Verlassen',
+  Stay: 'Bleiben',
 };
 
 const ES = {
@@ -567,6 +577,7 @@ const ES = {
   "Run on this computer?": "¿Ejecutar en este ordenador?",
   "Your Dreamshift server is ready": "Tu servidor de Dreamshift está listo",
   "Dreamshift asks once, then connects to it.": "Dreamshift pregunta una vez y luego se conecta.",
+  "Dreamshift connects to it now.": "Dreamshift se conecta ahora.",
   "Open Dreamshift to connect to it.": "Abre Dreamshift para conectarte a él.",
   "This setup link does not work": "Este enlace de configuración no funciona",
   "You created this server at {provider}, and it reported {reported}.": "Creaste este servidor en {provider}, e informó {reported}.",
@@ -582,7 +593,7 @@ const ES = {
   "I deleted it": "Ya lo he eliminado",
   "A server Dreamshift created at {provider} is not connected yet: {server}": "Un servidor que Dreamshift creó en {provider} aún no está conectado: {server}",
   "Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.": "Creado {time}, ID {id}. {provider} lo factura hasta que lo elimines. Conéctate desde Archivo › Configurar un nuevo servidor…, o elimínalo en la consola de {provider}.",
-  "Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.": "Es posible que su script de configuración «Taskdesk setup …» (que contiene un token de configuración) siga en tu cuenta de Hostinger: elimínalo en VPS › Settings › Post-install scripts.",
+  "Its setup script “Dreamshift setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.": "Es posible que su script de configuración «Dreamshift setup …» (que contiene un token de configuración) siga en tu cuenta de Hostinger: elimínalo en VPS › Settings › Post-install scripts.",
   "Yes, it is deleted": "Sí, está eliminado",
   "Forget the server {server} at {provider}?": "¿Olvidar el servidor {server} en {provider}?",
   "Only when you deleted it in the console: Dreamshift then stops reminding you of it.": "Solo si ya lo eliminaste en la consola: Dreamshift dejará de recordártelo.",
@@ -663,6 +674,7 @@ const ES = {
   "Its automatic update did not run. Dreamshift › Update Now (⇧U) fetches the newest version.": "Su actualización automática no se ejecutó. Dreamshift › Actualizar ahora (⇧U) descarga la versión más reciente.",
   "This server runs an older Dreamshift than this app.": "Este servidor ejecuta una versión de Dreamshift anterior a la de esta app.",
   "The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Maintenance › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):": "La app muestra lo que ejecuta el servidor, así que las nuevas funciones y textos solo aparecen cuando se actualiza el servidor. Administradores: Ajustes › Mantenimiento › Actualizaciones del servidor › Actualizar ahora (⇧U). Un servidor sin esa sección se actualiza una vez con este comando como root (también configura las actualizaciones automáticas):",
+  "Connecting to Dreamshift": "Conectando con Dreamshift",
   "Connecting to Dreamshift…": "Conectando con Dreamshift…",
   "Starting Dreamshift…": "Iniciando Dreamshift…",
   "The Dreamshift service on this computer is not up yet. This is normal right after you log in or on the first start.": "El servicio de Dreamshift en este ordenador aún no está activo. Esto es normal justo después de iniciar sesión o en el primer arranque.",
@@ -670,6 +682,8 @@ const ES = {
   "Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Add › Add computer on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.": "Pega el enlace de invitación que te dio la configuración de tu servidor (taskdesk://join?…). Para uno nuevo: Ajustes › Entornos › Añadir › Añadir ordenador en un dispositivo que ya esté dentro, o sudo taskdesk-join en el servidor. ¿Aún no tienes servidor? Configura uno abajo.",
   "Can’t reach the Dreamshift server": "No se puede conectar con el servidor de Dreamshift",
   "Your network is on, but the server does not answer over the Dreamshift network. Your chats keep running on the server.": "Tu red está activa, pero el servidor no responde a través de la red Dreamshift. Tus chats siguen funcionando en el servidor.",
+  "This computer was removed from the Dreamshift network": "Este ordenador se eliminó de la red de Dreamshift",
+  "Paste a new invite link from Settings › Environments › Add › Add computer on a device that is in already, or run sudo taskdesk-join on the server.": "Pega un nuevo enlace de invitación desde Ajustes › Entornos › Añadir › Añadir ordenador en un dispositivo que ya esté dentro, o ejecuta sudo taskdesk-join en el servidor.",
   "Connecting to the Dreamshift network…": "Conectando a la red de Dreamshift…",
   "This computer is connecting to your server’s network. This takes a few seconds.": "Este ordenador se está conectando a la red de tu servidor. Tarda unos segundos.",
   "You are offline": "Estás sin conexión",
@@ -805,6 +819,10 @@ const ES = {
   "Dreamshift Cloud answered with something this app does not know. Update the app.": "Dreamshift Cloud respondió con algo que esta app no reconoce. Actualiza la app.",
   "You were signed out of Dreamshift Cloud. Sign in again.": "Se cerró tu sesión de Dreamshift Cloud. Vuelve a iniciar sesión.",
   "Dreamshift Cloud has a problem right now. Dreamshift tries again by itself.": "Dreamshift Cloud tiene un problema en este momento. Dreamshift volverá a intentarlo solo.",
+  "Leave this page?": "¿Salir de esta página?",
+  "Changes you made may not be saved.": "Es posible que no se guarden los cambios que hiciste.",
+  "Leave": "Salir",
+  "Stay": "Quedarse",
 };
 
 
@@ -836,7 +854,7 @@ const FR = {
   "Needs you": "Vous attend",
   "(+{n} more)": "(+{n} autres)",
   "A chat": "Une discussion",
-  "Remove": "Retirer",
+  "Remove": "Supprimer",
   "This computer": "Cet ordinateur",
   "Remove This Server…": "Supprimer ce serveur…",
   "Remove {name} from this app?": "Supprimer {name} de cette application ?",
@@ -945,6 +963,7 @@ const FR = {
   "Run on this computer?": "Exécuter sur cet ordinateur ?",
   "Your Dreamshift server is ready": "Votre serveur Dreamshift est prêt",
   "Dreamshift asks once, then connects to it.": "Dreamshift demande une fois, puis s’y connecte.",
+  "Dreamshift connects to it now.": "Dreamshift s’y connecte maintenant.",
   "Open Dreamshift to connect to it.": "Ouvrez Dreamshift pour vous y connecter.",
   "This setup link does not work": "Ce lien de configuration ne fonctionne pas",
   "You created this server at {provider}, and it reported {reported}.": "Vous avez créé ce serveur chez {provider}, et il a signalé {reported}.",
@@ -960,7 +979,7 @@ const FR = {
   "I deleted it": "Je l’ai supprimé",
   "A server Dreamshift created at {provider} is not connected yet: {server}": "Un serveur créé par Dreamshift chez {provider} n’est pas encore connecté : {server}",
   "Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.": "Créé {time}, ID {id}. {provider} le facture tant que vous ne le supprimez pas. Connectez-vous depuis Fichier › Configurer un nouveau serveur…, ou supprimez-le dans la console de {provider}.",
-  "Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.": "Son script de configuration « Taskdesk setup … » (qui contient un jeton de configuration) est peut-être encore dans votre compte Hostinger : supprimez-le sous VPS › Settings › Post-install scripts.",
+  "Its setup script “Dreamshift setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.": "Son script de configuration « Dreamshift setup … » (qui contient un jeton de configuration) est peut-être encore dans votre compte Hostinger : supprimez-le sous VPS › Settings › Post-install scripts.",
   "Yes, it is deleted": "Oui, il est supprimé",
   "Forget the server {server} at {provider}?": "Oublier le serveur {server} chez {provider} ?",
   "Only when you deleted it in the console: Dreamshift then stops reminding you of it.": "Uniquement si vous l’avez supprimé dans la console : Dreamshift cessera alors de vous le rappeler.",
@@ -1041,6 +1060,7 @@ const FR = {
   "Its automatic update did not run. Dreamshift › Update Now (⇧U) fetches the newest version.": "Sa mise à jour automatique ne s’est pas exécutée. Dreamshift › Mettre à jour maintenant (⇧U) télécharge la dernière version.",
   "This server runs an older Dreamshift than this app.": "Ce serveur exécute une version de Dreamshift plus ancienne que cette application.",
   "The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Maintenance › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):": "L’application affiche ce que le serveur exécute ; les nouvelles fonctionnalités et les nouveaux textes n’apparaissent donc qu’après la mise à jour du serveur. Administrateurs : Paramètres › Maintenance › Mises à jour du serveur › Mettre à jour maintenant (⇧U). Un serveur sans cette section se met à jour une fois avec cette commande en root (cela configure aussi les mises à jour automatiques) :",
+  "Connecting to Dreamshift": "Connexion à Dreamshift",
   "Connecting to Dreamshift…": "Connexion à Dreamshift…",
   "Starting Dreamshift…": "Démarrage de Dreamshift…",
   "The Dreamshift service on this computer is not up yet. This is normal right after you log in or on the first start.": "Le service Dreamshift sur cet ordinateur n’est pas encore démarré. C’est normal juste après votre connexion ou au premier démarrage.",
@@ -1048,6 +1068,8 @@ const FR = {
   "Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Add › Add computer on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.": "Collez le lien d’invitation fourni lors de la configuration de votre serveur (taskdesk://join?…). Pour en obtenir un nouveau : Paramètres › Environnements › Ajouter › Ajouter un ordinateur sur un appareil déjà connecté, ou sudo taskdesk-join sur le serveur. Pas encore de serveur ? Configurez-en un ci-dessous.",
   "Can’t reach the Dreamshift server": "Impossible de joindre le serveur Dreamshift",
   "Your network is on, but the server does not answer over the Dreamshift network. Your chats keep running on the server.": "Votre réseau est actif, mais le serveur ne répond pas via le réseau Dreamshift. Vos discussions continuent sur le serveur.",
+  "This computer was removed from the Dreamshift network": "Cet ordinateur a été retiré du réseau Dreamshift",
+  "Paste a new invite link from Settings › Environments › Add › Add computer on a device that is in already, or run sudo taskdesk-join on the server.": "Collez un nouveau lien d’invitation depuis Paramètres › Environnements › Ajouter › Ajouter un ordinateur sur un appareil déjà connecté, ou exécutez sudo taskdesk-join sur le serveur.",
   "Connecting to the Dreamshift network…": "Connexion au réseau Dreamshift…",
   "This computer is connecting to your server’s network. This takes a few seconds.": "Cet ordinateur se connecte au réseau de votre serveur. Cela prend quelques secondes.",
   "You are offline": "Vous êtes hors ligne",
@@ -1185,6 +1207,10 @@ const FR = {
   "Dreamshift Cloud answered with something this app does not know. Update the app.": "Dreamshift Cloud a renvoyé une réponse inconnue de cette application. Mettez l’application à jour.",
   "You were signed out of Dreamshift Cloud. Sign in again.": "Vous avez été déconnecté de Dreamshift Cloud. Reconnectez-vous.",
   "Dreamshift Cloud has a problem right now. Dreamshift tries again by itself.": "Dreamshift Cloud rencontre un problème en ce moment. Dreamshift réessaiera automatiquement.",
+  "Leave this page?": "Quitter cette page ?",
+  "Changes you made may not be saved.": "Les modifications que vous avez apportées ne seront peut-être pas enregistrées.",
+  "Leave": "Quitter",
+  "Stay": "Rester",
 };
 
 const DICTS = { en: {}, de: DE, es: ES, fr: FR };

@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
-import { Marked } from 'marked';
+import { Marked, type Tokens } from 'marked';
 import { headingCss } from '../shared/contracts/headings.gen.ts';
 import { pickInPage } from '../web/picker.ts';
 import { quietInPage } from '../web/quiet.ts';
@@ -141,6 +141,40 @@ export function resetLocalBrowser() {
 const MAX_ROOTS = 500;
 const MAX_OPENED = 100;
 
+const isPermError = (e: unknown): boolean => {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  return code === 'EACCES' || code === 'EPERM';
+};
+
+/** Whether an EACCES/EPERM on `abs` happened inside the task owner's own home or per-account folder without crossing a
+ *  symlink (so private 0700 folders like `~/.claude` or `/var/lib/taskdesk-accounts/<user>/…` get a clear permission
+ *  error instead of "does not exist", while paths in another person's home stay indistinguishable from missing ones). */
+function ownPermError(abs: string, task: { owner?: string; home?: string }): boolean {
+  if (!isMultiplayer()) return true;
+  const p = task.owner ? getPerson(task.owner) : undefined;
+  if (!p) return false;
+  const roots = [personHome(p), path.resolve('/var/lib/taskdesk-accounts', p.linuxUser)];
+  if (task.home) roots.push(path.resolve(task.home));
+  const root = roots.find((r) => abs === r || abs.startsWith(r + path.sep));
+  if (!root) return false;
+  try {
+    if (fs.lstatSync(root).isSymbolicLink()) return false;
+  } catch (e) {
+    return isPermError(e);
+  }
+  const rel = path.relative(root, abs);
+  let cur = root;
+  for (const seg of rel ? rel.split(path.sep) : []) {
+    cur = path.join(cur, seg);
+    try {
+      if (fs.lstatSync(cur).isSymbolicLink()) return false;
+    } catch (e) {
+      return isPermError(e);
+    }
+  }
+  return true;
+}
+
 /**
  * The local browser address of a file or folder for a task: `/local-browser/<token>/<path>`. A file's folder becomes the root,
  * so its pictures, styles and scripts load too; a folder opens its index.html (or a list of its files).
@@ -153,12 +187,23 @@ export function localBrowserUrlFor(task: { id: string; owner?: string; cwd: stri
   let real: string;
   try {
     real = fs.realpathSync(abs);
-  } catch {
+  } catch (e) {
+    if (isPermError(e) && ownPermError(abs, task)) {
+      throw new Error(`${abs} is not readable by the Dreamshift service (a parent folder is private, mode 0700). Save files for the local browser in the chat's workspace folder, or use the widget tool.`);
+    }
     throw new Error(`${abs} does not exist.`);
   }
   const st = fs.statSync(real);
   // Multiplayer: only the owner's own files and this task's copies; the same answer as for a missing one (no probing of other homes).
   if (!ownedByOwner(st, real, { owner: task.owner, task: task.id })) throw new Error(`${abs} does not exist.`);
+  try {
+    fs.accessSync(real, st.isDirectory() ? fs.constants.R_OK | fs.constants.X_OK : fs.constants.R_OK);
+  } catch (e) {
+    if (isPermError(e)) {
+      throw new Error(`${abs} is not readable by the Dreamshift service (check file permissions, e.g. chmod g+r, or save in the chat's workspace folder).`);
+    }
+    throw new Error(`${abs} does not exist.`);
+  }
   let root = st.isDirectory() ? real : path.dirname(real);
   let entry = st.isDirectory() ? '' : path.basename(real);
   if (tooWide(root, homes)) {
@@ -297,7 +342,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 /**
  * The first script of every served page: storage in memory (the sandbox has none), the page's title and address
  * for the pane, the element picker on the pane's request, and quiet while the pane is hidden (web/quiet.ts: its
- * sound pauses). It talks only to its parent window. (Anyone who
+ * sound pauses), and says it again when the pane asks (`hello`: the pane's proof that the page arrived, web/framecheck.ts).
+ * It talks only to its parent window. (Anyone who
  * frames the page needs its token; what it hears is the page's own title, address and the elements picked in it.)
  */
 export function shimOf(): string {
@@ -321,6 +367,7 @@ addEventListener("message",function(e){
   else if(d.kind==="stop"){try{P({stop:true})}catch(_){}}
   else if(d.kind==="focus"){try{window.focus()}catch(_){}}
   else if(d.kind==="quiet"){try{Q(!!d.on)}catch(_){}}
+  else if(d.kind==="hello"){last="";info()}
 });
 })();</script>`;
 }
@@ -353,8 +400,11 @@ const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: str
 
 /** A Markdown file as a page. Raw HTML in it is shown as text, so the page stays without scripts of its own. */
 export function markdownPage(name: string, md: string, shim: string): string {
-  const html = md2html.parse(md, { async: false }) as string;
-  const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() || name;
+  const tokens = md2html.lexer(md);
+  const html = md2html.parser(tokens);
+  // The title is the page's first h1, read from the same tokens: a `# comment` in a code block is code, not a heading.
+  const h1 = tokens.find((t): t is Tokens.Heading => t.type === 'heading' && t.depth === 1);
+  const title = h1?.text.trim() || name;
   return page(title, html, shim);
 }
 
@@ -412,7 +462,8 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   }
   const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
   // The document viewers' own files (pdf.js, docx-preview), under the local browser's token so every client loads them its own way.
-  const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_taskdesk\/(.+)$/.exec(url.pathname);
+  // _taskdesk: the segment before the rename, still served until 2027-06-30 (a viewer opened before an update loads its files there).
+  const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_(?:dreamshift|taskdesk)\/(.+)$/.exec(url.pathname);
   if (lib) {
     const root = load().find((x) => x.token === lib[1]);
     const file = root && allow(root) ? libFile(lib[2]!) : null;

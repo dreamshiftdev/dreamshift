@@ -1,13 +1,13 @@
 ---
 paths:
-  - "ios/Taskdesk/Haptics.swift"
-  - "ios/Taskdesk/LastOpen.swift"
-  - "ios/Taskdesk/Theme.swift"
-  - "ios/Taskdesk/EdgeSwipeBack.swift"
-  - "ios/TaskdeskTests/FeelTests.swift"
+  - "ios/Dreamshift/Haptics.swift"
+  - "ios/Dreamshift/LastOpen.swift"
+  - "ios/Dreamshift/Theme.swift"
+  - "ios/Dreamshift/EdgeSwipeBack.swift"
+  - "ios/DreamshiftTests/FeelTests.swift"
   - "ios/project.yml"
-  - "ios/Taskdesk/ChatModel.swift"
-  - "ios/Taskdesk/TaskListView.swift"
+  - "ios/Dreamshift/ChatModel.swift"
+  - "ios/Dreamshift/TaskListView.swift"
 ---
 
 How the iPhone app feels under the finger (TAS-265).

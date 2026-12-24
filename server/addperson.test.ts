@@ -24,6 +24,7 @@ test('idFromName: letters that do not split into a base letter and a mark are sp
   assert.equal(idFromName('Đorđe Petrović'), 'dorde-petrovic');
   assert.equal(idFromName('Ærø Olsen'), 'aero-olsen');
   assert.equal(idFromName('Þóra Guðmundsdóttir'), 'thora-gudmundsdottir');
+  assert.equal(idFromName('Əli Məmmədov'), 'ali-mammadov');
 });
 
 test('freeId: numbers a taken or reserved id', () => {
@@ -248,6 +249,12 @@ test('people-request.sh: a removal runs remove-person.sh for a person the app to
   assert.equal(status.id, 'bob');
 });
 
+test('people-request.sh: removing the first person (id admin) finishes', { skip: noTools }, () => {
+  const { status, calls } = runRemove({ ...RM, id: 'admin' }, { allow: 'td-admin\n' });
+  assert.equal(status.state, 'done', status.message);
+  assert.equal(calls.trim(), 'removed admin');
+});
+
 test('people-request.sh: refuses a removal of someone still on the server, of another account, or odd', { skip: noTools }, () => {
   const refused = (req: unknown, opts: Parameters<typeof runRemove>[1], what: RegExp) => {
     const { r, status, calls } = runRemove(req, opts);
@@ -260,7 +267,6 @@ test('people-request.sh: refuses a removal of someone still on the server, of an
   refused(RM, { allow: 'td-alice\n' }, /not one of the people/);
   refused(RM, { allow: 'td-bobby\n' }, /not one of the people/);
   refused({ ...RM, id: 'bob; rm -rf /' }, {}, /valid person id/);
-  refused({ ...RM, id: 'admin' }, {}, /reserved/);
   refused({ ...RM, kind: 'delete-all' }, {}, /valid kind/);
   refused({ ...RM, name: '--sudo' }, {}, /valid name/);
   refused({ ...RM, rid: '../x' }, {}, /valid id/);
@@ -290,7 +296,7 @@ test('remove-person.sh: checks the id; a dry run changes nothing and says the ho
   const bad = spawnSync('bash', [REMOVE_SCRIPT, 'Bob; rm -rf /', '--dry-run'], { encoding: 'utf8' });
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /lower-case letters/);
-  assert.notEqual(spawnSync('bash', [REMOVE_SCRIPT, 'admin', '--dry-run'], { encoding: 'utf8' }).status, 0);
+  assert.equal(spawnSync('bash', [REMOVE_SCRIPT, 'admin', '--dry-run'], { encoding: 'utf8', env: { ...process.env, SKIP_SYSTEMD: '1' } }).status, 0);
   const dry = spawnSync('bash', [REMOVE_SCRIPT, 'nobody-here-x', '--dry-run'], { encoding: 'utf8', env: { ...process.env, SKIP_SYSTEMD: '1' } });
   assert.equal(dry.status, 0, dry.stderr + dry.stdout);
   assert.match(dry.stdout, /userdel -r td-nobody-here-x/);
@@ -357,6 +363,22 @@ test('a server for one person: the commands that make it a team server keep its 
   // Nothing of the name reaches the shell but letters, digits, spaces, dots and dashes.
   const [quoted] = soloToTeamCommands({ name: "O'Brien `echo x`; $(id) \\ \"", home: '/home/taskdesk' });
   assert.equal(quoted, "sudo TASKDESK_OWNER_ID=owner TASKDESK_OWNER_NAME='OBrien echo x id' WITH_HARDEN=0 /opt/taskdesk-deploy/scripts/server/mesh-first.sh");
+  // Vowel signs belong to the letters (Hindi, Tamil, Thai): "अमित" is not cut to "अमत".
+  assert.match(soloToTeamCommands({ name: 'अमित शर्मा', home: '/x' })[0], /TASKDESK_OWNER_NAME='अमित शर्मा' /);
+  assert.match(soloToTeamCommands({ name: 'สมชาย', home: '/x' })[0], /TASKDESK_OWNER_NAME='สมชาย' /);
+  // A letter of a script outside the BMP (CJK Ext B, U+20000) at the 40-character cut stays whole: not half a pair.
+  const long = soloToTeamCommands({ name: `${'a'.repeat(39)}\u{20000}x`, home: '/x' })[0];
+  const kept = /TASKDESK_OWNER_NAME='([^']*)'/.exec(long)?.[1] ?? '';
+  assert.equal(kept, 'a'.repeat(39));
+  assert.ok(!/[\uD800-\uDBFF]$/.test(kept));
   // No name: mesh-first.sh's own default.
   assert.equal(soloToTeamCommands({ name: '  ', home: '/x', deployDir: '/srv/d' })[0], 'sudo TASKDESK_OWNER_ID=owner WITH_HARDEN=0 /srv/d/scripts/server/mesh-first.sh');
+});
+
+test('parseAddStatus keeps a long name or message whole at its limit', () => {
+  const name = `${'a'.repeat(59)}\u{1F600}tail`;
+  const message = `${'m'.repeat(1499)}\u{1F600}tail`;
+  const st = parseAddStatus(JSON.stringify({ state: 'failed', name, message, at: 1 }));
+  assert.equal(st.name, 'a'.repeat(59));
+  assert.equal(st.message, 'm'.repeat(1499));
 });

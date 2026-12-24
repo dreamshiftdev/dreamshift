@@ -166,11 +166,12 @@ test('deviceOnline: a phone seen within a day is online (its app ends its node i
 
 test('selfDeviceId: the device whose network address made the request; none without one', () => {
   const devs = [
-    { id: '2', name: 'alex-macbook', ip: '100.64.0.2', online: true, lastSeen: null, kind: 'computer' as const },
+    { id: '2', name: 'alex-macbook', ip: '100.64.0.2', ips: ['100.64.0.2', 'fd7a:115c:a1e0::2'], online: true, lastSeen: null, kind: 'computer' as const },
     { id: '5', name: 'iphone', ip: 'fd7a:115c:a1e0::5', online: true, lastSeen: null, kind: 'phone' as const },
   ];
   assert.equal(selfDeviceId(devs, '100.64.0.2'), '2');
   assert.equal(selfDeviceId(devs, '::ffff:100.64.0.2'), '2');
+  assert.equal(selfDeviceId(devs, 'fd7a:115c:a1e0::2'), '2');
   assert.equal(selfDeviceId(devs, 'FD7A:115C:A1E0::5'), '5');
   assert.equal(selfDeviceId(devs, '100.64.0.9'), null);
   assert.equal(selfDeviceId(devs, null), null);

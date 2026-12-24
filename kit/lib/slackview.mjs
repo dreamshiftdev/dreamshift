@@ -77,7 +77,7 @@ export function fileOf(f) {
   const thumb = String(f.mimetype ?? '').startsWith('image/') && !/svg/i.test(f.mimetype) ? f.thumb_720 || f.thumb_480 || f.thumb_360 : undefined
   return {
     id: f.id,
-    name: String(f.title || f.name || 'File').slice(0, 300),
+    name: cutText(String(f.title || f.name || 'File'), 300),
     mime: f.mimetype ? String(f.mimetype).slice(0, 100) : undefined,
     type: f.pretty_type ? String(f.pretty_type).slice(0, 60) : undefined,
     size: Number(f.size) || undefined,
@@ -297,7 +297,7 @@ export async function members(c, { fetcher = fetch, now = Date.now() } = {}) {
       const name = u.profile?.display_name || u.profile?.real_name || u.real_name || u.name
       if (!name) continue
       const full = u.profile?.real_name || u.real_name
-      out.push({ id: u.id, name: String(name).slice(0, 80), ...(full && full !== name ? { full: String(full).slice(0, 120) } : {}), ...(u.profile?.image_48 || u.profile?.image_72 ? { avatar: u.profile.image_48 || u.profile.image_72 } : {}) })
+      out.push({ id: u.id, name: cutText(String(name), 80), ...(full && full !== name ? { full: cutText(String(full), 120) } : {}), ...(u.profile?.image_48 || u.profile?.image_72 ? { avatar: u.profile.image_48 || u.profile.image_72 } : {}) })
     }
     cursor = r.response_metadata?.next_cursor || undefined
   } while (cursor && out.length < MEMBERS_MAX)
@@ -316,6 +316,6 @@ export async function slackView(a, { fetcher = fetch, dir = CONFIG_DIR, now = Da
     if (a.op === 'members') return await members(c, { fetcher, now })
     return { ok: false, error: 'unknown Slack action' }
   } catch (e) {
-    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+    return { ok: false, error: cutText(String(e.message ?? e), 300) }
   }
 }

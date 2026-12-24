@@ -10,7 +10,25 @@ import { fileURLToPath } from 'node:url';
 import dreamshiftPaths from '../lib/dreamshift-paths.cjs';
 
 const MAX = 600;
-const short = (s, n = MAX) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+// A forward cut never ends on the first half of an emoji (shortReply keeps both ends of a reply).
+const short = (s, n = MAX) => {
+  s = oneLine(s);
+  return s.length > n ? s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '') + '…' : s;
+};
+
+// A request can come before or after a long paste. Keep the opening and give most of the space to the end.
+function shortReply(text) {
+  const s = oneLine(text);
+  if (s.length <= MAX) return s;
+  const head = 100;
+  const gap = ' … ';
+  // Drop a split surrogate pair at either cut.
+  const start = s.slice(0, head).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+  const end = s.slice(-(MAX - head - gap.length)).replace(/^[\uDC00-\uDFFF]/, '').trimStart();
+  return start + gap + end;
+}
+
 // A person's own message. Notes from other tasks' agents come as by 'system' (or carry the note header).
 // A background push (a sibling task's <task-notification>, a Monitor's <event>) arrives as a normal 'user' event
 // too, by design — the running agent must read it like any other message — but it is not something the person
@@ -18,7 +36,7 @@ const short = (s, n = MAX) => { s = String(s ?? '').replace(/\s+/g, ' ').trim();
 const isPerson = (e) => e.kind === 'user' && (e.by === 'person' || e.by === 'tim' || e.by === undefined)
   && !/^\[A note from the agent of the (?:task|chat) /.test(e.text ?? '') && !/^<task-notification>/.test(e.text ?? '');
 
-/** tasks: [{id, title, cwd, owner, imported}]; eventsOf(id) → the task's visible events, oldest first. */
+/** tasks: [{id, title, cwd, owner}]; eventsOf(id) → the task's visible events, oldest first. */
 export function extract({ tasks, eventsOf, person = null, since, until = Date.now() }) {
   const episodes = [];
   const m = { tasks: 0, asks: 0, dones: 0, personMsgs: 0, corrections: 0, interjections: 0, errors: 0, escalations: 0,
@@ -27,18 +45,14 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
     const evs = eventsOf(t.id).filter((e) => !e.hidden && e.at).sort((a, b) => a.at - b.at);
     const owner = t.owner ?? evs.find((e) => isPerson(e) && e.person)?.person ?? null;
     if (person && owner && owner !== person) continue;
-    // A brought-in task's history (Bring in sessions) happened outside Dreamshift: only what came after the import counts.
-    // Tasks brought in before messages kept their own time have it all stamped up to the import.
-    const imported = t.imported?.at ?? 0;
-    const inWin = (e) => e.at > imported && e.at >= since && e.at <= until;
-    if (!evs.some(inWin)) continue;
+    if (!evs.some((e) => e.at >= since && e.at <= until)) continue;
     m.tasks++;
     const first = evs.find(isPerson);
     const base = { task: t.id, title: short(t.title ?? first?.text, 90), cwd: t.cwd };
     let last = null; // the last agent stop: ask | done
     let lastEsc = null;
     for (const e of evs) {
-      const win = inWin(e);
+      const win = e.at >= since && e.at <= until;
       if (e.kind === 'ask' || e.kind === 'done') {
         if (e.proposal) continue; // Dreamshift's own merge/split cards
         last = e;
@@ -58,25 +72,26 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
       if (e.kind === 'user' && e.by === 'system' && /restarted/.test(e.text ?? '')) { m.restarts++; continue; }
       if (!isPerson(e) || e === first) continue;
       m.personMsgs++;
+      const reply = shortReply(e.text);
       if (last?.kind === 'ask') {
         const wait = Math.round((e.at - last.at) / 60000);
         m.waitMinutes += wait;
         episodes.push({ ...base, type: 'ask', at: last.at, question: short(last.question), context: short(last.context, 400),
           options: (last.options ?? []).map((o) => o.label), commands: (last.commands ?? []).map((c) => short(c.label ?? c.command, 120)),
           orchestrator: lastEsc && lastEsc.at >= last.at - 5000 ? short(lastEsc.reason, 300) : undefined,
-          reply: short(e.text), waitMin: wait });
+          reply, waitMin: wait });
       } else if (last?.kind === 'done') {
         m.corrections++;
-        episodes.push({ ...base, type: 'after-done', at: e.at, done: short(last.summary, 400), reply: short(e.text) });
+        episodes.push({ ...base, type: 'after-done', at: e.at, done: short(last.summary, 400), reply });
       } else {
         m.interjections++;
-        episodes.push({ ...base, type: 'interjection', at: e.at, reply: short(e.text) });
+        episodes.push({ ...base, type: 'interjection', at: e.at, reply });
       }
       last = null;
     }
     // A card still open at the end is a blocker too.
     const lastStop = [...evs].reverse().find((e) => (e.kind === 'ask' && !e.proposal) || isPerson(e));
-    if (lastStop?.kind === 'ask' && inWin(lastStop)) {
+    if (lastStop?.kind === 'ask' && lastStop.at >= since && lastStop.at <= until) {
       episodes.push({ ...base, type: 'ask-open', at: lastStop.at, question: short(lastStop.question), options: (lastStop.options ?? []).map((o) => o.label) });
     }
   }

@@ -14,7 +14,7 @@ process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
-const { taskdeskTools, callApi } = await import('./tools.ts');
+const { dreamshiftTools, callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 
 const newTask = () => {
@@ -60,7 +60,7 @@ test('a side chat of a side chat belongs to the main task', async () => {
 
 test('the agent tool opens a titled side chat in its own task', async () => {
   const main = newTask();
-  const tool = taskdeskTools(main.id, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'open_side_chat')!;
+  const tool = dreamshiftTools(main.id, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'open_side_chat')!;
   const r = await tool.handler({ title: 'Phase 5: Test calls' });
   assert.notEqual(r.isError, true);
   assert.deepEqual(sides(main.id).map((t) => t.title), ['Phase 5: Test calls']);
@@ -113,4 +113,12 @@ test("an empty side chat takes its first message's start as its title, like a ne
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Second message' });
   const t = store.getTask(id)!;
   assert.deepEqual([t.prompt, t.title], ['Fix login redirect\nDetails', 'Fix login redirect']);
+});
+
+test('a side chat title cut at 90 never keeps half an emoji', async () => {
+  const main = newTask();
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: `${'a'.repeat(89)}😀 and more` });
+  const title = store.getTask((r.body as { newTaskId: string }).newTaskId)!.title;
+  assert.equal(title, 'a'.repeat(89));
+  assert.ok(title.isWellFormed());
 });

@@ -1,12 +1,13 @@
 // The demo: Dreamshift with sample tasks and no server of one's own (the desktop app's start page "Try the demo", D;
 // web/demo.html). The app's calls are answered here, in the page: nothing leaves the device. A reply or a picked
 // next step makes a task work, and a few seconds later it comes back with a done card, like an agent would. The
-// sample tasks are web/demo.json, the same file the phone apps' demo (ios/Taskdesk/Demo.swift, Android's Demo.kt)
+// sample tasks are web/demo.json, the same file the phone apps' demo (ios/Dreamshift/Demo.swift, Android's Demo.kt)
 // and the welcome tour's practice (web/practice.ts) read, so the demo looks the same everywhere. Pure rules here
 // (tested in demo.test.ts); web/demomode.ts puts them between the app and the network.
 import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
 import { matches } from './search.ts';
+import { clip } from './imagerefs.ts';
 import { PRACTICE_BOT_ID } from './demolink.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -91,6 +92,36 @@ function eventsOf(raw: Obj[], end: number): Obj[] {
   return raw.map((e) => ({ ...clone(e), at: end - (last - (Number(e.at) || 0)) * STEP }));
 }
 
+/** web/demo.json in the person's language, by its own rule (`i18n`, the same in Demo.swift and Demo.kt): the strings
+ *  under its `text` keys, in its `lists` arrays, the `name` of each item under its `named` keys and the `text` keys
+ *  inside the JSON strings under its `json` keys go through `say`; everything else (ids, times, commands, a tool's JSON
+ *  answer) stays. */
+export function localize(d: DemoData = data, say: (s: string) => string = (s) => tr(s)): DemoData {
+  const rule = d.i18n;
+  const walk = (v: unknown, key = ''): unknown => {
+    if (typeof v === 'string') {
+      if (rule.text.includes(key)) return v.startsWith('{') ? v : say(v);
+      if (rule.json.includes(key)) {
+        try {
+          const o = JSON.parse(v) as unknown;
+          if (o && typeof o === 'object' && !Array.isArray(o)) return JSON.stringify(walk(o));
+        } catch {
+          /* not JSON: stays */
+        }
+      }
+      return v;
+    }
+    if (Array.isArray(v)) {
+      if (rule.lists.includes(key)) return v.map((x) => (typeof x === 'string' ? say(x) : walk(x)));
+      if (rule.named.includes(key)) return v.map((x) => (x && typeof x === 'object' && typeof (x as Obj).name === 'string' ? { ...(walk(x) as Obj), name: say((x as Obj).name) } : walk(x)));
+      return v.map((x) => walk(x));
+    }
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === '_about' || k === 'i18n' ? x : walk(x, k)]));
+    return v;
+  };
+  return walk(d) as DemoData;
+}
+
 /** The demo as it starts: the sample tasks of web/demo.json, fresh each time it is opened. */
 export function seed(now: number, d: DemoData = data): DemoState {
   const issues = d.issues.map((i, k) => ({ creator: d.person.id, order: k, ...dated(i, now) }));
@@ -108,7 +139,7 @@ export function seed(now: number, d: DemoData = data): DemoState {
     issueGroups: clone(d.issueGroups),
     issueLabels: clone(d.issueLabels),
     workUntil,
-    settings: { name: d.person.name, onboardedAt: now - 30 * DAY, use: 'work', keepAwake: false, voice: false, gitSeen: true, bots: false },
+    settings: { name: d.person.name, onboardedAt: now - 30 * DAY, brandRevealed: true, use: 'work', keepAwake: false, voice: false, gitSeen: true, bots: false },
     n: 100,
   };
 }
@@ -153,7 +184,8 @@ const missing = (what = 'Not in the demo'): DemoAnswer => ({ status: 404, body: 
 function newTask(s: DemoState, now: number, prompt: string, cwd: unknown, d: DemoData): Obj {
   s.n += 1;
   const id = `t${s.n}`;
-  const title = (prompt.split('\n')[0] || 'New chat').slice(0, 48);
+  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+  const title = clip(prompt.split('\n')[0] || 'New chat', 48);
   const t: Obj = { id, title, cwd: typeof cwd === 'string' && cwd ? cwd : `${d.dir}api`, status: 'working', busy: true, updatedAt: now, now: { text: d.newTaskNow } };
   s.tasks.unshift(t);
   s.events[id] = [{ id: `u${s.n}`, at: now, kind: 'user', text: prompt, by: 'person', mode: 'continue' }];
@@ -183,7 +215,7 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
         return ok({ tasks: s.tasks.filter((t) => t.status === 'archived' && matches([t.title, t.prompt, t.brief, t.cwd, t.id], query)), next: null });
       }
       case '/api/me':
-        return ok({ person: d.person.id, name: d.person.name, multiplayer: false, admin: true, demo: true });
+        return ok({ person: d.person.id, name: d.person.name, multiplayer: false, admin: true, demo: true, brandRevealed: true });
       case '/api/settings':
         return ok(s.settings);
       case '/api/todos':
@@ -383,7 +415,10 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       t.priority = b.on === true ? { at: now, until: typeof b.minutes === 'number' ? now + b.minutes * 60_000 : null } : null;
       break;
     case 'seen':
-      t.seen = { ...(t.seen ?? {}), [d.person.id]: b.unread === true ? -1 : now };
+      // The demo is one person (`/api/me` says multiplayer: false), so the mark goes under '' like the server's
+      // `ctx.person ?? ''` and the app's `myId() ?? ''`. Under d.person.id the open chat stayed unread for the app, which
+      // marked it seen again at once: an endless loop that crashed the practice (React #185).
+      t.seen = { ...(t.seen ?? {}), ['']: b.unread === true ? -1 : now };
       return ok();
     case 'model':
       Object.assign(t, { provider: b.provider, model: b.model });

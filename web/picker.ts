@@ -64,9 +64,9 @@ export type PickOptions = { stop?: boolean; accent?: string };
  * (`{stop: true}`). One pick runs at a time; a new one ends the old one.
  */
 export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
-  type W = Window & { __taskdeskPick?: { cancel: () => void } };
+  type W = Window & { __dreamshiftPick?: { cancel: () => void } };
   const w = window as W;
-  w.__taskdeskPick?.cancel();
+  w.__dreamshiftPick?.cancel();
   if (opts.stop) return Promise.resolve(null);
   const accent = opts.accent || '#2f6feb';
   const doc = document;
@@ -623,11 +623,11 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       }
       host.remove();
       if (cursor) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== cursor);
-      if (w.__taskdeskPick === handle) delete w.__taskdeskPick;
+      if (w.__dreamshiftPick === handle) delete w.__dreamshiftPick;
       resolve(out);
     };
     const handle = { cancel: () => finish(null) };
-    w.__taskdeskPick = handle;
+    w.__dreamshiftPick = handle;
     for (const v of wins) {
       v.addEventListener('mousemove', onMove, true);
       v.addEventListener('click', onClick, true);
@@ -664,9 +664,15 @@ export function pickedHeadAt(text: string): { at: number; head: string } | null 
   return best;
 }
 
+/** `t` cut to `max` units, never between the two halves of an emoji: a lone half is not text, and strict model APIs
+ *  refuse it (web/quote.ts cuts the same way; the picked block goes into the agent's message). */
+const cutPoint = (t: string, max: number) => {
+  const c = t.charCodeAt(max - 1);
+  return t.slice(0, c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
+};
 const one = (s: string, max: number) => {
   const t = s.replace(/\s+/g, ' ').trim();
-  return t.length > max ? `${t.slice(0, max)}…` : t;
+  return t.length > max ? `${cutPoint(t, max)}…` : t;
 };
 
 /** "web/Bots.tsx:120:7", the source of a component, or ''. */
@@ -713,7 +719,7 @@ export function pickBlock(picks: Array<{ pick: Picked; n: number }>): string {
 /** A picked element's short name for a chip: the last step of its selector ("div.card", "button#save"), cut to `max`. */
 export function pickName(selector: string, max = 28): string {
   const last = selector.split('>').pop()!.trim().replace(/:nth-(child|of-type)\(\d+\)/g, '') || selector.trim();
-  return last.length > max ? `${last.slice(0, max - 1)}…` : last;
+  return last.length > max ? `${cutPoint(last, max - 1)}…` : last;
 }
 
 /** One picked element read back from a sent message, for the chat (its first line, the source when there is one). */
@@ -722,7 +728,7 @@ export type PickedShown = { n: number; what: string; source: string; selector: s
 const ATTACHED = 'Attached files (open them with the Read tool):';
 
 /** A message's text without its block, and the elements in it. The phone apps read it back the same way: their
- *  cases are web/picker.cases.json (web/picker.test.ts, ios/TaskdeskTests/PicksTests.swift); change them together. */
+ *  cases are web/picker.cases.json (web/picker.test.ts, ios/DreamshiftTests/PicksTests.swift); change them together. */
 export function splitPicks(text: string): { body: string; picks: PickedShown[] } {
   const found = pickedHeadAt(text);
   if (!found) return { body: text, picks: [] };

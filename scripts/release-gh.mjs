@@ -73,6 +73,18 @@ export function commitOf(ref) {
 export const branchCommits = (n = 60, branch = BRANCH) =>
   gh(`repos/${REPO}/commits?sha=${encodeURIComponent(branch)}&per_page=${n}`, { jq: '.[] | {sha, date: .commit.committer.date, subject: (.commit.message | split("\n")[0])}' }) ?? []
 
+/**
+ * The commits of the branch since `since` (ms), newest first, and after them the newest one from before it: every head
+ * a run inside the window can have tested. Paged, so a busy day with more than 100 merges is still read whole.
+ */
+export function branchCommitsSince(since, branch = BRANCH) {
+  const jq = '.[] | {sha, date: .commit.committer.date, subject: (.commit.message | split("\n")[0])}'
+  const iso = new Date(since).toISOString()
+  const inside = gh(`repos/${REPO}/commits?sha=${encodeURIComponent(branch)}&since=${iso}&per_page=100`, { paginate: true, jq }) ?? []
+  const before = gh(`repos/${REPO}/commits?sha=${encodeURIComponent(branch)}&until=${iso}&per_page=1`, { jq }) ?? []
+  return [...inside, ...before.slice(0, 1)]
+}
+
 /** The commits in `head` that are not in `base`, oldest first ({ sha, subject }). Without base: none. */
 export function commitsBetween(base, head) {
   if (!base || base === head) return []
@@ -226,10 +238,17 @@ export function canaryStatus({ branch = BRANCH, commitSha = null, reportPath, ma
   }
   let commitStatus = commitSha ? canaryCommitStatus(commitSha) : null
   if (!commitStatus) {
-    for (const c of branchCommits(15, branch)) {
-      if (c.sha === commitSha) continue
-      commitStatus = canaryCommitStatus(c.sha)
-      if (commitStatus) break
+    // Look back by time, not by count: the merge queue can land dozens of commits a day.
+    // A run inside the window tested the branch head of its moment: a commit from inside the window,
+    // or the newest one from before it (nothing merged since), so the walk stops after that one.
+    const since = Date.now() - maxAgeHours * 3600_000
+    for (const c of branchCommitsSince(since, branch)) {
+      const older = c.date && Date.parse(c.date) < since
+      if (c.sha !== commitSha) {
+        commitStatus = canaryCommitStatus(c.sha)
+        if (commitStatus) break
+      }
+      if (older) break
     }
   }
   const issues = openIssues('chat-canary')
@@ -240,19 +259,19 @@ export function canaryStatus({ branch = BRANCH, commitSha = null, reportPath, ma
 export const CHROME_DIR = 'chrome-extension/extension/'
 
 /** The beta store item's id (CHROME_BETA_ID in server/chromestore.ts at the commit): '' while it does not exist. */
-const chromeBetaId = (sha) => /CHROME_BETA_ID = '([a-p]{32})'/.exec(fileAt('server/chromestore.ts', sha) ?? '')?.[1] ?? ''
+const chromeBetaId = (sha) => /CHROME_BETA_ID(?:\s*:\s*string)?\s*=\s*'([a-p]{32})'/.exec(fileAt('server/chromestore.ts', sha) ?? '')?.[1] ?? ''
 
 /**
  * The Chrome extension of a promotion (release-lib chromeItems): { items: [{ item, version, since }], zip }, items
  * empty when no store item gets a new package (the release still carries the file).
  */
-export function chromeOn(sha, tags, to, taskdeskVersion) {
+export function chromeOn(sha, tags, to, dreamshiftVersion) {
   if (!fileAt(`${CHROME_DIR}manifest.json`, sha)) return null
   const items = chromeItems({
-    to, taskdeskVersion, tags, betaItem: !!chromeBetaId(sha),
+    to, dreamshiftVersion, tags, betaItem: !!chromeBetaId(sha),
     changedSince: (from) => filesBetween(from, sha).some((f) => f.startsWith(CHROME_DIR)),
   })
-  return { items, zip: `chrome-extension-${taskdeskVersion.replace(/^v/, '')}.zip` }
+  return { items, zip: `chrome-extension-${dreamshiftVersion.replace(/^v/, '')}.zip` }
 }
 
 /** The changed file names between two commits (GitHub lists up to 300; enough to tell whether a folder changed). */

@@ -1,5 +1,5 @@
 {
-  "about": "The card of a page the agent opened or a visual it made (web/linkcard.ts linkCardOf). Each case: the event, then the card (null: the app shows the plain activity row) with its title and sub line in English and German and the address Open opens. Run by web/linkcard.test.ts, ios TaskdeskTests/LinkCardTests.swift and android LinkCardTest.kt. Regenerate only from the web code.",
+  "about": "The card of a page the agent opened or a visual it made (web/linkcard.ts linkCardOf). Each case: the event, then the card (null: the app shows the plain activity row) with its title and sub line in English and German and the address Open opens. Run by web/linkcard.test.ts, ios DreamshiftTests/LinkCardTests.swift and android LinkCardTest.kt. Regenerate only from the web code.",
   "cases": [
     {
       "name": "a page in the preview",
@@ -144,6 +144,27 @@
           "de": "Grafik des Agenten"
         },
         "url": "/preview/tok123/widget/e1"
+      }
+    },
+    {
+      "name": "a visual with its page in the local browser",
+      "event": {
+        "kind": "activity",
+        "act": "widget",
+        "title": "Plan",
+        "url": "/local-browser/abcdefghijklmnop/ev1.widget.html"
+      },
+      "card": {
+        "kind": "widget",
+        "title": {
+          "en": "Plan",
+          "de": "Plan"
+        },
+        "sub": {
+          "en": "Visual made by the agent",
+          "de": "Grafik des Agenten"
+        },
+        "url": "/local-browser/abcdefghijklmnop/ev1.widget.html"
       }
     },
     {

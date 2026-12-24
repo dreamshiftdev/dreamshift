@@ -211,7 +211,7 @@ export async function keyUsed(keyId: string): Promise<boolean> {
 
 /** What a device of the network is: the phone apps, a desktop app's computer, or another Dreamshift server. */
 export type DeviceKind = 'phone' | 'computer' | 'server';
-export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; kind: DeviceKind };
+export type MeshDevice = { id: string; name: string; ip: string | null; ips?: string[]; online: boolean; lastSeen: string | null; kind: DeviceKind };
 
 /**
  * The kind of a device: the code it joined with says it when the person made it here (a phone code or a desktop
@@ -279,7 +279,9 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
       const keyId = (n.pre_auth_key ?? n.preAuthKey)?.id;
       const note = keyId != null ? keys[String(keyId)] : undefined;
       const kind = deviceKind(name, note?.user === user ? note.kind : null);
-      return { id: String(n.id), name: shown(name, kind), ip: (n.ip_addresses ?? n.ipAddresses ?? [])[0] ?? null, online: deviceOnline(kind, n.online === true, lastSeen), lastSeen, kind };
+      const ips = n.ip_addresses ?? n.ipAddresses ?? [];
+      const ip = ips.find((x) => !x.includes(':')) ?? ips[0] ?? null;
+      return { id: String(n.id), name: shown(name, kind), ip, ...(ips.length > 1 ? { ips } : {}), online: deviceOnline(kind, n.online === true, lastSeen), lastSeen, kind };
     });
 }
 
@@ -292,7 +294,7 @@ export async function meshDevices(ctx: Ctx): Promise<MeshDevice[]> {
 export function selfDeviceId(devices: MeshDevice[], ip: string | null): string | null {
   if (!ip) return null;
   const a = ip.replace(/^::ffff:/, '').toLowerCase();
-  return devices.find((d) => d.ip && d.ip.toLowerCase() === a)?.id ?? null;
+  return devices.find((d) => (d.ip && d.ip.toLowerCase() === a) || (d.ips?.some((x) => x.toLowerCase() === a) ?? false))?.id ?? null;
 }
 
 const NAMES_FILE = () => path.join(path.dirname(KEYS_FILE()), 'mesh-names.json');

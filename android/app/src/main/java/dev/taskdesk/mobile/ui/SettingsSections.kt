@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.I18n
+import dev.taskdesk.mobile.firstChar
 import dev.taskdesk.mobile.SettingsTree
 import dev.taskdesk.mobile.api.AdminPerson
 import dev.taskdesk.mobile.api.BrowserRoutes
@@ -228,7 +230,8 @@ private fun assistantInUse(wa: WhatsAppSummary?, chat: ChatSummary?): Boolean =
 private suspend fun featureInUse(call: SettingsCall, id: String, s: FeatureSettingsView): Boolean = when (id) {
     "inbox" -> s.inboxUsed == true
     "developer" -> s.gitSeen == true
-    "computerUse" -> true
+    // Off until the person says yes (only a yes installs Cua Driver), unless it is already there: agents may use it then.
+    "computerUse" -> s.cuaUsed == true
     "passwords" -> {
         val pw = runCatching { json.parseToJsonElement(call("/api/passwords", "GET", null)).jsonObject }.getOrNull()
         pw != null && ((pw["vaults"] as? JsonArray)?.size ?: 0) + ((pw["connected"] as? JsonArray)?.size ?: 0) > 0 && pw["available"]?.toString() != "false"
@@ -259,8 +262,9 @@ internal fun FeatureSwitch(call: SettingsCall, id: String, offline: Boolean, onC
     val on = mine ?: used
     val state = when {
         mine != null -> tr("Set by you")
-        used -> when (id) { "developer" -> tr("On by itself: a chat ran in a git folder"); "computerUse" -> tr("On until you turn it off"); else -> tr("On by itself: in use") }
+        used -> when (id) { "developer" -> tr("On by itself: a chat ran in a git folder"); else -> tr("On by itself: in use") }
         id == "developer" -> tr("Off until a chat runs in a git folder")
+        id == "computerUse" -> tr("Off until you turn it on")
         else -> tr("Off until you use it")
     }
     SwitchRow(tr(label), "${tr(about)}. $state", on, !offline) { v ->
@@ -692,8 +696,6 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
                 val bot = spec.botWord(s.bot)
                 val first = when {
                     spec.email -> tr("From your own address, write a mail to {address} with this code (as the subject or the text):", "address" to bot)
-                    s.link != null && spec.linkTaps -> tr("Open {bot} in {name} and tap Start, or send it this code:", "bot" to bot, "name" to name)
-                    spec.linkTaps -> tr("Open {bot} in {name} or send it this code:", "bot" to bot, "name" to name)
                     else -> tr("Open {bot} in {name} and send it this code in a direct message:", "bot" to bot, "name" to name)
                 }
                 Steps(listOfNotNull(
@@ -877,7 +879,7 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
             }
         }
         if (s.line == null && linked && others.isNotEmpty()) ShareLine(call, s.number, others, offline)
-        if (s.line == null && (linked || s.allow.isNotEmpty())) {
+        if (s.line != null || linked || s.allow.isNotEmpty()) {
             Head(tr("Who may write to the assistant"))
             s.allow.forEach { n ->
                 LabeledRow("+$n", mono = true) { TextButton(onClick = { saveAllow(s.allow - n) }, enabled = !busy && !offline) { Text(tr("Remove")) } }
@@ -1003,7 +1005,7 @@ private fun UsedCell(r: SecretRow) {
             shown.forEach { u ->
                 val n = u.label.substringAfterLast("›").trim().ifEmpty { u.label }
                 Box(Modifier.size(20.dp).background(p.surfaceStrong, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
-                    Text(n.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
+                    Text(firstChar(n).uppercase(), style = MaterialTheme.typography.labelSmall, color = p.inkMuted, fontWeight = FontWeight.SemiBold)
                 }
             }
             if (r.usedBy.size > shown.size) Text("+${r.usedBy.size - shown.size}", style = MaterialTheme.typography.labelSmall, color = p.inkMuted) // i18n-ignore: a count
@@ -1038,9 +1040,11 @@ internal fun SecretsPage(call: SettingsCall, offline: Boolean, onBack: () -> Uni
         val failedMoves = p.move?.failed.orEmpty()
         val moveError = p.move?.error
         if (moveError != null) NoteRow(Note(false, tr("Moving your keys into the vaults did not run yet: {why}. Dreamshift tries again at its next start.", "why" to moveError)))
+        else if (failedMoves.size == 1) NoteRow(Note(false, tr("The key {name} could not move into the vaults yet. Dreamshift tries again at its next start; until then it works from where it was.", "name" to failedMoves[0].name)))
         else if (failedMoves.isNotEmpty()) NoteRow(Note(false, tr("{n} keys could not move into the vaults yet ({names}). Dreamshift tries again at its next start; until then they work from where they were.", "n" to failedMoves.size, "names" to failedMoves.joinToString(", ") { it.name })))
-        Field(q, { q = it }, tr("Filter {n} keys", "n" to p.secrets.size))
-        if (p.secrets.isEmpty() && !creating) Plain(tr("No keys yet. Agents store keys here with “taskdesk secret set”, and connectors ask for theirs."))
+        // As on the iPhone: no filter over an empty list, and one key reads in the singular.
+        if (p.secrets.isNotEmpty()) Field(q, { q = it }, if (p.secrets.size == 1) tr("Filter 1 key") else tr("Filter {n} keys", "n" to p.secrets.size))
+        if (p.secrets.isEmpty() && !creating) Plain(tr("No keys yet. Agents store keys here with “dreamshift secret set”, and connectors ask for theirs."))
         val s = q.trim().lowercase()
         val rows = sortSecrets(p.secrets.filter { r -> s.isEmpty() || (listOf(r.name, r.title, r.service) + r.usedBy.map { it.label }).any { it.lowercase().contains(s) } })
         if (rows.isEmpty() && p.secrets.isNotEmpty()) Plain(tr("Nothing matches “{q}”.", "q" to q.trim()))
@@ -1107,7 +1111,7 @@ private fun NewSecret(call: SettingsCall, devices: Boolean, offline: Boolean, on
 private fun LevelChips(level: String?, enabled: (String) -> Boolean, onPick: (String) -> Unit) {
     Text(tr("Level"), color = LocalPalette.current.inkFaint, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LEVELS.forEach { (id, label, _) -> Chip(role = androidx.compose.ui.semantics.Role.RadioButton, on = level == id, onClick = { if (level != id) onPick(id) }, enabled = enabled(id), label = tr(label)) }
+        LEVELS.forEach { (id, label, _) -> Chip(role = androidx.compose.ui.semantics.Role.RadioButton, on = level == id, onClick = { if (level != id) onPick(id) }, enabled = enabled(id), label = tr(label), leading = { Icon(LineIcons.level(id), null, Modifier.size(16.dp)) }) }
     }
     LEVELS.firstOrNull { it.first == level }?.let { SetFoot(tr(it.third)) }
 }
@@ -1154,10 +1158,13 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
         if (r.level == "free" && !devices) SetFoot(tr("“Asks you” and “Never for agents” open on your phone or computer: set one up on Passwords first."))
         if (r.conflict != null) NoteRow(Note(false, tr("When Dreamshift moved your keys into the vaults, an older copy of this key had another value than the one kept here. Dreamshift uses the one here. Replace the value to keep the right one.")))
         if (r.serverCannot == true) NoteRow(Note(false, tr("Dreamshift itself uses this key (a model, voice or a messenger) and opens only keys that fill at once.")))
-        InfoRow(tr("Used by"), if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) })
+        InfoRow(tr("Used by"), if (r.usedBy.isEmpty()) tr("Agents and scripts") else r.usedBy.joinToString(", ") { usedLabel(it.label, it.kind) }, icon = if (r.usedBy.isEmpty()) LineIcons.Terminal else null)
         if (r.missing != true) {
-            val (c, _) = checkText(r)
+            val (c, bad) = checkText(r)
+            val (checkIcon, checkTone, _) = checkCell(r, c, bad)
             LabeledRow(tr("Check"), c) {
+                // The check's sign from the list's column, beside its words.
+                IconCell(null, checkIcon, checkTone)
                 if (r.checkable) OutlinedButton(onClick = {
                     act("check") {
                         val x = call.send<SecretChecked>("/api/secrets/check", mapOf("name" to r.name, "service" to svc))
@@ -1269,7 +1276,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             loadError != null -> LabeledRow(loadError!!) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } }
             list!!.isEmpty() -> InfoRow(tr("No incoming webhooks yet"), tr("Off"))
             else -> list.forEach { item ->
-                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""} · ${tr("{n} uses", "n" to item.useCount)}")
+                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""} · ${if (item.useCount == 1) tr("1 use") else tr("{n} uses", "n" to item.useCount)}")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         working = item.id
@@ -1563,8 +1570,8 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             val hip = homeIp
             val counts = r?.sites?.values?.groupingBy { it }?.eachCount().orEmpty()
             val residential = if (hip == null || r == null) tr("Loading…") else (
-                listOf(if (!hip.set) tr("Not set up") else if (hip.always) tr("On for every site") else tr("On for {n} sites", "n" to (counts["careful"] ?: 0))) +
-                    counts.entries.filter { it.key != "careful" }.map { tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
+                listOf(if (!hip.set) tr("Not set up") else if (hip.always) tr("On for every site") else if (counts["careful"] == 1) tr("On for 1 site") else tr("On for {n} sites", "n" to (counts["careful"] ?: 0))) +
+                    counts.entries.filter { it.key != "careful" }.map { if (it.value == 1) tr("1 site through {exit}", "exit" to exitName(it.key, true)) else tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
                 ).joinToString(" · ")
             SettingsRow(tr(B.RESIDENTIAL_IP), value = residential, loading = (hip == null || r == null) && error == null) { residentialOpen = true }
             NoteRow(note)
@@ -1575,7 +1582,7 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             SetFoot(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a chat's turn ends, so no agent stays signed in."))
         }
         // Dreamshift Chrome: a Chrome profile of its own on the person's computer (a single computer: the only part here).
-        TaskdeskChromeRows(call, offline)
+        DreamshiftChromeRows(call, offline)
         // Your Chrome: the person's own Chrome on their computer (server/chromebridge.ts) and the retry there.
         if (computer) {
             if (!server) NoteRow(note)
@@ -1943,5 +1950,5 @@ internal fun PeoplePage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
 internal fun soloGuide(commands: List<String>): String =
     (listOf(tr("Only you use this server. To work on it as a team, an admin runs these once on the server over SSH:")) +
         commands.map { "`$it`" } +
-        tr("Your chats, settings and Claude accounts stay yours. Your agents then run as a Linux user of their own: the second line copies your repos there. Set up connectors and sign-ins again (Settings › Connectors, or `taskdesk export-to` from your computer) and connect your phone again (Settings › Environments › Add › Add phone). Then add people here.")
+        tr("Your chats, settings and Claude accounts stay yours. Your agents then run as a Linux user of their own: the second line copies your repos there. Set up connectors and sign-ins again (Settings › Connectors, or `dreamshift export-to` from your computer) and connect your phone again (Settings › Environments › Add › Add phone). Then add people here.")
         ).joinToString("\n\n")

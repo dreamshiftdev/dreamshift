@@ -29,8 +29,24 @@ test('permalink, channelInfo, fileOf, resolveEmoji, emojiNames', () => {
   assert.equal(v.fileOf({ id: 'F2', name: 'a.png', mimetype: 'image/png', thumb_480: 'https://evil.example/a.png' }).thumb, undefined)
   assert.equal(v.fileOf({ id: 'F3', name: 'a.svg', mimetype: 'image/svg+xml', thumb_480: 'https://files.slack.com/a.svg' }).thumb, undefined)
   assert.deepEqual(v.fileOf({ id: 'F4', mode: 'tombstone' }), { id: 'F4', name: 'File', gone: true })
+  assert.equal(v.fileOf({ id: 'F5', name: `${'a'.repeat(299)}📅tail` }).name, 'a'.repeat(299))
+  assert.equal(v.fileOf({ id: 'F6', name: `${'a'.repeat(298)}📅tail` }).name, `${'a'.repeat(298)}📅`)
   assert.deepEqual(v.resolveEmoji({ party: 'https://emoji.slack-edge.com/p.gif', yay: 'alias:party', smile2: 'alias:smile', bad: 'http://x' }, ['party', 'yay', 'smile2', 'bad', 'none']), { party: 'https://emoji.slack-edge.com/p.gif', yay: 'https://emoji.slack-edge.com/p.gif' })
   assert.deepEqual([...v.emojiNames({ text: 'hi :wave::skin-tone-2: :party:', reactions: [{ name: '+1::skin-tone-3' }] })].sort(), ['+1', 'party', 'wave'])
+})
+
+test('members: a display name cut at 80 keeps a whole emoji', async () => {
+  // A team of its own per run: the members cache lives in the real home on Windows (os.homedir ignores HOME), so a
+  // fixed team id would read an earlier run's cache.
+  const team = `T-emoji-${Math.random().toString(36).slice(2, 8)}`
+  const fetcher = async (url) => {
+    const m = new URL(url).pathname.slice('/api/'.length)
+    if (m === 'auth.test') return ok({ ok: true, user_id: 'ME', team_id: team, url: 'https://acme.slack.com/' })
+    if (m === 'users.list') return ok({ ok: true, members: [{ id: 'U9', name: 'long', profile: { display_name: `${'n'.repeat(79)}📅tail` } }], response_metadata: { next_cursor: '' } })
+    return ok({ ok: false })
+  }
+  const r = await v.slackView({ op: 'members', connector: 'slack-acme' }, { fetcher, dir })
+  assert.equal(r.members[0].name, 'n'.repeat(79))
 })
 
 function fakeSlack() {
@@ -197,4 +213,13 @@ test('an attachment with only a fallback: its mentions and emoji are looked up, 
   const both = { attachments: [{ text: 'Done', fallback: 'Done by <@U888> :tada:' }] }
   assert.deepEqual([...v.userIds(both)], [])
   assert.deepEqual([...v.emojiNames(both)], [])
+})
+
+test('slackView keeps a long error whole at 300 characters', async () => {
+  const message = `${'e'.repeat(299)}\u{1F600}tail`
+  const fetcher = async () => {
+    throw new Error(message)
+  }
+  const r = await v.slackView({ op: 'members', connector: 'slack-acme' }, { fetcher, dir })
+  assert.deepEqual(r, { ok: false, error: 'e'.repeat(299) })
 })

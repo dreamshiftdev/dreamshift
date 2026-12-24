@@ -11,9 +11,9 @@ export function cronText(cron: string, brief = false) {
   const [mi, h, dom, mon, dow] = cron.trim().split(/\s+/).map((f, i) => (i > 0 && f === '*/1' ? '*' : f));
   if (!mi || dow === undefined) return cron;
   const list = (f: string) => {
-    if (!/^[\d,-]+$/.test(f)) return null;
     const out: number[] = [];
     for (const part of f.split(',')) {
+      if (!/^\d+(?:-\d+)?$/.test(part)) return null;
       const [from, to = from] = part.split('-').map(Number);
       if (!(from <= to)) return null;
       for (let i = from; i <= to; i++) out.push(i);
@@ -99,5 +99,7 @@ export function nextRunText(at: number, now = Date.now()) {
   const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit', hour12: false });
   // The time alone only for today's run: at 23:00, tomorrow's 09:00 would read as today's (already past).
   if (d.toDateString() === new Date(now).toDateString()) return t('at {time}', { time });
-  return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
+  // A run in another year names it: a yearly job's next run reads "Fri, 17 Dec 2027", never "Fri, 17 Dec" (a past day).
+  const year = d.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' as const } : {};
+  return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: 'short', day: 'numeric', month: 'short', ...year })} ${time}`;
 }

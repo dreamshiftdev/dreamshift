@@ -51,7 +51,7 @@ type DesktopVoice = {
   askPermission?: (kind: string) => Promise<boolean>;
   permissions?: () => Promise<{ microphone?: boolean | null } | null>;
 };
-const desktop = (window as Window & { taskdeskApp?: DesktopVoice }).taskdeskApp;
+const desktop = (window as Window & { dreamshiftApp?: DesktopVoice }).dreamshiftApp;
 const APPLE = "Apple Speech"; // i18n-ignore (a product name)
 
 export function VoicePage({ flash, server, top }: { flash: (text: string) => void; server: boolean; /** the voice on/off switch, on top of the first block */ top?: ReactNode }) {
@@ -392,6 +392,8 @@ function LiveTextRow() {
     { value: "auto", label: tr("This browser's language") },
     { value: "de-DE", label: tr("German") },
     { value: "en-US", label: tr("English") },
+    { value: "es-ES", label: tr("Spanish") },
+    { value: "fr-FR", label: tr("French") },
   ];
   const state =
     status === "available"
