@@ -438,6 +438,15 @@ test('1Password 1PUX: the secrets of Wireless Router, Email Account and SSH Key 
   }
 });
 
+test('1Password 1PUX: a second 2FA code of an item is kept in the notes', () => {
+  const code = (title: string, totp: string) => ({ title, id: `TOTP_${title}`, value: { totp } });
+  const work = 'otpauth://totp/Work?secret=ABC';
+  const home = 'otpauth://totp/Home?secret=DEF';
+  const item = { uuid: 'it1', state: 'active', categoryUuid: '001', overview: { title: 'Example' }, details: { loginFields: [], notesPlain: 'a note', sections: [{ title: '', fields: [code('Work', work), code('Home', home)] }] } };
+  const r = read('x.1pux', zip({ 'export.data': JSON.stringify({ accounts: [{ vaults: [{ attrs: { name: 'Private' }, items: [item] }] }] }) }), 'onepassword-1pux');
+  assert.deepEqual(r.items.map((i) => [i.totp, i.notes]), [[work, `a note\nHome: ${home}`]]);
+});
+
 test('CSV: a file Excel saved again on Windows keeps its ü, ß and €', () => {
   const csv = 'name,url,username,password\r\nBank,https://bank.example,jürgen,Müller-ß€1\r\n';
   // "CSV (Comma delimited)" is Windows-1252, "Unicode Text" UTF-16 with a byte order mark.

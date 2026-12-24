@@ -645,7 +645,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
           for (const f of arr(obj(s).fields).map(obj)) {
             const { key, value } = valueOf(f.value);
             const id = str(f.id);
-            const hidden = key === 'concealed' ? str(value) : key === 'sshKey' ? str(obj(value).privateKey) : '';
+            const hidden = key === 'concealed' || key === 'totp' ? str(value) : key === 'sshKey' ? str(obj(value).privateKey) : '';
             if (key === 'totp' && !totp) totp = str(value);
             else if (key === 'creditCardNumber') card.number = str(value);
             else if (key === 'monthYear' && /expir/i.test(id + str(f.title))) card.expiry = str(value);
