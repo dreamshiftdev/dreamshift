@@ -410,3 +410,8 @@ test('an upgrade client that drops before reading the refusal does not end the p
   server.closeAllConnections();
   server.close();
 });
+
+test('local IPv6 addresses never take an exit (#6748)', () => {
+  for (const h of ['::1', '[::1]', 'fd12:3456::1', '[fc00::1]', 'fe80::1', 'fe80::1%en0', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:c0a8:101']) assert.equal(isLocalHost(h), true, h);
+  for (const h of ['2001:db8::1', '2001:db8::1%en0', '::ffff:808:808', 'fd12.example.com']) assert.equal(isLocalHost(h), false, h);
+});

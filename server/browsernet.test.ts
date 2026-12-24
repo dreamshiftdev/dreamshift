@@ -167,3 +167,11 @@ test('sites from addresses', () => {
   assert.equal(siteOfUrl('https://evilmiles-and-more.com/', ['miles-and-more.com']), null);
   assert.equal(siteOfUrl('about:blank', ['miles-and-more.com']), null);
 });
+
+test('routes: local IPv6 addresses go direct, with and without brackets, others take the exit (#6748)', () => {
+  const a = browserNetworkArgs({ TASKDESK_BROWSER_PROXY: 'socks5://127.0.0.1:25345', TASKDESK_BROWSER_PROXY_ROUTES: 'socks5://127.0.0.1:25344=openai.com' });
+  const pac = Buffer.from(a[0].split('base64,')[1], 'base64').toString();
+  const find = new Function('dnsDomainIs', `${pac}; return FindProxyForURL;`)((h: string, d: string) => h.endsWith(d)) as (u: string, h: string) => string;
+  for (const h of ['::1', '[::1]', 'fd12:3456::1', 'fc00::1', 'fe80::1', '::ffff:7f00:1', '::ffff:c0a8:101']) assert.equal(find('http://x/', h), 'DIRECT', h);
+  for (const h of ['2001:db8::1', '::ffff:808:808', 'fd12.example.com', 'fe80.com']) assert.equal(find('http://x/', h), 'SOCKS5 127.0.0.1:25345', h);
+});
