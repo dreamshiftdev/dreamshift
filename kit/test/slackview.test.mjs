@@ -109,6 +109,28 @@ test('slackView read: a channel thread with names, avatars, files, reactions, cu
   assert.ok(!again.asked.some(a => a.endsWith('users.info') || a.endsWith('emoji.list')))
 })
 
+test('slackView read: a person Slack refuses for a moment keeps their name and avatar, and is asked again', async () => {
+  const DAY = 86_400_000
+  let limited = false
+  const slack = fakeSlack()
+  const fetcher = async (url, init) => {
+    const m = new URL(url).pathname
+    if (m.endsWith('auth.test')) return ok({ ok: true, user_id: 'ME', team_id: 'T-limited', url: 'https://acme.slack.com/' })
+    if (m.endsWith('users.info') && limited) return new Response('{"ok":false,"error":"ratelimited"}', { status: 429 })
+    return slack.fetcher(url, init)
+  }
+  const read = async now => (await v.slackView({ op: 'read', connector: 'slack-acme', ext: 'C1:1700000000.000100' }, { fetcher, dir, now })).people.U1
+  const now = Date.now()
+  limited = true
+  assert.equal(await read(now), undefined, 'no name yet: the page shows the id')
+  limited = false
+  const ana = { name: 'ana', full: 'Ana Diaz', avatar: 'https://avatars.slack-edge.com/U1.png' }
+  assert.deepEqual(await read(now + 1000), ana, 'the next read asks again, not the next day')
+  // The daily refresh is refused: what was known stays.
+  limited = true
+  assert.deepEqual(await read(now + 2 * DAY), ana)
+})
+
 test('viewMessage: a message at the text limit keeps a whole emoji', () => {
   const m = v.viewMessage({ ts: '1700000000.000100', user: 'U1', text: `${'a'.repeat(39_999)}📅rest` }, 'U1')
   assert.equal(m.text.length, 39_999)

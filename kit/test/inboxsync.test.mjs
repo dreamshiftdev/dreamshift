@@ -1142,6 +1142,31 @@ test('fetchThread opens a Slack search hit as a conversation: a channel thread b
   assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'nope' } }, { fetcher, dir })).ok, false)
 })
 
+test('Slack names: a lookup Slack refuses for a moment (a rate limit) is asked again, its id is never kept as the name', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } } } }))
+  let limited = true
+  const asked = []
+  const fetcher = async url => {
+    const u = new URL(url)
+    const m = u.pathname.slice('/api/'.length)
+    const ok = j => new Response(JSON.stringify({ ok: true, ...j }), { status: 200 })
+    if (m === 'auth.test') return ok({ user_id: 'UME', team_id: 'T-limited', url: 'https://x.slack.com/' })
+    if (m === 'conversations.info') return ok({ channel: { id: 'C1', name: 'deals' } })
+    if (m === 'conversations.replies') return ok({ messages: [{ ts: '1796690000.000100', user: 'U1', text: 'ping <@U2>' }, { ts: '1796690100.000100', user: 'U2', text: 'here', thread_ts: '1796690000.000100' }] })
+    const user = u.searchParams.get('user')
+    asked.push(user)
+    if (user === 'U2' && limited) return new Response('{"ok":false,"error":"ratelimited"}', { status: 429 })
+    return ok({ user: { id: user, real_name: { U1: 'Jane Weber', U2: 'Omar Haddad' }[user] ?? 'Me' } })
+  }
+  const read = async () => (await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'C1:1796690000.000100' } }, { fetcher, dir })).thread
+  assert.deepEqual((await read()).people, ['Jane Weber', 'U2'], 'the id stands in while Slack gives no name')
+  limited = false
+  asked.length = 0
+  const t = await read()
+  assert.deepEqual([t.people, t.messages[0].text], [['Jane Weber', 'Omar Haddad'], 'ping @Omar Haddad'])
+  assert.deepEqual(asked, ['U2'], 'only the missing name is asked again')
+})
+
 test('gmailNew: a new mail with To, Cc and Bcc, no address twice, names quoted or encoded, the exact text', () => {
   const m = s.gmailNew({ to: 'Jane Doe <Jane@Example.com>, bob@example.com', cc: 'jane@example.com, "Weber, Max" <max@example.com>', bcc: 'Jörg <joerg@example.com>', subject: 'Plan\r\nBcc: evil@example.com', text: 'Hallo,\nbis morgen' })
   assert.deepEqual(m.to, ['Jane Doe <jane@example.com>', 'bob@example.com'])
