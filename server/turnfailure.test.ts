@@ -189,6 +189,11 @@ test('own loop: the HTTP status, a 429 a pause unless its body says the credits 
   assert.equal(kind(429, '{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota","param":null,"code":"insufficient_quota"}}'), 'quota');
   assert.equal(kind(429, '{"error":{"code":"insufficient_quota"}}'), 'quota');
   assert.equal(kind(429, '{"error":{"message":"Rate limit reached for requests","type":"requests","code":"rate_limit_exceeded"}}'), 'transient');
+  for (const n of [401, 402, 403]) {
+    const body = JSON.stringify({ error: { message: `Tokens per min: Limit 10000, Used 9800, Requested ${n}.`, type: 'tokens', code: 'rate_limit_exceeded' } });
+    assert.equal(kind(429, body), 'transient', String(n));
+    assert.equal(retryDelay(httpFailure(429, body, 75_000), body, 1, 3), 75, String(n));
+  }
   for (const s of [408, 500, 502, 503, 504]) assert.equal(kind(s), 'transient', String(s));
   for (const s of [400, 404, 413]) assert.equal(kind(s), 'request', String(s));
   assert.equal(httpFailure(429, 'slow down', 20_000).retryAfterMs, 20_000);
