@@ -18,6 +18,7 @@
 import type { ChildProcess } from 'node:child_process';
 import readline from 'node:readline';
 import type { ThreadErrorEvent, ThreadEvent, ThreadItem, TurnFailedEvent } from '@openai/codex-sdk';
+import { jsonText } from '../kit/lib/jsontext.mjs';
 import { sessionHookTrust } from './codexhooks.ts';
 import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
@@ -391,7 +392,7 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     wake = null;
     w?.();
   };
-  const lines = readline.createInterface({ input: stdout, crlfDelay: Infinity });
+  const lines = readline.createInterface({ input: jsonText(stdout), crlfDelay: Infinity });
   lines.on('line', (line) => {
     const n = ++read;
     const t = line.trim();

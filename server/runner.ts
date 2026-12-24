@@ -23,6 +23,7 @@ import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type 
 import { z } from 'zod';
 import { loadLedgerRows, loadRows, observeAntigravityTurn, observeUsage, recordCodexUsage, type UsageKind } from './usagelog.ts';
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
+import { jsonText } from '../kit/lib/jsontext.mjs';
 import { aiLimitText, backToBots, botChatNote, botTitle, botNote, budgetLine, familyOf, monthStart, paidSpentOf, spentOf, standingBot, statsOf, subscriptionPctOf, weekStart } from './bots.ts';
 import { nonBotScheduleNote } from './straycron.ts';
 import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, STEP_LIST_NOTE, stepListReminder, whatsappNote } from './prompts.ts';
@@ -4304,7 +4305,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
     const live = mapper ? codexLive(task.id) : undefined;
     const turnIds: string[] = [];
     try {
-      for await (const line of readline.createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+      for await (const line of readline.createInterface({ input: jsonText(child.stdout), crlfDelay: Infinity })) {
         run.lastMsgAt = Date.now();
         // A detach of this turn (the next restart): wait; once let go, nothing more is handled here.
         while (run.detaching && !run.parked) await wait(50);

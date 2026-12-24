@@ -24,6 +24,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import zlib from 'node:zlib'
+import { jsonText } from './jsontext.mjs'
 
 export const ENGINES = ['claude', 'codex', 'antigravity']
 const MAX_LIST = 300
@@ -376,7 +377,7 @@ async function codexEntries(file) {
   const out = []
   let last = null
   try {
-    for await (const line of readline.createInterface({ input: stream, crlfDelay: Infinity })) {
+    for await (const line of readline.createInterface({ input: jsonText(stream), crlfDelay: Infinity })) {
       const e = parse(line)
       if (!e) continue
       if (typeof e.timestamp === 'string') last = e.timestamp

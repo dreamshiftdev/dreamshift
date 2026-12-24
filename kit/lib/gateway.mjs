@@ -28,6 +28,7 @@ import { signinState } from './signin.mjs'
 import { issuersOf, metadataUrls } from './probe.mjs'
 import { defOf, exportCred } from './credseal.mjs'
 import { getSecret } from './secrets.mjs'
+import { jsonText } from './jsontext.mjs'
 import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
 import tokenretry from './tokenretry.cjs'
 
@@ -568,7 +569,7 @@ class Local {
     const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], cwd: os.homedir(), env: this.env })
     this.proc = p
     // A replaced child can still talk or exit while its successor starts: only the current one acts on this connector.
-    readline.createInterface({ input: p.stdout }).on('line', line => {
+    readline.createInterface({ input: jsonText(p.stdout) }).on('line', line => {
       if (this.proc === p) this.onLine(line)
     })
     const ended = err => {

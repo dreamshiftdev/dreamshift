@@ -165,6 +165,14 @@ test('appServerThread: a task\'s session resumes its thread', async () => {
   assert.equal((out.find((e) => e.type === 'item.completed') as { item: { text: string } }).item.text, '5');
 });
 
+test('appServerThread: a message with U+2028 reaches the chat (JSON leaves it as it is, and it ends no line)', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'td-cas-')), 'plain.jsonl');
+  const said = recorded('plain').map((m) => (m.method === 'item/completed' && m.params.item.type === 'agentMessage' ? { ...m, params: { ...m.params, item: { ...m.params.item, text: 'one\u2028two' } } } : m));
+  fs.writeFileSync(file, said.map((m) => JSON.stringify(m)).join('\n'));
+  const { out } = await collect((await appServerThread(() => spawn(process.execPath, [FAKE, file], { stdio: ['pipe', 'pipe', 'pipe'] }), opts).runStreamed('hi')).events);
+  assert.ok(out.some((e) => e.type === 'item.completed' && e.item.type === 'agent_message' && e.item.text === 'one\u2028two'));
+});
+
 test('appServerThread: Stop interrupts the turn and ends the process', async () => {
   const f = fake('interrupt');
   const ac = new AbortController();

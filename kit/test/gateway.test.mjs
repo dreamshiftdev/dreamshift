@@ -56,7 +56,7 @@ readline.createInterface({ input: process.stdin }).on('line', l => {
   if (m.id === 'ask1') return (roots = m.result), waiting.splice(0).forEach(f => f())
   if (m.method === 'tools/list') return out({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'echo', inputSchema: { type: 'object' } }] } })
   // Answers once its roots question is answered (the gateway may still be on its way with it).
-  const call = () => out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ args: m.params.arguments, roots }) }] } })
+  const call = () => out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ args: m.params.arguments, roots }) + (m.params.arguments.sep ? '\\u2028' : '') }] } })
   if (m.method === 'tools/call') return roots ? call() : waiting.push(call)
   if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'nope' } })
 })
@@ -113,7 +113,7 @@ test("only the person's own key opens their connectors", async () => {
   }
 })
 
-test('a local connector: one shared process; every client gets its own initialize and ids', async () => {
+test('a local connector: one shared process; every client gets its own initialize and ids', { timeout: 20_000 }, async () => {
   fs.rmSync(STARTS, { force: true })
   const { g, u } = await start({ loc: { type: 'stdio', command: 'x' } }, { runCommand: () => [process.execPath, fakeServer] })
   try {
@@ -132,6 +132,9 @@ test('a local connector: one shared process; every client gets its own initializ
     assert.deepEqual([x.id, y.id], [7, 7])
     assert.deepEqual(JSON.parse(x.result.content[0].text), { args: { n: 1 }, roots: { roots: [] } })
     assert.deepEqual(JSON.parse(y.result.content[0].text).args, { n: 2 })
+    // An answer with U+2028 (text of a web page): JSON leaves it as it is, and it ends no line.
+    const sep = await (await post(url, { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'echo', arguments: { sep: 1 } } })).json()
+    assert.ok(sep.result.content[0].text.endsWith('\u2028'))
     const batch = await (await post(url, [{ jsonrpc: '2.0', id: 'l', method: 'tools/list' }, { jsonrpc: '2.0', method: 'notifications/x' }])).json()
     assert.equal(batch.length, 1)
     assert.equal(batch[0].result.tools[0].name, 'echo')
