@@ -58,7 +58,7 @@ The links stay. `LINKS_UNTIL` in `kit/lib/dreamshift-paths.cjs` (2027-06-30) is 
 
 ## Backups
 
-`taskdesk-backup` backs up `/etc/taskdesk` as `/etc/dreamshift` after the move (restic would keep only the link). `/srv/taskdesk/data` keeps its path in the snapshots. A snapshot from before the move restores onto a moved server through the links. Restore a snapshot from after the move onto a server whose folders have moved too (a server set up with this version or newer).
+`taskdesk-backup` backs up `/etc/taskdesk` as `/etc/dreamshift` after the move (restic would keep only the link). `/srv/taskdesk/data` keeps its path in the snapshots. `taskdesk-backup restore … --include` takes the settings folder under either name, for snapshots from before and after the move, and fails when the snapshot has none of the included paths (checked for plain absolute paths, not for patterns). A snapshot from before the move restores onto a moved server through the links. Restore a snapshot from after the move onto a server whose folders have moved too (a server set up with this version or newer).
 
 ## Known limits
 
