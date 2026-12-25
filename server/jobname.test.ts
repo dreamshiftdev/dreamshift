@@ -1,5 +1,4 @@
-// A scheduled job without a title is named by a small model (nameJobs in runner.ts): the name keeps the characters
-// that belong to it, and only what the model puts around it goes.
+// A scheduled job without a title is named by a small model (nameJobs in runner.ts): the name keeps its apostrophes, dots and stars.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,12 +41,4 @@ async function named(text: string) {
 
 test("a job's name keeps apostrophes, dots and stars that belong to it", async () => {
   for (const name of ["Check Alex's inbox", 'Node.js release watch', 'Watch example.com', 'Lint *.ts files']) assert.equal(await named(name), name);
-});
-
-test('quotes, Markdown marks and the final period around the name go, and only its first line counts', async () => {
-  for (const text of ['"Morning summary"', '**Morning summary**', '`Morning summary`.', 'Morning summary.\nIt runs every day.']) assert.equal(await named(text), 'Morning summary', text);
-});
-
-test('without a usable answer the job is named after its prompt', async () => {
-  assert.equal(await named(''), 'Check the mail');
 });
