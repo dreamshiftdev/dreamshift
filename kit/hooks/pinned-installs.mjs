@@ -191,8 +191,9 @@ export function check(call) {
   py('pip install', String.raw`(?:uv\s+)?pip3?\s+install\s+`, false)
   py('python -m pip install', String.raw`python3?\s+-m\s+pip\s+install\s+`, false)
   // Install scripts piped straight into a shell.
-  // Python runs what is piped in as its script, unless it is clearly given something else: -m, -c or a script file.
-  const pipedPython = String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python(?:\d+(?:\.\d+)*)?(?!\.?\d)(?![A-Za-z_])(?![ \t]+(?:-[mc][ \t]|(?![./]*/(?:dev|proc)/)[^-\s;&|<>()'"$\x60\\#\d]))`
+  // Python runs what is piped in as its script, so only -m json.tool (a data reader) and -c pass. Other modules can run
+  // stdin too (runpy, code), and so can a script path (/dev/stdin). Known limit: -c code that itself runs stdin.
+  const pipedPython = String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python(?:\d+(?:\.\d+)*)?(?!\.?\d)(?![A-Za-z_])(?![ \t]+(?:-c[ \t]|-m[ \t]+json(?:\.tool)?(?![\w.])))`
   if (new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b`).test(cmd) || new RegExp(AT + pipedPython).test(cmd)) loose.push('curl … | sh')
   return { loose, pinned }
 }
