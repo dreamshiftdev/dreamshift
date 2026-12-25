@@ -356,6 +356,11 @@ test('CSV: a day without a year names no date', () => {
   assert.equal(csvDate('Dec 2026'), '2026-12-01', 'a month and a year keep their year');
 });
 
+test('CSV import: a Notion date range is due on its first day', () => {
+  const csv = 'Name,Due date\nWords,"December 16, 2026 → December 18, 2026"\nISO,2026-12-16 → 2026-12-18\nTimes,"December 16, 2026 9:00 AM (GMT+5:30) → December 18, 2026 10:00 AM (GMT+5:30)"\n';
+  assert.deepEqual(previewCsv(csv, 'Notion.csv').sample.map((i) => i.due), ['2026-12-16', '2026-12-16', '2026-12-16']);
+});
+
 test('CSV import: unchecked completion flags keep existing to-dos open', () => {
   // Jira writes "Unresolved" in its Resolved column, other tools a "-": both stay open; a date is done (#6369).
   const csv = 'Title,ID,Completed\nPlan,FL-1,N\nCall,FL-2,off\nSend,FL-3,Unchecked\nPublish,FL-4,Yes\nFix,FL-5,Unresolved\nTest,FL-6,-\nShip,FL-7,20/Dec/26 12:00 PM\n';
