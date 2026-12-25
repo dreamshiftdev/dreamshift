@@ -15,6 +15,8 @@ process.env.TASKDESK_MOBILE = '0';
 
 const store = await import('./store.ts');
 const ch = await import('./channels.ts');
+const { withRest } = await import('./email.ts');
+const { until } = await import('./testuntil.ts');
 
 // A messenger with buttons that records what it sends.
 const sent: { parts: string[]; choices?: { label: string }[]; card?: string }[] = [];
@@ -252,6 +254,14 @@ test('a command sent as a reply to a message still works', async () => {
   await settle();
   assert.equal(sent.length, 1);
   assert.match(sent[0].parts.join('\n'), /\/new/);
+});
+
+test('a mail that answers "2" with "Sent from my iPhone" below picks the second choice', async () => {
+  store.addEvent(task.id, { kind: 'ask', question: 'Book the big room for Friday?', options: [{ label: 'Yes' }, { label: 'No' }] } as never);
+  await ch.inbound(null, 'email', { text: withRest('2', 'Sent from my iPhone'), own: '2' });
+  const user = () => store.getEvents(task.id).findLast((e): e is Extract<typeof e, { kind: 'user' }> => e.kind === 'user' && /^(No|\[#\d+\] 2)/.test(e.text));
+  await until('the answer to the card', user);
+  assert.equal(user()!.text, 'No');
 });
 
 test('POST /api/chat/send: a message the messenger refused is an error, not { ok: true }', async () => {
