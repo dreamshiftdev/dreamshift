@@ -1571,6 +1571,9 @@ export function InboxThreadPane(props: {
     }
     const text = draft.trim();
     if (!text) return flash(tr("Nothing to send: write a reply or ask the agent for a draft."));
+    if (isMail && compose.mode === "all" && compose.edited && of && mail?.get(of.id)?.recipientsOmitted) {
+      return flash(tr("Too many recipients to edit. Use Reply all without editing the recipients."));
+    }
     if (isMail && compose.edited && !compose.to?.trim()) return flash(tr("Name who it goes to.")), toBox.current?.focus();
     const how = isMail ? mailReplyFields(compose, of) : isSlack ? { msg: of?.id, ...(broadcast ? { broadcast: true } : {}) } : {};
     // Slack: "@Name" of a known person goes out as a real mention, &, < and > escaped as Slack wants.

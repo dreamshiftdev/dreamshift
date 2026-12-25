@@ -89,6 +89,10 @@ export function setUndoSeconds(person: string | null, v: unknown): UndoSeconds {
   return data.undoSeconds;
 }
 
+export function replyRecipientsTooLong(body: Record<string, unknown>): string | null {
+  return [body.to, body.cc].some((value) => typeof value === 'string' && value.length > 2000) ? 'Too many recipients in one field.' : null;
+}
+
 // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
 const str = (v: unknown, max: number) => (typeof v === 'string' ? clip(v, max) : undefined);
 /** The person's send, only its known fields (exactly as typed: no trimming, Undo puts it back as it was). */
@@ -97,8 +101,9 @@ function cleanBody(kind: 'reply' | 'compose', b: Record<string, unknown>): OutBo
   const text = str(b.text, 50_000);
   if (text !== undefined) out.text = text;
   for (const k of ['to', 'cc'] as const) {
-    const v = str(b[k], 4000);
-    if (v !== undefined) out[k] = v;
+    const value = b[k];
+    const v = kind === 'compose' ? str(value, 4000) : value;
+    if (typeof v === 'string') out[k] = v;
   }
   if (kind === 'compose') {
     const bcc = str(b.bcc, 4000);
@@ -139,6 +144,8 @@ export async function createSend(person: string | null, input: Record<string, un
     thread = typeof input.thread === 'string' ? inbox.threads.find((t) => t.id === input.thread) : undefined;
     if (!thread) throw new Error('No such thread');
     source = thread.source;
+    const long = replyRecipientsTooLong(body);
+    if (long) throw new Error(long);
     if (body.mode === 'forward') {
       if (!body.to?.includes('@')) throw new Error('Name who to forward it to.');
     } else if (!body.text?.trim()) throw new Error('Nothing to send: write a reply first.');

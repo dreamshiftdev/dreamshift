@@ -25,6 +25,11 @@ test("parseAddrs reads a quoted name with escaped quotes (a nickname)", () => {
   assert.deepEqual(parseAddrs('"Jane <jane@example.com>'), [{ name: "Jane", email: "jane@example.com" }]);
 });
 
+test("formatAddr round-trips a quoted name ending in a backslash without joining recipients", () => {
+  const first = { name: "Doe, Max\\", email: "max@example.com" };
+  assert.deepEqual(parseAddrs(`${formatAddr(first)}, jane@example.com`), [first, { name: "", email: "jane@example.com" }]);
+});
+
 test("recipientsLine: first names, me last, like Superhuman", () => {
   const to = '"Stecher, Stefanie - LBV-Unternehmensberatungsdienste" <s@example.com>, Reiner Oslislo <r@example.com>';
   assert.equal(recipientsLine(to, "Me Person <me@example.com>", ["me@example.com"], "Me"), "Stefanie, Reiner & Me");

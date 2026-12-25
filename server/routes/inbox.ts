@@ -61,7 +61,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createTask, getTask, listTasks, onChange, updateTask, type Task } from '../store.ts';
-import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
+import { replyRecipientsTooLong, settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
 import { agendaFor } from '../inboxcalendar.ts';
 import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
 import { clip } from '../../web/imagerefs.ts';
@@ -282,13 +282,12 @@ async function composeOnce(person: string | null, body: Record<string, unknown>)
  *  to the conversation's agent (other channels). The route's Send and a send that waited (server/inboxsend.ts: the
  *  undo window, Send later) both go through here. Never an agent's (the callers check). */
 // What one Send may hold, checked before anything changes: longer is refused (the draft stays), never cut. The text
-// is the draft's own size (`setDraftOn`), below Slack's 40,000 characters per message and Gmail's 25 MB per mail; a
-// recipient field is what `sendInput` keeps of it (a cut address could be another real one).
-const SEND_MAX = { text: 20_000, line: 2000 };
+// is the draft's own size (`setDraftOn`), below Slack's 40,000 characters per message and Gmail's 25 MB per mail.
+const SEND_TEXT_MAX = 20_000;
 export function sendTooLong(body: Record<string, unknown>): string | null {
-  const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
-  if (len(body.to) > SEND_MAX.line || len(body.cc) > SEND_MAX.line) return 'Too many recipients in one field.';
-  if (len(body.text) > SEND_MAX.text) return `The text is too long for one message (at most ${SEND_MAX.text.toLocaleString('en-US')} characters).`;
+  const long = replyRecipientsTooLong(body);
+  if (long) return long;
+  if (typeof body.text === 'string' && body.text.length > SEND_TEXT_MAX) return `The text is too long for one message (at most ${SEND_TEXT_MAX.toLocaleString('en-US')} characters).`;
   return null;
 }
 export async function sendNow(person: string | null, id: string, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {

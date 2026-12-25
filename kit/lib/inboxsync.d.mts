@@ -22,7 +22,7 @@ export const MAX_FORWARD: number;
 export function uploadBody(threadId: string, mime: string): string;
 export function forwardBlock(m: unknown): string;
 export type MailFile = { name: string; size: number; mime: string };
-export type MailMessage = { id: string; html?: string; text?: string; from: string; to?: string; cc?: string; files: MailFile[] };
+export type MailMessage = { id: string; html?: string; text?: string; from: string; to?: string; cc?: string; recipientsOmitted?: boolean; files: MailFile[] };
 export type MailInput = { channel: string; connector?: string; account?: string; ext: string };
 export function readMail(a: MailInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; messages?: MailMessage[]; labels?: string[]; error?: string; unsupported?: boolean }>;
 export function mailParts(payload: unknown): { html: string | null; text: string | null; files: (MailFile & { id?: string })[]; inline: (MailFile & { id?: string; cid: string })[] };

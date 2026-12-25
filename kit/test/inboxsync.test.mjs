@@ -1417,16 +1417,29 @@ test('readMail: a message gives its Reply-To, where a reply goes (the compose sh
   fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
   const body = { mimeType: 'text/plain', body: { data: Buffer.from('hi').toString('base64url') } }
+  const to = Array.from({ length: 60 }, (_, index) => `"Recipient ${index}, Test 📅" <recipient-${index}@example.com>`).join(', ')
+  assert.ok(to.length > 2000)
   const thread = { messages: [
     { id: 'm1', payload: { ...body, headers: [{ name: 'From', value: 'GitHub <notifications@github.com>' }, { name: 'Reply-To', value: 'acme/app <reply+abc@reply.github.com>' }, { name: 'To', value: 'me@example.com' }] } },
-    { id: 'm2', payload: { ...body, headers: [{ name: 'From', value: 'jane@example.com' }, { name: 'To', value: `${'t'.repeat(1999)}📅tail` }] } },
+    { id: 'm2', payload: { ...body, headers: [{ name: 'From', value: 'jane@example.com' }, { name: 'To', value: to }] } },
     { id: 'm3', payload: { ...body, headers: [{ name: 'From', value: '=?UTF-8?Q?M=C3=BCller=2C_J=C3=BCrgen?= <juergen@example.com>' }, { name: 'To', value: 'me@example.com' }] } },
   ] }
   const r = await s.readMail({ channel: 'email', connector: 'google-work', account: 'me@example.com', ext: 't1' }, { fetcher: async () => new Response(JSON.stringify(thread), { status: 200 }), dir })
   assert.equal(r.ok, true)
   assert.equal(r.messages[0].replyTo, 'acme/app <reply+abc@reply.github.com>')
   assert.equal(r.messages[1].replyTo, undefined)
-  assert.equal(r.messages[1].to, 't'.repeat(1999), 'a long To header is cut without half an emoji')
+  assert.equal(r.messages[1].to, to, 'a long To header keeps every recipient')
+
+  // A shared server must still be able to parse the thread when each message repeats the list.
+  const html = 'x'.repeat(39_000)
+  const payload = { mimeType: 'text/html', body: { data: Buffer.from(html).toString('base64url') },
+    headers: [{ name: 'Cc', value: to }, { name: 'To', value: 'me@example.com' }] }
+  const messages = Array.from({ length: 100 }, (_, i) => ({ id: String(i), payload }))
+  const large = await s.readMail({ channel: 'email', connector: 'google-work', account: 'me@example.com', ext: 't1' },
+    { fetcher: async () => new Response(JSON.stringify({ messages })), dir })
+  assert.equal(large.messages.length, 100)
+  assert.ok(Buffer.byteLength(JSON.stringify(large)) < 4 * 1024 * 1024)
+  assert.ok(large.messages.every(m => m.html === html && m.to === 'me@example.com' && !m.cc && m.recipientsOmitted))
   assert.equal(r.messages[2].from, '"Müller, Jürgen" <juergen@example.com>', 'an encoded name with a comma stays one person')
 })
 

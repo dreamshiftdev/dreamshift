@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { until } from './testuntil.ts';
+import { mailReplyFields } from '../web/inbox-rules.ts';
+import { parseAddrs, replyRecipients } from '../web/mailview.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-inboxsend-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
@@ -23,6 +25,12 @@ fs.writeFileSync(path.join(dir, 'kit', 'google', 'me@example.com.json'), JSON.st
 
 const enc = (t: string) => Buffer.from(t).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
 const sent: { raw: string; threadId?: string }[] = [];
+const ccByThread = new Map<string, string>();
+const ccAddresses = Array.from({ length: 60 }, (_, index) => `recipient-${index}@example.com`);
+const ccHeader = (addresses: string[]) => addresses.map((address, index) => {
+  const name = index === addresses.length - 2 ? 'Recipient, \\"Test\\"\\\\' : `Recipient ${index}, Test`;
+  return `"${name}" <${address}>`;
+}).join(', ');
 let n = 0;
 let hang: (() => void) | null = null;
 let hangThread = '';
@@ -44,8 +52,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (u.pathname.endsWith('/modify')) return ok({});
   const th = u.pathname.match(/\/threads\/([^/]+)$/)?.[1];
   if (th) {
-    const head = (from: string, subject: string) => [{ name: 'From', value: from }, { name: 'To', value: 'me@example.com' }, { name: 'Subject', value: subject }, { name: 'Message-ID', value: `<${th}@example.com>` }];
-    return ok({ id: th, messages: [{ id: `${th}-a`, threadId: th, labelIds: th.startsWith('t-new') ? ['SENT'] : ['INBOX'], internalDate: '1000', payload: { mimeType: 'text/plain', headers: th.startsWith('t-new') ? [{ name: 'From', value: 'Me <me@example.com>' }, { name: 'To', value: 'jane@example.com' }, { name: 'Subject', value: 'Lunch' }] : head('Ann <ann@example.com>', 'Pricing'), body: { data: enc('hello') } } }] });
+    const headers = th.startsWith('t-new') ? [{ name: 'From', value: 'Me <me@example.com>' }, { name: 'To', value: 'jane@example.com' }, { name: 'Subject', value: 'Lunch' }] : [{ name: 'From', value: 'Ann <ann@example.com>' }, { name: 'To', value: 'me@example.com' }, { name: 'Subject', value: 'Pricing' }, { name: 'Message-ID', value: `<${th}@example.com>` }];
+    const cc = ccByThread.get(th);
+    if (cc) headers.push({ name: 'Cc', value: cc });
+    return ok({ id: th, messages: [{ id: `${th}-a`, threadId: th, labelIds: th.startsWith('t-new') ? ['SENT'] : ['INBOX'], internalDate: '1000', payload: { mimeType: 'text/plain', headers, body: { data: enc('hello') } } }] });
   }
   return new Response('{}', { status: 404 });
 }) as typeof fetch;
@@ -505,6 +515,70 @@ test('a failed cancel leaves the send waiting, so the retry saves the cancellati
   assert.equal((await api('POST', `/api/inbox/outbox/${key}/cancel`)).status, 200);
   out.resetOutboxCache();
   assert.equal(out.readOut(null).items.find((i) => i.id === key)?.state, 'cancelled');
+});
+
+for (const [scenario, count, edited] of [['long-edited', 60, true], ['long-untouched', 60, false], ['short-edited', 30, true]] as const) {
+  const blocked = edited && count === 60;
+  test(`Reply all (${scenario}) ${blocked ? 'refuses the full override before queueing' : 'sends to all intended recipients'}`, async () => {
+    const addresses = ccAddresses.slice(0, count);
+    const cc = ccHeader(addresses);
+    assert.equal(cc.length > 2000, count === 60);
+    ccByThread.set(scenario, cc);
+    const id = await thread(scenario);
+    const mail = await api('GET', `/api/inbox/threads/${id}/mail`);
+    assert.equal(mail.body.ok, true);
+    const message = mail.body.messages[0];
+    const shown = replyRecipients(message.from, message.to, message.cc, ['me@example.com'], true, message.replyTo);
+    if (edited) assert.deepEqual(parseAddrs(shown.cc).map((address) => address.email), addresses);
+    const compose = { mode: 'all' as const, to: `${shown.to}, added@example.com`, cc: shown.cc, edited };
+    const key = `reply-${scenario}`;
+    const body = { text: 'Thanks!', ...mailReplyFields(compose, message) };
+    const before = inbox.findThread(null, id)?.state;
+    const held = await api('POST', '/api/inbox/outbox', { key, kind: 'reply', thread: id, body });
+    if (blocked) {
+      assert.deepEqual([held.status, held.body.error], [400, 'Too many recipients in one field.']);
+      assert.ok(!out.readOut(null).items.some((entry) => entry.id === key));
+      assert.equal(inbox.findThread(null, id)?.state, before);
+      now += 10_000;
+      await out.tickOut(null, now);
+      assert.ok(!sent.some((entry) => entry.threadId === scenario));
+      return;
+    }
+    assert.equal(held.status, 200, JSON.stringify(held.body));
+    assert.equal(held.body.item.state, 'waiting');
+    now += 10_000;
+    await out.tickOut(null, now);
+    const item = out.readOut(null).items.find((entry) => entry.id === key);
+    assert.equal(item?.state, 'sent', item?.error);
+    const outgoing = sent.find((entry) => entry.threadId === scenario);
+    assert.ok(outgoing);
+    const mime = Buffer.from(outgoing.raw, 'base64url').toString();
+    const recipients = (field: string) => parseAddrs(mime.match(new RegExp(`^${field}: (.*)$`, 'm'))?.[1]).map((address) => address.email).sort();
+    assert.deepEqual(recipients('To'), edited ? ['added@example.com', 'ann@example.com'] : ['ann@example.com']);
+    assert.deepEqual(recipients('Cc'), addresses.sort());
+  });
+}
+
+test('a scheduled Reply all with a clipped legacy Cc is still refused at dispatch', async () => {
+  const ext = 'reply-old-outbox';
+  const id = await thread(ext);
+  const key = 'old-recipients';
+  const sendAt = now + 60_000;
+  const { item } = await out.createSend(null, { key, kind: 'reply', thread: id, sendAt, body: { text: 'Thanks!', mode: 'all' } });
+  const prefix = Array.from({ length: 40 }, (_, index) => `"Person ${index}, Team" <person-${index}@example.test>`).join(', ');
+  const fullCc = `"${'A'.repeat(2000 - prefix.length)}${prefix.slice(1)}, missing@example.test`;
+  const oldCc = fullCc.slice(0, 2000);
+  const cc = `original@example.test, ${oldCc}`;
+  assert.equal(cc.length, 2023);
+  const data = out.readOut(null);
+  const saved = { ...data, items: data.items.map((entry) => entry.id === key ? { ...item, body: { ...item.body, to: 'ann@example.com, added@example.com', cc } } : entry) };
+  fs.writeFileSync(path.join(dir, 'data', 'inbox-out.json'), JSON.stringify(saved));
+  out.resetOutboxCache();
+  now = sendAt;
+  await out.tickOut(null, now);
+  const failed = out.readOut(null).items.find((entry) => entry.id === key);
+  assert.deepEqual([failed?.state, failed?.error], ['failed', 'Too many recipients in one field.']);
+  assert.ok(!sent.some((entry) => entry.threadId === ext));
 });
 
 test('a send later and its reminder keep their conversation when 800 newer archived ones come in', async () => {

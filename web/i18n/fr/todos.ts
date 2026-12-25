@@ -425,6 +425,7 @@ export const FR_TODOS: Record<string, string> = {
   "Just open a chat": "Juste ouvrir une discussion",
   "Runs on {model}. Change it in Inbox › Channels and style.": "Fonctionne sur {model}. À modifier dans Boîte de réception › Canaux et style.",
   "Yesterday": "Hier",
+  "Too many recipients to edit. Use Reply all without editing the recipients.": "Trop de destinataires à modifier. Utilisez « Répondre à tous » sans modifier les destinataires.",
   "Name who to forward it to.": "Indiquez à qui le transférer.",
   "Forwarded {name}": "{name} transféré",
   "Forwarded to {who}": "Transféré à {who}",

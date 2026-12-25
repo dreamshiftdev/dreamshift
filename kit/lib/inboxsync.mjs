@@ -1481,12 +1481,24 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
         from: cutText(addressHeader(m.payload, 'From'), 400),
         // Where a reply goes (gmailReply answers Reply-To before From): the compose shows it in To.
         replyTo: cutText(addressHeader(m.payload, 'Reply-To'), 400) || undefined,
-        to: cutText(addressHeader(m.payload, 'To'), 2000) || undefined,
-        cc: cutText(addressHeader(m.payload, 'Cc'), 2000) || undefined,
+        to: addressHeader(m.payload, 'To') || undefined,
+        cc: addressHeader(m.payload, 'Cc') || undefined,
         files: parts.files.slice(0, 30).map(f => ({ name: f.name, size: f.size, mime: f.mime })),
       })
     }
-    return { ok: true, messages, labels }
+    const result = { ok: true, messages, labels }
+    // Shared servers read at most 4 MiB of kit output (server/kit.ts). Repeated long
+    // headers can crowd out the entire thread. Never expose a partial address list.
+    const oversized = value => value?.length > 2000
+    const large = messages.filter(m => oversized(m.to) || oversized(m.cc))
+    if (large.length && Buffer.byteLength(JSON.stringify(result)) >= 4 * 1024 * 1024) {
+      for (const m of large) {
+        if (oversized(m.to)) delete m.to
+        if (oversized(m.cc)) delete m.cc
+        m.recipientsOmitted = true
+      }
+    }
+    return result
   } catch (e) {
     return { ok: false, error: cutText(String(e.message ?? e), 300) }
   }

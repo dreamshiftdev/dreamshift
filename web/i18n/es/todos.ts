@@ -426,6 +426,7 @@ export const ES_TODOS: Record<string, string> = {
   "Just open a chat": "Solo abrir un chat",
   "Runs on {model}. Change it in Inbox › Channels and style.": "Se ejecuta con {model}. Cámbialo en Bandeja de entrada › Canales y estilo.",
   "Yesterday": "Ayer",
+  "Too many recipients to edit. Use Reply all without editing the recipients.": "Hay demasiados destinatarios para editarlos. Usa «Responder a todos» sin cambiar los destinatarios.",
   "Name who to forward it to.": "Indica a quién reenviarlo.",
   "Forwarded {name}": "{name} reenviado",
   "Forwarded to {who}": "Reenviado a {who}",
