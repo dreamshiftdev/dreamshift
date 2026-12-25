@@ -694,6 +694,8 @@ export type InMsg = {
   pick?: boolean;
   /** With `pick`: the card the button belonged to; a closed or replaced card's button picks nothing. */
   card?: string;
+  /** The person's own words when `text` carries more (an email's rest of the mail); commands and picks are read from these. */
+  own?: string;
 };
 
 /** A person's message into the chat (logged, then into the chat task). */
@@ -703,8 +705,8 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
   if (m.pick && m.card && !cardOpen(person, m.card)) return void say(person, ownWords(person, 'That question is closed already.'), [], { log: false, via: channel(ch) });
   if (chatState(person).via !== ch) writeChatState(person, { via: ch });
   // The person's own words: commands and picks are read from these, without the quote.
-  const own = m.text.trim();
-  let text = own;
+  const own = (m.own ?? m.text).trim();
+  let text = m.text.trim();
   if (m.quoted?.trim()) {
     const qt = m.quoted.trim();
     // clip, not slice: a cut inside an emoji would leave half a surrogate in the agent's message.

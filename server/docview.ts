@@ -809,7 +809,8 @@ function formulaParts(formula: string): (string | FormulaRef)[] {
     return { ...(m[2] ? { col: colIndex(m[2]), colFixed: !!m[1] } : {}), ...(m[4] ? { row: Number(m[4]) - 1, rowFixed: !!(m[2] ? m[3] : m[1]) } : {}) };
   };
   // Quotes and brackets that never close run to the end, so a crafted formula takes one pass.
-  const re = /"(?:[^"]|"")*(?:"|$)|'(?:[^']|'')*(?:'|$)|\[(?:'[\s\S]|[^[\]']|\[(?:'[\s\S]|[^\]'])*(?:\]|$))*(?:\]|$)|(\$?[A-Z]{1,3}):(\$?[A-Z]{1,3})(?![\p{L}\p{N}_.\\$(!])|(\$?\d{1,7}):(\$?\d{1,7})(?![\p{L}\p{N}_.\\$(!])|[\p{L}\p{N}_.\\$?]+/gu;
+  // Read an unquoted sheet span before cell references: Q1 in Q1:Q4!A3 is a sheet name.
+  const re = /"(?:[^"]|"")*(?:"|$)|'(?:[^']|'')*(?:'|$)|\[(?:'[\s\S]|[^[\]']|\[(?:'[\s\S]|[^\]'])*(?:\]|$))*(?:\]|$)|[\p{L}\p{M}\p{N}_.$]+:[\p{L}\p{M}\p{N}_.$]+!|(\$?[A-Z]{1,3}):(\$?[A-Z]{1,3})(?![\p{L}\p{N}_.\\$(!])|(\$?\d{1,7}):(\$?\d{1,7})(?![\p{L}\p{N}_.\\$(!])|[\p{L}\p{N}_.\\$?]+/gu;
   let at = 0;
   const push = (from: number, r: string) => {
     if (from > at) parts.push(formula.slice(at, from));
@@ -1002,7 +1003,7 @@ wireZoom((s)=>{doc.style.zoom=s;},()=>Math.min(1.5,(document.documentElement.cli
 const SLIDE_CSS = `body{background:#e9e9ee}.slides{padding:14px;display:flex;flex-direction:column;align-items:center;gap:14px}
 .sw{position:relative;width:var(--sw,100%);flex:none}.slides{overflow-x:auto}
 .slide{position:relative;width:100%;background:#fff;color:#000;box-shadow:0 1px 4px rgba(0,0,0,.18);overflow:hidden;container-type:inline-size}
-.slide .sh{position:absolute;display:flex;flex-direction:column;overflow:hidden}.slide .sh.ctr{justify-content:center}.slide .sh.b{justify-content:flex-end}
+.slide .sh{position:absolute;display:flex;flex-direction:column;overflow:hidden}.slide .sh.ctr{justify-content:center}.slide .sh.b{justify-content:flex-end}.slide .sh.tbl{overflow:visible}
 .slide p{margin:0;line-height:1.15;white-space:pre-wrap;overflow-wrap:break-word}.slide .pic{position:absolute;background-size:100% 100%;background-repeat:no-repeat}
 .slide .sh.chart svg{width:100%;height:100%;display:block}.slide .sh.chart .empty{font-size:1.2cqw;color:#777;padding:1cqw}
 .slide table{border-collapse:collapse;width:100%;height:100%}.slide table.grid{table-layout:fixed}.slide td{border:1px solid #bbb;padding:.3cqw .6cqw;vertical-align:top}
@@ -1013,14 +1014,17 @@ const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/
 
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
-type Ph = { box?: Box; size?: number; anchor?: string; algn?: string; color?: string };
+type ShapeBox = Box & { rotation: number };
+type Ph = { box?: ShapeBox; size?: number; anchor?: string; algn?: string; color?: string };
 
-function xfrmOf(n: XmlNode | undefined): Box | undefined {
+function xfrmOf(n: XmlNode | undefined): ShapeBox | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
   const off = child(x, 'off');
   const ext = child(x, 'ext');
   if (!off || !ext) return undefined;
-  return { x: Number(off.attrs.x), y: Number(off.attrs.y), w: Number(ext.attrs.cx), h: Number(ext.attrs.cy) };
+  // DrawingML angles are clockwise, in units of 1/60,000 of a degree.
+  const rotation = (Number(x?.attrs.rot ?? 0) / 60000) % 360;
+  return { x: Number(off.attrs.x), y: Number(off.attrs.y), w: Number(ext.attrs.cx), h: Number(ext.attrs.cy), rotation };
 }
 
 export function pptxPage(name: string, buf: Buffer, shim: string): string {
@@ -1208,10 +1212,11 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
     const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'color') =>
       (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx)?.[k] : undefined) ?? lay.byType.get(type)?.[k] ?? lay.byType.get(alt)?.[k] ?? mas.byType.get(type)?.[k] ?? mas.byType.get(alt)?.[k];
-    return { box: pick('box') as Box | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
+    return { box: pick('box') as ShapeBox | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
+  const rotationCss = (box: ShapeBox) => box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
 
   const paras = (body: XmlNode | undefined, kind: string, phSize: number | undefined, bullets: boolean, phAlgn?: string): string => {
     if (!body) return '';
@@ -1248,8 +1253,9 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
       }
       const auto = child(pPr, 'buAutoNum');
       let bu = child(pPr, 'buChar')?.attrs.char;
-      // A number is always the author's own, so it shows in a plain text box too. A level counts on past the levels
-      // under it and starts again after another kind of paragraph; an empty paragraph has no number and changes nothing.
+      // A number or bullet set here is always the author's own, so it shows in a plain text box too. A level counts on past
+      // the levels under it and starts again after another kind of paragraph; an empty paragraph has no number and changes
+      // nothing.
       if (inner.trim()) {
         for (const l of counts.keys()) if (l > lvl || (l === lvl && !auto)) counts.delete(l);
         if (auto) {
@@ -1261,7 +1267,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
           bu = autoNumber(n, auto.attrs.type);
         }
       }
-      const hasBullet = inner.trim() && (auto || (bullets && !child(pPr, 'buNone') && kind !== 'title'));
+      const hasBullet = inner.trim() && (bu || (bullets && !child(pPr, 'buNone') && kind !== 'title'));
       const end = child(p, 'endParaRPr')?.attrs.sz;
       const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
       h += `<p style="${esc(style)}">${hasBullet ? `${esc(bu ?? '•')} ` : ''}${inner || '&#8203;'}</p>`;
@@ -1289,12 +1295,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         if (!box || (!body && !fill)) continue;
         const kind = ph ? (/title/i.test(ph.attrs.type ?? '') ? 'title' : 'body') : 'other';
         const anchor = find(body, 'bodyPr')?.attrs.anchor ?? info.anchor ?? (kind === 'title' ? 'ctr' : 't');
-        const text = paras(body, kind, info.size, !!ph && kind === 'body' && ph.attrs.type !== 'subTitle' && ph.attrs.type !== 'ctrTitle', info.algn);
+        const text = paras(body, kind, info.size, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), info.algn);
         // A shape's own text colour from its style (e.g. white on a filled shape).
         const fontRef = child(child(n, 'style'), 'fontRef');
         const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
-        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${esc(`${pct(map(box))}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw`)}">${text}</div>`;
+        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${esc(`${pct(map(box))}${rotationCss(box)}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw`)}">${text}</div>`;
       } else if (n.name === 'pic') {
         const box = xfrmOf(n);
         const id = find(child(n, 'blipFill'), 'blip')?.attrs.embed;
@@ -1311,7 +1317,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
           pics.set(target.target, (pic = { cls: `im${pics.size}`, css: `.${`im${pics.size}`}{background-image:url(data:${type};base64,${data.toString('base64')})}` }));
         }
         const crop = cropCss(child(child(n, 'blipFill'), 'srcRect'));
-        h += `<div class="pic ${pic.cls}" style="${esc(`${pct(map(box))}${crop ? `;${crop}` : ''}`)}"></div>`;
+        h += `<div class="pic ${pic.cls}" style="${esc(`${pct(map(box))}${crop ? `;${crop}` : ''}${rotationCss(box)}`)}"></div>`;
       } else if (n.name === 'graphicFrame') {
         const box = xfrmOf(child(n, 'xfrm'));
         // A chart: its own part, drawn from the values it keeps (pptxchart.ts).
@@ -1346,7 +1352,9 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
           }
           t += '</tr>';
         }
-        h += `<div class="sh" style="${esc(pct(map(box)))}">${t}</table></div>`;
+        // The file's frame can be lower than its rows (PptxGenJS writes a fixed one); PowerPoint goes by the rows.
+        const rows = trs.reduce((sum, tr) => sum + Math.max(0, Number(tr.attrs.h) || 0), 0);
+        h += `<div class="sh tbl" style="${esc(pct(map({ ...box, h: Math.max(box.h, rows) })))}">${t}</table></div>`;
       } else if (n.name === 'grpSp') {
         const x = child(child(n, 'grpSpPr'), 'xfrm');
         const off = child(x, 'off');

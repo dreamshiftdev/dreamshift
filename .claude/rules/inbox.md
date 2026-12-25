@@ -44,6 +44,8 @@ A conversation's subject and the names of its people are one line (`line` in `se
 
 Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
 
+A mail without text (often only a subject) is a message like any other when it has the channel's id (`cleanMessage` in `server/inbox.ts`). Dropped, it would leave the person's own mail as the newest, and `answeredToDone` would archive the conversation unseen.
+
 Answered conversations brought back on purpose (a due reminder in `wakeSnoozed`, the person's Back to Inbox in `updateThread`, or moved back into the Gmail inbox in `applyMirror`) record `backAt`: `answeredToDone` leaves them in the Inbox until the person writes a newer message or archives them (`server/inbox.test.ts`).
 
 On a shared server an Inbox conversation's session is its owner's alone, listed or not (`ownerOnlyTask` in `store.ts`, used by `tasksFor` and the WebSocket in `index.ts`, as `can` in `authz.ts` says for reading it; test in `server/authz.test.ts`).
@@ -79,4 +81,6 @@ A plain-text mail folds its tail after a sign-off (`trimText` and `SIGNOFF` in `
 
 English business mail's sign-offs "Thanks & Regards" and "Thanks and Regards" (also with "best", "kind" or "warm" before "regards"), "Yours faithfully" and "Respectfully" fold the tail too (`SIGNOFF` in `web/mailview.ts`), and "Thanks & Regards, Jane" with the name on the same line (`SIGNOFF_WORD`, only with its comma); the Email channel's "stop" above them stays a command. Tests in `web/mailview.test.ts` and `server/email.test.ts`.
 
-Outlook `@mention` labels in plain-text mail (`linkify` in `web/mailview.ts`): the backwards `@` lookup runs only for `mailto:` links and stops at the nearest `@`, so an earlier `@Alice` does not swallow a later `<https://…>` link or another `@Bob Smith<mailto:…>` mention. Test in `web/mailview.test.ts`.
+Outlook `@mention` labels in plain-text mail (`linkify` in `web/mailview.ts`): the backwards `@` lookup runs only for `mailto:` links and stops at the nearest `@`, so an earlier `@Alice` does not swallow a later `<https://…>` link or another `@Bob Smith<mailto:…>` mention. A bare mail address takes accented Latin letters (`MAIL_CHAR`: `jürgen@…`), never other scripts: Chinese or Hindi text may stand right before it without a space. Test in `web/mailview.test.ts`.
+
+Slack reply mentions (`toSlackText` in `web/slackview.ts`) convert `@Name`, `@here`, `@channel` and `@everyone` outside code only: inline code spans and closed fenced blocks stay as typed (their `&`, `<` and `>` escaped), so `npm install @alex/tool` in backticks is no mention; an unclosed fence is plain text, as in `parseMrkdwn`. Test in `web/slackview.test.ts`.

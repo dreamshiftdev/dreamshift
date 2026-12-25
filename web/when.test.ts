@@ -457,3 +457,11 @@ test('a time with minutes and no am or pm offers the afternoon too', () => {
   assert.deepEqual(rows.map((r) => r.at), [d(2026, 11, 21, 3, 30), d(2026, 11, 21, 15, 30)]);
   for (const r of rows) assert.equal(parseWhen(r.label, two), r.at, r.label);
 });
+
+test('"at 17h" and "um 17h" are the time 17:00, "17h" and "in 17h" stay a duration', () => {
+  const now = new Date(2026, 6, 15, 15, 20).getTime();
+  const at17 = new Date(2026, 6, 15, 17, 0).getTime();
+  for (const s of ['at 17h', 'um 17h', 'At 17 h']) assert.equal(parseWhen(s, now), at17, s);
+  assert.equal(parseWhen('at 17h tomorrow', now), new Date(2026, 6, 16, 17, 0).getTime());
+  for (const s of ['17h', 'in 17h']) assert.equal(parseWhen(s, now), now + 17 * 3600_000, s);
+});

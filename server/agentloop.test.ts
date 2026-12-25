@@ -464,6 +464,18 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   assert.match(cc.lastText, /^Half\n\n\[Dreamshift: this answer was cut/);
 });
 
+test('an answer the model declines shows its words: OpenAI and OpenRouter send them as `refusal`, not as content', async () => {
+  const s = await fakeServer([{ raw: [{ choices: [{ delta: { refusal: "I can't " } }] }, { choices: [{ delta: { refusal: 'help with that.' } }] }], finish: 'content_filter' }, { text: 'Sure.' }]);
+  const shown: string[] = [];
+  const o = { ...base(s.url, 'refusal'), onText: (t: string) => void shown.push(t) };
+  await runLoop(o, 'first', 'loop-refusal');
+  await runLoop(o, 'second', 'loop-refusal');
+  await s.close();
+  assert.deepEqual(shown, ["I can't help with that.", 'Sure.']);
+  // The next turn knows what was said.
+  assert.deepEqual(s.seen[1].req.messages.slice(1).map((m) => m.content), ['first', "I can't help with that.", 'second']);
+});
+
 test('compaction: never because the system prompt and tools alone are big, at most once per step', async () => {
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: 'true' } }], usage: { prompt: 900, completion: 5 } }, { text: 'ok', usage: { prompt: 900, completion: 5 } }]);
   let n = 0;
@@ -596,6 +608,22 @@ test('loopWindow does not keep a failed OpenRouter lookup for 12 hours (#3253)',
     if (prevEnv === undefined) delete process.env.TASKDESK_LOOP_CONTEXT;
     else process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
   }
+});
+
+test("loopWindow: an OpenRouter routing variant (:nitro) has its plain model's window", async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(() => {
+    _resetLoopWindowCache();
+    if (prevEnv !== undefined) process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  });
+  // OpenRouter lists `:free` as a model of its own, but not the variants that only choose where a model runs.
+  const list = { data: [{ id: 'acme/m', context_length: 32_768 }, { id: 'acme/m:free', context_length: 8_192 }] };
+  const f = (async () => new Response(JSON.stringify(list))) as unknown as typeof fetch;
+  const or = { id: 'or-variant', kind: 'openrouter' } as never;
+  assert.equal(await loopWindow(or, 'acme/m:nitro', 'k', f), 32_768);
+  assert.equal(await loopWindow(or, 'acme/m:free', 'k', f), 8_192);
 });
 
 test('the loop prompt names today where the person is, not the UTC date', () => {
@@ -851,6 +879,16 @@ test('a cancelled Grep is not an empty successful search', async () => {
   assert.match(r.text, /cancelled/);
 });
 
+test('Grep with ripgrep finds text in .github and .env.example, not in .git or node_modules', { skip: spawnSync('rg', ['--version']).status !== 0 && 'needs rg' }, async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'grep-')));
+  for (const f of ['.github/workflows/release.yml', '.env.example', '.git/config', 'node_modules/x/i.js', 'src/a.ts']) {
+    fs.mkdirSync(path.dirname(path.join(base, f)), { recursive: true });
+    fs.writeFileSync(path.join(base, f), 'needle\n');
+  }
+  const r = await runBuiltin('Grep', { pattern: 'needle' }, { cwd: base });
+  assert.deepEqual(r.text.trim().split('\n').sort(), ['.env.example', '.github/workflows/release.yml', 'src/a.ts'].map((f) => `${path.join(base, f)}:1:needle`));
+});
+
 test('Glob: an absolute pattern lists the files where they are, not under the folder a second time', async () => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'glob-')));
   fs.mkdirSync(path.join(base, 'src'));
@@ -859,6 +897,26 @@ test('Glob: an absolute pattern lists the files where they are, not under the fo
   assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
+});
+
+test('Glob lets the service answer others while it searches, and Stop ends it', async () => {
+  const base = fs.mkdtempSync(path.join(dir, 'globfree-'));
+  for (const d of ['a', 'b', 'c']) {
+    fs.mkdirSync(path.join(base, d));
+    fs.writeFileSync(path.join(base, d, 'x.ts'), '');
+  }
+  let others = 0;
+  setImmediate(() => others++);
+  const r = await runBuiltin('Glob', { pattern: '**/*.ts' }, { cwd: base });
+  assert.equal(r.text.split('\n').length, 3);
+  assert.equal(others, 1, 'nothing else ran during the search');
+
+  const ac = new AbortController();
+  const pending = runBuiltin('Glob', { pattern: '**/*.ts' }, { cwd: base, signal: ac.signal });
+  ac.abort();
+  const mid = await pending;
+  assert.equal(mid.isError, true);
+  assert.match(mid.text, /cancelled/);
 });
 
 test('complete tries again when the connection drops mid-stream (#3251)', async (t) => {

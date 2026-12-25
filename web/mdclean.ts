@@ -5,6 +5,7 @@
 // (`position: fixed`, or one of the app's own class names such as `lightbox`), to hide the sidebar and the reply box,
 // or to post what a person types to another site.
 import { Marked } from 'marked';
+import { twoTildes } from './strike.ts';
 
 /** Elements that are dropped; their text stays. */
 export const FORBID_TAGS = ['style', 'form', 'button', 'textarea', 'select', 'dialog'];
@@ -65,7 +66,7 @@ const md = new Marked({
   walkTokens: (token) => {
     if (token.type === 'text') token.escaped = false;
   },
-});
+}, twoTildes);
 
 /** A message's Markdown as HTML for the sanitizer (md.tsx): formatting tags stay markup, every other tag is text. */
 export function markdownHtml(text: string): string {

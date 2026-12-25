@@ -35,5 +35,7 @@ test('a tag that is not formatting shows as text and takes nothing after it alon
     ['The <details> and <img> tags', '<p>The &lt;details&gt; and &lt;img&gt; tags</p>'],
     ['End <details> with `</details>`', '<p>End &lt;details&gt; with <code>&lt;/details&gt;</code></p>'],
     ['<div>\n<title>a</title> <b>b</b>\n</div>', '<div>\n&lt;title&gt;a&lt;/title&gt; <b>b</b>\n</div>'],
+    // The chat's own strikethrough rule (strike.ts) holds here too.
+    ['A <title> in 3~5 days, 10~20 dollars, ~~old~~', '<p>A &lt;title&gt; in 3~5 days, 10~20 dollars, <del>old</del></p>'],
   ]) assert.equal(markdownHtml(text).trim(), html, text);
 });
