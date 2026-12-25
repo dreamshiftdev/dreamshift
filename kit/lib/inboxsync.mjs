@@ -295,7 +295,17 @@ function htmlToText(h) {
     .replace(/<(?:br|hr)(?:[\t\n\f\r ][^<>]*)?\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
     .replace(/<\/t[dh]>/gi, ' ')
-  return decodeEntities(upToLast(t, '>', /<[^>]+>/g, ''))
+  // An opening paragraph breaks a line after inline text, but adds no blank line after another block.
+  let end = 0, hasText = false
+  return decodeEntities(upToLast(t, '>', /<[^>]+>/g, (tag, start) => {
+    const between = t.slice(end, start)
+    end = start + tag.length
+    if (between.includes('\n')) hasText = false
+    if (between.slice(between.lastIndexOf('\n') + 1).trim()) hasText = true
+    if (!hasText || !/^<(?:p|div)(?:[\t\n\f\r >])/i.test(tag)) return ''
+    hasText = false
+    return '\n'
+  }))
 }
 
 /** The body of a payload in one type (text/plain or text/html): the first part of that type, except in a
@@ -748,9 +758,10 @@ export function slackText(text, names = {}) {
     // The same words as the thread view (web/slackview.ts `entity`).
     .replace(/<!subteam\^[^|<>]*(?:\|([^<>]*))?>/g, (_, label) => (label ? `@${label.replace(/^@/, '')}` : '@group'))
     .replace(/<!date\^[^|<>]*(?:\|([^<>]*))?>/g, (_, label) => label ?? '')
-    // A typed email address comes as <mailto:jane@example.com|jane@example.com>: the address alone.
-    .replace(/<mailto:([^|<>]+)\|([^<>]+)>/g, '$2')
-    .replace(/<mailto:([^|<>]+)>/g, '$1')
+    // A typed email address comes as <mailto:jane@example.com|jane@example.com>, a phone number as <tel:…|…>: the
+    // address or the number alone.
+    .replace(/<(?:mailto|tel):([^|<>]+)\|([^<>]+)>/g, '$2')
+    .replace(/<(?:mailto|tel):([^|<>]+)>/g, '$1')
     .replace(/<(https?:[^|<>]+)\|([^<>]+)>/g, '$2 ($1)')
     .replace(/<(https?:[^<>]+)>/g, '$1')
     .replace(/&lt;/g, '<')

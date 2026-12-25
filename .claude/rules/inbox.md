@@ -30,7 +30,7 @@ New mail uses the same recipient separators for address parsing, contact suggest
 
 A mail header's encoded words (`decodeWords` in `kit/lib/inboxsync.mjs`) strip any RFC 2231 language tag (`charset*lang`) before decoding and grouping, and read as one run of bytes when they stand next to each other in the same charset: mailers split a long subject or name inside a letter, which word by word would read as "Gr��ße". Test `decodeWords` in `kit/test/inboxsync.test.mjs`.
 
-Inbox search's from:/to: (`personHas` in `web/inboxsearch.ts`): a bare domain matches only an address's own domain or a subdomain of it (#3169), and a value shaped like a domain also matches an address's whole local part when the person's name there has its words (`namedLocalPart`: from:jane.doe finds "Jane Doe" <jane.doe@example.com>; github.com@evil.example is not from:github.com). Tests in `web/inboxsearch.test.ts`.
+Inbox search's from:/to: (`personHas` in `web/inboxsearch.ts`): a bare domain matches only an address's own domain or a subdomain of it (#3169), and a value shaped like a domain also matches an address's whole local part when the person's name there has its words (`namedLocalPart`: from:jane.doe finds "Jane Doe" <jane.doe@example.com>; github.com@evil.example is not from:github.com). A space after an operator's colon does not count (`from: jane`). Tests in `web/inboxsearch.test.ts`.
 
 A synced mail keeps its Cc header next to To (`cc` on the message: `gmailThread` in `kit/lib/inboxsync.mjs`, `cleanMessage` in `server/inbox.ts`, `InboxMessage` in `web/inbox-rules.ts`). The search's to:/cc: (`searchParticipants`) and New mail's suggestions (`contactsOf` in `web/mailcompose.ts`) read both; read only `to` again and nobody in Cc is found or suggested (#5398). Mail synced before this has no `cc` until the sync reads its conversation again. Tests in `web/inboxsearch.test.ts`, `web/mailcompose.test.ts` and `kit/test/inboxsync.test.mjs`.
 
@@ -43,6 +43,8 @@ Mail text comes from anyone who can write to the person, and on a computer with 
 A conversation's subject and the names of its people are one line (`line` in `server/inbox.ts`): a mail header's encoded word can decode to a line break, and the agents read both inside Dreamshift's own text (the manager's round, a conversation's instructions), where another line would look like Dreamshift's. Test in `server/inbox.test.ts`.
 
 Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
+
+A mail without text (often only a subject) is a message like any other when it has the channel's id (`cleanMessage` in `server/inbox.ts`). Dropped, it would leave the person's own mail as the newest, and `answeredToDone` would archive the conversation unseen.
 
 Answered conversations brought back on purpose (a due reminder in `wakeSnoozed`, the person's Back to Inbox in `updateThread`, or moved back into the Gmail inbox in `applyMirror`) record `backAt`: `answeredToDone` leaves them in the Inbox until the person writes a newer message or archives them (`server/inbox.test.ts`).
 

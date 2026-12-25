@@ -233,6 +233,16 @@ test("toSlackText: a package scope starting with here, channel or everyone stays
   assert.equal(toSlackText("@everyone, deploy at 5", []), "<!everyone>, deploy at 5");
 });
 
+test("toSlackText: a decomposed accent after here is still part of the word (#7699)", async () => {
+  const { toSlackText } = await import("./slackview.ts");
+  assert.equal(toSlackText("@here", []), "<!here>");
+  const nfc = "@heré";
+  const nfd = nfc.normalize("NFD");
+  assert.equal(toSlackText(nfc, []), nfc, "precomposed: unchanged");
+  assert.equal(toSlackText(nfd, []), nfd, "NFD: unchanged");
+  assert.ok(!toSlackText(nfd, []).includes("<!here>"));
+});
+
 test("compose: a vowel sign belongs to the name", async () => {
   const { insertMention, mentionQuery, toSlackText } = await import("./slackview.ts");
   const people = [{ id: "U1", name: "राम" }, { id: "U2", name: "प्रिया" }];

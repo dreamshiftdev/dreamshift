@@ -50,9 +50,17 @@ export function formatGoalValue(value: number, unit: string, short = false): str
     : Number(value.toFixed(1));
   const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   if (unit === '%') return `${Math.round(value * 100) / 100}%`;
-  if (unit === '$') return `$${value.toFixed(2)}`;
+  if (unit === '$') {
+    const amount = Math.abs(value).toFixed(2);
+    return value < 0 && amount !== '0.00' ? `-$${amount}` : `$${amount}`;
+  }
   if (!unit) return text;
   if (short) return text;
   if (value === 1 && /^(runs|jobs|tests|builds|metrics)$/.test(unit)) return `${text} ${unit.slice(0, -1)}`;
   return `${text} ${unit}`;
+}
+
+/** How much a goal number went up or down, without a sign, to the same decimals as the number itself. */
+export function formatGoalChange(change: number, unit: string, short = false): string {
+  return formatGoalValue(Math.abs(change), unit, short);
 }
