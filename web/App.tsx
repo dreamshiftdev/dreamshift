@@ -6950,12 +6950,13 @@ export function App() {
       else if (id === "settings") (setPalette(false), toggleSettingsFull());
       else {
         setPalette(false);
-        runCmd(id);
+        // Go › Working: without a Working tab ⌘K has no such command; open Active, as G W does (`switchTab`).
+        runCmd(id === "tab-working" && !workingTab ? "tab-input" : id);
       }
     };
     window.addEventListener("taskdesk:cmd", on);
     return () => window.removeEventListener("taskdesk:cmd", on);
-  }, [runCmd]);
+  }, [runCmd, workingTab]);
 
   // ⇧U loads a waiting new version. Capture phase: the docked browser's picture and an open (unfocused) reply box take
   // letters for themselves, but this key must work wherever the banner shows, except in a real text field.

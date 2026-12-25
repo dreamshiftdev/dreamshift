@@ -2404,7 +2404,7 @@ function menu() {
       submenu: [
         // The same names and keys as ⌘K (commands in web/App.tsx).
         item('Write a Reply', 'reply', 'Enter', true),
-        item('Ask a Question', 'ask-side', 'Q', true),
+        item('New Side Chat', 'side-chat', 'N', true),
         item('Remind Me…', 'remind', 'H', true),
         item('Remove Reminder', 'unremind'),
         item('Archive / Unarchive', 'archive', 'E', true),
