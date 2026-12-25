@@ -15,7 +15,7 @@ import { Logo } from './Logo.tsx';
 import { TerminalPane } from './TerminalLazy.tsx';
 import type { TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
-import { reserveLoginTab, type BrowserProvider } from './tourSignIn.ts';
+import { claudeOpensItself, reserveLoginTab, type BrowserProvider } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { InstallList } from './TourInstall.tsx';
 import { useT, useTN, serverText } from './i18n.ts';
@@ -221,7 +221,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     if (busy) return;
     reset();
     // On the computer (a server viewed from a phone or another browser): no tab here, the page opens there.
-    const tab = terminal || (onComputer && provider !== 'claude') ? null : reserveLoginTab();
+    const tab = terminal || (onComputer && provider !== 'claude') || (provider === 'claude' && claudeOpensItself(server)) ? null : reserveLoginTab();
     const label = tr('{name}: sign in', { name: tr(labelOf(list, provider)) });
     setShowTerminal(terminal);
     setBusy(true);
