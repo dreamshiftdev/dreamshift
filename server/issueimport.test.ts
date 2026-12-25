@@ -323,6 +323,11 @@ test('CSV: a day without a year is in the current year, not 2001', () => {
   assert.equal(csvDate('Dec 2026'), '2026-12-01', 'a month and a year keep their year');
 });
 
+test('CSV import: a Notion date range is due on its first day', () => {
+  const csv = 'Name,Due date\nWords,"December 16, 2026 → December 18, 2026"\nISO,2026-12-16 → 2026-12-18\nTimes,"December 16, 2026 9:00 AM (GMT+5:30) → December 18, 2026 10:00 AM (GMT+5:30)"\n';
+  assert.deepEqual(previewCsv(csv, 'Notion.csv').sample.map((i) => i.due), ['2026-12-16', '2026-12-16', '2026-12-16']);
+});
+
 test('CSV import: "Nicht erledigt" and "Noch nicht erledigt" stay open', () => {
   const csv = 'Title,Status\nPlan,Nicht erledigt\nCall,Noch nicht erledigt\nSend,Erledigt\nReview,Not done\n';
   const preview = previewCsv(csv, 'Tasks.csv');
