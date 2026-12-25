@@ -119,7 +119,10 @@ export function holdRequest(ctx: Ctx, task: Task, action: string, body: Record<s
   const from = ctx.person!;
   const owner = task.owner!;
   // A stale-notification check and the client's own data are no part of the request the owner approves.
-  const { taskVersion: _v, ...kept } = body;
+  const { taskVersion: _v, ...rest } = body;
+  // A held next step belongs to the done card it was clicked on: Allow must not run it against a newer one.
+  const newestDone = action === 'next' ? [...getEvents(task.id)].reverse().find((e) => e.kind === 'done') : undefined;
+  const kept = newestDone ? { ...rest, doneId: newestDone.id } : rest;
   const request: HeldRequest = { action, body: kept, actor: ctx.actor, ...(ctx.via ? { via: ctx.via } : {}) };
   const who = nameOf(from);
   const agent = ctx.actor.kind === 'agent' ? ` (the agent of ${who}'s chat “${getTask(ctx.actor.taskId)?.title ?? 'another chat'}”)` : '';
