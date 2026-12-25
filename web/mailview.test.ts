@@ -181,6 +181,12 @@ test("linkify: an apostrophe inside an address stays in it, one around it does n
   assert.equal(linkify("Write to sean.o'brien@example.com please").map((x) => x.text).join(""), "Write to sean.o'brien@example.com please");
 });
 
+test("linkify: an apostrophe right after a host ends the web address, one in its path stays", () => {
+  const links = (text: string) => linkify(text).filter((x) => x.href).map((x) => x.href);
+  for (const text of ["See https://example.com's pricing page", "https://example.com'a bakar mısın?"]) assert.deepEqual(links(text), ["https://example.com"], text);
+  assert.deepEqual(links("https://en.wikipedia.org/wiki/Schindler's_List"), ["https://en.wikipedia.org/wiki/Schindler's_List"]);
+});
+
 test("replyRecipients: Reply goes to the sender, Reply all adds the others, never me", () => {
   const r = replyRecipients("Jane <jane@example.com>", "me@example.com, Max <max@example.com>", "team@example.com", ["me@example.com"], true);
   assert.deepEqual(r, { to: "Jane <jane@example.com>", cc: "Max <max@example.com>, team@example.com" });
