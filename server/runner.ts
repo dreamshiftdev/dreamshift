@@ -3404,9 +3404,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
       if (m.is_error && !run.inbox.unread.size) {
         const cannotGoOn =
           run.outcome.limit ||
-          claudeLoginFailed(provider, run.outcome) ||
-          !!providerOutOfCredits(provider, run.outcome) ||
-          !!providerKeyRefused(provider, run.outcome) ||
+          !!stopReason(provider, run.outcome) ||
           imageLimit([run.outcome.lastText, run.outcome.error]) !== null ||
           (provider.kind === 'claude' && isServer() && isMultiplayer() && !!run.account && !!accountProblem([run.outcome.lastText, run.outcome.error]));
         if (cannotGoOn) {
@@ -5767,24 +5765,21 @@ function closeWhenSettled(run: Run) {
   if (run.idle && run.inbox.unread.size === 0 && run.live.size === 0) run.inbox.close();
 }
 
-/** The Claude login of the turn failed (expired, revoked, signed out): no turn of this session can work until it is fixed.
+/** Why no turn of this session can work until something is fixed, by the words of its error: `login` (the Claude login
+ *  failed: expired, revoked, signed out), `credits` (another provider ran out of credits or quota, "API Error: 402 …")
+ *  or `key` (another provider refused its key, 401/403, see `keyRefused`); `text` is the matching error text.
  *  Only with an error: without one the same words ("Not logged in to GitHub here") are the agent's answer. */
-function claudeLoginFailed(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'>): boolean {
-  return p.kind === 'claude' && !!outcome.error && [outcome.error, outcome.lastText].some((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
-}
-
-/** Another provider ran out of credits or quota ("API Error: 402 …"): no turn of this session can work until it is settled.
- *  Only with an error: without one, the same text is the agent's answer. */
-function providerOutOfCredits(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'>): string | undefined {
-  if (p.kind === 'claude' || !outcome.error) return undefined;
-  return [outcome.lastText, outcome.error].find((t) => t && /^API Error:/.test(t.trim()) && LIMIT_ERROR.test(t));
-}
-
-/** Another provider refused its key (401/403, see `keyRefused`): no turn of this session can work until it is fixed.
- *  Only with an error: without one, the same text is the agent's answer. */
-function providerKeyRefused(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'>): string | null {
-  if (p.kind === 'claude' || !outcome.error) return null;
-  return keyRefused([outcome.lastText, outcome.error]);
+type StopReason = { reason: 'login' | 'credits' | 'key'; text: string };
+function stopReason(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'>): StopReason | null {
+  if (!outcome.error) return null;
+  if (p.kind === 'claude') {
+    const text = [outcome.error, outcome.lastText].find((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
+    return text ? { reason: 'login', text } : null;
+  }
+  const credits = [outcome.lastText, outcome.error].find((t) => t && /^API Error:/.test(t.trim()) && LIMIT_ERROR.test(t));
+  if (credits) return { reason: 'credits', text: credits };
+  const key = keyRefused([outcome.lastText, outcome.error]);
+  return key ? { reason: 'key', text: key } : null;
 }
 
 /** How long an idle session may keep a message from before a restart unacknowledged before it counts as lost. Claude
@@ -6295,7 +6290,8 @@ async function settleTurn(taskId: string, run: Run) {
   // Other providers say "no credits / quota" as an error: the task waits like at a usage limit.
   // Claude Code shows the API error as the last text ("API Error: 402 …") and then exits with code 1.
   // Only the API error Claude Code gives up with counts (it retries a 429 by itself before), not text of the work.
-  const apiError = providerOutOfCredits(getProvider(task.provider), outcome);
+  const stop = stopReason(getProvider(task.provider), outcome);
+  const apiError = stop?.reason === 'credits' ? stop.text : undefined;
   if (!outcome.limit && apiError) {
     const ms = resetsIn(apiError);
     outcome.limit = { text: apiError.replace(/^API Error:\s*/, '').slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
@@ -6331,7 +6327,7 @@ async function settleTurn(taskId: string, run: Run) {
   // Server mode: Claude rejected this account's token. Like a limit: the task waits, or goes on with another account.
   // On the Mac: the Claude login expired and Claude Code could not renew it ("Failed to authenticate: OAuth session
   // expired and could not be refreshed"). The task waits with a "Sign in again" banner instead of a bare error.
-  const loginFailed = !outcome.limit && claudeLoginFailed(getProvider(task.provider), outcome);
+  const loginFailed = !outcome.limit && stopReason(getProvider(task.provider), outcome)?.reason === 'login';
   // No Claude login at all (a fresh install or server before the tour's model step): "no model connected", never
   // "the login expired" (loginfail.ts).
   const failure = !accountHandled && loginFailed ? loginFailure(onServerClaude, claudeConfigured(task.owner ?? null)) : null;
@@ -6356,7 +6352,8 @@ async function settleTurn(taskId: string, run: Run) {
   // Another provider refused its key (a custom endpoint, OpenRouter, …): no crash to retry and no Dreamshift bug.
   // Say so at once and where to fix it, like Dreamshift's own agent loop does for a 401/403 (runLoopTurn).
   if (!outcome.limit && !outcome.aborted) {
-    const refused = providerKeyRefused(getProvider(task.provider), outcome);
+    const stopped = stopReason(getProvider(task.provider), outcome);
+    const refused = stopped?.reason === 'key' ? stopped.text : null;
     if (refused) {
       setTries(taskId, 'crash', null);
       outcome.error = keyRefusedText(getProvider(task.provider).name, refused);
