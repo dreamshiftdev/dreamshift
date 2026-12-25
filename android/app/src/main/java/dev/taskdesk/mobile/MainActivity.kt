@@ -1245,6 +1245,7 @@ class MainActivity : ComponentActivity() {
                     banner,
                     onOpen = { store.notificationTap.value = Store.NotificationTap(null, banner.id) },
                     onLater = store::laterHeadsUp,
+                    onTyping = store::setHeadsUpTyping,
                     peek = dev.taskdesk.mobile.ui.PeekActions(store::openAskOf) { text, askId -> store.quickAnswer(banner, text, askId) },
                     offline = offline,
                 )

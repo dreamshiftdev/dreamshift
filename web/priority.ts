@@ -23,6 +23,11 @@ export function priorityFirst<T extends HasPriority>(list: T[], now = Date.now()
     .map((x) => x.t);
 }
 
+/** The pop-up's chat (Peek.tsx): the newest waiting one, but the one being answered (`held`, its key) stays while it waits. */
+export function peekTop<T>(list: T[], key: (t: T) => string, held: string | null): T | null {
+  return list.find((t) => key(t) === held) ?? list[0] ?? null;
+}
+
 /** Smart order (server/rank.ts): tasks with a rank first, by rank; the others keep their order (a stable sort). */
 export function rankFirst<T extends { rank?: number | null }>(list: T[]): T[] {
   return list
