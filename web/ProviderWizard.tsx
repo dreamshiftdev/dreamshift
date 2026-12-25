@@ -13,7 +13,7 @@ import { TerminalPane } from './TerminalLazy.tsx';
 import type { TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
-import { reserveLoginTab } from './tourSignIn.ts';
+import { claudeOpensItself, reserveLoginTab } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { CopyBtn } from './Chat.tsx';
 import { keyAway } from './surface.tsx';
@@ -500,7 +500,7 @@ function SignInStep({
         else if (navigator.userAgent.includes('Electron')) window.open(r.url, '_blank', 'noopener');
         return;
       }
-      const tab = lp && m.kind === 'browser' ? reserveLoginTab() : null;
+      const tab = lp && m.kind === 'browser' && !(lp === 'claude' && claudeOpensItself(catalog.server)) ? reserveLoginTab() : null;
       setShowTerm(m.kind === 'device');
       if (lp) setLogin({ provider: lp, spec: { id: '', label }, tab });
       const r = claude ? await api.loginAccount('', m.id as 'subscription' | 'console' | 'sso') : await api.providerLogin(id, m.id);
@@ -580,6 +580,8 @@ function SignInStep({
           </div>
           {ready && !verifying && <Badge tone="ok">{tr('Ready')}</Badge>}
         </div>
+        {/* Only a state that needs something: loading, verifying a sign-in, or not ready. Ready shows as the badge. */}
+        {(!status || verifying || !ready) && (
         <Notice className="wiz-status" tone={status && !ready && !verifying ? 'warn' : 'neutral'}
           action={
             <Button variant="ghost" kbd="R" busy={checking} onClick={() => check(true)} tip={tr('Check the status again · R')}><Icon name="refresh" />{tr('Check again')}</Button>
@@ -592,13 +594,10 @@ function SignInStep({
             <Shimmer>{tr('Checking…')}</Shimmer>
           )}
         </Notice>
+        )}
 
         {/* Claude adds an account each time (several accounts take turns at their limits), also when one is ready. */}
-        {claude && ready && catalog.admin !== false && <p className="tm-note">{tr('Claude is ready. Add another Claude account here: chats move to the next account when one reaches its limit.')}</p>}
-        {claude && ready && catalog.admin === false && <p className="tm-note">{tr('Claude is ready. Add your own Claude account here to bring your claude.ai connectors.')}</p>}
-        {ready && !claude ? (
-          <p className="tm-note">{tr('{name} is ready. New chats can run on it: pick it in the model picker.', { name: status?.name ?? tr(entry.label) })}</p>
-        ) : missing ? (
+        {ready && !claude ? null : missing ? (
           <div className="wiz-install">
             {catalog.admin && entry.install ? (
               <>
@@ -626,7 +625,6 @@ function SignInStep({
             {methods.length > 1 && (
               <Segmented label={tr('Sign-in method')} className="wiz-methods" value={m.id} onChange={pick} options={methods.map((x, i) => ({ value: x.id, label: serverText(x.label), kbd: i < 9 ? i + 1 : undefined, tip: x.hint ? serverText(x.hint) : undefined }))} />
             )}
-            {m.hint && <p className="tm-note">{serverText(m.hint)}</p>}
             {m.kind === 'key' ? (
               <form className="tm-row" onSubmit={(e) => (e.preventDefault(), void saveKey())}>
                 <Input type="password" autoComplete="off" spellCheck={false} autoFocus value={key} onChange={(e) => setKey(e.target.value)} placeholder={tr('Paste the key ({key})', { key: m.keyName ?? '' })} aria-label={tr('Your key for {name}', { name: status?.name ?? '' })} />
@@ -649,7 +647,6 @@ function SignInStep({
                 <Button variant="primary" kbd="↵" busy={busy} onClick={() => void start()}>
                   {lp || m.kind === 'browser' ? tr('Sign in') : tr('Open the terminal')}
                 </Button>
-                {m.command && !lp && <span className="tm-note">{tr('Runs: {cmd}', { cmd: m.command })}</span>}
               </div>
             )}
             {m.link && m.kind === 'key' && linkHost(m.link) && (
