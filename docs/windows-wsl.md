@@ -12,7 +12,7 @@ wsl --install -d Ubuntu-24.04
 
 Restart Windows if it asks, then open Ubuntu from the Start menu and create your Linux user.
 
-Keep the code in Ubuntu's own folders (`~/…`), not under `/mnt/c/…`: there, `pnpm install` and the tests are much slower ([Microsoft's advice](https://learn.microsoft.com/windows/wsl/filesystems)).
+Keep the code in Ubuntu's own folders (`~/…`), not under `/mnt/c/…`: there, `pnpm install` and the tests are much slower ([Microsoft's advice](https://learn.microsoft.com/windows/wsl/filesystems)), and the Unix sockets the tests use do not work on a Windows-mounted drive, so many unrelated tests fail with "service did not start".
 
 ## 2. Install the tools
 
