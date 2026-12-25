@@ -1006,6 +1006,7 @@ const SLIDE_CSS = `body{background:#e9e9ee}.slides{padding:14px;display:flex;fle
 .slide .sh{position:absolute;display:flex;flex-direction:column;overflow:hidden}.slide .sh.ctr{justify-content:center}.slide .sh.b{justify-content:flex-end}.slide .sh.tbl{overflow:visible}
 .slide p{margin:0;line-height:1.15;white-space:pre-wrap;overflow-wrap:break-word}.slide .pic{position:absolute;background-size:100% 100%;background-repeat:no-repeat}
 .slide .sh.chart svg{width:100%;height:100%;display:block}.slide .sh.chart .empty{font-size:1.2cqw;color:#777;padding:1cqw}
+.slide .sh.shape{background:transparent}.slide .sh.shape svg.shape{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}.slide .sh.shape p{position:relative}
 .slide table{border-collapse:collapse;width:100%;height:100%}.slide table.grid{table-layout:fixed}.slide td{border:1px solid #bbb;padding:.3cqw .6cqw;vertical-align:top}
 .sw .num{position:absolute;right:8px;bottom:8px;font-size:11px;line-height:1;color:#fff;background:rgba(40,40,44,.78);border-radius:4px;padding:4px 7px;pointer-events:none}
 @media (prefers-color-scheme:dark){body{background:#111113}}`;
@@ -1112,6 +1113,81 @@ export function withMods(hex: string, n: XmlNode): string {
   const off = v('lumOff');
   if (mod !== undefined || off !== undefined) [r, g, b] = withLightness([r, g, b], mod ?? 1, off ?? 0);
   return toHex([r, g, b]);
+}
+
+/** A shape's preset geometry (`a:prstGeom` prst + `a:avLst` guides) as an SVG path in a 100000 × 100000 viewBox.
+ *  The common filled shapes, from the OOXML preset definitions (ECMA-376 20.1.10.56): arrows, diamond, ellipse, rounded
+ *  rectangle and the other plain polygons; a line or an arc is left to the box. A preset not here (lines, connectors,
+ *  callouts, freeforms) draws as its box, as before. Pure. */
+const num = (n: number) => String(Number(n.toFixed(2)));
+const pt = (x: number, y: number) => `${num(x)} ${num(y)}`;
+/** A closed polyline of corner points. */
+const poly = (pts: [number, number][]) => `M${pts.map(([x, y]) => pt(x, y)).join('L')}Z`;
+
+/** The path of each shape, in a 100000 × 100000 box, and its guides (name, default, least, most; the defaults are
+ *  PowerPoint's own for the preset, see ECMA-376 20.1.10.56). */
+const SHAPES: Record<string, { adj?: [string, number, number, number][]; path: (a: Record<string, number>) => string }> = (() => {
+  /** `adj` is a share of 1/100,000 of the shape's shorter side (or of the side it names). */
+  const roundRect = (a: Record<string, number>) => {
+    const w = 100000, r = Math.min(w / 2, (a.adj! / 100000) * w);
+    if (r < 0.01) return poly([[0, 0], [w, 0], [w, w], [0, w]]);
+    const k = 0.5522847498 * r; // a quarter circle as one cubic Bézier
+    return `M${pt(r, 0)}L${pt(w - r, 0)}C${pt(w - r + k, 0)} ${pt(w, r - k)} ${pt(w, r)}L${pt(w, w - r)}C${pt(w, w - r + k)} ${pt(w - r + k, w)} ${pt(w - r, w)}L${pt(r, w)}C${pt(r - k, w)} ${pt(0, w - r + k)} ${pt(0, w - r)}L${pt(0, r)}C${pt(0, r - k)} ${pt(r - k, 0)} ${pt(r, 0)}Z`;
+  };
+  /** A horizontal arrow, right (`dir` 1) or left (-1): the shaft is `adj1` of the height centred on it, the head
+   *  `adj2` of the shorter side long, `both`: one head at each end (`leftRightArrow`). */
+  const hArrow = (dir: -1 | 1, both = false) => (a: Record<string, number>) => {
+    const w = 100000, head = Math.min(w / 2, (a.adj2! / 100000) * w), shaft = Math.min(w, (a.adj1! / 100000) * w);
+    const y0 = (w - shaft) / 2, y1 = y0 + shaft;
+    // The outline, clockwise from the top left; the single arrow has its head on the right, its tail a plain edge.
+    const right: [number, number][] = both
+      ? [[0, y0], [head, y0], [head, 0], [w - head, 0], [w - head, y0], [w, y0], [w, y1], [w - head, y1], [w - head, w], [head, w], [head, y1], [0, y1]]
+      : [[0, 0], [w - head, 0], [w - head, y0], [w, y0], [w, y1], [w - head, y1], [w - head, w], [0, w]];
+    return poly(dir === 1 ? right : right.map(([x, y]) => [w - x, y] as [number, number]));
+  };
+  /** A vertical arrow, up (`down` false) or down: `adj1` of the width for the shaft, `adj2` of the shorter side for
+   *  the head. */
+  const vArrow = (down: boolean) => (a: Record<string, number>) => {
+    const w = 100000, head = Math.min(w / 2, (a.adj2! / 100000) * w), shaft = Math.min(w, (a.adj1! / 100000) * w);
+    const x0 = (w - shaft) / 2, x1 = x0 + shaft;
+    return poly(down
+      ? [[0, 0], [x0, 0], [x0, w - head], [0, w - head], [50000, w], [w, w - head], [x1, w - head], [x1, 0], [w, 0]]
+      : [[x0, w], [x0, head], [0, head], [50000, 0], [w, head], [x1, head], [x1, w]]);
+  };
+  const ARROW: [string, number, number, number][] = [['adj1', 50000, 0, 100000], ['adj2', 50000, 0, 100000]];
+  return {
+    roundRect: { adj: [['adj', 16667, 0, 50000]], path: roundRect },
+    ellipse: { path: () => `M${pt(100000, 50000)}A50000 50000 0 1 1 ${pt(0, 50000)}A50000 50000 0 1 1 ${pt(100000, 50000)}Z` },
+    diamond: { path: () => poly([[50000, 0], [100000, 50000], [50000, 100000], [0, 50000]]) },
+    rightArrow: { adj: ARROW, path: hArrow(1) },
+    leftArrow: { adj: ARROW, path: hArrow(-1) },
+    leftRightArrow: { adj: ARROW, path: hArrow(1, true) },
+    upArrow: { adj: ARROW, path: vArrow(false) },
+    downArrow: { adj: ARROW, path: vArrow(true) },
+    triangle: { adj: [['adj', 50000, 0, 100000]], path: () => poly([[0, 100000], [50000, 0], [100000, 100000]]) },
+    rtTriangle: { adj: [['adj', 50000, 0, 100000]], path: () => poly([[0, 100000], [0, 0], [100000, 100000]]) },
+    parallelogram: { adj: [['adj', 25000, 0, 100000]], path: (a) => poly([[0, 100000], [a.adj!, 0], [100000, 0], [100000 - a.adj!, 100000]]) },
+    trapezoid: { adj: [['adj', 25000, 0, 100000]], path: (a) => poly([[0, 100000], [a.adj!, 0], [100000 - a.adj!, 0], [100000, 100000]]) },
+    pentagon: { path: () => poly([[0, 100000], [0, 38000], [50000, 0], [100000, 38000], [100000, 100000]]) },
+    hexagon: { adj: [['adj', 25000, 0, 50000]], path: (a) => poly([[0, 50000], [a.adj!, 0], [100000 - a.adj!, 0], [100000, 50000], [100000 - a.adj!, 100000], [a.adj!, 100000]]) },
+    octagon: { adj: [['adj', 29289, 0, 50000]], path: (a) => poly([[0, a.adj!], [a.adj!, 0], [100000 - a.adj!, 0], [100000, a.adj!], [100000, 100000 - a.adj!], [100000 - a.adj!, 100000], [a.adj!, 100000], [0, 100000 - a.adj!]]) },
+  };
+})();
+
+/** The SVG path of a preset shape in a 100000 × 100000 box, or undefined for a shape drawn as its box (a plain
+ *  rectangle, or a preset not in `SHAPES`). `avLst` adjustments (`a:gd name="adj" fmla="val N"`) change the arrow
+ *  heads, the corner radius and the slanted sides; each is clamped to its own limits. Pure. */
+export function shapePath(prst: string, avLst?: XmlNode): string | undefined {
+  const s = SHAPES[prst];
+  if (!s) return undefined;
+  const guides: Record<string, number> = {};
+  for (const [name, def] of s.adj ?? []) guides[name] = def;
+  for (const c of kids(avLst, 'gd')) {
+    const lim = s.adj?.find(([n]) => n === c.attrs.name);
+    const val = /^val\s+(-?\d+(?:\.\d+)?)$/.exec(c.attrs.fmla ?? '')?.[1];
+    if (lim && val !== undefined && Number.isFinite(Number(val))) guides[lim[0]] = Math.min(lim[3], Math.max(lim[2], Number(val)));
+  }
+  return s.path(guides);
 }
 
 /** Pictures of a deck: each once, as a CSS class with its data, with a cap on their bytes for the whole page. */
@@ -1300,7 +1376,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const fontRef = child(child(n, 'style'), 'fontRef');
         const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
-        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${esc(`${pct(map(box))}${rotationCss(box)}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw`)}">${text}</div>`;
+        // A filled preset shape (an arrow, a diamond, an ellipse, a rounded box, …) draws its own outline as a path in
+        // its box; the box keeps the text and its colour, and the path sits over the fill and under the text.
+        const geom = child(spPr, 'prstGeom');
+        const path = fill && geom ? shapePath(geom.attrs.prst ?? '', child(geom, 'avLst')) : undefined;
+        const shape = path ? `<svg class="shape" viewBox="0 0 100000 100000" preserveAspectRatio="none" aria-hidden="true"><path d="${path}" fill="currentColor"/></svg>` : '';
+        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}${path ? ' shape' : ''}" style="${esc(`${pct(map(box))}${rotationCss(box)}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw`)}">${shape}${text}</div>`;
       } else if (n.name === 'pic') {
         const box = xfrmOf(n);
         const id = find(child(n, 'blipFill'), 'blip')?.attrs.embed;
