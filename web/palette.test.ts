@@ -48,6 +48,22 @@ test("palette: the sidebar row commands do not reuse a side pane id", () => {
   assert.ok(literal.includes("side-todos"));
 });
 
+test("palette: every item of the desktop menu runs something, with default settings", () => {
+  const main = readFileSync(new URL("../electron/main.cjs", import.meta.url), "utf8");
+  const menu = [...main.matchAll(/\bitem\((?:'[^']*'|"[^"]*"), '([^']+)'/g)].map((m) => m[1]);
+  assert.ok(menu.length > 30, `found only ${menu.length} menu items: the scan is broken`);
+  const tabs = [...src.slice(src.indexOf("const TABS:"), src.indexOf("const VIEW_PAGE")).matchAll(/\{ id: "([^"]+)"/g)].map((m) => m[1]);
+  // The view ⌘K lists only while "Show working chats separately" is on.
+  const optional = block.match(/\.\.\.TABS\.filter\(\(t\) => t\.id !== "([^"]+)"/)?.[1];
+  const listener = src.slice(src.indexOf("// The Mac app's menu sends its commands here."), src.indexOf('window.addEventListener("taskdesk:cmd"'));
+  const runs = new Set([
+    ...literal,
+    ...tabs.filter((id) => id !== optional).map((id) => `tab-${id}`),
+    ...[...listener.matchAll(/id === "([^"]+)"/g)].map((m) => m[1]),
+  ]);
+  assert.deepEqual([...new Set(menu)].filter((id) => !runs.has(id)), []);
+});
+
 // Server messages and the docs send people to "⌘K → <command>". The palette finds a command only when every typed word is in
 // its label, group or hint (`score` in dialogs.tsx), so a renamed command leaves those texts pointing at nothing: the errors
 // said "⌘K → Change the model of this task" long after that command became "Model…".
