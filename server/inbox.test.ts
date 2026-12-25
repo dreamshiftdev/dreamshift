@@ -680,6 +680,24 @@ test('a message the agent sent itself shows at once, and the channel\'s own copy
   assert.equal((await api('GET', `/api/inbox/threads/${id}`)).body.messages.length, 2);
 });
 
+test('one Inbox echo leaves another identical send until its copy arrives', (t) => {
+  const source = inbox.addSource(null, { channel: 'slack', account: 'Echo workspace' }).source.id;
+  const ext = 'matching-replies';
+  const thread = inbox.upsertThread(null, { source, ext });
+  const first = Date.now();
+  const second = first + 60_000;
+  let now = first;
+  t.mock.method(Date, 'now', () => now);
+  const text = 'Thanks!';
+  inbox.recordSent(null, thread.id, { text });
+  now = second;
+  inbox.recordSent(null, thread.id, { text });
+  const sync = (id: string, at: number) => inbox.upsertThread(null, { source, ext, messages: [{ id, text, at, from: 'Me', fromMe: true }] }).messages.map((m) => m.id);
+
+  assert.deepEqual(sync('slack-second', second - 1_000), [`sent-${first}`, 'slack-second']);
+  assert.deepEqual(sync('slack-first', first - 1_000), ['slack-first', 'slack-second']);
+});
+
 test('isSentCopy: only a recorded send with the same words, close in time', () => {
   const mine = (id: string, text: string, at = 1_000_000) => ({ id, from: 'Me', fromMe: true, at, text });
   assert.equal(inbox.isSentCopy(mine('sent-1', 'Hallo &amp; danke!'), mine('171.1', 'Hallo & danke')), true);

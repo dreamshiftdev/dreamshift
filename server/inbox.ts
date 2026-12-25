@@ -380,8 +380,15 @@ export function upsertThread(person: string | null, body: Record<string, unknown
     body.messages.forEach((raw, i) => {
       const m = raw && typeof raw === 'object' ? cleanMessage(raw as Record<string, unknown>, i) : null;
       if (!m) return;
-      // The channel's own copy of a message recorded at send time without its id (/sent): it replaces that copy.
-      if (m.fromMe && !byId.has(m.id)) for (const [id, x] of byId) if (isSentCopy(x, m)) byId.delete(id);
+      // One channel echo replaces only the closest matching send we recorded without its id.
+      if (m.fromMe && !byId.has(m.id)) {
+        let closest: InboxMessage | undefined;
+        for (const x of byId.values()) {
+          if (closest && Math.abs(x.at - m.at) >= Math.abs(closest.at - m.at)) continue;
+          if (isSentCopy(x, m)) closest = x;
+        }
+        if (closest) byId.delete(closest.id);
+      }
       byId.set(m.id, m);
     });
     t.messages = [...byId.values()].sort((a, b) => a.at - b.at).slice(-MAX_MESSAGES);
