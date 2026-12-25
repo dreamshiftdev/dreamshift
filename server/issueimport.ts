@@ -487,17 +487,25 @@ export function csvDate(s: string, dayFirst = false, tz?: string | null): string
   }
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
   if (m) return ymd(+m[1], +m[2], +m[3]);
+  // "12/16/2026 11:30 PM UTC", "16.12.2026 23:30 UTC", "16/Dec/26 11:30 PM UTC": a time with a zone is read like the
+  // same ISO timestamp, as the day in `tz` (#7698).
+  const zonedDay = (day: string | null, tail: string): string | null => {
+    if (!day) return null;
+    const t = /^\s+(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?(?:\s*([ap]m))?\s*(Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?)$/i.exec(tail);
+    if (!t) return day;
+    let h = +t[1];
+    if (t[4]) {
+      if (h < 1 || h > 12) return day;
+      h = t[4].toLowerCase() === 'pm' ? (h % 12) + 12 : h % 12;
+    } else if (h > 23) return day;
+    return csvDate(`${day} ${pad(h)}:${t[2]}${t[3] ? `:${t[3]}` : ''} ${t[5]}`, false, tz);
+  };
   m = /^(\d{1,2})\/([A-Za-z]{3})[a-z]*\/(\d{2,4})/.exec(v);
-  if (m && MONTHS.includes(m[2].toLowerCase())) return ymd(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1]);
+  if (m && MONTHS.includes(m[2].toLowerCase())) return zonedDay(ymd(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1]), v.slice(m[0].length));
   m = NUMERIC_DATE.exec(v);
-  if (m) {
-    const day = dayFirst ? ymd(+m[4], +m[3], +m[1]) : ymd(+m[4], +m[1], +m[3]);
-    // "12/16/2026 23:30:00 UTC": a time with a zone is read like the same ISO timestamp, as the day in `tz` (#7698).
-    const zoned = /^\s+(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?))$/i.exec(v.slice(m[0].length));
-    return day && zoned ? csvDate(`${day} ${zoned[1].replace(/^(\d):/, '0$1:')}`, false, tz) : day;
-  }
+  if (m) return zonedDay(dayFirst ? ymd(+m[4], +m[3], +m[1]) : ymd(+m[4], +m[1], +m[3]), v.slice(m[0].length));
   m = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/.exec(v);
-  if (m) return ymd(+m[3], +m[2], +m[1]);
+  if (m) return zonedDay(ymd(+m[3], +m[2], +m[1]), v.slice(m[0].length));
   // Notion writes the zone in brackets: "December 16, 2026 11:30 PM (GMT+5:30)". Date.parse skips what is in brackets,
   // so the time was read in the service's zone; behind an offset ("-0500 (EST)") the brackets only name it and stay.
   const text = v.replace(/(\d:\d{2}(?::\d{2})?(?:\s*[ap]m)?\s*)\(((?:utc|gmt)(?:[+-]\d{1,2}(?::\d{2})?)?|[ecmp][sd]t)\)$/i, '$1$2');

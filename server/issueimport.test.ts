@@ -397,6 +397,17 @@ test('CSV import reads US and day-first dates with a time and zone like the same
   assert.equal(csvDate('02/30/2026 23:30 UTC', false, 'Asia/Shanghai'), null);
 });
 
+test('CSV import reads 12-hour, German dotted and Jira dates with a time and zone in the person\'s zone', () => {
+  assert.equal(csvDate('12/16/2026 11:30 PM UTC', false, 'Asia/Kolkata'), '2026-12-17');
+  assert.equal(csvDate('12/17/2026 12:30 AM UTC', false, 'America/New_York'), '2026-12-16');
+  assert.equal(csvDate('12/17/2026 1:30 AM +05:30', false, 'UTC'), '2026-12-16');
+  assert.equal(csvDate('16.12.2026 23:30 UTC', false, 'Asia/Kolkata'), '2026-12-17');
+  assert.equal(csvDate('17.12.2026 01:30 +05:30', false, 'UTC'), '2026-12-16');
+  assert.equal(csvDate('16/Dec/26 11:30 PM UTC', false, 'Asia/Kolkata'), '2026-12-17');
+  assert.equal(csvDate('16/Dec/26 23:30 UTC', false, 'Asia/Kolkata'), '2026-12-17');
+  assert.equal(csvDate('16.12.2026 23:30', false, 'Asia/Kolkata'), '2026-12-16', 'no zone keeps the written day');
+});
+
 test('CSV import reads US time zone abbreviations in the person’s zone', () => {
   assert.equal(csvDate('Wed, 16 Dec 2026 23:30:00 PST', false, 'America/Los_Angeles'), '2026-12-16');
   assert.equal(csvDate('Jun 15, 2026 11:30 PM EDT', false, 'America/New_York'), '2026-06-15');
