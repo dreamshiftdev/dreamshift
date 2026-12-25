@@ -93,4 +93,19 @@ class PriorityTest {
         // A task put off in Later is not in Needs you: no banner.
         assertNull(Priority.headsUp(listOf(asks.copy(remindAt = now + 60_000)), emptySet(), null, null, emptySet(), now).show)
     }
+
+    @Test fun `the banner keeps the chat being answered when a newer one comes`() {
+        val on = TaskItem.PriorityMark(1.0, null)
+        val a = task("a", on, at = now - 1_000)
+        val b = task("b", on, at = now)
+        val seen = setOf(Priority.key(a))
+        assertEquals("b", Priority.headsUp(listOf(a, b), seen, a, null, emptySet(), now).show?.id)
+        val held = Priority.headsUp(listOf(a, b), seen, a, null, emptySet(), now, typing = true)
+        assertEquals("a", held.show?.id)
+        // The newer one is not lost: it shows once the first is answered, or nothing is typed any more.
+        assertEquals("b", Priority.headsUp(listOf(b), held.keys, null, null, emptySet(), now).show?.id)
+        assertEquals("b", Priority.headsUp(listOf(a, b), held.keys, held.show, null, emptySet(), now).show?.id)
+        // The answered chat is gone: typing holds nothing back.
+        assertEquals("b", Priority.headsUp(listOf(b), seen, a, null, emptySet(), now, typing = true).show?.id)
+    }
 }

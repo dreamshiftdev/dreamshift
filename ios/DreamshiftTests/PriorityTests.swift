@@ -41,6 +41,22 @@ final class PriorityTests: XCTestCase {
         XCTAssertEqual(Store.pinned(list, now: now).map(\.id), ["2", "5", "1", "3", "4"])
     }
 
+    /// The banner keeps the chat being answered when a newer one comes; the newer one shows afterwards.
+    func testBannerKeepsTheChatBeingAnswered() {
+        func card(_ id: String) -> PriorityCard { PriorityCard(id: id, at: 1, pending: "ask", preview: nil) }
+        let a = card("a"), b = card("b")
+        XCTAssertEqual(PriorityCard.next([b, a], seen: [a], answering: nil, open: nil).show, b)
+        let held = PriorityCard.next([b, a], seen: [a], answering: "a", open: nil)
+        XCTAssertNil(held.show)
+        XCTAssertEqual(PriorityCard.next([b], seen: held.seen, answering: nil, open: nil).show, b)
+        // A new card of the chat being answered counts as seen; an answered chat holds nothing back.
+        let a2 = PriorityCard(id: "a", at: 2, pending: "ask", preview: nil)
+        XCTAssertEqual(PriorityCard.next([a2], seen: [a], answering: "a", open: nil).seen, [a, a2])
+        XCTAssertEqual(PriorityCard.next([b], seen: [a], answering: "a", open: nil).show, b)
+        // Not for the chat on screen.
+        XCTAssertNil(PriorityCard.next([b], seen: [a], answering: nil, open: "b").show)
+    }
+
     func testOptimisticPatch() throws {
         var t = try task(json("a", priority: nil))
         let on = try XCTUnwrap(TaskPatch.of("priority", task: t, body: ["on": true, "minutes": 60]))

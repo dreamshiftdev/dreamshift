@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPriority, priorityFirst, priorityFor, priorityLeft } from './priority.ts';
+import { isPriority, peekTop, priorityFirst, priorityFor, priorityLeft } from './priority.ts';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -39,4 +39,13 @@ test('rankFirst: ranked tasks by rank, the rest keep their order, priority sort 
   assert.deepEqual(rankFirst(l).map((t) => t.id), ['c', 'b', 'a', 'd']);
   const withPrio = priorityFirst([{ id: 'x', rank: 1 }, { id: 'p', priority: { at: 0, until: null } }]);
   assert.deepEqual(withPrio.map((t) => t.id), ['p', 'x']);
+});
+
+test('the pop-up keeps the chat being answered when a newer one comes', () => {
+  const key = (t: { id: string }) => t.id;
+  const a = { id: 'a' }, b = { id: 'b' };
+  assert.equal(peekTop([b, a], key, null), b, 'nothing typed: the newest');
+  assert.equal(peekTop([b, a], key, 'a'), a, 'typing in a: a stays');
+  assert.equal(peekTop([b], key, 'a'), b, 'a is answered: the next one');
+  assert.equal(peekTop([], key, 'a'), null);
 });
