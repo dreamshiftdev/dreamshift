@@ -9,7 +9,7 @@
 #   taskdesk-backup init        create the repository if there is none
 #   taskdesk-backup snapshots   list the snapshots
 #   taskdesk-backup check       restic check (reads a 5% sample of the data)
-#   taskdesk-backup restore <snapshot|latest> <target-dir> [restic restore options, e.g. --include /etc/taskdesk]
+#   taskdesk-backup restore <snapshot|latest> <target-dir> [restic restore options, e.g. --include /etc/dreamshift]
 #                               (to /: each person's files get the ids that person has on this server)
 #   taskdesk-backup restic ...  any restic command with the repository set
 set -euo pipefail
@@ -278,6 +278,31 @@ case "$cmd" in
     snap="${1:?snapshot id or latest}"
     target="${2:?target folder}"
     shift 2
+    # /etc/taskdesk moved to /etc/dreamshift, and a snapshot holds the name of its day: after the move the new one,
+    # before it the old. An --include under either name asks restic for both, so restoring the settings works from
+    # any snapshot instead of matching nothing and reporting success. /srv/taskdesk/data keeps its path either way.
+    args=()
+    prev_include=0
+    for a in "$@"; do
+      if [ "$prev_include" = 1 ]; then
+        args+=("$a")
+        prev_include=0
+        case "$a" in
+          /etc/taskdesk | /etc/taskdesk/*) args+=(--include "/etc/dreamshift${a#/etc/taskdesk}") ;;
+          /etc/dreamshift | /etc/dreamshift/*) args+=(--include "/etc/taskdesk${a#/etc/dreamshift}") ;;
+        esac
+      elif [ "$a" = --include ] || [ "$a" = -i ]; then
+        args+=("$a")
+        prev_include=1
+      else
+        args+=("$a")
+        case "$a" in
+          --include=/etc/taskdesk | --include=/etc/taskdesk/*) args+=("--include=/etc/dreamshift${a#--include=/etc/taskdesk}") ;;
+          --include=/etc/dreamshift | --include=/etc/dreamshift/*) args+=("--include=/etc/taskdesk${a#--include=/etc/dreamshift}") ;;
+        esac
+      fi
+    done
+    set -- "${args[@]+"${args[@]}"}"
     # Anywhere else the files keep the old server's ids: a new target folder is root's only.
     [ "$target" = / ] || [ -e "$target" ] || install -d -m 0700 "$target"
     # A restore of one folder does not write the dump, so the one the last nightly run left must not go over the live

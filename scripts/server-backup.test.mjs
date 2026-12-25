@@ -486,3 +486,47 @@ test('taskdesk-backup: a backup path that is a link goes in as its folder', () =
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// /etc/taskdesk moved to /etc/dreamshift, and a snapshot holds the name of its day. Restoring the settings with
+// --include under either name must ask restic for both, or a snapshot from the other side of the move matches
+// nothing and the restore reports success with 0 files. Other includes stay as they are.
+test('taskdesk-backup: a restore --include under /etc/taskdesk or /etc/dreamshift asks for both names', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-restore-etc-'));
+  try {
+    const bin = path.join(tmp, 'bin');
+    fs.mkdirSync(bin);
+    const log = path.join(tmp, 'restic.log');
+    fs.writeFileSync(path.join(bin, 'id'), '#!/usr/bin/env bash\necho 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'restic'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\nexit 0\n`, { mode: 0o755 });
+    const envFile = path.join(tmp, 'backup.env');
+    fs.writeFileSync(envFile, 'RESTIC_REPOSITORY=/tmp/fake-repo\n');
+    const target = path.join(tmp, 'target');
+    const restore = (opts) => {
+      fs.rmSync(log, { force: true });
+      execFileSync('bash', [SCRIPT, 'restore', 'latest', target, ...opts], {
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`, TASKDESK_BACKUP_ENV: envFile },
+        encoding: 'utf8',
+      });
+      return fs.readFileSync(log, 'utf8').trim();
+    };
+    assert.equal(
+      restore(['--include', '/etc/taskdesk']),
+      `restore latest --target ${target} --include /etc/taskdesk --include /etc/dreamshift`,
+    );
+    assert.equal(
+      restore(['--include', '/etc/dreamshift/backup.env']),
+      `restore latest --target ${target} --include /etc/dreamshift/backup.env --include /etc/taskdesk/backup.env`,
+    );
+    assert.equal(
+      restore(['--include=/etc/taskdesk']),
+      `restore latest --target ${target} --include=/etc/taskdesk --include=/etc/dreamshift`,
+    );
+    // /srv/taskdesk/data keeps its path in the snapshots, and unrelated includes are left alone.
+    assert.equal(
+      restore(['--include', '/srv/taskdesk/data', '--include', '/home']),
+      `restore latest --target ${target} --include /srv/taskdesk/data --include /home`,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
