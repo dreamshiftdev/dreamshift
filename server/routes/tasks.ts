@@ -2032,14 +2032,18 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'unschedule') {
-          // One scheduled run (jobId), or the whole workflow.
+          // One scheduled run (jobId), or the whole workflow. An agent never ends a goal check, whichever chat it is in:
+          // only the owner stops tracking (botgoal.ts changeGoal).
           const jobs = task.workflow?.jobs ?? [];
-          const left = typeof body.jobId === 'string' ? jobs.filter((j) => j.id !== body.jobId) : [];
+          const one = typeof body.jobId === 'string';
+          const goals = new Set(byAgent(ctx) ? metrics(task.bot).map((g) => g.id) : []);
+          if (one && goals.has(String(body.jobId))) return json(res, 403, { error: 'Only the owner can stop a goal check.' });
+          const left = jobs.filter((j) => goals.has(j.id) || (one && j.id !== body.jobId));
           // An archived Bot losing its last routine stays a Bot in Bots: archived without routines would read as ended.
           updateTask(task.id, { workflow: left.length ? { jobs: left } : null, ...(!left.length && standingBot(task) && task.status === 'archived' ? backToBots() : {}) });
           const gone = jobs.filter((j) => !left.includes(j));
           if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Schedule ended', { by: byOf(ctx, task.id) });
-          return json(res, 200, { ok: true });
+          return json(res, 200, { ok: true, ...(!one && left.length ? { note: 'The goal checks go on: only the owner stops tracking a goal.' } : {}) });
         }
         if (action === 'handover') {
           if (typeof body.to !== 'string' || !body.to.trim()) return json(res, 400, { error: 'Choose a person to hand this chat to.' });
