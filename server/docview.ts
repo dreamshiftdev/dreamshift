@@ -1116,7 +1116,7 @@ export function withMods(hex: string, n: XmlNode): string {
 }
 
 /** A shape's preset geometry (`a:prstGeom` prst + `a:avLst` guides) as an SVG path in a 100000 × 100000 viewBox.
- *  The common filled shapes, from the OOXML preset definitions (ECMA-376 20.1.10.56): arrows, diamond, ellipse, rounded
+ *  The common filled shapes, from the OOXML preset definitions (ECMA-376 section 20.1.10): arrows, diamond, ellipse, rounded
  *  rectangle and the other plain polygons; a line or an arc is left to the box. A preset not here (lines, connectors,
  *  callouts, freeforms) draws as its box, as before. Pure. */
 const num = (n: number) => String(Number(n.toFixed(2)));
@@ -1125,7 +1125,7 @@ const pt = (x: number, y: number) => `${num(x)} ${num(y)}`;
 const poly = (pts: [number, number][]) => `M${pts.map(([x, y]) => pt(x, y)).join('L')}Z`;
 
 /** The path of each shape, in a 100000 × 100000 box, and its guides (name, default, least, most; the defaults are
- *  PowerPoint's own for the preset, see ECMA-376 20.1.10.56). */
+ *  PowerPoint's own for the preset, see ECMA-376 section 20.1.10). */
 const SHAPES: Record<string, { adj?: [string, number, number, number][]; path: (a: Record<string, number>) => string }> = (() => {
   /** `adj` is a share of 1/100,000 of the shape's shorter side (or of the side it names). */
   const roundRect = (a: Record<string, number>) => {
