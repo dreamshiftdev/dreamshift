@@ -580,8 +580,9 @@ function SignInStep({
           </div>
           {ready && !verifying && <Badge tone="ok">{tr('Ready')}</Badge>}
         </div>
-        {/* Only a state that needs something: loading, verifying a sign-in, or not ready. Ready shows as the badge. */}
-        {(!status || verifying || !ready) && (
+        {/* Only a state that needs something: loading, verifying a sign-in, or not ready with no sign-in below.
+            Ready shows as the badge; a sign-in button below already says what to do. */}
+        {(!status || verifying || (!ready && (missing || !(methods.length || (claude && catalog.server))))) && (
         <Notice className="wiz-status" tone={status && !ready && !verifying ? 'warn' : 'neutral'}
           action={
             <Button variant="ghost" kbd="R" busy={checking} onClick={() => check(true)} tip={tr('Check the status again · R')}><Icon name="refresh" />{tr('Check again')}</Button>

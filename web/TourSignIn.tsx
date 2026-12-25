@@ -352,7 +352,7 @@ export function TourSignIn({ provider, providerId, spec, tab, terminal, openAuto
               <Button size="sm" onClick={onRetry}>{tr('Check again')}</Button>
             )}
           </div>
-          {(link.verify || !(remote?.state === 'open')) && (
+          {(link.verify || !(remote?.state === 'open')) && !(cliOpens && !manual && !link.code && provider === 'claude') && (
             <p className="tm-note">
               {link.verify
                 ? tr('Verify your Google account in your browser (Google may ask you to scan a QR code with your phone), then check again.')
@@ -362,9 +362,7 @@ export function TourSignIn({ provider, providerId, spec, tab, terminal, openAuto
                     ? tr('Finish signing in on GitHub. Dreamshift continues automatically.')
                     : link.code
                       ? tr('Enter this one-time code on the sign-in page.')
-                      : cliOpens && !manual
-                        ? tr('Claude opened its sign-in page in your browser. Allow access there; Dreamshift goes on by itself.')
-                        : tr('Finish signing in in your browser. Dreamshift checks the connection automatically.')}
+                      : tr('Finish signing in in your browser. Dreamshift checks the connection automatically.')}
             </p>
           )}
           {codeError && <p className="tm-note err" role="alert">{codeError}</p>}
