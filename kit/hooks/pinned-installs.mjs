@@ -191,7 +191,7 @@ export function check(call) {
   py('pip install', String.raw`(?:uv\s+)?pip3?\s+install\s+`, false)
   py('python -m pip install', String.raw`python3?\s+-m\s+pip\s+install\s+`, false)
   // Install scripts piped straight into a shell.
-  if (new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b`).test(cmd) || new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python3?\b`).test(cmd)) loose.push('curl … | sh')
+  if (new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b`).test(cmd) || new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python3?(?![\w.])(?=(?:\s+-(?![mc])[\w-]+)*(?:\s+-(?=\s|$)|\s*(?:$|[;&|)\n]|\d*[<>])))`).test(cmd)) loose.push('curl … | sh')
   return { loose, pinned }
 }
 
