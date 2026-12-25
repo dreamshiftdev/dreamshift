@@ -457,6 +457,24 @@ test('xlsx: a filled-down formula shows in every cell, not only where Excel wrot
   assert.match(xlsxPage('f.xlsx', buf, ''), /<tr><th>4<\/th><td><\/td><td><\/td><td [^>]*data-f="A4\*\$B\$1">4</);
 });
 
+test('xlsx: filled formulas keep the sheet names in a 3-D reference', () => {
+  const buf = zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Totals" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': '<worksheet><sheetData>'
+      + '<row r="3"><c r="C3"><f t="shared" ref="C3:D4" si="0">SUM(Q1:Q4!A3)+SUM(A3:B3)</f><v>44</v></c><c r="D3"><f t="shared" si="0"/><v>88</v></c></row>'
+      + '<row r="4"><c r="C4"><f t="shared" si="0"/><v>66</v></c><c r="D4"><f t="shared" si="0"/><v>110</v></c></row>'
+      + '</sheetData></worksheet>',
+  });
+  const formulas = [...xlsxPage('quarters.xlsx', buf, '').matchAll(/data-f="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(formulas, [
+    'SUM(Q1:Q4!A3)+SUM(A3:B3)',
+    'SUM(Q1:Q4!B3)+SUM(B3:C3)',
+    'SUM(Q1:Q4!A4)+SUM(A4:B4)',
+    'SUM(Q1:Q4!B4)+SUM(B4:C4)',
+  ]);
+});
+
 test('xlsx: custom number format conditions choose the displayed scale', () => {
   const fmt = '[>=1000000]0.0,,"M";[>=1000]0.0,"K";0';
   const values = [12, 999, 1000, 1200, 1000000, 2500000];
