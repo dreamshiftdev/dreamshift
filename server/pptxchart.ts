@@ -99,9 +99,7 @@ export function readChart(tree: XmlNode, color: (n: XmlNode | undefined) => stri
     const valueAxis = linked.find((a) => a.name === 'valAx' && a !== xAxis);
     const reversed = isReversed(xAxis);
     const valueReversed = isReversed(valueAxis);
-    const angle = Number(child(g, 'firstSliceAng')?.attrs.val);
-    const firstSliceAngle = Number.isInteger(angle) && angle >= 0 && angle <= 360 ? angle % 360 : undefined;
-    groups.push({ kind, horizontal: child(g, 'barDir')?.attrs.val === 'bar', reversed, valueReversed, grouping, series, hole: Number(child(g, 'holeSize')?.attrs.val) || undefined, firstSliceAngle });
+    groups.push({ kind, horizontal: child(g, 'barDir')?.attrs.val === 'bar', reversed, valueReversed, grouping, series, hole: Number(child(g, 'holeSize')?.attrs.val) || undefined, firstSliceAngle: Number(child(g, 'firstSliceAng')?.attrs.val) || undefined });
   }
   if (!groups.length) return undefined;
   const t = child(chart, 'title');

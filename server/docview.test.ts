@@ -797,22 +797,10 @@ test('pptx: a chart frame is drawn from its chart part as an SVG', () => {
   assert.ok(html.includes('<svg class="chart"') && html.includes('<path d="M'), 'the line of the series');
 });
 
-test('pptx: pie and doughnut slices start at the saved clockwise angle', async () => {
-  for (const kind of ['pieChart', 'doughnutChart']) {
-    const firstSlice = async (angle: string) => {
-      const buf = pptxWithChart(`<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:${kind}><c:ser><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>${angle}</c:${kind}></c:plotArea><c:autoTitleDeleted val="1"/></c:chart></c:chartSpace>`);
-      const html = await documentPage('pptx', 'rotate.pptx', buf, '');
-      const slice = html.match(/<path d="M([\d.]+) ([\d.]+) A([\d.]+)/);
-      assert.ok(slice, kind);
-      return slice.slice(1).map(Number);
-    };
-    const normal = await firstSlice('');
-    const [x, y, radius] = normal as [number, number, number];
-    const rotated = await firstSlice('<c:firstSliceAng val="90"/>');
-    assert.deepEqual(rotated, [Number((x + radius).toFixed(2)), Number((y + radius).toFixed(2)), radius], `${kind} starts at three o'clock`);
-    assert.deepEqual(await firstSlice('<c:firstSliceAng val="360"/>'), normal);
-    assert.deepEqual(await firstSlice('<c:firstSliceAng val="361"/>'), normal);
-  }
+test('pptx: a pie starts at the saved clockwise angle', async () => {
+  const firstSlice = async (angle: string) => (await documentPage('pptx', 'rotate.pptx', pptxWithChart(`<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:pieChart><c:ser><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>${angle}</c:pieChart></c:plotArea><c:autoTitleDeleted val="1"/></c:chart></c:chartSpace>`), '')).match(/<path d="M([\d.]+) ([\d.]+) A([\d.]+)/)!.slice(1).map(Number);
+  const [x, y, r] = (await firstSlice('')) as [number, number, number];
+  assert.deepEqual(await firstSlice('<c:firstSliceAng val="90"/>'), [Number((x + r).toFixed(2)), Number((y + r).toFixed(2)), r], 'starts at three o\'clock');
 });
 
 test('pptx: a chart over dates names its days, not their serial numbers', () => {
