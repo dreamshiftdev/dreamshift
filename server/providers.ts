@@ -1520,15 +1520,6 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
   return { apiKeyHelper: `echo ${p.kind}` };
 }
 
-/** A model the Claude login cannot run (#1600): an Ollama or LM Studio "name:tag", an OpenRouter "vendor/model", or a
- *  model another provider lists. Never the default (empty), an id with "claude" in it or one of Claude's own names.
- *  Claude Code would only start to refuse it. */
-export function claudeCannotRun(model: string | undefined, providers: Provider[] = listProviders()): boolean {
-  const m = model?.trim();
-  if (!m || /claude/i.test(m) || KINDS.claude.models.includes(m)) return false;
-  return m.includes(':') || m.includes('/') || providers.some((p) => p.kind !== 'claude' && p.models.includes(m));
-}
-
 /** The model Claude Code refused, from its error: older versions exit with "[claude-code:unrecognized_model]
  *  {"model":"gemma4:e4b",…}" on stderr, newer ones end the turn with "There's an issue with the selected model
  *  (gemma4:e4b). It may not exist or you may not have access to it." '' when it names none; null for other errors. */

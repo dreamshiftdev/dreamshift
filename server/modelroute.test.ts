@@ -1,7 +1,7 @@
 // Automatic model and effort routing: the start pick, moving up to Opus, effort bounds per mode, scheduled runs and the orchestrator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampEffort, combinePicks, failSafePick, isAuto, judgeModel, parsePick, parsePickIn, pickText, routePrompt, runModelFor, runModelOf, stepUpEffort, upgradeReason, upText, wantsOpus } from './modelroute.ts';
+import { clampEffort, combinePicks, failSafePick, isAuto, judgeModel, parsePick, parsePickIn, pickFromAnswers, pickText, routePrompt, runModelFor, runModelOf, stepUpEffort, upgradeReason, upText, wantsOpus } from './modelroute.ts';
 
 test('parsePick: Sonnet or Opus and low/medium/high effort from the small model, Opus + Medium when unclear', () => {
   assert.deepEqual(parsePick('{"model":"sonnet","effort":"low","reason":"A copy change."}'), { model: 'sonnet', effort: 'low', reason: 'A copy change.' });
@@ -107,6 +107,14 @@ test('combinePicks: Sonnet only when both say Sonnet; low/high symmetric and dis
   assert.equal(combinePicks(sLow, oHigh).effort, 'medium');
   assert.equal(combinePicks(oHigh, sHigh).model, 'opus');
   assert.equal(combinePicks(oHigh, sHigh).effort, 'high');
+});
+
+test('pickFromAnswers: Balanced needs both votes for the fast model', () => {
+  const fast = '{"model":"fast","effort":"low","reason":"Routine."}';
+  for (const answers of [[fast, ''], ['', fast]]) {
+    const { model, effort } = pickFromAnswers('balanced', answers);
+    assert.deepEqual({ model, effort }, { model: 'opus', effort: 'medium' });
+  }
 });
 
 test('route modes: effort windows, clamping, equal splits and fail-safes per mode', async () => {

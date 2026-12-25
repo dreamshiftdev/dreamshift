@@ -243,6 +243,13 @@ test("toSlackText: a decomposed accent after here is still part of the word (#76
   assert.ok(!toSlackText(nfd, []).includes("<!here>"));
 });
 
+test("toSlackText: a mention inside a code span or fenced block stays as typed (#6976)", async () => {
+  const { toSlackText } = await import("./slackview.ts");
+  const people = [{ id: "U123", name: "alex" }];
+  assert.equal(toSlackText("`npm install @alex/tool` and @alex", people), "`npm install @alex/tool` and <@U123>");
+  assert.equal(toSlackText("```\n@here\n```", []), "```\n@here\n```");
+});
+
 test("compose: a vowel sign belongs to the name", async () => {
   const { insertMention, mentionQuery, toSlackText } = await import("./slackview.ts");
   const people = [{ id: "U1", name: "राम" }, { id: "U2", name: "प्रिया" }];

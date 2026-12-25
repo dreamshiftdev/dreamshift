@@ -2244,7 +2244,8 @@ export function register(router: Router) {
             const cron = body.cron === undefined ? job.cron : body.cron;
             const gate = body.gate === undefined ? job.gate : patch.gate;
             const followPerson = body.cron !== undefined && body.tz === null;
-            const tz = followPerson ? personZone(task.owner) : (body.cron !== undefined ? zoneOrNull(body.tz) : null) ?? jobZone(task, job);
+            const explicitTz = body.cron !== undefined ? zoneOrNull(body.tz) : null;
+            const tz = followPerson ? personZone(task.owner) : explicitTz ?? jobZone(task, job);
             const c = checkCron(typeof cron === 'string' ? cron : '', gate, tz);
             if (!c.ok && c.why === 'often') return json(res, 400, { error: 'This cron runs more than once an hour: give the job a gate first.' });
             if (!c.ok) return json(res, 400, { error: c.why === 'one-date' ? 'This cron fires on one date only: a job repeats.' : 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' });
@@ -2253,7 +2254,7 @@ export function register(router: Router) {
               patch.cron = c.cron;
               patch.nextRunAt = c.next;
               if (followPerson) patch.tz = undefined;
-              else if (tz) patch.tz = tz;
+              else if (explicitTz) patch.tz = explicitTz;
             }
           }
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, ...patch } : j)) } });

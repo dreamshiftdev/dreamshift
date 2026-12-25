@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
+import { Worker } from 'node:worker_threads';
 import { clip } from '../web/imagerefs.ts';
 import { readSafe } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
@@ -678,6 +679,36 @@ function notSpecial(file: string): string {
   return file;
 }
 
+const GLOB_WORKER = `
+const fs = require('node:fs');
+const { parentPort, workerData } = require('node:worker_threads');
+const found = fs.globSync(workerData.pattern, { cwd: workerData.cwd, exclude: (p) => /(^|\\/)(node_modules|\\.git)(\\/|$)/.test(p) });
+parentPort.postMessage(found);
+`;
+
+/** Runs `fs.globSync` in a worker thread so a large folder never freezes the service and Stop terminates it at once.
+ *  Uses `globSync` rather than `fs.promises.glob`, which throws on unreadable folders on Node 22.18. */
+function globInWorker(pattern: string, cwd: string, signal?: AbortSignal): Promise<string[] | null> {
+  if (signal?.aborted) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const w = new Worker(GLOB_WORKER, { eval: true, execArgv: [], workerData: { pattern, cwd } });
+    let done = false;
+    const finish = (err: Error | null, v: string[] | null) => {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener('abort', onAbort);
+      void w.terminate();
+      if (err) reject(err);
+      else resolve(v);
+    };
+    const onAbort = () => finish(null, null);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    w.once('message', (v: string[]) => finish(null, v));
+    w.once('error', (e: Error) => finish(e, null));
+    w.once('exit', (code) => finish(signal?.aborted ? null : new Error(`Glob stopped before it finished (exit ${code}).`), null));
+  });
+}
+
 export async function runBuiltin(name: string, a: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<ToolResult> {
   const abs = (p: unknown) => {
     const s = str(p);
@@ -759,7 +790,9 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     case 'Glob': {
       const base = a.path ? abs(a.path) : o.cwd;
       // An absolute pattern comes back as absolute paths: resolve, not join, keeps them as they are.
-      const found = fs.globSync(str(a.pattern), { cwd: base, exclude: (p: string) => /(^|\/)(node_modules|\.git)(\/|$)/.test(p) }) as string[];
+      // Runs in a worker thread: a big folder takes seconds on the main thread, and Stop terminates the worker.
+      const found = await globInWorker(str(a.pattern), base, o.signal);
+      if (found === null) return { text: '[cancelled]', isError: true };
       const list = found.filter((f) => !/(^|\/)(node_modules|\.git)\//.test(f)).slice(0, 500);
       return { text: list.length ? list.map((f) => path.resolve(base, f)).join('\n') + (found.length > 500 ? `\n[${found.length - 500} more]` : '') : 'No files found.' };
     }

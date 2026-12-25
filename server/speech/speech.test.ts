@@ -281,6 +281,23 @@ test('Dreamshift (and Taskdesk, its former name) is always in the dictionary but
   assert.equal(finishText('open task desk please', prefsOf({ removeFillers: false }), 'en'), 'open Taskdesk please');
 });
 
+test('built-in names do not fuzzy-match ordinary English phrases', async () => {
+  const { prefsOf } = await import('./prefs.ts');
+  const { finishText } = await import('../dictate.ts');
+  const p = prefsOf({ removeFillers: false });
+  assert.equal(finishText('The test does not pass, and the task takes too long.', p, 'en'), 'The test does not pass, and the task takes too long.');
+  assert.equal(finishText('open dream shift and task desk', p, 'en'), 'open Dreamshift and Taskdesk');
+});
+
+test('auto filler removal does not guess English on Portuguese speech and still removes fillers for de/en', async () => {
+  const { prefsOf } = await import('./prefs.ts');
+  const { finishText } = await import('../dictate.ts');
+  const pt = 'Tenho um problema com a fatura, a data está errada.';
+  assert.equal(finishText(pt, prefsOf({ languages: ['pt', 'en'] }), 'auto'), pt);
+  assert.equal(finishText(pt, prefsOf({ languages: ['pt'] }), 'auto'), pt);
+  assert.equal(finishText('I think um this is a test for the release.', prefsOf({ languages: ['de', 'en'] }), 'auto'), 'I think this is a test for the release.');
+});
+
 test('a sentence that starts like a line Whisper makes up on silence is kept, the made-up line is not', async () => {
   const { prefsOf } = await import('./prefs.ts');
   const { finishText } = await import('../dictate.ts');

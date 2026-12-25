@@ -175,6 +175,12 @@ export function parsePickIn(mode: RouteMode, text: string): RoutePick {
   return { ...p, effort: clampEffort('balanced', p.effort) };
 }
 
+/** Pick from the original answer positions; a missing Balanced vote counts as unclear, not agreement. */
+export function pickFromAnswers(mode: RouteMode, answers: readonly string[]): RoutePick {
+  const first = parsePickIn(mode, answers[0] ?? '');
+  return routeCalls(mode) > 1 ? combinePicks(first, parsePickIn(mode, answers[1] ?? '')) : first;
+}
+
 /** Sonnet turns after which the early check looks at the task once more (is it bigger than it looked?). */
 export const EARLY_CHECK_TURN = 2;
 

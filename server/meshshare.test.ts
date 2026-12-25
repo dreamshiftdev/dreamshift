@@ -399,6 +399,25 @@ test('proxyShare: an upstream that breaks after the header breaks the response, 
   }
 });
 
+test('a share answers although the service is busy for a moment while it connects', async () => {
+  const { proxyShare } = await import('./meshshare.ts');
+  const upstream = http.createServer((_req, res) => res.end('app page'));
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const share = { id: 'abcdefabcdefabcdefabcdefabcdefab', port: (upstream.address() as { port: number }).port, label: 'Dev', owner: 'alice', people: [], createdAt: 1 };
+  const front = http.createServer((req, res) => {
+    proxyShare(req, res, share, '/');
+    for (const end = performance.now() + 400; performance.now() < end; );
+  });
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}/`);
+    assert.equal(`${res.status} ${await res.text()}`, '200 app page');
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
 test('shareUpstreamError distinguishes closed ports, timeouts, and invalid HTTP responses', () => {
   const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5412'), { code: 'ECONNREFUSED' });
   assert.deepEqual(shareUpstreamError(5412, refused), {

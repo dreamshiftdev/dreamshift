@@ -649,17 +649,20 @@ export function updateGroup(person: string | null, id: string, body: Record<stri
     if (g.owner !== me && body.shared === false) throw new Error('Only the person who made this group can make it private.');
     g.shared = body.shared !== false;
   }
-  if (typeof body.key === 'string' && body.key.toUpperCase() !== g.key) {
+  if (typeof body.key === 'string') {
     const k = body.key.trim().toUpperCase();
-    if (!/^[A-Z][A-Z0-9]{0,5}$/.test(k)) throw new Error('A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).');
-    if (f.groups.some((x) => x.key === k) || f.issues.some((x) => x.key.startsWith(`${k}-`) || x.aliases?.some((a) => a.startsWith(`${k}-`)))) throw new Error(`The key ${k} is taken.`);
-    // The group's issues get the new key; their old keys still find them.
-    for (const i of f.issues.filter((x) => x.group === g.id)) {
-      i.aliases = [...new Set([...(i.aliases ?? []), i.key])].slice(-5);
-      i.key = `${k}-${i.key.split('-').pop()}`;
+    if (k !== g.key) {
+      if (!/^[A-Z][A-Z0-9]{0,5}$/.test(k)) throw new Error('A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).');
+      if (f.groups.some((x) => x.id !== g.id && x.key === k) || f.issues.some((x) => x.group !== g.id && (x.key.startsWith(`${k}-`) || x.aliases?.some((a) => a.startsWith(`${k}-`))))) throw new Error(`The key ${k} is taken.`);
+      // The group's issues get the new key; their old keys still find them.
+      for (const i of f.issues.filter((x) => x.group === g.id)) {
+        const nextKey = `${k}-${i.key.split('-').pop()}`;
+        i.aliases = [...new Set([...(i.aliases ?? []), i.key])].filter((a) => a !== nextKey).slice(-5);
+        i.key = nextKey;
+      }
+      f.seq[k] = Math.max(f.seq[k] ?? 0, f.seq[g.key] ?? 0);
+      g.key = k;
     }
-    f.seq[k] = Math.max(f.seq[k] ?? 0, f.seq[g.key] ?? 0);
-    g.key = k;
   }
   save(f);
   return g;
@@ -680,10 +683,12 @@ export function removeGroup(person: string | null, id: string) {
   save(f);
 }
 
+const sameLabel = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 /** Labels are one list for the whole server, but a person changes them only on the issues they see: a rename or a
  *  removal leaves the label on everyone else's issues, and a label someone else's issue still carries keeps its colour. */
 const hiddenUse = (f: File, me: string, label: StoredLabel) =>
-  label.savedFor?.some((id) => id !== me) || f.issues.some((i) => !sees(f, me, i) && i.labels.includes(label.name));
+  label.savedFor?.some((id) => id !== me) || f.issues.some((i) => !sees(f, me, i) && i.labels.some((x) => sameLabel(x, label.name)));
 
 export function setLabel(person: string | null, body: Record<string, unknown>): Label {
   const f = load();
@@ -704,8 +709,8 @@ export function setLabel(person: string | null, body: Record<string, unknown>): 
     const next = l && l !== was ? l.name : n;
     was.savedFor = was.savedFor?.filter((id) => id !== me);
     for (const i of f.issues) {
-      if (sees(f, me, i) && i.labels.includes(was.name)) {
-        i.labels = [...new Set(i.labels.map((x) => (x === was.name ? next : x)))];
+      if (sees(f, me, i) && i.labels.some((x) => sameLabel(x, was.name))) {
+        i.labels = [...new Set(i.labels.map((x) => (sameLabel(x, was.name) || sameLabel(x, next) ? next : x)))];
       }
     }
     if (l === was) was.name = n;
@@ -727,7 +732,7 @@ export function removeLabel(person: string | null, name: string) {
   const l = f.labels.find((x) => x.name.toLowerCase() === name.toLowerCase());
   if (!l) throw new Error('No such label.');
   l.savedFor = l.savedFor?.filter((id) => id !== me);
-  for (const i of f.issues) if (sees(f, me, i)) i.labels = i.labels.filter((x) => x !== l.name);
+  for (const i of f.issues) if (sees(f, me, i)) i.labels = i.labels.filter((x) => !sameLabel(x, l.name));
   if (!hiddenUse(f, me, l)) f.labels.splice(f.labels.indexOf(l), 1);
   save(f);
 }
@@ -1004,7 +1009,13 @@ export function syncCardTodos(taskId: string): boolean {
     }
     used.add(i);
     if (i.card!.event !== card.id) {
-      // The same to-do on a newer card: the issue keeps its due date, reminders and group, and gives them to the card.
+      // The same to-do on a newer card: the issue keeps any due date, reminders and group it already has,
+      // takes newly added ones when missing, and gives the merged fields back to the card.
+      const fill: Partial<Issue> = {};
+      if (!i.due && t.due) fill.due = t.due;
+      if (!i.remind?.length && t.remind?.length) fill.remind = t.remind;
+      if (!i.group && group) fill.group = group;
+      if (Object.keys(fill).length) apply(f, i, fill, 'taskdesk');
       i.card = { task: taskId, event: card.id, i: idx };
       relinked.push(i);
       changed = true;

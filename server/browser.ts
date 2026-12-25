@@ -10,6 +10,7 @@
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { hide, suggestFor } from './browserhistory.ts';
+import { clip as clipText } from '../web/imagerefs.ts';
 import { MacTunnelGuard, macAgentFilter } from './macrules.ts';
 import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
@@ -2029,9 +2030,9 @@ export class LiveView {
       id: crypto.randomUUID(),
       session,
       type,
-      message: String(params?.message ?? '').slice(0, DIALOG_TEXT_MAX),
+      message: clipText(String(params?.message ?? ''), DIALOG_TEXT_MAX),
       url: String(params?.url ?? ''),
-      defaultPrompt: String(params?.defaultPrompt ?? '').slice(0, DIALOG_TEXT_MAX),
+      defaultPrompt: clipText(String(params?.defaultPrompt ?? ''), DIALOG_TEXT_MAX),
     };
     this.wakeDialogWaiters();
     this.pushState();
@@ -2057,7 +2058,7 @@ export class LiveView {
     if (this.agentAnswers()) return;
     this.dialog = null;
     this.pushState();
-    const promptText = accept && d.type === 'prompt' ? { promptText: (text ?? d.defaultPrompt).slice(0, DIALOG_TEXT_MAX) } : {};
+    const promptText = accept && d.type === 'prompt' ? { promptText: clipText(text ?? d.defaultPrompt, DIALOG_TEXT_MAX) } : {};
     void this.cdp.call('Page.handleJavaScriptDialog', { accept, ...promptText }, d.session, INPUT_MS).catch(() => {});
   }
 
@@ -2256,7 +2257,7 @@ export class LiveView {
         if (typeof m.task !== 'string' || typeof m.url !== 'string' || typeof m.selector !== 'string') return;
         const n = Math.max(0, ...this.pins.filter((p) => p.task === m.task && samePage(p.url, m.url)).map((p) => p.n)) + 1;
         const r = m.rect ?? {};
-        this.pins.push({ id: ++this.pinSeq, task: m.task, url: m.url, selector: m.selector.slice(0, 500), note: String(m.note ?? '').slice(0, 500), n, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) } });
+        this.pins.push({ id: ++this.pinSeq, task: m.task, url: m.url, selector: m.selector.slice(0, 500), note: clipText(String(m.note ?? ''), 500), n, rect: { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) } });
         if (this.pins.length > 200) this.pins.splice(0, this.pins.length - 200);
         this.pinsChanged();
         return;
@@ -2314,7 +2315,7 @@ export class LiveView {
         return this.cdp.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pos(m.x), y: pos(m.y), deltaX: css(m.dx), deltaY: css(m.dy) }, s, INPUT_MS);
       case 'text': // typed text and pasted keys: straight into the focused field, never stored or logged
         if (!s || typeof m.text !== 'string' || !m.text) return;
-        return this.cdp.call('Input.insertText', { text: m.text.slice(0, 20_000) }, s, INPUT_MS);
+        return this.cdp.call('Input.insertText', { text: clipText(m.text, 20_000) }, s, INPUT_MS);
       case 'key': {
         if (!s || typeof m.key !== 'string' || !(m.key in SPECIAL)) return;
         const mods = (m.shift ? 8 : 0) | (m.ctrl ? 2 : 0) | (m.alt ? 1 : 0) | (m.meta ? 4 : 0);

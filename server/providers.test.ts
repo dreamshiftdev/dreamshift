@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, claudeCannotRun, defaultKeyName, dropModelNotice, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, defaultKeyName, dropModelNotice, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -213,13 +213,6 @@ test('accountOf: every Codex or Antigravity provider but the first is an account
   assert.equal(accountOf({ id: 'openrouter-2', kind: 'openrouter' }), undefined);
   assert.equal(accountOf({ id: 'kiro-2', kind: 'acp' }), undefined);
   assert.equal(accountOf({ id: 'codex-fb', kind: 'codex' }), undefined, 'an id the add call does not make keeps the own sign-in');
-});
-
-test('a model the Claude login cannot run: other providers\' ids, never Claude\'s own names (#1600)', () => {
-  const withGemma = [...providers, { ...local, id: 'ollama-2', models: ['gemma4:e4b', 'qwen-coder'] }];
-  for (const m of ['gemma4:e4b', 'moonshotai/kimi-k3.1-pro', 'qwen-coder']) assert.equal(claudeCannotRun(m, withGemma), true, m);
-  for (const m of [undefined, '', '  ', 'opus', 'sonnet', 'claude-opus-5-5', 'claude-fable-5-2[1m]', 'us.anthropic.claude-sonnet-5-5', 'opus[1m]', 'some-new-name'])
-    assert.equal(claudeCannotRun(m, withGemma), false, String(m));
 });
 
 test('the model Claude Code refused, from either form of its error (#1600)', () => {

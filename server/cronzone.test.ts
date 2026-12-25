@@ -173,6 +173,19 @@ test("a job keeps the app's zone; without one it follows the person's current zo
   assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: LA, hour: 'numeric', hourCycle: 'h23' }).format(job.nextRunAt), '09');
 });
 
+test('editing a cron without tz leaves a job following the person’s zone unpinned', async () => {
+  saveSettings({ timeZone: null });
+  const task = store.createTask({ prompt: 'Follow me', cwd: dir, model: 'opus' });
+  addJob(task.id, { cron: '0 9 * * *', prompt: 'Follow me' });
+  const jobId = store.getTask(task.id)!.workflow!.jobs[0].id;
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { timeZone: LA })).status, 200);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${task.id}/name-job`, { jobId, cron: '0 7 * * *' })).status, 200);
+  assert.equal(store.getTask(task.id)!.workflow!.jobs[0].tz, undefined);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { timeZone: 'America/New_York' })).status, 200);
+  assert.equal(jobZone(store.getTask(task.id)!, store.getTask(task.id)!.workflow!.jobs[0]), 'America/New_York');
+  saveSettings({ timeZone: null });
+});
+
 test('a paused job without its own zone follows a new zone too, and Resume runs at that time (#1871)', async (t) => {
   let now = at('2026-12-14T08:00:00Z');
   t.mock.method(Date, 'now', () => now);

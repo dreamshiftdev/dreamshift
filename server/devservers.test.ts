@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { removeServiceDirs, req, startService } from './testservice.ts';
-import { devScript, devUnit, devUrl, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
+import { devScript, devUnit, devUrl, listDevServers, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -209,6 +209,32 @@ test('autoPort: chats that start a server while another still boots each get the
     assert.equal(new Set(ports).size, 3, ports.join(', '));
   } finally {
     for (const t of tasks) await stopDevServer(t, 'web');
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('listDevServers does not report another chat’s running server as this chat’s own', { skip: process.platform === 'win32' }, async () => {
+  const probe = net.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as net.AddressInfo;
+  probe.close();
+  await once(probe, 'close');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devlist-'));
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  fs.writeFileSync(path.join(root, 'srv.mjs'), "import http from 'node:http'; http.createServer((_, r) => r.end('ok')).listen(Number(process.env.PORT), '127.0.0.1');");
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: process.execPath, runtimeArgs: ['srv.mjs'], port, autoPort: true }] }));
+  const a = { id: 'list-owner-a', cwd: root } as Parameters<typeof listDevServers>[0];
+  const b = { id: 'list-owner-b', cwd: root } as Parameters<typeof listDevServers>[0];
+  try {
+    assert.equal((await startDevServer(a, 'web')).ok, true);
+    assert.equal((await listDevServers(a)).servers[0]?.running, true);
+    assert.equal((await listDevServers(b)).servers[0]?.running, false);
+    assert.equal((await startDevServer(b, 'web')).ok, true);
+    await stopDevServer(b, 'web');
+    assert.equal((await listDevServers(b)).servers[0]?.running, false);
+  } finally {
+    await stopDevServer(a, 'web');
+    await stopDevServer(b, 'web');
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

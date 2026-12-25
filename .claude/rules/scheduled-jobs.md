@@ -27,7 +27,7 @@ A job made by New task's Repeat is the person's own (`repeat`, set by `addJob` w
 
 A job that ran in the task's own session has no connector list. Made fresh by the `schedule` tool with the same cron, it starts with none, like a new job (#3728); a fresh job without a list (Repeat's, jobs from before) keeps every connector, and the tool's answer says so. Test `server/addjob.test.ts`.
 
-New task keeps its Repeat choice with its draft (`web/newdraft.ts`): a refused or interrupted start brings the schedule back with the text, even if the cron itself was refused. A different draft or a new blank composer does not inherit it; an incognito start has no repeat.
+New task keeps its Repeat choice with its draft (`web/newdraft.ts`): a refused or interrupted start brings the schedule back with the text, even if the cron itself was refused. A different draft or a new blank composer does not inherit it; an incognito start has no repeat. On Android a turned phone keeps it too: `RepeatSchedule.Saver` saves the choice and `newTaskRepeat` (`MainActivity.kt`) how the form was opened, so New chat in the list beside it still starts without one.
 
 Repeat and the server share the one-date check in `web/repeat.ts`. A fixed day and month with a weekday restriction can repeat several times in the month: `0 9 1 12 1` runs on December 1 and every Monday in December.
 

@@ -292,3 +292,8 @@ test('waits for: the shared cases (web/issues.cases.json `blockers`, also run by
   for (const l of c.loops) assert.equal(makesLoop(l.id, l.set, by), l.loop, `loop ${JSON.stringify(l)}`);
   for (const [id, ids] of Object.entries(c.choices)) assert.deepEqual(blockerChoices(by.get(id)!, c.rows, by).map((x) => x.id), ids, `choices for ${id}`);
 });
+
+test('S cycles a to-do through all six statuses, including Won\'t do, and wraps back to Backlog', async () => {
+  const { ISSUE_STATUSES, nextStatus } = await import('./issues.ts');
+  assert.deepEqual(ISSUE_STATUSES.map(nextStatus), ['todo', 'progress', 'review', 'done', 'canceled', 'backlog']);
+});

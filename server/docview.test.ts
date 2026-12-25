@@ -129,6 +129,7 @@ test('Excel preview shows AM and PM for 12-hour clocks', () => {
   assert.equal(formatNumber(0.5, 'h:mm AM/PM'), '12:00 PM');
   assert.equal(formatNumber(0.75, 'h:mm AM/PM'), '6:00 PM');
   assert.equal(formatNumber((18 * 3600 + 5 * 60 + 9) / 86400, 'h:mm:ss AM/PM'), '6:05:09 PM');
+  assert.equal(formatNumber(0.5625, '[$-F400]h:mm:ss\\ AM/PM'), '1:30:00 PM', "Excel's Time format escapes its space");
   assert.equal(formatNumber(46023.75, 'yyyy-mm-dd hh:mm AM/PM'), '2026-01-01 06:00 PM');
   assert.equal(formatNumber(0.75, 'h AM/PM'), '6 PM');
   assert.equal(formatNumber(0.75, 'h:mm "AM/PM"'), '18:00');
@@ -326,6 +327,14 @@ test('CSV preview keeps decimal commas in semicolon-separated amounts', async ()
   const rows = populatedPreviewRows(await documentPage('csv', 'prices.csv', Buffer.from(csv), ''));
   assert.deepEqual(rows[0], ['Price', 'Tax', 'Total']);
   assert.deepEqual(rows[1], ['10,00', '1,10', '11,10']);
+});
+
+test('CSV preview keeps decimal commas in a headerless semicolon file', async () => {
+  const csv = '01.02.2026;1,50;2,30;4,10\n02.02.2026;1,60;2,40;4,20\n';
+  assert.equal(guessSep(csv), ';');
+  assert.equal(guessSep('1,5;2,5;3,5\n1,6;2,6;3,6\n'), ';');
+  const rows = populatedPreviewRows(await documentPage('csv', 'amounts.csv', Buffer.from(csv), ''));
+  assert.deepEqual(rows[0], ['01.02.2026', '1,50', '2,30', '4,10']);
 });
 
 test('CSV preview ignores a partial final record when guessing the separator', async () => {
@@ -639,6 +648,16 @@ test('pptx: a numbered list shows its numbers, level by level', () => {
   assert.deepEqual([autoNumber(28, 'alphaUcPeriod'), autoNumber(1994, 'romanLcParenBoth'), autoNumber(3, 'arabicPlain'), autoNumber(3, 'circleNumDbPlain')], ['AB.', '(mcmxciv)', '3', '3.']);
 });
 
+test('pptx: a bullet the author set shows in a plain text box', () => {
+  const p = (text: string, bu = '') => `<a:p><a:pPr>${bu}</a:pPr><a:r><a:t>${text}</a:t></a:r></a:p>`;
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody>${p('Agenda') + p('Plan', '<a:buChar char="•"/>')}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.deepEqual([...html.matchAll(/<p style="[^"]*">([^<]*)<\/p>/g)].map((m) => m[1]!.replace('\u2002', ' ')), ['Agenda', '• Plan']);
+});
+
 test('pptx: crossed-out text shows crossed out', () => {
   const html = pptxPage('d.pptx', zip({
     'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
@@ -646,6 +665,16 @@ test('pptx: crossed-out text shows crossed out', () => {
     'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="${R}"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:rPr strike="sngStrike"/><a:t>$100</a:t></a:r><a:r><a:rPr strike="noStrike"/><a:t>$80</a:t></a:r><a:r><a:rPr u="sng" strike="dblStrike"/><a:t>both</a:t></a:r><a:r><a:rPr u="sng"/><a:t>under</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
   }), '');
   assert.ok(html.includes('<span style="text-decoration:line-through">$100</span>$80<span style="text-decoration:underline line-through">both</span><span style="text-decoration:underline">under</span>'));
+});
+
+test('pptx: the slide number, date and footer have no bullet', () => {
+  const box = (type: string, text: string) => `<p:sp><p:nvSpPr><p:nvPr><p:ph type="${type}" idx="4"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:p><a:fld type="slidenum"><a:t>${text}</a:t></a:fld></a:p></p:txBody></p:sp>`;
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${box('sldNum', '2') + box('dt', '24 Dec') + box('ftr', 'Review')}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.deepEqual([...html.matchAll(/<p style="[^"]*">([^<]*)<\/p>/g)].map((m) => m[1]), ['2', '24 Dec', 'Review']);
 });
 
 test('docx: a viewer page that lays the document out in the page, from the libraries under the token', () => {
@@ -750,6 +779,19 @@ test('a picture on every slide goes into the page once', () => {
   const html = pptxPage('d.pptx', buf, '');
   assert.equal(html.split(png.toString('base64')).length, 2, 'the data once');
   assert.equal(html.split('class="pic im0"').length, 4, 'shown on all three slides');
+});
+
+test('pptx: text boxes keep their rotation', () => {
+  const label = (x: number, text: string, rotation = '') => `<p:sp><p:spPr><a:xfrm${rotation}><a:off x="${x}" y="3100000"/><a:ext cx="3000000" cy="650000"/></a:xfrm><a:solidFill><a:srgbClr val="D9E8FA"/></a:solidFill></p:spPr><p:txBody><a:bodyPr anchor="ctr"/><a:p><a:pPr algn="ctr"/><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const html = pptxPage('Rotated text boxes.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${label(2000000, 'Revenue')}${label(6500000, 'Revenue', ' rot="-5400000"')}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  const styles = [...html.matchAll(/<div class="sh ctr" style="([^"]*)">/g)].map((m) => m[1]!);
+  assert.equal(styles.length, 2);
+  assert.doesNotMatch(styles[0]!, /transform:/);
+  assert.match(styles[1]!, /;transform:rotate\(-90deg\)/);
 });
 
 test('pptx: a picture keeps its crop when rotated', () => {
@@ -889,6 +931,17 @@ test('pptx: a table keeps the column widths and row heights of the slide', () =>
     '<table class="grid"><colgroup><col style="width:12.5%"><col style="width:87.5%"></colgroup>', '<tr style="height:25%">', '<tr style="height:75%">',
     '<table>', '<tr>',
   ], 'a grid without usable widths is left to the browser');
+});
+
+test('pptx: a table taller than its frame is not cut off', () => {
+  const table = (h: number) => `<p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="200"/></p:xfrm><a:graphic><a:graphicData><a:tbl>${`<a:tr h="${h}"><a:tc/></a:tr>`.repeat(3)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldSz cx="1000" cy="1000"/><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${table(100) + table(0)}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.deepEqual([...html.matchAll(/<div class="sh tbl" style="[^"]*height:([^"]*)">/g)].map((m) => m[1]), ['30%', '20%'], 'the rows set the height when they need more than the frame');
+  assert.match(html, /\.slide \.sh\.tbl\{overflow:visible\}/, 'rows that grow with their text show too');
 });
 
 test('fontStack keeps a long font name whole at 64 characters', () => {
