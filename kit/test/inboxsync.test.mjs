@@ -1142,7 +1142,7 @@ test('fetchThread opens a Slack search hit as a conversation: a channel thread b
   assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'nope' } }, { fetcher, dir })).ok, false)
 })
 
-test('Slack names: a lookup Slack refuses for a moment (a rate limit) is asked again, its id is never kept as the name', async () => {
+test('Slack names: a lookup Slack refuses for a moment (a rate limit) is asked again after an hour, its id is never kept as the name', async ctx => {
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } } } }))
   let limited = true
   const asked = []
@@ -1160,8 +1160,12 @@ test('Slack names: a lookup Slack refuses for a moment (a rate limit) is asked a
   }
   const read = async () => (await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'C1:1796690000.000100' } }, { fetcher, dir })).thread
   assert.deepEqual((await read()).people, ['Jane Weber', 'U2'], 'the id stands in while Slack gives no name')
-  limited = false
   asked.length = 0
+  await read()
+  assert.deepEqual(asked, [], 'not on every sync: a user Slack does not know would cost a call each time')
+  limited = false
+  const later = Date.now() + s.NAME_RETRY
+  ctx.mock.method(Date, 'now', () => later)
   const t = await read()
   assert.deepEqual([t.people, t.messages[0].text], [['Jane Weber', 'Omar Haddad'], 'ping @Omar Haddad'])
   assert.deepEqual(asked, ['U2'], 'only the missing name is asked again')
