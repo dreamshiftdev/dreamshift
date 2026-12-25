@@ -972,7 +972,7 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://gateway')
     if (url.pathname === '/health') return send(res, 200, { ok: true })
-    const m = url.pathname.match(/^\/u\/([^/]+)\/(connectors|grant|mcp\/([a-z0-9][a-z0-9-]*))\/?$/)
+    const m = url.pathname.match(/^\/u\/([^/]+)\/(connectors|grant|mcp\/([A-Za-z0-9][A-Za-z0-9._-]{0,79}))\/?$/)
     const store = m && m[1] === single.name ? storeAt(single.dir, single.name) : null
     // One answer for a wrong key, an unknown person and a wrong path: nothing tells who is on this server.
     const want = store?.secret(TOKEN_NAME)
@@ -999,7 +999,14 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
         return send(res, 400, { error: e.message })
       }
     }
-    const name = m[3]
+    // An imported connector keeps its name (brave_search, postgres.local, capitals): the path carries it as it is, or
+    // percent-encoded, so it is decoded here before the connector is looked up.
+    let name = m[3]
+    try {
+      name = decodeURIComponent(name)
+    } catch {
+      return send(res, 404, rpcError(null, 'no connector with that name on the server'))
+    }
     const c = store.connectors()[name]
     if (!c) return send(res, 404, rpcError(null, `no connector ${name} on the server`))
     if (offForAgents(c)) return send(res, 200, rpcError(null, `${name} is turned off for agents (level "Never for agents"). Only the person can change that, in Dreamshift › Connectors.`))
