@@ -1438,6 +1438,12 @@ type Run = {
   /** Claude Code under the relay (multiplayer): the session outlives a restart of the service (detach, reattach). An
    *  Antigravity turn under the relay, and a Codex turn after a reattach, have one too. */
   relay?: RelayChild;
+  /** The relay failed before Claude received a prompt; the abandoned unit was stopped before settlement. */
+  relayStartupGone?: boolean;
+  /** The abandoned startup unit could not be stopped; do not try to start a replacement. */
+  relayStartupCleanupFailed?: boolean;
+  /** Fresh scheduled runs do not put their opening prompt in Task.unread. Keep it for this startup retry. */
+  relayStartupPrompt?: string;
   /** A Codex or Antigravity turn under the relay: what a detach keeps of it (null: not at a point it can let go). */
   engine?: { snap: () => EngineSnap | null };
   /** The engine this running turn started on: switching the task's provider mid-turn does not change how this turn runs. */
@@ -3320,6 +3326,17 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   run.q = q;
   try {
     await readSession(task, run, provider, q, mcp, place, toolEvents);
+  } catch (e) {
+    // A relay can give up while a newly started unit is initializing Claude. Only the pre-connect exit (no
+    // input forwarded to Claude) allows stopping that unused unit. Do so while this run still owns the unit name,
+    // before settlement can release it to a newer turn.
+    if (!attach && run.relay?.startupGone && !run.lastMsgAt && !run.outcome.read && !run.abort.signal.aborted && run.unit) {
+      run.relayStartupGone = true;
+      if (run.fresh) run.relayStartupPrompt = message;
+      try { await stopRunAs(run.unit); }
+      catch (err) { console.error(`[${task.id}] relay startup cleanup: ${String(err)}`); run.relayStartupCleanupFailed = true; }
+    }
+    throw e;
   } finally {
     if (remote) await syncMemory(place, task.cwd, cwd, 'down').catch(() => {});
   }
@@ -6205,6 +6222,9 @@ async function settleTurn(taskId: string, run: Run) {
     return;
   }
   const { outcome, mode } = run;
+  // A new relay may time out before Claude Code opens its socket. The model did not receive the opening prompt; this
+  // is a transport startup failure, not a model error. A reattach with lost history has its own recovery path.
+  const relayStartGone = !!outcome.error && !!run.relayStartupGone;
   const scheduled = scheduledRuns.delete(taskId);
   const jobId = runJobs.get(taskId);
   runJobs.delete(taskId);
@@ -6254,14 +6274,14 @@ async function settleTurn(taskId: string, run: Run) {
   // scheduled run's prompt); else the next turn writes its own.
   if (outcome.error && !outcome.aborted) {
     // A fresh scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
-    const started = !unreadTurn(outcome);
+    const started = !unreadTurn(outcome) && !relayStartGone;
     const first = !run.first || outcome.read || (run.fresh && started) ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
     // The own loop's session holds the message already: out of it, else the agent reads it twice, or after a Delete.
     if (first.length && run.loopMessage) takeBackMessage(run.loopMessage.file, run.loopMessage.text);
     keepUnread(taskId, [...first, ...run.inbox.left(run.firstUuid ?? undefined)]);
   }
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
-  if (outcome.error && getTask(taskId)?.resumeAt) {
+  if (outcome.error && !relayStartGone && getTask(taskId)?.resumeAt) {
     updateTask(taskId, { resumeAt: null });
     addEvent(taskId, { kind: 'status', text: 'Claude Code could not go on from the rewind point; the next turn goes on from the end of the session.' });
   }
@@ -6489,7 +6509,7 @@ async function settleTurn(taskId: string, run: Run) {
     macTries.delete(taskId);
     updateTask(taskId, { macWait: null });
   }
-  routeErrors(taskId, !!outcome.error);
+  if (!relayStartGone) routeErrors(taskId, !!outcome.error);
   if (!outcome.error) await routeTurnDone(taskId);
   if (turnSuperseded(taskId, run)) return;
   // The task's folder is gone (a removed worktree, a deleted clone): Claude Code cannot start there, retrying does
@@ -6566,13 +6586,14 @@ async function settleTurn(taskId: string, run: Run) {
   // used-up quota or a failed sign-in moves the chat to the owner's next subscription at once; a short outage is tried
   // again on the same provider first and moves only once those tries are used up; anything else stays (a new session,
   // the crash retry when its cause passes, else the error card).
-  const failed = outcome.error ? (outcome.failure ?? failureFromText(outcome.error)) : null;
+  const failed: TurnFailure | null = outcome.error ? (relayStartGone ? { kind: 'local', text: outcome.error, source: 'structured' } : outcome.failure ?? failureFromText(outcome.error)) : null;
   const policy = failed ? failurePolicy(failed.kind) : null;
   const modelRefused = !!(outcome.error && /^Claude Code cannot run the model /.test(outcome.error));
   const tries = triesFor(taskId, 'crash') + 1;
   // The session is gone (or holds more images than the model takes): the next turn starts a new one.
   const lost = !!outcome.error && (failed?.kind === 'session' || SESSION_LOST.test(outcome.error) || images !== null);
-  const retryIn = (error: string) => (images !== null ? (tries > CRASH_RETRIES ? null : tries === 1 ? 2 : 30 * tries) : run.compactOnly && !lost ? null : retryDelay(failed!, error, tries));
+  const retryIn = (error: string) => (images !== null ? (tries > CRASH_RETRIES ? null : tries === 1 ? 2 : 30 * tries) : run.compactOnly && !lost ? null
+    : relayStartGone ? (!run.relayStartupCleanupFailed && tries <= CRASH_RETRIES ? (tries === 1 ? 2 : 30 * tries) : null) : retryDelay(failed!, error, tries));
   // A failed /compact left no work for another provider: it ends with its error (#3386).
   const canSwitchOnError = !!(outcome.error && policy && policy.move !== 'never' && !run.compactOnly && images === null && !modelRefused && !task.incognito
     && (!isMultiplayer() || (task.owner && getPerson(task.owner))))
@@ -6625,7 +6646,7 @@ async function settleTurn(taskId: string, run: Run) {
       retryNote(taskId, tries, `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).`);
       updateTask(taskId, { status: 'working', pending: null });
       // The next try is a wake-up of the chat (onWake): a restart before it arms it again instead of dropping it.
-      const note = images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`;
+      const note = relayStartGone && run.relayStartupPrompt ? run.relayStartupPrompt : images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`;
       wakeAt(taskId, { reason: 'retry', at: Date.now() + secs * 1000, note });
       return;
     }

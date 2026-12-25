@@ -168,6 +168,23 @@ test('RelayChild: attach exit 75 sets gone, while a relayed child exiting 75 doe
   assert.equal(c2.gone, false, 'exit 75 from the relayed child itself is not a gone relay');
 });
 
+test('RelayChild: only a pre-connect attach exit 75 is a failed startup', async () => {
+  const make = () => {
+    const p = fakeProc();
+    const child = new RelayChild(p as never, { from: 0, stopUnit: () => {} });
+    return { p, child };
+  };
+  for (const kind of ['startup', 'user-queued', 'cli-output', 'gone-offset', 'real-exit'] as const) {
+    const { p, child } = make();
+    if (kind === 'user-queued') child.stdin.write('{"type":"user","uuid":"u-1"}\n');
+    if (kind === 'cli-output') p.stdout.write('{"type":"system"}\n');
+    if (kind === 'gone-offset') p.stdout.write('\0g\n');
+    if (kind === 'real-exit') p.stdout.write(`\0x ${RELAY_GONE}\n`);
+    p.emit('close', kind === 'real-exit' || kind === 'gone-offset' ? 0 : RELAY_GONE, null);
+    assert.equal(child.startupGone, kind === 'startup' || kind === 'user-queued', kind);
+  }
+});
+
 /** A fake attach process: the SDK side of RelayChild without any process. */
 function fakeProc() {
   const p = new EventEmitter() as EventEmitter & { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough; kill: (s?: string) => boolean; killedWith?: string };
