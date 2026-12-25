@@ -377,8 +377,6 @@ const LOCALE_IDS: Record<number, number> = {
 /** Excel keeps a number format to 255 characters; a longer one comes from no spreadsheet app and is read per cell,
  *  so it is left out (the cell shows as General). */
 const MAX_FMT = 255;
-/** `[Red]`, `[$€-407]`, `[h]` in a format: stops at the next `[`, so an unclosed one costs one pass, not one per `[`. */
-const BRACKETS = /\[[^\][]*\]/g;
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
@@ -405,51 +403,80 @@ function plainFixed(n: number, dec: number): string {
   return int + (dec ? `.${frac.padEnd(dec, '0')}` : '');
 }
 
+/** One token of a number format section: quoted text (`"K"`), a bracket tag (`[Red]`, `[$€-407]`, `[h]`), an escaped
+ *  character (`\x`), padding (`_x`), fill (`*x`), a digit placeholder (`0#?`), `General`, or any other character.
+ *  `text` is what the token shows as text (a tag: its currency sign), `raw` what it is written as. `open` marks an
+ *  unterminated quote (it takes the rest of the section) or bracket (only its `[`). The one place that reads quotes,
+ *  backslash, `_x` and `*x`; everything else about a format section goes through it. */
+type FormatToken = { kind: 'quote' | 'tag' | 'esc' | 'pad' | 'fill' | 'digit' | 'general' | 'char'; raw: string; text: string; open?: true };
+
+function tokens(section: string): FormatToken[] {
+  const out: FormatToken[] = [];
+  for (let i = 0; i < section.length; i++) {
+    const ch = section[i]!;
+    if (ch === '"') {
+      const end = section.indexOf('"', i + 1);
+      if (end < 0) {
+        out.push({ kind: 'quote', raw: section.slice(i), text: section.slice(i + 1), open: true });
+        break;
+      }
+      out.push({ kind: 'quote', raw: section.slice(i, end + 1), text: section.slice(i + 1, end) });
+      i = end;
+    } else if (ch === '[') {
+      const end = section.indexOf(']', i);
+      if (end < 0) out.push({ kind: 'char', raw: ch, text: ch, open: true });
+      else {
+        const raw = section.slice(i, end + 1);
+        out.push({ kind: 'tag', raw, text: /^\[\$([^\]-]*)/.exec(raw)?.[1] ?? '' });
+        i = end;
+      }
+    } else if (ch === '\\' || ch === '_' || ch === '*') {
+      const next = section[++i] ?? '';
+      out.push({ kind: ch === '\\' ? 'esc' : ch === '_' ? 'pad' : 'fill', raw: ch + next, text: next });
+    } else if (/^general/i.test(section.slice(i, i + 7))) {
+      out.push({ kind: 'general', raw: section.slice(i, i + 7), text: '' });
+      i += 6;
+    } else out.push({ kind: /[0#?]/.test(ch) ? 'digit' : 'char', raw: ch, text: ch });
+  }
+  return out;
+}
+
+/** The section as written, without its bracket tags. */
+const untagged = (toks: FormatToken[]) => toks.filter((t) => t.kind !== 'tag').map((t) => t.raw).join('');
+
 /** The text a number format section shows before and after its number: quoted text (`"K"`, `" items"`), escaped
  *  characters, plain ones such as a space, and the currency sign where it stands, with a space beside it only if the
  *  format has one. Not what formatNumber writes itself (the minus and brackets of a negative section, %, the commas that
  *  scale), nor padding (`_x`), fill (`*x`), colours or locales. Nothing for a section without digits. The third is set
  *  when the sign is not in these texts and formatNumber adds it: before or after the number. */
-function textAround(section: string, cur: string | undefined): [string, string, ('before' | 'after')?] {
+function textAround(toks: FormatToken[], cur: string | undefined): [string, string, ('before' | 'after')?] {
   const parts: { text: string; digit?: boolean }[] = [];
   // Where the currency sign stands among the parts.
   let curAt = -1;
-  for (let i = 0; i < section.length; i++) {
-    const ch = section[i]!;
-    if (ch === '"') {
-      const end = section.indexOf('"', i + 1);
-      if (end < 0) return ['', '', 'before'];
-      const text = section.slice(i + 1, end);
-      if (curAt < 0 && text === cur) curAt = parts.length;
-      parts.push({ text });
-      i = end;
-    } else if (ch === '[') {
-      const end = section.indexOf(']', i);
-      if (end < 0) return ['', '', 'before'];
-      if (cur && section.startsWith(`[$${cur}`, i)) {
+  for (const t of toks) {
+    if (t.open) return ['', '', 'before'];
+    if (t.kind === 'quote') {
+      if (curAt < 0 && t.text === cur) curAt = parts.length;
+      parts.push({ text: t.text });
+    } else if (t.kind === 'tag') {
+      if (cur && t.raw.startsWith(`[$${cur}`)) {
         if (curAt < 0) curAt = parts.length;
         parts.push({ text: cur });
       }
-      i = end;
-    } else if (ch === '_' || ch === '*') {
-      i++;
+    } else if (t.kind === 'fill') {
       // A fill ("*$") shows the sign, padding ("_$") only leaves its width.
-      if (curAt < 0 && ch === '*' && section[i] === cur) {
+      if (curAt < 0 && cur && t.text === cur) {
         curAt = parts.length;
         parts.push({ text: cur });
       }
-    } else if (/^general/i.test(section.slice(i))) {
-      parts.push({ text: '', digit: true });
-      i += 'general'.length - 1;
-    } else if (ch === '0' || ch === '#' || ch === '?') parts.push({ text: '', digit: true });
-    else {
-      const escaped = ch === '\\';
-      const c = escaped ? (section[++i] ?? '') : ch;
-      if (curAt < 0 && c === cur) curAt = parts.length;
+    } else if (t.kind === 'digit' || t.kind === 'general') parts.push({ text: '', digit: true });
+    else if (t.kind !== 'pad') {
+      const escaped = t.kind === 'esc';
+      if (curAt < 0 && t.text === cur) curAt = parts.length;
       // A + shows as it is ("+0.0%" is +5.2%); the minus and brackets of a negative section, %, the point, the
       // thousands comma and E are written by formatNumber itself. An escaped one is text (0\% is 5%, like 0"%"),
       // except the minus and brackets, which a negative section would get twice.
-      if (escaped ? !/[-()]/.test(c) : !/[-()%,.Ee]/.test(c)) parts.push({ text: c });
+      if (escaped ? !/[-()]/.test(t.text) : !/[-()%,.Ee]/.test(t.text)) parts.push({ text: t.text });
     }
   }
   const first = parts.findIndex((x) => x.digit);
@@ -465,26 +492,13 @@ function textAround(section: string, cur: string | undefined): [string, string, 
 /** The text a format section shows without its number: quoted and escaped text, plain characters, the currency of
  *  `[$€-407]`. `_x` pads with a space, `*x` fills with one x, `?` is a space; colours and conditions are dropped.
  *  `@` stands for the original text when formatting a text cell. Null for a broken section. */
-function sectionText(section: string, value?: string): string | null {
+function sectionText(toks: FormatToken[], value?: string): string | null {
   let out = '';
-  for (let i = 0; i < section.length; i++) {
-    const ch = section[i]!;
-    if (ch === '"') {
-      const end = section.indexOf('"', i + 1);
-      if (end < 0) return null;
-      out += section.slice(i + 1, end);
-      i = end;
-    } else if (ch === '[') {
-      const end = section.indexOf(']', i);
-      if (end < 0) return null;
-      out += /^\[\$([^\]-]*)/.exec(section.slice(i, end + 1))?.[1] ?? '';
-      i = end;
-    } else if (ch === '\\' || ch === '*') out += section[++i] ?? '';
-    else if (ch === '_') {
-      out += ' ';
-      i++;
-    } else if (ch === '?') out += ' ';
-    else out += ch === '@' ? value ?? '' : ch;
+  for (const t of toks) {
+    if (t.open) return null;
+    if (t.kind === 'pad' || (t.kind === 'char' && t.raw === '?') || (t.kind === 'digit' && t.raw === '?')) out += ' ';
+    else if (t.kind === 'char' && t.raw === '@') out += value ?? '';
+    else out += t.kind === 'quote' || t.kind === 'tag' || t.kind === 'esc' || t.kind === 'fill' ? t.text : t.raw;
   }
   return value === undefined ? out.trim() : out;
 }
@@ -507,31 +521,23 @@ function numberFormatCondition(section: string, value: number): boolean | undefi
 }
 
 function splitFormatSections(code: string): string[] {
-  const sec: string[] = [];
-  let start = 0;
-  let quoted = false;
-  for (let i = 0; i < code.length; i++) {
-    const ch = code[i];
-    if (ch === '"') quoted = !quoted;
-    else if (!quoted && (ch === '\\' || ch === '_' || ch === '*')) i++;
-    else if (!quoted && ch === ';') {
-      sec.push(code.slice(start, i));
-      start = i + 1;
-    }
+  const sec: string[] = [''];
+  for (const t of tokens(code)) {
+    if (t.kind === 'char' && t.raw === ';') sec.push('');
+    else sec[sec.length - 1] += t.raw;
   }
-  sec.push(code.slice(start));
   return sec;
 }
 
 function textFormatSection(sections: string[]): string | undefined {
   const last = sections.at(-1)!;
-  return sections.length === 4 || last.replace(/"[^"]*"|\[[^\]]*\]|[\\_*]./g, '').includes('@') ? last : undefined;
+  return sections.length === 4 || tokens(last).some((t) => t.raw === '@' || (t.open && t.raw.includes('@'))) ? last : undefined;
 }
 
 function formatCellText(value: string, code: string | undefined): string {
   if (!value || !code || code === '@') return value;
   const section = textFormatSection(splitFormatSections(code));
-  return section === undefined || /^general$/i.test(section.trim()) ? value : sectionText(section, value) ?? value;
+  return section === undefined || /^general$/i.test(section.trim()) ? value : sectionText(tokens(section), value) ?? value;
 }
 
 /** A cell's number as Excel would show it with that format (the common cases: dates, times, decimals, thousands,
@@ -566,16 +572,17 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     pick = sec[index]!;
     // A negative number keeps its minus sign, as in Excel: -5 is -5 with `[<10]0;0`. A section picked by a condition that
     // only negative numbers meet (`[<0]0`) shows it without one.
-    const barePick = pick.replace(BRACKETS, '');
+    const barePick = untagged(tokens(pick));
     const onlyNegative = matched && !numberFormatCondition(pick, 0) && !numberFormatCondition(pick, -v);
     negativeSection = onlyNegative || /[(-]/.test(barePick) ? barePick : undefined;
   }
   // `_x` is a gap as wide as x, `*x` fills the cell with x: that x is no percent sign, date letter or digit. An escaped
   // space is a space, as in Excel's own Time format `[$-F400]h:mm:ss\ AM/PM` (1:30:00 PM, not 1:30:00PM).
-  const bare = pick.replace(/"[^"]*"/g, '').replace(/\\(.)/g, (_, c: string) => (c === ' ' ? ' ' : '')).replace(BRACKETS, '').replace(/[_*]./g, '');
+  const toks = tokens(pick);
+  const bare = toks.map((t) => (t.kind === 'esc' ? (t.text === ' ' ? ' ' : '') : t.kind === 'quote' && !t.open ? '' : t.kind === 'tag' || t.kind === 'pad' || t.kind === 'fill' ? '' : t.raw)).join('');
   // An elapsed time counts on past a day: `[h]:mm` (also `[hh]`, or after `[Red]` or `[$-409]`) is 36:00 for 1.5 days,
   // `[mm]:ss` 2160:00, `[ss]` 129600; the unit in brackets has no limit, the ones after it wrap as on a clock.
-  const elapsed = /\[(h+|m+|s+)\]/i.exec(pick.replace(/"[^"]*"/g, '').replace(/\\./g, ''))?.[1];
+  const elapsed = toks.map((t) => (t.kind === 'tag' ? /^\[(h+|m+|s+)\]$/i.exec(t.raw)?.[1] : undefined)).find(Boolean);
   if (elapsed) {
     const unit = elapsed[0]!.toLowerCase();
     const total = Math.round(Math.abs(v) * 86400);
@@ -612,7 +619,7 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   // Accounting's zero is "$ -", `0;-0;"none"` shows "none", `;;;` hides the number.
   // General shows the plain number, with the text beside it: `General" kg"` is 12.5 kg, `General%` 12.5%.
   const isGeneral = /general/i.test(bare);
-  const text = !isGeneral && (!/[0#?]/.test(bare) || (v === 0 && !/[0#]/.test(bare))) ? sectionText(pick) : null;
+  const text = !isGeneral && (!/[0#?]/.test(bare) || (v === 0 && !/[0#]/.test(bare))) ? sectionText(toks) : null;
   if (text !== null) return text;
   const pct = bare.includes('%');
   const sci = /E[+-]/i.test(bare);
@@ -661,12 +668,12 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
       s = i!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? `.${f}` : '');
     }
   }
-  const cur = /\[\$([^\]-]+)/.exec(pick)?.[1] ?? /["]?([€$£¥₹])["]?/.exec(pick.replace(BRACKETS, ''))?.[1];
+  const cur = toks.find((t) => t.kind === 'tag' && t.text)?.text ?? /[€$£¥₹]/.exec(untagged(toks))?.[0];
   // Text around the number stays: `0.0,"K"` is 1.2K, `0 "items"` 3 items, `"USD "#,##0` USD 1,234.
   if (pct) s += '%';
   // In a section picked by its condition a number that rounds to zero has no minus: -30 is 0.0K with `[<999950]0.0,"K"`.
   const zero = matched && !/[1-9]/.test(s);
-  const [before, after, sign] = textAround(pick, cur);
+  const [before, after, sign] = textAround(toks, cur);
   s = before + s + after;
   if (cur && sign && !(before + after).includes(cur)) s = sign === 'before' ? cur + s : `${s} ${cur}`;
   const neg = v < 0 && !negativeSection && !zero;
