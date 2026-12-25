@@ -41,7 +41,7 @@ type Day =
   | { kind: 'weekday'; weekday: number }
   | { kind: 'weekend'; next?: boolean }
   | { kind: 'month'; months: number; first?: boolean }
-  | { kind: 'date'; month: number; date: number; year?: number }
+  | { kind: 'date'; month: number; date: number; year?: number; weekday?: number }
   | { kind: 'after'; milliseconds: number };
 
 type WallReminder = {
@@ -107,7 +107,12 @@ function parseDay(s: string): NamedDay | null {
     return { day: { kind: 'month', months: 1, first: true }, rest: take(used) };
   }
   const wd = lookup(WEEKDAYS, word);
-  if (wd !== undefined) return { day: { kind: 'weekday', weekday: wd }, rest: take(used) };
+  if (wd !== undefined) {
+    // "Fri, Dec 4", as whenText writes a day: the date picks the day, and the weekday has to match it.
+    const after = parseDay(take(used));
+    if (after?.day.kind === 'date') return { day: { ...after.day, weekday: wd }, rest: after.rest };
+    return { day: { kind: 'weekday', weekday: wd }, rest: take(used) };
+  }
   // "dec 24", "december 24th 3pm", "24 dec", "24. dezember"
   const mA = lookup(MONTHS, w0);
   const dA = w1.match(/^(\d{1,2})(st|nd|rd|th|\.)?$/);
@@ -325,19 +330,24 @@ export function resolveReminder(intent: Reminder | null, nowMs: number, context:
     return null;
   }
   const date = calendarDate(day, today, nowMs, zone);
+  // Asked before the time is set: hour 24 (midnight) moves the date to the next day.
+  const wrongWeekday = () => day?.kind === 'date' && day.weekday !== undefined && date.getUTCDay() !== day.weekday;
+  const yearless = day?.kind === 'date' && day.year === undefined && !anchoredToday;
+  if (!yearless && wrongWeekday()) return null;
   if (anchoredToday && day && (today.getUTCFullYear() !== date.getUTCFullYear() ||
     today.getUTCMonth() !== date.getUTCMonth() || today.getUTCDate() !== date.getUTCDate())) return null;
   if (time) date.setUTCHours(...time, intent.seconds ?? 0, intent.milliseconds ?? 0);
   if (!Number.isFinite(date.getTime())) return null;
   // A yearless date can skip a non-leap year. Never silently turn Feb 29 into March 1.
   // Last year stays a candidate: the midnight after its December 31 is in this year.
-  if (day?.kind === 'date' && day.year === undefined && !anchoredToday) {
+  if (yearless) {
     for (let year = today.getUTCFullYear() - 1; year <= today.getUTCFullYear() + 8; year++) {
       date.setUTCFullYear(year, day.month, day.date);
       if (date.getUTCMonth() !== day.month) continue;
+      const wrong = wrongWeekday();
       if (time) date.setUTCHours(...time); // Hour 24 rolls the newly set date into the next day.
       const hit = instantOf(date.getTime(), nowMs, zone);
-      if (hit !== null) return hit;
+      if (hit !== null) return wrong ? null : hit;
     }
     return null;
   }
