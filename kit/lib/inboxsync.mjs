@@ -821,23 +821,29 @@ export function slackConversations(hits) {
   return [...out.values()]
 }
 
-async function slackNames(fetcher, token, team, ids) {
-  const file = path.join(CACHE, `slack-users2-${team}.json`) // names, and `bot:<id>` for apps
+/** How long a name Slack did not give waits before it is asked again. */
+export const NAME_RETRY = 3_600_000
+
+async function slackNames(fetcher, token, team, ids, now = Date.now()) {
+  const file = path.join(CACHE, `slack-users2-${team}.json`) // names, `bot:<id>` for apps, `miss:<id>` for when a lookup failed
   const cache = readJson(file, {})
   let changed = false
   for (const id of ids) {
     // An id kept as its own name is a failed lookup from before: asked again.
     if (cache[id] && cache[id] !== id) continue
+    if (now - Number(cache[`miss:${id}`] ?? 0) < NAME_RETRY) continue
     try {
       const u = (await slackCall(fetcher, token, 'users.info', { user: id })).user
       cache[id] = u?.profile?.real_name || u?.real_name || u?.profile?.display_name || u?.name || id
       if (u?.is_bot || u?.is_app_user) cache[`bot:${id}`] = '1'
-      changed = true
+      delete cache[`miss:${id}`]
     } catch {
-      // Never kept: this cache has no end, so one rate limit or timeout would show the id for good. The id stands in
-      // for this run (`names[id] ?? id`) and the next one asks again.
+      // The id is never kept as the name: this cache has no end, so one rate limit or timeout would show it for good.
+      // It stands in (`names[id] ?? id`) and Slack is asked again after NAME_RETRY, also about a user it does not know.
       delete cache[id]
+      cache[`miss:${id}`] = String(now)
     }
+    changed = true
   }
   if (changed) {
     fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 })
