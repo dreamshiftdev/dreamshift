@@ -999,14 +999,7 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
         return send(res, 400, { error: e.message })
       }
     }
-    // An imported connector keeps its name (brave_search, postgres.local, capitals): the path carries it as it is, or
-    // percent-encoded, so it is decoded here before the connector is looked up.
-    let name = m[3]
-    try {
-      name = decodeURIComponent(name)
-    } catch {
-      return send(res, 404, rpcError(null, 'no connector with that name on the server'))
-    }
+    const name = m[3]
     const c = store.connectors()[name]
     if (!c) return send(res, 404, rpcError(null, `no connector ${name} on the server`))
     if (offForAgents(c)) return send(res, 200, rpcError(null, `${name} is turned off for agents (level "Never for agents"). Only the person can change that, in Dreamshift › Connectors.`))
