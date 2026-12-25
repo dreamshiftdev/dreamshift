@@ -516,7 +516,8 @@ function writtenDay(v: string, dayFirst: boolean): string | null {
  *  instant is in `tz` (the person's zone, personZone; the service's own without one). Null for anything else. */
 export function csvDate(s: string, dayFirst = false, tz?: string | null): string | null {
   // "２０２６－１２－１６" from a Chinese or Japanese spreadsheet reads like its ASCII form (web/textin.ts).
-  const v = plainInput(s).trim();
+  // Notion writes a date with an end as "December 16, 2026 → December 18, 2026": the first day counts.
+  const v = plainInput(s.split('→')[0]).trim();
   if (/^\d{10}(?:\d{3})?$/.test(v)) {
     // ClickUp keeps a day without a time at 4:00 where the person set it: in UTC that is still the day before for
     // anyone more than 4 hours east, so a server reads the day in the person's zone (#4696).
