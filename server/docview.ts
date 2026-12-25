@@ -1014,9 +1014,10 @@ const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/
 
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
-type Ph = { box?: Box; size?: number; anchor?: string; algn?: string; color?: string };
+type ShapeBox = Box & { rotation: number };
+type Ph = { box?: ShapeBox; size?: number; anchor?: string; algn?: string; color?: string };
 
-function xfrmOf(n: XmlNode | undefined): (Box & { rotation: number }) | undefined {
+function xfrmOf(n: XmlNode | undefined): ShapeBox | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
   const off = child(x, 'off');
   const ext = child(x, 'ext');
@@ -1211,10 +1212,11 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
     const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'color') =>
       (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx)?.[k] : undefined) ?? lay.byType.get(type)?.[k] ?? lay.byType.get(alt)?.[k] ?? mas.byType.get(type)?.[k] ?? mas.byType.get(alt)?.[k];
-    return { box: pick('box') as Box | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
+    return { box: pick('box') as ShapeBox | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
+  const rotationCss = (box: ShapeBox) => box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
 
   const paras = (body: XmlNode | undefined, kind: string, phSize: number | undefined, bullets: boolean, phAlgn?: string): string => {
     if (!body) return '';
@@ -1297,7 +1299,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const fontRef = child(child(n, 'style'), 'fontRef');
         const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
-        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${esc(`${pct(map(box))}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw`)}">${text}</div>`;
+        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${esc(`${pct(map(box))}${rotationCss(box)}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw`)}">${text}</div>`;
       } else if (n.name === 'pic') {
         const box = xfrmOf(n);
         const id = find(child(n, 'blipFill'), 'blip')?.attrs.embed;
@@ -1314,8 +1316,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
           pics.set(target.target, (pic = { cls: `im${pics.size}`, css: `.${`im${pics.size}`}{background-image:url(data:${type};base64,${data.toString('base64')})}` }));
         }
         const crop = cropCss(child(child(n, 'blipFill'), 'srcRect'));
-        const rotation = box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
-        h += `<div class="pic ${pic.cls}" style="${esc(`${pct(map(box))}${crop ? `;${crop}` : ''}${rotation}`)}"></div>`;
+        h += `<div class="pic ${pic.cls}" style="${esc(`${pct(map(box))}${crop ? `;${crop}` : ''}${rotationCss(box)}`)}"></div>`;
       } else if (n.name === 'graphicFrame') {
         const box = xfrmOf(child(n, 'xfrm'));
         // A chart: its own part, drawn from the values it keeps (pptxchart.ts).

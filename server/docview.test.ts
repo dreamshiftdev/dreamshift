@@ -752,6 +752,19 @@ test('a picture on every slide goes into the page once', () => {
   assert.equal(html.split('class="pic im0"').length, 4, 'shown on all three slides');
 });
 
+test('pptx: text boxes keep their rotation', () => {
+  const label = (x: number, text: string, rotation = '') => `<p:sp><p:spPr><a:xfrm${rotation}><a:off x="${x}" y="3100000"/><a:ext cx="3000000" cy="650000"/></a:xfrm><a:solidFill><a:srgbClr val="D9E8FA"/></a:solidFill></p:spPr><p:txBody><a:bodyPr anchor="ctr"/><a:p><a:pPr algn="ctr"/><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const html = pptxPage('Rotated text boxes.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${label(2000000, 'Revenue')}${label(6500000, 'Revenue', ' rot="-5400000"')}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  const styles = [...html.matchAll(/<div class="sh ctr" style="([^"]*)">/g)].map((m) => m[1]!);
+  assert.equal(styles.length, 2);
+  assert.doesNotMatch(styles[0]!, /transform:/);
+  assert.match(styles[1]!, /;transform:rotate\(-90deg\)/);
+});
+
 test('pptx: a picture keeps its crop when rotated', () => {
   const clipped = '<a:srcRect l="25000" r="25000" b="50000"/>';
   const pictures = [
