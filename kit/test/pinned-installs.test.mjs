@@ -107,6 +107,51 @@ test('packages named by npx -p/--package and uvx --with/--from need a pin too', 
   assert.deepEqual(pinned('uvx --with=ok==1.0.0 ruff@0.14.2'), [{ eco: 'pypi', name: 'ruff', version: '0.14.2' }, { eco: 'pypi', name: 'ok', version: '1.0.0' }])
 })
 
+test('npm exec, bunx, pnpm dlx and yarn dlx need a pin like npx', () => {
+  for (const c of [
+    'npm exec some-mcp',
+    'npm exec -y -- some-mcp --port 1',
+    'npm x some-mcp@latest',
+    'npm --yes exec some-mcp',
+    'npm exec --package=evil-pkg -- tsc',
+    'bunx some-mcp',
+    'bunx --bun some-mcp@latest',
+    'bun x some-mcp',
+    'pnpm dlx some-mcp',
+    'pnpm --package=evil-pkg dlx tsc',
+    'pnpm -w dlx some-mcp',
+    'pnpm --filter web dlx some-mcp@latest add button',
+    'npm --prefix web exec some-mcp',
+    'pnpm --package evil-pkg dlx tsc',
+    'pnpx some-mcp',
+    'yarn dlx -p evil-pkg tsc',
+    'cd x && bunx some-mcp serve',
+  ]) assert.ok(loose(c).length, c)
+  // npm exec and bunx run the project's own copy, as npx does; dlx fetches every time.
+  for (const c of ['npm exec tsc', 'npm exec -- vitest run', 'npm exec -w web -- tsc', 'npm --prefix web exec tsc', 'bunx tsc --noEmit', 'bun x vitest run'])
+    assert.deepEqual(loose(c), [], c)
+  for (const c of ['npm exec vitest', 'bunx vitest']) assert.ok(loose(c, empty).length, c)
+  for (const c of ['pnpm dlx tsc', 'pnpx tsc', 'yarn dlx tsc']) assert.ok(loose(c).length, c)
+  for (const c of ['npm exec some-mcp@1.2.3', 'bunx some-mcp@1.2.3 serve', 'pnpm dlx some-mcp@1.2.3', 'pnpm --package=some-mcp@1.2.3 dlx run', 'pnpm --filter web dlx some-mcp@1.2.3', 'yarn dlx some-mcp@1.2.3']) {
+    assert.deepEqual(loose(c), [], c)
+    assert.deepEqual(pinned(c), [{ eco: 'npm', name: 'some-mcp', version: '1.2.3' }], c)
+  }
+  // Running what is installed is no fetch.
+  for (const c of ['pnpm exec eslint src', 'pnpm run build', 'bun run x', 'yarn build', 'echo "bunx some-mcp"']) assert.deepEqual(loose(c), [], c)
+})
+
+test('npm create and npm init with a name run create-<name>, so it needs a pin', () => {
+  for (const c of ['npm create vite@latest app', 'npm init vite app', 'npm create @scope/app', 'pnpm create vite', 'yarn create react-app my-app', 'bun create vite app', 'npm --prefix web create vite', 'pnpm --filter web create vite'])
+    assert.ok(loose(c).length, c)
+  assert.deepEqual(loose('npm create vite'), ['npm create vite (runs create-vite)'])
+  for (const c of ['npm init', 'npm init -y', 'npm init -y -w packages/a', 'npm create vite@5.2.0 app -- --template react', 'npm init owner/repo', 'pnpm init', 'yarn init -y', 'pnpm --filter web run create x'])
+    assert.deepEqual(loose(c), [], c)
+  assert.deepEqual(
+    ['npm create vite@5.2.0 app', 'npm init @scope/app@1.0.0', 'yarn create @scope@1.0.0'].flatMap(c => pinned(c).map(p => p.name)),
+    ['create-vite', '@scope/create-app', '@scope/create'],
+  )
+})
+
 test('a redirection after an install is not a package', () => {
   for (const c of [
     'npm i -g typescript@5.9.3 2>&1 | tail -5',

@@ -9,6 +9,9 @@
 //   npx -y|--yes PKG, npx PKG@latest, npx PKG not installed → PKG@x.y.z (a tool already in node_modules runs as before;
 //   without a terminal npx assumes --yes)
 //   npx -p|--package PKG …                      → each PKG@x.y.z
+//   npm exec|x PKG, bunx PKG, bun x PKG         → as npx
+//   pnpm dlx PKG, pnpx PKG, yarn dlx PKG        → PKG@x.y.z (these always fetch, also when PKG is installed)
+//   npm create|init X, pnpm|yarn|bun create X   → X@x.y.z (fetches and runs create-X)
 //   npm i -g / npm install --global / pnpm add -g / yarn global add / bun add -g   → name@x.y.z
 //   npm i PKG / yarn add PKG / bun add PKG (adds to a project without a release-age guard) → name@x.y.z
 //   uvx PKG, uv tool install PKG, pipx install|run PKG, pip install PKG / uv pip install PKG → PKG@x.y.z or PKG==x.y.z
@@ -42,8 +45,9 @@ function argsAfter(cmd, index) {
 const PKG_OPTS_WITH_VALUE = new Set(['--registry', '--prefix', '-C', '--dir', '--cache', '--python', '-p', '--from', '--with', '--index-url', '-i', '--extra-index-url', '--package'])
 // A redirection (2>&1, >/dev/null, > log, &>> log, < in): the operator and its target, attached or the next word.
 const REDIRECT = /^(?:\d+|&)?(?:>>|>&|<&|<<<|<<|<>|>|<)(.*)$/
-/** The package words (not options, not values of options, not redirections) of an install command. */
-function packages(words) {
+/** The package words (not options, not values of options, not redirections) of an install command. `npm`: npm's own
+ * -w/--workspace takes a value (pnpm's -w does not). */
+function packages(words, npm = false) {
   const out = []
   for (let i = 0; i < words.length; i++) {
     const redirect = REDIRECT.exec(words[i])
@@ -52,7 +56,7 @@ function packages(words) {
       continue
     }
     const w = words[i].replace(/^['"]|['"]$/g, '')
-    if (PKG_OPTS_WITH_VALUE.has(w)) {
+    if (PKG_OPTS_WITH_VALUE.has(w) || (npm && (w === '-w' || w === '--workspace'))) {
       i++
       continue
     }
@@ -63,7 +67,7 @@ function packages(words) {
 }
 const local = p => /^(\.{0,2}\/|~|file:|git\+|https?:|github:|link:|workspace:)/.test(p) || /\.(tgz|tar\.gz|whl|zip)$/.test(p)
 const npmName = p => p.replace(/@[^@/]+$/, '')
-const npmVersion = p => (/^(@[^/]+\/)?[^@]+@(.+)$/.exec(p) ?? [])[2] ?? null
+const npmVersion = p => /^@?[^@]+@(.+)$/.exec(p)?.[1] ?? null
 const exact = v => !!v && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v)
 const pySplit = p => {
   const m = /^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?(?:==|@)(\d[\w.+!-]*)$/.exec(p)
@@ -86,6 +90,23 @@ export function npxInstalled(name, cwd = process.cwd(), env = process.env) {
   for (const p of prefixes) places.push(path.join(p, 'lib', 'node_modules'), path.join(p, 'node_modules'))
   return places.some(nm => fs.existsSync(path.join(nm, '.bin', name)) || fs.existsSync(path.join(nm, name, 'package.json'))) ||
     prefixes.some(p => !name.includes('/') && fs.existsSync(path.join(p, 'bin', name)))
+}
+
+// Options before a subcommand, each with its value if it has one: ` --yes`, ` --filter web`, ` --package=PKG`.
+const BEFORE_SUB = String.raw`((?:\s+-\S+(?:\s+(?!-|(?:dlx|exec|x|create|init|innit)\s)[^\s;&|]+)?)*)`
+// The commands that fetch a package and run it at once. Group 1: the options before the subcommand. `fetches`: always
+// from the registry, never the copy in node_modules.
+const RUNNERS = [
+  { label: 'npx', re: String.raw`npx()\s+`, npm: true },
+  { label: 'npm exec', re: String.raw`npm${BEFORE_SUB}\s+(?:exec|x)\s+`, npm: true },
+  { label: 'bunx', re: String.raw`(?:bunx|bun\s+x)()\s+` },
+  { label: 'pnpm dlx', re: String.raw`(?:pnpx|pnpm${BEFORE_SUB}\s+dlx)\s+`, fetches: true },
+  { label: 'yarn dlx', re: String.raw`yarn()\s+dlx\s+`, fetches: true },
+]
+/** The package `npm create X` runs: vite → create-vite, @scope/app → @scope/create-app, @scope → @scope/create. */
+const createName = x => {
+  const [, scope, name] = /^(@[^/]+)?\/?(.*)$/.exec(x)
+  return scope ? `${scope}/create${name && `-${name}`}` : `create-${name}`
 }
 
 /** The values of an option, as `--opt value` or `--opt=value` (names: its spellings), each split at commas if `commas`. */
@@ -124,29 +145,44 @@ export function check(call) {
       }
     }
   }
-  // npx: when it may download. -y/--yes or a version asked for always; a bare `npx PKG` too unless PKG is already
-  // installed: without a terminal (an agent's Bash) npx assumes --yes and fetches the newest release.
-  for (const m of cmd.matchAll(new RegExp(AT + String.raw`npx\s+`, 'g'))) {
-    const words = argsAfter(cmd, m.index + m[0].length)
-    const yes = words.some(w => w === '-y' || w === '--yes')
-    // -p/--package PKG: npx fetches each named package; the first word after them is then the command, not a package.
-    const named = optionValues(words, ['-p', '--package'])
-    if (named.length) {
-      for (const p of named) {
-        if (local(p)) continue
-        const v = npmVersion(p)
-        if (exact(v)) pinned.push({ eco: 'npm', name: npmName(p), version: v })
-        else loose.push(`npx --package ${p}`)
+  // npx and its siblings: when they may download. -y/--yes or a version asked for always; a bare `npx PKG` too unless
+  // PKG is already installed: without a terminal (an agent's Bash) npx assumes --yes and fetches the newest release.
+  for (const { label, re, fetches, npm } of RUNNERS) {
+    for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
+      const words = argsAfter(cmd, m.index + m[0].length)
+      // Options may stand before the subcommand too: `pnpm --package=PKG dlx cmd`, `npm --yes exec PKG`.
+      const all = [...(m[1] ?? '').split(/\s+/).filter(Boolean), ...words]
+      const yes = all.some(w => w === '-y' || w === '--yes')
+      // -p/--package PKG: each named package is fetched; the first word after them is then the command, not a package.
+      const named = optionValues(all, ['-p', '--package'])
+      if (named.length) {
+        for (const p of named) {
+          if (local(p)) continue
+          const v = npmVersion(p)
+          if (exact(v)) pinned.push({ eco: 'npm', name: npmName(p), version: v })
+          else loose.push(`${label} --package ${p}`)
+        }
+        continue
       }
-      continue
+      const first = packages(words, npm)[0]
+      // --no (before the package; after it the word is the tool's): npx refuses to fetch.
+      const no = words.slice(0, Math.max(0, words.findIndex(w => w.replace(/^['"]|['"]$/g, '') === first))).some(w => w === '--no' || w === '--no-install')
+      if (!first || local(first)) continue
+      const v = npmVersion(first)
+      if (exact(v)) pinned.push({ eco: 'npm', name: npmName(first), version: v })
+      else if (fetches || yes || v || (!no && !npxInstalled(first, call?.cwd))) loose.push(`${label} ${first}`)
     }
-    const first = packages(words)[0]
-    // --no (before the package; after it the word is the tool's): npx refuses to fetch.
-    const no = words.slice(0, Math.max(0, words.findIndex(w => w.replace(/^['"]|['"]$/g, '') === first))).some(w => w === '--no' || w === '--no-install')
-    if (!first || local(first)) continue
+  }
+  // npm create X (= npm init X) and pnpm/yarn/bun create X fetch and run the package create-X.
+  for (const m of cmd.matchAll(new RegExp(AT + String.raw`(npm|pnpm|yarn|bun)${BEFORE_SUB}\s+(create|init|innit)\s+`, 'g'))) {
+    if (m[1] !== 'npm' && m[3] !== 'create') continue
+    const first = packages(argsAfter(cmd, m.index + m[0].length), m[1] === 'npm')[0]
+    // owner/repo is a git repository, as for npm install.
+    if (!first || local(first) || /^[^@/]+\//.test(first)) continue
     const v = npmVersion(first)
-    if (exact(v)) pinned.push({ eco: 'npm', name: npmName(first), version: v })
-    else if (yes || v || (!no && !npxInstalled(first, call?.cwd))) loose.push(`npx ${first}`)
+    const name = createName(v ? npmName(first) : first)
+    if (exact(v)) pinned.push({ eco: 'npm', name, version: v })
+    else loose.push(`${m[1]} ${m[3]} ${first} (runs ${name})`)
   }
   npmLike('npm install -g', String.raw`npm\s+(?:i|install|add)\s+`, { needs: ['-g', '--global'] })
   npmLike('pnpm add -g', String.raw`pnpm\s+(?:add|install|i)\s+`, { needs: ['-g', '--global'] })
