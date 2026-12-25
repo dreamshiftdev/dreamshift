@@ -111,6 +111,7 @@ test("a tool's own -p after the command name is no npx package", () => {
   assert.deepEqual(loose('npx tsc --noEmit -p tsconfig.json'), [])
   assert.deepEqual(loose('npx -y vitest@1.2.3 -p forks'), [])
   assert.deepEqual(loose('npx -y -p some-mcp some-bin'), ['npx --package some-mcp'])
+  assert.deepEqual(loose("npx '-p' some-mcp tsc"), ['npx --package some-mcp'], 'a quoted -p is still npx\'s own')
 })
 
 test('a redirection after an install is not a package', () => {
