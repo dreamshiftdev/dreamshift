@@ -67,6 +67,8 @@ const STATUS: Def[] = [
   // The session and the engine (runner.ts)
   ["Private chat: without the server's connectors ({list})", 'info', 'lock'],
   ['Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.', 'info', 'lock'],
+  // Antigravity signs in with the person's Google account: the box gets a copy of that sign-in (routes/tasks.ts, incognito.ts)
+  ['Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server. Only your Google sign-in for {name} goes in with it, so it can work.', 'info', 'lock'],
   ['Codex compacted the conversation in its own way: it takes no instructions for what to keep, so the text after /compact was not used. Send it as a message if it still matters.', 'warn', 'warn'],
   ['Stopped after {n} model calls in one turn.', 'warn', 'warn'],
   ['Refused {tool}: {why}', 'warn', 'lock'],
@@ -81,6 +83,8 @@ const STATUS: Def[] = [
   ['{why} Trying again in {s} s ({tries}/{max}).', 'retry', 'retry'],
   ['{provider}: {text} Trying again in {s} s ({tries}/{max}).', 'retry', 'retry'],
   ['{provider} stopped shortly after Dreamshift started. Trying again.', 'retry', 'retry'],
+  // Antigravity failed the turn at its start, before the model ran (runner.ts agyStartFailure)
+  ['{provider} failed before it answered. Trying again ({tries}/{max}).', 'retry', 'retry'],
   ['{provider} could not finish the turn: {reason} Dreamshift goes on when another subscription has room.', 'warn', 'warn'],
   // Rewind and fork (runner.ts rewind, routes/tasks.ts fork)
   ['Rewound to before “{text}”; {code}.', 'info', 'rewind'],
@@ -125,6 +129,7 @@ const SYSTEM: Def[] = [
   ['The {engine} process stopped unexpectedly. Check where you stopped and continue.', 'retry', 'retry', '{engine} restarted.'],
   ['{provider} stopped shortly after Dreamshift started. Check where you stopped and continue.', 'retry', 'retry', '{provider} restarted.'],
   ['The {provider} request failed for a short time (in-flight credits). Continue where you stopped.', 'retry', 'retry', 'Retried {provider}.'],
+  ['{provider} failed before it answered ({why}). Answer the last message now.', 'retry', 'retry', 'Retried {provider}.'],
   ['The Claude account was switched after a problem with the account. Continue where you stopped.', 'info', 'retry', 'Switched account.'],
   ['The Claude account was switched after the usage limit. Continue where you stopped.', 'info', 'retry', 'Switched account.'],
   ['The Claude account was switched. Continue where you stopped.', 'info', 'retry', 'Switched account.'],

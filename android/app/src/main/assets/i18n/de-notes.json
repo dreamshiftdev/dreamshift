@@ -64,6 +64,8 @@
   "Starting on this server now that memory pressure has dropped.": "Startet auf diesem Server, da der Speicherdruck gesunken ist.",
   "Starting on this server: the setting changed or no computer is paired any more.": "Startet auf diesem Server: die Einstellung wurde geändert oder es ist kein Computer mehr gekoppelt.",
   "Starting on this server: {reason}.": "Startet auf diesem Server: {reason}.",
+  "{provider} failed before it answered. Trying again ({tries}/{max}).": "{provider} ist vor seiner Antwort fehlgeschlagen. Neuer Versuch ({tries}/{max}).",
+  "Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server. Only your Google sign-in for {name} goes in with it, so it can work.": "Inkognito: der Agent läuft in einer leeren Box. Er weiß nichts über dich, deine Dateien oder diesen Server. Nur deine Google-Anmeldung für {name} kommt mit hinein, damit er arbeiten kann.",
   "waited {n} min for room": "{n} Min. auf Platz gewartet",
   "{name} could not get the folder": "{name} konnte den Ordner nicht holen",
   "Computer offline. Waiting for it to reconnect.": "Computer offline. Wartet auf erneute Verbindung.",
