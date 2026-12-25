@@ -192,7 +192,7 @@ export function check(call) {
   py('python -m pip install', String.raw`python3?\s+-m\s+pip\s+install\s+`, false)
   // Install scripts piped straight into a shell.
   // Python runs what is piped in as its script, unless it is clearly given something else: -m, -c or a script file.
-  const pipedPython = String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python(?:\d+(?:\.\d+)*)?(?!\.?\d)(?![A-Za-z_])(?![ \t]+(?:-[mc][ \t]|(?!/dev/)[^-\s;&|<>()'"$\x60\\#\d]))`
+  const pipedPython = String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python(?:\d+(?:\.\d+)*)?(?!\.?\d)(?![A-Za-z_])(?![ \t]+(?:-[mc][ \t]|(?![./]*/(?:dev|proc)/)[^-\s;&|<>()'"$\x60\\#\d]))`
   if (new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b`).test(cmd) || new RegExp(AT + pipedPython).test(cmd)) loose.push('curl … | sh')
   return { loose, pinned }
 }
