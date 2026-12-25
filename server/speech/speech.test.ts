@@ -237,7 +237,7 @@ test('clean-up choices: only ready providers, in vendor order, with display name
   const providers = [prov('claude', 'claude'), prov('or', 'openrouter', ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.4']), prov('ag', 'antigravity'), prov('custom', 'anthropic', ['big']), prov('cx', 'codex')];
   const out = await cleanupChoices(null, providers, tiers, (p) => (p as { id: string }).id !== 'custom', names);
   assert.deepEqual(out.map((c) => c.provider), ['claude', 'cx', 'ag', 'or']);
-  assert.deepEqual(out[0].labels, { haiku: 'Haiku 5.5', sonnet: 'Sonnet 5.5' });
+  assert.deepEqual(out[0].labels, { haiku: 'Haiku 5.5', sonnet: 'Sonnet 5.6' });
   assert.deepEqual(out[1].labels, { 'gpt-mini': 'GPT Mini', 'gpt-big': 'gpt-big' });
   // A name OpenRouter gave, else the id without its maker.
   assert.deepEqual(out[3].labels, { 'moonshotai/kimi-k3.1-pro': 'Kimi K3.1 Pro', 'z-ai/glm-5.4': 'glm-5.4' });

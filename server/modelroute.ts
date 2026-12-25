@@ -311,7 +311,7 @@ export const runModelFor = (kind: string, runModel: string | null | undefined, f
 };
 
 /** How a model and effort show in an activity row: Claude's by name, others by id ('' = the provider's default model). */
-export const modelWords = (model: string) => ({ opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5' })[model] ?? (model || 'default model');
+export const modelWords = (model: string) => ({ opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', haiku: 'Haiku 5.5' })[model] ?? (model || 'default model');
 export const effortWords = (effort: RouteEffort) => ({ low: 'Low', medium: 'Medium', high: 'High' })[effort];
 /** The activity row of a pick: the subscription, its model, and its routed effort when present. */
 export const pickText = (provider: string, model: string, reason: string, effort?: RouteEffort) =>

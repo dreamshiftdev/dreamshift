@@ -58,6 +58,9 @@ test('the catalog offers an agent to the tour only when it is here or Dreamshift
 test('a model-only task uses the one provider that offers the model', () => {
   assert.equal(inferProvider('moonshotai/kimi-k3.1-pro', 'claude', providers), 'openrouter');
   assert.equal(inferProvider(' opus ', 'openrouter', providers), 'claude');
+  // The explicit 5.6 ids left the picker (the aliases are 5.6 now) but saved picks still run on Claude.
+  assert.equal(inferProvider('claude-opus-5-6', 'openrouter', providers), 'claude');
+  assert.equal(inferProvider('claude-sonnet-5-6', 'openrouter', providers), 'claude');
 });
 
 test('an unlisted vendor/model id goes to the one OpenRouter provider', () => {

@@ -82,12 +82,12 @@ test('isAuto and the activity rows (with and without effort)', () => {
   assert.ok(isAuto({ provider: 'claude', model: 'auto' }));
   assert.ok(isAuto({ provider: 'auto', model: 'auto' }));
   assert.ok(!isAuto(null));
-  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak'), 'Automatic: Claude · Sonnet 5.5 · A UI tweak.');
-  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak', 'low'), 'Automatic: Claude · Sonnet 5.5 · Low · A UI tweak.');
+  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak'), 'Automatic: Claude · Sonnet 5.6 · A UI tweak.');
+  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak', 'low'), 'Automatic: Claude · Sonnet 5.6 · Low · A UI tweak.');
   assert.equal(pickText('OpenAI Codex', 'gpt-6.2-astra', 'Hard work', 'high'), 'Automatic: OpenAI Codex · gpt-6.2-astra · High · Hard work.');
   assert.equal(pickText('Google Antigravity', '', 'x', 'medium'), 'Automatic: Google Antigravity · default model · Medium · x.');
-  assert.equal(upText('Claude', 'opus', 'you asked for Opus'), 'Automatic: moved up to Claude · Opus 5.5 · You asked for Opus.');
-  assert.equal(upText('Claude', 'opus', 'you asked for Opus', 'high'), 'Automatic: moved up to Claude · Opus 5.5 · High · You asked for Opus.');
+  assert.equal(upText('Claude', 'opus', 'you asked for Opus'), 'Automatic: moved up to Claude · Opus 5.6 · You asked for Opus.');
+  assert.equal(upText('Claude', 'opus', 'you asked for Opus', 'high'), 'Automatic: moved up to Claude · Opus 5.6 · High · You asked for Opus.');
 });
 
 test('combinePicks: Sonnet only when both say Sonnet; low/high symmetric and disagreement settles on medium', () => {

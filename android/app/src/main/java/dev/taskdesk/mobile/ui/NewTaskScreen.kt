@@ -373,7 +373,7 @@ fun NewTaskScreen(
 }
 
 /** New task's model as a field like the others: "Default", or the provider's logo, the model and its options
- *  ("Opus 5.5 · Medium"). A tap opens the model picker (ModelSheet), the same as a task's. */
+ *  ("Opus 5.6 · Medium"). A tap opens the model picker (ModelSheet), the same as a task's. */
 @Composable
 private fun ModelField(model: String, traits: Map<String, JsonPrimitive>, models: List<Model>, providers: List<ProviderUsage>, onClick: () -> Unit) {
     val p = LocalPalette.current
