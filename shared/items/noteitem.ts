@@ -42,6 +42,14 @@ const STATUS: Def[] = [
   ['Your computer went offline and did not come back within {s} s, so this task moved to {place} and goes on there. Files that were not committed and pushed there are not here. Move it back with ⌘K → Run this task on….', 'warn', 'computer', 'Moved to {place} (computer offline).'],
   ['This task runs on your computer {name}: {reason}. It moves back to {hub} by itself when your computer goes offline (work that is not pushed stays there), or with ⌘K › Run this task on….', 'info', 'computer', 'Runs on {name}: {reason}.'],
   ["{name} is closing the computer, but this task's session there did not end, so it stays on the computer. Stop it (X) and move it with ⌘K › Run this task on….", 'warn', 'computer'],
+  // The chat moved to the server (runner.ts closeComputer): a step that did not end is only stopped in a working chat,
+  // which always goes on here; {wip} is what Dreamshift pushed or left in each folder (closing.ts wipLines).
+  ['{name} is closing the computer, so this chat moved to {place}.', 'info', 'computer'],
+  ['{name} is closing the computer, so this chat moved to {place}. It goes on here now.', 'info', 'computer'],
+  ['{name} is closing the computer, so this chat moved to {place}. Its step there did not end within a minute and was stopped. It goes on here now.', 'info', 'computer'],
+  ['{name} is closing the computer, so this chat moved to {place}. {wip}', 'info', 'computer'],
+  ['{name} is closing the computer, so this chat moved to {place}. {wip} It goes on here now.', 'info', 'computer'],
+  ['{name} is closing the computer, so this chat moved to {place}. Its step there did not end within a minute and was stopped. {wip} It goes on here now.', 'info', 'computer'],
   ['Your computer could not take this task ({why}), so it goes on on {place}.', 'info', 'computer'],
   ['Waiting for room: {reason}. This task starts by itself as soon as the server or your computer has room (on the server after {n} min at the latest), or start it now on the server (Start now in the chat).', 'info', 'clock', 'Waiting for room: {reason}.'],
   ['Waiting for room: {reason}. This chat starts by itself as soon as the server or your computer has room (on the server after {n} min at the latest), or start it now on the server (Start now in the chat).', 'info', 'clock', 'Waiting for room: {reason}.'],
@@ -145,6 +153,11 @@ const SYSTEM: Def[] = [
   ['Your computer went offline, so this task moved to {place}. Files that were not committed and pushed there are not here. Check where you stopped and continue.', 'info', 'computer', 'Moved to {place} (computer offline).'],
   ['Your computer was not connected for a moment (a restart, sleep or a network drop), so the session there stopped. Check where you stopped and continue.', 'retry', 'computer', 'Reconnected to your computer.'],
   ['You are now on {place}. Continue the task where you stopped.', 'info', 'computer', 'Now on {place}.'],
+  // The chat moved to the server after its person closed the computer (closing.ts continueNote)
+  ['{name} closed the computer, so this chat moved to {place} and goes on here. Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.', 'info', 'computer', 'Moved to {place} ({name} closed the computer).'],
+  ['{name} closed the computer, so this chat moved to {place} and goes on here. Your last step on the computer did not end within a minute, so Dreamshift stopped it: check what it left. Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.', 'info', 'computer', 'Moved to {place} ({name} closed the computer).'],
+  ['{name} closed the computer, so this chat moved to {place} and goes on here. {wip} Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.', 'info', 'computer', 'Moved to {place} ({name} closed the computer).'],
+  ['{name} closed the computer, so this chat moved to {place} and goes on here. Your last step on the computer did not end within a minute, so Dreamshift stopped it: check what it left. {wip} Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.', 'info', 'computer', 'Moved to {place} ({name} closed the computer).'],
   ['{name} archived this task by mistake and took it back; that stopped you. Check where you stopped and continue.', 'info', 'retry', 'Reopened by {name}.'],
 ];
 

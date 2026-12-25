@@ -401,6 +401,100 @@
    },
    "en": "Starting on this server: waited 31 min for room.",
    "de": "Startet auf diesem Server: 31 Min. auf Platz gewartet."
+  },
+  {
+   "name": "closing the computer moves a working chat to the server",
+   "ev": {
+    "kind": "status",
+    "text": "Alice is closing the computer, so this chat moved to hub. It goes on here now."
+   },
+   "item": {
+    "labelKey": "{name} is closing the computer, so this chat moved to {place}. It goes on here now.",
+    "labelVars": {
+     "name": "Alice",
+     "place": "hub"
+    },
+    "icon": "computer",
+    "tone": "info"
+   },
+   "en": "Alice is closing the computer, so this chat moved to hub. It goes on here now.",
+   "de": "Alice klappt den Computer zu, deshalb wurde dieser Chat nach hub verschoben. Er geht jetzt hier weiter."
+  },
+  {
+   "name": "closing the computer: the step was stopped, the work pushed, the chat goes on",
+   "ev": {
+    "kind": "status",
+    "text": "Alice is closing the computer, so this chat moved to hub. Its step there did not end within a minute and was stopped. Dreamshift pushed the work that was not pushed in ~/app on the computer to the branch `wip/fix`. It goes on here now."
+   },
+   "item": {
+    "labelKey": "{name} is closing the computer, so this chat moved to {place}. Its step there did not end within a minute and was stopped. {wip} It goes on here now.",
+    "labelVars": {
+     "name": "Alice",
+     "place": "hub",
+     "wip": "Dreamshift pushed the work that was not pushed in ~/app on the computer to the branch `wip/fix`."
+    },
+    "icon": "computer",
+    "tone": "info"
+   },
+   "en": "Alice is closing the computer, so this chat moved to hub. Its step there did not end within a minute and was stopped. Dreamshift pushed the work that was not pushed in ~/app on the computer to the branch `wip/fix`. It goes on here now.",
+   "de": "Alice klappt den Computer zu, deshalb wurde dieser Chat nach hub verschoben. Sein Schritt dort hat nicht innerhalb einer Minute geendet und wurde gestoppt. Dreamshift pushed the work that was not pushed in ~/app on the computer to the branch `wip/fix`. Er geht jetzt hier weiter."
+  },
+  {
+   "name": "closing the computer moves an idle chat whose work could not be pushed",
+   "ev": {
+    "kind": "status",
+    "text": "Alice is closing the computer, so this chat moved to hub. Dreamshift could not push the work left in ~/app on the computer (the computer is not connected): it stays there until the computer is back."
+   },
+   "item": {
+    "labelKey": "{name} is closing the computer, so this chat moved to {place}. {wip}",
+    "labelVars": {
+     "name": "Alice",
+     "place": "hub",
+     "wip": "Dreamshift could not push the work left in ~/app on the computer (the computer is not connected): it stays there until the computer is back."
+    },
+    "icon": "computer",
+    "tone": "info"
+   },
+   "en": "Alice is closing the computer, so this chat moved to hub. Dreamshift could not push the work left in ~/app on the computer (the computer is not connected): it stays there until the computer is back.",
+   "de": "Alice klappt den Computer zu, deshalb wurde dieser Chat nach hub verschoben. Dreamshift could not push the work left in ~/app on the computer (the computer is not connected): it stays there until the computer is back."
+  },
+  {
+   "name": "closing the computer: the continue note for the agent shows as a short line",
+   "ev": {
+    "kind": "user",
+    "by": "system",
+    "text": "Alice closed the computer, so this chat moved to hub and goes on here. Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue."
+   },
+   "item": {
+    "labelKey": "Moved to {place} ({name} closed the computer).",
+    "labelVars": {
+     "name": "Alice",
+     "place": "hub"
+    },
+    "icon": "computer",
+    "tone": "info"
+   },
+   "en": "Moved to hub (Alice closed the computer).",
+   "de": "Nach hub verschoben (Alice hat den Computer zugeklappt)."
+  },
+  {
+   "name": "closing the computer: the continue note after a stopped step and a push",
+   "ev": {
+    "kind": "user",
+    "by": "system",
+    "text": "Alice closed the computer, so this chat moved to hub and goes on here. Your last step on the computer did not end within a minute, so Dreamshift stopped it: check what it left. Dreamshift pushed the work that was not pushed in ~/app on the computer to the branch `wip/fix`. Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue."
+   },
+   "item": {
+    "labelKey": "Moved to {place} ({name} closed the computer).",
+    "labelVars": {
+     "name": "Alice",
+     "place": "hub"
+    },
+    "icon": "computer",
+    "tone": "info"
+   },
+   "en": "Moved to hub (Alice closed the computer).",
+   "de": "Nach hub verschoben (Alice hat den Computer zugeklappt)."
   }
  ]
 }
