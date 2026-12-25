@@ -427,6 +427,22 @@ test('authServer: the resource the server names wins over its URL; else the URL'
   assert.equal((await gw.authServer('https://paths.example.com/mcp', meta('https://paths.example.com/admin'))).resource, 'https://paths.example.com/mcp')
 })
 
+test('authServer: offline_access is asked for when the sign-in server offers it, so the login renews (#8001)', async () => {
+  const meta = (resourceScopes, authScopes) => async u => {
+    const p = new URL(u).pathname
+    if (p.startsWith('/.well-known/oauth-protected-resource')) return Response.json({ authorization_servers: ['https://auth.example.com'], ...(resourceScopes ? { scopes_supported: resourceScopes } : {}) })
+    if (p === '/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/token', ...(authScopes ? { scopes_supported: authScopes } : {}) })
+    return new Response('', { status: 404 })
+  }
+  // Vercel's resource lists only openid while its sign-in server offers offline_access: without it no refresh token
+  // comes back and the login stops renewing an hour after the sign-in.
+  assert.deepEqual((await gw.authServer('https://mcp.vercel.com/mcp', meta(['openid'], ['openid', 'offline_access']))).scopes, ['openid', 'offline_access'])
+  // A sign-in server that does not offer it is asked for the resource's own scopes only.
+  assert.deepEqual((await gw.authServer('https://nooffline.example.com/mcp', meta(['openid'], ['openid']))).scopes, ['openid'])
+  // Already in the resource's scopes: asked for once.
+  assert.deepEqual((await gw.authServer('https://offlinealready.example.com/mcp', meta(['openid', 'offline_access'], ['openid', 'offline_access']))).scopes, ['openid', 'offline_access'])
+})
+
 test('authServer: a malformed sign-in server entry is skipped, the next one is used (#2763)', async () => {
   const meta = servers => async u => {
     const x = new URL(u)
