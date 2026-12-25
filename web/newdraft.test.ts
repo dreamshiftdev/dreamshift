@@ -29,6 +29,19 @@ test('a failed start keeps its own folder without changing a newer draft (#2736)
   assert.deepEqual(openDraft([]), { text: '', project: null });
 });
 
+test('an unfinished or interrupted draft keeps the computer selected for it', () => {
+  const draft = { text: 'Check the build', project: null, folder: '~/app', place: 'build-box' };
+  saveDraft(draft.text, draft.project, draft.folder, undefined, undefined, draft.place);
+  assert.deepEqual(openDraft([]), draft);
+
+  saveDraft();
+  const waiting = interruptedStart('abcd1234', draft.text, { folder: draft.folder, place: draft.place });
+  saveWaiting([waiting]);
+  assert.deepEqual(openDraft(readWaiting()), { ...draft, id: 'abcd1234' });
+  saveWaiting([]);
+  assert.deepEqual(openDraft([]), { text: '', project: null });
+});
+
 test('checking a recovered folder replaces only the stale folder error', () => {
   const missing = 'This folder does not exist.';
   assert.equal(shownError(missing, false, VIEW_ONLY, false), missing);
