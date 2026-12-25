@@ -5,7 +5,7 @@ import { resumeStackFlushes, setStackNames, setStackSender, stackWaitsIn } from 
 import { parseDecision, type Decision } from './decision.ts';
 import { SESSION_FILE_CAP, capOutput } from './capout.ts';
 import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
-import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
+import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, cleanTitle, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { closeOpenBugOffers, notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
 import { isRetroJob, nightSignals, nightWork, nightlyOffHere, retroKit } from './retro.ts';
@@ -9569,7 +9569,7 @@ export async function nameJobs(taskId?: string): Promise<void> {
       if (j.title) continue;
       const out = await askSmall(JOB_TITLE_SYSTEM, `The job runs on the cron "${j.cron}". Its instruction:\n${j.prompt.slice(0, 3000)}`, t).catch(() => '');
       // No answer (no small model, a failure): the prompt's first words, so a restart does not ask again.
-      const title = out.replace(/["'`*.]/g, '').split('\n')[0].trim().slice(0, 48) || jobNameFromPrompt(j.prompt);
+      const title = clip(cleanTitle(out.trim().split('\n')[0]), 48) || jobNameFromPrompt(j.prompt);
       const now = getTask(t.id);
       if (!now?.workflow) continue;
       updateTask(t.id, { workflow: { jobs: now.workflow.jobs.map((x) => (x.id === j.id && !x.title ? { ...x, title } : x)) } });
