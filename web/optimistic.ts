@@ -424,6 +424,12 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       if (!l?.msgs.some((m) => m.ev.id === id)) return all;
       return { ...all, [taskId]: { ...l, msgs: l.msgs.map((m) => (m.ev.id === id ? { ...m, state, at: Date.now() } : m)) } };
     });
+  const setText = (taskId: string, id: string, text: string) =>
+    setLocal((all) => {
+      const l = all[taskId];
+      if (!l?.msgs.some((m) => m.ev.id === id)) return all;
+      return { ...all, [taskId]: { ...l, msgs: l.msgs.map((m) => (m.ev.id === id ? { ...m, ev: { ...m.ev, text } } : m)) } };
+    });
   const drop = (taskId: string, id: string) =>
     setLocal((all) => {
       const l = all[taskId];
@@ -463,13 +469,20 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
   }, []);
 
   /** Show the message (and the card as answered) now, send it in the background. A send that did not get through
-   *  stays as "Not sent" (throws KeptUnsent); a refusal takes the message and the answer back and throws. */
+   *  stays as "Not sent" (throws KeptUnsent); a refusal takes the message and the answer back and throws.
+   *  `full`: files still upload; the text with their list, once they are up. The message then has it too, so Edit and
+   *  the outbox keep the files. */
   const send = useCallback(
-    async <T,>(taskId: string, text: string, mode: "wait" | "continue", askId: string | undefined, call: (key: string) => Promise<T>, voice?: VoiceMeta): Promise<T> => {
+    async <T,>(taskId: string, text: string, mode: "wait" | "continue", askId: string | undefined, call: (key: string, text: string) => Promise<T>, voice?: VoiceMeta, full?: () => Promise<string>): Promise<T> => {
       if (isViewOnly()) throw new Error(VIEW_ONLY);
       const id = `local-${++seq.current}`;
       const key = sendKey();
-      const withAnswer = askId ? (k: string) => patch(taskId, askId, { answered: true }, () => call(k)) : call;
+      const run = async (k: string) => {
+        const t = full ? await full() : text;
+        if (t !== text) setText(taskId, id, t);
+        return call(k, t);
+      };
+      const withAnswer = askId ? (k: string) => patch(taskId, askId, { answered: true }, () => run(k)) : run;
       const msg: LocalMsg = {
         ev: localMessage(id, text, mode, voice, isMultiplayer() ? myId() : null),
         seen: new Set((chatOf(taskId) ?? []).map((e) => e.id)),

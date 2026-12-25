@@ -4697,10 +4697,10 @@ export function App() {
         return;
       }
       // The message and the answered card show now; the service gets them in the background.
-      // Files still uploading: the typed text shows now, the reply with the file list goes when they are up.
+      // Files still uploading: the typed text shows now, the reply goes when they are up and then shows them too.
       recordSent(task.id, text, card?.kind === "ask" ? `Answered “${clip(card.question, 40)}”` : "Sent a message");
       const p = mutate(task.id, patches.reply(mode), () =>
-        sendNow(task.id, text, mode, askId, async (key) => api.reply(task.id, full ? await full() : text, mode, askId, undefined, key)),
+        sendNow(task.id, text, mode, askId, (key, sent) => api.reply(task.id, sent, mode, askId, undefined, key), undefined, full),
       );
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
