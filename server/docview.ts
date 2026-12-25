@@ -407,10 +407,10 @@ function plainFixed(n: number, dec: number): string {
 
 /** The text a number format section shows before and after its number: quoted text (`"K"`, `" items"`), escaped
  *  characters, plain ones such as a space, and the currency sign where it stands, with a space beside it only if the
- *  format has one. Not what formatNumber writes itself (the minus and brackets of a negative section, %, the commas that
- *  scale), nor padding (`_x`), fill (`*x`), colours or locales. Nothing for a section without digits. The third is set
- *  when the sign is not in these texts and formatNumber adds it: before or after the number. */
-function textAround(section: string, cur: string | undefined): [string, string, ('before' | 'after')?] {
+ *  format has one. Not what formatNumber writes itself (the minus of a negative section and the brackets that wrap it, %,
+ *  the commas that scale), nor padding (`_x`), fill (`*x`), colours or locales. Nothing for a section without digits. The
+ *  third is set when the sign is not in these texts and formatNumber adds it: before or after the number. */
+function textAround(section: string, cur: string | undefined, brackets: boolean): [string, string, ('before' | 'after')?] {
   const parts: { text: string; digit?: boolean }[] = [];
   // Where the currency sign stands among the parts.
   let curAt = -1;
@@ -446,10 +446,10 @@ function textAround(section: string, cur: string | undefined): [string, string, 
       const escaped = ch === '\\';
       const c = escaped ? (section[++i] ?? '') : ch;
       if (curAt < 0 && c === cur) curAt = parts.length;
-      // A + shows as it is ("+0.0%" is +5.2%); the minus and brackets of a negative section, %, the point, the
-      // thousands comma and E are written by formatNumber itself. An escaped one is text (0\% is 5%, like 0"%"),
-      // except the minus and brackets, which a negative section would get twice.
-      if (escaped ? !/[-()]/.test(c) : !/[-()%,.Ee]/.test(c)) parts.push({ text: c });
+      // A + shows as it is ("+0.0%" is +5.2%); the minus of a negative section, %, the point, the thousands comma and E
+      // are written by formatNumber itself, and brackets that wrap a negative number (`brackets` false). An escaped one
+      // is text (0\% is 5%, like 0"%"), except the minus and those brackets, which a negative section would get twice.
+      if ((brackets || !/[()]/.test(c)) && (escaped ? c !== '-' : !/[-%,.Ee]/.test(c))) parts.push({ text: c });
     }
   }
   const first = parts.findIndex((x) => x.digit);
@@ -534,6 +534,59 @@ function formatCellText(value: string, code: string | undefined): string {
   return section === undefined || /^general$/i.test(section.trim()) ? value : sectionText(section, value) ?? value;
 }
 
+/** The digits and the text between them when a section has text inside its digits ("000-00-0000", "(000) 000-0000",
+ *  "00000-0000"), from its first digit to its last; null for a section without such text, or with a point, %, E or a
+ *  thousands comma (those are formatted as before). Pure. */
+function digitPattern(section: string): ({ digit: string } | { text: string })[] | null {
+  const parts: ({ digit: string } | { text: string })[] = [];
+  for (let i = 0; i < section.length; i++) {
+    const ch = section[i]!;
+    if (ch === '"') {
+      const end = section.indexOf('"', i + 1);
+      if (end < 0) return null;
+      parts.push({ text: section.slice(i + 1, end) });
+      i = end;
+    } else if (ch === '[') {
+      const end = section.indexOf(']', i);
+      if (end < 0) return null;
+      i = end;
+    } else if (ch === '_' || ch === '*') i++;
+    else if (ch === '0' || ch === '#' || ch === '?') parts.push({ digit: ch });
+    else if (ch === '\\') parts.push({ text: section[++i] ?? '' });
+    else if (/[.%Ee,]/.test(ch)) return null;
+    else parts.push({ text: ch });
+  }
+  const first = parts.findIndex((x) => 'digit' in x);
+  const last = parts.findLastIndex((x) => 'digit' in x);
+  const inner = parts.slice(first, last + 1);
+  return first >= 0 && inner.some((x) => 'text' in x) ? inner : null;
+}
+
+/** How a negative section shows its sign: brackets around its digits ("(#,##0)") or a minus before them ("-#,##0"). A
+ *  bracket or dash inside the digits ("(000) 000-0000") is text. */
+function signOf(section: string): '(' | '-' | '' {
+  const plain = section.replace(/"[^"]*"/g, '').replace(BRACKETS, '').replace(/[_*]./g, '').replace(/\\(.)/g, '$1').replace(/general/i, '0');
+  const [, lead, tail] = /^([^0#?]*)(?:.*[0#?])?(.*)$/s.exec(plain)!;
+  return lead!.includes('(') && tail!.includes(')') ? '(' : lead!.includes('-') ? '-' : '';
+}
+
+/** Puts the digits into a pattern from digitPattern as Excel does: from the right, a `0` with no digit left shows 0,
+ *  a `#` nothing, a `?` a space; the text between always shows, and digits beyond the pattern stay in front
+ *  ("00000-0000" of 1234567890 is 123456-7890). Pure. */
+function fillPattern(digits: string, pattern: ({ digit: string } | { text: string })[]): string {
+  let left = digits;
+  let out = '';
+  for (let k = pattern.length - 1; k >= 0; k--) {
+    const p = pattern[k]!;
+    if ('text' in p) out = p.text + out;
+    else if (left) {
+      out = left.slice(-1) + out;
+      left = left.slice(0, -1);
+    } else out = (p.digit === '0' ? '0' : p.digit === '?' ? ' ' : '') + out;
+  }
+  return left + out;
+}
+
 /** A cell's number as Excel would show it with that format (the common cases: dates, times, decimals, thousands,
  *  percent, a currency sign; anything else falls back to the plain number). Pure. */
 export function formatNumber(v: number, code: string | undefined, date1904 = false): string {
@@ -568,7 +621,7 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     // only negative numbers meet (`[<0]0`) shows it without one.
     const barePick = pick.replace(BRACKETS, '');
     const onlyNegative = matched && !numberFormatCondition(pick, 0) && !numberFormatCondition(pick, -v);
-    negativeSection = onlyNegative || /[(-]/.test(barePick) ? barePick : undefined;
+    negativeSection = onlyNegative || signOf(barePick) ? barePick : undefined;
   }
   // `_x` is a gap as wide as x, `*x` fills the cell with x: that x is no percent sign, date letter or digit.
   const bare = pick.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(BRACKETS, '').replace(/[_*]./g, '');
@@ -655,6 +708,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
       const [i, f] = s.split('.');
       s = i!.padStart(minInt, '0') + (f ? `.${f}` : '');
     }
+    // Text between the digits: a phone number, a Social Security number, ZIP+4 (Excel's Special formats).
+    const pattern = !maxDec && !thousands && !pct ? digitPattern(pick) : null;
+    if (pattern) s = fillPattern(s === '0' && !minInt ? '' : s, pattern);
     if (thousands) {
       const [i, f] = s.split('.');
       s = i!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? `.${f}` : '');
@@ -665,12 +721,11 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   if (pct) s += '%';
   // In a section picked by its condition a number that rounds to zero has no minus: -30 is 0.0K with `[<999950]0.0,"K"`.
   const zero = matched && !/[1-9]/.test(s);
-  const [before, after, sign] = textAround(pick, cur);
+  const own = v < 0 && negativeSection ? signOf(negativeSection) : '';
+  const [before, after, sign] = textAround(pick, cur, own !== '(');
   s = before + s + after;
   if (cur && sign && !(before + after).includes(cur)) s = sign === 'before' ? cur + s : `${s} ${cur}`;
-  const neg = v < 0 && !negativeSection && !zero;
-  const paren = v < 0 && negativeSection && /\(/.test(negativeSection);
-  return paren ? `(${s})` : neg || (v < 0 && negativeSection && !paren && /-/.test(negativeSection)) ? `-${s}` : s;
+  return own === '(' ? `(${s})` : own === '-' || (v < 0 && !negativeSection && !zero) ? `-${s}` : s;
 }
 
 type XfStyle = { fmt?: string; css: string; date?: boolean; align?: string; wrap?: boolean };

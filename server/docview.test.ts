@@ -205,6 +205,31 @@ test('number formats: a + in the format shows, as in Excel ("+0.0%" of 0.052 is 
   assert.equal(formatNumber(12345, '0.00E+00'), '1.23E+04', 'the + of an exponent is not text');
 });
 
+test('number formats: text between the digits shows (Social Security number, ZIP+4, phone number)', () => {
+  assert.equal(formatNumber(123456789, '000-00-0000'), '123-45-6789');
+  assert.equal(formatNumber(12, '000-00-0000'), '000-00-0012');
+  assert.equal(formatNumber(123456789, '00000-0000'), '12345-6789');
+  assert.equal(formatNumber(5551234567, '(000) 000-0000'), '(555) 123-4567');
+  assert.equal(formatNumber(5551234567, '(###) ###-####'), '(555) 123-4567');
+  assert.equal(formatNumber(5551234, '###-####'), '555-1234');
+  // Excel's built-in Phone Number format picks its section by the condition.
+  assert.equal(formatNumber(5551234567, '[<=9999999]###-####;(###) ###-####'), '(555) 123-4567');
+  assert.equal(formatNumber(5551234, '[<=9999999]###-####;(###) ###-####'), '555-1234');
+  assert.equal(formatNumber(-5551234, '[<=9999999]###-####;(###) ###-####'), '-555-1234');
+  // As LibreOffice shows them: a # with no digit left shows nothing, the text always; digits beyond the pattern stay
+  // in front.
+  assert.equal(formatNumber(1234, '###-####'), '-1234');
+  assert.equal(formatNumber(1234567890, '00000-0000'), '123456-7890');
+  assert.equal(formatNumber(12, '#"x"#'), '1x2');
+  assert.equal(formatNumber(7, '0 0 0'), '0 0 7');
+  // A minus is written before a negative number, not for the dashes inside it; brackets that are text stay.
+  assert.equal(formatNumber(-123456789, '000-00-0000'), '-123-45-6789');
+  assert.equal(formatNumber(-5551234567, '(000) 000-0000;-(000) 000-0000'), '-(555) 123-4567');
+  assert.equal(formatNumber(-5551234567, '(000) 000-0000;(000) 000-0000'), '(555) 123-4567');
+  assert.equal(formatNumber(5, '(0)'), '(5)');
+  assert.equal(formatNumber(-1234.5, '"$"#,##0.00;\\("$"#,##0.00\\)'), '($1,234.50)', 'a negative section in brackets still wraps');
+});
+
 test('number formats: decimals past 15 significant digits are zeros, not the binary number (1234567.89 with 10 decimals)', () => {
   assert.equal(formatNumber(1234567.89, '#,##0.0000000000'), '1,234,567.8900000000');
   assert.equal(formatNumber(123456789.123, '0.000000000'), '123456789.123000000');
