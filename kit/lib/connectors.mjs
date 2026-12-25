@@ -348,10 +348,7 @@ export function accountRename(from, account) {
   if (!c) throw new Error(`No connector ${from}. See: taskdesk list`)
   const label = account ? slug(account) : ''
   if (account && !label) throw new Error(`--account ${account}: use a name with a Latin letter or digit (it becomes part of the connector's name, e.g. --account work)`)
-  // An imported name can carry characters a new name may not (brave_search, postgres.local), so the service part is
-  // slugged before it becomes half of the new name; renameConnector would refuse it otherwise.
-  const service = serviceOf(from, c)
-  const base = NAME_RULE.test(service) ? service : slug(service)
+  const base = serviceOf(from, c)
   return label ? `${base}-${label}` : base
 }
 
