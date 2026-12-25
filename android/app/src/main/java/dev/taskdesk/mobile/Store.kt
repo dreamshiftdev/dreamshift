@@ -280,6 +280,20 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The waiting priority tasks at the last read (null before the first one) and the stays put off with Later. */
     private var headsUpKeys: Set<String>? = null
     private val headsUpLater = mutableSetOf<String>()
+    /** The banner's quick answer has text or focus: a newer priority task waits until it does not. */
+    private var headsUpTyping = false
+
+    fun setHeadsUpTyping(on: Boolean) {
+        if (headsUpTyping == on) return
+        headsUpTyping = on
+        if (!on && headsUpKeys != null) updateHeadsUp(tasks.value)
+    }
+
+    private fun updateHeadsUp(list: List<TaskItem>) {
+        val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble(), headsUpTyping)
+        headsUpKeys = hu.keys
+        headsUp.value = hu.show
+    }
 
     fun setSegment(s: Segment) { _segment.value = s }
 
@@ -908,9 +922,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
                 val list = TaskListMerge.loaded(if (archiveStarted) tasks.value.filter { it.id !in starting } else emptyList(), got)
                 tasks.value = withStarting(list)
-                val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
-                headsUpKeys = hu.keys
-                headsUp.value = hu.show
+                updateHeadsUp(list)
                 // The ETag goes with the saved list only when that list is exactly the server's (no archive pages in it).
                 saveTasksOffMain(p, list, etag.takeIf { !archiveStarted && !p.isDemo })
             } else if (!p.isDemo && System.currentTimeMillis() - touchedAt > 30_000) {

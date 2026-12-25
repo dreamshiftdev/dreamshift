@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChatEvent, type Task } from "./api.ts";
 import { CHAT_TAIL } from "./chattail.ts";
-import { isPriority } from "./priority.ts";
+import { isPriority, peekTop } from "./priority.ts";
 import { viewOf } from "./view.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 import { noMarks } from "./headline.ts";
@@ -38,7 +38,9 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
   const tr = useT();
   const [away, setAway] = useState<Set<string>>(() => new Set());
   const list = useMemo(() => waiting(tasks, selected, away, now), [tasks, selected, away, now]);
-  const top = list[0] ?? null;
+  // The chat being answered (its box has text or focus): a newer one only counts up, it never takes the box away.
+  const [held, setHeld] = useState<string | null>(null);
+  const top = peekTop(list, keyOf, held);
   const [card, setCard] = useState<Open | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -48,6 +50,7 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
   useEffect(() => {
     setCard(null);
     setText("");
+    setHeld(null);
     if (!top) return;
     let live = true;
     // The chat's end is enough (it brings the newest card along): a Bot's whole chat is tens of MB.
@@ -112,6 +115,9 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
               aria-label={tr("Quick answer")}
               disabled={sending}
               onChange={(e) => setText(e.target.value)}
+              onFocus={() => setHeld(topKey)}
+              // Another window in front blurs the box too, but it is still the active element and gets the next keys.
+              onBlur={(e) => !text && document.activeElement !== e.currentTarget && setHeld(null)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") send();
                 else if (e.key === "Escape") input.current?.blur();
