@@ -1015,12 +1015,14 @@ type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
 type Ph = { box?: Box; size?: number; anchor?: string; algn?: string; color?: string };
 
-function xfrmOf(n: XmlNode | undefined): Box | undefined {
+function xfrmOf(n: XmlNode | undefined): (Box & { rotation: number }) | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
   const off = child(x, 'off');
   const ext = child(x, 'ext');
   if (!off || !ext) return undefined;
-  return { x: Number(off.attrs.x), y: Number(off.attrs.y), w: Number(ext.attrs.cx), h: Number(ext.attrs.cy) };
+  // DrawingML angles are clockwise, in units of 1/60,000 of a degree.
+  const rotation = (Number(x?.attrs.rot ?? 0) / 60000) % 360;
+  return { x: Number(off.attrs.x), y: Number(off.attrs.y), w: Number(ext.attrs.cx), h: Number(ext.attrs.cy), rotation };
 }
 
 export function pptxPage(name: string, buf: Buffer, shim: string): string {
@@ -1311,7 +1313,8 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
           pics.set(target.target, (pic = { cls: `im${pics.size}`, css: `.${`im${pics.size}`}{background-image:url(data:${type};base64,${data.toString('base64')})}` }));
         }
         const crop = cropCss(child(child(n, 'blipFill'), 'srcRect'));
-        h += `<div class="pic ${pic.cls}" style="${esc(`${pct(map(box))}${crop ? `;${crop}` : ''}`)}"></div>`;
+        const rotation = box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
+        h += `<div class="pic ${pic.cls}" style="${esc(`${pct(map(box))}${crop ? `;${crop}` : ''}${rotation}`)}"></div>`;
       } else if (n.name === 'graphicFrame') {
         const box = xfrmOf(child(n, 'xfrm'));
         // A chart: its own part, drawn from the values it keeps (pptxchart.ts).

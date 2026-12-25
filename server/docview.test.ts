@@ -734,19 +734,28 @@ test('a picture on every slide goes into the page once', () => {
   assert.equal(html.split('class="pic im0"').length, 4, 'shown on all three slides');
 });
 
-test('pptx: a cropped picture shows only the part its crop leaves', () => {
+test('pptx: a picture keeps its crop when rotated', () => {
+  const clipped = '<a:srcRect l="25000" r="25000" b="50000"/>';
+  const pictures = [
+    ['', ''],
+    [clipped, ''],
+    [clipped, ' rot="5400000"'],
+    ['', ' rot="-2700000"'],
+  ].map(([crop, rotation]) => `<p:pic><p:blipFill><a:blip r:embed="rId9"/>${crop}</p:blipFill><p:spPr><a:xfrm${rotation}><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr></p:pic>`);
   const html = pptxPage('d.pptx', zip({
     'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
     'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
-    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="${R}"><p:cSld><p:spTree>${['', '<a:srcRect l="25000" r="25000" b="50000"/>'].map((crop) => `<p:pic><p:blipFill><a:blip r:embed="rId9"/>${crop}</p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr></p:pic>`).join('')}</p:spTree></p:cSld></p:sld>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="${R}"><p:cSld><p:spTree>${pictures.join('')}</p:spTree></p:cSld></p:sld>`,
     'ppt/slides/_rels/slide1.xml.rels': `<Relationships><Relationship Id="rId9" Type="${R}/image" Target="../media/image1.png"/></Relationships>`,
     'ppt/media/image1.png': Buffer.from('png'),
   }), '');
   const styles = [...html.matchAll(/<div class="pic im0" style="([^"]*)"/g)].map((m) => m[1]!);
-  assert.equal(styles.length, 2);
+  assert.equal(styles.length, 4);
   assert.ok(!styles[0]!.includes('background'), 'not cropped: the whole picture');
   // The middle half of the width and the upper half of the height: twice the size, centred, from the top.
   assert.match(styles[1]!, /;background-size:200% 200%;background-position:50% 0%$/);
+  assert.equal(styles[2], `${styles[1]};transform:rotate(90deg)`);
+  assert.equal(styles[3], `${styles[0]};transform:rotate(-45deg)`);
   const crop = (attrs: string) => cropCss(parseXml(`<a:srcRect ${attrs}/>`).children[0]);
   assert.equal(crop('l="20000"'), 'background-size:125% 100%;background-position:100% 0%');
   assert.equal(crop('t="-25000" b="-75000"'), 'background-size:100% 50%;background-position:0% 25%', 'room around the picture');
