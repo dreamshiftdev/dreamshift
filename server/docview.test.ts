@@ -763,6 +763,63 @@ test('pptx: a shape without a fill of its own has the one of its style', () => {
   assert.deepEqual(boxes.map((b) => b[0]), ['#4472C4', '#4472C4', '#00AA00', undefined, undefined, undefined, undefined]);
 });
 
+test('pptx: common preset shapes draw as their own outline, not as their box (#7939)', () => {
+  const prsts = ['rightArrow', 'leftArrow', 'upArrow', 'downArrow', 'leftRightArrow', 'diamond', 'roundRect', 'ellipse', 'pentagon', 'hexagon', 'octagon', 'triangle', 'rtTriangle', 'parallelogram', 'trapezoid'];
+  const slide = (prst: string) => `<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100000" cy="100000"/></a:xfrm><a:prstGeom prst="${prst}"/><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></p:spPr><p:txBody><a:p><a:r><a:t>${prst}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${prsts.map(slide).join('')}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  // The 15 presets each draw their own outline as a path (the arrow heads, diamond, rounded corners, ellipse, …).
+  assert.equal(html.split('<path d="').length - 1, prsts.length, 'each filled shape is a path of its own');
+  // The exact outlines of a few: the default right arrow, the diamond, the ellipse, the rounded corner radius.
+  assert.ok(html.includes('<path d="M0 0L50000 0L50000 25000L100000 25000L100000 75000L50000 75000L50000 100000L0 100000Z"'));
+  assert.ok(html.includes('<path d="M50000 0L100000 50000L50000 100000L0 50000Z"'));
+  assert.ok(html.includes('<path d="M100000 50000A50000 50000 0 1 1 0 50000A50000 50000 0 1 1 100000 50000Z"'));
+  assert.match(html, /<path d="M16667 0L83333 0C\d/);
+  // The box behind each path is not a filled rectangle any more: the path carries the fill (currentColor).
+  assert.ok(html.includes('class="sh shape"') && html.includes('<svg class="shape" viewBox="0 0 100000 100000" preserveAspectRatio="none" aria-hidden="true"><path d="'));
+  assert.equal(html.split('background:#4472C4').length - 1, prsts.length, 'the box keeps the shape fill colour');
+});
+
+test('pptx: a preset shape keeps its text, colour, rotation and adjustments over its path', () => {
+  const shape = `<p:sp><p:spPr><a:xfrm rot="5400000"><a:off x="100000" y="200000"/><a:ext cx="200000" cy="100000"/></a:xfrm><a:prstGeom prst="rightArrow"><a:avLst><a:gd name="adj1" fmla="val 40000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="ED7D31"/></a:solidFill></p:spPr><p:txBody><a:bodyPr anchor="ctr"/><a:p><a:pPr algn="ctr"/><a:r><a:t>Label</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${shape}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  const style = /<div class="sh ctr shape" style="([^"]*)">/.exec(html)?.[1];
+  assert.ok(style, 'the shape keeps its box and text style');
+  assert.match(style!, /transform:rotate\(90deg\);background:#ED7D31;/, 'rotated, filled with its own colour');
+  assert.match(html, /<p style="[^"]*text-align:center">Label<\/p>/, 'the text shows over the shape');
+  // adj1 = 40000: the shaft is 40% of the height (30000 to 70000), as PowerPoint's dy1 = h·a1/200000.
+  assert.ok(html.includes('<path d="M0 0L50000 0L50000 30000L100000 30000L100000 70000L50000 70000L50000 100000L0 100000Z"'), 'adj1 moves the arrow shaft');
+  // The path's fill follows the text colour, so no literal colour in the path.
+  assert.ok(html.includes('<path d="') && !/<path[^>]*fill="#/.test(html), 'the fill comes from the box (currentColor)');
+});
+
+test('pptx: a shape without a fill or without a known filled preset stays its box', () => {
+  const shape = (prst: string, fill: string) =>
+    `<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100000" cy="100000"/></a:xfrm><a:prstGeom prst="${prst}"/>${fill}</p:spPr><p:txBody><a:p><a:r><a:t>${prst}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const solid = '<a:solidFill><a:srgbClr val="4472C4"/></a:solidFill>';
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${[
+      shape('rightArrow', '<a:noFill/>'), shape('cloudCallout', solid), shape('arc', solid), shape('custom', solid), shape('rect', solid),
+      shape('rightArrow', solid),
+      shape('rightArrow;fill:url(x)', solid),
+    ].join('')}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  // No unfilled, unknown, custom or injected shape gets a path; the filled arrow does: seven shapes, one path.
+  assert.equal(html.split('<path d="').length - 1, 1, 'only the filled, known preset is a path');
+  assert.ok(html.includes('&gt;rightArrow&lt;') || html.includes('rightArrow'), 'the shape text is shown');
+  assert.ok(!html.includes('clip-path') && !/<path[^>]*fill:url\(/.test(html), 'no geometry or CSS from the prst name');
+  assert.equal(html.split('preserveAspectRatio="none"').length - 1, 1, 'only the one filled arrow has the svg geometry');
+});
+
 test('a picture on every slide goes into the page once', () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const slide = '<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree/></p:cSld></p:sld>';
