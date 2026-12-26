@@ -6274,6 +6274,9 @@ async function settleTurn(taskId: string, run: Run) {
   if (outcome.error && !outcome.aborted) {
     // A fresh scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
     keepUnread(taskId, [...firstUnread(run, !unreadTurn(outcome)), ...run.inbox.left(run.firstUuid ?? undefined)]);
+  } else if (outcome.limit && !outcome.aborted) {
+    // Queued follow-ups never ran before the limit hit: keep them in Task.unread (the turn's own message stays in the session).
+    keepUnread(taskId, run.inbox.left(run.firstUuid ?? undefined));
   }
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
@@ -6281,7 +6284,7 @@ async function settleTurn(taskId: string, run: Run) {
     addEvent(taskId, { kind: 'status', text: 'Claude Code could not go on from the rewind point; the next turn goes on from the end of the session.' });
   }
   const startPending = () => runTurn(task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, pending.flatMap((p) => p.evIds), false, pending);
-  if (pending.length && !outcome.aborted && !outcome.error) {
+  if (pending.length && !outcome.aborted && !outcome.error && !outcome.limit) {
     if (queuedLater.length) queuedAfter.set(taskId, queuedLater);
     await startPending();
     return;

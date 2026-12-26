@@ -169,3 +169,28 @@ test('refused again at the reset its provider named, a chat waits longer instead
   await c.tell('go on');
   assert.equal(now().wakeups?.tries?.limit, undefined, 'a turn that works starts the count again');
 });
+
+test('a usage limit with a queued follow-up still pauses at the limit and keeps the follow-up queued', async () => {
+  const { id } = store.createTask({ prompt: 'first prompt', cwd: dir, model: 'mock', provider: p.id });
+  status = 402;
+  why = 'Insufficient credits: quota exceeded.';
+  let release = () => {};
+  hold = new Promise((r) => (release = r));
+  const before = asked;
+  const turn = send(id, 'first prompt', 'wait', 'person');
+  await until('model request in flight', () => asked > before && isRunning(id));
+  await send(id, 'queued follow-up', 'wait', 'person');
+  hold = null;
+  release();
+  await turn;
+  await until('turn settles', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  assert.equal(asked - before, 1, 'does not immediately retry the exhausted provider');
+  assert.equal(store.getTask(id)?.pending, 'limit');
+  const follow = store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'queued follow-up') as { queued?: boolean };
+  assert.equal(!!follow?.queued, true, 'queued follow-up waits in Task.unread');
+  status = 200;
+  await send(id, 'resume now', 'wait', 'person');
+  await until('resumed turn finishes', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  assert.deepEqual([times('first prompt'), times('queued follow-up'), times('resume now')], [1, 1, 1]);
+  assert.equal(!!(store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'queued follow-up') as { queued?: boolean })?.queued, false);
+});
