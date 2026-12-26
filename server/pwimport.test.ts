@@ -690,3 +690,18 @@ test('CSV: semicolon-separated exports and Excel sep= lines import cleanly', () 
   const withDir = parseImport('Export.csv', Buffer.from('sep=;\r\nname;url;username;password\r\nMail;https://mail.example;bob;pw456\r\n'));
   assert.deepEqual(withDir.items.map((i) => [i.title, i.username, i.password]), [['Mail', 'bob', 'pw456']]);
 });
+
+test('CSV: leading blank lines before the header or sep= line do not hide the columns (#8094)', () => {
+  const chrome = read('Chrome Passwords.csv', Buffer.from('\uFEFF \r\n\r\nname,url,username,password\r\nGitHub,https://github.com,alice,pw1\r\n'), 'chrome-csv');
+  assert.deepEqual(chrome.items.map((i) => [i.title, i.username, i.password]), [['GitHub', 'alice', 'pw1']]);
+  assert.equal(chrome.skipped, 0);
+
+  const generic = read('passwords.csv', Buffer.from('\n\nWebsite,Username,Password\nhttps://example.com,alice,pw1\n'), 'generic-csv');
+  assert.deepEqual(generic.items.map((i) => [i.username, i.password]), [['alice', 'pw1']]);
+
+  const keeper = read('keeper.csv', Buffer.from('\nFolder,Title,Login,Password,Website Address,Notes\nWork,GitHub,alice,pw1,https://github.com,\n'), 'keeper-csv');
+  assert.deepEqual(keeper.items.map((i) => [i.title, i.username, i.password, i.folder]), [['GitHub', 'alice', 'pw1', 'Work']]);
+
+  const withSep = read('export.csv', Buffer.from('\uFEFF \r\nsep=;\r\n\r\nname;url;username;password\r\nMail;https://mail.example;bob;pw2\r\n'), 'chrome-csv');
+  assert.deepEqual(withSep.items.map((i) => [i.title, i.username, i.password]), [['Mail', 'bob', 'pw2']]);
+});
