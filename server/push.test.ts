@@ -62,6 +62,19 @@ test('message: names, numbers and arrows keep their _, # and >; only Markdown ma
   assert.equal(done.body, 'Done: Shipped the parse_date fix Sign in again');
 });
 
+test('a chat that failed says why, also with the offer to report the error behind it', async () => {
+  const { addEvent, createTask, getTask, updateTask } = await import('./store.ts');
+  const { offerReport } = await import('./bugreport.ts');
+  const { previewOf } = await import('./push.ts');
+  const t = createTask({ prompt: 'Fix login', cwd: '/tmp', model: 'opus' });
+  // As a failed turn ends (runner.ts settleTurn); the push goes out 2 s later.
+  addEvent(t.id, { kind: 'error', text: 'TypeError: `user_id` is undefined' });
+  updateTask(t.id, { status: 'input', pending: 'error' });
+  assert.equal(offerReport(t.id, 'error', 'TypeError: `user_id` is undefined').ok, true);
+  assert.equal(message(getTask(t.id)!).body, 'Error: TypeError: user_id is undefined');
+  assert.equal(previewOf(getTask(t.id)!), 'TypeError: user_id is undefined', 'the row in the phone list');
+});
+
 test('devices: one entry per token, each person gets only theirs', () => {
   const tok = (c: string) => c.repeat(64);
   registerDevice({ token: tok('a'), name: 'iPhone' }, 'ann');
