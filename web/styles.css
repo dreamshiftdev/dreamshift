@@ -2346,7 +2346,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-stchip { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-2xs); color: var(--ink-muted); }
 .is-due { font-size: var(--fs-2xs); color: var(--ink-faint); white-space: nowrap; }
 .is-due.overdue { color: var(--danger); font-weight: 500; }
-.is-due.today { color: #b45309; font-weight: 500; }
+.is-due.today { color: var(--warn); font-weight: 500; }
 .is-prio { flex: none; color: var(--ink-muted); }
 .is-av { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 10px; font-weight: 600; }
 .is-av.person { background: var(--surface-strong); color: var(--ink); }
