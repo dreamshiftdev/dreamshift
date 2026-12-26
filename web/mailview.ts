@@ -145,7 +145,8 @@ export type Seg = { text: string; href?: string };
 const PAIR = String.raw`\((?:[^\s<>()]|\([^\s<>()]*\))*\)`;
 const URL_BREAK = String.raw`\s<>()，。；：！？、【】（）「」『』《》〈〉“”‘’\u1361-\u1368\u060c\u061b\u061f\u06d4\u0964\u0965`;
 const URL_END = String.raw`[^${URL_BREAK}.,;:!?'"]`;
-const WEB_URL = String.raw`https?:\/\/(?:[^${URL_BREAK}/?#]+[/?#](?:[^${URL_BREAK}]|${PAIR})*(?:${URL_END}|${PAIR})|[^${URL_BREAK}]+${URL_END})`;
+// A bare "www." address (no scheme) starts a link too, but not inside a word, a mail address or a longer host ("a.www.x", "me@www.x").
+const WEB_URL = String.raw`(?:https?:\/\/|(?<![\p{L}\p{N}._@\/:+%-])www\.)(?:[^${URL_BREAK}/?#]+[/?#](?:[^${URL_BREAK}]|${PAIR})*(?:${URL_END}|${PAIR})|[^${URL_BREAK}]+${URL_END})`;
 
 // A letter, digit, _ or - of a mail address: Latin letters with their accents (jürgen@x, also as u + U+0308). Other
 // scripts stay out: Chinese or Hindi text may stand right before an address without a space.
@@ -165,7 +166,7 @@ export function linkify(text: string): Seg[] {
     for (const m of t.matchAll(re)) {
       const i = m.index ?? 0;
       if (i > last) out.push({ text: t.slice(last, i) });
-      out.push(m[1] ? { text: m[1], href: m[1] } : { text: m[2], href: `mailto:${m[2]}` });
+      out.push(m[1] ? { text: m[1], href: /^www\./i.test(m[1]) ? `https://${m[1]}` : m[1] } : { text: m[2], href: `mailto:${m[2]}` });
       last = i + m[0].length;
     }
     if (last < t.length) out.push({ text: t.slice(last) });

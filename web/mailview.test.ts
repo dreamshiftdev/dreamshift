@@ -242,6 +242,18 @@ test("linkify: an address with an accented letter links whole, Chinese or Hindi 
   for (const text of ["请联系", "नमस्ते"]) assert.deepEqual(linkify(`${text}anna@example.com`), [{ text }, { text: "anna@example.com", href: "mailto:anna@example.com" }]);
 });
 
+test("linkify: a bare www. address in plain text links with https://", () => {
+  assert.deepEqual(linkify("Jobs: www.example.com/careers. See https://example.org and a@example.com"), [
+    { text: "Jobs: " },
+    { text: "www.example.com/careers", href: "https://www.example.com/careers" },
+    { text: ". See " },
+    { text: "https://example.org", href: "https://example.org" },
+    { text: " and " },
+    { text: "a@example.com", href: "mailto:a@example.com" },
+  ]);
+  assert.deepEqual(linkify("a.www.example.com"), [{ text: "a.www.example.com" }]);
+});
+
 test("linkify: Amharic punctuation ends a bare URL", () => {
   const url = "https://example.org/report";
   assert.deepEqual(linkify(`ሪፖርቱን ${url}፣ ነገ`), [{ text: "ሪፖርቱን " }, { text: url, href: url }, { text: "፣ ነገ" }]);
