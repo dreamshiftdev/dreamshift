@@ -658,7 +658,7 @@ export function moveItem(person: string, from: unknown, id: unknown, to: unknown
   if (!it) throw new Error('No such item.');
   const s = revealItem(person, src.slug, it.id);
   const made = putItem(person, dst.slug, { kind: it.kind, title: it.title, urls: it.urls, folder: it.folder ?? '', ...s, card: s.card ?? undefined, passkey: s.passkey ?? undefined, ...(it.secret ? { secret: it.secret } : {}) });
-  if (!copy) deleteItem(person, src.slug, it.id);
+  if (!copy) deleteItem(person, src.slug, it.id, false);
   return made;
 }
 

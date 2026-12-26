@@ -12,7 +12,7 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { doneBlockers, issueForTask, issueOfCard, issuesMerged, remindsWhom, setWaitHooks, startedByAgent } from '../issues.ts';
+import { cardTodoEdited, doneBlockers, issueForTask, issueOfCard, issuesMerged, remindsWhom, setWaitHooks, startedByAgent } from '../issues.ts';
 import { sideChatNote, todoTaskPrompt, type DoneBlocker } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
@@ -198,8 +198,9 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
 export function archiveSideChats(main: Task) {
   for (const s of listTasks()) {
     if (s.sideOf !== main.id || s.status === 'archived') continue;
+    const archivedSideReminder = s.remindAt ? { at: s.remindAt, then: s.remindThen } : undefined;
     stop(s.id);
-    updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
+    updateTask(s.id, { status: 'archived', pending: null, remindAt: null, archivedSideReminder });
   }
 }
 
@@ -207,7 +208,7 @@ export function archiveSideChats(main: Task) {
  *  do it; only when Back to Bots is the Bot's last activity row, so an Undo of something later brings nothing back. */
 function undoBackToBots(id: string) {
   const last = getEvents(id).findLast((e) => e.kind === 'activity' && !e.hidden);
-  if (last?.kind === 'activity' && last.act === 'archive' && last.text.startsWith('Back to Bots')) bringBackSideChats(id, last.at);
+  if (last?.kind === 'activity' && last.act === 'archive' && last.text.startsWith('Back to Bots')) bringBackSideChats(id, last.at, true);
 }
 
 /** The first message of a task split off for a reminder: the follow-up, where it comes from, and its due time. */
@@ -996,7 +997,7 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
     if (own.done || own.status === 'canceled') return { error: 'This issue is closed already.' };
     const from = own.taskId ? getTask(own.taskId) : undefined;
     return {
-      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined, key: own.key, after: doneBlockers(own) },
+      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined, key: own.key, after: doneBlockers(own, (id) => { const t = getTask(id); return !!t && can(ctx, t, 'read'); }) },
       tick: { path: `/api/issues/${own.key}`, body: '{"status": "done"}' },
       from: from && can(ctx, from, 'read') ? from : undefined,
       link: (taskId) => startedByAgent(ctx.person, own.id, taskId),
@@ -1727,11 +1728,14 @@ export function register(router: Router) {
           let fields: Record<string, unknown> = {};
           if (edit) {
             try {
-              fields = cardTodoFields(task.owner ?? null, done.todos[index], body);
+              // A teammate's edit: an unknown group is refused without listing the owner's groups.
+              fields = cardTodoFields(task.owner ?? null, done.todos[index], body, { names: ctx.person === (task.owner ?? null) });
             } catch (e) {
               return json(res, 400, { error: (e as Error).message });
             }
           }
+          // A teammate's new text: the to-do no longer starts an agent in its person's name on its own.
+          if (typeof fields.text === 'string' && fields.text !== done.todos[index].text) cardTodoEdited({ person: ctx.person, agent: ctx.actor.kind === 'agent' || !!ctx.via }, task.id, done.id, index);
           const todos = done.todos.map((t, i) => {
             if (i !== index) return t;
             const next = { ...t, ...fields };
@@ -1968,7 +1972,7 @@ export function register(router: Router) {
           const card = task.status !== 'archived' && standingBot(task) && reopenDone(task.id);
           // Restore Bot starts the kept routines only for whoever may change the schedule: they run as the owner.
           const maySchedule = standingBot(task) && (can(ctx, task, 'schedule') || isAdmin(ctx));
-          updateTask(task.id, { status: 'input', pending: card ? 'done' : 'reply', remindAt: null, ...(maySchedule ? keptJobsBack(task, Date.now()) : {}) });
+          updateTask(task.id, { status: 'input', pending: card ? 'done' : 'reply', remindAt: null, ...(maySchedule ? keptJobsBack(task, Date.now()) : {}) }, { restoreSideReminders: true });
           if (task.status !== 'archived' && standingBot(task)) undoBackToBots(task.id);
           activity(task.id, 'unarchive', 'Unarchived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -2011,7 +2015,7 @@ export function register(router: Router) {
           const was = { status: task.status, remindAt: task.remindAt };
           // Undo of Restore Bot ends the Bot again, as End Bot does, for whoever may change the schedule.
           const endAgain = standingBot(task) && body.status === 'archived' && was.status !== 'archived' && !!task.workflow?.jobs.length && (can(ctx, task, 'schedule') || isAdmin(ctx));
-          updateTask(task.id, { status, pending, remindAt, remindThen, ...(body.jobs === true ? keptJobsBack(task, Date.now()) : {}), ...(endAgain ? { workflow: null, endedJobs: task.workflow?.jobs } : {}) });
+          updateTask(task.id, { status, pending, remindAt, remindThen, ...(body.jobs === true ? keptJobsBack(task, Date.now()) : {}), ...(endAgain ? { workflow: null, endedJobs: task.workflow?.jobs } : {}) }, { restoreSideReminders: true });
           if (pending === 'done' && standingBot(task)) reopenDone(task.id);
           if (standingBot(task) && was.status !== 'archived' && status !== 'archived') undoBackToBots(task.id);
           if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
@@ -2179,8 +2183,9 @@ export function register(router: Router) {
           const jobs = task.workflow?.jobs ?? [];
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
-          if (!job.paused) {
-            updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: Date.now() } : j)) } });
+          // An explicit pause also takes precedence over an automatic pause after failed runs.
+          if (!job.paused || job.failures) {
+            updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: j.paused ?? Date.now(), failures: 0 } : j)) } });
             if (!task.bot || ctx.actor.kind === 'agent' || !!ctx.via || ctx.person !== task.owner) activity(task.id, 'schedule', `Paused the schedule ${job.cron}`, { by: byOf(ctx, task.id) });
           }
           return json(res, 200, { ok: true });
@@ -2240,7 +2245,8 @@ export function register(router: Router) {
             const cron = body.cron === undefined ? job.cron : body.cron;
             const gate = body.gate === undefined ? job.gate : patch.gate;
             const followPerson = body.cron !== undefined && body.tz === null;
-            const tz = followPerson ? personZone(task.owner) : (body.cron !== undefined ? zoneOrNull(body.tz) : null) ?? jobZone(task, job);
+            const explicitTz = body.cron !== undefined ? zoneOrNull(body.tz) : null;
+            const tz = followPerson ? personZone(task.owner) : explicitTz ?? jobZone(task, job);
             const c = checkCron(typeof cron === 'string' ? cron : '', gate, tz);
             if (!c.ok && c.why === 'often') return json(res, 400, { error: 'This cron runs more than once an hour: give the job a gate first.' });
             if (!c.ok) return json(res, 400, { error: c.why === 'one-date' ? 'This cron fires on one date only: a job repeats.' : 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' });
@@ -2249,7 +2255,7 @@ export function register(router: Router) {
               patch.cron = c.cron;
               patch.nextRunAt = c.next;
               if (followPerson) patch.tz = undefined;
-              else if (tz) patch.tz = tz;
+              else if (explicitTz) patch.tz = explicitTz;
             }
           }
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, ...patch } : j)) } });

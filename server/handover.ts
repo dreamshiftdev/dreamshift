@@ -257,6 +257,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     macWait: null,
     ownerOffer: null,
     ownerFrom: { person: from, cwd: oldCwd },
+    pastOwners: [...(task.pastOwners ?? []), { person: from, until: at }].slice(-20),
     // Sessions live in the old owner's home: the next turn and every scheduled run start new ones.
     sessionId: null,
     lastUuid: null,

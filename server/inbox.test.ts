@@ -123,6 +123,14 @@ test('a draft the person edited stays; Send on a channel without sending in code
   assert.ok(!/[\uD800-\uDBFF]/.test(sentLong.text));
 });
 
+test('a mail with only a subject is a message: it has its own time, and the conversation is not taken as answered', () => {
+  const s = inbox.addSource(null, { channel: 'email', account: 'subject-only@x.y' }).source;
+  const messages = [{ id: 'm1', from: 'Me', fromMe: true, at: 1.8e12, text: 'Did it arrive?' }, { id: 'm2', from: 'Jane', at: 1.8e12 + 60_000, text: '' }];
+  const t = inbox.upsertThread(null, { source: s.id, ext: 'only', subject: 'Please call me back', messages });
+  assert.equal(t.lastAt, 1.8e12 + 60_000);
+  assert.equal(inbox.isAnswered(t), false);
+});
+
 test('a message cut at 20,000 keeps a whole emoji', async () => {
   const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'long@example.com' })).body.source;
   const text = `${'m'.repeat(19_999)}📅tail`;
@@ -672,6 +680,24 @@ test('a message the agent sent itself shows at once, and the channel\'s own copy
   assert.equal((await api('GET', `/api/inbox/threads/${id}`)).body.messages.length, 2);
 });
 
+test('one Inbox echo leaves another identical send until its copy arrives', (t) => {
+  const source = inbox.addSource(null, { channel: 'slack', account: 'Echo workspace' }).source.id;
+  const ext = 'matching-replies';
+  const thread = inbox.upsertThread(null, { source, ext });
+  const first = Date.now();
+  const second = first + 60_000;
+  let now = first;
+  t.mock.method(Date, 'now', () => now);
+  const text = 'Thanks!';
+  inbox.recordSent(null, thread.id, { text });
+  now = second;
+  inbox.recordSent(null, thread.id, { text });
+  const sync = (id: string, at: number) => inbox.upsertThread(null, { source, ext, messages: [{ id, text, at, from: 'Me', fromMe: true }] }).messages.map((m) => m.id);
+
+  assert.deepEqual(sync('slack-second', second - 1_000), [`sent-${first}`, 'slack-second']);
+  assert.deepEqual(sync('slack-first', first - 1_000), ['slack-first', 'slack-second']);
+});
+
 test('isSentCopy: only a recorded send with the same words, close in time', () => {
   const mine = (id: string, text: string, at = 1_000_000) => ({ id, from: 'Me', fromMe: true, at, text });
   assert.equal(inbox.isSentCopy(mine('sent-1', 'Hallo &amp; danke!'), mine('171.1', 'Hallo & danke')), true);
@@ -717,6 +743,17 @@ test('Done by the person puts the conversation\'s session away too; back from Do
   assert.notEqual(getTask(task)?.status, 'archived');
   await api('POST', `/api/inbox/threads/${id}`, { state: 'done' });
   assert.equal(getTask(task)?.status, 'archived');
+  // The draft it stopped is over: back in the Inbox, the conversation no longer says Researching.
+  await api('POST', `/api/inbox/threads/${id}`, { state: 'needs' });
+  await until('the stopped draft to end', () => !inbox.findThread(null, id)!.researching, 5000);
+});
+
+test('Draft it for me with the Inbox manager off: a turn that fails ends "Researching" too', async () => {
+  const src = inbox.readInbox(null).sources[0];
+  assert.equal(inbox.autoOf(null).on, false);
+  const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'draft-fails', messages: [{ id: 'f1', from: 'Ann', at: Date.now(), text: 'The contract?' }] }, agentCtx)).body;
+  assert.equal((await api('POST', `/api/inbox/threads/${t.id}/research`)).body.task, inbox.readInbox(null).manager);
+  await until('the failed draft to end', () => !inbox.findThread(null, t.id)!.researching, 5000);
 });
 
 test('a reply that only turns on the person\'s choice gets the likeliest draft, not a wait card; nothing is sent before Send', () => {
@@ -844,6 +881,16 @@ test('a mail that comes in while the manager sorts the conversation to Done keep
   assert.ok(rules.managerQueue(inbox.readInbox(null), Date.now(), Infinity).some((x) => x.id === t.id));
 });
 
+test('a mail that comes in while a conversation\'s own chat drafts waits for the manager', () => {
+  const { source } = inbox.addSource(null, { channel: 'email', account: 'own-chat@example.com' });
+  const now = Date.now();
+  const t = inbox.upsertThread(null, { source: source.id, ext: 'oc1', messages: [{ id: 'oc1', from: 'Ann', at: now - 60_000, text: 'Can we meet Tuesday?' }] });
+  inbox.markResearching(null, t.id, true);
+  inbox.upsertThread(null, { source: source.id, ext: 'oc1', messages: [{ id: 'oc2', from: 'Ann', at: now, text: 'Tuesday is off, can you do Thursday?' }] });
+  inbox.updateThread(null, t.id, { draft: { text: 'Tuesday works.' } }, 'agent');
+  assert.ok(rules.managerQueue(inbox.readInbox(null), Date.now(), Infinity).some((x) => x.id === t.id));
+});
+
 
 test('an Inbox label cut at its limit keeps whole characters', () => {
   const label = `${'a'.repeat(79)}\u{1F600}x`;
@@ -857,4 +904,10 @@ test('the Inbox manager runs on the model the person picks in Channels and style
   await api('POST', '/api/inbox/auto', { model: 'opus' });
   assert.equal(getTask(mgr.id)!.model, 'opus');
   await api('POST', '/api/inbox/auto', { model: '' });
+});
+
+test('a round line keeps a long subject whole at its 120-character limit', () => {
+  const line = manager.roundLine({ id: 't1', subject: `${'s'.repeat(119)}\u{1F600}tail`, people: ['Ann'], state: 'needs', source: 's' } as never, 'email');
+  assert.ok(line.includes(`"${'s'.repeat(119)}"`), line);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(line));
 });

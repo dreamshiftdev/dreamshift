@@ -89,6 +89,7 @@ export const DE_SERVER: Record<string, string> = {
   'the server has room': 'der Server hat Platz',
   'you are closing your computer': 'du klappst deinen Computer zu',
   'Stays here, not on the Mac': 'Bleibt hier, nicht auf dem Mac',
+  'Stays on {place}: {reason}': 'Bleibt auf {place}: {reason}',
   'New chats run on {place}': 'Neue Chats laufen auf {place}',
   'New chats use {provider}': 'Neue Chats nutzen {provider}',
   'New chat day: new session (the chat log and open threads carry over)': 'Neuer Chattag: neue Sitzung (Chatverlauf und offene Themen bleiben erhalten)',
@@ -156,6 +157,7 @@ export const DE_SERVER: Record<string, string> = {
   '{name} said no to the handover': '{name} hat die Übergabe abgelehnt',
   '{to} took it over from {from}': '{to} hat es von {from} übernommen',
   '{to} took it over from {from}; its routines are paused until they resume them': '{to} hat es von {from} übernommen; seine Routinen sind pausiert, bis sie fortgesetzt werden',
+  '{name} takes it over: it moves when this turn ends': '{name} übernimmt es: Es wechselt am Ende dieses Durchgangs',
 
   // Activity rows: approvals (server/tools.ts: the Mac guard, protected connectors, website logins, cards, SMS codes)
   'Asked for the computer ({scopes}): {reason}': 'Computer angefragt ({scopes}): {reason}',
@@ -297,6 +299,9 @@ export const DE_SERVER: Record<string, string> = {
   '{name} is not installed on {computer}. Install it and sign in on that computer, then press Resume, or move this chat to {place} (⌘K → Run this chat on…).': '{name} ist auf {computer} nicht installiert. Installiere es auf diesem Computer und melde dich dort an, drück dann auf Fortsetzen oder verschieb diesen Chat nach {place} (⌘K → Chat ausführen auf…).',
   '{name} is not signed in on {computer}. Install it and sign in on that computer, then press Resume, or move this chat to {place} (⌘K → Run this chat on…).': '{name} ist auf {computer} nicht angemeldet. Installiere es auf diesem Computer und melde dich dort an, drück dann auf Fortsetzen oder verschieb diesen Chat nach {place} (⌘K → Chat ausführen auf…).',
   'Codex is not signed in on {computer}: run `codex login` there (or `codex login --device-auth`), then send the message again.': 'Codex ist auf {computer} nicht angemeldet: führe dort `codex login` aus (oder `codex login --device-auth`) und schick die Nachricht dann noch einmal.',
+  '{name} is not signed in for {person}. Sign in with ChatGPT once (⇧A → {name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.': '{name} ist für {person} nicht angemeldet. Melde dich einmal mit ChatGPT an (⇧A → {name} → S oder Einstellungen › KI-Anbieter) oder füge einen OpenAI-API-Schlüssel hinzu; schick die Nachricht dann noch einmal.',
+  '{name} is not signed in for {person}: {owner} signs in once (⇧A → {name} → Sign in), then send the message again.': '{name} ist für {person} nicht angemeldet: {owner} meldet sich einmal an (⇧A → {name} → Anmelden), schick die Nachricht dann noch einmal.',
+  '{name} is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → {name} → API key).': '{name} ist für diesen Inkognito-Chat nicht angemeldet: Die Anmeldung bleibt außerhalb der Box, deshalb läuft es dort nur mit einem API-Schlüssel (⇧A → {name} → API-Schlüssel).',
   'you prefer your computer and it has room': 'du bevorzugst deinen Computer und er hat Platz',
   'the server is under high memory pressure': 'der Server steht unter hohem Speicherdruck',
   'Waiting for room: {reason}.': 'Wartet auf Platz: {reason}.',

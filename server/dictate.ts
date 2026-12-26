@@ -249,8 +249,7 @@ export function hasSpeech(wav: Buffer): boolean {
  *  ones with skipped sentences had 0.3 to 0.9. Short recordings are left alone (one long word can be a second). */
 export function looksCut(text: string, speech: number | null): boolean {
   if (speech === null || speech < 4) return false;
-  const words = text.split(/\s+/).filter(Boolean).length;
-  return words < 1.2 * speech;
+  return wordCount(text) < 1.2 * speech;
 }
 
 /** `ms`: how long to wait for it. Voxtral sometimes takes 10-50 s; after 20 s the next engine is faster. */
@@ -302,7 +301,10 @@ async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: Abor
   return HALLUCINATIONS.test(text) || text.startsWith('Deutsch und Englisch, oft gemischt') ? '' : text;
 }
 
-const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
+const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
+/** Words by the spaces between them; a part in a script written without spaces (Chinese, Japanese, Thai, …) by its own words. */
+const wordCount = (t: string) =>
+  t.split(/\s+/).filter(Boolean).reduce((n, part) => n + (NO_SPACES.test(part) ? [...WORDS.segment(part)].filter((s) => s.isWordLike).length : 1), 0);
 
 /** Cloud transcript: the first engine that answers. A transcript far too short for the speech goes once more through
  *  the next engine, and the longer one wins: a skipped sentence costs more than a second call. `parallel`: the next
@@ -425,8 +427,9 @@ export function stopDictation() {
   llmProc?.kill();
 }
 
-// Whisper says these on silence or noise. Drop them when they are the whole result.
-const HALLUCINATIONS = /^(\[[^\]]*\]|\([^)]*\)|untertitel.*|vielen dank\.?|danke\.?|thank you\.?|thanks for watching.*|bye\.?|tschüss\.?|you|\.+|…)$/i;
+// Whisper says these on silence or noise. Drop them when they are the whole result. The two longer ones must also end
+// like one ("Untertitel im Auftrag des ZDF, 2020"): "Untertitel bitte einschalten" is a person's sentence.
+const HALLUCINATIONS = /^(\[[^\]]*\]|\([^)]*\)|untertitel(?:ung)?\b.*\b(?:amara\.org-community|geiges|funk|zdf|ard|br|swr|wdr|ndr|mdr|orf|srf)(?:,? \d{4})?\.?|vielen dank\.?|danke\.?|thank you\.?|thanks for watching(?: this video)?(?:(?:[,.!]| and\b).*\b(?:watching|subscribe|channel|bye|later|next (?:video|time|one)))?[.!…]*|bye\.?|tschüss\.?|you|\.+|…)$/i;
 
 /** Transcribes a WAV with the person's engine (Settings › Voice). `language` is "auto" or a code; "auto" takes the
  *  person's own language setting. `voice`: a voice message (Automatic then takes the most accurate cloud engine). */
@@ -509,9 +512,13 @@ export function localLanguage(m: SpeechModel, lang: string, p: Pick<SpeechPrefs,
 export function finishText(raw: string, p: SpeechPrefs, language: string): string {
   let text = raw.replace(/\s+/g, ' ').trim();
   if (HALLUCINATIONS.test(text)) return '';
-  const all = allWords(p);
-  text = makeSpeechTextCorrector(all.map((w) => w.term), all)(text);
-  if (p.removeFillers) text = removeSpeechFillerWords(text, language === 'auto' ? (guessLanguage(text) ?? undefined) : language);
+  // Built-in names match only their spellings and aliases: fuzzy matching turns everyday phrases ("test does", "task takes") into "Taskdesk".
+  text = makeSpeechTextCorrector(p.words.map((w) => w.term), allWords(p))(text);
+  if (p.removeFillers) {
+    // Same guard as heardLanguage (#5726): guessLanguage knows only German and English and misreads words like Portuguese "a" as English.
+    const lang = language !== 'auto' ? language : p.languages.length === 1 ? p.languages[0] : p.languages.every((l) => /^(de|en)(-|$)/i.test(l)) ? (guessLanguage(text) ?? undefined) : undefined;
+    text = removeSpeechFillerWords(text, lang);
+  }
   return spokenMarks(text);
 }
 
@@ -992,6 +999,7 @@ export function faithful(source: string, out: string, extra = ''): string | null
 async function chat(url: string, headers: Record<string, string>, body: Record<string, unknown>): Promise<string> {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`llm ${res.status}`);
-  const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const j = (await res.json()) as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
+  if (j.choices?.[0]?.finish_reason === 'length') throw new Error('llm answer cut at its limit');
   return j.choices?.[0]?.message?.content ?? '';
 }

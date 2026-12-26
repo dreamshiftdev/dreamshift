@@ -119,7 +119,7 @@ test('a model without token counts that answered has read the message', async ()
   assert.equal(times('delete the old logs'), 1);
 });
 
-test('a Stop before the model answered: the messages the turn carried reach the agent once, and are not queued again', async () => {
+test('a Stop before the model answered: the message waits as Queued, out of the session, and reaches the agent once', async () => {
   // The turn of 'check the size' carries the waiting message; the loop's session holds both before the model answers.
   const c = await failed(400);
   status = 200;
@@ -133,10 +133,30 @@ test('a Stop before the model answered: the messages the turn carried reach the 
   await until('the turn ends', () => !isRunning(c.id) && store.getTask(c.id)?.status === 'input');
   hold = null;
   answer();
-  // It is in the session: the chat does not offer it as waiting (a Delete there would not keep it from the agent).
-  assert.equal(c.queued(), false);
+  // As after an error: both wait in Task.unread, Queued (a Delete there keeps them from the agent), not in the session.
+  const size = store.getEvents(c.id).find((e) => e.kind === 'user' && e.text === 'check the size') as { queued?: boolean };
+  assert.deepEqual([c.queued(), !!size.queued], [true, true]);
+  const file = path.join(process.env.TASKDESK_DATA!, 'loop', `${store.getTask(c.id)!.sessionId}.json`);
+  assert.doesNotMatch(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', /check the size|delete the old logs/);
   await c.tell('what did you find');
   assert.deepEqual([times('delete the old logs'), times('check the size'), times('what did you find')], [1, 1, 1]);
+  assert.deepEqual([c.queued(), !!size.queued], [false, false]);
+});
+
+test('a Stop while Ollama reports its context window leaves the prompt Queued and out of the session', async () => {
+  const ollama = providers.addProvider({ kind: 'ollama', name: 'Ollama', baseUrl: p.baseUrl, models: ['mock'] });
+  const { id } = store.createTask({ prompt: 'check the size', cwd: dir, model: 'mock', provider: ollama.id });
+  // Stop before the lookup replies, while the loop has a session id but has not written the prompt.
+  model.once('request', (req) => {
+    assert.equal(req.url, '/api/show');
+    stop(id);
+  });
+  await send(id, 'check the size', 'wait', 'person');
+  await until('the turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  const row = store.getEvents(id).find((e) => e.kind === 'user');
+  const file = path.join(process.env.TASKDESK_DATA!, 'loop', `${store.getTask(id)!.sessionId}.json`);
+  const saved = fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('check the size');
+  assert.deepEqual({ queued: !!row?.queued, saved }, { queued: true, saved: false });
 });
 
 test('refused again at the reset its provider named, a chat waits longer instead of starting turn after turn', async () => {
@@ -148,6 +168,31 @@ test('refused again at the reset its provider named, a chat waits longer instead
   status = 200;
   await c.tell('go on');
   assert.equal(now().wakeups?.tries?.limit, undefined, 'a turn that works starts the count again');
+});
+
+test('a usage limit with a queued follow-up still pauses at the limit and keeps the follow-up queued', async () => {
+  const { id } = store.createTask({ prompt: 'first prompt', cwd: dir, model: 'mock', provider: p.id });
+  status = 402;
+  why = 'Insufficient credits: quota exceeded.';
+  let release = () => {};
+  hold = new Promise((r) => (release = r));
+  const before = asked;
+  const turn = send(id, 'first prompt', 'wait', 'person');
+  await until('model request in flight', () => asked > before && isRunning(id));
+  await send(id, 'queued follow-up', 'wait', 'person');
+  hold = null;
+  release();
+  await turn;
+  await until('turn settles', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  assert.equal(asked - before, 1, 'does not immediately retry the exhausted provider');
+  assert.equal(store.getTask(id)?.pending, 'limit');
+  const follow = store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'queued follow-up') as { queued?: boolean };
+  assert.equal(!!follow?.queued, true, 'queued follow-up waits in Task.unread');
+  status = 200;
+  await send(id, 'resume now', 'wait', 'person');
+  await until('resumed turn finishes', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  assert.deepEqual([times('first prompt'), times('queued follow-up'), times('resume now')], [1, 1, 1]);
+  assert.equal(!!(store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'queued follow-up') as { queued?: boolean })?.queued, false);
 });
 
 test('a new session whose first call failed hears the conversation so far with the next message', async () => {

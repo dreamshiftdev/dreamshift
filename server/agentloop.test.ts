@@ -155,6 +155,16 @@ test('resume: the next turn has the conversation; a cut-off tool call gets a res
   assert.deepEqual(repair(ok), ok);
 });
 
+test('arguments that are not valid JSON never go back to the server', async () => {
+  const bad = { choices: [{ delta: { tool_calls: [{ index: 0, id: 'bad', type: 'function', function: { name: 'Bash', arguments: '{"command": "echo' } }] } }] };
+  const s = await fakeServer([{ raw: [bad], finish: 'tool_calls' }, { text: 'ok' }]);
+  await runLoop(base(s.url, 'bad-args'), 'Say hi', 'loop-ba');
+  await s.close();
+  const [, , call, result] = s.seen[1].req.messages;
+  assert.equal(call.role === 'assistant' && call.tool_calls?.[0].function.arguments, '{}');
+  assert.match(String(result.content), /not valid JSON/);
+});
+
 test('a failed tool goes back to the model as an error and the turn goes on', async () => {
   fs.writeFileSync(path.join(dir, 'f.txt'), 'alpha\n');
   const s = await fakeServer([
@@ -454,6 +464,18 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   assert.match(cc.lastText, /^Half\n\n\[Dreamshift: this answer was cut/);
 });
 
+test('an answer the model declines shows its words: OpenAI and OpenRouter send them as `refusal`, not as content', async () => {
+  const s = await fakeServer([{ raw: [{ choices: [{ delta: { refusal: "I can't " } }] }, { choices: [{ delta: { refusal: 'help with that.' } }] }], finish: 'content_filter' }, { text: 'Sure.' }]);
+  const shown: string[] = [];
+  const o = { ...base(s.url, 'refusal'), onText: (t: string) => void shown.push(t) };
+  await runLoop(o, 'first', 'loop-refusal');
+  await runLoop(o, 'second', 'loop-refusal');
+  await s.close();
+  assert.deepEqual(shown, ["I can't help with that.", 'Sure.']);
+  // The next turn knows what was said.
+  assert.deepEqual(s.seen[1].req.messages.slice(1).map((m) => m.content), ['first', "I can't help with that.", 'second']);
+});
+
 test('compaction: never because the system prompt and tools alone are big, at most once per step', async () => {
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: 'true' } }], usage: { prompt: 900, completion: 5 } }, { text: 'ok', usage: { prompt: 900, completion: 5 } }]);
   let n = 0;
@@ -524,6 +546,19 @@ test('compaction: a summary cut at its output limit never replaces the conversat
   assert.ok(JSON.stringify(s.seen[1].req.messages).includes('Earlier ask 3'));
 });
 
+test('compaction: a summary stopped by the content filter never replaces the conversation (#7785)', async () => {
+  const file = path.join(dir, 'filtered-summary.json');
+  const old: Msg[] = [];
+  for (let i = 0; i < 6; i++) old.push({ role: 'user', content: `Earlier ask ${i} ${'x'.repeat(800)}` }, { role: 'assistant', content: `Earlier answer ${i}` });
+  fs.writeFileSync(file, JSON.stringify({ id: 'loop-cf', updatedAt: 1, messages: old }));
+  const s = await fakeServer([{ text: 'SUMMARY: the person asked for', finish: 'content_filter' }, { text: 'Still here.' }]);
+  let n = 0;
+  await runLoop({ ...base(s.url, 'filtered-summary'), contextWindow: 1000, onCompact: () => n++ }, 'New ask', 'loop-cf');
+  await s.close();
+  assert.equal(n, 0);
+  assert.ok(JSON.stringify(s.seen[1].req.messages).includes('Earlier ask 3'));
+});
+
 test('extraBody goes into every request (OpenRouter usage)', async () => {
   const s = await fakeServer([{ text: 'x' }]);
   await askOnce({ baseUrl: s.url, model: 'm', extraBody: { usage: { include: true } } }, 'sys', 'hi');
@@ -575,6 +610,22 @@ test('loopWindow does not keep a failed OpenRouter lookup for 12 hours (#3253)',
   }
 });
 
+test("loopWindow: an OpenRouter routing variant (:nitro) has its plain model's window", async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(() => {
+    _resetLoopWindowCache();
+    if (prevEnv !== undefined) process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  });
+  // OpenRouter lists `:free` as a model of its own, but not the variants that only choose where a model runs.
+  const list = { data: [{ id: 'acme/m', context_length: 32_768 }, { id: 'acme/m:free', context_length: 8_192 }] };
+  const f = (async () => new Response(JSON.stringify(list))) as unknown as typeof fetch;
+  const or = { id: 'or-variant', kind: 'openrouter' } as never;
+  assert.equal(await loopWindow(or, 'acme/m:nitro', 'k', f), 32_768);
+  assert.equal(await loopWindow(or, 'acme/m:free', 'k', f), 8_192);
+});
+
 test('the loop prompt names today where the person is, not the UTC date', () => {
   const evening = Date.parse('2026-12-13T04:14:00Z'); // 20:14 on 12 Dec in Los Angeles
   assert.match(loopIntro('/w', 'Alex', 'America/Los_Angeles', evening), /Today is 2026-12-12\.\n$/);
@@ -601,6 +652,17 @@ test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CL
   assert.match(text, /cut after \d+ of \d+ characters\. Read .*CLAUDE\.md/);
   assert.ok(!text.includes('SUB RULE')); // the repository's file used the whole budget
   assert.equal(loopInstructions(fs.mkdtempSync(path.join(dir, 'none-')), fs.mkdtempSync(path.join(dir, 'nohome-'))), '');
+});
+
+test('instructions: a project\'s .claude/CLAUDE.md loads, as in Claude Code, with its imports relative to it', () => {
+  const home = fs.mkdtempSync(path.join(dir, 'dot-home-'));
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.claude'));
+  fs.writeFileSync(path.join(repo, '.claude', 'style.md'), 'STYLE RULE');
+  fs.writeFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'DOT RULE\n@style.md\n');
+  const text = loopInstructions(repo, home);
+  assert.ok(text.includes('DOT RULE') && text.includes('STYLE RULE'));
 });
 
 test('instructions: @ imports as Claude Code reads them: inside a sentence too, never in code, relative to the file', () => {
@@ -828,6 +890,16 @@ test('a cancelled Grep is not an empty successful search', async () => {
   assert.match(r.text, /cancelled/);
 });
 
+test('Grep with ripgrep finds text in .github and .env.example, not in .git or node_modules', { skip: spawnSync('rg', ['--version']).status !== 0 && 'needs rg' }, async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'grep-')));
+  for (const f of ['.github/workflows/release.yml', '.env.example', '.git/config', 'node_modules/x/i.js', 'src/a.ts']) {
+    fs.mkdirSync(path.dirname(path.join(base, f)), { recursive: true });
+    fs.writeFileSync(path.join(base, f), 'needle\n');
+  }
+  const r = await runBuiltin('Grep', { pattern: 'needle' }, { cwd: base });
+  assert.deepEqual(r.text.trim().split('\n').sort(), ['.env.example', '.github/workflows/release.yml', 'src/a.ts'].map((f) => `${path.join(base, f)}:1:needle`));
+});
+
 test('Glob: an absolute pattern lists the files where they are, not under the folder a second time', async () => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'glob-')));
   fs.mkdirSync(path.join(base, 'src'));
@@ -836,6 +908,38 @@ test('Glob: an absolute pattern lists the files where they are, not under the fo
   assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
+});
+
+test('Glob returns an error when path does not exist or is not a folder', async () => {
+  const base = fs.mkdtempSync(path.join(dir, 'globmiss-'));
+  const file = path.join(base, 'a.ts');
+  fs.writeFileSync(file, '');
+  const missing = await runBuiltin('Glob', { pattern: '*.ts', path: 'nope' }, { cwd: base });
+  assert.equal(missing.isError, true);
+  assert.match(missing.text, /does not exist/i);
+  const notDir = await runBuiltin('Glob', { pattern: '*.ts', path: file }, { cwd: base });
+  assert.equal(notDir.isError, true);
+  assert.match(notDir.text, /not a folder/i);
+});
+
+test('Glob lets the service answer others while it searches, and Stop ends it', async () => {
+  const base = fs.mkdtempSync(path.join(dir, 'globfree-'));
+  for (const d of ['a', 'b', 'c']) {
+    fs.mkdirSync(path.join(base, d));
+    fs.writeFileSync(path.join(base, d, 'x.ts'), '');
+  }
+  let others = 0;
+  setImmediate(() => others++);
+  const r = await runBuiltin('Glob', { pattern: '**/*.ts' }, { cwd: base });
+  assert.equal(r.text.split('\n').length, 3);
+  assert.equal(others, 1, 'nothing else ran during the search');
+
+  const ac = new AbortController();
+  const pending = runBuiltin('Glob', { pattern: '**/*.ts' }, { cwd: base, signal: ac.signal });
+  ac.abort();
+  const mid = await pending;
+  assert.equal(mid.isError, true);
+  assert.match(mid.text, /cancelled/);
 });
 
 test('complete tries again when the connection drops mid-stream (#3251)', async (t) => {

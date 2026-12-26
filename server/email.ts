@@ -35,6 +35,8 @@ type Config = {
   to: string | null;
   thread: { id: string; refs: string[]; subject: string } | null;
   sent?: { id: string; text: string }[];
+  /** Message-IDs of the last mails that reached the agent: the same mail delivered again is left out. */
+  seen?: string[];
   uidValidity: string | null;
   lastUid: number;
 };
@@ -145,8 +147,12 @@ const SIG = /^-- ?$/;
 /** In any language a phrase between dashes is one too: "-----Mensaje original-----", "---------- Mesaj redirecționat ---------". */
 const SEPARATOR = /^(-{2,}\s*(Original Message|Ursprüngliche Nachricht|Forwarded message|Weitergeleitete Nachricht)\s*-{2,}|-{4,}\s*\p{L}[^-]{0,60}?\s*-{4,}|_{10,}|Begin forwarded message:|Anfang der weitergeleiteten Nachricht:)\s*$/iu;
 const isQuote = (l: string) => /^>/.test(l);
-/** "Sent from my iPhone" and the like, that mail apps add at the end, in the app's languages. */
-const SENT_FROM = /^(sent from (my )?|von meinem |gesendet von |enviado desde mi |envoyé (de|depuis) mon |get outlook for )/i;
+/**
+ * "Sent from my iPhone" and the like, that mail apps add at the end, in the app's languages. In Spanish and French also the
+ * apps that name themselves ("Enviado desde Outlook para iOS", "Envoyé à partir de Outlook pour iOS"), each in full:
+ * "Enviado desde la oficina" can be the person's own line.
+ */
+const SENT_FROM = /^(sent from (my )?|von meinem |gesendet von |enviado desde (mi |outlook para |yahoo mail |correo(<[^\s<>]*>)? para windows)|envoyé (de mon |depuis (mon |yahoo mail )|à partir de (outlook pour |courrier(<[^\s<>]*>)? pour windows))|(télécharger|obtenir) outlook pour (ios|android)\s*(<[^\s<>]*>)?$|get outlook for )/i;
 /** Outlook's header fields of a quoted or forwarded mail, in any language by their shape: a short label and ":" ("From:", "Asunto:", "De :"). */
 const FIELD = /^\p{L}[\p{L} ]{0,20}\s?:\s/u;
 /**
@@ -377,6 +383,24 @@ export function isAutomatic(mail: Pick<ParsedMail, 'headers'>, from: string): bo
   return /^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@/i.test(from);
 }
 
+/** How old a mail may be (its Date) to still reach the agent; older ones are left unanswered. */
+export const MAIL_MAX_AGE = 7 * 24 * 3600_000;
+const bare = (a: string) => lower(a).replace(/\+[^@]*@/, '@');
+
+/**
+ * A mail written to the agent now, not an old signed mail sent elsewhere and delivered here again: the agent's
+ * address is in To or Cc, its Date is within MAIL_MAX_AGE (a day ahead at most, for clocks), and its Message-ID
+ * was not seen before. DKIM signs these headers, so a replay cannot change them.
+ */
+export function freshMail(mail: Pick<ParsedMail, 'to' | 'cc' | 'date' | 'messageId'>, address: string | null, seen: string[], now = Date.now()): boolean {
+  if (!address) return false;
+  const to = ([] as { value: { address?: string }[] }[]).concat(mail.to ?? [], mail.cc ?? []).flatMap((a) => a.value.map((v) => bare(v.address ?? '')));
+  if (!to.includes(bare(address))) return false;
+  const at = mail.date?.getTime();
+  if (!at || now - at > MAIL_MAX_AGE || at - now > 24 * 3600_000) return false;
+  return !mail.messageId || !seen.includes(mail.messageId);
+}
+
 // ---------- state ----------
 
 export type EmailStatus = { available: boolean; state: State; bot: string | null; allow: string[]; names: Record<string, string>; linked: boolean; error?: string; code?: string; link?: string; until?: number };
@@ -486,7 +510,7 @@ export function setEmailAllow(person: string | null, ids: unknown): EmailStatus 
 export function emailUnlink(person: string | null): EmailStatus {
   stop(person);
   files.setSecret(person, null);
-  files.write(person, { address: null, allow: [], names: {}, to: null, thread: null, sent: [], uidValidity: null, lastUid: 0 });
+  files.write(person, { address: null, allow: [], names: {}, to: null, thread: null, sent: [], seen: [], uidValidity: null, lastUid: 0 });
   dropCodes(person, 'email');
   conns.delete(keyOf(person));
   return emailStatus(person);
@@ -510,6 +534,9 @@ async function waitUp(person: string | null) {
 // ---------- the watch ----------
 
 const MAX_MAIL = 30_000_000;
+
+/** Codes of a refused sign-in that is not about the password (RFC 5530): the same password can work again later. */
+const TEMPORARY = ['UNAVAILABLE', 'INUSE', 'LIMIT', 'SERVERBUG'];
 
 async function connect(person: string | null) {
   const key = keyOf(person);
@@ -554,8 +581,8 @@ async function connect(person: string | null) {
       });
     } catch (e) {
       if (conn.stop) break;
-      const err = e as Error & { authenticationFailed?: boolean };
-      if (err.authenticationFailed) {
+      const err = e as Error & { authenticationFailed?: boolean; serverResponseCode?: string };
+      if (err.authenticationFailed && !TEMPORARY.includes(err.serverResponseCode ?? '')) {
         conn.state = 'error';
         conn.error = 'The mailbox refused the password. Add it again (an app password).';
         console.error(`[email] ${key}: password refused`);
@@ -623,6 +650,11 @@ async function onMail(person: string | null, mail: ParsedMail) {
   if (froms !== 1 || mail.from?.value.length !== 1) return;
   const from = lower(mail.from.value[0].address ?? '');
   if (!from || isAutomatic(mail, from)) return;
+  const cfg = files.read(person);
+  if (!freshMail(mail, cfg.address, cfg.seen ?? [])) {
+    console.log(`[email] ${key}: ignored a mail not written to this address, too old or delivered before`);
+    return;
+  }
   const subject = (mail.subject ?? '').trim();
   // The agent's own mails this one answers (by In-Reply-To and References): a quote of them is left out.
   const answers = new Set([mail.inReplyTo ?? '', ...([] as string[]).concat(mail.references ?? [])].filter(Boolean));
@@ -634,6 +666,7 @@ async function onMail(person: string | null, mail: ParsedMail) {
     return;
   }
   const id = mail.messageId ?? '';
+  if (id) files.write(person, { seen: [...(files.read(person).seen ?? []), id].slice(-200) });
   const refs = [...([] as string[]).concat(mail.references ?? []), ...(id ? [id] : [])].slice(-20);
   files.write(person, { to: from, thread: id ? { id, refs, subject: subject.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '') || 'Dreamshift' } : files.read(person).thread });
   if (who === 'joined') return say(person, ownWords(person, 'Linked. This mail thread is your Dreamshift agent now: write or reply to start. "help" lists the commands.'), [], { via: emailChannel });
@@ -650,7 +683,7 @@ async function onMail(person: string | null, mail: ParsedMail) {
     else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}`, 'em', person));
   }
   if (!text && !audio && !got.length) return;
-  await inbound(person, 'email', { text, audio, files: got, native: { id } });
+  await inbound(person, 'email', { text, own: command ?? (fresh ? said : parts.own), audio, files: got, native: { id } });
 }
 
 // ---------- the adapter ----------

@@ -57,6 +57,7 @@ export function statusOf(state: { name: string; type: string }): IssueStatus {
     case 'completed':
       return 'done';
     case 'canceled':
+    case 'duplicate': // a closed type of its own in Linear
       return 'canceled';
     case 'started':
       return /review/i.test(state.name) ? 'review' : 'progress';
@@ -96,7 +97,7 @@ export function fromLinear(n: LinearNode, personOf: (email: string) => string | 
 }
 
 const FIELDS = 'id identifier title description priority dueDate url createdAt state { name type } team { key name } labels { nodes { name color parent { name } } } assignee { email name } trashed';
-const QUERY = `query($after: String, $teams: [String!]) { issues(first: 100, after: $after, filter: { state: { type: { nin: ["completed", "canceled"] } }, team: { key: { in: $teams } } }) { nodes { ${FIELDS} } pageInfo { hasNextPage endCursor } } }`;
+const QUERY = `query($after: String, $teams: [String!]) { issues(first: 100, after: $after, filter: { state: { type: { nin: ["completed", "canceled", "duplicate"] } }, team: { key: { in: $teams } } }) { nodes { ${FIELDS} } pageInfo { hasNextPage endCursor } } }`;
 const allTeams = (query: string) => query.replace(', $teams: [String!]', '').replace(', team: { key: { in: $teams } }', '');
 const QUERY_ALL = allTeams(QUERY);
 // With the archived ones: Linear archives a done issue after a while and a deleted one at once (its trash), and lists
@@ -209,7 +210,7 @@ export function fromGithub(repo: string, g: GithubIssue, personOf: (login: strin
   const labels = g.labels.map((l) => clip(l.name, 30));
   const labelColors = Object.fromEntries(g.labels.filter((l) => l.color).map((l) => [clip(l.name, 30), l.color!]));
   const assignee = g.assignees.map(personOf).find((p) => p) ?? null;
-  const status: IssueStatus = g.state === 'closed' ? (g.reason === 'not_planned' ? 'canceled' : 'done') : assignee ? 'todo' : 'backlog';
+  const status: IssueStatus = g.state === 'closed' ? (g.reason === 'not_planned' || g.reason === 'duplicate' ? 'canceled' : 'done') : assignee ? 'todo' : 'backlog';
   return {
     ext: { github: `${repo}#${g.number}`, url: g.url },
     key: `${repo}#${g.number}`,
@@ -387,6 +388,17 @@ export function csvColumns(header: string[]): Partial<Record<CsvField, number[]>
       if (at.length) out.labels = at;
       continue;
     }
+    if (f === 'group' || f === 'completed') {
+      const at: number[] = [];
+      for (const name of HEADERS[f]) {
+        const i = norm.findIndex((h, idx) => h === name && !used.has(idx));
+        if (i < 0) continue;
+        at.push(i);
+        used.add(i);
+      }
+      if (at.length) out[f] = at;
+      continue;
+    }
     for (const name of HEADERS[f]) {
       const at = norm.findIndex((h, i) => h === name && !used.has(i));
       if (at < 0) continue;
@@ -415,14 +427,15 @@ export function csvStatus(s: string): IssueStatus {
   if (/review|qa\b|testing|to check|verify/.test(v)) return 'review';
   // Jira's "Selected for Development", "Ready", "Not started", "Unstarted": not begun yet.
   if (/^(to ?do|open|new|selected|ready|planned|next|not started|unstarted)\b/.test(v)) return 'todo';
-  if (/progress|doing|started|active|in dev|development|working|blocked/.test(v)) return 'progress';
+  if (/progress|doing|(?<!never\s+)started|(?<!in|non|non[- ])active|in dev|development|working|(?<!un)blocked/.test(v)) return 'progress';
   if (/backlog|icebox|triage|someday|idea|later|unscheduled/.test(v)) return 'backlog';
   return 'todo';
 }
 
 /** Priority words or numbers → 0 none, 1 urgent … 4 low (Linear's scale). */
 export function csvPriority(s: string): number {
-  const v = s.trim().toLowerCase();
+  // Ignore negated words but keep any other priority in the cell, e.g. "P3 - Not urgent".
+  const v = s.trim().toLowerCase().replace(/\b(?:not[\s-]+|non[\s-]*)(?:urgent|highest|critical|blocker)\b/g, '');
   if (/^[1-4]$/.test(v)) return Number(v);
   if (/urgent|highest|critical|blocker|\bp0\b/.test(v)) return 1;
   if (/high|\bp1\b|major/.test(v)) return 2;
@@ -488,10 +501,18 @@ export function csvDate(s: string, dayFirst = false, tz?: string | null): string
   m = /^(\d{1,2})\/([A-Za-z]{3})[a-z]*\/(\d{2,4})/.exec(v);
   if (m && MONTHS.includes(m[2].toLowerCase())) return ymd(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1]);
   m = NUMERIC_DATE.exec(v);
-  if (m) return dayFirst ? ymd(+m[4], +m[3], +m[1]) : ymd(+m[4], +m[1], +m[3]);
+  if (m) {
+    const day = dayFirst ? ymd(+m[4], +m[3], +m[1]) : ymd(+m[4], +m[1], +m[3]);
+    // "12/16/2026 23:30:00 UTC": a time with a zone is read like the same ISO timestamp, as the day in `tz` (#7698).
+    const zoned = /^\s+(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?))$/i.exec(v.slice(m[0].length));
+    return day && zoned ? csvDate(`${day} ${zoned[1].replace(/^(\d):/, '0$1:')}`, false, tz) : day;
+  }
   m = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/.exec(v);
   if (m) return ymd(+m[3], +m[2], +m[1]);
-  let t = Date.parse(v);
+  // Notion writes the zone in brackets: "December 16, 2026 11:30 PM (GMT+5:30)". Date.parse skips what is in brackets,
+  // so the time was read in the service's zone; behind an offset ("-0500 (EST)") the brackets only name it and stay.
+  const text = v.replace(/(\d:\d{2}(?::\d{2})?(?:\s*[ap]m)?\s*)\(((?:utc|gmt)(?:[+-]\d{1,2}(?::\d{2})?)?|[ecmp][sd]t)\)$/i, '$1$2');
+  let t = Date.parse(text);
   // Date.parse puts a day without a year ("Dec 16", "16 Dec") in 2001. A spreadsheet reads it in the current year;
   // so do we, the year as it is in `tz`. The only number left without the time and zone is then the day.
   const numbers = v.replace(/\d{1,2}:\d{2}(?::\d{2})?|[+-]\d{2}:?\d{2}\b/g, ' ').match(/\d+/g) ?? [];
@@ -542,8 +563,6 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
   const cell = (r: string[], f: CsvField) => (col[f] ? (r[col[f]![0]] ?? '').trim() : '');
   // Each date column reads its d/d/yyyy dates in one order, the one its cells show.
   const dayFirst = (f: CsvField) => dayFirstDates(body.map((r) => cell(r, f)));
-  // Asana's Projects lists several projects. A single Project or Board name can contain punctuation.
-  const multipleProjects = col.group && header[col.group[0]].trim().toLowerCase() === 'projects';
   const dueDayFirst = dayFirst('due');
   const createdDayFirst = dayFirst('created');
   const fileGroup = clip(name.replace(/\.(csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim(), 60) || 'Imported';
@@ -554,11 +573,21 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     if (!text) continue;
     const id = cell(r, 'id');
     const key = KEY_LIKE.test(id) ? id.toUpperCase() : '';
-    const group = cell(r, 'group');
-    const groupName = clip(multipleProjects ? group.split(/[,;]/)[0].trim() : group, 60) || fileGroup;
-    const completed = cell(r, 'completed');
+    // First non-empty group column wins (e.g. Linear's Project, falling back to Team). Asana's Projects lists several.
+    let group = '';
+    for (const i of col.group ?? []) {
+      const v = (r[i] ?? '').trim();
+      if (!v) continue;
+      group = header[i].trim().toLowerCase() === 'projects' ? v.split(/[,;]/)[0].trim() : v;
+      if (group) break;
+    }
+    const groupName = clip(group, 60) || fileGroup;
+    const completed = (col.completed ?? []).some((i) => {
+      const v = (r[i] ?? '').trim();
+      return !!v && !/^(false|no|n|off|unchecked|0)$/i.test(v);
+    });
     let status = csvStatus(cell(r, 'status'));
-    if (completed && !/^(false|no|n|off|unchecked|0)$/i.test(completed) && status !== 'canceled') status = 'done';
+    if (completed && status !== 'canceled') status = 'done';
     const email = col.assignee?.[1];
     const assignee = personOf(listCell(cell(r, 'assignee'))) ?? (email === undefined ? null : personOf(listCell(r[email] ?? '')));
     if (status === 'todo' && !assignee) status = 'backlog';

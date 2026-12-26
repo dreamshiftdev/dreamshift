@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { simpleParser } from 'mailparser';
 import type { ChatEvent } from './store.ts';
+import { until } from './testuntil.ts';
 
 // The adapter test at the end sends a mail through email.ts, which reads the mailbox's password from the vaults and,
 // on a computer, from the kit's own store (the Keychain on a Mac). So this file gets its own data folder, home and kit
@@ -16,7 +18,7 @@ process.env.HOME = path.join(dir, 'home');
 process.env.TASKDESK_KIT_HOME = path.join(dir, 'kit');
 process.env.TASKDESK_KIT_SECRETS = 'file';
 
-const { commandOf, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, splitMail, toEmail, withRest, isAddress } = await import('./email.ts');
+const { commandOf, freshMail, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, splitMail, toEmail, withRest, isAddress } = await import('./email.ts');
 
 const headers = (h: Record<string, string>) => ({ headers: new Map(Object.entries(h)) }) as never;
 
@@ -117,6 +119,22 @@ test('a forged Authentication-Results header in a parsed mail does not confirm t
   assert.equal(senderVerified(results, 'ada@example.com', ['google.com']), false);
 });
 
+test('only a mail written to the agent now counts: its address in To or Cc, a recent Date, a new Message-ID', async () => {
+  const now = Date.parse('2026-06-10T12:00:00Z');
+  const mail = (h: string) => simpleParser(`From: Ada <ada@example.com>\r\n${h}\r\nSubject: Hi\r\n\r\nYes, go ahead.`);
+  const recent = 'Date: Wed, 10 Jun 2026 11:00:00 +0000\r\nMessage-ID: <m1@example.com>';
+  assert.equal(freshMail(await mail(`To: Agent <Agent@Example.com>\r\n${recent}`), 'agent@example.com', [], now), true);
+  assert.equal(freshMail(await mail(`To: bob@example.com\r\nCc: agent+dreamshift@example.com\r\n${recent}`), 'agent@example.com', [], now), true);
+  // Sent to someone else and delivered here again.
+  assert.equal(freshMail(await mail(`To: bob@example.com\r\n${recent}`), 'agent@example.com', [], now), false);
+  // Months old, or without a date.
+  assert.equal(freshMail(await mail('To: agent@example.com\r\nDate: Mon, 02 Feb 2026 09:00:00 +0000\r\nMessage-ID: <m2@example.com>'), 'agent@example.com', [], now), false);
+  assert.equal(freshMail(await mail('To: agent@example.com\r\nMessage-ID: <m3@example.com>'), 'agent@example.com', [], now), false);
+  // The same mail a second time.
+  assert.equal(freshMail(await mail(`To: agent@example.com\r\n${recent}`), 'agent@example.com', ['<m1@example.com>'], now), false);
+  assert.equal(freshMail(await mail(`To: agent@example.com\r\n${recent}`), null, [], now), false);
+});
+
 test('mail servers on internal networks are refused', () => {
   for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.1.1', '100.64.0.5', '0.0.0.0', '::1', '0::1', '0:0:0:0:0:0:0:1', '0:0:0:0:0:0:0:0', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1', '::ffff:7f00:1', '0:0:0:0:0:ffff:7f00:1']) assert.equal(internalAddress(ip), true, ip);
   for (const ip of ['203.0.113.7', '198.51.100.20', '2a00:1450::1']) assert.equal(internalAddress(ip), false, ip);
@@ -162,6 +180,18 @@ test('a quote of the agent\'s own mail is left out, wrapped or not', () => {
     assert.deepEqual(splitMail(`stop\n\n${end}`), { text: 'stop', own: 'stop', rest: end }, end);
     assert.equal(commandOf(splitMail(`stop\n\n${end}`).own), '/stop', end);
   }
+  // Spanish mail apps that name themselves, as they write it in plain text (Outlook and Windows Mail put a link in it).
+  for (const end of ['Enviado desde Outlook para iOS<https://aka.ms/o0ukef>', 'Enviado desde Outlook para Android', 'Enviado desde Correo<https://go.microsoft.com/fwlink/?LinkId=550986> para Windows 10', 'Enviado desde Correo para Windows', 'Enviado desde Yahoo Mail con Android']) {
+    assert.deepEqual(splitMail(`stop\n\n${end}`), { text: 'stop', own: 'stop', rest: end }, end);
+    assert.equal(commandOf(splitMail(`stop\n\n${end}`).own), '/stop', end);
+  }
+  // The same in French; Outlook has written three different lines over time.
+  for (const end of ['Envoyé à partir de Outlook pour iOS<https://aka.ms/o0ukef>', 'Envoyé à partir de Courrier<https://go.microsoft.com/fwlink/?LinkId=550986> pour Windows 10', 'Envoyé depuis Yahoo Mail pour Android', 'Télécharger Outlook pour Android<https://aka.ms/ghei36>', 'Obtenir Outlook pour iOS']) {
+    assert.deepEqual(splitMail(`stop\n\n${end}`), { text: 'stop', own: 'stop', rest: end }, end);
+    assert.equal(commandOf(splitMail(`stop\n\n${end}`).own), '/stop', end);
+  }
+  for (const own of ['Bonjour\n\nEnvoyé à partir de notre bureau', 'Bonjour\n\nTélécharger Outlook pour Android sur mon téléphone']) assert.equal(splitMail(own).own, own);
+  for (const own of ['Hola\n\nEnviado desde la oficina de Bob', 'Hola\n\nEnviado desde Correos esta mañana']) assert.equal(splitMail(own).own, own);
   for (const end of ['Thanks', 'Danke', 'Gracias', 'Muchas gracias,', 'Un saludo', 'Merci', 'Merci beaucoup !', 'Cordialement,']) assert.equal(commandOf(`stop\n\n${end}\nAda`), '/stop', end);
   // A sign-off the Inbox folds counts too (web/mailview.ts `isSignoff`): Swiss "Freundliche Grüsse", "Gruss Ada".
   for (const end of ['Freundliche Grüsse\nAda', 'Freundliche Grüße\nAda', 'Gruss\nAda', 'Gruss Ada', 'Danke Ihnen\nAda']) assert.equal(commandOf(`stop\n\n${end}`), '/stop', end);
@@ -306,4 +336,41 @@ test('a parsed mail from a mailing list is automatic (mailparser keeps the List-
   const parsed = (line: string) => simpleParser(`From: Ada <ada@example.com>\r\nTo: agent@example.com\r\nSubject: Hi\r\n${line}\r\n\r\nHello`);
   for (const line of ['List-Id: Team <team.example.com>', 'List-Unsubscribe: <mailto:leave@example.com>']) assert.equal(isAutomatic(await parsed(line), 'ada@example.com'), true, line);
   assert.equal(isAutomatic(await parsed('X-Test: 1'), 'ada@example.com'), false);
+});
+
+test('a temporary sign-in failure is tried again; a refused password stops the watch', async () => {
+  const { DATA_DIR } = await import('./store.ts');
+  const { emailStatus, emailUnlink, startEmail } = await import('./email.ts');
+  const answers = ['[UNAVAILABLE] Temporary authentication failure', '[AUTHENTICATIONFAILED] Invalid credentials'];
+  let logins = 0;
+  const imap = net.createServer((socket) => {
+    socket.on('error', () => {});
+    socket.write('* OK [CAPABILITY IMAP4rev1] ready\r\n');
+    socket.on('data', (d) => {
+      for (const line of d.toString().split('\r\n').filter(Boolean)) {
+        const [tag, command] = line.split(' ');
+        socket.write(command === 'LOGIN' ? `${tag} NO ${answers[logins++] ?? answers[1]}\r\n` : `${tag} OK done\r\n`);
+      }
+    });
+  });
+  await new Promise<void>((r) => imap.listen(0, '127.0.0.1', r));
+  const server = { host: '127.0.0.1', port: (imap.address() as net.AddressInfo).port, secure: false };
+  const box = path.join(DATA_DIR, 'channels', 'email', 'local');
+  fs.mkdirSync(box, { recursive: true });
+  fs.writeFileSync(path.join(box, 'config.json'), JSON.stringify({ address: 'agent@example.com', allow: [], to: null, thread: null, uidValidity: null, lastUid: 0 }));
+  fs.writeFileSync(path.join(box, 'secret.json'), JSON.stringify({ user: 'agent@example.com', password: 'app-password', imap: server, smtp: server }));
+  // The fake mail server has no TLS.
+  const plain = process.env.TASKDESK_EMAIL_PLAIN;
+  process.env.TASKDESK_EMAIL_PLAIN = '1';
+  try {
+    startEmail();
+    await until('the watch to stop', () => emailStatus(null).state === 'error');
+    assert.equal(logins, 2);
+    assert.match(emailStatus(null).error ?? '', /refused the password/);
+  } finally {
+    emailUnlink(null);
+    imap.close();
+    if (plain === undefined) delete process.env.TASKDESK_EMAIL_PLAIN;
+    else process.env.TASKDESK_EMAIL_PLAIN = plain;
+  }
 });

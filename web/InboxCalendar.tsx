@@ -80,7 +80,10 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
   const timed = events.filter((e) => !e.allDay);
   const nowAt = nowIndex(timed, range, now);
 
-  const open = (e: CalEvent) => e.url && window.open(e.url, "_blank", "noopener");
+  const name = (e: CalEvent) => {
+    const title = e.title || tr("(No title)");
+    return e.url ? <a className="ib-cal-name ib-cal-open" href={e.url} target="_blank" rel="noopener">{title}</a> : <span className="ib-cal-name">{title}</span>;
+  };
   const acct = (e: CalEvent) => (many ? <span className="ib-cal-acct" style={{ "--hue": avatarHue(e.account) } as CSSProperties}>{e.account}</span> : null);
 
   const row = (e: CalEvent) => {
@@ -88,13 +91,13 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
     const since = Math.max(e.start, range[0]);
     const until = Math.min(e.end, range[1]);
     return (
-      <div key={e.id} role="listitem" className={`ib-cal-ev ${past ? "past" : ""} ${e.declined ? "declined" : ""} ${e.tentative ? "tentative" : ""} ${e.start <= now && now < e.end ? "live" : ""}`} style={{ "--hue": avatarHue(e.account) } as CSSProperties} onClick={() => open(e)} data-tip={e.url ? tr("Open in Google Calendar") : undefined}>
+      <div key={e.id} role="listitem" className={`ib-cal-ev ${past ? "past" : ""} ${e.declined ? "declined" : ""} ${e.tentative ? "tentative" : ""} ${e.start <= now && now < e.end ? "live" : ""}`} style={{ "--hue": avatarHue(e.account) } as CSSProperties} data-tip={e.url ? tr("Open in Google Calendar") : undefined}>
         <span className="ib-cal-time">
           <span>{since > e.start ? "…" : hm(since)}</span>
           <span className="muted">{until < e.end ? "…" : hm(until)}</span>
         </span>
         <span className="ib-cal-main">
-          <span className="ib-cal-name">{e.title || tr("(No title)")}</span>
+          {name(e)}
           {(e.location || many) && (
             <span className="ib-cal-meta">
               {e.location && <span className="ib-cal-loc">{e.location}</span>}
@@ -103,7 +106,7 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
           )}
         </span>
         {e.join && !past && (
-          <Button size="sm" variant={e.start - now < 15 * 60_000 ? "primary" : "outline"} className="ib-cal-join" tip={JOIN[e.join.kind] ? tr("Join on {service}", { service: JOIN[e.join.kind] }) : tr("Join the meeting")} onClick={(x) => (x.stopPropagation(), window.open(e.join!.url, "_blank", "noopener"))}>
+          <Button size="sm" variant={e.start - now < 15 * 60_000 ? "primary" : "outline"} className="ib-cal-join" tip={JOIN[e.join.kind] ? tr("Join on {service}", { service: JOIN[e.join.kind] }) : tr("Join the meeting")} onClick={() => window.open(e.join!.url, "_blank", "noopener")}>
             {tr("Join")}
           </Button>
         )}
@@ -134,8 +137,8 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
         {allDay.length > 0 && (
           <div className="ib-cal-allday" role="list" aria-label={tr("All day")}>
             {allDay.map((e) => (
-              <div key={e.id} role="listitem" className={`ib-cal-chip ${e.declined ? "declined" : ""}`} style={{ "--hue": avatarHue(e.account) } as CSSProperties} onClick={() => open(e)}>
-                <span className="ib-cal-name">{e.title || tr("(No title)")}</span>
+              <div key={e.id} role="listitem" className={`ib-cal-chip ${e.declined ? "declined" : ""}`} style={{ "--hue": avatarHue(e.account) } as CSSProperties}>
+                {name(e)}
                 {acct(e)}
               </div>
             ))}

@@ -438,6 +438,15 @@ test('1Password 1PUX: the secrets of Wireless Router, Email Account and SSH Key 
   }
 });
 
+test('1Password 1PUX: a second 2FA code of an item is kept in the notes', () => {
+  const code = (title: string, totp: string) => ({ title, id: `TOTP_${title}`, value: { totp } });
+  const work = 'otpauth://totp/Work?secret=ABC';
+  const home = 'otpauth://totp/Home?secret=DEF';
+  const item = { uuid: 'it1', state: 'active', categoryUuid: '001', overview: { title: 'Example' }, details: { loginFields: [], notesPlain: 'a note', sections: [{ title: '', fields: [code('Work', work), code('Home', home)] }] } };
+  const r = read('x.1pux', zip({ 'export.data': JSON.stringify({ accounts: [{ vaults: [{ attrs: { name: 'Private' }, items: [item] }] }] }) }), 'onepassword-1pux');
+  assert.deepEqual(r.items.map((i) => [i.totp, i.notes]), [[work, `a note\nHome: ${home}`]]);
+});
+
 test('CSV: a file Excel saved again on Windows keeps its ü, ß and €', () => {
   const csv = 'name,url,username,password\r\nBank,https://bank.example,jürgen,Müller-ß€1\r\n';
   // "CSV (Comma delimited)" is Windows-1252, "Unicode Text" UTF-16 with a byte order mark.
@@ -672,4 +681,27 @@ test('parseXml: close tags with no open element of that name stay linear', () =>
   assert.equal(r.kids[0]!.kids[0]!.kids[0]!.text, 't');
   const stray = parseXml('<r><x></q>a</x><x>b</x></r>');
   assert.deepEqual(stray.kids[0]!.kids.map((c) => c.text), ['a', 'b']);
+});
+
+test('CSV: semicolon-separated exports and Excel sep= lines import cleanly', () => {
+  const semi = parseImport('Chrome Passwords.csv', Buffer.from('name;url;username;password\nBank;https://bank.example;alice;pw123\n'));
+  assert.equal(semi.format, 'chrome-csv');
+  assert.deepEqual(semi.items.map((i) => [i.title, i.username, i.password]), [['Bank', 'alice', 'pw123']]);
+  const withDir = parseImport('Export.csv', Buffer.from('sep=;\r\nname;url;username;password\r\nMail;https://mail.example;bob;pw456\r\n'));
+  assert.deepEqual(withDir.items.map((i) => [i.title, i.username, i.password]), [['Mail', 'bob', 'pw456']]);
+});
+
+test('CSV: leading blank lines before the header or sep= line do not hide the columns (#8094)', () => {
+  const chrome = read('Chrome Passwords.csv', Buffer.from('\uFEFF \r\n\r\nname,url,username,password\r\nGitHub,https://github.com,alice,pw1\r\n'), 'chrome-csv');
+  assert.deepEqual(chrome.items.map((i) => [i.title, i.username, i.password]), [['GitHub', 'alice', 'pw1']]);
+  assert.equal(chrome.skipped, 0);
+
+  const generic = read('passwords.csv', Buffer.from('\n\nWebsite,Username,Password\nhttps://example.com,alice,pw1\n'), 'generic-csv');
+  assert.deepEqual(generic.items.map((i) => [i.username, i.password]), [['alice', 'pw1']]);
+
+  const keeper = read('keeper.csv', Buffer.from('\nFolder,Title,Login,Password,Website Address,Notes\nWork,GitHub,alice,pw1,https://github.com,\n'), 'keeper-csv');
+  assert.deepEqual(keeper.items.map((i) => [i.title, i.username, i.password, i.folder]), [['GitHub', 'alice', 'pw1', 'Work']]);
+
+  const withSep = read('export.csv', Buffer.from('\uFEFF \r\nsep=;\r\n\r\nname;url;username;password\r\nMail;https://mail.example;bob;pw2\r\n'), 'chrome-csv');
+  assert.deepEqual(withSep.items.map((i) => [i.title, i.username, i.password]), [['Mail', 'bob', 'pw2']]);
 });

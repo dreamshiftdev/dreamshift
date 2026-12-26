@@ -14,11 +14,10 @@
 // Older binary formats (.doc, .xls, .ppt) and OpenDocument files get a page that says so, with Download.
 // No page here runs a script of the file: Office content becomes markup only, links only to http(s) and mail.
 
-import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { decodeWindows1252 } from '../web/csvtext.ts';
+import { csvText } from '../web/csvtext.ts';
 import { child, find, findAll, kids, parseXml, rels, Zip, type XmlNode } from './officezip.ts';
 import { chartSvg, readChart } from './pptxchart.ts';
 import { clip } from '../web/imagerefs.ts';
@@ -316,7 +315,6 @@ export function parseDelimited(text: string, sep: string): { rows: string[][]; t
   let row: string[] = [];
   let f = '';
   let q = false;
-  let closedQuote = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
     if (q) {
@@ -324,10 +322,7 @@ export function parseDelimited(text: string, sep: string): { rows: string[][]; t
         if (text[i + 1] === '"') {
           f += '"';
           i++;
-        } else {
-          q = false;
-          closedQuote = true;
-        }
+        } else q = false;
       } else f += ch;
     } else if (ch === '"' && f.trim() === '') {
       f = '';
@@ -340,12 +335,10 @@ export function parseDelimited(text: string, sep: string): { rows: string[][]; t
       row.push(f);
       end(row);
       row = [];
-      closedQuote = false;
       f = '';
     } else f += ch;
   }
-  // A final "" is a record even though its only field has no characters.
-  if (f !== '' || row.length || closedQuote) {
+  if (f !== '' || row.length) {
     row.push(f);
     end(row);
   }
@@ -384,8 +377,6 @@ const LOCALE_IDS: Record<number, number> = {
 /** Excel keeps a number format to 255 characters; a longer one comes from no spreadsheet app and is read per cell,
  *  so it is left out (the cell shows as General). */
 const MAX_FMT = 255;
-/** `[Red]`, `[$€-407]`, `[h]` in a format: stops at the next `[`, so an unclosed one costs one pass, not one per `[`. */
-const BRACKETS = /\[[^\][]*\]/g;
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
@@ -412,51 +403,80 @@ function plainFixed(n: number, dec: number): string {
   return int + (dec ? `.${frac.padEnd(dec, '0')}` : '');
 }
 
+/** One token of a number format section: quoted text (`"K"`), a bracket tag (`[Red]`, `[$€-407]`, `[h]`), an escaped
+ *  character (`\x`), padding (`_x`), fill (`*x`), a digit placeholder (`0#?`), `General`, or any other character.
+ *  `text` is what the token shows as text (a tag: its currency sign), `raw` what it is written as. `open` marks an
+ *  unterminated quote (it takes the rest of the section) or bracket (only its `[`). The one place that reads quotes,
+ *  backslash, `_x` and `*x`; everything else about a format section goes through it. */
+type FormatToken = { kind: 'quote' | 'tag' | 'esc' | 'pad' | 'fill' | 'digit' | 'general' | 'char'; raw: string; text: string; open?: true };
+
+function tokens(section: string): FormatToken[] {
+  const out: FormatToken[] = [];
+  for (let i = 0; i < section.length; i++) {
+    const ch = section[i]!;
+    if (ch === '"') {
+      const end = section.indexOf('"', i + 1);
+      if (end < 0) {
+        out.push({ kind: 'quote', raw: section.slice(i), text: section.slice(i + 1), open: true });
+        break;
+      }
+      out.push({ kind: 'quote', raw: section.slice(i, end + 1), text: section.slice(i + 1, end) });
+      i = end;
+    } else if (ch === '[') {
+      const end = section.indexOf(']', i);
+      if (end < 0) out.push({ kind: 'char', raw: ch, text: ch, open: true });
+      else {
+        const raw = section.slice(i, end + 1);
+        out.push({ kind: 'tag', raw, text: /^\[\$([^\]-]*)/.exec(raw)?.[1] ?? '' });
+        i = end;
+      }
+    } else if (ch === '\\' || ch === '_' || ch === '*') {
+      const next = section[++i] ?? '';
+      out.push({ kind: ch === '\\' ? 'esc' : ch === '_' ? 'pad' : 'fill', raw: ch + next, text: next });
+    } else if (/^general/i.test(section.slice(i, i + 7))) {
+      out.push({ kind: 'general', raw: section.slice(i, i + 7), text: '' });
+      i += 6;
+    } else out.push({ kind: /[0#?]/.test(ch) ? 'digit' : 'char', raw: ch, text: ch });
+  }
+  return out;
+}
+
+/** The section as written, without its bracket tags. */
+const untagged = (toks: FormatToken[]) => toks.filter((t) => t.kind !== 'tag').map((t) => t.raw).join('');
+
 /** The text a number format section shows before and after its number: quoted text (`"K"`, `" items"`), escaped
  *  characters, plain ones such as a space, and the currency sign where it stands, with a space beside it only if the
  *  format has one. Not what formatNumber writes itself (the minus and brackets of a negative section, %, the commas that
  *  scale), nor padding (`_x`), fill (`*x`), colours or locales. Nothing for a section without digits. The third is set
  *  when the sign is not in these texts and formatNumber adds it: before or after the number. */
-function textAround(section: string, cur: string | undefined): [string, string, ('before' | 'after')?] {
+function textAround(toks: FormatToken[], cur: string | undefined): [string, string, ('before' | 'after')?] {
   const parts: { text: string; digit?: boolean }[] = [];
   // Where the currency sign stands among the parts.
   let curAt = -1;
-  for (let i = 0; i < section.length; i++) {
-    const ch = section[i]!;
-    if (ch === '"') {
-      const end = section.indexOf('"', i + 1);
-      if (end < 0) return ['', '', 'before'];
-      const text = section.slice(i + 1, end);
-      if (curAt < 0 && text === cur) curAt = parts.length;
-      parts.push({ text });
-      i = end;
-    } else if (ch === '[') {
-      const end = section.indexOf(']', i);
-      if (end < 0) return ['', '', 'before'];
-      if (cur && section.startsWith(`[$${cur}`, i)) {
+  for (const t of toks) {
+    if (t.open) return ['', '', 'before'];
+    if (t.kind === 'quote') {
+      if (curAt < 0 && t.text === cur) curAt = parts.length;
+      parts.push({ text: t.text });
+    } else if (t.kind === 'tag') {
+      if (cur && t.raw.startsWith(`[$${cur}`)) {
         if (curAt < 0) curAt = parts.length;
         parts.push({ text: cur });
       }
-      i = end;
-    } else if (ch === '_' || ch === '*') {
-      i++;
+    } else if (t.kind === 'fill') {
       // A fill ("*$") shows the sign, padding ("_$") only leaves its width.
-      if (curAt < 0 && ch === '*' && section[i] === cur) {
+      if (curAt < 0 && cur && t.text === cur) {
         curAt = parts.length;
         parts.push({ text: cur });
       }
-    } else if (/^general/i.test(section.slice(i))) {
-      parts.push({ text: '', digit: true });
-      i += 'general'.length - 1;
-    } else if (ch === '0' || ch === '#' || ch === '?') parts.push({ text: '', digit: true });
-    else {
-      const escaped = ch === '\\';
-      const c = escaped ? (section[++i] ?? '') : ch;
-      if (curAt < 0 && c === cur) curAt = parts.length;
+    } else if (t.kind === 'digit' || t.kind === 'general') parts.push({ text: '', digit: true });
+    else if (t.kind !== 'pad') {
+      const escaped = t.kind === 'esc';
+      if (curAt < 0 && t.text === cur) curAt = parts.length;
       // A + shows as it is ("+0.0%" is +5.2%); the minus and brackets of a negative section, %, the point, the
       // thousands comma and E are written by formatNumber itself. An escaped one is text (0\% is 5%, like 0"%"),
       // except the minus and brackets, which a negative section would get twice.
-      if (escaped ? !/[-()]/.test(c) : !/[-()%,.Ee]/.test(c)) parts.push({ text: c });
+      if (escaped ? !/[-()]/.test(t.text) : !/[-()%,.Ee]/.test(t.text)) parts.push({ text: t.text });
     }
   }
   const first = parts.findIndex((x) => x.digit);
@@ -472,26 +492,13 @@ function textAround(section: string, cur: string | undefined): [string, string, 
 /** The text a format section shows without its number: quoted and escaped text, plain characters, the currency of
  *  `[$€-407]`. `_x` pads with a space, `*x` fills with one x, `?` is a space; colours and conditions are dropped.
  *  `@` stands for the original text when formatting a text cell. Null for a broken section. */
-function sectionText(section: string, value?: string): string | null {
+function sectionText(toks: FormatToken[], value?: string): string | null {
   let out = '';
-  for (let i = 0; i < section.length; i++) {
-    const ch = section[i]!;
-    if (ch === '"') {
-      const end = section.indexOf('"', i + 1);
-      if (end < 0) return null;
-      out += section.slice(i + 1, end);
-      i = end;
-    } else if (ch === '[') {
-      const end = section.indexOf(']', i);
-      if (end < 0) return null;
-      out += /^\[\$([^\]-]*)/.exec(section.slice(i, end + 1))?.[1] ?? '';
-      i = end;
-    } else if (ch === '\\' || ch === '*') out += section[++i] ?? '';
-    else if (ch === '_') {
-      out += ' ';
-      i++;
-    } else if (ch === '?') out += ' ';
-    else out += ch === '@' ? value ?? '' : ch;
+  for (const t of toks) {
+    if (t.open) return null;
+    if (t.kind === 'pad' || (t.kind === 'char' && t.raw === '?') || (t.kind === 'digit' && t.raw === '?')) out += ' ';
+    else if (t.kind === 'char' && t.raw === '@') out += value ?? '';
+    else out += t.kind === 'quote' || t.kind === 'tag' || t.kind === 'esc' || t.kind === 'fill' ? t.text : t.raw;
   }
   return value === undefined ? out.trim() : out;
 }
@@ -514,31 +521,23 @@ function numberFormatCondition(section: string, value: number): boolean | undefi
 }
 
 function splitFormatSections(code: string): string[] {
-  const sec: string[] = [];
-  let start = 0;
-  let quoted = false;
-  for (let i = 0; i < code.length; i++) {
-    const ch = code[i];
-    if (ch === '"') quoted = !quoted;
-    else if (!quoted && (ch === '\\' || ch === '_' || ch === '*')) i++;
-    else if (!quoted && ch === ';') {
-      sec.push(code.slice(start, i));
-      start = i + 1;
-    }
+  const sec: string[] = [''];
+  for (const t of tokens(code)) {
+    if (t.kind === 'char' && t.raw === ';') sec.push('');
+    else sec[sec.length - 1] += t.raw;
   }
-  sec.push(code.slice(start));
   return sec;
 }
 
 function textFormatSection(sections: string[]): string | undefined {
   const last = sections.at(-1)!;
-  return sections.length === 4 || last.replace(/"[^"]*"|\[[^\]]*\]|[\\_*]./g, '').includes('@') ? last : undefined;
+  return sections.length === 4 || tokens(last).some((t) => t.raw === '@' || (t.open && t.raw.includes('@'))) ? last : undefined;
 }
 
 function formatCellText(value: string, code: string | undefined): string {
   if (!value || !code || code === '@') return value;
   const section = textFormatSection(splitFormatSections(code));
-  return section === undefined || /^general$/i.test(section.trim()) ? value : sectionText(section, value) ?? value;
+  return section === undefined || /^general$/i.test(section.trim()) ? value : sectionText(tokens(section), value) ?? value;
 }
 
 /** A cell's number as Excel would show it with that format (the common cases: dates, times, decimals, thousands,
@@ -573,15 +572,17 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     pick = sec[index]!;
     // A negative number keeps its minus sign, as in Excel: -5 is -5 with `[<10]0;0`. A section picked by a condition that
     // only negative numbers meet (`[<0]0`) shows it without one.
-    const barePick = pick.replace(BRACKETS, '');
+    const barePick = untagged(tokens(pick));
     const onlyNegative = matched && !numberFormatCondition(pick, 0) && !numberFormatCondition(pick, -v);
     negativeSection = onlyNegative || /[(-]/.test(barePick) ? barePick : undefined;
   }
-  // `_x` is a gap as wide as x, `*x` fills the cell with x: that x is no percent sign, date letter or digit.
-  const bare = pick.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(BRACKETS, '').replace(/[_*]./g, '');
+  // `_x` is a gap as wide as x, `*x` fills the cell with x: that x is no percent sign, date letter or digit. An escaped
+  // space is a space, as in Excel's own Time format `[$-F400]h:mm:ss\ AM/PM` (1:30:00 PM, not 1:30:00PM).
+  const toks = tokens(pick);
+  const bare = toks.map((t) => (t.kind === 'esc' ? (t.text === ' ' ? ' ' : '') : t.kind === 'quote' && !t.open ? '' : t.kind === 'tag' || t.kind === 'pad' || t.kind === 'fill' ? '' : t.raw)).join('');
   // An elapsed time counts on past a day: `[h]:mm` (also `[hh]`, or after `[Red]` or `[$-409]`) is 36:00 for 1.5 days,
   // `[mm]:ss` 2160:00, `[ss]` 129600; the unit in brackets has no limit, the ones after it wrap as on a clock.
-  const elapsed = /\[(h+|m+|s+)\]/i.exec(pick.replace(/"[^"]*"/g, '').replace(/\\./g, ''))?.[1];
+  const elapsed = toks.map((t) => (t.kind === 'tag' ? /^\[(h+|m+|s+)\]$/i.exec(t.raw)?.[1] : undefined)).find(Boolean);
   if (elapsed) {
     const unit = elapsed[0]!.toLowerCase();
     const total = Math.round(Math.abs(v) * 86400);
@@ -595,15 +596,11 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     const fracDigits = Math.min(3, /s\.(0+)/i.exec(bare)?.[1]?.length ?? 0);
     const step = 10 ** (3 - fracDigits);
     const ms = Math.round(Math.round(((date1904 ? v + 1462 : v) - 25569) * 86400000) / step) * step;
-    // Excel reserves serial 60 for February 29, 1900. Before it, the two calendars differ by one day.
-    // Use the rounded instant so a time that rounds into the next day uses that day's calendar date.
-    const serialDay = Math.floor(ms / 86400000) + 25569;
-    const earlyDate = !date1904 && serialDay >= 1 && serialDay < 60;
-    const d = new Date(earlyDate ? ms + 86400000 : ms);
+    const d = new Date(ms);
     if (Number.isNaN(d.getTime())) return general();
     const hasDate = /[dy]/i.test(bare) || (/m/i.test(bare) && !/[hs]/i.test(bare));
     const hasTime = /[hs]/i.test(bare);
-    const date = !date1904 && serialDay === 60 ? '1900-02-29' : `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+    const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
     const hour = d.getUTCHours();
     const hourOnly = /^\s*(hh?)\s*$/i.exec(bare);
     if (hourOnly) return pad(hour, hourOnly[1]!.length);
@@ -622,7 +619,7 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   // Accounting's zero is "$ -", `0;-0;"none"` shows "none", `;;;` hides the number.
   // General shows the plain number, with the text beside it: `General" kg"` is 12.5 kg, `General%` 12.5%.
   const isGeneral = /general/i.test(bare);
-  const text = !isGeneral && (!/[0#?]/.test(bare) || (v === 0 && !/[0#]/.test(bare))) ? sectionText(pick) : null;
+  const text = !isGeneral && (!/[0#?]/.test(bare) || (v === 0 && !/[0#]/.test(bare))) ? sectionText(toks) : null;
   if (text !== null) return text;
   const pct = bare.includes('%');
   const sci = /E[+-]/i.test(bare);
@@ -671,12 +668,12 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
       s = i!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? `.${f}` : '');
     }
   }
-  const cur = /\[\$([^\]-]+)/.exec(pick)?.[1] ?? /["]?([€$£¥₹])["]?/.exec(pick.replace(BRACKETS, ''))?.[1];
+  const cur = toks.find((t) => t.kind === 'tag' && t.text)?.text ?? /[€$£¥₹]/.exec(untagged(toks))?.[0];
   // Text around the number stays: `0.0,"K"` is 1.2K, `0 "items"` 3 items, `"USD "#,##0` USD 1,234.
   if (pct) s += '%';
   // In a section picked by its condition a number that rounds to zero has no minus: -30 is 0.0K with `[<999950]0.0,"K"`.
   const zero = matched && !/[1-9]/.test(s);
-  const [before, after, sign] = textAround(pick, cur);
+  const [before, after, sign] = textAround(toks, cur);
   s = before + s + after;
   if (cur && sign && !(before + after).includes(cur)) s = sign === 'before' ? cur + s : `${s} ${cur}`;
   const neg = v < 0 && !negativeSection && !zero;
@@ -691,12 +688,26 @@ export function hex6(c: string | undefined): string | undefined {
   return c && /^#[0-9a-f]{6}$/i.test(c) ? c : undefined;
 }
 
-function rgbOf(n: XmlNode | undefined, theme: string[] = []): string | undefined {
+/** Excel's standard palette: the colours of the old .xls, kept by a workbook that began as one, as 8 to 63. 0 to 7 are
+ *  the first eight again; 64 and 65 are the system's own text and background, so no colour here. */
+const PALETTE = (
+  '000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF 800000 008000 000080 808000 800080 008080 C0C0C0 808080 ' +
+  '9999FF 993366 FFFFCC CCFFFF 660066 FF8080 0066CC CCCCFF 000080 FF00FF FFFF00 00FFFF 800080 800000 008080 0000FF ' +
+  '00CCFF CCFFFF CCFFCC FFFF99 99CCFF FF99CC CC99FF FFCC99 3366FF 33CCCC 99CC00 FFCC00 FF9900 FF6600 666699 969696 ' +
+  '003366 339966 003300 333300 993300 993366 333399 333333'
+).split(' ');
+
+function rgbOf(n: XmlNode | undefined, theme: string[] = [], own: string[] = []): string | undefined {
   if (!n) return undefined;
   const rgb = n.attrs.rgb;
   if (rgb && /^[0-9a-f]{8}$/i.test(rgb)) return rgb.slice(0, 2).toUpperCase() === '00' && rgb.slice(2) === '000000' ? undefined : `#${rgb.slice(2)}`;
   if (rgb && /^[0-9a-f]{6}$/i.test(rgb)) return `#${rgb}`;
   if (n.attrs.theme !== undefined) return shaded(hex6(theme[Number(n.attrs.theme)]), Number(n.attrs.tint));
+  if (n.attrs.indexed !== undefined) {
+    const i = Number(n.attrs.indexed);
+    // A workbook that changed the palette writes all of it out, from 0 on (`indexedColors`).
+    return shaded(hex6(`#${own[i] ?? PALETTE[i < 8 ? i : i - 8]}`), Number(n.attrs.tint));
+  }
   return undefined;
 }
 
@@ -742,6 +753,7 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
     for (const f of findAll(find(t, 'numFmts'), 'numFmt')) if ((f.attrs.formatCode ?? '').length <= MAX_FMT) fmts.set(Number(f.attrs.numFmtId), f.attrs.formatCode ?? '');
     const fonts = kids(find(t, 'fonts'), 'font');
     const fills = kids(find(t, 'fills'), 'fill');
+    const palette = kids(find(t, 'indexedColors'), 'rgbColor').map((c) => (c.attrs.rgb ?? '').slice(-6));
     for (const xf of kids(find(t, 'cellXfs'), 'xf')) {
       const own = Number(xf.attrs.numFmtId ?? 0);
       // A format the file writes out wins; else a locale's built-in id reads as the standard one it stands for.
@@ -749,17 +761,18 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
       const css: string[] = [];
       const font = fonts[Number(xf.attrs.fontId ?? 0)];
       if (font && Number(xf.attrs.fontId ?? 0) !== 0) {
-        if (child(font, 'b') && child(font, 'b')!.attrs.val !== '0') css.push('font-weight:600');
-        if (child(font, 'i') && child(font, 'i')!.attrs.val !== '0') css.push('font-style:italic');
-        const struck = child(font, 'strike');
-        const lines = [child(font, 'u') ? 'underline' : '', struck && !/^(?:0|false)$/.test(struck.attrs.val ?? '') ? 'line-through' : ''].filter(Boolean);
+        const on = (el: XmlNode | undefined) => !!el && !/^(?:0|false)$/.test(el.attrs.val ?? '');
+        if (on(child(font, 'b'))) css.push('font-weight:600');
+        if (on(child(font, 'i'))) css.push('font-style:italic');
+        const u = child(font, 'u');
+        const lines = [u && u.attrs.val !== 'none' ? 'underline' : '', on(child(font, 'strike')) ? 'line-through' : ''].filter(Boolean);
         if (lines.length) css.push(`text-decoration:${lines.join(' ')}`);
-        const c = rgbOf(child(font, 'color'), theme);
+        const c = rgbOf(child(font, 'color'), theme, palette);
         if (c && c !== '#000000') css.push(`color:${c}`);
       }
       const fill = child(fills[Number(xf.attrs.fillId ?? 0)], 'patternFill');
       if (fill && fill.attrs.patternType && fill.attrs.patternType !== 'none') {
-        const c = rgbOf(child(fill, 'fgColor'), theme);
+        const c = rgbOf(child(fill, 'fgColor'), theme, palette);
         if (c) {
           css.push(`background:${c}`);
           if (!css.some((x) => x.startsWith('color:'))) css.push('color:#1d1d1f');
@@ -820,7 +833,8 @@ function formulaParts(formula: string): (string | FormulaRef)[] {
     return { ...(m[2] ? { col: colIndex(m[2]), colFixed: !!m[1] } : {}), ...(m[4] ? { row: Number(m[4]) - 1, rowFixed: !!(m[2] ? m[3] : m[1]) } : {}) };
   };
   // Quotes and brackets that never close run to the end, so a crafted formula takes one pass.
-  const re = /"(?:[^"]|"")*(?:"|$)|'(?:[^']|'')*(?:'|$)|\[(?:'[\s\S]|[^[\]']|\[(?:'[\s\S]|[^\]'])*(?:\]|$))*(?:\]|$)|(\$?[A-Z]{1,3}):(\$?[A-Z]{1,3})(?![\p{L}\p{N}_.\\$(!])|(\$?\d{1,7}):(\$?\d{1,7})(?![\p{L}\p{N}_.\\$(!])|[\p{L}\p{N}_.\\$?]+/gu;
+  // Read an unquoted sheet span before cell references: Q1 in Q1:Q4!A3 is a sheet name.
+  const re = /"(?:[^"]|"")*(?:"|$)|'(?:[^']|'')*(?:'|$)|\[(?:'[\s\S]|[^[\]']|\[(?:'[\s\S]|[^\]'])*(?:\]|$))*(?:\]|$)|[\p{L}\p{M}\p{N}_.$]+:[\p{L}\p{M}\p{N}_.$]+!|(\$?[A-Z]{1,3}):(\$?[A-Z]{1,3})(?![\p{L}\p{N}_.\\$(!])|(\$?\d{1,7}):(\$?\d{1,7})(?![\p{L}\p{N}_.\\$(!])|[\p{L}\p{N}_.\\$?]+/gu;
   let at = 0;
   const push = (from: number, r: string) => {
     if (from > at) parts.push(formula.slice(at, from));
@@ -893,13 +907,13 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
       const style = styles[Number(c.attrs.s ?? 0)];
       let text = '';
       let num = false;
-      if (type === 's') text = v.trim() ? formatCellText(shared[Number(v)] ?? '', style?.fmt) : '';
+      if (type === 's') text = formatCellText(shared[Number(v)] ?? '', style?.fmt);
       else if (type === 'inlineStr') text = formatCellText(textOf(child(c, 'is') ?? c), style?.fmt);
-      else if (type === 'b') text = !v.trim() ? '' : v === '1' ? 'TRUE' : 'FALSE';
+      else if (type === 'b') text = v === '1' ? 'TRUE' : 'FALSE';
       else if (type === 'str') text = formatCellText(v, style?.fmt);
       else if (type === 'e') text = v;
       else if (type === 'd') text = v.replace('T', ' ').replace(/(\.000)?Z?$/, '');
-      else if (v.trim() !== '') {
+      else if (v !== '') {
         const n = Number(v);
         num = Number.isFinite(n);
         text = num ? formatNumber(n, style?.fmt ?? (style?.date ? 'yyyy-mm-dd' : undefined), date1904) : v;
@@ -982,6 +996,10 @@ export function safeLinks(html: string): string {
   return html.replace(/\shref="([^"]*)"/gi, (m, href: string) => (/^(https?:|mailto:|tel:|#)/i.test(href.replace(/&amp;/g, '&').trim()) ? m : ''));
 }
 
+/** The bullets Word and PowerPoint take from the Symbol and Wingdings fonts, as characters other fonts have: their own
+ *  private-use characters show as nothing or as a box without those fonts. */
+const PUA: Record<string, string> = { '\uf0b7': '•', '\uf0a7': '▪', '\uf071': '❑', '\uf076': '❖', '\uf0d8': '➢', '\uf0fc': '✓', '\uf06e': '■', '\uf0a8': '○' };
+
 /** The Word viewer page: docx-preview lays the document out in the page as Word pages (its styles, fonts, colours,
  *  headers and footers), scaled to the pane. `lib` as for `pdfPage`. */
 export function docxPage(name: string, lib: string, shim: string, size?: number): string {
@@ -997,8 +1015,7 @@ const doc=$("doc");
 await window.docx.renderAsync(blob,doc,undefined,{className:"docx",inWrapper:true,breakPages:true,useBase64URL:true,renderComments:false,renderAltChunks:false,experimental:false});
 for(const a of doc.querySelectorAll("a[href]")){if(!/^(https?:|mailto:|tel:|#)/i.test(a.getAttribute("href").trim()))a.removeAttribute("href");else if(!/^#/.test(a.getAttribute("href")))a.target="_blank";}
 for(const s of doc.querySelectorAll("script,iframe,object,embed"))s.remove();
-// Word writes bullets as Symbol/Wingdings private-use characters; without those fonts they show as nothing.
-const PUA={"\uf0b7":"\u2022","\uf0a7":"\u25aa","\uf076":"\u2756","\uf0d8":"\u27a2","\uf0fc":"\u2713","\uf06e":"\u25a0","\uf0a8":"\u25cb"};
+const PUA=${JSON.stringify(PUA)};
 for(const st of document.querySelectorAll("style"))if(/[\uf000-\uf0ff]/.test(st.textContent))st.textContent=st.textContent.replace(/[\uf000-\uf0ff]/g,(c)=>PUA[c]||"\u2022");
 const width=()=>Math.max(...[...doc.querySelectorAll("section.docx")].map(s=>s.offsetWidth),1);
 wireZoom((s)=>{doc.style.zoom=s;},()=>Math.min(1.5,(document.documentElement.clientWidth-16)/width()));
@@ -1013,7 +1030,7 @@ wireZoom((s)=>{doc.style.zoom=s;},()=>Math.min(1.5,(document.documentElement.cli
 const SLIDE_CSS = `body{background:#e9e9ee}.slides{padding:14px;display:flex;flex-direction:column;align-items:center;gap:14px}
 .sw{position:relative;width:var(--sw,100%);flex:none}.slides{overflow-x:auto}
 .slide{position:relative;width:100%;background:#fff;color:#000;box-shadow:0 1px 4px rgba(0,0,0,.18);overflow:hidden;container-type:inline-size}
-.slide .sh{position:absolute;display:flex;flex-direction:column;overflow:hidden}.slide .sh.ctr{justify-content:center}.slide .sh.b{justify-content:flex-end}
+.slide .sh{position:absolute;display:flex;flex-direction:column;overflow:hidden}.slide .sh.ctr{justify-content:center}.slide .sh.b{justify-content:flex-end}.slide .sh.tbl{overflow:visible}
 .slide p{margin:0;line-height:1.15;white-space:pre-wrap;overflow-wrap:break-word}.slide .pic{position:absolute;background-size:100% 100%;background-repeat:no-repeat}
 .slide .sh.chart svg{width:100%;height:100%;display:block}.slide .sh.chart .empty{font-size:1.2cqw;color:#777;padding:1cqw}
 .slide table{border-collapse:collapse;width:100%;height:100%}.slide table.grid{table-layout:fixed}.slide td{border:1px solid #bbb;padding:.3cqw .6cqw;vertical-align:top}
@@ -1024,14 +1041,17 @@ const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/
 
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
-type Ph = { box?: Box; size?: number; anchor?: string; algn?: string; color?: string };
+type ShapeBox = Box & { rotation: number };
+type Ph = { box?: ShapeBox; size?: number; anchor?: string; algn?: string; color?: string };
 
-function xfrmOf(n: XmlNode | undefined): Box | undefined {
+function xfrmOf(n: XmlNode | undefined): ShapeBox | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
   const off = child(x, 'off');
   const ext = child(x, 'ext');
   if (!off || !ext) return undefined;
-  return { x: Number(off.attrs.x), y: Number(off.attrs.y), w: Number(ext.attrs.cx), h: Number(ext.attrs.cy) };
+  // DrawingML angles are clockwise, in units of 1/60,000 of a degree.
+  const rotation = (Number(x?.attrs.rot ?? 0) / 60000) % 360;
+  return { x: Number(off.attrs.x), y: Number(off.attrs.y), w: Number(ext.attrs.cx), h: Number(ext.attrs.cy), rotation };
 }
 
 export function pptxPage(name: string, buf: Buffer, shim: string): string {
@@ -1174,6 +1194,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     if (!f) return undefined;
     const s = child(f, 'srgbClr');
     if (s?.attrs.val) return withMods(`#${s.attrs.val}`, s) || undefined;
+    // Black and white by name or as the system's window colours, as PowerPoint writes them in shapes pasted from another deck.
+    const preset = child(f, 'prstClr');
+    const named = { black: '#000000', white: '#FFFFFF' }[preset?.attrs.val ?? ''];
+    if (preset && named) return withMods(named, preset) || undefined;
+    const sys = child(f, 'sysClr');
+    if (sys?.attrs.lastClr) return withMods(`#${sys.attrs.lastClr}`, sys) || undefined;
     const sc = child(f, 'schemeClr');
     if (sc?.attrs.val && scheme[sc.attrs.val]) return withMods(scheme[sc.attrs.val]!, sc) || undefined;
     return undefined;
@@ -1219,10 +1245,11 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
     const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'color') =>
       (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx)?.[k] : undefined) ?? lay.byType.get(type)?.[k] ?? lay.byType.get(alt)?.[k] ?? mas.byType.get(type)?.[k] ?? mas.byType.get(alt)?.[k];
-    return { box: pick('box') as Box | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
+    return { box: pick('box') as ShapeBox | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
+  const rotationCss = (box: ShapeBox) => box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
 
   const paras = (body: XmlNode | undefined, kind: string, phSize: number | undefined, bullets: boolean, phAlgn?: string): string => {
     if (!body) return '';
@@ -1247,7 +1274,8 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const size = rPr?.attrs.sz ? Number(rPr.attrs.sz) : base;
         first ??= size;
         const css: string[] = [];
-        if (size !== base) css.push(`font-size:${fs(size)}`);
+        // <p> carries the first run's font-size (for bullets), so compare each run against `first`, not `base`.
+        if (size !== first) css.push(`font-size:${fs(size)}`);
         if (rPr?.attrs.b === '1') css.push('font-weight:700');
         if (rPr?.attrs.i === '1') css.push('font-style:italic');
         const lines = [rPr?.attrs.u && rPr.attrs.u !== 'none' ? 'underline' : '', /^(?:sng|dbl)Strike$/.test(rPr?.attrs.strike ?? '') ? 'line-through' : ''].filter(Boolean);
@@ -1259,8 +1287,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
       }
       const auto = child(pPr, 'buAutoNum');
       let bu = child(pPr, 'buChar')?.attrs.char;
-      // A number is always the author's own, so it shows in a plain text box too. A level counts on past the levels
-      // under it and starts again after another kind of paragraph; an empty paragraph has no number and changes nothing.
+      // PowerPoint writes a Wingdings bullet as the letter under it ("ü" is a check mark), LibreOffice as Word does.
+      if (child(pPr, 'buFont')?.attrs.typeface?.startsWith('Wingdings')) bu = bu?.replace(/[\x21-\xff]/, (c) => String.fromCharCode(0xf000 + c.charCodeAt(0)));
+      bu = bu?.replace(/[\uf000-\uf0ff]/, (c) => PUA[c] ?? '•');
+      // A number or bullet set here is always the author's own, so it shows in a plain text box too. A level counts on past
+      // the levels under it and starts again after another kind of paragraph; an empty paragraph has no number and changes
+      // nothing.
       if (inner.trim()) {
         for (const l of counts.keys()) if (l > lvl || (l === lvl && !auto)) counts.delete(l);
         if (auto) {
@@ -1272,7 +1304,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
           bu = autoNumber(n, auto.attrs.type);
         }
       }
-      const hasBullet = inner.trim() && (auto || (bullets && !child(pPr, 'buNone') && kind !== 'title'));
+      const hasBullet = inner.trim() && (bu || (bullets && !child(pPr, 'buNone') && kind !== 'title'));
       const end = child(p, 'endParaRPr')?.attrs.sz;
       const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
       h += `<p style="${esc(style)}">${hasBullet ? `${esc(bu ?? '•')} ` : ''}${inner || '&#8203;'}</p>`;
@@ -1300,12 +1332,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         if (!box || (!body && !fill)) continue;
         const kind = ph ? (/title/i.test(ph.attrs.type ?? '') ? 'title' : 'body') : 'other';
         const anchor = find(body, 'bodyPr')?.attrs.anchor ?? info.anchor ?? (kind === 'title' ? 'ctr' : 't');
-        const text = paras(body, kind, info.size, !!ph && kind === 'body' && ph.attrs.type !== 'subTitle' && ph.attrs.type !== 'ctrTitle', info.algn);
+        const text = paras(body, kind, info.size, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), info.algn);
         // A shape's own text colour from its style (e.g. white on a filled shape).
         const fontRef = child(child(n, 'style'), 'fontRef');
         const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
-        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${esc(`${pct(map(box))}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw`)}">${text}</div>`;
+        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${esc(`${pct(map(box))}${rotationCss(box)}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw`)}">${text}</div>`;
       } else if (n.name === 'pic') {
         const box = xfrmOf(n);
         const id = find(child(n, 'blipFill'), 'blip')?.attrs.embed;
@@ -1322,7 +1354,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
           pics.set(target.target, (pic = { cls: `im${pics.size}`, css: `.${`im${pics.size}`}{background-image:url(data:${type};base64,${data.toString('base64')})}` }));
         }
         const crop = cropCss(child(child(n, 'blipFill'), 'srcRect'));
-        h += `<div class="pic ${pic.cls}" style="${esc(`${pct(map(box))}${crop ? `;${crop}` : ''}`)}"></div>`;
+        h += `<div class="pic ${pic.cls}" style="${esc(`${pct(map(box))}${crop ? `;${crop}` : ''}${rotationCss(box)}`)}"></div>`;
       } else if (n.name === 'graphicFrame') {
         const box = xfrmOf(child(n, 'xfrm'));
         // A chart: its own part, drawn from the values it keeps (pptxchart.ts).
@@ -1357,7 +1389,9 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
           }
           t += '</tr>';
         }
-        h += `<div class="sh" style="${esc(pct(map(box)))}">${t}</table></div>`;
+        // The file's frame can be lower than its rows (PptxGenJS writes a fixed one); PowerPoint goes by the rows.
+        const rows = trs.reduce((sum, tr) => sum + Math.max(0, Number(tr.attrs.h) || 0), 0);
+        h += `<div class="sh tbl" style="${esc(pct(map({ ...box, h: Math.max(box.h, rows) })))}">${t}</table></div>`;
       } else if (n.name === 'grpSp') {
         const x = child(child(n, 'grpSpPr'), 'xfrm');
         const off = child(x, 'off');
@@ -1407,17 +1441,12 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
     if (kind === 'xlsx') html = xlsxPage(name, buf, shim);
     else if (kind === 'pptx') html = pptxPage(name, buf, shim);
     else if (kind === 'csv' || kind === 'tsv') {
-      // Without a mark, bytes that are not valid UTF-8 read as Windows-1252: Excel on Windows saves "CSV (Comma
-      // delimited)" in the system's code page, Windows-1252 in Western Europe and the Americas (ü, é and € one byte
-      // each). Decided once for the whole file; the preview never writes it back.
-      const encoding = buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le'
-        : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : isUtf8(buf) ? 'utf-8' : 'windows-1252';
-      // guessSep and delimitedPage already strip the mark.
-      const decoder = encoding === 'windows-1252' ? null : new TextDecoder(encoding, { ignoreBOM: true });
-      const decode = (bytes: Uint8Array) => decoder ? decoder.decode(bytes) : decodeWindows1252(bytes);
+      // The encoding rule of the to-do import (csvText): a byte order mark, else UTF-8, else Windows-1252 as Excel on
+      // Windows saves "CSV (Comma delimited)". The separator guess reads only ASCII (separators, quotes, line ends),
+      // which reads the same in all of them, so the sample may be decoded on its own.
       const sample = buf.subarray(0, 4096);
-      const sep = kind === 'tsv' ? '\t' : guessSep(decode(sample), sample.length < buf.length);
-      html = delimitedPage(name, decode(buf), sep, shim);
+      const sep = kind === 'tsv' ? '\t' : guessSep(csvText(sample), sample.length < buf.length);
+      html = delimitedPage(name, csvText(buf), sep, shim);
     } else html = legacyPage(name, shim);
   } catch (e) {
     html = failedPage(name, (e as Error).message || String(e), shim);
@@ -1445,6 +1474,10 @@ export function guessSep(head: string, truncated = false): string {
       return width > 1 && rows.every((row) => row.split(sep).length === width);
     });
     if (consistent.length === 1) return consistent[0]!;
+    // In a headerless semicolon/tab file with decimal commas (`1,50`), both `,` and the real separator give equal widths.
+    if (consistent.length > 1 && consistent.includes(',') && !/(?<!\d),|,(?!\d)/.test(line)) {
+      return consistent.find((sep) => sep !== ',')!;
+    }
   }
   return count(best) ? best : ',';
 }
