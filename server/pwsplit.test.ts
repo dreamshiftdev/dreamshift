@@ -209,3 +209,31 @@ test('move-many with newVault never deletes the destination vault after source i
   assert.equal(inDst, true, 'moved credential must be preserved in the new destination vault');
   assert.equal(stillInSrc, false, 'moved credential was removed from source vault');
 });
+
+test('moveItem removes the source item completely when moving, and keeps it when copying', () => {
+  const free = pw.createVault(P, { name: 'Move Free', level: 'free' });
+  const prot = pw.createVault(P, { name: 'Move Protected', level: 'approval' });
+  const moved = pw.putItem(P, free.slug, {
+    title: 'Bank',
+    urls: ['https://bank.example'],
+    username: 'alice',
+    password: ['bank', 'pw'].join('-'),
+  });
+  const copied = pw.putItem(P, free.slug, {
+    title: 'Keep',
+    urls: ['https://keep.example'],
+    username: 'alice',
+    password: ['keep', 'pw'].join('-'),
+  });
+
+  pw.moveItem(P, free.slug, moved.id, prot.slug);
+  const freeAfterMove = pw.storedVaults(P).find((v) => v.slug === free.slug)!;
+  assert.equal(freeAfterMove.items.some((i) => i.id === moved.id), false);
+  assert.throws(() => pw.revealItem(P, free.slug, moved.id), /No such item/);
+  assert.equal(pw.itemsOf(P, prot.slug).some((i) => i.title === 'Bank'), true);
+
+  pw.moveItem(P, free.slug, copied.id, prot.slug, true);
+  const freeAfterCopy = pw.storedVaults(P).find((v) => v.slug === free.slug)!;
+  assert.equal(freeAfterCopy.items.some((i) => i.id === copied.id), true);
+  assert.equal(pw.revealItem(P, free.slug, copied.id).password, 'keep-pw');
+});
