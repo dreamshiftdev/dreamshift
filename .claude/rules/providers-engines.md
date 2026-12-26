@@ -25,6 +25,8 @@ paths:
   - "server/agentloop-stream.test.ts"
   - "server/unsentloop.test.ts"
   - "server/loopunread.test.ts"
+  - "server/toolresult.ts"
+  - "server/toolresult.test.ts"
   - "web/vendors.ts"
   - "web/inuse.ts"
   - "server/modelready.ts"
@@ -63,6 +65,8 @@ The loop treats a clean SSE EOF without either a finish reason or `[DONE]` as an
 The loop's Write requires a string for `content` and Edit requires strings for `old_string` and `new_string` and a boolean for `replace_all` when present. An explicit empty string can clear a file or delete a match. Missing or mistyped values return a tool error before any write.
 
 The loop's Read, Write and Edit refuse a pipe, socket or device (`readSafe`, `notSpecial`): opening one can block the service (#7549).
+
+A connector's MCP result as text, for the own loop's model and the chat's tool rows: `toolResultText` in `server/toolresult.ts`; what each content type gives is in `docs/maintainers/agent-loop.md`. Tests `server/toolresult.test.ts`.
 
 The loop command runner checks for Stop before spawning (including after the first Grep probe). Bash and Grep treat a signal exit as a failed tool call and keep partial output. Tests in `server/agentloop.test.ts`. A restart before a loop turn wrote its session file (it waited for `loopWindow`) left the model without the person's message: after the start that message goes to the model, not the restart note (`unsentLoopMessage` in `server/runner.ts`; test in `server/unsentloop.test.ts`). A turn that fails or is stopped before the model answered keeps its message (with the ones it carried) for the next turn of any engine: it shows Queued (`Task.unread`) and comes out of the loop's session again (`takeBackMessage`), else the agent reads it twice, or after a Delete. One rule for both, `firstUnread` in `server/runner.ts` (the error in `settleTurn`, the Stop in `takeLeft`); an answer that comes in just as the person stops is dropped (`runLoop`), so it never writes the message back. At a limit the message stays in the session and is not sent again. Tests `server/loopunread.test.ts`.
 

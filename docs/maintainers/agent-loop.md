@@ -75,6 +75,10 @@ and its caps, so the UI hides what the engine cannot do.
   (`handleMcp`, `handleEngineMcp`), no HTTP. Function names `mcp__<server>__<tool>` (made valid and at most 64
   characters, `loopFunctionName`; two that come out the same get `_2`, `_3`). All connector tools while the total stays under 80, else only `connectors.call_tool`
   (lists and calls every tool). Dreamshift tool calls get no chat row (like Codex).
+- A connector's result as text (`server/toolresult.ts`): an embedded resource gives its URI and text (GitHub's
+  `get_file_contents` returns the file that way), a resource link its name, URI and type, binary data its URI and type,
+  audio only `[audio]`. A `data:` URI reads "inline data": its payload would crowd out the file's text.
+  A result without text gives its `structuredContent` as JSON (LikeC4 answers only there).
 - A failed tool (an error, invalid JSON arguments, an unknown tool) goes back to the model as `Error: …`; the turn goes
   on. Invalid JSON arguments stay in the session as `{}`: strict servers (vLLM, llama.cpp) parse them again with every
   later request. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort).
