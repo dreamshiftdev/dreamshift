@@ -58,6 +58,15 @@ new file mode 100644
   assert.equal(f[1].lines[0].kind, 'meta');
 });
 
+test('splitDiff keeps unquoted paths containing a space before b/', () => {
+  const diff = `diff --git a/release b/logo.png b/release b/logo.png
+Binary files a/release b/logo.png and b/release b/logo.png differ
+`;
+  const [file] = splitDiff(diff);
+  assert.equal(file.path, 'release b/logo.png');
+  assert.deepEqual(file.lines, [{ kind: 'meta', text: 'Binary file' }]);
+});
+
 test('splitDiff uses the same paths as git status for quoted names', () => {
   const diff = String.raw`diff --git "a/caf\303\251.txt" "b/caf\303\251.txt"
 --- "a/caf\303\251.txt"

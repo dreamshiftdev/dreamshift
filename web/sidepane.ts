@@ -66,7 +66,10 @@ export function splitDiff(diff: string): FileDiff[] {
   let inHunk = false;
   for (const line of diff.split('\n')) {
     if (line.startsWith('diff --git ')) {
-      const destination = / ("b\/(?:[^"\\]|\\.)*")$/.exec(line)?.[1] ?? / (b\/.+)$/.exec(line)?.[1];
+      // Git leaves spaces unquoted, so use the repeated path to find the separator when both sides name the same file.
+      const destination = / ("b\/(?:[^"\\]|\\.)*")$/.exec(line)?.[1]
+        ?? /^diff --git a\/(.+) (b\/\1)$/.exec(line)?.[2]
+        ?? / (b\/.+)$/.exec(line)?.[1];
       cur = { path: destination ? unquoteGitPath(destination).slice(2) : line.slice(11), adds: 0, dels: 0, lines: [] };
       files.push(cur);
       inHunk = false;
