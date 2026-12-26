@@ -702,6 +702,7 @@ export const ES_SERVER: Record<string, string> = {
   "Use a Gemini API key.": "Usa una clave de API de Gemini.",
   "Sign in with your Copilot plan.": "Inicia sesión con tu plan de Copilot.",
   "Sign in with your xAI account.": "Inicia sesión con tu cuenta de xAI.",
+  "Sign in with your Devin account.": "Inicia sesión con tu cuenta de Devin.",
   "Sign in with your Meta account.": "Inicia sesión con tu cuenta de Meta.",
   "Bring a key from OpenRouter or another provider.": "Trae una clave de OpenRouter u otro proveedor.",
   "{who}'s message waits for {owner}'s OK": "El mensaje de {who} espera el OK de {owner}",
