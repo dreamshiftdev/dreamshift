@@ -164,6 +164,7 @@ test('the style profile: the agent saves it, the person edits it, the note carri
   const conv = { id: 'x1', people: ['Ann'] };
   assert.match(inboxThreadNote('Alex', conv, fresh.find((x) => x.id === src.id)), /Sign-off: VG/);
   assert.match(inboxThreadNote('Alex', conv, fresh.find((x) => x.id === slack.id)), /Not studied yet/);
+  assert.match(inboxThreadNote('Alex', conv, fresh.find((x) => x.id === src.id)), /"replace": true/);
   assert.equal((await api('POST', `/api/inbox/sources/${src.id}/study`)).status, 200, 'study runs in a session of its own');
   const prompt = rules.styleStudyPrompt(src, 'Alex');
   for (const s of rules.STYLE_SECTIONS) assert.ok(prompt.includes(s));
