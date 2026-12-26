@@ -297,6 +297,76 @@ function oauthKey(item: Record<string, unknown> | null, name: string, url: strin
   return Object.keys(all).find((k) => k.split('|')[0] === name && norm(all[k].serverUrl) === norm(url)) ?? null;
 }
 
+type BufferedResponse = { body: ArrayBuffer; status: number; statusText: string; headers: [string, string][] };
+const toResponse = (r: BufferedResponse) => new Response(r.body.slice(0), { status: r.status, statusText: r.statusText, headers: r.headers });
+
+type RefreshSlot = {
+  inFlight: Map<string, Promise<BufferedResponse>>;
+  /** Buffered 200 responses for refresh tokens that were rotated away, so a caller that read the old token before saveTokens never replays it (issue #5671). */
+  rotated: Map<string, BufferedResponse>;
+};
+const refreshSlots = new Map<string, RefreshSlot>();
+function getRefreshSlot(connectorKey: string): RefreshSlot {
+  let slot = refreshSlots.get(connectorKey);
+  if (!slot) {
+    slot = { inFlight: new Map(), rotated: new Map() };
+    refreshSlots.set(connectorKey, slot);
+  }
+  return slot;
+}
+
+function refreshTokenFromBody(init?: RequestInit): string | null {
+  if ((init?.method ?? 'GET').toUpperCase() !== 'POST') return null;
+  const b = init?.body;
+  // The MCP SDK sends refresh requests as URLSearchParams (auth.js refreshAuthorization);
+  // never parse string bodies because JSON-RPC tool calls arrive as JSON strings.
+  if (!(b instanceof URLSearchParams)) return null;
+  if (b.get('grant_type') !== 'refresh_token') return null;
+  const rt = b.get('refresh_token');
+  return rt ? rt : null;
+}
+
+/** Coalesce concurrent OAuth refresh POSTs for the same connector and refresh token so rotating providers do not reject or revoke the login (RFC 9700 §4.14.2, issue #5671). */
+export function singleFlightRefreshFetch(name: string, url: string): typeof fetch {
+  const slot = getRefreshSlot(`${name}\0${url.replace(/\/+$/, '')}`);
+  return async (input, init) => {
+    const rt = refreshTokenFromBody(init);
+    if (!rt) return fetch(input, init);
+    const reqUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const key = `${reqUrl}\0${rt}`;
+    const prev = slot.rotated.get(key);
+    if (prev) return toResponse(prev);
+    let p = slot.inFlight.get(key);
+    if (!p) {
+      p = (async () => {
+        const res = await fetch(input, init);
+        const buffered: BufferedResponse = {
+          body: await res.arrayBuffer(),
+          status: res.status,
+          statusText: res.statusText,
+          headers: [...res.headers.entries()],
+        };
+        if (res.ok) {
+          try {
+            const parsed = JSON.parse(new TextDecoder().decode(buffered.body)) as { refresh_token?: unknown };
+            if (typeof parsed.refresh_token === 'string' && parsed.refresh_token && parsed.refresh_token !== rt) {
+              slot.rotated.set(key, buffered);
+              if (slot.rotated.size > 4) slot.rotated.delete(slot.rotated.keys().next().value!);
+            }
+          } catch {
+            // Non-JSON response: do not cache.
+          }
+        }
+        return buffered;
+      })().finally(() => {
+        slot.inFlight.delete(key);
+      });
+      slot.inFlight.set(key, p);
+    }
+    return toResponse(await p);
+  };
+}
+
 /** OAuth for an HTTP connector with this computer's Claude Code login (the Keychain on a Mac, ~/.claude/.credentials.json
  *  elsewhere: readLive). A refresh is written back, so Claude Code here keeps working. */
 export function keychainAuth(name: string, url: string): OAuthClientProvider {
@@ -447,7 +517,10 @@ async function openTransport(name: string, cfg: Cfg, cwd: string): Promise<Trans
     const hasAuth = Object.keys(headers).some((h) => h.toLowerCase() === 'authorization');
     // Multiplayer: the service's logins belong to nobody; never lend them to a session.
     const authProvider = hasAuth || isMultiplayer() ? undefined : keychainAuth(name, url.toString());
-    return type === 'sse' ? new SSEClientTransport(url, { requestInit: { headers }, authProvider }) : new StreamableHTTPClientTransport(url, { requestInit: { headers }, authProvider });
+    const fetchFn = authProvider ? singleFlightRefreshFetch(name, url.toString()) : undefined;
+    return type === 'sse'
+      ? new SSEClientTransport(url, { requestInit: { headers }, authProvider, ...(fetchFn ? { fetch: fetchFn } : {}) })
+      : new StreamableHTTPClientTransport(url, { requestInit: { headers }, authProvider, ...(fetchFn ? { fetch: fetchFn } : {}) });
   }
   throw new Error(`${name}: connector type "${type}" is not supported on another place`);
 }
