@@ -318,6 +318,7 @@ export function serverAccountReady(): boolean {
   if (!isServer()) return true;
   if (mp()) return registry().accounts.some((a) => regUsable(a) && !!tokenOf(a));
   const { accounts, state } = srv();
+  if (autoSwitchOn()) return accounts.some((a) => !isLimited(state, a.id) && !state.rejected[a.id]);
   const a = activeOf(accounts, state);
   return !!a && !isLimited(state, a.id) && !state.rejected[a.id];
 }
