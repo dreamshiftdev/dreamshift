@@ -172,6 +172,25 @@ test("linkify: Japanese and Chinese brackets, curly quotes and full-width colons
   assert.equal(zhParts.map((part) => part.text).join(""), zhText);
 });
 
+test("linkify: a trailing ellipsis, guillemets and plain-text bold stars end a bare URL", () => {
+  const links = (text: string) => linkify(text).filter((x) => x.href).map((x) => x.href);
+  for (const text of [
+    "Read https://example.com/docs… and reply",
+    "Lien : «https://exemple.fr/page»",
+    "Link: ‹https://example.ch/seite›",
+    "*https://example.com/docs*",
+  ]) {
+    const parts = linkify(text);
+    assert.equal(parts.map((part) => part.text).join(""), text, text);
+    const [href, ...more] = links(text);
+    assert.equal(more.length, 0, text);
+    assert.match(href ?? "", /\/(docs|page|seite)$/, text);
+  }
+  // Only at the end: a star or an ellipsis inside the path stays in the link.
+  assert.deepEqual(links("https://example.com/a*b/c"), ["https://example.com/a*b/c"]);
+  assert.deepEqual(links("https://example.com/a…b"), ["https://example.com/a…b"]);
+});
+
 test("linkify: an apostrophe inside an address stays in it, one around it does not", () => {
   const links = (text: string) => linkify(text).filter((x) => x.href).map((x) => x.href);
   assert.deepEqual(links("Write to sean.o'brien@example.com please"), ["mailto:sean.o'brien@example.com"]);
