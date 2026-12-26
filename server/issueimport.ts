@@ -483,7 +483,8 @@ function dayInZone(ms: number, tz?: string | null): string | null {
  *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns),
  *  as the day it is in `tz` (the person's zone, personZone; the service's own without one). */
 export function csvDate(s: string, dayFirst = false, tz?: string | null): string | null {
-  const v = s.trim();
+  // Notion writes a date with an end as "December 16, 2026 → December 18, 2026": the first day counts.
+  const v = s.split('→')[0].trim();
   if (/^\d{10}(?:\d{3})?$/.test(v)) {
     // ClickUp keeps a day without a time at 4:00 where the person set it: in UTC that is still the day before for
     // anyone more than 4 hours east, so a server reads the day in the person's zone (#4696).
