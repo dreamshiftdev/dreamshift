@@ -22,7 +22,7 @@ export type ItemSecrets = { username?: string; password?: string; otp?: string }
 export const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
 /** Whether a vault set up as `had` is the one named `name` again, not another whose name only gives the same id
  *  (every name in Cyrillic, Japanese, … gives "vault"). Pure. */
-export const sameVaultName = (had: string, name: string) => had.trim().toLowerCase() === name.trim().toLowerCase();
+export const sameVaultName = (had: string, name: string) => had.normalize('NFC').trim().toLowerCase() === name.normalize('NFC').trim().toLowerCase();
 
 const OP_BINS = ['/usr/local/bin/op', '/usr/bin/op', '/opt/homebrew/bin/op'];
 export const opBin = (): string | null => process.env.TASKDESK_OP_BIN || OP_BINS.find((b) => fs.existsSync(b)) || null;

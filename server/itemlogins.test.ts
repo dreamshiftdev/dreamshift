@@ -397,6 +397,7 @@ test('a vault whose name only gives the same id is another vault, not the same o
   assert.equal(slugOf('Личное'), slugOf('Работа'));
   assert.equal(sameVaultName('Личное', 'Работа'), false);
   assert.equal(sameVaultName('Privat', ' privat '), true);
+  assert.equal(sameVaultName('Личный', 'Личный'.normalize('NFD')), true);
 });
 
 // ---------- what is shown is what is signed (review of #367, 28.11.) ----------
@@ -524,6 +525,16 @@ test('two vaults of the same name in two 1Password accounts do not mix on the Ma
   assert.deepEqual(mac.changeable(), []);
   const r = await mac.makeChange(il.cleanChange({ op: 'delete', vault: 'privat', item: ids.tk }));
   assert.equal(r.ok, false);
+  restoreMac();
+});
+
+test('a vault whose name only gives another vault\'s id does not replace it on the Mac', async () => {
+  const saved = (title?: string) => fs.writeFileSync(process.env.TASKDESK_LOGINS_TOKENS!, JSON.stringify({ vaults: [{ name: 'Личное', account: 'my.1password.eu', role: 'item', title }] }));
+  saved();
+  await assert.rejects(mac.putToken({ name: 'Работа', account: 'my.1password.eu', token: `ops_${'Z'.repeat(60)}`, role: 'item' }), /"Личное" is set up here already with the same id/);
+  assert.equal(mac.setupClash({ name: 'Личное', account: 'my.1password.eu' }), null, 'the same vault again: a new token');
+  saved('Работа');
+  assert.equal(mac.setupClash({ name: 'Работа', account: 'my.1password.eu' }), null, 'renamed in 1Password since: the same vault');
   restoreMac();
 });
 
