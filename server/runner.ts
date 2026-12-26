@@ -1287,13 +1287,19 @@ export class Inbox implements AsyncIterable<SDKUserMessage> {
     }
     return out;
   }
+  // Concurrent prompts can be refused in any order, even after a step removed them from unread.
+  private readonly steerOrder = new WeakMap<Pushed, number>();
+  private nextSteer = 0;
   /** Takes out waiting messages for mid-turn steering while keeping them in `unread` until the engine consumes them. */
   takeForSteer(): Array<{ uuid: string; p: Pushed }> {
     const out: Array<{ uuid: string; p: Pushed }> = [];
     for (const m of this.items.splice(0)) {
       const uuid = (m as { uuid?: string }).uuid;
       const p = uuid ? this.unread.get(uuid) : undefined;
-      if (uuid && p) out.push({ uuid, p });
+      if (uuid && p) {
+        if (!this.steerOrder.has(p)) this.steerOrder.set(p, this.nextSteer++);
+        out.push({ uuid, p });
+      }
     }
     return out;
   }
@@ -1306,6 +1312,12 @@ export class Inbox implements AsyncIterable<SDKUserMessage> {
       return { type: 'user', message: { role: 'user', content: p.text }, parent_tool_use_id: null, uuid } as unknown as SDKUserMessage;
     });
     this.items.unshift(...back);
+    // Restore send order both for the next dispatch and for a Stop that takes unread before then.
+    const order = (uuid: string) => this.steerOrder.get(this.unread.get(uuid)!) ?? this.nextSteer;
+    this.items.sort((a, b) => order(a.uuid!) - order(b.uuid!));
+    const waiting = [...this.unread].sort(([a], [b]) => order(a) - order(b));
+    this.unread.clear();
+    for (const [uuid, p] of waiting) this.unread.set(uuid, p);
   }
   /** A message an earlier service gave the CLI and the CLI has not acknowledged yet (a reattach). */
   restore(uuid: string, p: Pushed) {
@@ -2602,8 +2614,13 @@ export function createSteerController(
     if (run.inbox.unread.delete(entry.uuid)) markTaken(taskId, entry.p);
   };
 
+  // A step is only an implicit acknowledgement. A later busy reply to that exact prompt overrides it.
+  const takenAtStep = new WeakSet<Pushed>();
   const ackAll = () => {
-    for (const entry of awaitingAck.splice(0)) ackEntry(entry);
+    for (const entry of awaitingAck.splice(0)) {
+      if (run.inbox.unread.has(entry.uuid)) takenAtStep.add(entry.p);
+      ackEntry(entry);
+    }
   };
 
   const ackOne = (id?: string) => {
@@ -2727,8 +2744,9 @@ export function createSteerController(
     retry(uuid: string, p: Pushed) {
       const idx = awaitingAck.findIndex((e) => e.uuid === uuid);
       if (idx >= 0) awaitingAck.splice(idx, 1);
-      if (!run.inbox.unread.has(uuid)) return; // the person deleted it meanwhile
-      refused = true;
+      if (run.abort.signal.aborted || run.parked || run.sendNow) return;
+      const afterStep = takenAtStep.delete(p);
+      if (!afterStep && !run.inbox.unread.has(uuid)) return; // the person deleted it meanwhile
       if (stopped || !turnReady) {
         // Between turns or at the end: the next prompt takes it, as a refused steer.
         run.inbox.unread.delete(uuid);
@@ -2737,6 +2755,10 @@ export function createSteerController(
         return;
       }
       run.inbox.putBack([{ uuid, p }]);
+      // ACP can read the refusal and the tool completion together. By the time the rejection runs the
+      // step has already ended. Let the other replies from this read settle, then retry the batch.
+      if (afterStep) queueMicrotask(() => schedule(true));
+      else refused = true;
     },
     ackOne,
     ackAll,
@@ -5421,7 +5443,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
                 req.then(
                   (sr) => {
                     inFlightSteered.delete(steeredId);
-                    steerer?.ackOne(uuid);
+                    // This prompt may already have been taken at a step. Never acknowledge a newer one in its place.
+                    if (run.inbox.unread.has(uuid)) steerer?.ackOne(uuid);
                     if (sr?.usage?.totalTokens && !run.parked) observeAntigravityTurn(task.owner, sr.usage.totalTokens, task.id, activeModel);
                   },
                   (err) => {
