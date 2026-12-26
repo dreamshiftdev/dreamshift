@@ -520,6 +520,10 @@ test('CSV import: "Inactive" does not count as active', () => {
   assert.deepEqual(['Inactive', 'Backlog (Inactive)', 'Active', 'sprint_active'].map(csvStatus), ['todo', 'backlog', 'progress', 'progress']);
 });
 
+test('CSV import: "Unblocked", "Non-active" and "Never started" do not land in Doing', () => {
+  assert.deepEqual(['Unblocked', 'Non-active', 'Never started', 'Blocked', 'Active', 'Started'].map(csvStatus), ['todo', 'todo', 'todo', 'progress', 'progress', 'progress']);
+});
+
 test('CSV import keeps the priority code when the description negates urgency', () => {
   const rows = parseCsv('Title,Priority\nRead later,P3 - Not urgent\nReview,Non-critical\nPolish,Non-blocker\nFix,Urgent\n');
   assert.deepEqual(fromCsv(rows, 'tasks.csv').items.map((i) => i.priority), [4, 0, 0, 1]);
