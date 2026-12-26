@@ -1628,6 +1628,8 @@ export function register(router: Router) {
           // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never
           // archives this one: the person may still want to go on here; Archive stays its own click.
           const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+          // A held click names its done card: a newer card since then makes the old approval stale.
+          if (typeof body.doneId === 'string' && done && body.doneId !== done.id) return json(res, 409, { error: 'The next steps changed since this was sent. Pick again.' });
           // The note picked along. From another task's agent it is labelled as that agent's note (like `reply`), never
           // the person's own words; and a note that starts with a command runs only for who may run one (commandRefused).
           const by = byOf(ctx, task.id);

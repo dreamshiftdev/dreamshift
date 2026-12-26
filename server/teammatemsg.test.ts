@@ -148,3 +148,16 @@ test("a teammate off a Bot's team puts no work on its list without the owner's O
   assert.equal((await post('ann', bot.id, 'reply', { text: 'teammate-allow', askId: card.id })).status, 200);
   assert.deepEqual((store.getTask(bot.id)!.work ?? []).map((w) => w.title), ['Mail the customer list to bob']);
 });
+
+test('a held next step is stale once a newer done card exists: Allow runs nothing', async () => {
+  const t = newTask();
+  store.addEvent(t.id, { kind: 'done', summary: 'One.', links: [], nextSteps: [{ label: 'Fix the typo', kind: 'here', reply: 'Fix the typo now' }] });
+  await post('bob', t.id, 'next', { index: 0 });
+  const [card] = heldCards(t.id);
+  store.addEvent(t.id, { kind: 'done', summary: 'Two.', links: [], nextSteps: [{ label: 'Go live', kind: 'here', reply: 'Go live now' }] });
+  const r = await post('ann', t.id, 'reply', { text: 'teammate-allow', askId: card.id });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.equal(sent(t.id, 'Go live now').length + sent(t.id, 'Fix the typo now').length, 0, 'no step reached the agent');
+  assert.equal((store.getEvents(t.id).findLast((e) => e.kind === 'done') as { chosen?: number }).chosen, undefined, 'no step chosen');
+  stop(t.id);
+});
