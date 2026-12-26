@@ -12,6 +12,11 @@ final class SMSCodeTests: XCTestCase {
             ("G-839201 is your Google verification code.", "839201"),
             ("Kontostand: 1250,00 EUR. Ihre smsTAN lautet 482913", "482913"),
             ("Shipping order #123456: your verification code is 998877", "998877"),
+            ("OTP for your transaction of INR 1500 at AMAZON is 482913. Do not share it.", "482913"),
+            ("Rs 1500 will be debited from A/c XX4321. OTP: 482913", "482913"),
+            ("Your one-time password for card ending 4321 is 482913", "482913"),
+            ("482913 is your OTP for Rs 1500. Not you? Call 18000000000", "482913"), // private-scan: allow fake number
+            ("Order 12345 is confirmed. Your code is 998877", "998877"),
             ("Ruf uns an unter +49 30 0000 0000", nil), // private-scan: allow fake number
             ("Betrag 1250,00 EUR wurde gebucht", nil),
             ("Hallo, wie geht's?", nil),

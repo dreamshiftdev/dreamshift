@@ -17,13 +17,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** The likeliest code in an SMS (ios SMSCode.extract, tested in SmsCodeTest with the same cases). */
 object SmsCode {
     private const val NUM = """(\d{3,4}[ -]\d{3,4}|\d{4,8})"""
-    private val key = Regex("""(?i)(?<!\p{L})(\p{L}*code|(?:sms|m|push|i|chip|photo)?tan|(?:e|m)?pin|passcode|kennwort|bestätigung\p{L}*|best\.-?code|verification|sicherheitscode|einmal\p{L}*)(?!\p{L})\D{0,40}?$NUM""")
+    private const val WORD = """(?<!\p{L})(otp|one[- ]time password|\p{L}*code|(?:sms|m|push|i|chip|photo)?tan|(?:e|m)?pin|passcode|kennwort|bestätigung\p{L}*|best\.-?code|verification|sicherheitscode|einmal\p{L}*)(?!\p{L})"""
+    /** "OTP for INR 1500 on card ending 4321 is 482913": the amount and the card's last digits are never the code. */
+    private val noCode = Regex("""(?i)(?<!\p{L})(?:(?:rs\.?|inr|usd|₹) ?\d[\d,.]*|(?:ending(?: in| with)?|[x*]{2,}) ?\d{3,4}(?!\d))""")
+    private val before = Regex("""(?i)(?<!\d)$NUM (?:is|as) (?:(?:the|your) (?:[\p{L}-]+ ){0,3}?)?$WORD""")
+    private val key = Regex("""(?i)$WORD\D{0,40}?$NUM""")
     private val alone = Regex("""(?<![\d.,:/+€$])(?<!\d[ -])$NUM(?![\d.,:/€$%])(?![ -]\d)""")
 
     /** Digits (4–8, also "123 456" / "123-456") right after a word like Code, TAN or Bestätigung; else the first such
-     *  number that is no date, amount or phone number. */
+     *  number that is no date, amount or phone number. "482913 is your OTP" names its code before the word, so that
+     *  comes first: the number after it is often a helpline. */
     fun extract(text: String): String? {
-        val t = text.replace(' ', ' ')
+        val t = text.replace(' ', ' ').replace(noCode, "#")
+        before.find(t)?.let { m -> return clean(m.groupValues[1]) }
         key.find(t)?.let { m -> return clean(m.groupValues[2]) }
         for (m in alone.findAll(t)) {
             val c = clean(m.groupValues[1])

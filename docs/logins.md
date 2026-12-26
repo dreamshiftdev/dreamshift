@@ -1005,6 +1005,6 @@ Some sites send a code by SMS (bank TANs, smsTAN sign-ins). iOS lets no app read
    gone with it (memory only).
 
 The automation (once per iPhone): Shortcuts › Automation › + › Message › Message Contains "Code" (one more each for
-"TAN" and "Bestätigung") › Run Immediately › action "Keep SMS Code for Dreamshift" with Message = Shortcut Input ›
+"OTP", "TAN" and "Bestätigung") › Run Immediately › action "Keep SMS Code for Dreamshift" with Message = Shortcut Input ›
 Content and Sender = Shortcut Input › Sender. The intent keeps only the code and the sender, 10 minutes, in this
 device's Keychain (`SMSInbox`), and posts a local notification when an agent waits for a code. It sends nothing.
