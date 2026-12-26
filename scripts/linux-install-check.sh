@@ -156,7 +156,8 @@ fi
 if [ "$DEB" = 1 ]; then
   deb="$(cd "$A" && pwd)/taskdesk_$DEBARCH.deb"
   [ -f "$deb" ] || fail "no $deb"
-  sudo apt-get install -y -qq "$deb" >/dev/null
+  # apt runs dpkg on a pseudo terminal, so dpkg's own error lines are on stdout: keep them for a failed install.
+  sudo apt-get install -y -qq "$deb" >"$WORK/apt.log" 2>&1 || { cat "$WORK/apt.log" >&2; fail "the .deb did not install"; }
   [ -x /usr/bin/dreamshift-desktop ] || fail "no /usr/bin/dreamshift-desktop"
   if [ "$(date -u +%Y%m%d)" -le 20270331 ]; then [ -x /usr/bin/taskdesk-desktop ] || fail "no /usr/bin/taskdesk-desktop (old name)"; fi
   [ "$(stat -c %a /opt/Dreamshift/chrome-sandbox)" = 4755 ] || fail "chrome-sandbox is $(stat -c %a /opt/Dreamshift/chrome-sandbox)"
