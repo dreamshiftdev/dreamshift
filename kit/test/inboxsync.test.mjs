@@ -1557,3 +1557,14 @@ test('HTML mail keeps an amount separate from the paragraph that follows it', ()
     assert.ok(s.forwardBlock({ payload }).endsWith('\n\n' + text))
   }
 })
+
+for (const list of ['ul', 'ol']) {
+  test(`HTML mail starts the first ${list} item on a new line after text`, () => {
+    const html = `<li>Seats: 12<${list}><li>3 assigned</li></${list}></li>`
+    const mail = body => ({ mimeType: 'text/html', body: { data: enc(body) } })
+    const text = 'Seats: 12\n3 assigned'
+    assert.equal(s.bodyOf(mail(html)), text)
+    assert.ok(s.forwardBlock({ payload: mail(html) }).endsWith('\n\n' + text))
+    assert.equal(s.bodyOf(mail(`Seats: 12<${list}><li>3 assigned</li></${list}>`)), text)
+  })
+}
