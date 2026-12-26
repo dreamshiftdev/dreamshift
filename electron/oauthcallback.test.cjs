@@ -1,7 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
-const { listen, resultPage, stateOf } = require('./oauthcallback.cjs');
+const path = require('node:path');
+const { runInNewContext } = require('node:vm');
+const oauthListen = require('./oauthcallback.cjs');
+const { listen, resultPage, stateOf } = oauthListen;
 
 function get(port, path, host = `127.0.0.1:${port}`) {
   return new Promise((resolve, reject) => {
@@ -119,5 +123,46 @@ test('custom loopback host=localhost and path=/callback accepts localhost and 12
     await assert.rejects(listen({ connector: 'codex', path: '/auth/callback', host: 'localhost', port: hold.port, exactPort: true, finish: async () => ({ ok: true }) }));
   } finally {
     hold.close();
+  }
+});
+
+test('one-click provider sign-in: the handlers of main.cjs take a sign-in from start to finish, for our own page only', async () => {
+  // The real handlers and their sender check, without launching Electron.
+  const main = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const code = [/^function sameOrigin\([\s\S]*?^}/m, /^function fromOurPage\([\s\S]*?^}/m, /^const LOOPBACK_PROVIDERS = [\s\S]*?^ipcMain\.handle\('loopback-oauth:cancel'[\s\S]*?^}\);/m].map((re) => {
+    const found = main.match(re);
+    assert.ok(found, `main.cjs has ${re}`);
+    return found[0];
+  });
+  const ORIGIN = 'http://127.0.0.1:5270';
+  const handlers = {};
+  const call = (name, e, ...args) => handlers[`loopback-oauth:${name}`](e, ...args);
+  const handed = [];
+  const page = {
+    isDestroyed: () => false,
+    getURL: () => `${ORIGIN}/`,
+    // The page finishes the sign-in on the server, then answers.
+    send: (_channel, { reqId, provider, url }) => {
+      handed.push({ provider, url });
+      call('reply', ours, reqId, { ok: true });
+    },
+  };
+  const ours = { sender: page, senderFrame: { url: `${ORIGIN}/`, parent: null } };
+  const foreign = { sender: page, senderFrame: { url: 'https://evil.example.com/', parent: null } };
+  const win = { webContents: page, isDestroyed: () => false, isMinimized: () => false, show: () => {} };
+  runInNewContext(code.join('\n'), { ORIGIN, URL, win, oauthListen, setTimeout, clearTimeout, ipcMain: { handle: (name, fn) => (handlers[name] = fn) } });
+
+  for (const name of ['start', 'expect', 'reply', 'cancel']) await assert.rejects(async () => call(name, foreign), /not allowed/, name);
+
+  try {
+    const { redirect } = await call('start', ours, 'claude');
+    assert.equal(await call('expect', ours, 'https://auth.example.com/authorize?state=s1'), true);
+    const { port } = new URL(redirect);
+    const answer = await get(port, '/callback?code=abc&state=s1', `localhost:${port}`);
+    assert.equal(answer.status, 200);
+    assert.match(answer.body, /Signed in to Claude/);
+    assert.deepEqual(handed, [{ provider: 'claude', url: `${redirect}?code=abc&state=s1` }]);
+  } finally {
+    await call('cancel', ours);
   }
 });
