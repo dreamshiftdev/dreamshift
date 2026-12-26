@@ -137,6 +137,9 @@ export type Task = {
   /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
    *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
   ownerFrom?: { person: string; cwd: string } | null;
+  /** Multiplayer: who owned it before a handover, each until when (handover.ts, the last 20): what their agent wrote
+   *  then stays theirs (routes/media.ts), never the new owner's. */
+  pastOwners?: { person: string; until: number }[];
   /** Claude Code could not resume the session: the next turn starts a new one with a handover (runner.ts). */
   lostSession?: boolean | null;
   /** A session the person ran outside Dreamshift and brought in (sessionimport.ts): its engine, its id there and the

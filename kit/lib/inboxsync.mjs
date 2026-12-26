@@ -411,13 +411,17 @@ function syncedRecipients(value) {
   return kept
 }
 
+/** A Gmail message the person sent: Gmail's SENT label decides (a From line with their address is easy to fake). Only a
+ *  message without labels at all falls back to its From. */
+export const sentByMe = (m, me) => (Array.isArray(m.labelIds) ? m.labelIds.includes('SENT') : parseAddress(header(m.payload, 'From')).email === me)
+
 /** One Gmail thread (threads.get, format full) → the Inbox's thread, or null when it is not for the Inbox. */
 export function gmailThread(th, me, { any = false } = {}) {
   const msgs = sentOf(th)
   if (!msgs.length) return null
   // `any`: a thread the person opened from a search of the whole mailbox (fetchThread), also when it is not in the inbox.
   if (!any && !msgs.some(m => (m.labelIds ?? []).includes('INBOX'))) return null
-  const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
+  const mine = m => sentByMe(m, me)
   // The Inbox mirrors the Gmail inbox: also a thread the person wrote last (`mine`: it waits on the others), and the
   // Promotions and Social tabs (automatic mail, sorted like any other).
   const others = [...msgs].reverse().find(m => !mine(m))
@@ -1075,7 +1079,7 @@ export function pickMessage(th, me, msg, mode) {
     if (picked) return picked
     if (mode === 'forward') throw new Error('The message you chose to forward is no longer in this conversation.')
   }
-  const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
+  const mine = m => sentByMe(m, me)
   return [...msgs].reverse().find(m => !mine(m)) || msgs.at(-1)
 }
 

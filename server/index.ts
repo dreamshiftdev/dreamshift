@@ -67,7 +67,7 @@ import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } 
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
-import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, sendShareNotFound, shareOriginUrl } from './meshshare.ts';
+import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, endShareConnections, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, sendShareNotFound, shareOriginUrl } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
@@ -325,7 +325,7 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Forbidden');
       return;
     }
-    proxyShare(req, res, share, url.pathname, url.search, { prefix: false, multi: isMultiplayer() });
+    proxyShare(req, res, share, url.pathname, url.search, { prefix: false, multi: isMultiplayer(), person: ctx.person });
     return;
   }
   if (url.pathname.startsWith(MAIL_IMG)) {
@@ -387,7 +387,7 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(302, { location: `${isolated}${parsed.rest}${url.search}`, 'cache-control': 'no-store' }).end();
       return;
     }
-    proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer() });
+    proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer(), person: ctx.person });
     return;
   }
   if (isLocalBrowserPath(url.pathname)) {
@@ -568,6 +568,8 @@ onPersonRemoved((id) => {
   // would leave them open.
   for (const s of personSockets.get(id) ?? []) s.destroy();
   personSockets.delete(id);
+  // Their open streams through shared app links (a plain HTTP response, not an upgrade) end as well.
+  endShareConnections({ person: id });
   killPersonTerminals(id);
   dropInvited(id);
 });
@@ -714,7 +716,7 @@ function upgradeAs(ctx: Ctx, req: http.IncomingMessage, socket: import('node:str
       socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
       return;
     }
-    proxyShareUpgrade(req, socket, head, share, { multi: isMultiplayer() });
+    proxyShareUpgrade(req, socket, head, share, { multi: isMultiplayer(), person: ctx.person });
     return;
   }
   const origin = req.headers.origin ?? '';

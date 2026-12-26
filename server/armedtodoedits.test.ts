@@ -65,3 +65,16 @@ test("a teammate's edit of an armed to-do takes off the agent start, also throug
   assert.equal(now.agentWhenReady, undefined);
   assert.match(now.activity.at(-1).text, /no longer starts on its own/);
 });
+
+test("a teammate's unknown group on a card to-do is refused without the owner's group names", async () => {
+  await as('ann', 'POST', '/api/issues/groups', { name: 'Secret plans', shared: false });
+  const post = (who: string) => req({ socketPath: svc.sock }, 'POST', '/api/tasks/annt/todo', { 'x-forwarded-host': 'localhost', 'x-taskdesk': '1', 'Tailscale-User-Login': `${who}@taskdesk.invalid` }, { index: 0, group: 'Nope' });
+  const bob = await post('bob');
+  assert.equal(bob.status, 400);
+  assert.match(bob.body, /No group \\"Nope\\"/);
+  assert.doesNotMatch(bob.body, /Secret plans/);
+  // Ann's own edit still names her groups.
+  const ann = await post('ann');
+  assert.equal(ann.status, 400);
+  assert.match(ann.body, /Secret plans/);
+});

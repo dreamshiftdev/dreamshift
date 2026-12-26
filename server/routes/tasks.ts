@@ -1728,7 +1728,8 @@ export function register(router: Router) {
           let fields: Record<string, unknown> = {};
           if (edit) {
             try {
-              fields = cardTodoFields(task.owner ?? null, done.todos[index], body);
+              // A teammate's edit: an unknown group is refused without listing the owner's groups.
+              fields = cardTodoFields(task.owner ?? null, done.todos[index], body, { names: ctx.person === (task.owner ?? null) });
             } catch (e) {
               return json(res, 400, { error: (e as Error).message });
             }

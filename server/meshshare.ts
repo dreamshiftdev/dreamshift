@@ -385,12 +385,37 @@ export function sendShareNotFound(req: http.IncomingMessage, res: http.ServerRes
   res.writeHead(404, { ...base, 'content-type': 'text/plain; charset=utf-8' }).end('Share link not found.');
 }
 
+/**
+ * The open proxied connections of each share (an event stream, a long download, a WebSocket) with the person each
+ * is for: deleting or pausing a share, or removing a person from the server, ends them too. The checks run when a
+ * request starts, so without this an open stream would keep flowing.
+ */
+const live = new Map<string, Set<{ person: string | null; end: () => void }>>();
+function track(id: string, person: string | null, end: () => void): () => void {
+  let set = live.get(id);
+  if (!set) live.set(id, (set = new Set()));
+  const c = { person, end };
+  set.add(c);
+  return () => {
+    set.delete(c);
+    if (!set.size && live.get(id) === set) live.delete(id);
+  };
+}
+/** Ends the open connections of one share (`id`) or of one person on every share (`person`). */
+export function endShareConnections(o: { id?: string; person?: string }) {
+  for (const [id, set] of live) {
+    if (o.id !== undefined && id !== o.id) continue;
+    for (const c of [...set]) if (o.person === undefined || c.person === o.person) c.end();
+  }
+}
+
 export function deleteShare(id: string, person: string | null | undefined, multi: boolean, admin = false): 'deleted' | 'forbidden' | 'not_found' {
   const list = load();
   const found = list.find((s) => s.id === id);
   if (!found) return 'not_found';
   if (!canManageShare(found, person, multi, admin)) return 'forbidden';
   save(list.filter((s) => s.id !== id));
+  endShareConnections({ id });
   return 'deleted';
 }
 
@@ -473,7 +498,7 @@ export function proxyShare(
   share: MeshShare,
   rest: string,
   search = '',
-  opts: { prefix?: boolean; sandbox?: boolean; multi?: boolean } = {},
+  opts: { prefix?: boolean; sandbox?: boolean; multi?: boolean; person?: string | null } = {},
 ) {
   if (share.paused) {
     res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-taskdesk-share-error': 'not_listening' }).end(`Nothing is listening on port ${share.port}.`);
@@ -528,6 +553,11 @@ export function proxyShare(
       upRes.pipe(res);
     },
   );
+  const untrack = track(share.id, opts.person ?? null, () => {
+    up.destroy();
+    if (!res.destroyed) res.destroy();
+  });
+  res.on('close', untrack);
   req.on('error', () => {
     up.destroy();
     if (!res.destroyed) res.destroy();
@@ -562,7 +592,7 @@ export function proxyShareUpgrade(
   socket: import('node:stream').Duplex,
   head: Buffer,
   share: MeshShare,
-  opts: { multi?: boolean } = {},
+  opts: { multi?: boolean; person?: string | null } = {},
 ) {
   if (share.paused) {
     socket.end('HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
@@ -594,8 +624,15 @@ export function proxyShareUpgrade(
   up.on('error', () => {
     if (!socket.destroyed) socket.end('HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
   });
+  const untrack = track(share.id, opts.person ?? null, () => {
+    up.destroy();
+    socket.destroy();
+  });
   socket.on('error', () => up.destroy());
-  socket.on('close', () => up.destroy());
+  socket.on('close', () => {
+    up.destroy();
+    untrack();
+  });
   up.on('close', () => socket.destroy());
 }
 
@@ -616,5 +653,5 @@ export function servePhoneShare(req: http.IncomingMessage, res: http.ServerRespo
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Forbidden');
     return;
   }
-  proxyShare(req, res, share, parsed.rest, url.search, { prefix: false, multi });
+  proxyShare(req, res, share, parsed.rest, url.search, { prefix: false, multi, person });
 }

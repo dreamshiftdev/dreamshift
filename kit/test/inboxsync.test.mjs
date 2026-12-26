@@ -196,6 +196,17 @@ test('gmailThread: encoded-word senders and subjects read as text', () => {
   assert.equal(t.messages[0].addr, 'j@example.com')
 })
 
+test('gmailThread: only Gmail\'s SENT label makes a mail the person\'s own, not a From line with their address', () => {
+  const real = msg('m1', 'Ann <ann@example.com>', 'Can you send the numbers?')
+  const fake = msg('m2', 'Me <me@example.com>', 'Done, thanks!')
+  const t = s.gmailThread({ id: 't-from', messages: [real, fake] }, 'me@example.com')
+  assert.deepEqual(t.messages.map(m => m.fromMe), [false, false])
+  assert.equal(s.pickMessage({ messages: [real, fake] }, 'me@example.com').id, 'm2')
+  const sent = msg('m3', 'Me <me@example.com>', 'Here they are.', ['SENT'])
+  assert.deepEqual(s.gmailThread({ id: 't-sent', messages: [real, sent] }, 'me@example.com').messages.map(m => m.fromMe), [false, true])
+  assert.equal(s.pickMessage({ messages: [real, sent] }, 'me@example.com').id, 'm1')
+})
+
 test('gmailThread: the Cc header is kept next to To, and left out when the mail has none', () => {
   const mail = (id, extra) => ({
     id,

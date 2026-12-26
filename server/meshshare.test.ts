@@ -17,6 +17,7 @@ const {
   createShare,
   deleteShare,
   devShareId,
+  endShareConnections,
   forwardHeaders,
   getShare,
   listShares,
@@ -395,6 +396,50 @@ test('proxyShare: an upstream that breaks after the header breaks the response, 
     await assert.rejects(res.text());
   } finally {
     front.close();
+    upstream.close();
+  }
+});
+
+test('an open stream through a share ends when the share is deleted or its person is removed', async () => {
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: hello\n\n');
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const front = http.createServer((req, res) => proxyShare(req, res, getShare(req.headers['x-share'] as string)!, '/', '', { prefix: false, person: req.headers['x-person'] as string }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  // Opens a stream and waits for its first event; `ended` resolves once the stream ends.
+  const open = (share: string, person: string) =>
+    new Promise<{ ended: Promise<void> }>((ready) =>
+      http.get({ host: '127.0.0.1', port: (front.address() as { port: number }).port, headers: { 'x-share': share, 'x-person': person } }, (res) => {
+        const ended = new Promise<void>((done) => res.on('close', done));
+        res.on('error', () => {});
+        res.once('data', () => ready({ ended }));
+      }),
+    );
+  try {
+    // Two shares of the same port need two owners (one person's second share of a port is the same share).
+    const a = createShare({ port, label: 'A', owner: 'alice', people: ['bob'] });
+    const b = createShare({ port, label: 'B', owner: 'carol', people: ['alice', 'bob'] });
+    assert.notEqual(a.id, b.id);
+    const aliceOnA = (await open(a.id, 'alice')).ended;
+    const bobOnB = (await open(b.id, 'bob')).ended;
+    const aliceOnB = (await open(b.id, 'alice')).ended;
+    let aliceOnBEnded = false;
+    void aliceOnB.then(() => (aliceOnBEnded = true));
+    assert.equal(deleteShare(a.id, 'alice', true), 'deleted');
+    await aliceOnA;
+    endShareConnections({ person: 'bob' });
+    await bobOnB;
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(aliceOnBEnded, false, 'another person on a share that stays keeps their stream');
+    endShareConnections({ id: b.id });
+    await aliceOnB;
+  } finally {
+    front.closeAllConnections();
+    front.close();
+    upstream.closeAllConnections();
     upstream.close();
   }
 });
