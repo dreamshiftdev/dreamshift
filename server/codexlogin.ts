@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import readline from 'node:readline';
 import { personHome } from './authz.ts';
-import { cleanEnv } from './env.ts';
+import { cleanEnv, codexTelemetryArgs } from './env.ts';
 import { getPerson } from './people.ts';
 import { type Provider, accountOf, codexAccountEnv, codexBin, codexCli, perPerson } from './providers.ts';
 import { runAs, stopRunAs } from './runas.ts';
@@ -243,7 +243,7 @@ function finish(f: Flow, state: 'done' | 'failed' | 'cancelled', message: string
 
 function defaultSpawn(p: Provider, person: string | null): SpawnChild {
   const account = accountOf(p);
-  const args = ['app-server', '-c', 'mcp_servers={}', '--listen', 'stdio://'];
+  const args = ['app-server', '-c', 'mcp_servers={}', ...codexTelemetryArgs(), '--listen', 'stdio://'];
   if (perPerson()) {
     const who = person ? getPerson(person) : undefined;
     if (!who) throw new Error('No person to run as.');

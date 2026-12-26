@@ -95,7 +95,7 @@ import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
 import { NO_MODEL_TEXT, loginFailure } from './loginfail.ts';
 import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
-import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
+import { CHAT_WINDOW, CODEX_TELEMETRY_OFF, FULL_WINDOW, cleanEnv, codexTelemetryArgs, compactEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
@@ -3556,7 +3556,9 @@ function codexBrokered(task: Task, provider: Provider, selected: CodexAccount): 
  *  config. The SDK's turns (codexClient) and the app-server's (codexturn.ts) start it the same way. On a shared server
  *  the CLI runs as the task's owner in the unit `unit` (codexas.ts through the run-as wrapper), with the selected key or
  *  ChatGPT sign-in; elsewhere as this user. */
-function codexLaunch(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false, selected = codexAccount(task, p), broker?: { path: string; token: string }) {
+function codexLaunch(task: Task, p: Provider, config: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false, selected = codexAccount(task, p), broker?: { path: string; token: string }) {
+  // Codex's analytics, feedback and metrics export are off for every turn (env.ts CODEX_TELEMETRY_OFF).
+  const extra: Record<string, unknown> = { ...CODEX_TELEMETRY_OFF, ...config };
   // The target may have changed while a turn or a one-shot was preparing its prompt.
   if (blocksReloginProvider(task, p)) throw new Error(`${p.name} is being repaired by this re-login chat. The chat needs another provider.`);
   const { owner, key, sharedFrom, account } = selected;
@@ -3905,7 +3907,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     // One state per app-server process (sessionstate.ts): `turn/started`, `turn/completed`, its requests, a refused steer.
     run.session = new SessionState();
     const as = viaAppServer
-      ? appServerThread(() => spawn(asLaunch.bin!, ['app-server', '--listen', 'stdio://'], { env: asLaunch.env, stdio: ['pipe', 'pipe', 'pipe'] }), {
+      ? appServerThread(() => spawn(asLaunch.bin!, ['app-server', '--listen', 'stdio://'] /* telemetry: off in the thread config (codexLaunch) */, { env: asLaunch.env, stdio: ['pipe', 'pipe', 'pipe'] }), {
           ...(brokered ? { auth: brokered.auth } : {}),
           threadId: task.sessionId,
           model: task.model || undefined,
@@ -4033,7 +4035,7 @@ async function codexAppServer(task: Task, provider: Provider, operation = 'conte
     if (brokered) selected = brokered.selected;
     else if (!isRemote(where) && !isMacPlace(where)) await freshBeforeCopy(provider, selected.sharedFrom);
   }
-  const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
+  const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}', ...codexTelemetryArgs()];
   if (provider.baseUrl) args.push('-c', `openai_base_url=${JSON.stringify(provider.baseUrl)}`);
   if (task.model) args.push('-c', `model=${JSON.stringify(task.model)}`);
   return codexProcess(task, provider, args, operation, selected);
@@ -6916,7 +6918,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
     const brokerLaunch = brokered ? codexLaunch(task, p, config, unit, false, brokered.selected) : null;
     let execUnit = unit;
     if (brokered && brokerLaunch?.bin) {
-      const as = appServerThread(() => spawn(brokerLaunch.bin!, ['app-server', '--listen', 'stdio://'], { env: brokerLaunch.env, stdio: ['pipe', 'pipe', 'pipe'] }), {
+      const as = appServerThread(() => spawn(brokerLaunch.bin!, ['app-server', '--listen', 'stdio://'] /* telemetry: off in the thread config (codexLaunch) */, { env: brokerLaunch.env, stdio: ['pipe', 'pipe', 'pipe'] }), {
         auth: brokered.auth,
         model,
         cwd: task.cwd,

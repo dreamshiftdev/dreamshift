@@ -16,7 +16,7 @@ import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_pro
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
 import { getSettings } from './settings.ts';
-import { cleanEnv } from './env.ts';
+import { cleanEnv, codexTelemetryArgs } from './env.ts';
 import { STATUS_OUT_CAP, capOutput } from './capout.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
@@ -977,7 +977,7 @@ function codexRequests(bin: string, person: string | null | undefined, methods: 
     let buf = '';
     let child: ChildProcess;
     try {
-      child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person, account);
+      child = codexSpawn(bin, ['app-server', ...codexTelemetryArgs(), '--listen', 'stdio://'], person, account);
     } catch {
       return resolve(results);
     }

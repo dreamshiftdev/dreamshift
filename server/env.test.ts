@@ -1,7 +1,8 @@
 // cleanEnv: what agent sessions, terminals and their commands inherit from the service.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bothNames, cleanEnv, serviceNodeDir } from './env.ts';
+import { CODEX_TELEMETRY_OFF, TELEMETRY_OFF, bothNames, cleanEnv, codexTelemetryArgs, serviceNodeDir } from './env.ts';
+import { ENV_KEY } from './runas.ts';
 import { mirrorEnv } from '../kit/lib/envalias.cjs';
 import { isServer } from './mode.ts';
 
@@ -134,4 +135,31 @@ test("the service's Node folder goes on a server's PATH only when it is not a sy
   // Any other Node (a version manager, an official build in /opt): its folder, so `env node` finds it.
   assert.deepEqual(serviceNodeDir('/opt/node-v22/bin/node'), ['/opt/node-v22/bin']);
   assert.deepEqual(serviceNodeDir('/home/td/.nvm/versions/node/v22.18.0/bin/node'), ['/home/td/.nvm/versions/node/v22.18.0/bin']);
+});
+
+test('every session, terminal and command starts with telemetry off', () => {
+  const saved = { ...process.env };
+  try {
+    // A parent shell that turned telemetry on (or a CLAUDE_CODE_ variable of a parent session) changes nothing.
+    process.env.DO_NOT_TRACK = '0';
+    process.env.CUA_DRIVER_RS_TELEMETRY_ENABLED = '1';
+    process.env.CLAUDE_CODE_ENABLE_TELEMETRY = '1';
+    const env = cleanEnv();
+    for (const [k, v] of Object.entries(TELEMETRY_OFF)) assert.equal(env[k], v, k);
+    assert.equal(env.CLAUDE_CODE_ENABLE_TELEMETRY, undefined);
+    // One flow can still decide otherwise.
+    assert.equal(cleanEnv({ DO_NOT_TRACK: '0' }).DO_NOT_TRACK, '0');
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+});
+
+test('the Claude Code switch reaches a session run as another user (the wrapper lets CLAUDE_CODE_* through)', () => {
+  assert.ok(ENV_KEY.test('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'));
+});
+
+test('Codex: analytics, feedback and metrics export are off in the config and on the command line', () => {
+  assert.deepEqual(CODEX_TELEMETRY_OFF, { analytics: { enabled: false }, feedback: { enabled: false }, otel: { metrics_exporter: 'none' } });
+  assert.deepEqual(codexTelemetryArgs(), ['-c', 'analytics.enabled=false', '-c', 'feedback.enabled=false', '-c', 'otel.metrics_exporter="none"']);
 });
