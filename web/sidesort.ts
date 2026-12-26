@@ -106,6 +106,11 @@ export function removeFolder(sidebar: Sidebar, name: string): Sidebar {
   return { ...sidebar, projects: sidebar.projects.filter((p) => p.id !== project.id), taskProjects };
 }
 
+/** Empty projects show on the Active list (not while searching), so a project just made there has its heading. */
+export function emptyProjectsShown(listTab: string, searching: boolean): boolean {
+  return listTab === 'input' && !searching;
+}
+
 /** Keeps headers for collapsed projects and optionally shows empty projects in their saved order. */
 export function sidebarEntries<T>(
   rows: { t: T; head: string | null }[],
