@@ -144,13 +144,17 @@ export function saveSession(file: string, s: Session) {
   fs.renameSync(tmp, file);
 }
 
-/** Takes the turn's message back out of the saved session when no model answered it (it is still the last one): it
- *  waits for the next turn, which puts it in again. A session that held nothing else goes. */
-export function takeBackMessage(file: string, message: string) {
+/** Remove only the exact unanswered batch at the end of the saved session. The next turn puts it back,
+ *  minus any messages the person cancelled. */
+export function takeBackMessages(file: string, messages: string[]) {
   const s = loadSession(file, '');
-  const last = s.messages.at(-1);
-  if (last?.role !== 'user' || last.content !== message) return;
-  s.messages.pop();
+  const start = s.messages.length - messages.length;
+  if (!messages.length || start < 0) return;
+  for (const [i, text] of messages.entries()) {
+    const m = s.messages[start + i];
+    if (m.role !== 'user' || m.content !== text) return;
+  }
+  s.messages.length = start;
   if (s.messages.length) saveSession(file, s);
   else fs.rmSync(file, { force: true });
 }
@@ -840,7 +844,7 @@ function asText(messages: Msg[], max: number): string {
  * Replaces the older part of the session with a summary. The current turn (from its last person message on) stays,
  * unless it alone is the bulk: then everything is summarized and the agent is told to go on. Returns the sizes.
  */
-export async function compactSession(o: LoopOptions, s: Session, instructions = ''): Promise<{ before: number; after: number; summary: string } | null> {
+export async function compactSession(o: LoopOptions, s: Session, instructions = '', pending = 0): Promise<{ before: number; after: number; summary: string } | null> {
   if (s.messages.length < 2) return null;
   // The sizes the chat shows: the whole context, the system prompt (and tools, roughly) included.
   const fixed = Math.ceil(o.system.length / 4) + 2000;
@@ -851,7 +855,9 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
     break;
   }
   const window = o.contextWindow ?? DEFAULT_WINDOW;
-  const keepTail = last > 0 && estimate(s.messages.slice(last)) < window * 0.3;
+  // Keep all unanswered follow-ups out of the summary. If the next call fails, each must still be removable.
+  if (pending) last = s.messages.length - pending;
+  const keepTail = last > 0 && (pending > 0 || estimate(s.messages.slice(last)) < window * 0.3);
   const head = keepTail ? s.messages.slice(0, last) : s.messages;
   const tail = keepTail ? s.messages.slice(last) : [];
   const text = asText(head, Math.floor(window * 0.5 * 4));
@@ -920,6 +926,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   let used = startSize(s, fixed);
   // The messages' size right after the last compaction: the next one only when they grew a tenth of the window since.
   let compactedAt = -Infinity;
+  let pending = 0;
   let lastText = '';
   const max = o.maxSteps ?? 150;
   const turn = Date.now().toString(36);
@@ -929,7 +936,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
     // tools alone are no reason; a summary would not make them smaller), at most once per step.
     const messages = Math.max(0, used - fixed);
     if (used > limit && messages > window * 0.2 && messages > compactedAt + window * 0.1 && s.messages.length > 2) {
-      const c = await compactSession(o, s);
+      const c = await compactSession(o, s, '', pending);
       // An empty summary waits for the same growth as one that worked, counted from the size that asked for it
       // (the estimate can be far below it), else every step pays for another.
       compactedAt = c ? estimate(s.messages) : messages;
@@ -943,6 +950,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
     // An answer that came in just as the person stopped is dropped like one still on its way: the Stop may have taken
     // the turn's message out of the session already (takeLeft in runner.ts), and saving would put it back.
     if (o.signal?.aborted) return { lastText, steps: step, stopped: 'aborted', sessionId: s.id };
+    pending = 0;
     o.onAnswer?.();
     // A refusal is the turn's answer. Only here: as a summary (compactSession) it must never replace the conversation.
     if (ans.refusal) ans.content = [ans.content, ans.refusal].filter(Boolean).join('\n\n');
@@ -976,6 +984,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
       if (step + 1 >= max) return false;
       const incoming = o.takeMessages?.() ?? [];
       if (!incoming.length) return false;
+      pending = incoming.length;
       for (const msg of incoming) {
         s.messages.push({ role: 'user', content: msg });
         used += Math.ceil(msg.length / 4);
