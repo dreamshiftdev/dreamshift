@@ -97,6 +97,18 @@ test('newsOf: only new act findings, newly open ports, new errors, and a stale s
   assert.equal(g.newsOf(s2, stale.seen, late + 600_000).news, null, 'once per stale stretch');
 });
 
+test('newsOf: a failed scan wakes the bot once with the reason, and what it judged is not news again after it', () => {
+  const judged = g.newsOf(scanOf(NOW, [finding('a', { kev: ['CVE-9'] })]), null, NOW);
+  const failed = g.newsOf(scanOf(NOW + 1, [], [], ['the host scan failed (trivy.log: walk dir error)']), judged.seen, NOW + 1);
+  assert.match(g.wakeText(failed.news!), /The scan had errors: the host scan failed \(trivy\.log: walk dir error\)/);
+  const again = g.newsOf(scanOf(NOW + 2, [], [], ['the host scan failed (trivy.log: exit code 137)']), failed.seen, NOW + 2);
+  assert.equal(again.news, null, 'still failing, only the reason changed');
+  const good = g.newsOf(scanOf(NOW + 3, [finding('a', { kev: ['CVE-9'] }), finding('b')]), again.seen, NOW + 3);
+  assert.deepEqual(good.news?.act.map((f) => f.id), ['b']);
+  const gone = g.newsOf(scanOf(NOW + 4, []), good.seen, NOW + 4);
+  assert.deepEqual(gone.seen.act, [], 'a scan without errors clears what is fixed');
+});
+
 test('newsOf wakes the bot once if no scan has run since enabling it', () => {
   const late = NOW + 4 * 3_600_000;
   assert.equal(g.newsOf(null, null, NOW, NOW).news, null, 'give the first scan time to run');
