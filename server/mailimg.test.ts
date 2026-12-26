@@ -51,6 +51,14 @@ test('imageLinks: decodes HTML-encoded single and numeric double quotes inside C
   ]);
 });
 
+test('imageLinks and proxyCss: parentheses in a CSS background file name are kept', () => {
+  const url = 'https://example.com/hero_(1).png';
+  const links = imageLinks('alice', `<div style="background:url(&quot;${url}&quot;)"></div>`);
+  assert.deepEqual(Object.keys(links), [url]);
+  assert.equal(proxyCss(`background:url("${url}")`, (u) => links[u] ?? null), `background:url("${links[url]}")`);
+  assert.equal(proxyCss(`background:url(${url})`, (u) => links[u] ?? null), `background:url("${links[url]}")`);
+});
+
 test('fetchable / blocked: only public http(s) addresses on usual ports', () => {
   assert.ok(fetchable('https://example.com/a.png'));
   assert.ok(fetchable('http://example.com:8080/a.png'));
