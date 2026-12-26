@@ -7,7 +7,7 @@
 // files are fetched here (Slack's file addresses need the token) and handed over as data: addresses; avatars and
 // custom emoji are public addresses the service loads through its image proxy (server/mailimg.ts).
 import path from 'node:path'
-import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackToken } from './inboxsync.mjs'
+import { adapterOf, connectorsOf, DM_THREADS, NAME_RETRY, SLACK, slackCall, slackToken } from './inboxsync.mjs'
 import { CACHE_DIR, CONFIG_DIR, readJson, writeJson } from './util.mjs'
 import fs from 'node:fs'
 
@@ -140,7 +140,8 @@ async function people(fetcher, token, team, ids, now = Date.now()) {
       const u = (await slackCall(fetcher, token, 'users.info', { user: id })).user
       cache[id] = { name: u?.profile?.display_name || u?.profile?.real_name || u?.real_name || u?.name || id, full: u?.profile?.real_name || u?.real_name || undefined, avatar: u?.profile?.image_72 || u?.profile?.image_48 || undefined, ...(u?.is_bot || u?.is_app_user ? { bot: true } : {}), at: now }
     } catch {
-      cache[id] = { name: cache[id]?.name ?? id, at: now }
+      // What was known (name, avatar) stays, and Slack is asked again after NAME_RETRY, not a day.
+      cache[id] = { name: id, ...cache[id], at: now - DAY + NAME_RETRY }
     }
     changed = true
   }
@@ -149,7 +150,7 @@ async function people(fetcher, token, team, ids, now = Date.now()) {
     writeJson(file, cache)
   }
   const out = {}
-  for (const id of ids) if (cache[id]) out[id] = { name: cache[id].name, ...(cache[id].full && cache[id].full !== cache[id].name ? { full: cache[id].full } : {}), ...(cache[id].avatar ? { avatar: cache[id].avatar } : {}), ...(cache[id].bot ? { bot: true } : {}) }
+  for (const id of ids) out[id] = { name: cache[id].name, ...(cache[id].full && cache[id].full !== cache[id].name ? { full: cache[id].full } : {}), ...(cache[id].avatar ? { avatar: cache[id].avatar } : {}), ...(cache[id].bot ? { bot: true } : {}) }
   return out
 }
 
