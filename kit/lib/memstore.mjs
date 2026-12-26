@@ -661,7 +661,12 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
       const projectDir = dir.includes(`${path.sep}.claude${path.sep}projects${path.sep}`) ? path.basename(path.dirname(dir)) : null
       // The same name from another folder than the one it came from first: its own name, with the project.
       let fname = f
-      if (owners[fname] && owners[fname] !== src) fname = `${f.slice(0, -3)}--${slugOf(projectDir ?? path.basename(dir)) || 'other'}.md`
+      if (owners[fname] && owners[fname] !== src) {
+        fname = `${f.slice(0, -3)}--${slugOf(projectDir ?? path.basename(dir)) || 'other'}.md`
+        // slugOf cuts at 60 characters: two projects can share this name too (#7787), then a number tells them apart.
+        const base = fname.slice(0, -3)
+        for (let n = 2; owners[fname] && owners[fname] !== src; n++) fname = `${base}-${n}.md`
+      }
       if (fname !== f) res.renamed.push(`${f.slice(0, -3)} → ${fname.slice(0, -3)}`)
       if (stones[fname] && stones[fname] >= mtime) {
         res.skipped++

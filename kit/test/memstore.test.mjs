@@ -425,6 +425,21 @@ test('import: a project folder with a space or underscore (Claude Code makes eve
   assert.equal(store.brief({ project: path.join(home, 'Elsewhere') }).total, 0, 'a note of my_app stays out of other folders')
 })
 
+test('import: two projects whose names share the first 60 characters keep their notes apart (#7787)', () => {
+  const { home, store } = fresh()
+  const put = (project, body) => {
+    const mem = path.join(home, '.claude', 'projects', project, 'memory')
+    fs.mkdirSync(mem, { recursive: true })
+    fs.writeFileSync(path.join(mem, 'build.md'), `---\nname: build\ndescription: Build steps\ntype: project\n---\n${body}\n`)
+  }
+  put('first', 'FIRST')
+  importClaude({ home, store })
+  put(`${'a'.repeat(61)}-blue`, 'BLUE')
+  put(`${'a'.repeat(61)}-green`, 'GREEN')
+  importClaude({ home, store })
+  assert.equal(store.notes().length, 3)
+})
+
 test('lint names notes with a secret (Claude Code can write them natively)', () => {
   const { store } = fresh()
   fs.mkdirSync(store.dir, { recursive: true })
