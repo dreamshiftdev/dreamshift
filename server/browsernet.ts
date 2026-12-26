@@ -303,7 +303,10 @@ export function routedPac(fallback: string | null, routes: ProxyRoute[]): string
   return [
     'function FindProxyForURL(url, host) {',
     '  host = host.toLowerCase();',
-    '  if (host === "localhost" || dnsDomainIs(host, ".localhost") || dnsDomainIs(host, ".local") || /^(127(?:\\.\\d{1,3}){3}|10(?:\\.\\d{1,3}){3}|172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}|192\\.168(?:\\.\\d{1,3}){2}|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])(?:\\.\\d{1,3}){2})$/.test(host) || host === "[::1]") return "DIRECT";',
+    // An IPv4 address written as IPv6 (::ffff:7f00:1, as Chrome writes ::ffff:127.0.0.1) is that IPv4 address.
+    '  var v4 = /^\\[?::ffff:([0-9a-f]+):([0-9a-f]+)\\]?$/.exec(host);',
+    '  if (v4) host = [parseInt(v4[1], 16) >> 8, parseInt(v4[1], 16) & 255, parseInt(v4[2], 16) >> 8, parseInt(v4[2], 16) & 255].join(".");',
+    '  if (host === "localhost" || dnsDomainIs(host, ".localhost") || dnsDomainIs(host, ".local") || /^(127(?:\\.\\d{1,3}){3}|10(?:\\.\\d{1,3}){3}|172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}|192\\.168(?:\\.\\d{1,3}){2}|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])(?:\\.\\d{1,3}){2})$/.test(host) || /^\\[?(?:::1|f[cd][0-9a-f]{2}:[0-9a-f:]*|fe[89ab][0-9a-f]:[0-9a-f:]*)\\]?$/.test(host)) return "DIRECT";',
     `  var routes = ${JSON.stringify(table)};`,
     '  for (var r = 0; r < routes.length; r++) {',
     '    for (var i = 0; i < routes[r].s.length; i++) {',

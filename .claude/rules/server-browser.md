@@ -46,3 +46,5 @@ WebGL without a GPU: on a Linux host with no render node (`/dev/dri/renderD*`, X
 An address typed or pasted with its scheme or `www.` finds the same history and tabs as without (`unprefixed` in `web/omnibox.ts`), and the inline completion keeps the typed prefix only when the page's own address has it (web/omnibox.test.ts).
 
 Removing a history suggestion also hides synthesized site start pages for that address. The server filters them before limiting its results, and the address bar uses the provider's ranked results without generating another start page (server/browserhistory.test.ts, web/omnibox.test.ts).
+
+Local IPv6 addresses (::1, fc00::/7, fe80::/10, an IPv4-mapped local one) go direct like the IPv4 ones, in the PAC script (`routedPac`; Chrome gives the host without brackets) and in the proxy (`isLocalHost`): change both together. Tests in `server/browsernet.test.ts` and `server/browserproxy.test.ts`.

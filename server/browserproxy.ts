@@ -47,10 +47,23 @@ function loginOf(p: URL): { user: string; pass: string } | null {
   return { user: decodeURIComponent(p.username), pass: decodeURIComponent(p.password) };
 }
 
-/** Hosts that never take an exit: loopback, private and Dreamshift network (100.64.0.0/10) addresses and *.local (same as the old PAC). */
+// IPv6 on this machine or its network: loopback, unique local (fc00::/7) and link-local (fe80::/10).
+const LOCAL6 = new net.BlockList();
+LOCAL6.addAddress('::1', 'ipv6');
+LOCAL6.addSubnet('fc00::', 7, 'ipv6');
+LOCAL6.addSubnet('fe80::', 10, 'ipv6');
+/** The IPv4 address inside an IPv4-mapped one (::ffff:7f00:1 and ::ffff:127.0.0.1 are 127.0.0.1), or null. */
+function mapped(ip6: string): string | null {
+  const m = /^\[::ffff:([0-9a-f]+):([0-9a-f]+)\]$/.exec(new URL(`http://[${ip6}]`).hostname);
+  return m && [m[1], m[2]].flatMap((x) => [parseInt(x, 16) >> 8, parseInt(x, 16) & 255]).join('.');
+}
+
+/** Hosts that never take an exit: loopback, private and Dreamshift network (100.64.0.0/10) addresses, their IPv6 kin and *.local (same as the PAC script of browsernet.ts). */
 export function isLocalHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h.endsWith('.local')) return true;
+  // Without the brackets and a zone (fe80::1%en0).
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
+  if (net.isIPv6(h)) return LOCAL6.check(h, 'ipv6') || isLocalHost(mapped(h) ?? '');
   if (!net.isIPv4(h)) return false;
   return /^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
 }
