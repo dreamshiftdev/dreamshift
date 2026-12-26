@@ -112,3 +112,7 @@ test('a card answered yes before the root side is set up stays open (409), nothi
   const after = store.getEvents(t.id).find((e) => e.id === card.id) as { answered?: boolean };
   assert.ok(!after.answered, 'the card stays open');
 });
+
+test('parseDictation keeps an emoji whole when cutting message at 400 units', () => {
+  assert.equal(s.parseDictation(JSON.stringify({ state: 'failed', message: 'a'.repeat(399) + '🚀tail', at: 1000 })).message, 'a'.repeat(399));
+});

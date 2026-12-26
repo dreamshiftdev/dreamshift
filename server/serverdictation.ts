@@ -18,6 +18,7 @@ import path from 'node:path';
 import { caps } from './mode.ts';
 import { localDictation } from './dictate.ts';
 import { DATA_DIR, addEvent, getEvents } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const DICTATION_STATUS = process.env.TASKDESK_DICTATION_STATUS ?? '/var/lib/taskdesk-dictation/status.json';
 export const DICTATION_DIR = path.join(DATA_DIR, 'dictation');
@@ -54,7 +55,7 @@ export function parseDictation(text: string | null): Pick<ServerDictation, 'stat
   if (!raw || typeof raw !== 'object') return {};
   const out: Pick<ServerDictation, 'state' | 'message' | 'at'> = {};
   if (RUN_STATES.includes(raw.state as RunState)) out.state = raw.state as RunState;
-  if (typeof raw.message === 'string' && raw.message) out.message = raw.message.slice(0, 400);
+  if (typeof raw.message === 'string' && raw.message) out.message = clip(raw.message, 400);
   if (typeof raw.at === 'number' && Number.isFinite(raw.at) && raw.at > 0) out.at = raw.at * (raw.at < 1e12 ? 1000 : 1);
   return out;
 }
