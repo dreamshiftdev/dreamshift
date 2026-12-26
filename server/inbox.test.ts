@@ -748,6 +748,14 @@ test('Done by the person puts the conversation\'s session away too; back from Do
   await until('the stopped draft to end', () => !inbox.findThread(null, id)!.researching, 5000);
 });
 
+test('Draft it for me with the Inbox manager off: a turn that fails ends "Researching" too', async () => {
+  const src = inbox.readInbox(null).sources[0];
+  assert.equal(inbox.autoOf(null).on, false);
+  const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'draft-fails', messages: [{ id: 'f1', from: 'Ann', at: Date.now(), text: 'The contract?' }] }, agentCtx)).body;
+  assert.equal((await api('POST', `/api/inbox/threads/${t.id}/research`)).body.task, inbox.readInbox(null).manager);
+  await until('the failed draft to end', () => !inbox.findThread(null, t.id)!.researching, 5000);
+});
+
 test('a reply that only turns on the person\'s choice gets the likeliest draft, not a wait card; nothing is sent before Send', () => {
   const note = inboxThreadNote('Tim', { id: 'x2', people: ['Ann'] }, undefined, '');
   assert.match(note, /no reason to wait: write the draft for the most likely answer/);
