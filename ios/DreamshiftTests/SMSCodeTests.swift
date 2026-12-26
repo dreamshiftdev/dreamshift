@@ -12,6 +12,8 @@ final class SMSCodeTests: XCTestCase {
             ("G-839201 is your Google verification code.", "839201"),
             ("Kontostand: 1250,00 EUR. Ihre smsTAN lautet 482913", "482913"),
             ("Shipping order #123456: your verification code is 998877", "998877"),
+            ("Compra de 1500 HNL. Su código es 482913", "482913"),
+            ("Pago de 2500 HNL. Su clave es 7731", "7731"),
             ("Ruf uns an unter +49 30 0000 0000", nil), // private-scan: allow fake number
             ("Betrag 1250,00 EUR wurde gebucht", nil),
             ("Hallo, wie geht's?", nil),
