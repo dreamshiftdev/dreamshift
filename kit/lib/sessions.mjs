@@ -26,7 +26,9 @@ import readline from 'node:readline'
 import zlib from 'node:zlib'
 
 export const ENGINES = ['claude', 'codex', 'antigravity']
-const MAX_LIST = 300
+// The list holds Dreamshift's own sessions too: only the service knows them, drops them and then cuts to what it offers
+// (server/sessionimport.ts MAX_OFFERED). As JSON this stays under the 2 MB a paired computer may answer (macactions.ts).
+const MAX_LIST = 3000
 const MAX_MESSAGES = 200
 const MAX_TEXT = 6000
 
@@ -505,7 +507,7 @@ export function newestOnce(list) {
   })
 }
 
-/** Every session of the last `days` days on this computer, newest first (at most 300). */
+/** Every session of the last `days` days on this computer, newest first (at most MAX_LIST). */
 export async function listSessions({ home = os.homedir(), days = 90, now = Date.now() } = {}) {
   const since = now - days * 864e5
   const out = []

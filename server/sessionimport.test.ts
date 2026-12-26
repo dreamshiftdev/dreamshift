@@ -39,6 +39,30 @@ test('lists this machine\'s sessions, leaves out ids Dreamshift already had', as
   assert.deepEqual(here.sessions.map((s) => s.id), ['aaaaaaaa-1111']);
 });
 
+test('a session older than 300 of Dreamshift\'s own is still offered', async () => {
+  // Codex says in none of its files that Dreamshift ran a thread: only the task's session id tells.
+  const codex = path.join(dir, '.codex', 'sessions', '2026', '12', '20');
+  fs.mkdirSync(codex, { recursive: true });
+  const put = (id: string, text: string, ago: number) => {
+    const when = new Date(Date.now() - ago);
+    const file = path.join(codex, `rollout-2026-12-20T10-00-00-${id}.jsonl`);
+    fs.writeFileSync(file, [
+      line({ timestamp: when, type: 'session_meta', payload: { id, cwd: app, originator: 'taskdesk' } }),
+      line({ timestamp: when, type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }),
+    ].join('\n'));
+    fs.utimesSync(file, when, when);
+  };
+  const own = store.createTask({ prompt: 'x', cwd: app, model: 'gpt' });
+  for (let i = 0; i < 300; i++) {
+    put(`dddddddd-${i}`, `Dreamshift chat ${i}`, i * 1000);
+    store.updateTask(own.id, { sessionId: `dddddddd-${i}` });
+  }
+  put('eeeeeeee-1', 'My own terminal chat', 86_400_000);
+  const [here] = await importable(null);
+  assert.deepEqual(here.sessions.filter((s) => s.engine === 'codex').map((s) => s.title), ['My own terminal chat']);
+  fs.rmSync(path.join(dir, '.codex'), { recursive: true });
+});
+
 test('a picked session becomes a task that resumes it, with its conversation in the chat', async () => {
   const r = await importSessions(null, [{ from: HERE, engine: 'claude', id: 'aaaaaaaa-1111' }]);
   assert.equal(r.failed.length, 0);
