@@ -618,7 +618,8 @@ export function abortStaleReads() {
 }
 /** Resolves when the live connection is open again, at the latest after 30 s (then the read just tries). */
 function reachableAgain(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.resolve();
+  // On reconnect, App can dispatch the connected event before the aborted fetch reaches its catch.
+  if (typeof window === 'undefined' || !isViewOnly()) return Promise.resolve();
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(t);

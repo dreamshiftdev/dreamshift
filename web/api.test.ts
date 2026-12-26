@@ -211,6 +211,33 @@ test('a read on a connection found dead goes out again (abortStaleReads), at mos
   }
 });
 
+test('a read aborted on reconnect retries even when the connected event precedes the rejection handler', async (t) => {
+  const { abortStaleReads, setViewOnly } = await import('./api.ts');
+  const browser = new EventTarget();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  const connected = () => {
+    setViewOnly(false);
+    browser.dispatchEvent(new Event('taskdesk:connected'));
+  };
+  t.after(() => {
+    connected();
+    Reflect.deleteProperty(globalThis, 'window');
+  });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+    if (++calls === 2) return Response.json({ name: 'back' });
+    return new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+  });
+
+  const read = api.settings();
+  await until('the read is out', () => calls === 1, 1000, { poll: 1 });
+  setViewOnly(true);
+  abortStaleReads();
+  connected();
+  await until('the read retries on this reconnect', () => calls === 2, 1000, { poll: 1 });
+  assert.equal((await read).name, 'back');
+});
+
 test('a read whose answer is already coming is not taken back when the live connection drops', async () => {
   const { abortStaleReads } = await import('./api.ts');
   const realFetch = globalThis.fetch;
