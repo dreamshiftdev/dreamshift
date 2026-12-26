@@ -168,7 +168,15 @@ export function markResearching(person: string | null, id: string, on: boolean) 
   if (on) {
     t.researching = Date.now();
     t.waits = undefined;
-  } else t.researching = undefined;
+    // Like a manager round (startBatch): mail that comes in while it works stays new.
+    const other = lastOther(t)?.id;
+    if (other) roundIds.set(t.id, other);
+  } else {
+    if (data.managerBatch?.includes(t.id)) return; // the manager has it now: endBatch closes it
+    roundIds.delete(t.id);
+    if (!t.researching) return;
+    t.researching = undefined;
+  }
   save(person, data);
 }
 

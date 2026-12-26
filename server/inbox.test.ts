@@ -881,6 +881,16 @@ test('a mail that comes in while the manager sorts the conversation to Done keep
   assert.ok(rules.managerQueue(inbox.readInbox(null), Date.now(), Infinity).some((x) => x.id === t.id));
 });
 
+test('a mail that comes in while a conversation\'s own chat drafts waits for the manager', () => {
+  const { source } = inbox.addSource(null, { channel: 'email', account: 'own-chat@example.com' });
+  const now = Date.now();
+  const t = inbox.upsertThread(null, { source: source.id, ext: 'oc1', messages: [{ id: 'oc1', from: 'Ann', at: now - 60_000, text: 'Can we meet Tuesday?' }] });
+  inbox.markResearching(null, t.id, true);
+  inbox.upsertThread(null, { source: source.id, ext: 'oc1', messages: [{ id: 'oc2', from: 'Ann', at: now, text: 'Tuesday is off, can you do Thursday?' }] });
+  inbox.updateThread(null, t.id, { draft: { text: 'Tuesday works.' } }, 'agent');
+  assert.ok(rules.managerQueue(inbox.readInbox(null), Date.now(), Infinity).some((x) => x.id === t.id));
+});
+
 
 test('an Inbox label cut at its limit keeps whole characters', () => {
   const label = `${'a'.repeat(79)}\u{1F600}x`;

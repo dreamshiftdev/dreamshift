@@ -6184,7 +6184,7 @@ async function afterTurn(taskId: string, run: Run) {
   const chat = getTask(taskId);
   if (chat?.channel === 'inbox' && !chat.busy && chat.status !== 'working' && chat.pending !== 'limit') {
     const t = threadOfTask(chat.owner ?? null, taskId);
-    if (t?.researching) markResearching(chat.owner ?? null, t.id, false);
+    if (t) markResearching(chat.owner ?? null, t.id, false);
     // The Inbox manager's round ends with its turn too. While it is on, the next sync closes a round that failed.
     if (isManagerTask(chat) && !autoOf(chat.owner ?? null).on) managerTurnEnded(chat.owner ?? null);
   }
