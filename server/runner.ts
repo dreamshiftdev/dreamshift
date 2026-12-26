@@ -3861,10 +3861,12 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     // Codex runs them as its own hook (codexhooks.ts, kit/hooks/engine-guard.mjs). Not in an incognito box.
     // A chat task (WhatsApp) also gets its context back after Codex compacts, like Claude Code's chatHooks.
     ...(incog || away ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null, isChat(task) && !run.fresh ? `http://127.0.0.1:${PORT}/mcp/${task.id}/${CHAT_CONTEXT}` : undefined) }),
+    // Its shell carries the task's id like a Claude Code session does: cleanup.ts ends what the task leaves behind by it,
+    // and an "Asks you" key needs it, next to the task's token the CLI already has (secrets.ts readSecretFor).
     // Heavy-job slots (heavy.ts): Codex has no hook that can change a command, so its shell reads kit/bin/heavy-env
     // (BASH_ENV), which takes a slot for a heavy command. Set through its own config, so it reaches every shell. Not on
     // another place: its shell has no kit and its commands use that machine, not this one.
-    ...(incog || away || !heavyOn() ? {} : { shell_environment_policy: { set: heavyEngineEnv(task.id, { sharedCodex: shared }) } }),
+    ...(incog || away ? {} : { shell_environment_policy: { set: { TASKDESK_TASK: task.id, ...heavyEngineEnv(task.id, { sharedCodex: shared }) } } }),
     mcp_servers: incog ? {} : {
       ...connectors,
       taskdesk: away ? codexBridge(away, away.url(), 20) : { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
@@ -4885,8 +4887,10 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
     // Shared Antigravity sign-in from another member: the wrapper copies only the OAuth token into the owner's unit.
     const sharedFrom = !secrets ? sharedLinux(provider, owner.id) : undefined;
     // The person's zone as TZ (#2864); runas.ts drops it for an older wrapper.
-    // A turn's shell takes heavy-job slots through BASH_ENV (heavyEngineEnv; runas.ts drops it for an older wrapper).
-    const extra = { env: { ...sessionZoneEnv(task), ...(run ? heavyEngineEnv(task.id) : {}) }, ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
+    // A turn's shell carries the task's id and its key (as a secret of the unit), like a Claude Code session (cleanup.ts,
+    // secrets.ts), and takes heavy-job slots through BASH_ENV (heavyEngineEnv; runas.ts drops it for an older wrapper).
+    const turnSecrets = { ...secrets, ...(run ? { TASKDESK_MCP_TOKEN: mcpTokenFor(task.id) } : {}) };
+    const extra = { env: { ...sessionZoneEnv(task), ...(run ? { TASKDESK_TASK: task.id, ...heavyEngineEnv(task.id) } : {}) }, ...(Object.keys(turnSecrets).length ? { secrets: turnSecrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
     if (run && engineRelayOn()) {
       const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
       run.relay = rc;
@@ -4898,7 +4902,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
   // The provider's own Gemini API key, when it keeps one (agentKeyEnv), plus per-account HOME/GEMINI_HOME and forced file token storage.
-  const env = { ...Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...agyAccountEnv(accountOf(provider)), ...(run ? heavyEngineEnv(task.id) : {}), ...(agentKeyEnv(provider, task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
+  const env = { ...Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...agyAccountEnv(accountOf(provider)), ...(run ? { TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...heavyEngineEnv(task.id) } : {}), ...(agentKeyEnv(provider, task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
@@ -4932,7 +4936,7 @@ function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
       const env = agentKeyEnv(provider, task.owner ?? null);
       const sharedFrom = !env && task.owner && isMultiplayer() ? sharedLinux(provider, task.owner) : undefined;
       const relay = !!run && engineRelayOn() && wrapperHasAcpRelay();
-      const child = acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, zone: { ...sessionZoneEnv(task), ...(run ? heavyEngineEnv(task.id) : {}) }, ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}), ...(sharedFrom ? { sharedFrom } : {}), ...(relay ? { relay } : {}) });
+      const child = acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, zone: { ...sessionZoneEnv(task), ...(run ? { TASKDESK_TASK: task.id, ...heavyEngineEnv(task.id) } : {}) }, ...(run ? { taskKey: mcpTokenFor(task.id) } : {}), ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}), ...(sharedFrom ? { sharedFrom } : {}), ...(relay ? { relay } : {}) });
       if (relay && run) run.relay = child as unknown as RelayChild;
       return child;
     },

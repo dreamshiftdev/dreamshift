@@ -67,7 +67,10 @@ L='${log}'
 cmd=$1; shift
 if [ "$cmd" != start ]; then echo "$cmd $*" >> "$L/calls"; exit 0; fi
 echo "start $*" >> "$L/calls"
-while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+n=0
+while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
+# The secret lines come first on stdin and are the wrapper's, not the agent's.
+for ((i = 0; i < n; i++)); do IFS= read -r _; done
 FAKE_LOG=$L exec '${process.execPath}' '${fakeAgent}'
 `,
   { mode: 0o755 },
