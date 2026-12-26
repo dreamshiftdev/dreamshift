@@ -16,7 +16,7 @@ import { shellBlocks } from './phoneterminal.ts';
 import { isPlanTool } from '../web/plan.ts';
 import { THINK_PHONE_MAX } from './thinking.ts';
 import { cut, isThinking, QUIET_TOOLS, toolArgs, toolItem } from '../web/toolitem.ts';
-import { DATA_DIR, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
+import { DATA_DIR, eventsPage, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
 import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, PHONE_RECENT_ARCHIVE, phoneTask, slimTask, withoutArchive } from './tasklist.ts';
 import { can, isAdmin } from './authz.ts';
@@ -56,7 +56,8 @@ import { approveOnPhone, forgetOnMac } from './itemsonmac.ts';
 import { computerPlatform, macGuardShown, macHasCap, macStatus, resolveMac } from './macchannel.ts';
 import { approveMacGrant, denyMacGrant, endMacGrant, macGrantsOf, pairBegin, pairMac, unpairMac, unpairQueued } from './macguard.ts';
 import { foldEventsForWire, itemOptsOf, withItems, type WithItemsOptions } from '../shared/items/chatitem.ts';
-import { foldSteps } from './foldedchat.ts';
+import { foldedPage, foldSteps } from './foldedchat.ts';
+import { tailParam } from '../web/chattail.ts';
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: Ctx) => unknown;
 type ApiHandler = (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => unknown;
@@ -111,12 +112,15 @@ const UPLOAD_LIMIT = 50 * 1024 * 1024;
 const IMPORT_LIMIT = 45 * 1024 * 1024;
 /** Shared notification sounds (routes/sounds.ts enforces exact 1 MB SOUND_MAX with a friendly message). */
 const SOUND_LIMIT = 2 * 1024 * 1024;
+/** A CSV of to-dos (Settings › To-dos › Import): routes/issues.ts reads up to 8 MB. */
+const CSV_LIMIT = 8 * 1024 * 1024;
 /** The largest request body the listener takes for a path (exported for tests). */
 export function bodyLimitOf(pathname: string): number {
   if (pathname === '/api/dictate' || pathname === '/api/voice') return AUDIO_LIMIT;
   if (pathname === '/api/upload') return UPLOAD_LIMIT;
   if (pathname === '/api/sounds') return SOUND_LIMIT;
   if (pathname === '/api/passwords/import' || pathname === '/api/passwords/preview') return IMPORT_LIMIT;
+  if (pathname === '/api/issues/import/csv') return CSV_LIMIT;
   return BODY_LIMIT;
 }
 
@@ -445,6 +449,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'tasks' && parts.length === 4 && parts[3] === 'linear') return method === 'GET';
   // Who the phone acts as and the people on a shared server (owners and authors in the list and chat).
   if ((parts[1] === 'me' || parts[1] === 'people') && parts.length === 2) return method === 'GET';
+  // Closing the one-time notice of a shared server (teammates read your chats; their messages wait for your OK).
+  if (parts[1] === 'me' && parts.length === 3 && parts[2] === 'shared-chats-seen') return method === 'POST';
   // The Bots section and a Bot's stat tiles (hiring stays on the web; a Bot's settings are task actions below).
   if (parts[1] === 'bots' && parts.length === 3) return (method === 'GET' && parts[2] === 'templates') || (method === 'POST' && parts[2] === 'brief');
   if (parts[1] === 'bots' && parts.length === 2) return method === 'GET';
@@ -1011,11 +1017,20 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
           const opts = itemOptsOf(task);
           const fold = url.searchParams.get('fold');
           const folded = url.searchParams.get('folded') === '1';
+          // `?limit=N`: the chat's end ({events, older, from, version}; store.ts eventsPage brings the open cards and
+          // every unfinished decision stack along), the whole chat only once the person scrolls to its top. A Bot's
+          // chat of 37k events was 20 MB for the phone to download and decode at every change, the server ~2.3 s.
+          const limit = tailParam(url.searchParams.get('limit'));
           const stateTag = `${task.busy ? 1 : 0}.${task.status}`;
-          const tag = `mev.${eventsVersion(task.id)}.${task.owner ?? ''}.${stateTag}.${folded ? 'f' : ''}.${fold ?? ''}`;
+          const tag = `mev.${eventsVersion(task.id)}.${task.owner ?? ''}.${stateTag}.${folded ? 'f' : ''}.${fold ?? ''}.${limit ?? ''}`;
           // gzipped with an ETag of the chat's version: the open chat polls every 2.5 s and mostly gets a 304, which
           // costs nothing (the body is built only when the chat changed).
           if (fold) return void jsonVersioned(req, res, tag, () => foldSteps(task, fold, slimEvents));
+          if (limit) return void jsonVersioned(req, res, tag, () => {
+            if (folded) return foldedPage(task, { limit }, slimEvents);
+            const page = eventsPage(task.id, { limit });
+            return { ...page, events: slimEvents(page.events, opts) };
+          });
           return void jsonVersioned(req, res, tag, () => {
             const slim = slimEvents(getEvents(task.id), opts);
             return folded ? foldEventsForWire(slim, opts) : slim;

@@ -1,6 +1,7 @@
 // Issues (docs/todos.md): the pure rules shared by the server (server/issues.ts) and the web (Issues.tsx): statuses,
 // keys, labels, the board's lanes and the list's order. Tested in server/issues.test.ts.
 
+import { spellLetters } from '../kit/lib/letters.mjs';
 import type { Issue, IssueFields } from './api.ts';
 import { clip } from './imagerefs.ts';
 import { matches as searchMatches } from './search.ts';
@@ -9,6 +10,10 @@ export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.
 export const STATUS_NAMES: Record<IssueStatus, string> = { backlog: 'Backlog', todo: 'To do', progress: 'Doing', review: 'To check', done: 'Done', canceled: "Won't do" };
+/** The next status in the To-dos page's order, wrapping through all six (including Won't do). */
+export function nextStatus(status: IssueStatus): IssueStatus {
+  return ISSUE_STATUSES[(ISSUE_STATUSES.indexOf(status) + 1) % ISSUE_STATUSES.length];
+}
 export const PRIORITY_NAMES = ['No priority', 'Urgent', 'High', 'Medium', 'Low'];
 
 /** The To-dos page's filter, ordering, grouping and display events (App.tsx ⌘K -> Issues.tsx). */
@@ -31,9 +36,9 @@ export function duplicateLabel(labels: { name: string }[], name: string, before?
 }
 
 /** A short key for a group's issues: initials of several words ("Side project" → SP), else the first letters
- *  ("Dreamshift" → TAS), made unique against `taken` with a digit. */
+ *  ("Dreamshift" → TAS), made unique against `taken` with a digit. ø, ł, ß and the like are spelled out ("Łódź" → LOD). */
 export function groupKeyFor(name: string, taken: string[]): string {
-  const words = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const words = spellLetters(name).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
   let base = words.length > 1 ? words.map((w) => w[0]).join('').slice(0, 4) : (words[0] ?? 'G').slice(0, 3);
   base = base.toUpperCase();
   if (!/^[A-Z]/.test(base)) base = `G${base}`.slice(0, 4);
@@ -131,6 +136,12 @@ export function dueSections<T extends { status: string; due?: string | null; at:
   const open = items.filter((i) => i.status !== 'done' && i.status !== 'canceled');
   return BUCKETS.map((b) => ({ bucket: b, items: open.filter((i) => bucketOf(i.due, now) === b).sort(byDue) })).filter((s) => s.items.length);
 }
+/** The page's keys that act on the selected to-do: open, tick, agent, status, priority, mine, delete. */
+export const TODO_KEYS = ['Enter', 'x', 'a', 's', 'p', 'm', 'Backspace', 'Delete'];
+/** Whether those keys may act on the selected to-do: it is in the list on screen or open in the details pane, not one
+ *  that a search or a filter hides. */
+export const keysReach = (sel: string, order: string[], open: string | null) => sel === open || order.includes(sel);
+
 /** Simple mode shows who does a to-do only when one on screen is someone else's. */
 export const othersShown = (items: { assignee: string | null }[], me: string) => items.some((i) => !!i.assignee && i.assignee !== me);
 

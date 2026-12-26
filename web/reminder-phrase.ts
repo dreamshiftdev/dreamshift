@@ -6,7 +6,7 @@ const WEEKDAYS: [RegExp, number][] = [
   [/^(sun(day)?|so(nntag)?)$/, 0],
   [/^(mon(day)?|mo(ntag)?)$/, 1],
   [/^(tue(s(day)?)?|di(enstag)?)$/, 2],
-  [/^(wed(nesday)?|mi(ttwoch)?)$/, 3],
+  [/^(wed(s|nesday)?|mi(ttwoch)?)$/, 3],
   [/^(thu(rs?(day)?)?|do(nnerstag)?)$/, 4],
   [/^(fri(day)?|fr(eitag)?)$/, 5],
   [/^(sat(urday)?|sa(mstag)?)$/, 6],
@@ -51,6 +51,8 @@ type WallReminder = {
   part?: ClockTime;
   anchoredToday?: boolean;
   ambiguousHour?: boolean;
+  /** A morning time with minutes and no am or pm ("3:30"): read as typed, the picker offers the afternoon too. */
+  maybePm?: boolean;
   seconds?: number;
   milliseconds?: number;
 };
@@ -70,7 +72,10 @@ function readClock(s: string) {
   return {
     hour: h,
     minute: min,
-    inferHalfDay: !m[3] && !m[1].startsWith('0'),
+    /** Written without am or pm: "8", and also "8 uhr" and "8h", which a part of the day moves like the bare hour. */
+    inferHalfDay: ap !== 'a' && ap !== 'p' && !m[1].startsWith('0'),
+    /** Said with "uhr" or "h": on its own it is the hour as written. */
+    uhr: ap === 'u' || ap === 'h',
     /** Said with am ("1am", "2 a.m."). */
     am: ap === 'a',
     bare: !m[2] && !m[3],
@@ -189,9 +194,14 @@ export function readReminder(text: string): Reminder | null {
     if (iso[8]) return { kind: 'instant', at: Date.parse(s) };
     return { kind: 'wall', day: date.day, time, seconds, milliseconds };
   }
-  s = s.toLowerCase().replace(decimalComma, '$1.$2').replace(/[,\s]+/g, ' ').trim()
+  // A full stop after a letter ends an abbreviation ("2 Std.", "10 Min.", "p.m.") or the phrase ("tomorrow."); after a digit
+  // it stays ("9.30", "24.12.").
+  s = s.toLowerCase().replace(decimalComma, '$1.$2').replace(/(?<=\p{L})\.(?= |$)/gu, '').replace(/[,\s]+/g, ' ').trim()
     .replace(/(^| )end of (?:the )?day(?= |$)/g, '$1eod')
-    .replace(/(^| )(?:tonight (?:at )?midnight|midnight tonight)(?= |$)/g, '$1midnight').replace(/^(?:at|um|on|am|in(?! the )) /, '');
+    .replace(/(^| )(?:tonight (?:at )?midnight|midnight tonight)(?= |$)/g, '$1midnight');
+  // "at 17h" is the time 17:00; "17h" and "in 17h" are 17 hours from now.
+  const clockFirst = /^(?:at|um) \d{1,2} ?h(?= |$)/.test(s);
+  s = s.replace(/^(?:at|um|on|am|in(?! the )) /, '');
   if (!s) return null;
   if (/^half (an )?hour$/.test(s)) return relativeReminder({ amount: 30, unit: 'minute' });
   const hm = s.match(hoursAndMinutes);
@@ -210,7 +220,7 @@ export function readReminder(text: string): Reminder | null {
         s = named.rest;
         continue;
       }
-      const q = s.match(quantity);
+      const q = (!clockFirst || clock) && s.match(quantity);
       if (q) {
         relative = { amount: NUMBERS[q[1]] ?? Number(q[1]), unit: unitNames.get(q[2])! };
         s = s.slice(q[0].length).trimStart();
@@ -255,6 +265,7 @@ export function readReminder(text: string): Reminder | null {
     intent.anchoredToday = anchoredToday;
     intent.part = part;
     intent.ambiguousHour = !!clock && clock.bare && clock.inferHalfDay && clock.hour <= 12 && !part;
+    intent.maybePm = !!clock && !clock.bare && !clock.uhr && clock.inferHalfDay && clock.hour < 12 && !part;
   }
   return intent;
 }

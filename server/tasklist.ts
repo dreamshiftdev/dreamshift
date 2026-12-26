@@ -35,7 +35,7 @@ export const PHONE_SKIP = [
   'sessionId', 'lastUuid', 'account', 'accountPin', 'prs', 'costUsd', 'contextUsed', 'contextUsedAt', 'reportedContext',
   'lastMode', 'sessionProvider', 'sessionPlace', 'freshCards', 'freshRun', 'freshSince', 'createdBy', 'chrome', 'queue',
   'providerRetryAt', 'limitFrom', 'limitSignedOut', 'autoTurns', 'googleVerificationAt', 'heavyWait', 'macWait', 'resumeAt',
-  'endedRemindThen',
+  'endedRemindThen', 'archivedSideReminder',
 ] as const;
 
 /** How long a new task keeps its whole prompt in the phone's list: the chat shows it as the first message until the
@@ -86,11 +86,12 @@ export const PHONE_RECENT_ARCHIVE = 3600_000;
 /**
  * Whether a task is in the list without the archive: every task that is not archived, and the archived ones the apps
  * still show outside the Archive: a workflow's (its runs go on, Workflows), a Bot, open to-dos of its done card
- * ("Your to-dos" across tasks), and one archived in the last day.
+ * ("Your to-dos" across tasks), an open handover offer (`viewFor`: it waits in the recipient's Needs you) and one
+ * archived in the last day.
  */
-export function inActiveList(t: Pick<Task, 'status' | 'archivedAt' | 'updatedAt' | 'workflow' | 'bot' | 'openTodos'>, now = Date.now(), recent = RECENT_ARCHIVE): boolean {
+export function inActiveList(t: Pick<Task, 'status' | 'archivedAt' | 'updatedAt' | 'workflow' | 'bot' | 'openTodos' | 'ownerOffer'>, now = Date.now(), recent = RECENT_ARCHIVE): boolean {
   if (t.status !== 'archived') return true;
-  if (t.workflow?.jobs?.length || t.bot || t.openTodos?.length) return true;
+  if (t.workflow?.jobs?.length || t.bot || t.openTodos?.length || (t.ownerOffer && !t.ownerOffer.taken)) return true;
   return now - archivedTime(t) < recent;
 }
 

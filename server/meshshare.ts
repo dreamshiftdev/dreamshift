@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import { relayStatus } from './relaystatus.ts';
 import net from 'node:net';
 import path from 'node:path';
 import { personHome } from './authz.ts';
@@ -439,7 +440,23 @@ export function shareUpstreamError(port: number, err: unknown): { status: number
 }
 
 /**
- * Proxies an authenticated HTTP request to `127.0.0.1:<share.port>`.
+ * How the proxies reach the shared port: 127.0.0.1 first and `::1` when that refuses, since some local servers (Vite,
+ * recent Node) listen only on `::1`. The address list is fixed here, never resolved through DNS or /etc/hosts.
+ * Node would also give up on 127.0.0.1 after 250 ms, which a busy moment of this process is enough for: a refusal comes
+ * at once here, so nothing else needs to end the first try.
+ */
+const LOOPBACK: Pick<net.TcpNetConnectOpts, 'host' | 'lookup' | 'autoSelectFamily' | 'autoSelectFamilyAttemptTimeout'> = {
+  host: 'localhost',
+  autoSelectFamily: true,
+  autoSelectFamilyAttemptTimeout: 30_000,
+  lookup: (_host, _opts, cb) => cb(null, [{ address: '127.0.0.1', family: 4 }, { address: '::1', family: 6 }]),
+};
+
+/** Response headers that act on a whole origin rather than one page; the same-origin fallback drops them. */
+const ORIGIN_WIDE = ['set-cookie', 'clear-site-data', 'strict-transport-security', 'alt-svc'];
+
+/**
+ * Proxies an authenticated HTTP request to `127.0.0.1:<share.port>` (or `[::1]:<share.port>`, see LOOPBACK).
  * - `prefix: false` (default on `<id>.share.*` origins): forwards paths directly at `/`.
  * - `prefix: true` (fallback `/s/<id>/`): rewrites root-relative redirects under `/s/<id>/`.
  * - `sandbox: true` (same-origin fallback on hosts without share subdomains): applies a strict CSP sandbox without
@@ -447,7 +464,8 @@ export function shareUpstreamError(port: number, err: unknown): { status: number
  * Cookies: on a share's own origin (web, desktop app, the phone listener) the app gets its own cookies back like in a
  * normal browser: that origin's jar holds only this share's cookies (every Set-Cookie is made host-only, hostOnlyCookie),
  * Dreamshift's own are taken out by name (appCookies) and the bearer token never goes on. The same-origin fallback
- * (`sandbox`) runs on Dreamshift's origin, whose jar all fallback shares would share: no cookies either way there.
+ * (`sandbox`) runs on Dreamshift's origin, whose jar all fallback shares would share: no cookies either way there, and
+ * no other header that acts on the whole origin (ORIGIN_WIDE: Clear-Site-Data, HSTS, Alt-Svc).
  */
 export function proxyShare(
   req: http.IncomingMessage,
@@ -475,7 +493,7 @@ export function proxyShare(
   const upstreamPath = `${rest.startsWith('/') ? rest : `/${rest}`}${search}`;
   const up = http.request(
     {
-      hostname: '127.0.0.1',
+      ...LOOPBACK,
       port: share.port,
       method: req.method,
       path: upstreamPath,
@@ -483,9 +501,13 @@ export function proxyShare(
       timeout: 30_000,
     },
     (upRes) => {
+      // The limit is only for the app's first answer: a response that started (an event stream) may stay quiet for longer.
+      up.setTimeout(0);
       const headers: http.OutgoingHttpHeaders = { ...upRes.headers };
       for (const h of HOP_BY_HOP) delete headers[h];
-      if (opts.sandbox) delete headers['set-cookie'];
+      // The fallback answers on Dreamshift's own origin: nothing the shared app sends may act on that whole origin
+      // (its cookies, its stored data and service worker, how browsers reach it), only on the sandboxed page.
+      if (opts.sandbox) for (const h of ORIGIN_WIDE) delete headers[h];
       else if (headers['set-cookie']) headers['set-cookie'] = upRes.headers['set-cookie']!.map(hostOnlyCookie);
       // Rewrite root-relative redirects back under /s/<id>/ when serving on the prefixed fallback path.
       if (opts.prefix && typeof headers.location === 'string' && headers.location.startsWith('/') && !headers.location.startsWith('//')) {
@@ -496,7 +518,7 @@ export function proxyShare(
         headers['content-security-policy'] = 'sandbox allow-forms allow-scripts';
       }
       headers['cache-control'] = headers['cache-control'] ?? 'no-store';
-      res.writeHead(upRes.statusCode ?? 502, headers);
+      res.writeHead(relayStatus(upRes.statusCode), headers);
       upRes.on('error', () => {
         if (!res.destroyed) res.destroy();
       });
@@ -534,7 +556,7 @@ export function proxyShare(
   req.pipe(up);
 }
 
-/** Proxies a WebSocket upgrade on a per-share origin (`<id>.share.*`) to `127.0.0.1:<share.port>` (e.g. Vite HMR). */
+/** Proxies a WebSocket upgrade on a per-share origin (`<id>.share.*`) to the shared port on loopback (LOOPBACK, e.g. Vite HMR). */
 export function proxyShareUpgrade(
   req: http.IncomingMessage,
   socket: import('node:stream').Duplex,
@@ -563,7 +585,7 @@ export function proxyShareUpgrade(
     if (Array.isArray(v)) for (const item of v) lines.push(`${k}: ${item}`);
     else lines.push(`${k}: ${v}`);
   }
-  const up = net.connect(share.port, '127.0.0.1', () => {
+  const up = net.connect({ ...LOOPBACK, port: share.port }, () => {
     up.write(`${lines.join('\r\n')}\r\n\r\n`);
     if (head.length) up.write(head);
     up.pipe(socket);

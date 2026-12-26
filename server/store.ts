@@ -2,7 +2,7 @@
 import type { CardQuestion } from './cardqa.ts';
 import type { Stack } from './stack.ts';
 import type { WakeRecord } from './wakeups.ts';
-import { stackWaits } from './stack.ts';
+import { stackWaits, unfinished } from './stack.ts';
 import type { Traits } from '../web/modeloptions.ts';
 import { unpublishTask } from './publish.ts';
 import { promptTitle } from './firsttitle.ts';
@@ -227,6 +227,8 @@ export type Task = {
    *  for (`at`): Undo (`restore`) reads who set it (`by`) from here, never from the request. Gone once `remindThen` is
    *  set or cleared again. Only the service reads it (publictask.ts). */
   endedRemindThen?: (NonNullable<Task['remindThen']> & { at: number }) | null;
+  /** The reminder put away with this side chat when its main chat was archived. */
+  archivedSideReminder?: { at: number; then?: Task['remindThen'] };
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
   bot?: Bot | null;
   /** A Bot's work list (worklist.ts): its one-off items with Backlog / In progress / Done. */
@@ -328,7 +330,7 @@ export type Subagent = {
 /** `title`: a short name for the job (2-5 words), shown in the app instead of the prompt (`nameJobs` in runner.ts). */
 export type JobTally = { checks: number; runs: number; quiet: number; since: number };
 /** `tally`: checks (gate asked or a due run), runs started and runs that ended quiet, since `since` (bumpTally). */
-export type WorkflowJob = { id: string; /** After a merge the job keeps its original state file. */ stateTaskId?: string; cron: string; prompt: string; title?: string; /** one sentence in plain words: what it checks or does (the work list shows it) */ about?: string; /** how its last run ended (worklist.ts jobLast) */ last?: JobLast; tally?: JobTally; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; /** the time zone its cron runs in (the app's when it was made or edited, cronzone.ts); none: the person's current one */ tz?: string; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
+export type WorkflowJob = { id: string; /** After a merge the job keeps its original state file. */ stateTaskId?: string; cron: string; prompt: string; title?: string; /** one sentence in plain words: what it checks or does (the work list shows it) */ about?: string; /** how its last run ended (worklist.ts jobLast) */ last?: JobLast; tally?: JobTally; nextRunAt: number; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; /** the time zone its cron runs in (the app's when it was made or edited, cronzone.ts); none: the person's current one */ tz?: string; /** set up with New task's Repeat (addjob.ts): the person's own, never a forgotten monitor (straycron.ts) */ repeat?: boolean; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
 /** A fresh scheduled run in progress (WorkflowJob.fresh): its own session; follow-ups of the run (orchestrator, a
  *  crash retry, a restart) go on in it. The person's next message goes to the task's own session with a handover.
  *  `input`: what changes from run to run (the gate's output, cards still open). It is not in the run's first message,
@@ -368,7 +370,11 @@ export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 
 /** A card Dreamshift itself shows (streams.ts), answered by Dreamshift and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'security-mode' } | { kind: 'security-action'; action: string; args: Record<string, string | number>; reason: string } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'security-mode' } | { kind: 'security-action'; action: string; args: Record<string, string | number>; reason: string } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | TeammateProposal | HardSiteProposal | SiteBlockedProposal;
+
+/** A teammate's message held for the owner's OK (teammatemsg.ts). */
+export type { TeammateProposal } from './teammatemsg.ts';
+import type { TeammateProposal } from './teammatemsg.ts';
 
 /** The card of siteblock.ts: a site refused the server browser. */
 export type { SiteBlockedProposal } from './siteblock.ts';
@@ -799,7 +805,7 @@ export function onLeaveArchive(fn: (taskId: string) => void) {
   return () => leaveArchiveListeners.delete(fn);
 }
 
-export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
+export function updateTask(id: string, patch: Partial<Task>, { restoreSideReminders = false } = {}): Task | undefined {
   const task = getTask(id);
   if (!task) return undefined;
   const now = Date.now();
@@ -852,10 +858,12 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (task.status === 'archived') {
     if (!wasArchived) task.archivedAt = now;
   } else delete task.archivedAt;
+  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) delete task.archivedSideReminder;
   // Archiving a task with a schedule (or sending a standing Bot Back to Bots) puts its open cards away: the person
   // decided, and an archived workflow or idle Bot with an open card would stay under Needs input (viewOf in push.ts,
   // the apps' `view`). A card a later run puts up still shows.
-  const backToBotsClose = standingBot(task) && task.status !== 'archived' && patch.asking === false;
+  // Back to Bots (bots.ts backToBots) sends the status too; syncAsking's `asking: false` alone must close nothing.
+  const backToBotsClose = standingBot(task) && task.status !== 'archived' && patch.asking === false && patch.status === 'input';
   const closing = (!wasArchived && task.status === 'archived' && !!task.workflow?.jobs?.length) || backToBotsClose;
   if (closing && task.asking) task.asking = false;
   save(id);
@@ -865,7 +873,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   // side chats that were put away with it: `archivedAt` is gone from the task now, so this is the one place that knows it.
   if (wasArchived && task.status !== 'archived') {
     for (const fn of leaveArchiveListeners) fn(id);
-    if (wasArchivedAt && !task.sideOf) bringBackSideChats(id, wasArchivedAt);
+    if (wasArchivedAt && !task.sideOf) bringBackSideChats(id, wasArchivedAt, restoreSideReminders);
   }
   if (closing) {
     const why = backToBotsClose ? 'Back to Bots' : 'Archived';
@@ -879,9 +887,13 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
 
 /** The side chats of `mainId` archived at `since` or later come back. Leaving Archive does it (updateTask), and so does
  *  Undo after Back to Bots, where the Bot itself never was archived. */
-export function bringBackSideChats(mainId: string, since: number) {
+export function bringBackSideChats(mainId: string, since: number, restoreReminders: boolean) {
   for (const s of tasks) {
-    if (s.sideOf === mainId && s.status === 'archived' && (s.archivedAt ?? 0) >= since) updateTask(s.id, { status: 'input', pending: null });
+    if (s.sideOf !== mainId || s.status !== 'archived' || (s.archivedAt ?? 0) < since) continue;
+    const reminder = restoreReminders && s.archivedSideReminder;
+    // Match Undo on the main chat: once the scheduled time has passed, the follow-up stays canceled.
+    const restored = reminder && reminder.at > Date.now() ? { remindAt: reminder.at, remindThen: reminder.then ?? null } : {};
+    updateTask(s.id, { status: 'input', pending: null, ...restored });
   }
 }
 
@@ -1378,6 +1390,14 @@ export function eventsPage(taskId: string, o: { limit: number; before?: string }
         break;
       }
     }
+    // Every older decision stack that still has work (open cards, picks not sent, cards running): a Bot can keep
+    // several rounds open for days, and a page that carried only the newest lost the others' cards on the phones.
+    for (let j = i; j >= 0; j--) {
+      const e = list[j];
+      if (e.hidden || e.kind !== 'stack' || at.includes(j) || !unfinished(e).length) continue;
+      at.push(j);
+      older--;
+    }
     // A suggestion that still waits ("Split this chat?") can be older than the newest question.
     const open = list.findLastIndex((e, k) => k <= i && e.kind === 'ask' && !!e.proposal && !e.hidden && !e.answered && !e.closed && !e.deciding);
     if (open >= 0 && !at.includes(open)) {
@@ -1563,8 +1583,9 @@ function syncPlan(taskId: string) {
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding);
 
 /** A card Dreamshift itself suggests (a merge, split or move, a bug report, a budget, a level, a security or dictation step),
- *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
-export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
+ *  not one that holds the agent: a Mac command card (`mac`) and a teammate's message held for the owner's OK
+ *  (`teammate`, teammatemsg.ts) wait for the person like a question. */
+export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac' && e.proposal.kind !== 'teammate';
 /** A task takeover card (handover.ts): it is only for the recipient, so it puts the task in nobody's Needs you and
  *  no push of the task names it (the recipient gets a push of their own). */
 export const isTakeover = (e: ChatEvent): boolean => e.kind === 'ask' && e.proposal?.kind === 'takeover';
@@ -1637,7 +1658,10 @@ function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>) {
   }
 }
 
-function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, text: string, checkCards: boolean, owner: string | undefined): RecoveryScan {
+function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, text: string, checkCards: boolean, owner: string | undefined, stale = false): RecoveryScan {
+  // The chat changed while the text was read or scanned (the async scan yields): the text misses those events, so it
+  // must not become the loaded list (a later compaction would write the file again without them). Read it again.
+  if (stale && !events.has(taskId)) storedEvents(taskId);
   const rows = [...seen.values()];
   const asks: ChatEvent[] = [];
   for (const ev of rows) {
@@ -1698,6 +1722,8 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
     syncAsking(taskId);
     return recoveryFromRows(loaded, checkCards, owner);
   }
+  // Events added or patched from here on are not certain to be in the text read below.
+  const rev = eventsRev(taskId);
   let text: string;
   try {
     text = await readEventsTextAsync(taskId);
@@ -1727,7 +1753,7 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
   }
   const taskAfter = getTask(taskId);
   if (!taskAfter || taskAfter.status === 'archived') return { undecided: [], pendingVoice: [] };
-  return finalizeRecoveryScan(taskId, seen, text, checkCards, owner);
+  return finalizeRecoveryScan(taskId, seen, text, checkCards, owner, eventsRev(taskId) !== rev);
 }
 
 const isStepInput = (e: { kind: string }) => e.kind === 'orchestrator' || e.kind === 'command' || e.kind === 'compact';

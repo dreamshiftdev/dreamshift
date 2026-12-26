@@ -15,6 +15,8 @@ process.env.TASKDESK_MOBILE = '0';
 
 const store = await import('./store.ts');
 const ch = await import('./channels.ts');
+const { withRest } = await import('./email.ts');
+const { until } = await import('./testuntil.ts');
 
 // A messenger with buttons that records what it sends.
 const sent: { parts: string[]; choices?: { label: string }[]; card?: string }[] = [];
@@ -166,6 +168,24 @@ test('cards: the hints follow the person’s language, the agent’s words stay 
   assert.match(ch.cardDone({ id: 'd', at: 1, kind: 'done', summary: 'Booked.', links: [], nextSteps: [{ label: 'Tell Alice' }] } as never, true), /\*\*Next:\*\*\n1\. Tell Alice\n\n_Tap a step to go on\._/);
 });
 
+test('picks: "and" between the numbers in each of the app\'s languages', () => {
+  for (const t of ['1, 3', '1 and 3', '1 und 3', '1 y 3', '1 et 3', '1 Y 3.']) assert.deepEqual(ch.picks(t, 3), [1, 3], t);
+  assert.deepEqual(ch.picks('1, 2 y 3', 3), [1, 2, 3]);
+  // Anything else is a message, and so is a number no choice has.
+  for (const t of ['1 o 3', '1 y mañana', 'y 3', '1 et 4']) assert.equal(ch.picks(t, 3), null, t);
+  const ask = { id: 'a', at: 1, kind: 'ask', question: '¿Qué rutinas?', multi: true, options: [{ label: 'Resumen' }, { label: 'Correo' }, { label: 'Cierre' }] } as never;
+  assert.deepEqual(ch.routeReply([ask], '1 y 3').body, { text: 'Resumen\nCierre', askId: 'a' });
+});
+
+test('picks: full-width digits and commas, as a Japanese or Chinese keyboard types them', () => {
+  assert.deepEqual(ch.picks('２', 3), [2]);
+  for (const t of ['1，3', '１，３', '１ y ３', '1、3', '１、３。']) assert.deepEqual(ch.picks(t, 3), [1, 3], t);
+  // Still a message: a number no choice has, and words.
+  for (const t of ['４', '２ please', 'ｏｋ', '1、来週']) assert.equal(ch.picks(t, 3), null, t);
+  const ask = { id: 'a', at: 1, kind: 'ask', question: 'どれにしますか？', options: [{ label: 'A' }, { label: 'B' }, { label: 'C' }] } as never;
+  assert.deepEqual(ch.routeReply([ask], '２').body, { text: 'B', askId: 'a' });
+});
+
 test('outgoingMd: a card goes out in the language it is given', () => {
   const ev = { id: 'm', at: 1, kind: 'ask', question: 'Welche?', options: [{ label: 'A' }, { label: 'B' }], links: [], commands: [], multi: true } as never;
   assert.match(ch.outgoingMd(ev, false, 'de')!.text, /Antworte mit einer oder mehreren Zahlen/);
@@ -181,6 +201,20 @@ test('a question the agent text just asked goes out once: the card adds only its
   assert.equal(sent[1].parts.join(''), '_Tap one, or write several numbers (e.g. 1, 3)._');
   assert.deepEqual(sent[1].choices, [{ label: 'Morning briefing' }, { label: 'Evening check' }], 'the buttons still pick');
   store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
+});
+
+test('a scheduled run whose text stayed in the chat still sends its card with the question', async () => {
+  sent.length = 0;
+  store.updateTask(task.id, { freshRun: { jobId: 'j1', sessionId: null, lastUuid: null, startedAt: Date.now() } });
+  store.addEvent(task.id, { kind: 'assistant', text: 'Your 3 pm meeting moved. Should I reply to Bob that 5 pm works?' } as never);
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Reply to Bob that 5 pm works?', options: [{ label: 'Yes, reply' }, { label: 'No, leave it' }] } as never);
+  try {
+    await until('the card', () => sent.length);
+    assert.match(sent[0].parts.join(''), /^❓ \*\*Reply to Bob that 5 pm works\?/);
+  } finally {
+    store.patchEvent(task.id, ask.id, { answered: 'Yes, reply' });
+    store.updateTask(task.id, { freshRun: null });
+  }
 });
 
 test('repeatsAsk: the question or every choice in the text; the repeat hint in the person’s language', () => {
@@ -236,6 +270,14 @@ test('a command sent as a reply to a message still works', async () => {
   assert.match(sent[0].parts.join('\n'), /\/new/);
 });
 
+test('a mail that answers "2" with "Sent from my iPhone" below picks the second choice', async () => {
+  store.addEvent(task.id, { kind: 'ask', question: 'Book the big room for Friday?', options: [{ label: 'Yes' }, { label: 'No' }] } as never);
+  await ch.inbound(null, 'email', { text: withRest('2', 'Sent from my iPhone'), own: '2' });
+  const user = () => store.getEvents(task.id).findLast((e): e is Extract<typeof e, { kind: 'user' }> => e.kind === 'user' && /^(No|\[#\d+\] 2)/.test(e.text));
+  await until('the answer to the card', user);
+  assert.equal(user()!.text, 'No');
+});
+
 test('POST /api/chat/send: a message the messenger refused is an error, not { ok: true }', async () => {
   refuse = 'Forbidden: bot was blocked by the user';
   await assert.rejects(ch.sendText(null, 'The 9:00 check: the deploy failed'), /blocked by the user/);
@@ -253,6 +295,14 @@ test('toPlainText: code keeps its tags and its # lines', () => {
   assert.equal(ch.toPlainText('```\n_hello_\n```'), '_hello_\n');
   assert.equal(ch.toPlainText('Run `_private_` and _italic_'), 'Run _private_ and italic');
   assert.equal(ch.toPlainText('Use *one* and `*glob*`'), 'Use one and *glob*');
+  assert.equal(ch.toPlainText('Add *.log and *.tmp, wait 5 * 60 * 1000 ms'), 'Add *.log and *.tmp, wait 5 * 60 * 1000 ms');
+  assert.equal(ch.toPlainText('Keep _ a _ and _ b _ as text'), 'Keep _ a _ and _ b _ as text');
+});
+
+test('toChatText: ** with a space inside or between slashes stays, in a heading too; **word** is still bold', () => {
+  assert.equal(ch.toChatText('a ** 2 + b ** 2, src/**/*.ts and test/**/*.ts, **done**'), 'a ** 2 + b ** 2, src/**/*.ts and test/**/*.ts, *done*');
+  assert.equal(ch.toChatText('## a ** 2 + b ** 2 is **fast**'), '*a ** 2 + b ** 2 is fast*');
+  assert.equal(ch.toPlainText('a ** 2 + b ** 2 is **fast**'), 'a ** 2 + b ** 2 is fast');
 });
 
 test('toChatText: no mark rule runs inside an address, a link\'s or a bare one', () => {
@@ -276,6 +326,31 @@ test('asideUrls: the address ends before the punctuation that ends a sentence', 
   assert.equal(set('&lt;ada@example.com&gt;'), '[ada@example.com]');
   assert.equal(set('https://example.com/x&gt; and'), '[https://example.com/x]&gt; and');
   assert.equal(set('just https:// alone'), 'just https:// alone');
+  // Chinese and Japanese text has no space after its punctuation: the address ends there, and the bold after it is bold.
+  assert.equal(set('请看 https://example.org/报告?日期=今天，明天确认。'), '请看 [https://example.org/报告?日期=今天]，明天确认。');
+  assert.equal(set('こちら（https://example.org/a）、よろしく'), 'こちら（[https://example.org/a]）、よろしく');
+  assert.equal(ch.toChatText('请看 https://example.org/report，**明天**确认。'), '请看 https://example.org/report，*明天*确认。');
+});
+
+test('toChatText and toPlainText: ***bold italic*** leaves no stray stars', () => {
+  assert.equal(ch.toChatText('***Important:*** back up first, **now**'), '*_Important:_* back up first, *now*');
+  assert.equal(ch.toChatText('## ***Summary***'), '*Summary*');
+  assert.equal(ch.toPlainText('***Important:*** back up first'), 'Important: back up first');
+  assert.equal(ch.toChatText('Run `a ***b*** c`'), 'Run `a ***b*** c`');
+  // The same with underscores; inside a word they stay as they were.
+  assert.equal(ch.toChatText('___Important:___ back up first, __now__'), '*_Important:_* back up first, *now*');
+  assert.equal(ch.toChatText('## ___Summary___'), '*Summary*');
+  assert.equal(ch.toPlainText('___Important:___ back up first'), 'Important: back up first');
+  // And bold in underscores around italic in stars, and italic in stars around bold in underscores.
+  assert.equal(ch.toChatText('Please read __*carefully*__ first, __now__'), 'Please read *_carefully_* first, *now*');
+  assert.equal(ch.toChatText('## __*Summary*__'), '*Summary*');
+  assert.equal(ch.toPlainText('__*Important:*__ back up first'), 'Important: back up first');
+  assert.equal(ch.toChatText('Please read *__carefully__* first, __now__'), 'Please read *_carefully_* first, *now*');
+  assert.equal(ch.toChatText('## *__Summary__*'), '*Summary*');
+  assert.equal(ch.toPlainText('*__Important:__* back up first'), 'Important: back up first');
+  // __bold__ follows the same rule: inside a word (a Django lookup, a BEM class) or with a space inside it stays text.
+  assert.equal(ch.toChatText('Filter on author__name__icontains, card__title__icon and a __ b __ c, __now__'), 'Filter on author__name__icontains, card__title__icon and a __ b __ c, *now*');
+  assert.equal(ch.toPlainText('## Use author__name__icontains'), 'Use author__name__icontains');
 });
 
 test('toChatText: an autolink keeps its address, a type in angle brackets stays, HTML tags go', () => {

@@ -43,6 +43,7 @@ import { setKitAsk } from '../vault.ts';
 import { hasDevice } from '../pwstore.ts';
 import { NO_DEVICE, sealConnector } from '../connseal.ts';
 import { kitCommandLine } from '../kitcmd.ts';
+import { spellLetters } from '../../kit/lib/letters.mjs';
 import { clip } from '../../web/imagerefs.ts';
 
 /** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
@@ -175,10 +176,10 @@ export function clientSecretKey(connector: string): string {
   return `${/^[A-Z]/.test(base) ? '' : 'MCP_'}${base}_CLIENT_SECRET`.slice(0, 100);
 }
 
-/** A typed account name as the kit takes it: lower case, other characters as dashes (empty stays empty, refused below). */
+/** A typed account name as the kit takes it: accents off ("Büro" → buro), letters like đ and ł spelled out, lower case,
+ *  other characters as dashes (empty stays empty, refused below). */
 export const accountName = (s: string) =>
-  s
-    .trim()
+  spellLetters(s.trim().normalize('NFKD').replace(/\p{M}/gu, ''))
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '')

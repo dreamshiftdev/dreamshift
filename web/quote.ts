@@ -11,6 +11,8 @@
 // The web, the iPhone and the Android app read it back (`splitQuote`) and show it as a quote block above the text.
 // The cases in quote.cases.json are run by all three: change them together.
 
+import { pickedHeadAt } from "./picker.ts";
+
 export type Quote = {
   /** Whose message: "the agent's message", "my message", "Janik's message". */
   who: string;
@@ -22,9 +24,6 @@ export const QUOTE_LINES = 4;
 export const QUOTE_CHARS = 280;
 
 const ATTACHED = "Attached files (open them with the Read tool):";
-// Elements picked in the local browser (picker.ts PICKED_HEAD): never part of a quote.
-// The old wording ("in the preview") stays readable: messages sent before the rename carry it.
-const PICKED = ["\nElements picked in the local browser (", "\nElements picked in the preview ("];
 const HEAD = /^\[Replying to ([^\]\n]{1,80})\]\n((?:>[^\n]*(?:\n|$))+)\n?/;
 
 /** The person's text without the quote it starts with (a reply to a reply quotes only the text, never the older quote)
@@ -39,8 +38,8 @@ function ownText(text: string): string {
     while (n < rest.length && /^- /.test(rest[n])) n++;
     body = body.slice(0, i) + rest.slice(n).join("\n");
   }
-  const p = Math.min(...PICKED.map((h) => body.indexOf(h)).filter((i) => i >= 0), body.length);
-  body = body.slice(0, p);
+  // Elements picked in the local browser (picker.ts PICKED_HEAD): never part of a quote, also when they start the text.
+  body = body.slice(0, pickedHeadAt(body)?.at ?? body.length);
   return splitQuote(body).body.trim();
 }
 
@@ -110,10 +109,11 @@ export function sourceOf<E extends { id: string; text: string }>(events: E[], qu
 
 /** The messages a reply can quote (⌥↑ ⌥↓, A, ↩): the agent's and the people's as the chat shows them. No picks, no
  *  system lines, no reply still on its way, and not the orchestrator's message to the agent: the chat never draws it
- *  (chatitems.ts), so a quote of it would be a message the person never saw. The phone apps' rule (Android
- *  `Quotes.quotable`, the iPhone's ChatModel.swift). */
-export function isQuotable(e: { id: string; kind: string; by?: string; hidden?: unknown; local?: unknown; text?: string }, picks: Set<string>): boolean {
-  return !e.hidden && (e.kind === "assistant" || (e.kind === "user" && e.by !== "system" && e.by !== "orchestrator" && !picks.has(e.id) && !e.local)) && !!excerptOfEvent(e as { text: string });
+ *  (chatitems.ts), so a quote of it would be a message the person never saw. No question on a card unless it is still
+ *  queued (the card shows it, not the chat). The phone apps' rule (Android `Quotes.quotable`, the iPhone's
+ *  ChatModel.swift); the card clause is in the iPhone's rows, not in Android's `Quotes.quotable`. */
+export function isQuotable(e: { id: string; kind: string; by?: string; hidden?: unknown; local?: unknown; cardQ?: unknown; queued?: unknown; text?: string }, picks: Set<string>): boolean {
+  return !e.hidden && (e.kind === "assistant" || (e.kind === "user" && e.by !== "system" && e.by !== "orchestrator" && !picks.has(e.id) && !e.local && !(e.cardQ && !e.queued))) && !!excerptOfEvent(e as { text: string });
 }
 
 /** A (App's key) and ⌘K "Reply to a message": quote the agent's last message in the reply box. */

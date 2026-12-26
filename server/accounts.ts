@@ -27,7 +27,7 @@ import { type SetupView, cancelSetupFlow, deleteFullLogin, readFullLogin, writeF
 import { refreshService } from './auth/refresh.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import { renewSaved } from '../kit/lib/accounts.mjs';
-import { kitLink } from './kitcmd.ts';
+import { kitBin, kitLink } from './kitcmd.ts';
 import { homeConfig, homeData } from './datahome.ts';
 import {
   activeOf,
@@ -72,6 +72,7 @@ import {
   overCap,
   type UsageCap,
   saveRegistry,
+  sharePct,
   shownUsage,
   syncFromEnv,
   writePersonOrder,
@@ -581,14 +582,16 @@ export function noteRateLimit(info: LimitInfo, account: string | null = null) {
   const key = info.rateLimitType === 'five_hour' ? 'fiveHour' : info.rateLimitType === 'seven_day' ? 'sevenDay' : null;
   if (!key) return;
   const prev = loadCache()[email] ?? { fiveHour: null, sevenDay: null, at: 0 };
-  const pct = info.status === 'rejected' ? 100 : typeof info.utilization === 'number' ? (info.utilization <= 1 ? info.utilization * 100 : info.utilization) : prev[key]?.pct;
+  const pct = info.status === 'rejected' ? 100 : typeof info.utilization === 'number' ? sharePct(info.utilization) : prev[key]?.pct;
   if (pct === undefined) return;
   // `at` stays the last real check: an event carries one window only (often without a number), so it must not make
   // the other window look fresh and put off the next check.
   saveUsage(email, { ...prev, [key]: { pct, resetsAt: toMs(info.resetsAt) ?? prev[key]?.resetsAt ?? null }, at: prev.at });
 }
 
-const KIT = kitLink() ?? 'dreamshift';
+// The link install.sh makes, else this kit's own command by its full path: a checkout run from source has no link, and
+// the sign-in terminal's PATH need not have the kit either (#7147).
+const KIT = kitLink() ?? kitBin();
 
 function kit(args: string[]): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
@@ -1232,7 +1235,7 @@ function mpRateLimit(info: LimitInfo, account: string | null) {
   const key = info.rateLimitType === 'five_hour' ? 'fiveHour' : info.rateLimitType === 'seven_day' ? 'sevenDay' : null;
   if (!a || !key) return;
   const prev = a.usage ?? { fiveHour: null, sevenDay: null, at: 0 };
-  const pct = info.status === 'rejected' ? 100 : typeof info.utilization === 'number' ? (info.utilization <= 1 ? info.utilization * 100 : info.utilization) : prev[key]?.pct;
+  const pct = info.status === 'rejected' ? 100 : typeof info.utilization === 'number' ? sharePct(info.utilization) : prev[key]?.pct;
   if (pct === undefined) return;
   // A 5-hour event means the account does have a 5-hour limit after all.
   const { noFiveHour, ...rest } = prev;

@@ -239,6 +239,18 @@ test('search keeps long paths and says more only past MAX_HITS', async () => {
   assert.equal((await grepFiles(undefined, dir, 'hit')).more, true);
 });
 
+test('search in a repository goes on past a line that is not UTF-8 (a Mac\'s cut stops there)', async (t) => {
+  const { grepFiles } = await import('./taskfiles.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-latin-'));
+  execFileSync('git', ['init', '-q', dir]);
+  fs.writeFileSync(path.join(dir, 'a.ini'), Buffer.from('caf\xe9 invoice\n', 'latin1'));
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'invoice\n');
+  const was = process.env.LC_ALL;
+  process.env.LC_ALL = 'en_US.UTF-8'; // the Mac app's language setting
+  t.after(() => (was === undefined ? delete process.env.LC_ALL : (process.env.LC_ALL = was)));
+  assert.deepEqual((await grepFiles(undefined, dir, 'invoice')).hits.map((h) => h.path), ['a.ini', 'b.txt']);
+});
+
 test('the file list script keeps its exit codes and NUL-ended paths without GNU-only options', () => {
   assert.equal(runScript(SCRIPTS.all, 'missing').code, 4);
   const all = runScript(SCRIPTS.all, 'docs');
@@ -263,4 +275,17 @@ test('the file list holds only files that are there: one renamed with mv or dele
   const all = await allFiles(undefined, r);
   assert.deepEqual(all, { paths: ['my notes.md', 'report.md', 'src/app.ts'], more: false });
   for (const p of all.paths) assert.equal((await readPath(undefined, r, p)).kind, 'file', `${p} opens`);
+});
+
+test('a save is refused when the file itself is read-only, both sides', { skip: process.getuid?.() === 0 && 'root may write any file' }, async () => {
+  const f = path.join(root, 'docs', 'locked.md');
+  fs.writeFileSync(f, 'one\n');
+  fs.chmodSync(f, 0o444);
+  try {
+    await rejects(writePath(undefined, root, 'docs/locked.md', 'two\n'), 400);
+    if (gnu) assert.equal(runScript(SCRIPTS.write, 'docs/locked.md', 'two\n').code, 5);
+    assert.equal(fs.readFileSync(f, 'utf8'), 'one\n');
+  } finally {
+    fs.rmSync(f, { force: true });
+  }
 });

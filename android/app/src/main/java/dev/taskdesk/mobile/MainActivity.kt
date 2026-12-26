@@ -75,6 +75,7 @@ import dev.taskdesk.mobile.setup.SetupChecklistButton
 import dev.taskdesk.mobile.setup.ServerWizard
 import dev.taskdesk.mobile.ui.TaskListScreen
 import dev.taskdesk.mobile.ui.DreamshiftTheme
+import dev.taskdesk.mobile.vault.SmsConsent
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -106,7 +107,7 @@ class MainActivity : ComponentActivity() {
     private val brandOverride = kotlinx.coroutines.flow.MutableStateFlow<BrandOverride?>(null)
     /** Android's "may Dreamshift read this one SMS?" screen (SMS User Consent). */
     private val smsConsent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        dev.taskdesk.mobile.vault.SmsConsent.result(r.resultCode, r.data)
+        SmsConsent.result(r.resultCode, r.data)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
         I18n.init(this) // the app's language before the first frame (I18n.kt)
         enableEdgeToEdge()
         LinkOpening.net = netHook
+        SmsConsent.attach(smsConsent)
         // Android gives a recreated activity its original launch intent. A tap (especially a reply) is one-shot.
         if (savedInstanceState == null) handle(intent)
         else if (savedInstanceState.getString(EXTRA_SID) == store.currentServer.value) {
@@ -229,7 +231,7 @@ class MainActivity : ComponentActivity() {
                 // The vault polls every few seconds: the root follows only these two answers of it.
                 val smsOpen by store.vault.page.collectPicked { pg -> pg?.sms?.any { it.state == "pending" } == true }
                 val vaultPending by store.vault.page.collectPicked { pg -> store.vault.pending(pg).isNotEmpty() }
-                LaunchedEffect(smsOpen) { if (smsOpen) dev.taskdesk.mobile.vault.SmsConsent.listen(this@MainActivity, smsConsent) }
+                LaunchedEffect(smsOpen) { if (smsOpen) SmsConsent.listen(this@MainActivity) }
                 LaunchedEffect(sub) { store.vault.openPage(sub != null) }
                 // Codes, requests and keys stay out of screenshots and the recent-apps view. The demo's sample requests
                 // hold nothing secret, so its approval sheet can be shown (the store screenshots).
@@ -411,7 +413,7 @@ class MainActivity : ComponentActivity() {
                     onPhoneKey = { id, n -> onPhone(id, n).also { if (it) KeyHints.used(this@MainActivity, id) } }
                     onDispose { onPhoneKey = null }
                 }
-                var newTaskRepeat by remember { mutableStateOf(false) }
+                var newTaskRepeat by rememberSaveable { mutableStateOf(false) }
                 // The task list; with a `pick` it is "Share to…" (a row or Bot takes the share, New task on top).
                 val taskListFor: @Composable (dev.taskdesk.mobile.ui.ListPick?) -> Unit = { pick ->
                     TaskListRoute(
@@ -531,6 +533,7 @@ class MainActivity : ComponentActivity() {
                         dev.taskdesk.mobile.ui.LeaveDemoBar(onLeave = store::unpair)
                     }) else null,
                 ) {
+                    var inTabScaffold = false
                     when {
                         pairing == null || addingServer -> {
                             val joining by store.joining.collectAsStateWithLifecycle()
@@ -719,7 +722,9 @@ class MainActivity : ComponentActivity() {
                                 onNew = { store.loadNewTask(pid); newTaskProject = pid; newTask = true },
                             )
                         }
-                        else -> Scaffold(
+                        else -> {
+                            inTabScaffold = true
+                            Scaffold(
                             containerColor = LocalPalette.current.bg,
                             bottomBar = {
                                 // A wide window has the rail instead (WideFrame).
@@ -821,6 +826,7 @@ class MainActivity : ComponentActivity() {
                                     Store.Tab.SETTINGS -> settingsScreen()
                                 }
                             }
+                            }
                         }
                     }
                     if (pairing != null) dev.taskdesk.mobile.ui.ApprovalPopup(store.vault)
@@ -847,8 +853,9 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                     // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.kt).
-                    dev.taskdesk.mobile.ui.KeyHintPill(Modifier.align(Alignment.BottomCenter))
-                    ToastHost(Modifier.align(Alignment.BottomCenter))
+                    val bottomBar = inTabScaffold && !frame
+                    dev.taskdesk.mobile.ui.KeyHintPill(Modifier.align(Alignment.BottomCenter), bottomBar = bottomBar)
+                    ToastHost(Modifier.align(Alignment.BottomCenter), bottomBar = bottomBar)
                 }
                 }
                 }
@@ -900,6 +907,7 @@ class MainActivity : ComponentActivity() {
         val systemHiddenDay by store.systemHiddenDay.collectAsStateWithLifecycle()
         val fixingSystem by store.fixingSystem.collectAsStateWithLifecycle()
         val meshNoticeClosed by store.meshNoticeClosed.collectAsStateWithLifecycle()
+        val sharedNoticeClosed by store.sharedNoticeClosed.collectAsStateWithLifecycle()
         val foldedProjects by store.foldedProjects.collectAsStateWithLifecycle()
         val folders by store.folders.collectAsStateWithLifecycle()
         // Until the app knows who it acts as (GET /api/me, else who it was when the list was saved) the Mine filter
@@ -945,7 +953,7 @@ class MainActivity : ComponentActivity() {
             fixingSystem = fixingSystem,
             onFixSystem = if (!Viewer.of(listMe).shared || me?.admin == true) store::fixSystem else null,
             onHideSystem = store::hideSystemNotice,
-            meshNotice = if (meshNoticeClosed) null else ServerInfo.meshNotice(me?.meshSwitch),
+            meshNotice = (if (meshNoticeClosed) null else ServerInfo.meshNotice(me?.meshSwitch)) ?: (if (sharedNoticeClosed) null else ServerInfo.sharedChatsNotice(me?.sharedChats)),
             onCloseMesh = store::closeMeshNotice,
             servers = servers,
             projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,
@@ -1040,6 +1048,7 @@ class MainActivity : ComponentActivity() {
         val sending by store.sending.collectAsStateWithLifecycle()
         val error by store.error.collectAsStateWithLifecycle()
         val chatLoaded by store.chatLoaded.collectAsStateWithLifecycle()
+        val chatOlder by store.chatOlder.collectAsStateWithLifecycle()
         val chatLoadError by store.chatLoadError.collectAsStateWithLifecycle()
         val sharedIn by store.sharedInto.collectPicked { it?.takeIf { s -> s.first == id }?.second }
         val task by store.tasks.collectPicked { l -> l.firstOrNull { it.id == id } }
@@ -1124,6 +1133,8 @@ class MainActivity : ComponentActivity() {
             chatSteps = me?.chatSteps,
             loadError = chatLoadError,
             onRetryLoad = store::reloadChat,
+            olderEvents = chatOlder,
+            onLoadEarlier = store::loadWholeChat,
             sharedIn = sharedIn,
             onSharedTaken = { store.sharedInto.value = null },
             // Made once per chat: a new CardActions on every refresh of the task list (each step of a
@@ -1181,10 +1192,10 @@ class MainActivity : ComponentActivity() {
 
     /** The toast: it collects its flow itself, so a toast coming and going redraws only itself. */
     @Composable
-    private fun ToastHost(modifier: Modifier) {
+    private fun ToastHost(modifier: Modifier, bottomBar: Boolean = false) {
         val toast by store.toast.collectAsStateWithLifecycle()
         val active = toast ?: return
-        ToastBar(active, modifier, onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === active) store.toast.value = null })
+        ToastBar(active, modifier, bottomBar = bottomBar, onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === active) store.toast.value = null })
     }
 
     /** A priority task entered Needs you while its chat is not open: the banner at the top. Below it, a voice recording
@@ -1241,7 +1252,8 @@ class MainActivity : ComponentActivity() {
             // closes or the person leaves the page. A lost connection never counts as approval.
             while (store.pairing.value == paired) {
                 delay(3000)
-                val updated = runCatching { api.events(taskId) }.getOrNull()
+                // The chat's end, where the card waits (a Bot's whole chat, every 3 s, was 100 MB).
+                val updated = runCatching { api.events(taskId, limit = dev.taskdesk.mobile.api.ChatPage.SIZE) }.getOrNull()
                     ?.firstOrNull { it.id == card.id && it.approval?.url == approval.url }
                 if (approval.gone() || updated?.answered == true || updated?.closed != null ||
                     updated?.approval?.done != null || updated?.approval?.gone() == true) {
@@ -1353,6 +1365,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         // The link hook holds this activity: a new one (a turn, a fold) sets its own in onCreate.
         if (LinkOpening.net === netHook) LinkOpening.net = null
+        SmsConsent.detach(smsConsent)
         super.onDestroy()
     }
 
@@ -1515,11 +1528,11 @@ private fun NotificationDestination(store: Store, editing: Boolean, onOpen: (Str
 
 /** What just happened, for 6 s, with Undo (where the action has one) and Next task (the oldest in Needs you). */
 @Composable
-private fun ToastBar(t: Store.Toast, modifier: Modifier, onNext: (String) -> Unit, onDone: () -> Unit) {
+private fun ToastBar(t: Store.Toast, modifier: Modifier, bottomBar: Boolean = false, onNext: (String) -> Unit, onDone: () -> Unit) {
     val p = LocalPalette.current
     LaunchedEffect(t.at) { delay(6_000); onDone() }
     Row(
-        modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 84.dp).fillMaxWidth()
+        modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = Wide.toastBottomDp(bottomBar).dp).fillMaxWidth()
             .heightIn(min = 52.dp).background(p.ink, RoundedCornerShape(12.dp)).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
