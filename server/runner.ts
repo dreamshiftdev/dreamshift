@@ -106,7 +106,7 @@ import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, engineSafeAnswer, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
 import { WATCH_EVERY_MS, stalledFor, stalledText, turnClock } from './turnwatch.ts';
 import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
-import { LoopHttpError, apiMessage, askOnce, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { LoopHttpError, apiMessage, askOnce, lineCount, loadSession, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { claudeCodeContextProblem } from './ollamacontext.ts';
 import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -8523,14 +8523,25 @@ function settleCut(t: Task) {
   updateTask(t.id, { status: 'input', pending: openAsks(t.id).length ? 'ask' : 'reply', judgingStop: null });
 }
 
-/** The person's message a turn on Dreamshift's own loop never sent to the model: the turn names its session first
- *  (runLoopTurn), then waits for the tools and the model's window (loopWindow: OpenRouter's model list, Ollama's
- *  /api/show) before the session file is written. A restart in between leaves a session id without a file, so the
- *  agent has not read the message; "continue" would reach it without the task. Null in every other case. */
+/** The person's message a turn on Dreamshift's own loop never sent to the model. The turn names its session first
+ *  (runLoopTurn), then its opening message stops saying Queued while it waits for the tools and the model's
+ *  window (loopWindow: OpenRouter's model list, Ollama's /api/show); the loop writes the message into the
+ *  session file only when the turn starts there (runLoop). A restart in between leaves the message unread —
+ *  for a chat's first message there is no session file yet (#2514), for a follow-up the file from earlier
+ *  turns is there but does not hold it (#8138), and its row no longer says Queued, so notRead cannot recover
+ *  it either. "continue" would reach the agent without the task. Null in every other case. Whether the
+ *  session holds the message: a saved occurrence's content carries the person's words (a reply note or the
+ *  still-open line may follow them, opening replies may join more behind them), so occurrences are counted
+ *  on both sides — the same words sent twice are saved only when the session holds them twice. */
 export function unsentLoopMessage(t: Pick<Task, 'id' | 'sessionId' | 'incognito'>): Extract<ChatEvent, { kind: 'user' }> | null {
-  if (t.incognito || !t.sessionId?.startsWith('loop-') || fs.existsSync(path.join(DATA_DIR, 'loop', `${t.sessionId}.json`))) return null;
-  const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
-  return last?.kind === 'user' && last.by === 'person' && !last.explain ? last : null;
+  if (t.incognito || !t.sessionId?.startsWith('loop-')) return null;
+  const events = getEvents(t.id);
+  const last = events.findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
+  if (last?.kind !== 'user' || last.by !== 'person' || last.explain || compactRequest(last.text)) return null;
+  const session = loadSession(path.join(DATA_DIR, 'loop', `${t.sessionId}.json`), t.sessionId);
+  const saved = session.messages.filter((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(last.text)).length;
+  const sent = events.filter((e) => e.kind === 'user' && e.by === 'person' && e.text === last.text).length;
+  return saved >= sent ? null : last;
 }
 
 /** A snapshot this start can attach to: a session (Claude Code, Codex, agy) of a person on this server, of the engine
