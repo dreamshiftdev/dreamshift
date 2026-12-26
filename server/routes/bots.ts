@@ -66,7 +66,7 @@ function subPlanOf(owner: string | null | undefined, now: number) {
     planPct.claude = claude.pct;
     if (claude.since !== null) since.claude = claude.since;
   }
-  return { planPct, since };
+  return { planPct, since, claudeWindows: claude?.windows };
 }
 
 function ledgerStart(owners: Set<string | undefined>, now: number, planOf = (o: string | undefined) => subPlanOf(o, now)) {
@@ -112,7 +112,7 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
     return sumsByTask(usageRows.filter((r) => r.t >= since), paidOf);
   });
   // Once per owner, not once per Bot: a week of rows is tens of thousands, and every Bot of an owner reads the same.
-  const subLedger = perOwner((owner) => subLedgerOf(ledger, owner, planOf(owner).since, weekStart(now, personZone(owner))));
+  const subLedger = perOwner((owner) => subLedgerOf(ledger, owner, planOf(owner).since, weekStart(now, personZone(owner)), planOf(owner).claudeWindows));
   const aiUsageFor = (fam: Set<string>, owner: string | null | undefined) => ({
     subPct: subscriptionPctFrom(fam, subLedger(owner), planOf(owner).planPct),
     paidUsd: paidSpentOf(fam, monthUsageOf(owner)),

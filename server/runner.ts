@@ -9335,7 +9335,7 @@ export function botAiLimitReached(t: Pick<Task, 'id' | 'owner' | 'bot'>, now = D
       if (claude.since !== null) since.claude = claude.since;
     }
     const readFrom = Math.min(monday, ...Object.values(since).filter((s): s is number => s !== undefined));
-    return subscriptionPctOf(fam, loadLedgerRows(readFrom, now), { owner: t.owner, planPct, since, defaultSince: monday }) >= limit.pct;
+    return subscriptionPctOf(fam, loadLedgerRows(readFrom, now), { owner: t.owner, planPct, since, claudeWindows: claude?.windows, defaultSince: monday }) >= limit.pct;
   }
   const start = monthStart(now, tz);
   return paidSpentOf(fam, loadRows(start, now)) >= limit.usd;

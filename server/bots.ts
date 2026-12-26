@@ -84,6 +84,7 @@ export function subLedgerOf(
   owner?: string | null,
   since?: Partial<Record<string, number>>,
   defaultSince = 0,
+  claudeWindows?: ReadonlyMap<string, number | null>,
 ): SubLedger {
   const sl: SubLedger = { owner: new Map(), byTask: new Map() };
   const add = (m: Map<string, Use>, k: string, cost: number, tok: number) => {
@@ -92,7 +93,11 @@ export function subLedgerOf(
     u.tok += tok;
   };
   for (const r of rows) {
-    if (owner && r.p && r.p !== owner) continue;
+    // Claude reports the whole account's usage. A teammate contributes to its total only,
+    // never to this owner's task costs or to another provider's subscription.
+    const teammate = owner && r.p && r.p !== owner;
+    const start = 'a' in r && r.a && !r.v ? claudeWindows?.get(r.a) : undefined;
+    if (teammate && start === undefined) continue;
     let key: string;
     let cost = 0;
     let tok: number;
@@ -105,9 +110,9 @@ export function subLedgerOf(
       cost = costOf(r);
       tok = tokensOfRow(r);
     }
-    if (r.t < (since?.[key] ?? defaultSince)) continue;
+    if (r.t < (start ?? since?.[key] ?? defaultSince)) continue;
     add(sl.owner, key, cost, tok);
-    if (r.task) add(sl.byTask.get(r.task) ?? (sl.byTask.set(r.task, new Map()), sl.byTask.get(r.task)!), key, cost, tok);
+    if (!teammate && r.task) add(sl.byTask.get(r.task) ?? (sl.byTask.set(r.task, new Map()), sl.byTask.get(r.task)!), key, cost, tok);
   }
   return sl;
 }
@@ -146,9 +151,9 @@ export function subscriptionPctFrom(ids: Set<string>, sl: SubLedger, planPct?: P
 export function subscriptionPctOf(
   ids: Set<string>,
   rows: LedgerRow[],
-  opts?: { owner?: string | null; planPct?: Partial<Record<string, number>>; since?: Partial<Record<string, number>>; defaultSince?: number },
+  opts?: { owner?: string | null; planPct?: Partial<Record<string, number>>; since?: Partial<Record<string, number>>; defaultSince?: number; claudeWindows?: ReadonlyMap<string, number | null> },
 ): number {
-  return subscriptionPctFrom(ids, subLedgerOf(rows, opts?.owner, opts?.since, opts?.defaultSince), opts?.planPct);
+  return subscriptionPctFrom(ids, subLedgerOf(rows, opts?.owner, opts?.since, opts?.defaultSince, opts?.claudeWindows), opts?.planPct);
 }
 
 /** What the Bot may do without asking (everything above it becomes a card). */
