@@ -2,6 +2,7 @@
 // judged, and the queue's order. Nothing here calls GitHub.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { checkState, runVerdict, trunkHealth, trunkHealthOf, trunkCapacity, order, forkWait, reviewedHead, canUpdate, headSources, hasMergeQueue, needsWorkflowScope, PR_FIELDS, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
 
 const run = (name, status = 'COMPLETED', conclusion = 'SUCCESS', startedAt = '2026-12-10T10:00:00Z') =>
@@ -161,6 +162,12 @@ test('a queued re-run (not started yet) counts over an older cancelled one', () 
   const queued = { ...run('Private data scan', 'QUEUED', null), startedAt: null }
   assert.equal(checkState([...core().slice(0, 1), cancelled, queued]).state, 'pending')
   assert.equal(checkState([...core().slice(0, 1), queued, cancelled]).state, 'pending')
+})
+
+// scans: .github/workflows/private-scan.yml
+test('no private data scan cancels another one: GitHub refuses a PR whose newest scan is cancelled', () => {
+  const wf = readFileSync(new URL('../.github/workflows/private-scan.yml', import.meta.url), 'utf8')
+  assert.doesNotMatch(wf, /^\s*concurrency:/m)
 })
 
 test('order: hotfixes first, then by the time the label was added', () => {
