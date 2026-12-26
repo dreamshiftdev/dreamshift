@@ -263,9 +263,10 @@ export function restoreOnScheduleUndo(item: OutItem, read: () => string | null):
 }
 
 /** The reply box when a send's text comes back (Undo, Edit of a send later, a failure): what is in the box now (a newer
- *  draft, or text typed since) stays under it, so neither is lost. The service keeps a newer draft too (inboxsend.ts). */
-export function givenBackText(back: string, now: string): string {
-  if (!now.trim() || now.trim() === back.trim()) return back;
+ *  draft, or text typed since) stays under it, so neither is lost. The service keeps a newer draft too (inboxsend.ts).
+ *  `sent`: the text as it went to the service (Slack: in Slack's form), which the service gives back as the draft. */
+export function givenBackText(back: string, now: string, sent = back): string {
+  if (!now.trim() || now.trim() === back.trim() || now.trim() === sent.trim()) return back;
   if (!back.trim() || now.includes(back.trim())) return now;
   return `${back.trimEnd()}\n\n${now.trimStart()}`;
 }

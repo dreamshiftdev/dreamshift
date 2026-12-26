@@ -173,6 +173,13 @@ test("givenBackText: a send's text back in the reply box keeps what is there now
   assert.equal(givenBackText("", "A newer draft"), "A newer draft");
 });
 
+test("givenBackText: the service's copy of a Slack reply, in Slack's form, is not a newer draft", () => {
+  assert.equal(
+    givenBackText("Sure @Ana, Bo & I take it.", "Sure <@U1>, Bo &amp; I take it.", "Sure <@U1>, Bo &amp; I take it."),
+    "Sure @Ana, Bo & I take it.",
+  );
+});
+
 test("Undo while the send is in flight cancels at once, retries once after the send settled, and fails honestly", async () => {
   const run = async (answers: ("ok" | "no")[], sent: boolean) => {
     let calls = 0;
