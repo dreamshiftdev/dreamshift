@@ -108,7 +108,7 @@ export function splitAttachments(text: string): { body: string; files: string[];
 
 function splitKept(raw: string) {
   const { body: typed, files, refs } = splitAttachments(raw);
-  const { quote, body } = splitQuote(splitPicks(typed).body || typed);
+  const { quote, body } = splitQuote(splitPicks(typed).body);
   const images = new Set(refs.values());
   const kept = files.map((path) => {
     const name = path.split('/').pop() || path;
