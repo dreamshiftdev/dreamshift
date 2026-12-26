@@ -195,3 +195,143 @@ test('the old launcher name and the transitional package stay until OLD_NAMES_UN
   assert.equal(linux.oldNamesWanted(new Date('2027-03-31T23:00:00Z')), true);
   assert.equal(linux.oldNamesWanted(new Date('2027-04-01T00:00:01Z')), false);
 });
+
+// The menu entries AppImage builds wrote before the current one (#7690), as they were in the file.
+const pastMenuEntry = (exec, { name, mime }) => [
+  '[Desktop Entry]',
+  'Type=Application',
+  `Name=${name}`,
+  'GenericName=Background agents',
+  'Comment=Background Claude Code agents that work until they are done or need you',
+  `Exec=${linux.execQuote(exec)} %U`,
+  'Icon=taskdesk',
+  'Terminal=false',
+  'Categories=Development;Utility;',
+  'StartupWMClass=taskdesk',
+  `MimeType=${mime}`,
+  'StartupNotify=true',
+  '',
+].join('\n');
+const PAST = {
+  '#199': { name: 'Taskdesk', mime: 'x-scheme-handler/taskdesk;' },
+  '#4740': { name: 'Taskdesk', mime: 'x-scheme-handler/taskdesk;x-scheme-handler/dreamshift;' },
+  '#4736': { name: 'Dreamshift', mime: 'x-scheme-handler/taskdesk;x-scheme-handler/dreamshift;' },
+};
+const gone = () => false;
+
+test('staleAppImageEntry: every menu entry an AppImage build wrote, once its AppImage is gone (#7690)', () => {
+  const file = '/home/a/Dreamshift-x86_64.AppImage';
+  for (const [build, past] of Object.entries(PAST)) {
+    assert.equal(linux.staleAppImageEntry(pastMenuEntry(file, past), gone), file, build);
+  }
+  // The current menu entry: fails when desktopEntry changes without a new PAST_MENU_ENTRIES text.
+  assert.equal(linux.staleAppImageEntry(linux.desktopEntry({ exec: file }), gone), file);
+  assert.equal(pastMenuEntry(file, PAST['#4736']), linux.desktopEntry({ exec: file }));
+});
+
+test('staleAppImageEntry: paths that needed quoting and escaping', () => {
+  for (const file of ['/home/a b/Dreamshift Desktop.AppImage', '/home/a/$HOME "x" `y` \\z.AppImage', '/home/a/Dreamshift.appimage']) {
+    assert.equal(linux.staleAppImageEntry(linux.desktopEntry({ exec: file }), gone), file, file);
+    assert.equal(linux.staleAppImageEntry(pastMenuEntry(file, PAST['#199']), gone), file, file);
+  }
+  // Quoted where execQuote would not have quoted: not ours.
+  const plain = linux.desktopEntry({ exec: '/home/a/D.AppImage' }).replace('Exec=/home/a/D.AppImage', 'Exec="/home/a/D.AppImage"');
+  assert.equal(linux.staleAppImageEntry(plain, gone), null);
+});
+
+test('staleAppImageEntry: keeps an AppImage that is there, edited entries and anything not an AppImage', () => {
+  const file = '/home/a/Dreamshift.AppImage';
+  const ours = linux.desktopEntry({ exec: file });
+  const asked = [];
+  assert.equal(linux.staleAppImageEntry(ours, (p) => (asked.push(p), true)), null);
+  assert.deepEqual(asked, [file]);
+  // Edited by the person: another name, an extra key, another order, no %U, CRLF.
+  assert.equal(linux.staleAppImageEntry(ours.replace('Name=Dreamshift', 'Name=My Dreamshift'), gone), null);
+  assert.equal(linux.staleAppImageEntry(`${ours}NoDisplay=false\n`, gone), null);
+  assert.equal(linux.staleAppImageEntry(ours.replace('Terminal=false\nCategories=Development;Utility;', 'Categories=Development;Utility;\nTerminal=false'), gone), null);
+  assert.equal(linux.staleAppImageEntry(ours.replace(' %U', ''), gone), null);
+  assert.equal(linux.staleAppImageEntry(ours.replace(/\n/g, '\r\n'), gone), null);
+  // Not an AppImage: the package's launcher, a renamed AppImage, a relative path.
+  const never = () => assert.fail('exists must not be asked');
+  assert.equal(linux.staleAppImageEntry(linux.desktopEntry({ exec: '/usr/bin/dreamshift-desktop' }), never), null);
+  assert.equal(linux.staleAppImageEntry(linux.desktopEntry({ exec: '/home/a/bin/dreamshift' }), never), null);
+  assert.equal(linux.staleAppImageEntry(linux.desktopEntry({ exec: 'Dreamshift.AppImage' }), never), null);
+  // The sign-in entry, an empty file, something else.
+  assert.equal(linux.staleAppImageEntry(linux.desktopEntry({ exec: file, autostart: true }), never), null);
+  assert.equal(linux.staleAppImageEntry('', never), null);
+  assert.equal(linux.staleAppImageEntry('[Desktop Entry]\nExec=/home/a/Other.AppImage %U\n', gone), null);
+});
+
+/** A home folder of its own, and an integrate that records what it ran and logged. */
+function linuxHome(t, env = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-linux-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const ran = [];
+  const logged = [];
+  const integrate = (kind, more = {}) =>
+    linux.integrate({ kind, env: { ...env, ...more }, home, run: (cmd, args) => ran.push([cmd, ...args]), log: (...a) => logged.push(a.join(' ')) });
+  const entry = path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'applications', 'taskdesk.desktop');
+  return { home, ran, logged, integrate, entry };
+}
+
+test('integrate: a .deb removes the menu entry of an AppImage that is gone and refreshes the menu (#7690)', (t) => {
+  const { home, ran, logged, integrate, entry } = linuxHome(t);
+  const appImage = path.join(home, 'Dreamshift.AppImage');
+  fs.writeFileSync(appImage, '');
+  integrate('appimage', { APPIMAGE: appImage });
+  assert.equal(fs.existsSync(entry), true);
+  fs.unlinkSync(appImage);
+  ran.length = 0;
+  integrate('deb');
+  assert.equal(fs.existsSync(entry), false);
+  assert.deepEqual(ran, [['update-desktop-database', path.dirname(entry)]]);
+  assert.ok(logged.some((l) => l.startsWith(`stale AppImage menu entry removed ${entry}`)), logged.join('\n'));
+  // Nothing left to do on the next start.
+  integrate('deb');
+  assert.equal(ran.length, 1);
+});
+
+test('integrate: an .rpm removes an older build\'s entry, also with spaces and XDG_DATA_HOME', (t) => {
+  const { home, ran, integrate } = linuxHome(t);
+  const data = path.join(home, 'custom data');
+  const env = { XDG_DATA_HOME: data };
+  const at = path.join(data, 'applications', 'taskdesk.desktop');
+  fs.mkdirSync(path.dirname(at), { recursive: true });
+  fs.writeFileSync(at, pastMenuEntry(path.join(home, 'Taskdesk Desktop.AppImage'), PAST['#199']));
+  integrate('rpm', env);
+  assert.equal(fs.existsSync(at), false);
+  assert.deepEqual(ran, [['update-desktop-database', path.dirname(at)]]);
+});
+
+test('integrate: a package keeps the entry of an AppImage that is there and an edited entry', (t) => {
+  const { home, ran, logged, integrate, entry } = linuxHome(t);
+  const appImage = path.join(home, 'Dreamshift.AppImage');
+  fs.writeFileSync(appImage, '');
+  integrate('appimage', { APPIMAGE: appImage });
+  const ours = fs.readFileSync(entry, 'utf8');
+  ran.length = 0;
+  logged.length = 0;
+  integrate('deb');
+  assert.equal(fs.readFileSync(entry, 'utf8'), ours);
+  fs.unlinkSync(appImage);
+  const custom = ours.replace('Name=Dreamshift', 'Name=My Dreamshift');
+  fs.writeFileSync(entry, custom);
+  integrate('deb');
+  assert.equal(fs.readFileSync(entry, 'utf8'), custom);
+  assert.deepEqual(ran, []);
+  assert.deepEqual(logged.filter((l) => l.includes('menu entry')), []);
+});
+
+test('integrate: a package with no menu folder does nothing; a failed cleanup is logged as one', (t) => {
+  const { ran, logged, integrate, entry } = linuxHome(t);
+  integrate('deb');
+  assert.equal(fs.existsSync(path.dirname(entry)), false);
+  assert.deepEqual(ran, []);
+  assert.deepEqual(logged.filter((l) => l.includes('menu entry')), []);
+  // A folder where the file should be: reading it fails with EISDIR.
+  fs.mkdirSync(entry, { recursive: true });
+  integrate('deb');
+  assert.equal(fs.existsSync(entry), true);
+  assert.deepEqual(ran, []);
+  assert.ok(logged.some((l) => l.startsWith(`stale AppImage menu entry cleanup failed ${entry}`)), logged.join('\n'));
+});

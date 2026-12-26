@@ -5,7 +5,8 @@
 //     resources/package-type, scripts/build-desktop.mjs), else 'portable' (the zip, a dev run);
 //   - the menu entry with the taskdesk:// handler: a .deb/.rpm ships /usr/share/applications/taskdesk.desktop; the
 //     AppImage writes its own into ~/.local/share/applications (Exec = the AppImage's path, kept current: the file
-//     can move) and its icon into ~/.local/share/icons;
+//     can move) and its icon into ~/.local/share/icons; a .deb/.rpm removes that entry once the AppImage is gone,
+//     else it hides the package's own (#7690, `staleAppImageEntry`);
 //   - start at sign-in: ~/.config/autostart/taskdesk.desktop (XDG autostart), like the Mac and Windows apps. A person
 //     who turned it off in their desktop's settings (Hidden=true or X-GNOME-Autostart-enabled=false) keeps it off,
 //     and Settings › App › Start at sign-in turns it off and on the same way (`setAutostart`, startatlogin.cjs).
@@ -48,7 +49,10 @@ function execQuote(s) {
   return `"${v.replace(/([\\"`$])/g, '\\$1')}"`;
 }
 
-/** The text of a desktop entry. `exec`: the program; `autostart`: the sign-in entry (no handler, no %U). */
+/**
+ * The text of a desktop entry. `exec`: the program; `autostart`: the sign-in entry (no handler, no %U). A change to
+ * the menu entry also adds its new text to PAST_MENU_ENTRIES, or a .deb/.rpm no longer cleans it up (#7690).
+ */
 function desktopEntry({ exec, icon = 'taskdesk', autostart = false }) {
   const lines = [
     '[Desktop Entry]',
@@ -152,8 +156,83 @@ function writeIfChanged(file, text) {
 }
 
 /**
- * Make this install a desktop app: the sign-in start for every packaged kind, and for the AppImage also the menu
- * entry, its icon and the taskdesk:// handler. `icon`: the app's PNG. Never throws; `log` hears what changed.
+ * The menu entries AppImage builds have written into ~/.local/share/applications, oldest first, each written out as it
+ * was: not derived from `desktopEntry`, which changes, so an entry an old build wrote is still known after the next
+ * change. `exec` is the AppImage's path as `execQuote` wrote it (unchanged since the first build). Whenever the menu
+ * entry of `desktopEntry` changes, add its new text here (#7690).
+ */
+const PAST_MENU_ENTRIES = [
+  // #199: the first Linux build.
+  (exec) => [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Name=Taskdesk',
+    'GenericName=Background agents',
+    'Comment=Background Claude Code agents that work until they are done or need you',
+    `Exec=${exec} %U`,
+    'Icon=taskdesk',
+    'Terminal=false',
+    'Categories=Development;Utility;',
+    'StartupWMClass=taskdesk',
+    'MimeType=x-scheme-handler/taskdesk;',
+    'StartupNotify=true',
+  ],
+  // #4740: the dreamshift:// scheme too.
+  (exec) => [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Name=Taskdesk',
+    'GenericName=Background agents',
+    'Comment=Background Claude Code agents that work until they are done or need you',
+    `Exec=${exec} %U`,
+    'Icon=taskdesk',
+    'Terminal=false',
+    'Categories=Development;Utility;',
+    'StartupWMClass=taskdesk',
+    'MimeType=x-scheme-handler/taskdesk;x-scheme-handler/dreamshift;',
+    'StartupNotify=true',
+  ],
+  // #4736: the name Dreamshift.
+  (exec) => [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Name=Dreamshift',
+    'GenericName=Background agents',
+    'Comment=Background Claude Code agents that work until they are done or need you',
+    `Exec=${exec} %U`,
+    'Icon=taskdesk',
+    'Terminal=false',
+    'Categories=Development;Utility;',
+    'StartupWMClass=taskdesk',
+    'MimeType=x-scheme-handler/taskdesk;x-scheme-handler/dreamshift;',
+    'StartupNotify=true',
+  ],
+].map((lines) => (exec) => `${lines(exec).join('\n')}\n`);
+
+/**
+ * Is `text` a menu entry an AppImage build wrote whose AppImage is gone (#7690)? Then the AppImage's path, else null.
+ * Only a file that is byte for byte one of PAST_MENU_ENTRIES counts, so an entry the person edited stays; an AppImage
+ * that is still there keeps its entry (its next start would write it again). The .AppImage ending is not needed for
+ * the match, which already proves Dreamshift wrote the file: it stays as a second guard, so nothing but an AppImage's
+ * entry is ever removed, at the price of keeping the entry of an AppImage renamed without it. Pure but for `exists`.
+ */
+function staleAppImageEntry(text, exists = fs.existsSync) {
+  const m = String(text).match(/^Exec=("(?:\\.|[^"\\])*"|\S+) %U$/m);
+  if (!m) return null;
+  const quoted = m[1];
+  // The inverse of execQuote.
+  const file = quoted.startsWith('"') ? quoted.slice(1, -1).replace(/\\([\\"`$])/g, '$1') : quoted;
+  if (!path.isAbsolute(file) || !/\.appimage$/i.test(file)) return null;
+  if (execQuote(file) !== quoted) return null;
+  if (!PAST_MENU_ENTRIES.some((entry) => entry(quoted) === text)) return null;
+  return exists(file) ? null : file;
+}
+
+/**
+ * Make this install a desktop app: the sign-in start for every packaged kind; for the AppImage also the menu entry,
+ * its icon and the taskdesk:// handler; for a .deb/.rpm the removal of the menu entry an AppImage used before left in
+ * the home folder, once that AppImage is gone (`staleAppImageEntry`). `icon`: the app's PNG. Never throws; `log`
+ * hears what changed.
  */
 function integrate({ kind, icon, env = process.env, home = os.homedir(), log = () => {}, run = execFile }) {
   if (kind === 'portable') return;
@@ -175,9 +254,30 @@ function integrate({ kind, icon, env = process.env, home = os.homedir(), log = (
   } catch (err) {
     log('autostart failed', err?.message || err);
   }
-  if (kind !== 'appimage') return;
+  const apps = path.join(dirs.data, 'applications');
+  if (kind !== 'appimage') {
+    // A .deb/.rpm ships its own menu entry; an AppImage used before left one in the home folder under the same id,
+    // which hides the package's and, once the AppImage is gone, hides Dreamshift from the menu (#7690).
+    const file = path.join(apps, DESKTOP_ID);
+    try {
+      let text;
+      try {
+        text = fs.readFileSync(file, 'utf8');
+      } catch (err) {
+        if (err.code === 'ENOENT') return;
+        throw err;
+      }
+      const gone = staleAppImageEntry(text);
+      if (!gone) return;
+      fs.unlinkSync(file);
+      log('stale AppImage menu entry removed', file, `(${gone} is gone)`);
+      run('update-desktop-database', [apps], () => {});
+    } catch (err) {
+      log('stale AppImage menu entry cleanup failed', file, err?.message || err);
+    }
+    return;
+  }
   try {
-    const apps = path.join(dirs.data, 'applications');
     const iconFile = path.join(dirs.data, 'icons', 'hicolor', '512x512', 'apps', 'taskdesk.png');
     if (icon && fs.existsSync(icon)) {
       const png = fs.readFileSync(icon);
@@ -246,4 +346,4 @@ function restartApp({ app, plan, spawn = require('node:child_process').spawn, lo
   app.quit();
 }
 
-module.exports = { DESKTOP_ID, LAUNCHER, OLD_LAUNCHER, OLD_NAMES_UNTIL, oldNamesWanted, RESTART_WAIT_S, RESTART_GRACE_MS, restartPlan, restartApp, installKind, execQuote, desktopEntry, autostartOff, autostartPlan, autostartSwitch, autostartFile, autostartOn, setAutostart, protocolUrl, launcher, xdg, integrate };
+module.exports = { DESKTOP_ID, LAUNCHER, OLD_LAUNCHER, OLD_NAMES_UNTIL, oldNamesWanted, RESTART_WAIT_S, RESTART_GRACE_MS, restartPlan, restartApp, installKind, execQuote, desktopEntry, autostartOff, autostartPlan, autostartSwitch, autostartFile, autostartOn, setAutostart, staleAppImageEntry, protocolUrl, launcher, xdg, integrate };
