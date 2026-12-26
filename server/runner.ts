@@ -1494,8 +1494,8 @@ type Run = {
   /** The turn is only the person's `/compact`: when it fails there is no work to go on with (settleTurn). A message that
    *  comes while it runs makes it an ordinary turn. */
   compactOnly?: boolean;
-  /** Dreamshift's own loop: the session file and the message it put in there before the model read it (settleTurn). */
-  loopMessage?: { file: string; text: string };
+  /** Dreamshift's own loop: the prompt from the start of preparation, with its file only once runLoop writes it. */
+  loopMessage?: { file?: string; text: string };
   /** The silence watchdog ended this turn (turnwatch.ts): how long the engine had sent nothing. Its end is an error. */
   stalled?: number;
   /** When the engine last showed life for the silence watchdog: new or changed `assistant`/`tool` events, streamed
@@ -2940,7 +2940,7 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
 function firstUnread(run: Run, started: boolean): Pushed[] {
   const first = !run.first || run.outcome.read || (run.fresh && started) ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
   if (first.length && run.loopMessage) {
-    takeBackMessage(run.loopMessage.file, run.loopMessage.text);
+    if (run.loopMessage.file) takeBackMessage(run.loopMessage.file, run.loopMessage.text);
     run.loopMessage = undefined; // taken: a second Stop or the end of the turn must not take it again
   }
   return first;
@@ -4502,6 +4502,8 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       if (run.fresh) saveSession(task.id, { sessionId, sessionProvider: provider.id });
       else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: placeOf(task).id, reportedContext: undefined });
     }
+    // Stop can take the prompt back while we wait for tools, memory or the model's context window.
+    run.loopMessage = { text: message };
     const tools = await loopTools(task, run);
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
@@ -4569,7 +4571,8 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         updateTask(task.id, { reportedContext: { provider: provider.id, used: after, capacity: window }, contextUsed: after, contextUsedAt: Date.now() });
       },
     };
-    run.loopMessage = { file: sessionFile, text: message };
+    if (!run.loopMessage) return; // Stop already queued it. Do not write it into the session too.
+    run.loopMessage.file = sessionFile;
     // The loop's turn runs from here until runLoop returns (its own state, like the other engines').
     run.session.on({ type: compactRequest(message) ? 'compact' : 'prompt' });
     const r = await runLoop(opts, message, sessionId).finally(() => run.session.on({ type: 'turnEnd' }));

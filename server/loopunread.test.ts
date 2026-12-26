@@ -143,6 +143,22 @@ test('a Stop before the model answered: the message waits as Queued, out of the 
   assert.deepEqual([c.queued(), !!size.queued], [false, false]);
 });
 
+test('a Stop while Ollama reports its context window leaves the prompt Queued and out of the session', async () => {
+  const ollama = providers.addProvider({ kind: 'ollama', name: 'Ollama', baseUrl: p.baseUrl, models: ['mock'] });
+  const { id } = store.createTask({ prompt: 'check the size', cwd: dir, model: 'mock', provider: ollama.id });
+  // Stop before the lookup replies, while the loop has a session id but has not written the prompt.
+  model.once('request', (req) => {
+    assert.equal(req.url, '/api/show');
+    stop(id);
+  });
+  await send(id, 'check the size', 'wait', 'person');
+  await until('the turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  const row = store.getEvents(id).find((e) => e.kind === 'user');
+  const file = path.join(process.env.TASKDESK_DATA!, 'loop', `${store.getTask(id)!.sessionId}.json`);
+  const saved = fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('check the size');
+  assert.deepEqual({ queued: !!row?.queued, saved }, { queued: true, saved: false });
+});
+
 test('refused again at the reset its provider named, a chat waits longer instead of starting turn after turn', async () => {
   why = 'Quota exceeded. Please retry in 0.2s.';
   const c = await failed(429);
