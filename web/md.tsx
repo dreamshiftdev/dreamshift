@@ -3,7 +3,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
 import { copyLine } from './copyline.ts';
-import { calloutOf, linkLine, linkPlace, siteOf } from './cardparts.ts';
+import { calloutOf, linkCopy, linkLine, linkPlace, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
 import { appPage } from './links.ts';
 import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput } from './mdclean.ts';
@@ -88,7 +88,11 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: strin
     // A card's quote (a text to send): its text without the button.
     const quote = btn.closest('.card-quote');
     if (quote) {
+      // Its links stand as text with their whole address (`linkCopy`) while the text is read, then as they were.
+      const links = [...quote.querySelectorAll('a[data-copy]')].map((a) => ({ a, kids: [...a.childNodes] }));
+      for (const { a } of links) a.textContent = a.getAttribute('data-copy');
       const text = [...quote.children].filter((c) => c !== btn).map((c) => (c as HTMLElement).innerText).join('\n\n').trim();
+      for (const { a, kids } of links) a.replaceChildren(...kids);
       void navigator.clipboard.writeText(text).then(() => flash(btn, tr('Copy')));
       return;
     }
@@ -223,6 +227,7 @@ function cardParts(frag: DocumentFragment) {
       continue;
     }
     q.classList.add('card-quote');
+    for (const a of q.querySelectorAll('a')) a.setAttribute('data-copy', linkCopy(a.textContent ?? '', a.getAttribute('href') ?? ''));
     q.insertAdjacentHTML('afterbegin', codeCopy(tr('Copy')));
   }
   for (const t of frag.querySelectorAll('table')) {

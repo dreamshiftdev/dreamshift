@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { calloutOf, extraLinks, fieldsReply, linkLine, linkPlace, linkRowUrls, replyWithFields, siteOf } from './cardparts.ts';
+import { calloutOf, extraLinks, fieldsReply, linkCopy, linkLine, linkPlace, linkRowUrls, replyWithFields, siteOf } from './cardparts.ts';
 
 const cases = JSON.parse(fs.readFileSync(new URL('./cardparts.cases.json', import.meta.url), 'utf8'));
 
@@ -36,4 +36,13 @@ test('replyWithFields: filled fields go in front of an option reply, empty ones 
   assert.equal(replyWithFields(f, ['123', ''], 'Done'), 'Number: 123\nDone');
   assert.equal(replyWithFields(f, ['', '  '], 'Done'), 'Done');
   assert.equal(replyWithFields(undefined, [], 'Done'), 'Done');
+});
+
+test('linkCopy: a link in a copied draft keeps its whole address, with its own words in front', () => {
+  const url = 'https://sign.example.com/c/8f3a2c?token=abc';
+  assert.equal(linkCopy(url, url), url);
+  assert.equal(linkCopy('Sign the contract', url), `Sign the contract: ${url}`);
+  assert.equal(linkCopy('www.example.com', 'http://www.example.com'), 'www.example.com');
+  assert.equal(linkCopy('https://example.com/Käse', 'https://example.com/K%C3%A4se'), 'https://example.com/Käse');
+  assert.equal(linkCopy('anna@example.com', 'mailto:anna@example.com'), 'anna@example.com');
 });
