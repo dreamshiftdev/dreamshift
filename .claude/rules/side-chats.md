@@ -10,4 +10,4 @@ Side chats (like Conductor's chat tabs): a task holds more chats, each a session
 
 A new side chat runs as the main chat's owner, so `openSideChat` refuses it from a side chat whose owner is not the main chat's (one handed over on its own, or one that still waits to move after its turn): nobody's agent starts a session as another person. Test in `server/bothandover.test.ts`.
 
-In a teammate's chat the request waits for the owner's OK (`server/teammatemsg.ts`): the answer has `held` and `text` but no `task`, so `newSideChat` in `web/App.tsx` shows the text and opens nothing. Test in `web/sidechats.test.ts`.
+In a teammate's chat the request waits for the owner's OK (`server/teammatemsg.ts`): the answer has `held` and `text` but no `task`, so `newSideChat` in `web/App.tsx` shows the text and opens nothing.
