@@ -832,6 +832,9 @@ const STILL_MAX = 2560;
 /** After a sharp capture Chrome repaints (two frames); they are held back this long and dropped if nothing changed. */
 const STILL_SETTLE_MS = 700;
 
+/** Chrome refused to start the pictures (the tab was loading another address): tried again this soon. */
+const CAST_RETRY_MS = 250;
+
 /** The longest one live-view step may hold the others back. */
 const QUEUE_STEP_MS = 8_000;
 /** Input goes to a page that answers in milliseconds; one that does not is dropped, not waited for. */
@@ -1443,7 +1446,17 @@ export class LiveView {
     if (!this.casting) {
       const max = this.castMax();
       this.castSize = max;
-      await this.cdp.call('Page.startScreencast', { format: 'jpeg', quality: FRAME_QUALITY, maxWidth: max, maxHeight: max, everyNthFrame: 1 }, this.session, 6_000);
+      const s = this.session;
+      try {
+        await this.cdp.call('Page.startScreencast', { format: 'jpeg', quality: FRAME_QUALITY, maxWidth: max, maxHeight: max, everyNthFrame: 1 }, s, 6_000);
+      } catch (e) {
+        if (this.session !== s || !/active page/.test((e as Error).message)) throw e;
+        // "Not attached to an active page": the tab is on its way to a new address (another process). Try again
+        // shortly; nothing else starts the pictures again, so the view would stay empty.
+        const again = () => this.queue(async () => (this.session === s && !this.casting && [...this.viewers].some((v) => !v.parked) ? this.startCast() : undefined));
+        setTimeout(() => void again().catch(() => {}), CAST_RETRY_MS).unref();
+        return;
+      }
       this.casting = true;
     }
     // The screencast sends frames only when the page changes: a new viewer of a still page would see nothing.

@@ -1244,6 +1244,26 @@ test('live view snapshot: a pending initial snapshot does not block pointer inpu
   await snap;
 });
 
+test('live view: Chrome refuses the pictures while the tab loads another address; they start again by themselves', async () => {
+  const view = new LiveView('default', () => null) as any;
+  let tries = 0;
+  view.client = { closed: false };
+  view.session = 's1';
+  view.casting = true;
+  view.cdp = {
+    call: async (method: string) => {
+      if (method === 'Page.startScreencast' && ++tries === 1) throw new Error('Not attached to an active page');
+      return {};
+    },
+  };
+  const v = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: null };
+  view.viewers.add(v);
+  // The viewer zooms in: the pictures stop and start again at the new size.
+  await view.input(v, { t: 'size', w: 800, h: 600, dpr: 2, zoom: 2 });
+  assert.ok(await until(() => view.casting), 'the live view stays empty');
+  assert.equal(tries, 2);
+});
+
 test('live view remove: closing the last active viewer while a parked viewer remains unpauses agents and stops screencast', async () => {
   let paused = false;
   const mux = { get paused() { return paused; }, setPaused(on: boolean) { paused = on; }, agentActive: () => false, listClients: () => [] };
