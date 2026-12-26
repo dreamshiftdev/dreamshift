@@ -144,12 +144,6 @@ export function saveSession(file: string, s: Session) {
   fs.renameSync(tmp, file);
 }
 
-/** Whether the loop's session file holds `message` as its last message: the loop saved it before the model read it. */
-export function holdsMessage(file: string, message: string): boolean {
-  const last = loadSession(file, '').messages.at(-1);
-  return last?.role === 'user' && last.content === message;
-}
-
 /** Takes the turn's message back out of the saved session when no model answered it (it is still the last one): it
  *  waits for the next turn, which puts it in again. A session that held nothing else goes. */
 export function takeBackMessage(file: string, message: string) {
@@ -939,12 +933,16 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
       // An empty summary waits for the same growth as one that worked, counted from the size that asked for it
       // (the estimate can be far below it), else every step pays for another.
       compactedAt = c ? estimate(s.messages) : messages;
+      if (o.signal?.aborted) return { lastText, steps: step, stopped: 'aborted', sessionId: s.id };
       if (c) {
         used = compactedAt + fixed;
         save();
       }
     }
     const ans = await complete(o, [{ role: 'system', content: o.system }, ...s.messages], tools);
+    // An answer that came in just as the person stopped is dropped like one still on its way: the Stop may have taken
+    // the turn's message out of the session already (takeLeft in runner.ts), and saving would put it back.
+    if (o.signal?.aborted) return { lastText, steps: step, stopped: 'aborted', sessionId: s.id };
     o.onAnswer?.();
     // A refusal is the turn's answer. Only here: as a summary (compactSession) it must never replace the conversation.
     if (ans.refusal) ans.content = [ans.content, ans.refusal].filter(Boolean).join('\n\n');

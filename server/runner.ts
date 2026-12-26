@@ -106,7 +106,7 @@ import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, engineSafeAnswer, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
 import { WATCH_EVERY_MS, stalledFor, stalledText, turnClock } from './turnwatch.ts';
 import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
-import { LoopHttpError, apiMessage, askOnce, holdsMessage, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { LoopHttpError, apiMessage, askOnce, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { claudeCodeContextProblem } from './ollamacontext.ts';
 import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -2928,21 +2928,32 @@ const unreadTurn = (outcome: TurnOutcome) => !outcome.aborted && !!outcome.error
  *  them to the agent before its own message (runTurn), once. One whose events all left the chat (Cancel, a rewind) is
  *  not kept. */
 function keepUnread(taskId: string, msgs: Pushed[]) {
-  const shown = shownIds(taskId);
-  const add = msgs.filter((m) => m.text.trim() && (!m.evIds.length || m.evIds.some((id) => shown.has(id)))).map(({ text, evIds }) => ({ text, evIds }));
+  const add = stillShown(taskId, msgs).map(({ text, evIds }) => ({ text, evIds }));
   for (const m of add) for (const id of m.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
   if (add.length) updateTask(taskId, { unread: [...(getTask(taskId)?.unread ?? []), ...add] });
 }
 
-/** Takes every message a stopped turn's engine did not read, to wait for the next turn. The turn's own first message is
- *  the turn's, not a queued one: it is not sent again, only the messages it carried (`Run.waited`). */
+/** The turn's first message, by its parts, when no engine read it: it waits in Task.unread for the next turn of any
+ *  engine (a Stop: takeLeft; an error: settleTurn). The own loop saved it in its session before the model read it: it
+ *  comes out of there, else the agent reads it twice, or after a Delete. None once read, and none for a fresh run's own
+ *  message once its session started (its own retry sends it). Dreamshift's own note waits only when no session started. */
+function firstUnread(run: Run, started: boolean): Pushed[] {
+  const first = !run.first || run.outcome.read || (run.fresh && started) ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
+  if (first.length && run.loopMessage) {
+    takeBackMessage(run.loopMessage.file, run.loopMessage.text);
+    run.loopMessage = undefined; // taken: a second Stop or the end of the turn must not take it again
+  }
+  return first;
+}
+
+/** Takes every message a stopped turn's engine did not read, to wait for the next turn. Claude Code's (and the other
+ *  engines') own first message is the turn's, not a queued one: it is not sent again, only the messages it carried
+ *  (`Run.waited`). The own loop's whole message waits, as after an error (firstUnread). */
 function takeLeft(run: Run): Pushed[] {
   // Claude Code's first message is in the inbox until it is read, or until a drain moves it whole to the task's queue.
-  // The own loop saved its message (with the ones it carried) in its session before the model read it: they reach the
-  // agent from there, so they wait in Task.unread no more, else the agent reads them twice, or after a Delete.
-  const loopHolds = !!run.loopMessage && holdsMessage(run.loopMessage.file, run.loopMessage.text);
-  const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read && !loopHolds;
-  const left = [...(unreadFirst ? (run.waited ?? []) : []), ...run.inbox.left(run.firstUuid ?? undefined)];
+  const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read;
+  const first = run.loopMessage ? firstUnread(run, true) : unreadFirst ? (run.waited ?? []) : [];
+  const left = [...first, ...run.inbox.left(run.firstUuid ?? undefined)];
   run.waited = undefined; // a second Stop must not take them again
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
@@ -2952,8 +2963,7 @@ function takeLeft(run: Run): Pushed[] {
 
 /** The task's held messages (Task.unread) still in the chat: Cancel and a rewind hide their events. */
 function heldMessages(taskId: string): Pushed[] {
-  const shown = shownIds(taskId);
-  return (getTask(taskId)?.unread ?? []).filter((m) => !m.evIds.length || m.evIds.some((id) => shown.has(id)));
+  return stillShown(taskId, getTask(taskId)?.unread ?? []);
 }
 /** The texts of the held messages, for another task that reads them in this one's place (a merge): they wait here no more. */
 export function takeUnread(taskId: string): string[] {
@@ -2963,6 +2973,12 @@ export function takeUnread(taskId: string): string[] {
   return held.map((m) => m.text);
 }
 const shownIds = (taskId: string) => new Set(getEvents(taskId).filter((e) => !e.hidden).map((e) => e.id));
+/** The messages with words that are still in the chat: Cancel and a rewind hide their events (the one rule of
+ *  keepUnread, heldMessages and waitingQueue). */
+function stillShown<T extends { text: string; evIds: string[] }>(taskId: string, msgs: T[]): T[] {
+  const shown = shownIds(taskId);
+  return msgs.filter((m) => m.text.trim() && (!m.evIds.length || m.evIds.some((id) => shown.has(id))));
+}
 
 /** The events "the conversation so far" leaves out: the ones the turn's message carries (`evIds`) and the messages that
  *  still wait (Task.unread) while a turn runs that reads none, like a slash command. The agent reads each once, as a
@@ -6244,11 +6260,7 @@ async function settleTurn(taskId: string, run: Run) {
   // scheduled run's prompt); else the next turn writes its own.
   if (outcome.error && !outcome.aborted) {
     // A fresh scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
-    const started = !unreadTurn(outcome);
-    const first = !run.first || outcome.read || (run.fresh && started) ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
-    // The own loop's session holds the message already: out of it, else the agent reads it twice, or after a Delete.
-    if (first.length && run.loopMessage) takeBackMessage(run.loopMessage.file, run.loopMessage.text);
-    keepUnread(taskId, [...first, ...run.inbox.left(run.firstUuid ?? undefined)]);
+    keepUnread(taskId, [...firstUnread(run, !unreadTurn(outcome)), ...run.inbox.left(run.firstUuid ?? undefined)]);
   }
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
@@ -8521,10 +8533,7 @@ function reattachable(t: Task, snap: RelaySnap): boolean {
 
 /** Messages no engine read, as queue entries for a fresh resume; hidden ones (Cancel, rewind) and blanks are dropped. */
 function waitingQueue(taskId: string, msgs: Pushed[], mode: Mode): Task['queue'] {
-  const shown = shownIds(taskId);
-  return msgs
-    .filter((m) => m.text.trim() && (!m.evIds.length || m.evIds.some((id) => shown.has(id))))
-    .map((m) => ({ text: m.text, mode, evIds: m.evIds }));
+  return stillShown(taskId, msgs).map((m) => ({ text: m.text, mode, evIds: m.evIds }));
 }
 
 /** After a restart: the task's session ended with the old service; a new turn resumes it with a note. */
