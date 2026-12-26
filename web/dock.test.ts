@@ -263,6 +263,8 @@ test('a side question while a choice card is open answers nothing; a pick, a pla
   const card = ask('Region?', { options: [{ label: 'EU (Recommended)', reply: 'EU' }, { label: 'US' }, { label: 'Later', kind: 'remind', at: '+2h' }] }) as never;
   assert.equal(sideQuestion(card, 'What are the options again?'), true);
   assert.equal(sideQuestion(card, 'Explain option 2 first?'), true);
+  assert.equal(sideQuestion(card, 'چرا گزینه دوم؟'), true, 'the Persian and Arabic question mark');
+  assert.equal(sideQuestion(card, '为什么选第二个？'), true, 'the Chinese and Japanese question mark');
   assert.equal(sideQuestion(card, 'Go with US'), false, 'no question mark: a written answer');
   assert.equal(sideQuestion(card, 'EU'), false, 'a pick');
   assert.equal(sideQuestion(card, 'EU\n\nbut is it GDPR-safe?'), false, 'option + note is a pick');

@@ -255,9 +255,10 @@ type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { p
 export const wantsText = (a: CardShape): boolean =>
   !a.proposal && (!!a.input || (a.options.every((o) => o.kind === 'remind') && a.commands.length === 0 && !a.browser));
 
-/** A question mark outside code and links: the message asks something (server asks.ts uses the same rule). */
+/** A question mark outside code and links, also the Persian and Arabic "؟" and the Chinese and Japanese "？": the
+ *  message asks something (server asks.ts uses the same rule). */
 export function asksSomething(text: string): boolean {
-  return text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, '').includes('?');
+  return /[?؟？]/.test(text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, ''));
 }
 
 /**

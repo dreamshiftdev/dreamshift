@@ -1173,7 +1173,7 @@ struct PastAnswer: Hashable {
 
     /// A question mark outside code and links: the text asks something (web/dock.ts `asksSomething`).
     static func asksSomething(_ text: String) -> Bool {
-        text.replacingOccurrences(of: "```[\\s\\S]*?```|`[^`]*`|https?://\\S+", with: "", options: .regularExpression).contains("?")
+        text.replacingOccurrences(of: "```[\\s\\S]*?```|`[^`]*`|https?://\\S+", with: "", options: .regularExpression).contains { "?؟？".contains($0) }
     }
 
     /// A side question while a choice card is open (web/dock.ts `sideQuestion`): the message asks something (a "?"

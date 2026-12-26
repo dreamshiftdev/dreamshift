@@ -164,6 +164,8 @@ class DockTest {
         val card = ask("Region?", options = listOf(Option("EU (Recommended)", reply = "EU"), Option("US"), Option("Later", kind = "remind", at = "+2h")))
         assertEquals(true, Cards.sideQuestion(card, "What are the options again?"))
         assertEquals(true, Cards.sideQuestion(card, "Explain option 2 first?"))
+        assertEquals(true, Cards.sideQuestion(card, "چرا گزینه دوم؟"))
+        assertEquals(true, Cards.sideQuestion(card, "为什么选第二个？"))
         assertEquals(false, Cards.sideQuestion(card, "Go with US"))
         assertEquals(false, Cards.sideQuestion(card, "EU"))
         assertEquals(false, Cards.sideQuestion(card, "EU\n\nbut is it GDPR-safe?"))
