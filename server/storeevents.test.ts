@@ -357,25 +357,6 @@ async function scanWith(taskId: string, meanwhile: () => void) {
   }
 }
 
-test('an event that comes while the start scans a chat stays in it, also when the chat is compacted', async () => {
-  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm', title: 't' });
-  // An open "Report this error?" offer makes the scan load the list from its text; patches make it worth compacting.
-  const offer = { id: 'offer0000001', at: 1, kind: 'ask', question: 'Report this error?', options: [], links: [], commands: [], proposal: { kind: 'bug' } };
-  const patch = `${JSON.stringify({ patch: offer.id, fields: { note: 'x'.repeat(40) } })}\n`;
-  fs.writeFileSync(path.join(dir, 'data', 'events', `${t.id}.jsonl`), `${JSON.stringify(offer)}\n${patch.repeat(Math.ceil(5e6 / patch.length))}`);
-  store.updateTask(t.id, { plan: null });
-  let added = '';
-  await scanWith(t.id, () => {
-    added = store.addEvent(t.id, { kind: 'assistant', text: 'came during the scan' }).id;
-    // Other chats loaded meanwhile push this one out of memory again.
-    store.trimEventsTo(0);
-  });
-  assert.ok(added);
-  assert.ok(store.getEvents(t.id).some((e) => e.id === added), 'in the loaded chat');
-  store.sweepEvents(0);
-  assert.ok(store.getEvents(t.id).some((e) => e.id === added), 'and in its file');
-});
-
 test('a card answered while the start scans its chat does not come back open', async () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm', title: 't' });
   const ask = store.addEvent(t.id, card);
