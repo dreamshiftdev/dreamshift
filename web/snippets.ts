@@ -65,6 +65,9 @@ export function cleanSnippet(raw: unknown, id: string, now = Date.now()): { snip
  *  "Mag." (also "Mag.a") count only with the dot ("Eng Lee", "Ing Berg", "Sig Hansen" are names). */
 const TITLES =
   /^(?:(?:dra?|profa?|mrs?|ms|herr|frau|sra?|srta|dott|mme|mlle|doña|dña)(?:(?:\.(?:ª|º|ra|ssa)|ª|º)(?:\.\s*|\s+|$)|\.\s*|\s+)|(?:eng|ing|sig|mag)\.(?:(?:ª|º|ra|ssa|a)(?:\.\s*|\s+|$)|\s*))+/iu;
+/** Arabic titles: Dr., Eng. and Prof. as one letter with a dot or slash ("د.", "م/", "أ.د.") or as a word, with or without
+ *  the article ("دكتور", "المهندسة"). "السيد" (Mr.) stays: it is a first name too. */
+const ARABIC_TITLES = /^(?:[أادم]\s*[./]\s*|(?:ال)?(?:دكتور|مهندس|[أا]ستاذ)ة?(?:\s*\/\s*|\s+|$))+/u;
 /** A German diploma title, always with its dots: "Dipl.-Ing.", "Dipl.-Kfm.", "Dipl.-Wirt.-Ing.", "Dipl. Ing.", with the
  *  school after it ("Dipl.-Ing. (FH)"). A subject has at least two letters, so an initial after it stays ("Dipl. J. Smith"). */
 const DIPLOMA = /^dipl\.(?:\s*-?\s*\p{L}{2,}\.)*(?:\s*\((?:fh|ba|th|tu|univ\.?)\))?(?:\s+|$)/iu;
@@ -90,7 +93,7 @@ function stripTitles(part: string): string {
   let s = part.trim();
   let titled = false;
   for (;;) {
-    const m = TITLES.exec(s) ?? DIPLOMA.exec(s);
+    const m = TITLES.exec(s) ?? DIPLOMA.exec(s) ?? ARABIC_TITLES.exec(s);
     if (m) {
       s = s.slice(m[0].length);
       titled = true;
