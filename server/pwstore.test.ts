@@ -133,6 +133,24 @@ test('an import updates the same item instead of adding it twice', () => {
   assert.equal(pw.revealItem(P, v.slug, it.id).password, 'two');
 });
 
+test('importing a file again brings back a deleted login, but not a moved one', () => {
+  const v = pw.createVault(P, { name: 'Deleted', level: 'free' });
+  const login = (title: string) => ({ kind: 'login' as const, title, urls: [`https://${title}.example.com`], username: 'alice', password: 'one' });
+  const items = [login('shop'), login('bank')];
+  const live = () => pw.itemsOf(P, v.slug).filter((i) => !i.archived).map((i) => i.title);
+  pw.importItems(P, v.slug, items, 'chrome-csv');
+  const [bank, shop] = pw.itemsOf(P, v.slug); // by title
+  pw.deleteItem(P, v.slug, shop.id);
+  pw.moveItem(P, v.slug, bank.id, 'private');
+  assert.deepEqual(live(), []);
+  // A sync of a connected vault leaves a deleted login deleted.
+  pw.importItems(P, v.slug, items, 'chrome-csv', false, 'sync-key');
+  assert.deepEqual(live(), []);
+  assert.deepEqual(pw.importItems(P, v.slug, items, 'chrome-csv'), { added: 1, updated: 0, failed: 0 });
+  assert.deepEqual(live(), ['shop']);
+  assert.ok(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.index!.some((m) => m.id === shop.id));
+});
+
 test('a name a connected vault uses already is refused', () => {
   sl.putVault(P, { name: 'Work', account: 'x', tier: 'free', token: `ops_${'W'.repeat(60)}` });
   assert.throws(() => pw.createVault(P, { name: 'Work', level: 'free' }), /connected vault/);

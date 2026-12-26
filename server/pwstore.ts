@@ -1025,11 +1025,12 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     const key = n === 1 ? base : `${base}#${n}`;
-    if (moved.has(key)) {
+    const existing = v.items.find((x) => x.source === key);
+    // Moved to another vault: it stays there, unless the person restored the copy here.
+    if (moved.has(key) && (!existing || existing.archivedAt)) {
       kept++;
       continue;
     }
-    const existing = v.items.find((x) => x.source === key);
     if (existing && addOnly) {
       kept++;
       continue;
@@ -1064,7 +1065,10 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
       }
       const saved = applyItem(person, v, input, key, Date.now());
       if (synced) saved.synced = synced;
-      if (existing) updated++;
+      // Deleted here and imported again from a file: it comes back. A sync leaves it in the archive.
+      const back = !!saved.archivedAt && !syncKey;
+      if (back) delete saved.archivedAt;
+      if (existing && !back) updated++;
       else added++;
     } catch {
       failed++;
