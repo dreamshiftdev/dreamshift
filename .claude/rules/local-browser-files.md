@@ -53,6 +53,8 @@ Crossed-out text (`strike` on an Excel font or a PowerPoint run, `server/docview
 Excel writes a filled-down formula out once, as a shared formula, and the other cells only name it (`si`). The formula bar shows each cell its own (`formulaParts` and `movedFormula` in `server/docview.ts`, #7541): `A1` moves with the cell, `$A$1`, quoted text, sheet names, worksheet spans such as `Q1:Q4`, table columns and functions such as `LOG10` stay. Shared formulas add at most `MAX_SHARED_TEXT` characters to a page; past that a cell shows only its value. Test `server/docview.test.ts`.
 Excel custom formats apply the text section to shared strings, inline strings, and cached text from formulas. An unescaped `@` inserts the cell text, so `0;-0;0;"SKU "@` displays `SKU 0042` for the string `0042`. Test `server/docview.test.ts`.
 
+Excel stores a control character in a cell's text as a code: a Windows line break is `_x000D_` and a line feed, and a typed `_x000D_` is `_x005F_x000D_`. The preview (`excelText` in `server/docview.ts`) reads the codes back and leaves out the return, for which Excel shows nothing: one line break, no code. Test `server/docview.test.ts`.
+
 Shapes a slide takes over (`showMasterSp` in `slideHtml`, `server/docview.ts`): a slide with `showMasterSp="0"` shows neither its layout's nor its master's shapes; a layout with it hides only the master's. Test `server/docview.test.ts`.
 
 A cropped picture on a slide (`a:srcRect`, `cropCss` in `server/docview.ts`) shows only the part inside its crop, by the size and place of its background. A picture with a saved rotation (`a:xfrm` `rot`) turns about the centre of its cropped box. The picture's data still goes into the page once, however often and however cropped it shows. Test `server/docview.test.ts`.

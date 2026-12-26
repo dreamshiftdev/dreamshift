@@ -808,8 +808,14 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
   return tabbed(name, sheets, shim);
 }
 
+/** A text as Excel shows it. The file has a code for each control character: the return in a Windows line break is
+ *  `_x000D_`, before the line feed. Excel shows nothing for the return, so it goes. A typed `_x000D_` is `_x005F_x000D_`. */
+function excelText(s: string): string {
+  return s.replace(/_x([\da-f]{4})_/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)).replace('\r', ''));
+}
+
 function textOf(n: XmlNode, skip: Set<string> = new Set()): string {
-  let s = n.name === 't' ? n.text : '';
+  let s = n.name === 't' ? excelText(n.text) : '';
   for (const c of n.children) if (!skip.has(c.name)) s += textOf(c, skip);
   return s;
 }
@@ -910,7 +916,7 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
       if (type === 's') text = formatCellText(shared[Number(v)] ?? '', style?.fmt);
       else if (type === 'inlineStr') text = formatCellText(textOf(child(c, 'is') ?? c), style?.fmt);
       else if (type === 'b') text = v === '1' ? 'TRUE' : 'FALSE';
-      else if (type === 'str') text = formatCellText(v, style?.fmt);
+      else if (type === 'str') text = formatCellText(excelText(v), style?.fmt);
       else if (type === 'e') text = v;
       else if (type === 'd') text = v.replace('T', ' ').replace(/(\.000)?Z?$/, '');
       else if (v !== '') {
