@@ -13,7 +13,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Switch } from "./components/ui/switch.tsx";
-import { AGENT_TODO_MODES, DONE_WINDOWS, STATUS_NAMES, agentTodosOf, doneWindowOf, todoStyleOf, type AgentTodos, type DoneWindow, type TodoStyle } from "./issues.ts";
+import { AGENT_TODO_MODES, DONE_WINDOWS, STATUS_NAMES, agentTodosOf, doneWindowOf, groupOpenCount, todoStyleOf, type AgentTodos, type DoneWindow, type TodoStyle } from "./issues.ts";
 import { GROUP_COLORS } from "./todos.ts";
 import { TODOS_EVENT } from "./Todos.tsx";
 import { StatusIcon } from "./Issues.tsx";
@@ -192,7 +192,6 @@ function GroupsBlock({ data, error, onReload, flash }: { data: IssueList | null;
     if (!name) return;
     api.addIssueGroup({ name, shared: multi }).then((g) => (setAdding(""), setOpen(g.id), done()), (e: Error) => flash(e.message));
   };
-  const openOf = (g: IssueGroup) => (data?.issues ?? []).filter((i) => i.group === g.id && i.status !== "done" && i.status !== "canceled").length;
   return (
     <SetGroup title={tr("Groups")} note={multi ? tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") : tr("Your projects (Bots' companies too).")}>
       {!data && (error ? <Empty size="sm" center boxed>{error}</Empty> : <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />)}
@@ -208,7 +207,7 @@ function GroupsBlock({ data, error, onReload, flash }: { data: IssueList | null;
                 {multi && ` · ${g.shared ? tr("shared") : tr("only you")}`}
               </span>
             </span>
-            <Badge size="sm">{tr("{n} open", { n: openOf(g) })}</Badge>
+            <Badge size="sm">{tr("{n} open", { n: groupOpenCount(data.issues, g.id) })}</Badge>
             <I.chevronDown />
           </button>
           {open === g.id && (

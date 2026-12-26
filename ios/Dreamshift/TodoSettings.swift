@@ -234,7 +234,7 @@ struct TodoSettingsView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(tr("{n} open", ["n": openCount(g, list)])).font(.caption).foregroundStyle(.secondary)
+                            Text(tr("{n} open", ["n": IssueRules.groupOpenCount(list.issues, g.id)])).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -253,10 +253,6 @@ struct TodoSettingsView: View {
         } header: { Text(tr(T.groupsTitle)) } footer: {
             Text(store.multiplayer ? tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") : tr("Your projects (Bots' companies too)."))
         }
-    }
-
-    private func openCount(_ g: IssueGroup, _ list: IssueList) -> Int {
-        list.issues.filter { $0.group == g.id && !IssueRules.closed($0) }.count
     }
 
     private func add() async {

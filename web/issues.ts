@@ -123,6 +123,9 @@ export const quickAddHow = (who: Who, how: 'backlog' | 'me', simple = false): 'b
 export function myOpenCount(items: { status: string; assignee: string | null }[], me: string): number {
   return items.filter((i) => i.status !== 'done' && i.status !== 'canceled' && i.assignee === me).length;
 }
+/** How many open to-dos a group shows ("{n} open"), without the issues agents do. */
+export const groupOpenCount = (items: { status: string; assignee: string | null; group?: string }[], id: string): number =>
+  items.filter((i) => i.group === id && forPeople(i) && i.status !== 'done' && i.status !== 'canceled').length;
 
 /** The To-dos page's style (the person's `todoStyle` setting, Settings › Behavior › To-dos): simple, the default, is a
  *  plain checklist by due date; advanced is the Linear-like page (board, status, priority, labels, Display). */
