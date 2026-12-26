@@ -64,6 +64,8 @@
   "Starting on this server now that memory pressure has dropped.": "Démarrage sur ce serveur maintenant que la pression mémoire a baissé.",
   "Starting on this server: the setting changed or no computer is paired any more.": "Démarrage sur ce serveur : le réglage a changé ou plus aucun ordinateur n’est jumelé.",
   "Starting on this server: {reason}.": "Démarrage sur ce serveur : {reason}.",
+  "{provider} failed before it answered. Trying again ({tries}/{max}).": "{provider} a échoué avant de répondre. Nouvel essai ({tries}/{max}).",
+  "Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server. Only your Google sign-in for {name} goes in with it, so it can work.": "Incognito : l’agent s’exécute dans un bac à sable vide. Il ne sait rien de vous, de vos fichiers ni de ce serveur. Seule votre connexion Google pour {name} y est copiée, pour qu’il puisse fonctionner.",
   "waited {n} min for room": "a attendu {n} min qu’une place se libère",
   "{name} could not get the folder": "{name} n’a pas pu obtenir le dossier",
   "Computer offline. Waiting for it to reconnect.": "Ordinateur hors ligne. En attente de reconnexion.",

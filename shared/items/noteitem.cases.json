@@ -401,6 +401,60 @@
    },
    "en": "Starting on this server: waited 31 min for room.",
    "de": "Startet auf diesem Server: 31 Min. auf Platz gewartet."
+  },
+  {
+   "name": "Antigravity failed at the start of a turn: Dreamshift tries again by itself",
+   "ev": {
+    "kind": "status",
+    "text": "Antigravity failed before it answered. Trying again (1/2)."
+   },
+   "item": {
+    "labelKey": "{provider} failed before it answered. Trying again ({tries}/{max}).",
+    "labelVars": {
+     "provider": "Antigravity",
+     "tries": "1",
+     "max": "2"
+    },
+    "icon": "retry",
+    "tone": "retry"
+   },
+   "en": "Antigravity failed before it answered. Trying again (1/2).",
+   "de": "Antigravity ist vor seiner Antwort fehlgeschlagen. Neuer Versuch (1/2)."
+  },
+  {
+   "name": "Antigravity failed at the start of a turn: the message to the agent shows as a short line",
+   "ev": {
+    "kind": "user",
+    "by": "system",
+    "text": "Antigravity failed before it answered (the model is overloaded). Answer the last message now."
+   },
+   "item": {
+    "labelKey": "Retried {provider}.",
+    "labelVars": {
+     "provider": "Antigravity"
+    },
+    "icon": "retry",
+    "tone": "retry"
+   },
+   "en": "Retried Antigravity.",
+   "de": "Antigravity erneut versucht."
+  },
+  {
+   "name": "an incognito chat on Antigravity names the Google sign-in it takes along",
+   "ev": {
+    "kind": "status",
+    "text": "Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server. Only your Google sign-in for Antigravity goes in with it, so it can work."
+   },
+   "item": {
+    "labelKey": "Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server. Only your Google sign-in for {name} goes in with it, so it can work.",
+    "labelVars": {
+     "name": "Antigravity"
+    },
+    "icon": "lock",
+    "tone": "info"
+   },
+   "en": "Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server. Only your Google sign-in for Antigravity goes in with it, so it can work.",
+   "de": "Inkognito: der Agent läuft in einer leeren Box. Er weiß nichts über dich, deine Dateien oder diesen Server. Nur deine Google-Anmeldung für Antigravity kommt mit hinein, damit er arbeiten kann."
   }
  ]
 }
