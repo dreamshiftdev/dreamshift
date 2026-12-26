@@ -118,6 +118,16 @@ final class MessageActionsTests: XCTestCase {
     }
 
 
+    func testChatLinksPreserveExplicitMarkdownDestinations() {
+        let evs = [ChatEvent(id: "a1", at: 1, kind: "assistant", text: "Download [export](https://example.com/files/report_) or visit **https://example.com/docs**. Open [preview](http://localhost:5173/preview~) and [page](https://example.com/wiki/Hello!).")]
+        XCTAssertEqual(ChatLinks.extract(evs).map(\.url), [
+            "https://example.com/files/report_",
+            "https://example.com/docs",
+            "http://localhost:5173/preview~",
+            "https://example.com/wiki/Hello!",
+        ])
+    }
+
     func testQueuedEditRestoreExtractsQuoteAndBody() {
         let evs = [
             ChatEvent(id: "a1", at: 1, kind: "assistant", text: "Hello world"),

@@ -1,13 +1,13 @@
-// Where a link the agent wrote ends in the chat's link lists (`trimLinkEnd` in web/panellinks.ts): where the chat's own
+// Where a link the agent wrote ends in the chat's link lists (`matchedLinkUrl` in web/panellinks.ts): where the chat's own
 // Markdown ends it, so a bold link is not listed with its "**" (#4721).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { marked } from 'marked';
-import { URL_RE, trimLinkEnd } from './panellinks.ts';
+import { URL_RE, matchedLinkUrl } from './panellinks.ts';
 
 // The chat's renderer (web/md.tsx): marked with GFM, whose autolinks leave a trailing ?, !, ., ,, :, *, _ and ~ out.
 const chatLinks = (text: string) => [...(marked.parse(text, { gfm: true, breaks: true, async: false }) as string).matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-const listed = (text: string) => [...text.matchAll(URL_RE)].map((m) => trimLinkEnd(m[2] ?? m[3]));
+const listed = (text: string) => [...text.matchAll(URL_RE)].map((m) => matchedLinkUrl(m));
 
 test("a link in bold, italics or strikethrough, or before a sentence's mark, ends where the chat ends it", () => {
   for (const text of [
@@ -27,5 +27,13 @@ test("a bracket in a link's address stays in it when it is paired, and the ')' a
     'Open https://en.wikipedia.org/wiki/Mercury_(planet).',
     // The phone apps' ChatLinks tests use this one too.
     'See https://en.wikipedia.org/wiki/Mercury_(planet), [Venus](https://en.wikipedia.org/wiki/Venus_(planet)) and (https://example.com/docs).',
+  ]) assert.deepEqual(listed(text), chatLinks(text), text);
+});
+
+test("explicit Markdown URLs keep trailing characters that are part of the destination", () => {
+  for (const text of [
+    'Download [export](https://example.com/files/report_) or visit **https://example.com/docs**.',
+    'Open [the preview](http://localhost:5173/preview~).',
+    'Read [the page](https://example.com/wiki/Hello!).',
   ]) assert.deepEqual(listed(text), chatLinks(text), text);
 });

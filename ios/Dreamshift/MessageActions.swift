@@ -403,8 +403,13 @@ enum ChatLinks {
             }
             let ns = text as NSString
             for m in linkRe.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                let rawUrl = m.range(at: 2).location != NSNotFound ? ns.substring(with: m.range(at: 2)) : ns.substring(with: m.range(at: 3))
-                let url = trailingPunct.stringByReplacingMatches(in: rawUrl, range: NSRange(location: 0, length: (rawUrl as NSString).length), withTemplate: "")
+                let url: String
+                if m.range(at: 2).location != NSNotFound {
+                    url = ns.substring(with: m.range(at: 2))
+                } else {
+                    let bareUrl = ns.substring(with: m.range(at: 3))
+                    url = trailingPunct.stringByReplacingMatches(in: bareUrl, range: NSRange(location: 0, length: (bareUrl as NSString).length), withTemplate: "")
+                }
                 let label = m.range(at: 1).location != NSNotFound ? ns.substring(with: m.range(at: 1)) : ""
                 add(label: label, url: url)
             }
