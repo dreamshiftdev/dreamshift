@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileSize, firstName, formatAddr, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
+import { fileSize, firstName, formatAddr, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, replyTargets, styledHtml, trimText } from "./mailview.ts";
 
 test("parseAddrs keeps quoted commas and bare addresses", () => {
   assert.deepEqual(parseAddrs('"Stecher, Stefanie - LBV" <s@example.com>, jakob@example.com'), [
@@ -187,6 +187,22 @@ test("replyRecipients: Reply goes to the sender, Reply all adds the others, neve
   assert.equal(replyRecipients("a@example.com", '"Doe, Max" <max@example.com>', undefined, [], true).cc, '"Doe, Max" <max@example.com>');
   assert.deepEqual(replyRecipients("Jane <jane@example.com>", "me@example.com, max@example.com", undefined, ["me@example.com"], false), { to: "Jane <jane@example.com>", cc: "" });
   assert.equal(replyRecipients("Me <me@example.com>", "jane@example.com", undefined, ["me@example.com"], false).to, "jane@example.com");
+});
+
+test("replyTargets: before the mail read loads, the thread message's address and Cc are used", () => {
+  const m = { from: "Doe, Jane", addr: "jane@example.com", to: "Me <me@example.com>, Max <max@example.com>", cc: "Carol <carol@example.com>" };
+  // Before the full read answers (or when it fails): the sender's address, quoted when the name needs it, and its Cc.
+  assert.deepEqual(replyTargets(m, undefined, ["me@example.com"], false), { to: '"Doe, Jane" <jane@example.com>', cc: "" });
+  assert.deepEqual(replyTargets(m, undefined, ["me@example.com"], true), { to: '"Doe, Jane" <jane@example.com>', cc: "Max <max@example.com>, Carol <carol@example.com>" });
+  // A sender without a display name stays a bare address.
+  assert.equal(replyTargets({ from: "jane@example.com", addr: "jane@example.com" }, undefined, [], false).to, "jane@example.com");
+  // Once the full mail is loaded, its From, Reply-To and Cc win.
+  assert.deepEqual(
+    replyTargets(m, { from: "Jane <jane@example.com>", to: "me@example.com, max@example.com", cc: "carol@example.com", replyTo: "list@example.com" }, ["me@example.com"], true),
+    { to: "list@example.com", cc: "max@example.com, carol@example.com" },
+  );
+  // No address on the thread message: the display name stays as before.
+  assert.equal(replyTargets({ from: "Jane Doe" }, undefined, [], false).to, "Jane Doe");
 });
 
 test("replyRecipients: a Reply-To (a mailing list, a notification's reply address) is where the reply goes, as the send does", () => {
