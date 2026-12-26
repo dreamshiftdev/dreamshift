@@ -30,6 +30,8 @@ let hold: Promise<void> | null = null;
 let asked = 0;
 /** The person's and Dreamshift's messages in the last request the model answered. */
 let read = '';
+/** What it answers with. */
+let answer = 'ok';
 const model = http.createServer((q, res) => {
   let body = '';
   q.on('data', (d) => (body += d));
@@ -43,7 +45,7 @@ const model = http.createServer((q, res) => {
     if (step) fine--;
     else if (status !== 200 && j.tools) return void res.writeHead(status).end(JSON.stringify({ error: { message: why } }));
     if (j.tools) read = j.messages.filter((m) => m.role === 'user').map((m) => String(m.content)).join('\n');
-    const message = step ? { tool_calls: [{ id: 'c1', function: { name: 'Bash', arguments: '{"command": "true"}' } }] } : { content: 'ok' };
+    const message = step ? { tool_calls: [{ id: 'c1', function: { name: 'Bash', arguments: '{"command": "true"}' } }] } : { content: answer };
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ choices: [{ message, finish_reason: 'stop' }], ...(usage ? { usage: { prompt_tokens: 9, completion_tokens: 1 } } : {}) }));
   });
@@ -212,4 +214,13 @@ test('a new session whose first call failed hears the conversation so far with t
   read = '';
   await tell('try again');
   assert.match(read, /the launch is on Friday/);
+});
+
+test('a /compact that gets no summary back says so in the chat', async () => {
+  const { id, tell } = await failed(200);
+  answer = '';
+  await tell('/compact');
+  answer = 'ok';
+  assert.equal(store.getTask(id)!.pending, 'error');
+  assert.ok(store.getEvents(id).some((e) => e.kind === 'error' && e.text === 'Loop could not compact this conversation.'));
 });
