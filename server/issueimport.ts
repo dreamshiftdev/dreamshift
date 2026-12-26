@@ -388,6 +388,17 @@ export function csvColumns(header: string[]): Partial<Record<CsvField, number[]>
       if (at.length) out.labels = at;
       continue;
     }
+    if (f === 'group' || f === 'completed') {
+      const at: number[] = [];
+      for (const name of HEADERS[f]) {
+        const i = norm.findIndex((h, idx) => h === name && !used.has(idx));
+        if (i < 0) continue;
+        at.push(i);
+        used.add(i);
+      }
+      if (at.length) out[f] = at;
+      continue;
+    }
     for (const name of HEADERS[f]) {
       const at = norm.findIndex((h, i) => h === name && !used.has(i));
       if (at < 0) continue;
@@ -552,8 +563,6 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
   const cell = (r: string[], f: CsvField) => (col[f] ? (r[col[f]![0]] ?? '').trim() : '');
   // Each date column reads its d/d/yyyy dates in one order, the one its cells show.
   const dayFirst = (f: CsvField) => dayFirstDates(body.map((r) => cell(r, f)));
-  // Asana's Projects lists several projects. A single Project or Board name can contain punctuation.
-  const multipleProjects = col.group && header[col.group[0]].trim().toLowerCase() === 'projects';
   const dueDayFirst = dayFirst('due');
   const createdDayFirst = dayFirst('created');
   const fileGroup = clip(name.replace(/\.(csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim(), 60) || 'Imported';
@@ -564,11 +573,21 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     if (!text) continue;
     const id = cell(r, 'id');
     const key = KEY_LIKE.test(id) ? id.toUpperCase() : '';
-    const group = cell(r, 'group');
-    const groupName = clip(multipleProjects ? group.split(/[,;]/)[0].trim() : group, 60) || fileGroup;
-    const completed = cell(r, 'completed');
+    // First non-empty group column wins (e.g. Linear's Project, falling back to Team). Asana's Projects lists several.
+    let group = '';
+    for (const i of col.group ?? []) {
+      const v = (r[i] ?? '').trim();
+      if (!v) continue;
+      group = header[i].trim().toLowerCase() === 'projects' ? v.split(/[,;]/)[0].trim() : v;
+      if (group) break;
+    }
+    const groupName = clip(group, 60) || fileGroup;
+    const completed = (col.completed ?? []).some((i) => {
+      const v = (r[i] ?? '').trim();
+      return !!v && !/^(false|no|n|off|unchecked|0)$/i.test(v);
+    });
     let status = csvStatus(cell(r, 'status'));
-    if (completed && !/^(false|no|n|off|unchecked|0)$/i.test(completed) && status !== 'canceled') status = 'done';
+    if (completed && status !== 'canceled') status = 'done';
     const email = col.assignee?.[1];
     const assignee = personOf(listCell(cell(r, 'assignee'))) ?? (email === undefined ? null : personOf(listCell(r[email] ?? '')));
     if (status === 'todo' && !assignee) status = 'backlog';

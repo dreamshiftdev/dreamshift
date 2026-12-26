@@ -528,3 +528,21 @@ test('CSV import keeps the priority code when the description negates urgency', 
   const rows = parseCsv('Title,Priority\nRead later,P3 - Not urgent\nReview,Non-critical\nPolish,Non-blocker\nFix,Urgent\n');
   assert.deepEqual(fromCsv(rows, 'tasks.csv').items.map((i) => i.priority), [4, 0, 0, 1]);
 });
+
+test('CSV import: Linear exports fall back from empty Project to Team and close Archived rows alongside Completed', () => {
+  const csv = [
+    'ID,Team,Title,Status,Project,Completed,Archived',
+    'ENG-101,Engineering,Ship API,In Progress,,,',
+    'ENG-102,Engineering,Old task,Todo,,,2026-12-05',
+    'ENG-103,Engineering,Add Stripe,Todo,Payments,,',
+  ].join('\n') + '\n';
+  const { items } = fromCsv(parseCsv(csv), 'linear-export.csv');
+  assert.deepEqual(
+    items.map((i) => [i.key, i.group.name, i.status]),
+    [
+      ['ENG-101', 'Engineering', 'progress'],
+      ['ENG-102', 'Engineering', 'done'],
+      ['ENG-103', 'Payments', 'backlog'],
+    ],
+  );
+});
