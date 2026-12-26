@@ -109,6 +109,10 @@ enum IssueRules {
 
     /// Whether a to-do shows on the To-dos tab at all: never the issues agents do, each task's own (web/issues.ts forPeople).
     static func forPeople(_ i: Issue) -> Bool { i.assignee != "agent" }
+    /// How many open to-dos a group shows, without the issues agents do (web/issues.ts groupOpenCount).
+    static func groupOpenCount(_ items: [Issue], _ id: String) -> Int {
+        items.filter { $0.group == id && forPeople($0) && !closed($0) }.count
+    }
 
     /// The filter, the same words as the task lists (web/issues.ts WHO): Mine (the default: what I do myself) or
     /// Everyone (the whole team's list with what nobody does yet). Shown only with several people. Kept on this device.

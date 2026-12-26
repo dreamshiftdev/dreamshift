@@ -2,7 +2,7 @@
 // columns each shows, the quick add, the simple checklist's sections and the sidebar's count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TODO_KEYS, keysReach, boardLaneIds, cleanWho, peopleLaneName, type Who, dueSections, forPeople, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, visibleGroupIds, mineGroupIds, todoStyleOf, whoShown, WHO } from './issues.ts';
+import { TODO_KEYS, keysReach, boardLaneIds, cleanWho, peopleLaneName, type Who, dueSections, forPeople, groupOpenCount, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, visibleGroupIds, mineGroupIds, todoStyleOf, whoShown, WHO } from './issues.ts';
 
 const items = [
   { status: 'todo', assignee: 'me' },
@@ -224,7 +224,7 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
     names: { titles: string[]; titleOrder: string[]; labels: string[]; labelOrder: string[] };
     defaults: { list: string; board: string; boardHasNone: boolean }; recent: { now: number; cases: { status: string; doneAgoDays: number; shown: boolean }[] };
     lanes: { cases: { who: Who; team: boolean; lanes: string[]; people: string }[] };
-    mineGroups: { now: number; me: string; rows: { group?: string; status: string; assignee: string | null; doneAgoDays: number }[]; cases: { who: Who; team: boolean; simple: boolean; windowDays: number | null; made?: string[]; expect: string[] | null }[] };
+    mineGroups: { now: number; me: string; rows: { group?: string; status: string; assignee: string | null; doneAgoDays: number }[]; open: Record<string, number>; cases: { who: Who; team: boolean; simple: boolean; windowDays: number | null; made?: string[]; expect: string[] | null }[] };
   };
   for (const m of c.moves) assert.deepEqual(dropFields(c.rows[0], m.by, m.from, m.to, m.name), m.expect);
   for (const o of c.ordering) assert.equal([...c.rows].sort(orderSorter<Row>(o.order, o.dir)).map((x) => x.n).join(''), o.expect, `${o.order} ${o.dir}`);
@@ -244,6 +244,7 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
     assert.equal(peopleLaneName(l.who, l.team), l.people, `people's lane ${JSON.stringify(l)}`);
   }
   const mg = c.mineGroups;
+  for (const [id, n] of Object.entries(mg.open)) assert.equal(groupOpenCount(mg.rows, id), n, `open in ${id}`);
   const mgRows = mg.rows.map((r) => ({ ...r, doneAt: mg.now - r.doneAgoDays * 86_400_000, updatedAt: 0 }));
   for (const m of mg.cases) {
     const ids = mineGroupIds(mgRows, m.who, mg.me, m.team, m.simple, mg.now, m.windowDays === null ? Infinity : m.windowDays * 86_400_000, m.made);
