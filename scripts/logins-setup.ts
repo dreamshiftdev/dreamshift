@@ -252,7 +252,7 @@ if (wants.some((w) => w.tier === 'request') && mac && !noMac && !reindex) {
   }
 }
 
-const { putToken, tokenForSetup } = await import('../server/macitemlogins.ts');
+const { putToken, setupClash, tokenForSetup } = await import('../server/macitemlogins.ts');
 for (const w of wants.filter((x) => x.tier === 'item')) {
   console.log(`\n${w.vault} (${w.account}): one item per approval (this Mac and the iPhone read and write it themselves)`);
   if (dry) continue;
@@ -267,6 +267,9 @@ for (const w of wants.filter((x) => x.tier === 'item')) {
     const had = (status.vaults as { slug: string; name: string; tier: string }[] | undefined)?.find((v) => v.slug === slugOf(w.vault) && v.tier !== 'item');
     // Another vault whose name only gives the same id (every name in Cyrillic, Japanese, … gives "vault"): never removed.
     if (had && !sameVaultName(had.name, w.vault)) fail(`  "${had.name}" is set up already with the same id as "${w.vault}" (${had.slug}). Rename one of them in 1Password, or remove "${had.name}" first, then run this again.`);
+    // Before the service account is made: a refused setup leaves no unused key in 1Password.
+    const clash = setupClash({ name: w.vault, account: w.account });
+    if (clash) fail(`  ${clash}`);
     const name = `${prefix} ${person || os.userInfo().username} ${w.vault}`.slice(0, 60);
     token = (await op(['service-account', 'create', name, '--vault', `${w.vault}:read_items,write_items`, '--raw', '--account', w.account, ...(expires ? ['--expires-in', expires] : [])])).trim();
     if (!token.startsWith('ops_')) fail('  op did not return a service-account token: nothing was kept.');
