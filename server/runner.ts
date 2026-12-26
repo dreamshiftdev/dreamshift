@@ -114,7 +114,7 @@ import { levelHooks, loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
 import { kitDir } from './kitcmd.ts';
 import { cachedClaudeSubPct, limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
-import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshGate, sshRun, syncMemory, syncMirror } from './places.ts';
+import { MAC, MIRROR, sendUploads, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshGate, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
@@ -3054,12 +3054,13 @@ function serviceSession(sessionId: string): boolean {
 }
 
 /**
- * Files dropped into a message, where the session can read them: on the person's Mac (a task that runs there), else
- * multiplayer: in the owner's home (shareUploads), else they stay where they are.
+ * Files dropped into a message, where the session can read them: on the person's Mac (a task that runs there), on an
+ * SSH place (`sendUploads`), else multiplayer: in the owner's home (shareUploads), else they stay where they are.
  */
 function uploadsForSession(task: Task, place: Place, owner: Person | null, message: string, incognito: boolean, writers: readonly (string | null | undefined)[]): Promise<string> {
   const all = [task.owner, ...writers];
   if (isMacPlace(place)) return sendUploadsToMac(owner?.id ?? null, task.id, message, all);
+  if (isRemote(place)) return sendUploads(place, task.id, message, all);
   return owner ? shareUploads(owner, task.cwd, task.id, message, incognito, all) : Promise.resolve(message);
 }
 
