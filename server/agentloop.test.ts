@@ -1053,3 +1053,51 @@ test('onTool: one start before the end, also for a tool that throws and for argu
   await s.close();
   assert.deepEqual(events, ['call_1_0:start', 'call_1_0:end', 'bad:start', 'bad:end']);
 });
+
+test('compactSession: long Hindi and Chinese histories are trimmed by script-aware token budget (#7731)', async () => {
+  const cases = [
+    { name: 'hindi', unit: 'यह एक बहुत लंबी हिंदी बातचीत है जिसका सारांश छोटा होना चाहिए। ' },
+    { name: 'chinese', unit: '这是一段很长的中文对话，切换小窗口模型时摘要请求不能超限。' },
+  ];
+  for (const { name, unit } of cases) {
+    const file = path.join(dir, `compact-${name}.json`);
+    const long = unit.repeat(80);
+    fs.writeFileSync(file, JSON.stringify({
+      id: `loop-${name}`,
+      updatedAt: 1,
+      messages: [
+        { role: 'user', content: long },
+        { role: 'assistant', content: long },
+        { role: 'user', content: 'short follow-up' },
+      ],
+    }));
+    const s = await fakeServer([{ text: 'SUMMARY: ok.' }, { text: 'Continued.' }]);
+    const window = 1000;
+    const r = await runLoop({ ...base(s.url, `compact-${name}`), contextWindow: window }, '/compact', `loop-${name}`);
+    await s.close();
+    assert.equal(r.stopped, 'end', name);
+    const summaryPrompt = (s.seen[0].req.messages[1] as { content: string }).content;
+    assert.match(summaryPrompt, /earlier part cut/, name);
+    // Must stay far below the old window * 0.5 * 4 (= 2000) non-ASCII character limit.
+    const nonAscii = [...summaryPrompt].filter((ch) => ch.charCodeAt(0) > 0x7f).length;
+    assert.ok(nonAscii <= Math.floor(window * 0.5) + 10, `${name}: expected <= 510 non-ASCII chars, got ${nonAscii}`);
+  }
+
+  // Extended Latin diacritics (German/French) retain more history than dense CJK/Devanagari scripts.
+  const latinFile = path.join(dir, 'compact-latin.json');
+  const latin = 'Überprüfung der französischen Zusammenfassung: café, naïve, Größe, déjà vu. '.repeat(25);
+  fs.writeFileSync(latinFile, JSON.stringify({
+    id: 'loop-latin',
+    updatedAt: 1,
+    messages: [
+      { role: 'user', content: latin },
+      { role: 'assistant', content: latin },
+      { role: 'user', content: 'kurz' },
+    ],
+  }));
+  const sl = await fakeServer([{ text: 'SUMMARY: ok.' }, { text: 'Weiter.' }]);
+  await runLoop({ ...base(sl.url, 'compact-latin'), contextWindow: 1000 }, '/compact', 'loop-latin');
+  await sl.close();
+  const latinSummary = (sl.seen[0].req.messages[1] as { content: string }).content;
+  assert.ok(latinSummary.length > 1200, `expected extended Latin history to retain >1200 chars, got ${latinSummary.length}`);
+});

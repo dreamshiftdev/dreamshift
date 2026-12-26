@@ -824,15 +824,39 @@ function startSize(s: Session, fixed: number): number {
   return Math.max(all, s.counted.tokens + estimate(s.messages.slice(s.counted.messages)));
 }
 
-/** Messages as text for the summary, the oldest cut first when it does not fit. */
-function asText(messages: Msg[], max: number): string {
+/** Rough token estimate of text: ASCII stays at ~4 chars/token, extended Latin
+ *  (German, French, Spanish diacritics, U+0080–U+024F) counts at ~2 chars/token,
+ *  and dense non-Latin scripts (Chinese, Hindi/Devanagari, Urdu/Arabic, emoji)
+ *  count conservatively at ~1 token/code unit so summary requests fit smaller windows (#7731). */
+const charUnits = (code: number) => (code <= 0x7f ? 1 : code <= 0x024f ? 2 : 4);
+const textTokens = (text: string) => {
+  let units = 0;
+  for (let i = 0; i < text.length; i++) units += charUnits(text.charCodeAt(i));
+  return Math.ceil(units / 4);
+};
+
+/** Messages as text for the summary, the oldest cut first when it does not fit `maxTokens`. */
+function asText(messages: Msg[], maxTokens: number): string {
   const parts = messages.map((m) => {
     if (m.role === 'tool') return `[tool result] ${cut(m.content, 2000)}`;
     if (m.role === 'assistant') return `[agent] ${m.content ?? ''}${m.tool_calls?.length ? ` ${m.tool_calls.map((c) => `[calls ${c.function.name} ${cut(c.function.arguments, 600)}]`).join(' ')}` : ''}`;
     return `[${m.role === 'user' ? 'person' : m.role}] ${m.content}`;
   });
   let text = parts.join('\n\n');
-  if (text.length > max) text = `[… earlier part cut …]\n${text.slice(-max)}`;
+  if (textTokens(text) > maxTokens) {
+    let units = 0;
+    const maxUnits = maxTokens * 4;
+    let start = text.length;
+    while (start > 0) {
+      const next = charUnits(text.charCodeAt(start - 1));
+      if (units + next > maxUnits) break;
+      units += next;
+      start--;
+    }
+    // Avoid slicing inside a UTF-16 surrogate pair.
+    if (start > 0 && start < text.length && text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start++;
+    text = `[… earlier part cut …]\n${text.slice(start)}`;
+  }
   return text;
 }
 
@@ -854,7 +878,7 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   const keepTail = last > 0 && estimate(s.messages.slice(last)) < window * 0.3;
   const head = keepTail ? s.messages.slice(0, last) : s.messages;
   const tail = keepTail ? s.messages.slice(last) : [];
-  const text = asText(head, Math.floor(window * 0.5 * 4));
+  const text = asText(head, Math.floor(window * 0.5));
   const focus = instructions.trim() ? `Focus on: ${instructions.trim()}\n\n` : '';
   // No output limit of its own: a reasoning model's thinking counts against it and can leave no room for the summary.
   const ans = await complete(o, [
