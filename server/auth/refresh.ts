@@ -36,6 +36,8 @@ export type RenewAdapter<T = unknown> = {
   renew: (l: Login, why: RenewWhy, signal?: AbortSignal) => Promise<T>;
   /** Which refresh token `l` has now (a hash, never the token): a refused one is not sent again until it changes. */
   fingerprint?: (l: Login) => string | null;
+  /** Async variant of `fingerprint` for adapters that must read token metadata asynchronously (e.g. another user's file). */
+  readFingerprint?: (l: Login) => Promise<string | null>;
   /** Plain facts for the sign-in log (times, flags; never a token). Evaluated after `renew` settles. */
   detail?: (l: Login, why: RenewWhy) => Record<string, DetailValue>;
 };
@@ -89,15 +91,18 @@ export function createRefreshService(deps: ServiceDeps = { now: Date.now, deadli
       return Promise.reject(e);
     }
     const job = (async () => {
-      const fp = a.fingerprint?.(l) ?? null;
+      const hasFp = !!(a.readFingerprint || a.fingerprint);
+      const fp = a.readFingerprint
+        ? await withDeadline(a.readFingerprint(l), `Checking the ${l.provider} login`)
+        : (a.fingerprint?.(l) ?? null);
       const no = refused.get(key);
       if (no) {
-        if (!a.fingerprint || fp === no.fp) throw no.error;
+        if (!hasFp || fp === no.fp) throw no.error;
         refused.delete(key);
         backoff.delete(key);
       }
       const wait = backoff.get(key);
-      if (wait && a.fingerprint && fp !== wait.fp) backoff.delete(key);
+      if (wait && hasFp && fp !== wait.fp) backoff.delete(key);
       const detailOf = () => {
         let extra: Record<string, DetailValue> = {};
         try {
@@ -164,16 +169,22 @@ export function createRefreshService(deps: ServiceDeps = { now: Date.now, deadli
       for (const l of logins) {
         const key = keyOf(l);
         try {
-          const fp = a.fingerprint?.(l) ?? null;
+          const hasFp = !!(a.readFingerprint || a.fingerprint);
           const no = refused.get(key);
+          const wait = backoff.get(key);
+          const fp =
+            no || wait
+              ? a.readFingerprint
+                ? await withDeadline(a.readFingerprint(l), `Checking the ${l.provider} login`)
+                : (a.fingerprint?.(l) ?? null)
+              : null;
           if (no) {
-            if (!a.fingerprint || fp === no.fp) continue;
+            if (!hasFp || fp === no.fp) continue;
             refused.delete(key);
             backoff.delete(key);
           }
-          const wait = backoff.get(key);
           if (wait) {
-            if (a.fingerprint && fp !== wait.fp) backoff.delete(key);
+            if (hasFp && fp !== wait.fp) backoff.delete(key);
             else if (deps.now() < wait.until) continue;
           }
           const due = await withDeadline(a.dueAt(l), `Checking the ${l.provider} login`);
