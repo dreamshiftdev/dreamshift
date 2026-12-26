@@ -1,7 +1,12 @@
 // merge-needs-green (hooks/merge-needs-green.mjs): which calls are merges, and when the checks block them.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { mergeTarget, verdict, levelBlock, cancelBlock, queueBlock, repoOf, watchBlock } from '../hooks/merge-needs-green.mjs'
 import { HOOKS } from '../lib/hooks.mjs'
 
@@ -195,4 +200,30 @@ test('the GitHub plugin and the claude.ai connector merge and cancel like a GitH
   const runs = (name) => new RegExp(`^(?:${matcher})$`).test(name)
   for (const name of ['Bash', 'mcp__github__merge_pull_request', 'mcp__plugin_github_github__merge_pull_request', 'mcp__claude_ai_GitHub__cancel_workflow_run', 'mcp__plugin_github_github__actions_run_trigger']) assert.ok(runs(name), name)
   assert.equal(runs('mcp__plugin_github_github__get_pull_request'), false)
+})
+
+test('every merge of a command is checked, not only the first', () => {
+  // The hook itself, with a gh whose PR 12 is green and PR 13 failed.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-guard-'))
+  try {
+    fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh
+case "$1 $2 $3" in
+  "pr checks 12") echo '[{"name":"test","bucket":"pass"}]' ;;
+  "pr checks 13") echo '[{"name":"test","bucket":"fail"}]' ;;
+  *) echo '[]' ;;
+esac
+`, { mode: 0o755 })
+    const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+    delete env.TASKDESK_BOT_LEVEL
+    const hook = fileURLToPath(new URL('../hooks/merge-needs-green.mjs', import.meta.url))
+    const run = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ ...bash(command), cwd: dir }), env, encoding: 'utf8' })
+    assert.equal(run('gh pr merge 12 --squash').status, 0)
+    for (const c of ['gh pr merge 12 && gh pr merge 13', 'gh pr merge 12; gh pr merge 13', 'gh pr merge 12\ngh pr merge 13', 'gh pr merge 12 && gh api -X PUT repos/o/r/pulls/13/merge']) {
+      const r = run(c)
+      assert.equal(r.status, 2, c)
+      assert.match(r.stderr, /PR 13: checks failed: test/, c)
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
