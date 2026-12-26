@@ -236,6 +236,13 @@ test('Telegram HTML: _word_ is italic inside a heading, a bold and a link label 
   assert.equal(tg.toTelegram('**_a ~~b_ c~~**'), '<b>_a <s>b_ c</s></b>');
 });
 
+test('Telegram HTML: links and bare URLs inside headings keep their addresses', () => {
+  assert.equal(tg.toTelegram('## See https://example.com/pkg/__init__.py'), '<b>See https://example.com/pkg/__init__.py</b>');
+  assert.equal(tg.toTelegram('## See [module](https://example.com/pkg/__init__.py)'), '<b>See <a href="https://example.com/pkg/__init__.py">module</a></b>');
+  assert.equal(tg.toTelegram('## <https://example.com/pkg/__init__.py>'), '<b>https://example.com/pkg/__init__.py</b>');
+  assert.equal(tg.toTelegram('## **[Docs](https://example.com)**'), '<b><a href="https://example.com">Docs</a></b>');
+});
+
 test('Telegram HTML: ** with a space inside or between slashes stays; **word** is still bold', () => {
   assert.equal(tg.toTelegram('a ** 2 + b ** 2, src/**/*.ts and test/**/*.ts, **done**'), 'a ** 2 + b ** 2, src/**/*.ts and test/**/*.ts, <b>done</b>');
   assert.equal(tg.toTelegram('**/*.md and **bold**, **yes**/**no**'), '**/*.md and <b>bold</b>, <b>yes</b>/<b>no</b>');
