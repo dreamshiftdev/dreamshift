@@ -241,6 +241,18 @@ export function replyRecipients(from: string, to: string | undefined, cc: string
   return { to: sender.map(fmt).join(", "), cc: others.map(fmt).join(", ") };
 }
 
+/** The compose's To and Cc for a reply: the full mail read when it has loaded, else the thread message's own address
+ *  and Cc (before the read answers, or when it fails). Once loaded, the full message's From, Reply-To and Cc win. */
+export function replyTargets(
+  m: { from: string; addr?: string; to?: string; cc?: string },
+  full: { from?: string; to?: string; cc?: string; replyTo?: string } | undefined,
+  me: string[],
+  all: boolean,
+): { to: string; cc: string } {
+  const from = full?.from || (m.addr ? formatAddr({ name: m.from !== m.addr ? m.from : "", email: m.addr }) : m.from);
+  return replyRecipients(from, full?.to ?? m.to, full ? full.cc : m.cc, me, all, full?.replyTo);
+}
+
 /** CSS with its remote url()s swapped for the proxied ones (`via`), others emptied. */
 export function proxyCss(css: string, via: (u: string) => string | null): string {
   return css.replace(/url\(\s*(["']?)\s*((?:https?:)?\/\/[^)"'\s]+?)\s*\1\s*\)/gi, (_, _q: string, u: string) => {
