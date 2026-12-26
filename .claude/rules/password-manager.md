@@ -35,6 +35,8 @@ Separator of a CSV import: `csvSeparator` (`server/csvsep.ts`), the same rule as
 
 Import of app logins (`okUrl` in `server/pwimport.ts`): Google Password Manager's `android://<certificate hash>@<package>/` (the Chrome, Edge and Brave CSV) is read as `androidapp://<package>`, the form the phone app fills by, and the package must pass the same check; the hash is dropped. Test in `server/pwimport.test.ts`.
 
+Importing a file again (`importItems`, `server/pwstore.ts`): an item deleted in the vault comes back from the archive and counts as added. It stays in the archive for an agent's import (`addOnly`) and a copy or sync of a connected vault (`syncKey`). An item moved to another vault does not come back (`movedSources`, written by `transferItems`). Test in `server/pwstore.test.ts`.
+
 What an import leaves out is always a warning, in `preview` and `import`: `skip` on `Out` (a skipped item, the other files of a Dashlane zip, 1Password documents), `lack` (an item that came in without a part: a passkey, attached files, websites over `MAX_URLS`, notes over `MAX_NOTES`), and the items over `MAX_ITEMS`, all through the one notes map in `server/pwimport.ts`. `deleteAfter` in `server/routes/passwords.ts` trashes the export only without a warning (one rule for every format, no per-format checks), and the computer import says to keep the file then. The apps show the warnings in the preview (web, iPhone, Android). Tests in `server/passwordsroute.test.ts` and `server/pwimport.test.ts`.
 
 KeePass additional websites (`KEEPASS_MORE_URLS`, `server/pwimport.ts`): the XML import reads the same extra URL strings as `server/keepassxc.ts` reads from a connected database. Test in `server/pwimport.test.ts`.
