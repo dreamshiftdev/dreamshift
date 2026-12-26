@@ -363,6 +363,17 @@ test('a code goes one digit per box when only the first box says it is a code', 
   assert.deepEqual(fillPage([box('Middle initial'), box('Verification code'), ...rest, box('Middle initial')], { otp: '123456' }), ['', ...digits, '']);
 });
 
+test('a code goes into digit boxes that never say they are a code', () => {
+  const box = (n: number, extra = {}) => ({ label: `Digit ${n}`, maxLength: 1, ...extra });
+  const six = [1, 2, 3, 4, 5, 6].map((n) => box(n));
+  const digits = ['1', '2', '3', '4', '5', '6'];
+  assert.deepEqual(fillPage(six, { otp: '123456' }), digits);
+  // Only a run of exactly the code's length: other counts of one-character fields are something else.
+  assert.deepEqual(fillPage(six.slice(0, 5), { otp: '123456' }), ['', '', '', '', '']);
+  assert.deepEqual(fillPage([...six, box(7)], { otp: '123456' }), ['', '', '', '', '', '', '']);
+  assert.deepEqual(fillPage(six.map((b, i) => ({ ...b, label: `Postal code ${i}` })), { otp: '123456' }), ['', '', '', '', '', '']);
+});
+
 test('the page function sends the form only to https on the same site, else fills and leaves it', () => {
   const run = (action: string | null, formaction: string | null, req: Record<string, unknown> = {}) => {
     const sent = { submit: 0, click: 0 };
