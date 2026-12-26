@@ -6176,6 +6176,13 @@ async function afterTurn(taskId: string, run: Run) {
   // A question on a card the agent answered in the chat instead of with card_answer: that text goes into the card.
   if (!run.outcome.error) fillFromChat(taskId);
   await settleTurn(taskId, run);
+  // A conversation's own chat (inbox.ts) stopped working, however the turn ended (also stopped, put away or failed):
+  // its "Researching" ends too. Not while it goes on by itself (a newer turn, a retry, the end of a limit).
+  const chat = getTask(taskId);
+  if (chat?.channel === 'inbox' && !chat.busy && chat.status !== 'working' && chat.pending !== 'limit') {
+    const t = threadOfTask(chat.owner ?? null, taskId);
+    if (t?.researching) markResearching(chat.owner ?? null, t.id, false);
+  }
   // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
   const fr = getTask(taskId)?.freshRun;
   if (run.fresh && !run.keepFresh && !running.has(taskId) && fr) {
@@ -6669,8 +6676,6 @@ async function settleTurn(taskId: string, run: Run) {
   if (task.channel === 'inbox') {
     // The Inbox manager's round ended (inboxmanager.ts): its conversations count as looked at.
     if (isManagerTask(task)) managerTurnEnded(task.owner ?? null);
-    const t = threadOfTask(task.owner ?? null, taskId);
-    if (t?.researching) markResearching(task.owner ?? null, t.id, false);
     updateTask(taskId, { status: 'input', pending: null });
     return;
   }

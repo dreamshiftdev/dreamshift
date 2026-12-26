@@ -743,6 +743,9 @@ test('Done by the person puts the conversation\'s session away too; back from Do
   assert.notEqual(getTask(task)?.status, 'archived');
   await api('POST', `/api/inbox/threads/${id}`, { state: 'done' });
   assert.equal(getTask(task)?.status, 'archived');
+  // The draft it stopped is over: back in the Inbox, the conversation no longer says Researching.
+  await api('POST', `/api/inbox/threads/${id}`, { state: 'needs' });
+  await until('the stopped draft to end', () => !inbox.findThread(null, id)!.researching, 5000);
 });
 
 test('a reply that only turns on the person\'s choice gets the likeliest draft, not a wait card; nothing is sent before Send', () => {
