@@ -140,7 +140,7 @@ export function joinKind(url: string): JoinKind | null {
  *  punctuation of Chinese, Japanese, Amharic, Arabic, Urdu (its full stop, U+06D4) and Hindi (the danda, U+0964). */
 export function urlsIn(text: string | undefined): string[] {
   const out: string[] = [];
-  for (const m of String(text ?? "").matchAll(/https:\/\/[^\s<>"'()（），。；！？、\u1361-\u1368\u060c\u061b\u061f\u06d4\u0964\u0965]+/gi)) out.push(m[0].replace(/[.,;:!?)\]>]+$/, ""));
+  for (const m of String(text ?? "").matchAll(/https:\/\/[^\s<>"'`()（），。；！？、\u1361-\u1368\u060c\u061b\u061f\u06d4\u0964\u0965]+/gi)) out.push(m[0].replace(/[.,;:!?)\]>*`]+$/, ""));
   return out;
 }
 

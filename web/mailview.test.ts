@@ -146,6 +146,16 @@ test("linkify: brackets that belong to an address stay in it, the ones around it
   assert.deepEqual(links("(https://example.com/x)"), ["https://example.com/x"]);
 });
 
+test("linkify: a closing *, ` or ] after an address stays text", () => {
+  const links = (text: string) => linkify(text).filter((x) => x.href).map((x) => x.href);
+  for (const [text, href] of [
+    ["Join here: *https://meet.example.com/abc-defg-hij*", "https://meet.example.com/abc-defg-hij"],
+    ["see `https://example.com/x`", "https://example.com/x"],
+    ["[https://example.com/x]", "https://example.com/x"],
+    ["https://example.com/a?ids[]=1&ids[2]=3", "https://example.com/a?ids[]=1&ids[2]=3"],
+  ]) assert.deepEqual(links(text), [href], text);
+});
+
 test("linkify: Chinese punctuation separates a bare URL from the rest of the sentence", () => {
   const url = "https://example.org/报告?日期=今天";
   const text = `请看 ${url}，明天确认。备用：https://example.org。`;

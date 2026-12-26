@@ -96,6 +96,11 @@ test('joinLink: Hindi, Urdu and Arabic punctuation after a meeting link stays ou
   }
 });
 
+test('joinLink: a closing *, ` or ] stays outside the meeting link', () => {
+  const meet = 'https://meet.google.com/abc-defg-hij';
+  for (const mark of ['*', '`', ']']) assert.equal(joinLink({ location: `Join: ${meet}${mark}` })?.url, meet);
+});
+
 test('joinLink: accept mixed-case HTTPS in locations and descriptions without changing the URL', () => {
   const url = 'HTTPS://us02web.zoom.us/j/123456789?pwd=AbC';
   assert.deepEqual(joinLink({ location: `Room 2: ${url}.` }), { url, kind: 'zoom' });
