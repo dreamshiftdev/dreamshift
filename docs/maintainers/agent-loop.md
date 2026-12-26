@@ -68,7 +68,8 @@ and its caps, so the UI hides what the engine cannot do.
   killed only on timeout or Stop), `Read` (a binary file, one with a NUL byte in its first 8000 bytes as git tests it,
   is an error that names its size and kind instead of mojibake; a long file stops at the last whole line that fits and
   names the offset to read on from), `Write`, `Edit`
-  (exact replacement, unique unless `replace_all`; all three refuse a pipe, socket or device), `Glob`
+  (exact replacement, unique unless `replace_all`; `\n` in `old_string` matches CRLF and LF, also in a file that mixes
+  them, and new text gets the line end found at its place; all three refuse a pipe, socket or device), `Glob`
   (`fs.globSync` in a worker thread, so the service goes on answering and Stop terminates it), `Grep` (ripgrep, else grep -rnE; both search hidden files, not `.git` or `node_modules`). Other output
   is cut in the middle at 30k characters. Commands get the service's env without provider keys, plus `TASKDESK_TASK`.
 - Dreamshift tools and the task's connectors: the same set as Codex and Antigravity (`engineServers`), called in process
