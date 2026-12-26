@@ -761,10 +761,11 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
       const css: string[] = [];
       const font = fonts[Number(xf.attrs.fontId ?? 0)];
       if (font && Number(xf.attrs.fontId ?? 0) !== 0) {
-        if (child(font, 'b') && child(font, 'b')!.attrs.val !== '0') css.push('font-weight:600');
-        if (child(font, 'i') && child(font, 'i')!.attrs.val !== '0') css.push('font-style:italic');
-        const struck = child(font, 'strike');
-        const lines = [child(font, 'u') ? 'underline' : '', struck && !/^(?:0|false)$/.test(struck.attrs.val ?? '') ? 'line-through' : ''].filter(Boolean);
+        const on = (el: XmlNode | undefined) => !!el && !/^(?:0|false)$/.test(el.attrs.val ?? '');
+        if (on(child(font, 'b'))) css.push('font-weight:600');
+        if (on(child(font, 'i'))) css.push('font-style:italic');
+        const u = child(font, 'u');
+        const lines = [u && u.attrs.val !== 'none' ? 'underline' : '', on(child(font, 'strike')) ? 'line-through' : ''].filter(Boolean);
         if (lines.length) css.push(`text-decoration:${lines.join(' ')}`);
         const c = rgbOf(child(font, 'color'), theme, palette);
         if (c && c !== '#000000') css.push(`color:${c}`);

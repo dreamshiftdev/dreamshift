@@ -459,6 +459,54 @@ test('xlsx: a crossed-out cell shows crossed out', () => {
   assert.deepEqual([1, 2, 3, 4, 5].map(line), [undefined, 'line-through', undefined, 'underline line-through', 'underline']);
 });
 
+test('xlsx: explicit off values on font bold, italic and underline apply no style', () => {
+  const fonts = [
+    '<b val="false"/>',
+    '<b val="0"/>',
+    '<b/>',
+    '<b val="1"/>',
+    '<b val="true"/>',
+    '<i val="false"/>',
+    '<i val="0"/>',
+    '<i/>',
+    '<i val="1"/>',
+    '<i val="true"/>',
+    '<u val="none"/>',
+    '<u val="single"/>',
+    '<u val="double"/>',
+    '<u/>',
+    '<u val="none"/><strike/>',
+  ];
+  const html = xlsxPage('s.xlsx', zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Styles" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `<styleSheet><fonts><font/>${fonts.map((f) => `<font>${f}</font>`).join('')}</fonts><cellXfs><xf/>${fonts.map((_, i) => `<xf fontId="${i + 1}"/>`).join('')}</cellXfs></styleSheet>`,
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetData>${fonts.map((_, i) => `<row r="${i + 1}"><c r="A${i + 1}" s="${i + 1}"><v>${i + 1}</v></c></row>`).join('')}</sheetData></worksheet>`,
+  }), '');
+  const cell = (row: number) => new RegExp(`<tr><th>${row}</th><td[^>]*>`).exec(html)![0];
+  const style = (row: number) => /style="([^"]*)"/.exec(cell(row))?.[1];
+  assert.deepEqual(
+    fonts.map((_, i) => style(i + 1)),
+    [
+      undefined,
+      undefined,
+      'font-weight:600',
+      'font-weight:600',
+      'font-weight:600',
+      undefined,
+      undefined,
+      'font-style:italic',
+      'font-style:italic',
+      'font-style:italic',
+      undefined,
+      'text-decoration:underline',
+      'text-decoration:underline',
+      'text-decoration:underline',
+      'text-decoration:line-through',
+    ],
+  );
+});
+
 test('xlsx: a formula without a cached result keeps its cell and extends the grid', () => {
   const buf = zip({
     'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Formulas" sheetId="1" r:id="rId1"/></sheets></workbook>`,
