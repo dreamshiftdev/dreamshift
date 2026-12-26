@@ -279,6 +279,31 @@ test('a bare hour before a night starts is the small hours after it, not the aft
   assert.equal(parseWhen('tomorrow evening at 8am', d(2026, 11, 20, 9)), d(2026, 11, 21, 8));
 });
 
+test('5 in the evening is 17:00, not 5:00 of the night after', () => {
+  for (const [query, time] of [
+    ['friday evening 5', d(2026, 11, 27, 17)],
+    ['friday evening at 5:30', d(2026, 11, 27, 17, 30)],
+    ['tomorrow 5 in the evening', d(2026, 11, 21, 17)],
+    ['this evening 5', d(2026, 11, 20, 17)],
+    ['tomorrow eod 5', d(2026, 11, 21, 17)],
+    ['morgen um 5 Uhr abends', d(2026, 11, 21, 17)],
+    ['morgen Abend 5:30 Uhr', d(2026, 11, 21, 17, 30)],
+    // "Tonight" and "night", an am and the hours before 5 keep the small hours.
+    ['tonight 5', d(2026, 11, 21, 5)],
+    ['tomorrow night 5', d(2026, 11, 22, 5)],
+    ['this evening 5am', d(2026, 11, 21, 5)],
+    ['tomorrow evening 4', d(2026, 11, 22, 4)],
+  ] as const) {
+    assert.equal(parseWhen(query, NOW), time, query);
+    assert.equal(suggestWhen(query, NOW)[0]?.at, time, query);
+  }
+  assert.deepEqual(suggestWhen('friday evening 5', NOW).map((s) => s.label), ['Friday evening 5 PM']);
+  // Once 17:00 is behind, "this evening 5" is nothing, like "this evening 6", and without "this" it is tomorrow's.
+  const late = d(2026, 11, 20, 21);
+  for (const query of ['this evening 5', 'heute Abend 5', 'this evening 6']) assert.equal(parseWhen(query, late), null, query);
+  assert.equal(parseWhen('evening 5', late), d(2026, 11, 21, 17));
+});
+
 test('midnight at the end of a named evening falls on the next day even without a year', () => {
   assert.equal(parseWhen('Dec 20 night at 12', d(2026, 12, 13, 18)), d(2026, 12, 21, 0));
   assert.equal(parseWhen('Dec 13 night at 12', d(2026, 12, 13, 18)), d(2026, 12, 14, 0));

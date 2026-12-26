@@ -32,6 +32,8 @@ const PARTS: Record<string, [number, number]> = {
   // Midnight ends the day it names, like "tonight at 12": hour 24 is 0:00 of the next day.
   midnight: [24, 0], mitternacht: [24, 0],
 };
+/** An hour typed without am or pm may be 5 PM after these: "friday evening 5" is 17:00, "tonight 5" the 5:00 after midnight. */
+const FROM_FIVE_PM = new Set(['evening', 'eod', 'abend', 'abends']);
 
 const lookup = (table: [RegExp, number][], word: string) => table.find(([re]) => re.test(word))?.[1];
 
@@ -210,6 +212,7 @@ export function readReminder(text: string): Reminder | null {
   let relative: Quantity | undefined;
   let clock: ReturnType<typeof readClock> = null;
   let part: ClockTime | undefined;
+  let eveningStart = 18;
   let anchoredToday = false;
   let leadingBareHour = false;
   while (s) {
@@ -230,6 +233,7 @@ export function readReminder(text: string): Reminder | null {
     const partText = !part && s.match(/^(?:(this|in the|at|um) )?(\S+)(?: |$)/);
     if (partText && Object.hasOwn(PARTS, partText[2])) {
       part = PARTS[partText[2]];
+      if (FROM_FIVE_PM.has(partText[2])) eveningStart = 17;
       anchoredToday = partText[1] === 'this' || partText[2] === 'tonight';
       s = s.slice(partText[0].length);
       continue;
@@ -253,8 +257,8 @@ export function readReminder(text: string): Reminder | null {
   if (time && clock && part && part[0] >= 18 && (time[0] === 0 || (time[0] === 12 && clock.inferHalfDay))) time[0] = 24;
   // A bare hour that still falls before the evening (18:00) is the small hours after that night's midnight: "tonight 1"
   // is 1:00 after tonight (hour 25), not 13:00; "tomorrow night 7" stays 19:00. A pm, a leading 0 ("tonight 01:00") or
-  // an explicit 24-hour time (13:00-17:59) keeps its meaning.
-  if (time && clock?.inferHalfDay && beforeNoon && part && part[0] >= 18 && time[0] < 18) time[0] += 12;
+  // an explicit 24-hour time (13:00-17:59) keeps its meaning. After FROM_FIVE_PM the evening starts at 17:00.
+  if (time && clock?.inferHalfDay && beforeNoon && part && part[0] >= 18 && time[0] < eveningStart) time[0] += 12;
   // 1 to 5 am after an evening is that night's small hours too, as the rows "Tonight 1 AM" and "Friday evening 1 AM"
   // say: "tonight 1am" is 1:00 after tonight (it was the 1:00 already behind, so nothing), "friday evening 1am" the
   // Saturday 1:00. 6 am and later stay that day's morning ("tomorrow evening at 8am" is 8:00 tomorrow).
