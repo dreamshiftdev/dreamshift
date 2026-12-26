@@ -102,6 +102,15 @@ async function withFetch(answers: (() => Response | Promise<Response>)[], fn: (s
 }
 const ok = () => new Response(JSON.stringify({ ok: true }), { status: 200 });
 
+test('a broken to-do refresh rejects before it can replace either list, and the next read works', async () => {
+  const empty = { todos: [], groups: [] };
+  await withFetch([() => new Response('<html>'), () => Response.json({ todos: [] }), () => Response.json(empty)], async () => {
+    await assert.rejects(api.todos(true), /no to-dos/);
+    await assert.rejects(api.todos(true), /no to-do groups/);
+    assert.deepEqual(await api.todos(true), empty);
+  });
+});
+
 test("a reply a proxy answered with 502 goes out again with the same key and counts as sent", async () => {
   await withFetch([() => new Response('<html>502 Bad Gateway</html>', { status: 502 }), ok], async (seen) => {
     assert.deepEqual(await api.reply('t1', 'hi', 'continue', undefined, undefined, 'web-k1'), { ok: true });

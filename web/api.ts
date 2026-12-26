@@ -1277,7 +1277,10 @@ const rawApi = {
   saveSnippet: (s: Partial<import('./snippets.ts').Snippet> & { name: string; body: string }) => call<{ snippet: import('./snippets.ts').Snippet; before: import('./snippets.ts').Snippet | null }>('POST', '/api/snippets', s),
   deleteSnippet: (snippetId: string) => call<{ snippet: import('./snippets.ts').Snippet }>('DELETE', `/api/snippets/${encodeURIComponent(snippetId)}`),
   /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */
-  todos: (cards = false) => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', cards ? '/api/todos?cards=1' : '/api/todos'),
+  todos: async (cards = false) => {
+    const data = await call<{ todos?: unknown; groups?: unknown } | null>('GET', cards ? '/api/todos?cards=1' : '/api/todos');
+    return { todos: asList<OwnTodo>(data?.todos, 'to-dos'), groups: asList<TodoGroup>(data?.groups, 'to-do groups') };
+  },
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),
   editTodo: (todoId: string, fields: TodoFields) => call<OwnTodo>('POST', `/api/todos/${todoId}`, fields),
   deleteTodo: (todoId: string) => call<{ ok: boolean }>('DELETE', `/api/todos/${todoId}`),
