@@ -9078,9 +9078,10 @@ function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now:
 
 /** Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): no run now. A question
  *  card does not stop it: the run goes on in the background and the card stays (waitsWhileRun). A person's turn that
- *  is being placed or waits for room (placeWait) or for their computer (macWait) is not busy yet, but it holds the
- *  task: a scheduled run started then would take its place and its turn would never come. */
-const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && !isPlacing(t.id) && !t.macWait && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
+ *  is being placed or waits for room (placeWait) or for their computer (macWait), or a scheduled run or repair that
+ *  is just starting (runJobs), is not busy yet, but it holds the task: another scheduled run started then would take
+ *  its place or share its turn. */
+const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && !isPlacing(t.id) && !runJobs.has(t.id) && !t.macWait && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
 
 export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
