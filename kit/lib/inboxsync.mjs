@@ -11,7 +11,7 @@
 // Tokens stay in this process (a cached Google access token in ~/.cache/taskdesk/inbox-sync, mode 600); nothing logs them.
 import fs from 'node:fs'
 import path from 'node:path'
-import { outlookHeadAt, quoteHeadAt } from './quotehead.mjs'
+import { outlookHeadAt, outlookOriginalAt, quoteHeadAt } from './quotehead.mjs'
 import { getSecret } from './secrets.mjs'
 import { emailOf, googleAccount, tokenFile } from './signin.mjs'
 import { CACHE_DIR, CONFIG_DIR, fill, readJson, writeJson } from './util.mjs'
@@ -345,9 +345,13 @@ export function bodyOf(payload) {
 
 const QUOTE_HEAD = /^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/
 
+/** A reply by its subject, as mail apps in the languages of Outlook's header mark it ("RE:", "R:", "RES:", "Antw:", "SV:"). */
+const REPLY_SUBJECT = /^\s*(re|r|res|antw|sv)\s*:/i
+
 /** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", the same header in other languages by its
- * shape, "> " lines, Outlook's "From:" block in any language by its shape). */
-export function stripQuoted(text) {
+ * shape, "> " lines, Outlook's "From:" block in any language by its shape). With the mail's `subject`, Outlook's "-----Message
+ * d'origine-----" too, in a reply only: Outlook writes the same above a mail it forwards. */
+export function stripQuoted(text, subject = '') {
   const lines = String(text).split('\n')
   const out = []
   for (let i = 0; i < lines.length; i++) {
@@ -360,6 +364,7 @@ export function stripQuoted(text) {
     const two = `${l.trimEnd()} ${next}`
     if (/^\s*(On|Am)\s/.test(l) && !next.startsWith('>') && /@/.test(two) && QUOTE_HEAD.test(two)) break
     if (/^\s*-{2,}\s*(Original Message|Ursprüngliche Nachricht)\s*-{2,}/i.test(l)) break
+    if (REPLY_SUBJECT.test(subject) && outlookOriginalAt(lines, i)) break
     if (outlookHeadAt(lines, i)) {
       // The line of underscores that Outlook puts above the header goes with it.
       while (out.length && !out.at(-1).trim()) out.pop()
@@ -438,7 +443,7 @@ export function gmailThread(th, me, { any = false } = {}) {
       ...(f.email.includes('@') ? { addr: cutText(f.email, 200) } : {}),
       fromMe: mine(m),
       at: Number(m.internalDate) || Date.now(),
-      text: clip(stripQuoted(bodyOf(m.payload)) || tidyText(decodeEntities(m.snippet ?? ''))),
+      text: clip(stripQuoted(bodyOf(m.payload), header(m.payload, 'Subject')) || tidyText(decodeEntities(m.snippet ?? ''))),
       to: syncedRecipients(header(m.payload, 'To')) || undefined,
       // Who else the mail went to: the Inbox's cc: search and New mail's suggestions read it next to To.
       cc: syncedRecipients(header(m.payload, 'Cc')) || undefined,

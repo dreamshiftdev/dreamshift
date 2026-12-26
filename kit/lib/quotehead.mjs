@@ -54,3 +54,18 @@ export function outlookHeadAt(lines, i) {
   }
   return false
 }
+
+/** Outlook's line above the earlier mail in plain text, in any language: five dashes right at the words, no spaces
+ *  ("-----Message d'origine-----"). Other apps' forward lines have spaces ("---------- Message transféré ---------"). */
+const ORIGINAL = /^\s*-{5}\p{L}[\p{L}\p{M}'’ ]{0,60}-{5}\s*$/u
+
+/**
+ * Whether `lines[i]` is that line, with Outlook's header below it: the sender, a date with a time and a recipient, each
+ * behind a label. The line vouches for the header, so the names need no <address>. Outlook writes the same above a mail
+ * it forwards: the caller has to know that this one is a reply.
+ */
+export function outlookOriginalAt(lines, i) {
+  if (!ORIGINAL.test(lines[i] ?? '')) return false
+  const [from = '', sent = '', to = ''] = lines.slice(i + 1, i + 7).filter((l) => l.trim())
+  return FIELD.test(from) && FIELD.test(sent) && WHEN.test(sent.slice(0, 200)) && FIELD.test(to)
+}
