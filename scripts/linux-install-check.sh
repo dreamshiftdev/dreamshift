@@ -157,6 +157,7 @@ if [ "$DEB" = 1 ]; then
   deb="$(cd "$A" && pwd)/taskdesk_$DEBARCH.deb"
   [ -f "$deb" ] || fail "no $deb"
   # apt runs dpkg on a pseudo terminal, so dpkg's own error lines are on stdout: keep them for a failed install.
+  # shellcheck disable=SC2024 # the log is the runner user's own file
   sudo apt-get install -y -qq "$deb" >"$WORK/apt.log" 2>&1 || { cat "$WORK/apt.log" >&2; fail "the .deb did not install"; }
   [ -x /usr/bin/dreamshift-desktop ] || fail "no /usr/bin/dreamshift-desktop"
   if [ "$(date -u +%Y%m%d)" -le 20270331 ]; then [ -x /usr/bin/taskdesk-desktop ] || fail "no /usr/bin/taskdesk-desktop (old name)"; fi
