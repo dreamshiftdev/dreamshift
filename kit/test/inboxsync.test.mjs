@@ -532,9 +532,10 @@ test('gmailReply: reply all to the newest message from someone else, never to me
   const body = mime.split('\r\n\r\n')[1]
   assert.equal(Buffer.from(body.replace(/\r\n/g, ''), 'base64').toString('utf8'), 'Passt, 20 % sind ok.\r\nGrüße')
   // A recipient the draft names replaces To, no Cc; a header with a line break cannot add a header.
-  const own = s.gmailReply(th, 'me@example.com', 'x', 'Boss <boss@example.com>\r\nBcc: evil@example.com')
+  const own = s.gmailReply(th, 'me@example.com', 'x', 'Boss\r\nBcc: <boss@example.com>')
   assert.deepEqual(own.cc, [])
   assert.doesNotMatch(Buffer.from(own.raw, 'base64url').toString('utf8'), /^Bcc:/m)
+  assert.throws(() => s.gmailReply(th, 'me@example.com', 'x', 'Boss <boss@example.com>\r\nBcc: evil@example.com'), /not a mail address/)
   assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
 })
 
@@ -580,6 +581,18 @@ test('gmailReply modes: Reply only to the sender, Forward with its block, typed 
   assert.deepEqual(fwd.cc, [])
   assert.match(body(fwd), /^FYI\r\n\r\n---------- Forwarded message ---------\r\nFrom: Jane <jane@example.com>\r\nDate: Mon, 1 Dec 2026/)
   assert.match(body(fwd), /Erste Mail$/)
+})
+
+test('gmailReply: a typed To or Cc that is not a mail address is refused, never left out', () => {
+  const h = (n, v) => ({ name: n, value: v })
+  const th = { messages: [{ id: 'a', labelIds: ['INBOX'], payload: { headers: [h('From', 'Jane <jane@example.com>'), h('To', 'me@example.com'), h('Cc', 'root@localhost'), h('Subject', 'Hi')] } }] }
+  const reply = (to, cc, mode) => s.gmailReply(th, 'me@example.com', 'x', to, { cc, mode })
+  assert.throws(() => reply('jane@example.com', 'bob@example.com, carol.example.com'), /not a mail address: carol\.example\.com/)
+  assert.throws(() => reply('jane@example.com', 'Carol'), /not a mail address: Carol/)
+  assert.throws(() => reply('jane@example.com, bob@example'), /not a mail address: bob@example/)
+  assert.throws(() => reply('jane@example.com', 'Carol', 'forward'), /not a mail address: Carol/)
+  // Recipients nobody typed come from the mail itself and stay as they came.
+  assert.deepEqual(reply().cc, ['root@localhost'])
 })
 
 test('mailParts: HTML, plain text, attachments and inline images apart', () => {

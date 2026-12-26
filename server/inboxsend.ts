@@ -18,6 +18,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
 import { clip } from '../web/imagerefs.ts';
+import { recipientsProblem } from '../web/mailcompose.ts';
 import { setAside } from './setaside.ts';
 import { findThread, markSent, readInbox, updateThread, type InboxThread } from './inbox.ts';
 import { isMultiplayer, listPeople } from './people.ts';
@@ -144,6 +145,11 @@ export async function createSend(person: string | null, input: Record<string, un
     } else if (!body.text?.trim()) throw new Error('Nothing to send: write a reply first.');
     // The person took everyone out of To: never back to the sender.
     else if (body.to !== undefined && !body.to.trim()) throw new Error('Name who it goes to.');
+    // Said at Send, while the person still has the reply open, not when a Send later goes out.
+    if (inbox.sources.find((x) => x.id === source)?.channel === 'email') {
+      const bad = recipientsProblem({ to: body.to ?? '', cc: body.cc ?? '', bcc: '' })?.bad;
+      if (bad) throw new Error(`Not a mail address: ${clip(bad, 80)}`);
+    }
   } else {
     const s = inbox.sources.find((x) => x.id === input.source);
     if (!s) throw new Error('No such channel');
