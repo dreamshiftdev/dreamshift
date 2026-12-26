@@ -47,7 +47,7 @@ export function exportDisposition(title: string): string {
 }
 
 function formatUserMessage(ev: Ev<'user'>): string {
-  if (ev.explain && !ev.cardQ) {
+  if (ev.explain) {
     const m = /"([^"]+)"/.exec(ev.text);
     return m ? `Explain "${m[1]}"` : 'Explain';
   }
@@ -84,6 +84,14 @@ function closeFence(text: string): string {
   const close = /\n {0,3}(`{3,}|~{3,})[ \t]*$/.exec(last.raw)?.[1];
   return open && !close?.startsWith(open) ? `${text}\n${open}` : text;
 }
+
+const formatQuestions = (qa: CardQuestion[] | undefined, options?: { label: string }[]) =>
+  (qa ?? []).map((q) => {
+    const label = q.option === undefined ? undefined : options?.[q.option]?.label;
+    // fillFromChat copied this answer from an agent turn that the transcript already includes.
+    const answer = q.a && !q.fromChat ? `\n${formatQuote(q.a)}` : '';
+    return `- **${label ?? 'Question'}:** ${q.q}${answer}`.replace(/\n/g, '\n  ');
+  });
 
 function formatAskCard(ev: Ev<'ask'>, answer: CardAnswer | undefined): string[] {
   const parts: string[] = [];
@@ -139,21 +147,6 @@ export function eventsToMarkdown(
     ...Object.values(dones).map((a) => a.evId),
   ]);
 
-  // A rewind can hide the message while its question is still stored on the card.
-  const cards = new Map<string, Ev<'ask' | 'done' | 'stack'>>();
-  const hiddenQuestions = new Set<string>();
-  for (const ev of events) {
-    if (!ev.hidden && (ev.kind === 'ask' || ev.kind === 'done' || ev.kind === 'stack')) cards.set(ev.id, ev);
-    if (ev.kind === 'user' && ev.hidden && ev.cardQ) hiddenQuestions.add(ev.cardQ.q);
-  }
-  const formatQuestions = (qa: CardQuestion[] | undefined, options?: { label: string }[]) =>
-    (qa ?? []).filter((q) => !hiddenQuestions.has(q.id)).map((q) => {
-      const label = q.option === undefined ? undefined : options?.[q.option]?.label;
-      // fillFromChat copied this answer from an agent turn that the transcript already includes.
-      const answer = q.a && !q.fromChat ? `\n${formatQuote(q.a)}` : '';
-      return `- **${label ?? 'Question'}:** ${q.q}${answer}`.replace(/\n/g, '\n  ');
-    });
-
   const sections: Section[] = [];
   const pushTurn = (kind: 'user' | 'assistant', heading: string, speaker: string, text: string) => {
     const prev = sections[sections.length - 1];
@@ -171,13 +164,7 @@ export function eventsToMarkdown(
         if (ev.by === 'orchestrator' || ev.by === 'system' || ev.voice?.state === 'empty') break;
         if (ev.local && ev.sendState === 'failed') break;
         if (picks.has(ev.id)) break;
-        if (ev.cardQ) {
-          // The card shows the question unless it has aged out of its limited history.
-          const { card, stackCard, q } = ev.cardQ;
-          const parent = cards.get(card);
-          const target = parent?.kind === 'stack' ? parent.cards.find((c) => c.id === stackCard && c.state !== 'withdrawn') : parent;
-          if (!target || target.qa?.some((item) => item.id === q)) break;
-        }
+        if (ev.cardQ) break;
         const text = formatUserMessage(ev);
         if (!text) break;
         const speaker = ev.by === 'coordinator' ? 'Coordinator' : (ev.person && opts?.personName?.(ev.person)) || 'You';

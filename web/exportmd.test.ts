@@ -199,26 +199,3 @@ test('next steps and decisions keep questions in order, without repeating answer
     '## Agent', '', 'It is.', '',
   ].join('\n'));
 });
-
-test('hidden card questions stay out and old Explain messages keep their short form', () => {
-  const md = eventsToMarkdown({ title: 'Plan', cwd: '', incognito: false }, [
-    ev({ kind: 'ask', id: 'c', question: 'Pick?', options: [{ label: 'A' }], qa: [{ id: 'q', option: 0, q: 'Why?', a: 'Private.', at: 1 }] }),
-    ev({ kind: 'user', by: 'person', mode: 'wait', text: 'Why?', explain: true, cardQ: { card: 'c', q: 'q' }, hidden: 'rewound' }),
-    ev({ kind: 'user', by: 'person', mode: 'wait', text: 'Explain this option further before I decide: "A". What it does, why you suggest it.', explain: true }),
-  ]);
-  assert.equal(md, '# Plan\n\n## Question\n\nPick?\n\n- [ ] A\n\n## You\n\nExplain "A"\n');
-});
-
-test('a question that aged out of a visible card stays in the transcript', () => {
-  const ask = (card: string, text: string, stackCard?: string) =>
-    ev({ kind: 'user', by: 'person', mode: 'wait', text, explain: true, cardQ: { card, stackCard, q: 'old' } });
-  const md = eventsToMarkdown({ title: 'Plan', cwd: '', incognito: false }, [
-    ev({ kind: 'ask', id: 'c', question: 'Pick?', options: [], qa: [{ id: 'new', q: 'Next?', at: 2 }] }),
-    ask('c', 'What about "A"?'),
-    ev({ kind: 'done', id: 'd', summary: 'Hidden', hidden: 'rewound' }),
-    ask('d', 'Hidden?'),
-    ev({ kind: 'stack', id: 's', cards: [{ id: 'x', state: 'withdrawn', question: 'Gone?' }] }),
-    ask('s', 'Withdrawn?', 'x'),
-  ]);
-  assert.equal(md, '# Plan\n\n## Question\n\nPick?\n\n- **Question:** Next?\n\n## You\n\nWhat about "A"?\n');
-});
