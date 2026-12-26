@@ -207,8 +207,8 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
   }
   // Notes forgotten on one side go to the other side's trash too (memstore's forget; the index below drops their lines).
   const removed = new Set()
-  for (const [side, on, files] of [[mac, 'mac', L.files], [server, 'server', R.files]]) {
-    const names = plan.remove.filter(d => d.on === on).map(d => ({ name: d.name, expect: files[d.name]?.sha ?? null }))
+  for (const [side, on, files, stones] of [[mac, 'mac', L.files, R.tombstones], [server, 'server', R.files, L.tombstones]]) {
+    const names = plan.remove.filter(d => d.on === on).map(d => ({ name: d.name, expect: files[d.name]?.sha ?? null, forgotten: stones[d.name] }))
     if (!names.length) continue
     const r = side.remove ? side.remove(names, started.getTime()) : {}
     const ok = Object.entries(r).filter(([, v]) => v === 'ok' || v === 'gone').map(([n]) => n)

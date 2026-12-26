@@ -466,6 +466,22 @@ test('sync: a note restored after a forget stays, on both sides', () => {
   assert.ok(mac.get(name), 'and back on the other side')
 })
 
+test('sync: a note forgotten, synced a minute later and restored at once stays, on both sides (#7788)', () => {
+  const [mac, server] = [fresh().store, fresh().store]
+  const { name } = mac.save(fb)
+  const t0 = Date.now()
+  const old = new Date(t0 - 180_000)
+  fs.utimesSync(mac.file(name), old, old)
+  const sync = (at) => syncSides(localSide(mac.dir), localSide(server.dir), { stateFile: path.join(root, 'late.json'), target: 'late', now: () => new Date(at) })
+  sync(t0 - 170_000)
+  mac.forget(name, { now: t0 - 60_000 })
+  sync(t0)
+  assert.equal(server.get(name), null)
+  mac.restore(name)
+  sync(t0 + 5000)
+  for (const s of [mac, server]) assert.ok(s.get(name), 'still there after the next sync')
+})
+
 test('a path of the other machine or one this user may not read is not gone', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-home-'))
   fs.mkdirSync(path.join(home, '.taskdesk'))

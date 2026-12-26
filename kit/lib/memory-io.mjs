@@ -110,12 +110,15 @@ export function writeMemory(dir, { files, backup }) {
 /**
  * A note forgotten on the other side (its tombstone is newer than this copy): moved to .trash here too, with a tombstone,
  * as lib/memstore.mjs's forget does. Only when it is still the file the plan saw (sha1). Returns { name: 'ok'|'changed'|'gone' }.
+ * names: [{ name, expect, forgotten: the other side's tombstone }]. This side's tombstone gets that same time, not the
+ * sync's (`at`): with a later one, a note restored since the forget would look older and be deleted again (#7788). The
+ * trash copy is named by `at`, so it is the newest there and restore finds it.
  */
 export function removeMemory(dir, { names, at }) {
   dir = expandHome(dir)
   const results = {}
   const stones = readTombstones(dir)
-  for (const { name, expect } of names) {
+  for (const { name, expect, forgotten } of names) {
     if (!MEMORY_NAME.test(name) || name === 'MEMORY.md') throw new Error(`Not a memory file name: ${name}`)
     const p = path.join(dir, name)
     let current = null
@@ -135,7 +138,7 @@ export function removeMemory(dir, { names, at }) {
     const trash = path.join(dir, '.trash')
     fs.mkdirSync(trash, { recursive: true })
     fs.renameSync(p, path.join(trash, `${at}-${name}`))
-    stones[name] = at
+    stones[name] = forgotten ?? at // an older kit does not send it
     results[name] = 'ok'
   }
   if (Object.values(results).includes('ok')) {
