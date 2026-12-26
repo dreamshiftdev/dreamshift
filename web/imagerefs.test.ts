@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './imagerefs.ts';
+import { PICKED_HEAD } from './picker.ts';
 import { clip, clipEnd, dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection, stripRefs } from './imagerefs.ts';
 
 // The reply box writes labels with a no-break space (imageRef); the cases below read them with a plain one.
@@ -46,6 +47,15 @@ test('Undo of a sent message puts its text into the box and its files back as ti
   R.takeBackSent('u', `what color is this? [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/red.png', 1)}`);
   assert.equal(store.get('draft:u'), 'what color is this? [image\u00A0#1]\n\ntyped since');
   assert.deepEqual(JSON.parse(store.get('files:u')!).map((f: { upload: { path: string } }) => f.upload.path), ['/up/red.png']);
+});
+
+test('Fork and Undo leave picked elements out even when there is no typed text', () => {
+  const store = new Map<string, string>([['draft:u', 'typed since']]);
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+  const raw = `${PICKED_HEAD}\n- element: <button> Save\n  selector: button#save`;
+  R.keepMessage('f', raw);
+  R.takeBackSent('u', raw);
+  assert.deepEqual([store.get('draft:f'), store.get('draft:u')], ['', 'typed since']);
 });
 
 test('refParts splits text around labels', () => {
