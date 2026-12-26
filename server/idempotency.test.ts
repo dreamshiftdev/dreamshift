@@ -5,6 +5,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { after, beforeEach, test } from 'node:test';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-idem-data-'));
@@ -249,4 +250,22 @@ test('a replay keeps the headers the handler gave to writeHead (the JSON content
   } finally {
     server.close();
   }
+});
+
+test('a taken reply that the outbox sends again hours later is not run again', async () => {
+  let runs = 0;
+  // Another byte order, as an app that restarted may send it.
+  const send = async (at: number, body: string) => {
+    const req = Object.assign(Readable.from([body]), { method: 'POST', url: '/api/tasks/t1/reply', headers: { 'idempotency-key': 'reply:test-late' } });
+    const res = new http.ServerResponse({ method: 'POST' } as http.IncomingMessage);
+    await idempotent('', req as unknown as http.IncomingMessage, res, () => {
+      runs++;
+      req.resume();
+      res.end('{}');
+    }, at);
+  };
+  const now = Date.now();
+  await send(now - KEEP_MS - 60_000, '{"text":"hi","mode":"continue"}');
+  await send(now, '{"mode":"continue","text":"hi"}');
+  assert.equal(runs, 1);
 });
