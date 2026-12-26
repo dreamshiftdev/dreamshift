@@ -129,13 +129,13 @@ struct TaskListView: View {
     @State private var headsUp: String?
     /// The priority cards already seen (nil until the first list from the server: what waited then gets no banner;
     /// a push brought it already).
-    @State private var seenCards: Set<CardKey>?
+    @State private var seenCards: Set<PriorityCard>?
+    /// The banner's quick answer has text or focus: a newer priority card waits until it does not.
+    @State private var headsUpTyping = false
 
-    /// One card of a priority task in Needs you: a new card changes its time in the list, its kind or its question.
     /// Only my own tasks (not a teammate's that shows under Everyone).
-    struct CardKey: Hashable { let id: String; let at: Double; let pending: String?; let preview: String? }
-    private var priorityCards: [CardKey] {
-        store.needsInput.filter { $0.isPriority && !store.isTeammates($0) }.map { CardKey(id: $0.id, at: $0.listTime, pending: $0.pending, preview: $0.preview) }
+    private var priorityCards: [PriorityCard] {
+        store.needsInput.filter { $0.isPriority && !store.isTeammates($0) }.map { PriorityCard(id: $0.id, at: $0.listTime, pending: $0.pending, preview: $0.preview) }
     }
 
     struct Beside: Equatable {
@@ -302,7 +302,7 @@ struct TaskListView: View {
             VStack(spacing: 6) {
             ZStack(alignment: .top) {
             if let id = headsUp, let t = store.task(id) {
-                PriorityHeadsUp(task: t, api: store.api, open: {
+                PriorityHeadsUp(task: t, api: store.api, typing: $headsUpTyping, open: {
                     headsUp = nil
                     showNew = false; showSettings = false
                     section = chipOf(t.view)
@@ -319,6 +319,7 @@ struct TaskListView: View {
                         return error.localizedDescription
                     }
                 })
+                .id(id)
                 .padding(.horizontal, 12).padding(.top, 4)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -331,6 +332,8 @@ struct TaskListView: View {
         }
         .onChange(of: priorityCards, initial: true) { _, keys in noticeCards(keys) }
         .onChange(of: selected) { _, id in if id != nil, id == headsUp { headsUp = nil } }
+        // The answer is sent, cleared or put away: a card that came meanwhile shows now.
+        .onChange(of: headsUp != nil && headsUpTyping) { _, on in if !on { noticeCards(priorityCards) } }
         // A priority push while the app is open: load the list now (the banner comes from it), not at the next poll.
         .onChange(of: push.priorityCard) { _, id in
             guard id != nil else { return }
@@ -523,14 +526,15 @@ struct TaskListView: View {
     }
 
     /// New priority cards: the newest one not on screen gets the heads-up; one already shown goes once it is answered.
-    private func noticeCards(_ keys: [CardKey]) {
+    private func noticeCards(_ keys: [PriorityCard]) {
         guard store.fetched else { return }
         if let h = headsUp, !keys.contains(where: { $0.id == h }) { headsUp = nil }
         guard let seen = seenCards else { seenCards = Set(keys); return }
-        seenCards = seen.union(keys)
-        // Not for the task I look at right now.
-        guard let card = keys.first(where: { !seen.contains($0) && !(tab == .tasks && selected == $0.id) }) else { return }
+        let next = PriorityCard.next(keys, seen: seen, answering: headsUpTyping ? headsUp : nil, open: tab == .tasks ? selected : nil)
+        seenCards = next.seen
+        guard let card = next.show else { return }
         headsUp = card.id
+        headsUpTyping = false
         Haptics.warning()
     }
 
@@ -1992,11 +1996,27 @@ struct ChatMark: View {
     }
 }
 
+/// One card of a priority task in Needs you: a new card changes its time in the list, its kind or its question.
+struct PriorityCard: Hashable {
+    let id: String; let at: Double; let pending: String?; let preview: String?
+
+    /// The new card to show, not for the task on screen (`open`). While the person answers one (`answering`, its task)
+    /// a newer card of another task waits: it stays out of `seen`, so it shows once they are done.
+    static func next(_ cards: [PriorityCard], seen: Set<PriorityCard>, answering: String?, open: String?) -> (seen: Set<PriorityCard>, show: PriorityCard?) {
+        if let answering, cards.contains(where: { $0.id == answering }) {
+            return (seen.union(cards.filter { $0.id == answering }), nil)
+        }
+        return (seen.union(cards), cards.first { !seen.contains($0) && $0.id != open })
+    }
+}
+
 /// The in-app heads-up for a priority task's new card (amber edge, ⚡, title and its question) with Open, Later, and
 /// Quick answer directly on an open question card (web/Peek.tsx); Later only puts the banner away, the task stays in Needs you.
 struct PriorityHeadsUp: View {
     let task: TaskItem
     var api: API? = nil
+    /// The quick answer has text or focus.
+    @Binding var typing: Bool
     let open: () -> Void
     let later: () -> Void
     var reply: ((_ text: String, _ askId: String) async -> String?)? = nil
@@ -2005,6 +2025,7 @@ struct PriorityHeadsUp: View {
     @State private var answer = ""
     @State private var sending = false
     @State private var sendError: String?
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -2026,6 +2047,7 @@ struct PriorityHeadsUp: View {
                         .padding(.horizontal, 10).frame(height: 34)
                         .background(Palette.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
+                        .focused($focused)
                         .disabled(sending)
                         .submitLabel(.send)
                         .onSubmit { sendQuickAnswer(aid) }
@@ -2062,6 +2084,7 @@ struct PriorityHeadsUp: View {
         .frame(maxWidth: 560)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Priority: {title}. {line}", ["title": task.title, "line": line]))
+        .onChange(of: focused || !answer.isEmpty) { _, on in typing = on }
         .task(id: "\(task.id):\(task.viewAt ?? task.updatedAt)") {
             askId = nil; cardQuestion = nil; answer = ""; sendError = nil
             // The chat's end is enough (the server brings the newest question along); the whole chat of a Bot was 100 MB.

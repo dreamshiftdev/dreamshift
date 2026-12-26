@@ -56,15 +56,19 @@ object Priority {
     /**
      * The in-app banner: a priority task that entered Needs you since the last read (`before`; null on the first read,
      * which only learns what waits already, its push came before), not the open task, not put off with Later. A banner
-     * already up stays while its task still waits the same way and is not opened.
+     * already up stays while its task still waits the same way and is not opened. While the person answers in it
+     * (`typing`) a newer one waits: it is left out of `keys`, so it shows once they are done.
      */
-    fun headsUp(tasks: List<TaskItem>, before: Set<String>?, current: TaskItem?, open: String?, dismissed: Set<String>, now: Double): HeadsUp {
+    fun headsUp(tasks: List<TaskItem>, before: Set<String>?, current: TaskItem?, open: String?, dismissed: Set<String>, now: Double, typing: Boolean = false): HeadsUp {
         val waiting = tasks.filter { waiting(it, now) }
         val keys = waiting.map(::key).toSet()
         val fresh = if (before == null) null else waiting
             .filter { key(it) !in before && it.id != open && key(it) !in dismissed }
             .maxByOrNull { it.listTime }
         val kept = current?.let { c -> waiting.firstOrNull { it.id == c.id && it.id != open && key(it) !in dismissed } }
+        if (typing && kept != null) {
+            return HeadsUp(waiting.filter { it.id == kept.id || before == null || key(it) in before }.map(::key).toSet(), kept)
+        }
         return HeadsUp(keys, fresh ?: kept)
     }
 }
