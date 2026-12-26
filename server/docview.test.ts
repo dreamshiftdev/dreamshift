@@ -1042,3 +1042,12 @@ test('pptx: a later chart series can extend the category axis', () => {
   const labels = [...html.matchAll(/text-anchor="middle"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1]);
   assert.deepEqual(labels, ['Jan', 'Feb', 'Mar', 'Apr']);
 });
+
+test('pptx: a larger first run does not scale later default-sized runs in the same paragraph', () => {
+  const html = pptxPage('kpi.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldSz cx="12192000" cy="6858000"/><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="2000000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="4800" b="1"/><a:t>42% </a:t></a:r><a:r><a:t>revenue growth</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.match(html, /<p style="font-size:5cqw">.*<span style="font-size:1\.875cqw">revenue growth<\/span><\/p>/);
+});

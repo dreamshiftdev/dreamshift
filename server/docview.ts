@@ -1274,7 +1274,8 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const size = rPr?.attrs.sz ? Number(rPr.attrs.sz) : base;
         first ??= size;
         const css: string[] = [];
-        if (size !== base) css.push(`font-size:${fs(size)}`);
+        // <p> carries the first run's font-size (for bullets), so compare each run against `first`, not `base`.
+        if (size !== first) css.push(`font-size:${fs(size)}`);
         if (rPr?.attrs.b === '1') css.push('font-weight:700');
         if (rPr?.attrs.i === '1') css.push('font-style:italic');
         const lines = [rPr?.attrs.u && rPr.attrs.u !== 'none' ? 'underline' : '', /^(?:sng|dbl)Strike$/.test(rPr?.attrs.strike ?? '') ? 'line-through' : ''].filter(Boolean);
