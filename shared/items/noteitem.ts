@@ -125,6 +125,7 @@ const SYSTEM: Def[] = [
   ['The {engine} process stopped unexpectedly. Check where you stopped and continue.', 'retry', 'retry', '{engine} restarted.'],
   ['{provider} stopped shortly after Dreamshift started. Check where you stopped and continue.', 'retry', 'retry', '{provider} restarted.'],
   ['The {provider} request failed for a short time (in-flight credits). Continue where you stopped.', 'retry', 'retry', 'Retried {provider}.'],
+  ['{provider} was unavailable. Check where you stopped and continue.', 'retry', 'retry', 'Retried {provider}.'],
   ['The Claude account was switched after a problem with the account. Continue where you stopped.', 'info', 'retry', 'Switched account.'],
   ['The Claude account was switched after the usage limit. Continue where you stopped.', 'info', 'retry', 'Switched account.'],
   ['The Claude account was switched. Continue where you stopped.', 'info', 'retry', 'Switched account.'],

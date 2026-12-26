@@ -6631,12 +6631,14 @@ async function settleTurn(taskId: string, run: Run) {
       setTries(taskId, 'crash', tries);
       run.keepFresh = true;
       goOn();
-      const engine = capsOf(engineOf(getProvider(getTask(taskId)?.provider))).label;
+      const provider = getProvider(getTask(taskId)?.provider);
+      const engine = capsOf(engineOf(provider)).label;
+      const outage = failed?.kind === 'transient';
       const why = images !== null ? `The model takes ${most} per request and the session held more; Dreamshift starts a new one with the conversation so far.` : lost ? `The ${engine} session of this chat is gone; Dreamshift starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
       retryNote(taskId, tries, `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).`);
       updateTask(taskId, { status: 'working', pending: null });
       // The next try is a wake-up of the chat (onWake): a restart before it arms it again instead of dropping it.
-      const note = images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`;
+      const note = images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : outage ? `${provider.name} was unavailable. Check where you stopped and continue.` : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`;
       wakeAt(taskId, { reason: 'retry', at: Date.now() + secs * 1000, note });
       return;
     }

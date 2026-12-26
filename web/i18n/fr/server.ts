@@ -316,6 +316,7 @@ export const FR_SERVER: Record<string, string> = {
   "{provider} stopped shortly after Dreamshift started. Check where you stopped and continue.": "{provider} s’est arrêté peu après le démarrage de Dreamshift. Vérifiez où vous vous êtes arrêté et continuez.",
   "The usage limit of {provider} is over. Continue where you stopped.": "La limite d’utilisation de {provider} est terminée. Continuez là où vous vous êtes arrêté.",
   "The {provider} request failed for a short time (in-flight credits). Continue where you stopped.": "La requête {provider} a échoué momentanément (crédits en cours). Continuez là où vous vous êtes arrêté.",
+  "{provider} was unavailable. Check where you stopped and continue.": "{provider} n’était pas disponible. Vérifiez où vous vous êtes arrêté et continuez.",
   "The Claude account was switched after a problem with the account. Continue where you stopped.": "Le compte Claude a été changé suite à un problème avec le compte. Continuez là où vous vous êtes arrêté.",
   "The Claude account was switched after the usage limit. Continue where you stopped.": "Le compte Claude a été changé après atteinte de la limite d’utilisation. Continuez là où vous vous êtes arrêté.",
   "The Claude account was switched. Continue where you stopped.": "Le compte Claude a été changé. Continuez là où vous vous êtes arrêté.",

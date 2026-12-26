@@ -260,6 +260,24 @@
    "de": "Claude Code neu gestartet."
   },
   {
+   "name": "Dreamshift's message after a provider outage: a retry, not a crash",
+   "ev": {
+    "kind": "user",
+    "text": "OpenRouter was unavailable. Check where you stopped and continue.",
+    "by": "system"
+   },
+   "item": {
+    "labelKey": "Retried {provider}.",
+    "labelVars": {
+     "provider": "OpenRouter"
+    },
+    "icon": "retry",
+    "tone": "retry"
+   },
+   "en": "Retried OpenRouter.",
+   "de": "OpenRouter erneut versucht."
+  },
+  {
    "name": "Dreamshift's long prompt: no key, info",
    "ev": {
     "kind": "user",

@@ -65,6 +65,7 @@ test('stop during a crash-retry countdown cancels the retry and sets status to i
   assert.equal(waiting.status, 'working', 'task stays working during the crash-retry countdown');
   assert.ok(store.getEvents(task.id).some((e) => e.kind === 'status' && /Trying again in \d+ s \(1\/1\)/.test(e.text)));
   assert.equal(fs.readFileSync(path.join(log, 'runs'), 'utf8').trim().split('\n').length, 1);
+  assert.equal(waiting.wakeups?.due?.find((w) => w.reason === 'retry')?.note, 'The Claude Code process stopped unexpectedly. Check where you stopped and continue.', 'a bare crash is still told as a crash');
 
   stop(task.id);
 
