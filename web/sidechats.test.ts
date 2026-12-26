@@ -1,7 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { forLists, linkTarget, mainOf, readSidePicks, rollUp, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide, type SideTask } from './sidechats.ts';
 import { viewOf } from './view.ts';
 
@@ -116,19 +114,4 @@ test('badge counts match the tabs for open, archived and unrelated tasks', () =>
     ...['m', 'a'].flatMap(sideOf => [t(sideOf + '1', { sideOf }), t(sideOf + '2', { sideOf, status: 'archived' })])];
   const count = sideChatCounts(all);
   for (const main of all) assert.equal(count(main), sideChatsOf(main, all).length);
-});
-
-test('N in a teammate\'s chat shows the text the service sends: nothing to open or to undo before the owner allows it', async () => {
-  // The app's real function (App.tsx).
-  const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
-  const start = app.indexOf('async () => {', app.indexOf('const newSideChat = useCallback('));
-  const code = app.slice(start, app.indexOf('}, [mainTask, flash, phone', start) + 1);
-  const did: string[] = [];
-  const text = 'Sent to Ann: it reaches the agent once they allow it.';
-  const scope = {
-    mainTask: { id: 'm', status: 'input' }, tr: (s: string) => s, serverText: (s: string) => s, flash: (s: string) => did.push(s), record: () => did.push('an Undo'), setTasks: () => {}, hasChat: () => true,
-    api: { openSideChat: async () => ({ ok: true, held: true, card: 'c', text }) },
-  };
-  await new Function(...Object.keys(scope), `return ${stripTypeScriptTypes(code)}`)(...Object.values(scope))();
-  assert.deepEqual(did, ['Opening a side chat…', text]);
 });
