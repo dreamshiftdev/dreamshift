@@ -18,7 +18,7 @@ export const FR_SENDTIME: Record<string, string> = {
   "Remind me if no reply": "Me rappeler si pas de réponse",
   "The conversation comes back to the top of your Inbox, marked “No reply yet”, if nobody else writes in it by then.": "La conversation revient en haut de votre Boîte de réception, marquée « Pas encore de réponse », si personne d’autre n’y écrit d’ici là.",
   "Dreamshift sends it at this time, also when this window is closed. Times are in your time zone ({zone}).": "Dreamshift l’envoie à cette heure, même si cette fenêtre est fermée. Les heures sont dans votre fuseau horaire ({zone}).",
-  "Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.": "Saisissez une heure : demain 15h, ven 9h, dans 2 jours, 24.12.",
+  "Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.": "Saisissez une heure : 15:00, 30 min, 24.12. 18:00",
   "A time in words": "Une heure en toutes lettres",
   "schedule": "planifier",
   "close": "fermer",

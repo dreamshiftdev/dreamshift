@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { parseWhen, remindAtOf, suggestWhen, whenText } from './when.ts';
+import { LANGUAGES, translate } from './i18n.ts';
 
 // Friday 20 Nov 2026, 12:08 local time.
 const NOW = new Date(2026, 10, 20, 12, 8).getTime();
@@ -464,4 +465,14 @@ test('"at 17h" and "um 17h" are the time 17:00, "17h" and "in 17h" stay a durati
   for (const s of ['at 17h', 'um 17h', 'At 17 h']) assert.equal(parseWhen(s, now), at17, s);
   assert.equal(parseWhen('at 17h tomorrow', now), new Date(2026, 6, 16, 17, 0).getTime());
   for (const s of ['17h', 'in 17h']) assert.equal(parseWhen(s, now), now + 17 * 3600_000, s);
+});
+
+test('every example time the Send later and Remind fields show reads as a time, in every language (#6046)', () => {
+  const bad: string[] = [];
+  for (const key of ['Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.', 'Type a time: 2 days, 3h, tomorrow evening, fri 3pm, next week, 24.12.'])
+    for (const { code } of LANGUAGES) {
+      const hint = translate(code, key);
+      for (const example of hint.slice(hint.indexOf(': ') + 2).split(', ')) if (parseWhen(example, NOW) === null) bad.push(`${code}: ${example}`);
+    }
+  assert.deepEqual(bad, []);
 });
