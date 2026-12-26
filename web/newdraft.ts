@@ -6,7 +6,7 @@ import { type Repeat } from './repeat.ts';
 // `files`: its uploaded files (useAttachments' `restore`), so the "[image #n]" in the text still has its file.
 // `repeat`: the chosen schedule, so retrying a refused start does not silently run just once.
 export type DraftFile = { path: string; image: boolean };
-export type Draft = { text: string; project: string | null; folder?: string; files?: DraftFile[]; repeat?: Repeat; error?: string; id?: string };
+export type Draft = { text: string; project: string | null; folder?: string; place?: string; files?: DraftFile[]; repeat?: Repeat; error?: string; id?: string };
 
 // pagehide cannot wait for a batch of uploads. Keep the completed files in their original order
 // even while another upload is pending. A normal failure can still wait for the whole batch.
@@ -22,12 +22,13 @@ export function startFiles(uploads: Promise<DraftFile | null>[]) {
 export type PendingStart = {
   project?: string;
   folder?: string;
+  place?: string;
   repeat?: Repeat;
   files?: ReturnType<typeof startFiles>;
 };
 
-export function interruptedStart(id: string, text: string, { project, folder, files, repeat }: PendingStart): Draft {
-  return { id, text, project: project ?? null, folder, files: files?.uploaded(), repeat };
+export function interruptedStart(id: string, text: string, { project, folder, place, files, repeat }: PendingStart): Draft {
+  return { id, text, project: project ?? null, folder, ...(place ? { place } : {}), files: files?.uploaded(), repeat };
 }
 
 // Keep edits in this tab if the browser blocks storage or runs out of space.
@@ -60,10 +61,11 @@ function storedRepeat(value: unknown): Repeat | undefined {
   return { kind, time, weekday, date, cron };
 }
 
-export const saveDraft = (text = '', project: string | null = null, folder?: string, id?: string, repeat?: Repeat) => {
+export const saveDraft = (text = '', project: string | null = null, folder?: string, id?: string, repeat?: Repeat, place?: string) => {
   write('new-draft', text || null);
   write('new-draft:project', text ? project : null);
   write('new-draft:folder', text && folder ? folder : null);
+  write('new-draft:place', text && place ? place : null);
   write('new-draft:id', text && id ? id : null);
   write('new-draft:repeat', text && repeat && repeat.kind !== 'off' ? JSON.stringify(repeat) : null);
 };
@@ -73,6 +75,7 @@ export function openDraft(waiting: Draft[], project: string | null = null): Draf
   const text = read('new-draft');
   if (text) {
     const folder = read('new-draft:folder');
+    const place = read('new-draft:place');
     const id = read('new-draft:id');
     let repeat: Repeat | undefined;
     try {
@@ -80,7 +83,7 @@ export function openDraft(waiting: Draft[], project: string | null = null): Draf
     } catch {
       // An older or damaged storage entry must not lose the rest of the draft.
     }
-    return { text, project: project ?? read('new-draft:project'), ...(folder && { folder }), ...(id ? { id } : {}), ...(repeat ? { repeat } : {}) };
+    return { text, project: project ?? read('new-draft:project'), ...(folder && { folder }), ...(place ? { place } : {}), ...(id ? { id } : {}), ...(repeat ? { repeat } : {}) };
   }
   return waiting.find((d) => !project || d.project === project) ?? { text: '', project };
 }
@@ -92,10 +95,10 @@ export function readWaiting(): Draft[] {
     const rows = JSON.parse(read(key) ?? '[]');
     return rows
       .filter((d: Draft) => d && typeof d.text === 'string' && d.text && (d.project === null || typeof d.project === 'string'))
-      .map(({ text, project, folder, files, id, repeat }: Draft) => {
+      .map(({ text, project, folder, place, files, id, repeat }: Draft) => {
         const kept = Array.isArray(files) ? files.filter((f) => f && typeof f.path === 'string').map((f) => ({ path: f.path, image: !!f.image })) : [];
         const schedule = storedRepeat(repeat);
-        return { text, project, ...(schedule ? { repeat: schedule } : {}), ...(typeof folder === 'string' && folder && { folder }), ...(kept.length ? { files: kept } : {}), ...(typeof id === 'string' && id ? { id } : {}) };
+        return { text, project, ...(schedule ? { repeat: schedule } : {}), ...(typeof folder === 'string' && folder && { folder }), ...(typeof place === 'string' && place && { place }), ...(kept.length ? { files: kept } : {}), ...(typeof id === 'string' && id ? { id } : {}) };
       });
   } catch {
     return [];
@@ -104,7 +107,7 @@ export function readWaiting(): Draft[] {
 
 export function saveWaiting(drafts: Draft[]) {
   // Only persist the draft, never the service's error.
-  write(key, drafts.length ? JSON.stringify(drafts, ['text', 'project', 'folder', 'files', 'path', 'image', 'id', 'repeat', 'kind', 'time', 'weekday', 'date', 'cron']) : null);
+  write(key, drafts.length ? JSON.stringify(drafts, ['text', 'project', 'folder', 'place', 'files', 'path', 'image', 'id', 'repeat', 'kind', 'time', 'weekday', 'date', 'cron']) : null);
 }
 
 /** A start the page left before it went through (a reload while it waited for uploads or its answer): its text waits

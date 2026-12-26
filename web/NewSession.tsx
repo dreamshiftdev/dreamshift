@@ -233,9 +233,11 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   const [repeat, setRepeat] = useState<Repeat>(draft.repeat ?? REPEAT_OFF);
   const tr = useT();
   const { places } = usePlaces();
-  // The place of the last task; else the default for new tasks (⇧P).
-  const [place, setPlace] = useState<string | null>(() => read('last-place'));
-  const placeId = place && places?.some((p) => p.id === place) ? place : (places?.find((p) => p.default)?.id ?? 'mac');
+  // A draft's chosen place takes precedence while the list loads. Without a pick, use the last task's place if it still exists.
+  const [place, setPlace] = useState(draft.place);
+  const [lastPlace] = useState(() => read('last-place'));
+  const availablePlace = places?.find((p) => p.id === (place ?? lastPlace));
+  const placeId = availablePlace?.id ?? (places?.length ? undefined : place) ?? places?.find((p) => p.default)?.id ?? 'mac';
   // From the caps App already loaded (no pop-in when the screen opens); /api/setup below confirms it.
   const [canIncognito, setCanIncognito] = useState(() => getCaps().incognito);
   const [incognitoOn, setIncognitoOn] = useState(false);
@@ -277,7 +279,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   }, []);
   // A draft that waits from a start that may have gone through keeps its task id while its text is unchanged.
   const sameStart = draft.id && prompt.trim() === draft.text.trim() ? draft.id : undefined;
-  useEffect(() => saveDraft(prompt, project, folder, sameStart, incognito ? undefined : repeat), [prompt, project, folder, sameStart, incognito, repeat]);
+  useEffect(() => saveDraft(prompt, project, folder, sameStart, incognito ? undefined : repeat, incognito ? undefined : place), [prompt, project, folder, sameStart, incognito, repeat, place]);
   useEffect(() => {
     if (waiting.includes(draft)) onTake(draft);
   }, [draft, waiting, onTake]);
