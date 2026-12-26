@@ -177,7 +177,8 @@ export function searchThreads<T extends InboxThread>(threads: T[], q: string | I
 }
 
 /** The words a row marks: every plain word and phrase, and the values of from:, to: and subject:. */
-export const marksOf = (s: InboxSearch) => [...new Set([...s.terms, ...s.from, ...s.to, ...s.subject].filter((v) => v && v !== "me"))];
+export const marksOf = (s: InboxSearch) =>
+  [...new Set([...s.terms, ...[...s.from, ...s.to].filter((v) => v !== "me"), ...s.subject].filter(Boolean))];
 
 /** `text` in parts, the found words marked (`hit`), matched without case and accents. Pure. */
 export const highlight = (text: string, words: string[]) => hitParts(text, words);
