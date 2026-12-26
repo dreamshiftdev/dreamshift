@@ -284,8 +284,9 @@ export function webhookEvent(headers: http.IncomingHttpHeaders): WebhookEvent | 
   return null;
 }
 
-// Where a sender's payload names what happened: a pull request, an issue, a failed run, a Sentry issue, a Linear issue.
-const SUBJECTS = ['pull_request.title', 'issue.title', 'workflow_run.name', 'check_run.name', 'release.name', 'data.issue.title', 'data.event.title', 'data.title'];
+// Where a sender's payload names what happened: a pull request, an issue, a failed run, a Sentry issue, error or metric
+// alert (the rule's name first: `description_title` repeats the action, "Critical: …"), a Linear issue.
+const SUBJECTS = ['pull_request.title', 'issue.title', 'workflow_run.name', 'check_run.name', 'release.name', 'data.issue.title', 'data.event.title', 'data.error.title', 'data.metric_alert.alert_rule.name', 'data.description_title', 'data.title'];
 
 function pick(obj: Record<string, unknown>, dotted: string): unknown {
   return dotted.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), obj);
