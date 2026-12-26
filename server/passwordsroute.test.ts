@@ -78,6 +78,42 @@ test('deleteAfter only touches a file on the computer: an uploaded file has noth
   assert.equal((r.body as { trashed?: boolean }).trashed, undefined);
 });
 
+test('deleteAfter keeps an export whose passkeys were not imported, and the answer says so', async () => {
+  const mc = await import('./macchannel.ts');
+  // A paired computer on the channel: it answers the read with the export and notes a move to the Trash.
+  let file = '';
+  let moved = 0;
+  const node = { id: 'nMac', name: 'anns-mac', platform: 'mac' as const };
+  const procs = new Map();
+  const send = (raw: string) => {
+    const m = JSON.parse(raw) as { t: string; id: string; script: string };
+    if (m.t !== 'spawn') return;
+    const trash = m.script.includes('.Trash');
+    if (trash) moved++;
+    setImmediate(() => {
+      if (!trash) procs.get(m.id).stdout.write(file);
+      procs.get(m.id).finish(0, null);
+    });
+  };
+  const conn = { ws: { readyState: 1, OPEN: 1, send }, person: null, node, host: node.name, version: '1', agent: null, ready: true, procs, since: Date.now(), info: { caps: ['spawn'], home: null } };
+  fs.writeFileSync(path.join(dir, 'data', 'mac.json'), JSON.stringify({ multi: true, all: { '': [{ ...node, pairedAt: Date.now() }] }, primary: { '': node.id } }));
+  mc._test.conns.set('', new Map([[node.id, conn as never]]));
+  mc.setMacAuto(null, true);
+  const run = async (passkeys: object[]) => {
+    file = JSON.stringify({ encrypted: false, folders: [], items: [{ id: `k${passkeys.length}`, type: 1, name: 'Shop', login: { username: 'demo', password: 'demo-Pass-1', fido2Credentials: passkeys } }] });
+    const r = await callApi(agent, 'POST', '/api/passwords/import', { slug: 'agents', macPath: '~/bitwarden_export.json', deleteAfter: true });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body as { added: number; trashed: boolean; trashNote: string; warnings: string[] };
+  };
+  const kept = await run([{ rpId: 'example.com' }]);
+  assert.deepEqual([kept.added, kept.trashed, moved], [1, false, 0]);
+  assert.match(kept.trashNote, /passkeys were not imported/);
+  assert.match(kept.warnings.join(), /1 passkey was not imported/);
+  // Without passkeys the file goes to the Trash as before.
+  const gone = await run([]);
+  assert.deepEqual([gone.added, gone.trashed, moved, gone.warnings], [1, true, 1, []]);
+});
+
 test("an item from the API never gets a name Dreamshift keeps for itself: a connector's sign-in, its own services, the kit's own keys", async () => {
   const { findSecret, allSecrets, CRED_SERVICE } = await import('./secrets.ts');
   const { putItem } = await import('./pwstore.ts');

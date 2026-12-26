@@ -127,6 +127,9 @@ A field the export marks as hidden that has no place of its own, such as a bank'
 a card PIN, goes into the item's notes as a `name: value` line after the item's own notes. This holds for Bitwarden
 (JSON), KeePass (XML), Proton Pass (JSON, zip), NordPass and Enpass. Plain text fields stay out.
 
+Passkeys in a Bitwarden JSON export are not imported (only the phones seal passkeys, see "Passkeys"): the preview says
+how many, before the person deletes the file.
+
 The additional websites of a KeePass (XML) entry (`KP2A_URL`, `KP2A_URL_1`, …) become websites of the item, after its URL.
 
 An export file on the person's paired computer imports without a file picker: `preview` and `import` take
@@ -137,10 +140,10 @@ at most 30 MB, Mac guard rules apply; a Mac, Windows or Linux computer: on Windo
 the server; its content never passes through the agent's chat. An agent may do it only where the person lets the
 computer run commands without asking (as `run_on_mac` without a card). An export file holds the passwords in plain
 text, so it should not stay on that disk: with `deleteAfter: true` the import moves the file to the computer's Trash
-once it is complete (nothing failed, something added or updated; macOS `~/.Trash`, Linux `gio trash`, Windows the
+once it is complete (nothing failed, something added or updated, no passkeys left out; macOS `~/.Trash`, Linux `gio trash`, Windows the
 Recycle Bin) and answers
 `trashed` and `trashNote`; the setup agent always sets it and says so in one line, and asks the person to delete the
-file when it stayed. The setup agent also asks for an export of only the logins agents need, not the whole manager.
+file when it stayed, but not while it holds passkeys that were not imported. The setup agent also asks for an export of only the logins agents need, not the whole manager.
 
 ## Copying in a connected vault
 

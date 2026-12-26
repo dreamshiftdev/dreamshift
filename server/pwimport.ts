@@ -43,7 +43,7 @@ export type ImportedItem = {
   sourceId?: string;
 };
 
-export type ImportResult = { format: ImportFormat; items: ImportedItem[]; skipped: number; warnings: string[] };
+export type ImportResult = { format: ImportFormat; items: ImportedItem[]; skipped: number; /** passkeys in the file, which are not imported */ passkeys: number; warnings: string[] };
 
 const MAX_ITEMS = 20_000;
 const MAX_URLS = 10;
@@ -322,6 +322,7 @@ class Out {
   items: ImportedItem[] = [];
   skipped = 0;
   cut = 0;
+  passkeys = 0; // passkeys the export holds: only the phones seal those, so they are told, not imported
   warnings: string[] = [];
   notes = new Map<string, number>(); // warning text → how many items it is about
   add(r: Raw | null) {
@@ -338,8 +339,9 @@ class Out {
   result(format: ImportFormat): ImportResult {
     const warnings = [...this.warnings];
     for (const [reason, n] of this.notes) warnings.push(`${n} ${n === 1 ? 'item' : 'items'} left out: ${reason}.`);
+    if (this.passkeys) warnings.push(`${this.passkeys} ${this.passkeys === 1 ? 'passkey was' : 'passkeys were'} not imported: keep them in the old password manager or make new ones on your phone.`);
     if (this.cut) warnings.push(`The file has more than ${MAX_ITEMS} items: only the first ${MAX_ITEMS} were imported, ${this.cut} were not.`);
-    return { format, items: this.items, skipped: this.skipped, warnings };
+    return { format, items: this.items, skipped: this.skipped, passkeys: this.passkeys, warnings };
   }
 }
 
@@ -542,6 +544,7 @@ function parseBitwarden(json: unknown, out: Out) {
     if (it.deletedDate) { out.skip('in the Bitwarden trash'); continue; }
     if (it.type === 1) {
       const login = obj(it.login);
+      out.passkeys += arr(login.fido2Credentials).length;
       out.add({ ...base, urls: arr(login.uris).map((u) => str(obj(u).uri)), username: str(login.username), password: str(login.password), totp: str(login.totp) });
     } else if (it.type === 2) out.add({ ...base, kind: 'note', urls: [] });
     else if (it.type === 3) {

@@ -296,6 +296,17 @@ test('Bitwarden JSON: logins, notes, cards, folders; identities skipped', () => 
   assert.equal(r.skipped, 2);
 });
 
+test('Bitwarden JSON: passkeys are not imported, and a warning says how many', () => {
+  const login = (id: string, passkeys: number, more: object = {}) => ({ id, type: 1, name: id, login: { uris: [{ uri: 'https://example.com' }], fido2Credentials: Array.from({ length: passkeys }, () => ({ rpId: 'example.com', keyValue: 'fake-key' })), ...more } });
+  const parse = (...items: object[]) => read('bitwarden_export.json', buf(JSON.stringify({ encrypted: false, folders: [], items })), 'bitwarden-json');
+  const r = parse(login('both', 1, { username: 'alice', password: 'fake-pw' }), login('only', 1), { ...login('trash', 1), deletedDate: '2026-01-01T00:00:00.000Z' });
+  assert.deepEqual(r.items.map((i) => i.title), ['both']);
+  assert.ok(r.warnings.includes('2 passkeys were not imported: keep them in the old password manager or make new ones on your phone.'), 'the one in the trash does not count');
+  assert.ok(!JSON.stringify(r).includes('fake-key'));
+  assert.match(parse(login('one', 1)).warnings[0], /^1 passkey was not imported/);
+  assert.deepEqual(parse(login('none', 0, { password: 'fake-pw' })).warnings, []);
+});
+
 test('an encrypted Bitwarden export throws a readable error', () => {
   const data = buf(JSON.stringify({ encrypted: true, passwordProtected: true, salt: 'x', kdfType: 0, data: '2.abc' }));
   assert.equal(detectFormat('bitwarden_encrypted_export.json', data), 'bitwarden-json');
