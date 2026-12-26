@@ -318,6 +318,19 @@ test('classifier: answered tasks are saved; a task the model leaves out stays un
   assert.equal(u.categoryOf('x1'), 'ops');
 });
 
+test('classifier: Inbox and incognito chats are never sent to the model', async () => {
+  const store = await import('./store.ts');
+  let sent = '';
+  const fake = (async (_url: string, init: { body: string }) => {
+    sent += init.body;
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }));
+  }) as typeof fetch;
+  const mail = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', channel: 'inbox', title: 'PRIVATE-MAIL-TITLE' });
+  const inc = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', incognito: true, title: 'PRIVATE-INCOGNITO-TITLE' });
+  await u.classifyMissing([mail.id, inc.id], 'key', fake);
+  assert.equal(sent, '');
+});
+
 test('classifier: the folder sent to the model hides the home user name on a Mac too', async () => {
   const store = await import('./store.ts');
   let sent = '';
