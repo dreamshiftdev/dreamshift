@@ -774,10 +774,14 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const old = lf(a.old_string);
       const neu = lf(a.new_string);
       if (!old) return { text: 'old_string is empty.', isError: true };
-      const count = text.split(old).length - 1;
+      // Mixed line ends (an LF line appended to a CRLF file): Read shows them all alike, so \n in old_string matches either
+      // one. The new text gets the line end found at its place; the rest of the file keeps its own.
+      const mixed = !crlf && raw.includes('\r\n') ? new RegExp(old.replace(/\r\n/g, '\n').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\n/g, '\\r?\\n'), 'g') : null;
+      const eolAt = (at: number) => /\r?\n/.exec(raw.slice(at))?.[0] ?? '\n';
+      const count = mixed ? [...raw.matchAll(mixed)].length : text.split(old).length - 1;
       if (!count) return { text: `old_string not found in ${file}. Read the file and copy the text exactly.`, isError: true };
       if (count > 1 && !a.replace_all) return { text: `old_string is found ${count} times in ${file}: give more context, or set replace_all.`, isError: true };
-      const out = a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
+      const out = mixed ? raw.replace(mixed, (_m, at: number) => neu.replace(/\r?\n/g, eolAt(at))) : a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
       fs.writeFileSync(notSpecial(file), crlf ? out.replace(/\n/g, '\r\n') : out);
       return { text: `Edited ${file} (${a.replace_all ? count : 1} replacement${a.replace_all && count > 1 ? 's' : ''}).` };
     }

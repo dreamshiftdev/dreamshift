@@ -884,6 +884,14 @@ test('a CRLF file: Read shows plain line ends, a multi-line Edit written with \\
   assert.equal(fs.readFileSync(f, 'utf8'), 'a\r\nB\nc\r\n');
 });
 
+test('mixed line ends (an LF line appended to a CRLF file): a multi-line Edit applies, the other lines keep theirs', async () => {
+  const f = path.join(dir, 'mixed.ini');
+  fs.writeFileSync(f, 'port=80\r\nhost=a\r\ntls=on\nlog=1\r\n');
+  const r = await runBuiltin('Edit', { file_path: f, old_string: 'port=80\nhost=a', new_string: 'port=81\nname=x\nhost=b' }, { cwd: dir });
+  assert.equal(r.isError, undefined, r.text);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'port=81\r\nname=x\r\nhost=b\r\ntls=on\nlog=1\r\n');
+});
+
 test('a cancelled Grep is not an empty successful search', async () => {
   const r = await runBuiltin('Grep', { pattern: 'example', path: dir }, { cwd: dir, signal: AbortSignal.abort() });
   assert.equal(r.isError, true);
