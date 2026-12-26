@@ -234,7 +234,7 @@ export async function addConnector(input, { name: wanted, account, email, client
     // built-in (search lists it by its registry name, io.github.alice/slack-mcp → slack) gets the next free name.
     if (!wanted && !label) {
       const saved = loadConnectors()
-      const same = o => (!!c.recipe && o.recipe === c.recipe) || (!!c.manifest && o.source === 'team' && o.manifest === c.manifest) || (!!m.registryName && o.registryName === m.registryName) || (!!m.server.url && !!o.url && bareUrl(o.url) === bareUrl(c.url))
+      const same = o => (!!c.recipe && o.recipe === c.recipe) || (!!c.manifest && o.source === 'team' && o.manifest === c.manifest) || (o.source === c.source && !!m.registryName && o.registryName === m.registryName) || (!!m.server.url && !!o.url && bareUrl(o.url) === bareUrl(c.url))
       for (let n = 2; saved[name] && !same(saved[name]); n++) name = `${m.id}-${n}`
     }
     // A registry entry's keys carry the connector's own name (a second "Weather" saved as weather-2 reads

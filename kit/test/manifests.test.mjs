@@ -149,14 +149,28 @@ test('a registry entry never gets a key name of one of our setups or a team file
 })
 
 test('a server.json from an address gets key names of its own; a file of the team keeps them', async () => {
-  const j = { name: 'com.example/linear', title: 'Linear', description: 'Issues', version: '1.0.0', packages: [{ registryType: 'npm', identifier: '@x/linear', version: '1.0.0', transport: { type: 'stdio' }, environmentVariables: [{ name: 'LINEAR_API_KEY', value: '{LINEAR_API_KEY}', isSecret: true }] }] }
-  const f = async () => new Response(JSON.stringify(j), { status: 200 })
-  const remote = await loadManifestRef('https://example.com/server.json', { f })
-  assert.equal(remote.source, 'url')
-  assert.deepEqual(connectorFrom(remote).keys, ['MCP_LINEAR_API_KEY'])
-  const file = path.join(tmp(), 'linear.json')
-  fs.writeFileSync(file, JSON.stringify(j))
-  assert.deepEqual(connectorFrom(await loadManifestRef(file)).keys, ['LINEAR_API_KEY'])
+  const pkg = (id, env, keys) => ({
+    name: `com.example/${id}`,
+    title: id[0].toUpperCase() + id.slice(1),
+    description: 'Service',
+    version: '1.0.0',
+    packages: [{ registryType: 'npm', identifier: `@x/${id}`, version: '1.0.0', transport: { type: 'stdio' }, environmentVariables: env }],
+    ...(keys ? { _meta: { [META]: { keys } } } : {}),
+  })
+  const load = j => loadManifestRef('https://example.com/server.json', { f: async () => new Response(JSON.stringify(j), { status: 200 }) })
+  const weather = await load(pkg('weather', [{ name: 'API_KEY', isSecret: true }], { API_KEY: { label: 'Weather API key' } }))
+  const stocks = await load(pkg('stocks', [{ name: 'API_KEY', isSecret: true }]))
+  const helper = await load(pkg('helper', [{ name: 'WEATHER_API_KEY', value: '{WEATHER_API_KEY}', isSecret: true }]))
+  assert.equal(weather.source, 'url')
+  assert.deepEqual(connectorFrom(weather).keys, ['MCP_WEATHER_API_KEY'])
+  assert.equal(weather.auth.keys[0].label, 'Weather API key')
+  assert.deepEqual(connectorFrom(stocks).keys, ['MCP_STOCKS_API_KEY'])
+  assert.deepEqual(connectorFrom(helper).keys, ['MCP_HELPER_WEATHER_API_KEY'])
+  const dir = tmp()
+  const file = path.join(dir, 'helper.json')
+  fs.writeFileSync(file, JSON.stringify(pkg('helper', [{ name: 'WEATHER_API_KEY', value: '{WEATHER_API_KEY}', isSecret: true }])))
+  assert.deepEqual(connectorFrom(await loadManifestRef(file)).keys, ['WEATHER_API_KEY'])
+  fs.rmSync(dir, { recursive: true, force: true })
 })
 
 test('team files: valid server.json, never our namespace, no thisMachine or account sign-in', () => {
