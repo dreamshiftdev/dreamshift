@@ -182,7 +182,8 @@ export function loopInstructions(cwd: string, home = os.homedir()): string {
   for (const d of dirs)
     for (const name of ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'AGENTS.md']) {
       const f = path.join(d, name);
-      if (left <= 0 || !fs.existsSync(f)) continue;
+      // The home folder's .claude/CLAUDE.md is the person's own file, already read above.
+      if (left <= 0 || f === path.join(home, '.claude', 'CLAUDE.md') || !fs.existsSync(f)) continue;
       const text = withImports(f, home).trim();
       if (!text) continue;
       const shown = capped(f, text, left);
