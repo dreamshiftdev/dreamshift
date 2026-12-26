@@ -195,6 +195,23 @@ test('a save is refused when the file changed since it was read, both sides; the
   assert.deepEqual(fs.readdirSync(path.join(root, 'docs')).filter((n) => n.startsWith('.taskdesk-save')), []);
 });
 
+test('a save keeps the mode also when the umask would take bits off it (the server unit has 0027)', async () => {
+  const f = path.join(root, 'docs', 'mode.sh');
+  const umask = process.umask(0o027);
+  try {
+    for (const mode of [0o644, 0o755, 0o664]) {
+      fs.writeFileSync(f, 'one\n');
+      fs.chmodSync(f, mode);
+      await writePath(undefined, root, 'docs/mode.sh', 'two\n');
+      assert.equal(fs.readFileSync(f, 'utf8'), 'two\n');
+      assert.equal((fs.statSync(f).mode & 0o777).toString(8), mode.toString(8));
+    }
+  } finally {
+    process.umask(umask);
+    fs.rmSync(f, { force: true });
+  }
+});
+
 test('a FIFO is refused without blocking', async () => {
   const fifo = path.join(root, 'pipe');
   execFileSync('mkfifo', [fifo]);
