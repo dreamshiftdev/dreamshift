@@ -466,6 +466,67 @@ test('sync: a note restored after a forget stays, on both sides', () => {
   assert.ok(mac.get(name), 'and back on the other side')
 })
 
+// A forget can reach the other side long after it happened (the sync runs every 10 minutes, a computer may sleep). The
+// other side's tombstone must say when the note was forgotten, not when the sync ran (#7788).
+for (const forgotOn of ['mac', 'server'])
+  for (const again of ['restored', 'saved again'])
+    test(`sync: a note forgotten on the ${forgotOn}, synced a minute later and ${again} at once stays, on both sides (#7788)`, () => {
+      const sides = { mac: fresh().store, server: fresh().store }
+      const { name } = sides.mac.save(fb)
+      const t0 = Date.now()
+      const old = new Date(t0 - 180_000)
+      fs.utimesSync(sides.mac.file(name), old, old)
+      const opts = at => ({ stateFile: path.join(root, `late-${forgotOn}-${again}.json`), target: 'late', now: () => new Date(at) })
+      const sync = at => syncSides(localSide(sides.mac.dir), localSide(sides.server.dir), opts(at))
+      sync(t0 - 170_000)
+      sides[forgotOn].forget(name, { now: t0 - 60_000 })
+      sync(t0)
+      for (const s of Object.values(sides)) assert.deepEqual([s.get(name), s.tombstones()], [null, { [`${name}.md`]: t0 - 60_000 }])
+      if (again === 'restored') sides[forgotOn].restore(name)
+      else sides[forgotOn].save({ ...fb, name })
+      sync(t0 + 5000)
+      sync(t0 + 10_000)
+      for (const s of Object.values(sides)) assert.match(s.get(name)?.body ?? 'gone', /Merge and deploy/)
+    })
+
+test('sync: a second computer that hears of a forget after the note was restored does not delete it again (#7788)', () => {
+  const [one, two, server] = [fresh().store, fresh().store, fresh().store]
+  const { name } = one.save(fb)
+  const t0 = Date.now()
+  const min = 60_000
+  const old = new Date(t0 - 60 * min)
+  fs.utimesSync(one.file(name), old, old)
+  const sync = (mac, who, at) => syncSides(localSide(mac.dir), localSide(server.dir), { stateFile: path.join(root, `two-${who}.json`), target: who, now: () => new Date(at) })
+  sync(one, 'one', t0 - 50 * min)
+  sync(two, 'two', t0 - 49 * min)
+  one.forget(name, { now: t0 - 5 * min })
+  sync(one, 'one', t0 - 4 * min)
+  one.restore(name) // now (t0); the second computer syncs before the first one passes the note on
+  sync(two, 'two', t0 + 3 * min)
+  assert.equal(two.get(name), null)
+  sync(one, 'one', t0 + 6 * min)
+  sync(two, 'two', t0 + 13 * min)
+  sync(one, 'one', t0 + 16 * min)
+  for (const s of [one, two, server]) assert.match(s.get(name)?.body ?? 'gone', /Merge and deploy/)
+})
+
+test('sync: a late forget keeps its copy as the newest in the trash, so restore there brings back the last text', () => {
+  const [mac, server] = [fresh().store, fresh().store]
+  const { name } = mac.save(fb)
+  const t0 = Date.now()
+  const old = new Date(t0 - 180_000)
+  fs.utimesSync(mac.file(name), old, old)
+  const sync = at => syncSides(localSide(mac.dir), localSide(server.dir), { stateFile: path.join(root, 'late-trash.json'), target: 'late-trash', now: () => new Date(at) })
+  sync(t0 - 170_000)
+  // An earlier version that went to the server's trash between the forget and the sync.
+  fs.mkdirSync(path.join(server.dir, '.trash'), { recursive: true })
+  fs.writeFileSync(path.join(server.dir, '.trash', `${t0 - 30_000}-${name}.md`), 'an earlier version')
+  mac.forget(name, { now: t0 - 60_000 })
+  sync(t0)
+  server.restore(name)
+  assert.match(server.get(name).body, /Merge and deploy/)
+})
+
 test('a path of the other machine or one this user may not read is not gone', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-home-'))
   fs.mkdirSync(path.join(home, '.taskdesk'))
