@@ -39,16 +39,18 @@ function googleSteps({
  * The prompt of the task that connects one service for the person: a key, an OAuth app of their own or an account
  * (`byAgent`), a failed in-place sign-in, or every Connect on a computer on its own. The agent does every step it
  * can itself (the server browser, the person's saved logins), so the person does as little as possible.
- * `shared`: a shared server (Dreamshift's own sign-in and its redirect), else a computer on its own (the kit's).
+ * `shared`: a shared server (Dreamshift's own sign-in and its redirect), else the kit's.
+ * `computer`: a person's own computer, where no gateway runs and Claude Code keeps the sign-ins of OAuth connectors itself.
  */
 export function connectPrompt(
   e: Pick,
   {
     shared = false,
+    computer = false,
     failed,
     name: existing,
     others = [],
-  }: { shared?: boolean; failed?: string; name?: string; others?: string[] } = {},
+  }: { shared?: boolean; computer?: boolean; failed?: string; name?: string; others?: string[] } = {},
 ): string {
   // `existing`: a connector of this service that is there already (a retry after its sign-in failed, slack-2): the
   // brief finishes that one and never adds the service a second time.
@@ -117,7 +119,9 @@ export function connectPrompt(
                     existing
                       ? `${there}.`
                       : `\`taskdesk add ${e.add} ${naming}\`.`,
-                    `Sign it in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
+                    computer
+                      ? `Sign it in: put \`taskdesk login ${name}\` on a card for me.`
+                      : `Sign it in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
                     // Vercel, Intercom and Square register apps only for a return address on this machine (localhost), not
                     // for the server's https one: the kit's own sign-in uses localhost and works from the server browser.
                     ...(shared

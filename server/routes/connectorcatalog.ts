@@ -382,7 +382,7 @@ export function register(router: Router) {
       // Connected already: the brief adds another account under a name of its own, never over one that works.
       const others = name ? [] : await workingOf(w, sp.get('id')?.trim() ?? '');
       res.setHeader('cache-control', 'no-store');
-      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), failed, name, others }) });
+      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), computer: !isMultiplayer() && !isServer(), failed, name, others }) });
     }
     if (parts[2] === 'catalog') {
       if (method !== 'GET') return false;

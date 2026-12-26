@@ -21,3 +21,9 @@ test('the connect brief signs a Google or Microsoft account in with `taskdesk lo
   assert.match(oauth(false), /taskdesk gateway login notion --start/);
   assert.match(oauth(true), /POST \/api\/logins\/login with \{"name": "notion"\}/);
 });
+
+test('on a computer, the connect brief signs an OAuth connector in with `taskdesk login`, not the gateway no chat there uses', () => {
+  const text = connectPrompt({ id: 'notion', title: 'Notion', about: '', how: 'login', add: 'notion' }, { computer: true });
+  assert.match(text, /put `taskdesk login notion` on a card/);
+  assert.doesNotMatch(text, /gateway login/);
+});
