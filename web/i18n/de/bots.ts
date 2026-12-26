@@ -102,6 +102,8 @@ export const DE_BOTS: Record<string, string> = {
   'Not enough readings for a chart yet': 'Noch zu wenig Messungen für ein Diagramm',
   'Off target': 'Neben dem Ziel',
   'Offered to {name}': '{name} angeboten',
+  'Waiting for them to take it over': 'Wartet, bis die Person übernimmt',
+  'Withdraw': 'Zurückziehen',
   'On overview': 'In der Übersicht',
   'On target': 'Im Ziel',
   'Optimization paused': 'Optimierung pausiert',
