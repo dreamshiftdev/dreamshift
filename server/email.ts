@@ -35,6 +35,8 @@ type Config = {
   to: string | null;
   thread: { id: string; refs: string[]; subject: string } | null;
   sent?: { id: string; text: string }[];
+  /** Message-IDs of the last mails that reached the agent: the same mail delivered again is left out. */
+  seen?: string[];
   uidValidity: string | null;
   lastUid: number;
 };
@@ -381,6 +383,24 @@ export function isAutomatic(mail: Pick<ParsedMail, 'headers'>, from: string): bo
   return /^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@/i.test(from);
 }
 
+/** How old a mail may be (its Date) to still reach the agent; older ones are left unanswered. */
+export const MAIL_MAX_AGE = 7 * 24 * 3600_000;
+const bare = (a: string) => lower(a).replace(/\+[^@]*@/, '@');
+
+/**
+ * A mail written to the agent now, not an old signed mail sent elsewhere and delivered here again: the agent's
+ * address is in To or Cc, its Date is within MAIL_MAX_AGE (a day ahead at most, for clocks), and its Message-ID
+ * was not seen before. DKIM signs these headers, so a replay cannot change them.
+ */
+export function freshMail(mail: Pick<ParsedMail, 'to' | 'cc' | 'date' | 'messageId'>, address: string | null, seen: string[], now = Date.now()): boolean {
+  if (!address) return false;
+  const to = ([] as { value: { address?: string }[] }[]).concat(mail.to ?? [], mail.cc ?? []).flatMap((a) => a.value.map((v) => bare(v.address ?? '')));
+  if (!to.includes(bare(address))) return false;
+  const at = mail.date?.getTime();
+  if (!at || now - at > MAIL_MAX_AGE || at - now > 24 * 3600_000) return false;
+  return !mail.messageId || !seen.includes(mail.messageId);
+}
+
 // ---------- state ----------
 
 export type EmailStatus = { available: boolean; state: State; bot: string | null; allow: string[]; names: Record<string, string>; linked: boolean; error?: string; code?: string; link?: string; until?: number };
@@ -490,7 +510,7 @@ export function setEmailAllow(person: string | null, ids: unknown): EmailStatus 
 export function emailUnlink(person: string | null): EmailStatus {
   stop(person);
   files.setSecret(person, null);
-  files.write(person, { address: null, allow: [], names: {}, to: null, thread: null, sent: [], uidValidity: null, lastUid: 0 });
+  files.write(person, { address: null, allow: [], names: {}, to: null, thread: null, sent: [], seen: [], uidValidity: null, lastUid: 0 });
   dropCodes(person, 'email');
   conns.delete(keyOf(person));
   return emailStatus(person);
@@ -630,6 +650,11 @@ async function onMail(person: string | null, mail: ParsedMail) {
   if (froms !== 1 || mail.from?.value.length !== 1) return;
   const from = lower(mail.from.value[0].address ?? '');
   if (!from || isAutomatic(mail, from)) return;
+  const cfg = files.read(person);
+  if (!freshMail(mail, cfg.address, cfg.seen ?? [])) {
+    console.log(`[email] ${key}: ignored a mail not written to this address, too old or delivered before`);
+    return;
+  }
   const subject = (mail.subject ?? '').trim();
   // The agent's own mails this one answers (by In-Reply-To and References): a quote of them is left out.
   const answers = new Set([mail.inReplyTo ?? '', ...([] as string[]).concat(mail.references ?? [])].filter(Boolean));
@@ -641,6 +666,7 @@ async function onMail(person: string | null, mail: ParsedMail) {
     return;
   }
   const id = mail.messageId ?? '';
+  if (id) files.write(person, { seen: [...(files.read(person).seen ?? []), id].slice(-200) });
   const refs = [...([] as string[]).concat(mail.references ?? []), ...(id ? [id] : [])].slice(-20);
   files.write(person, { to: from, thread: id ? { id, refs, subject: subject.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '') || 'Dreamshift' } : files.read(person).thread });
   if (who === 'joined') return say(person, ownWords(person, 'Linked. This mail thread is your Dreamshift agent now: write or reply to start. "help" lists the commands.'), [], { via: emailChannel });
