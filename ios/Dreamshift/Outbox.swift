@@ -227,6 +227,25 @@ final class MessageOutbox: ObservableObject {
         }
     }
 
+    /// A reply typed in a notification (Push.perform), kept like one from the chat (TaskDetailView.send): without an
+    /// answer it stays "Not sent"; a refusal puts its text into the chat's reply box. `send` gets the item's key.
+    func deliver(taskId: String, text: String, askId: String?, after: Double, person: String?, sid: String?,
+                 send: (_ key: String) async throws -> Void) async throws {
+        let kept = add(taskId: taskId, text: text, reply: text, mode: "continue", askId: askId, note: nil, after: after, person: person, sid: sid)
+        do {
+            try await send(kept.key)
+            remove(kept.id)
+        } catch {
+            if OutboxRules.noAnswer(error) {
+                failed(kept.id)
+            } else {
+                remove(kept.id)
+                Drafts.restore(taskId, text)
+            }
+            throw error
+        }
+    }
+
     /// Edit: the item leaves; its text goes back into the reply box (the caller puts it there).
     func edit(_ id: String) -> String? {
         guard let it = item(id) else { return nil }
