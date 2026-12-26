@@ -152,3 +152,11 @@ test('a card with several questions exports every question, and the message that
   ]);
   assert.equal(md, `# Plan\n\n## Question\n\nWhich database?\n\n- [ ] Postgres\n\nDeploy where?\n\n- [ ] Fly\n\n## You\n\n${answer}\n`);
 });
+
+test('a reminder before the picked option does not move the tick to another option', () => {
+  const md = eventsToMarkdown({ title: 'Mail', cwd: '', incognito: false }, [
+    ev({ kind: 'ask', question: 'Send it?', options: [{ label: 'Remind me', kind: 'remind' }, { label: 'Send now' }, { label: 'Discard' }], links: [], commands: [], answered: true }),
+    ev({ kind: 'user', by: 'person', mode: 'continue', text: 'Send now' }),
+  ]);
+  assert.equal(md, '# Mail\n\n## Question\n\nSend it?\n\n- [x] Send now\n- [ ] Discard\n');
+});
