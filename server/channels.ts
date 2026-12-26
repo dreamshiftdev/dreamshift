@@ -292,7 +292,8 @@ export const BOLD_ITALIC = /\*\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*\*|(?<!\w)___(?=
 export const BOLD_UNDER = /(?<!\w)__(?=[^\s_])(.+?)(?<=[^\s_])__(?!\w)/g;
 
 // Markdown's **bold**. Marks with a space on their inside (`a ** 2 + b ** 2`) or between two slashes (`src/**/*.ts`) are text.
-export const BOLD = /(?<!\/(?=\*\*\/))\*\*(?!\s)((?:(?!\*\*).|(?<=\/)\*\*(?=\/))+)(?<!\s|\/(?=\*\*\/))\*\*/g;
+// A closing `***` (`**bold *italic***`) keeps its first star inside bold so the nested italic closes inside it.
+export const BOLD = /(?<!\/(?=\*\*\/))\*\*(?!\s)((?:(?!\*\*).|(?<=[^\s*])\*(?=\*\*(?!\*))|(?<=\/)\*\*(?=\/))+)(?<!\s|\/(?=\*\*\/))\*\*(?!\*)/g;
 
 /** A heading's own bold marks (`## **Summary**`): the heading is bold already, and a bold inside it would close it. */
 export const unbold = (h: string) => h.replace(BOLD_ITALIC, '$1$2$3$4').replace(BOLD, '$1').replace(BOLD_UNDER, '$1');

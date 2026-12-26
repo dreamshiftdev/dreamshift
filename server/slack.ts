@@ -92,6 +92,8 @@ export function toSlack(md: string): string {
     .replace(BOLD_UNDER, '\u0001$1\u0001')
     .replace(/~~(.+?)~~/g, '~$1~')
     // A single star marks emphasis only with no space inside next to it, as in Markdown: `*.log and *.tmp` and `5 * 60 * 1000` keep their stars.
+    // Next to a mark made above (`## *word*`, `**bold *word***`, `[*word*](…)`), only text may stand between the two stars so italic never crosses another mark.
+    .replace(/(^|[\s(\u0001~|])\*([^\s*\u0001~<>|](?:[^*\n\u0001~<>|]*[^\s*\u0001~<>|])?)\*(?=[\s).,:;!?\u0001~>]|$)/g, '$1_$2_')
     .replace(/(^|[\s(])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=[\s).,:;!?]|$)/g, '$1_$2_')
     .replace(/\u0001/g, '*')
     .replace(/\n{3,}/g, '\n\n');

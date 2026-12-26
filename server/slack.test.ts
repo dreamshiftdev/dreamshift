@@ -257,6 +257,16 @@ test('mrkdwn: a star with a space next to it stays a star (a glob, a product); *
   assert.equal(sl.toSlack('Add *.log and *.tmp, wait 5 * 60 * 1000 ms, *done*'), 'Add *.log and *.tmp, wait 5 * 60 * 1000 ms, _done_');
 });
 
+test('mrkdwn: *word* is italic inside bold, headings, strikes and link labels, never crossing another mark', () => {
+  assert.equal(sl.toSlack('**bold *italic***'), '*bold _italic_*');
+  assert.equal(sl.toSlack('***italic* bold**'), '*_italic_ bold*');
+  assert.equal(sl.toSlack('## *Summary*'), '*_Summary_*');
+  assert.equal(sl.toSlack('[*docs*](https://example.com)'), '<https://example.com|_docs_>');
+  assert.equal(sl.toSlack('~~*gone*~~'), '~_gone_~');
+  assert.equal(sl.toSlack('*see [docs](https://example.com)*'), '_see <https://example.com|docs>_');
+  assert.equal(sl.toSlack('***a ~~b* c~~**'), '**a ~b* c~*');
+});
+
 test('mrkdwn: ***bold italic*** is both, no stray stars', () => {
   assert.equal(sl.toSlack('***Important:*** back up first, **now**'), '*_Important:_* back up first, *now*');
   assert.equal(sl.toSlack('## ***Summary***'), '*Summary*');
