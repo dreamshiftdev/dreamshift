@@ -138,7 +138,7 @@ export function removeMemory(dir, { names, at }) {
     const trash = path.join(dir, '.trash')
     fs.mkdirSync(trash, { recursive: true })
     fs.renameSync(p, path.join(trash, `${at}-${name}`))
-    stones[name] = forgotten
+    stones[name] = forgotten ?? at // an older kit does not send it
     results[name] = 'ok'
   }
   if (Object.values(results).includes('ok')) {
