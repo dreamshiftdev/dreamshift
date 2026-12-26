@@ -353,6 +353,17 @@ function fillPage(fields: Record<string, unknown>[], req: Record<string, unknown
   return inputs.map((i) => i.value);
 }
 
+test('the page function knows Spanish and French sign-in and code fields by their label alone', () => {
+  const login = { username: 'u', password: 'p' };
+  for (const label of ['Usuario', 'Nombre de usuario', 'Correo electrónico', 'Identifiant', "Nom d'utilisateur", 'Adresse courriel']) {
+    assert.deepEqual(fillPage([{ label }], login), ['u'], label);
+    assert.deepEqual(fillPage([{ label }, { label: 'x', type: 'password' }], login), ['u', 'p'], label);
+  }
+  for (const label of ['Código de verificación', 'Codigo de seguridad', 'Introduce el código que te enviamos por SMS', 'Ingresa el código enviado a tu correo', 'Clave dinámica', 'Code de vérification', 'Code de sécurité', 'Saisissez le code reçu par SMS', 'Code à usage unique']) assert.deepEqual(fillPage([{ label }], { otp: '123456' }), ['123456'], label);
+  // Codes that are no one-time code.
+  for (const label of ['Código promocional', 'Código postal', 'Introduce tu código de descuento', 'Código de seguridad del cupón', 'Saisissez votre code de réduction', 'Saisissez le code postal', 'Saisissez votre code client', 'Entrez le code du bon', 'Introduce tu código de cliente', 'Introduce el código del vale']) assert.deepEqual(fillPage([{ label }], { otp: '123456' }), [''], label);
+});
+
 test('a code goes one digit per box when only the first box says it is a code', () => {
   const box = (label: string, extra = {}) => ({ label, maxLength: 1, ...extra });
   const rest = [2, 3, 4, 5, 6].map((n) => box(`Digit ${n}`));
