@@ -253,6 +253,7 @@ test('the phone reads, adds and changes issues, manages groups and imports (Sett
   for (const [m, p] of [
     ['POST', '/api/issues/groups'],
     ['POST', '/api/issues/groups/g1'],
+    ['POST', '/api/issues/groups/restore'],
     ['DELETE', '/api/issues/groups/g1'],
     ['DELETE', '/api/issues/TAS-2'],
     ['POST', '/api/issues/labels'],

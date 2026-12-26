@@ -78,6 +78,9 @@ import dev.taskdesk.mobile.vault.Note
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 // Settings › To-dos and its page Import to-dos, the web's TodoSettings.tsx (the reference) with the same calls (web/api.ts)
 // and blocks in the spec's order (web/settings.cases.json `todos`, `todo-import`; SettingsTree.Todos, TodoImport): how the
@@ -317,12 +320,17 @@ private fun GroupEditor(g: IssueGroup, issues: List<Issue>, call: SettingsCall, 
     fun remove() {
         val members = issues.filter { it.group == g.id }.map { it.id }
         scope.launch {
-            runCatching { call(path, "DELETE", null) }
-                .onSuccess {
+            runCatching { call.send<JsonObject>(path, null, "DELETE")["undo"]?.jsonPrimitive?.contentOrNull }
+                .onSuccess { undo ->
                     onNote(null); onClose(); reload()
                     SettingsUndo.record(tr("Removed the group “{name}”", "name" to g.name)) {
-                        val n = call.send<IssueGroup>("/api/issues/groups", mapOf("name" to g.name, "color" to g.color, "shared" to g.shared, "key" to g.key))
-                        members.forEach { id -> runCatching { call.send<Issue>("/api/issues/" + java.net.URLEncoder.encode(id, "UTF-8"), mapOf("group" to n.id)) } }
+                        if (undo != null) {
+                            call("/api/issues/groups/restore", "POST", mapOf("undo" to undo))
+                        } else {
+                            // Older servers only return { ok: true }.
+                            val n = call.send<IssueGroup>("/api/issues/groups", mapOf("name" to g.name, "color" to g.color, "shared" to g.shared, "key" to g.key))
+                            members.forEach { id -> runCatching { call.send<Issue>("/api/issues/" + java.net.URLEncoder.encode(id, "UTF-8"), mapOf("group" to n.id)) } }
+                        }
                         reload()
                     }
                 }

@@ -61,7 +61,14 @@ extension API {
     func editIssueGroup(_ id: String, _ body: [String: Any]) async throws -> IssueGroup {
         try JSONDecoder().decode(IssueGroup.self, from: await send("/api/issues/groups/\(id)", method: "POST", body: body, timeout: 15))
     }
-    func deleteIssueGroup(_ id: String) async throws { _ = try await send("/api/issues/groups/\(id)", method: "DELETE", timeout: 15) }
+    @discardableResult
+    func deleteIssueGroup(_ id: String) async throws -> String? {
+        struct Removed: Decodable { let undo: String? }
+        return try JSONDecoder().decode(Removed.self, from: await send("/api/issues/groups/\(id)", method: "DELETE", timeout: 15)).undo
+    }
+    func restoreIssueGroup(_ undo: String) async throws {
+        _ = try await send("/api/issues/groups/restore", method: "POST", body: ["undo": undo], timeout: 15)
+    }
     /// Settings › To-dos › Import to-dos.
     func todoImportStatus() async throws -> TodoImportStatus { try JSONDecoder().decode(TodoImportStatus.self, from: await send("/api/issues/import", timeout: 15)) }
     func linearTeams() async throws -> LinearTeamList { try JSONDecoder().decode(LinearTeamList.self, from: await send("/api/issues/import/linear", timeout: 30)) }
@@ -366,15 +373,20 @@ struct TodoGroupView: View {
         let g = group
         let members = (store.issueList?.issues ?? []).filter { $0.group == g.id }.map(\.id)
         do {
-            try await api.deleteIssueGroup(g.id)
+            let undo = try await api.deleteIssueGroup(g.id)
             await store.loadIssues()
             dismiss()
             store.show(tr("Removed the group “{name}”", ["name": g.name]), undo: {
                 Task {
                     guard let api = store.api else { return }
                     do {
-                        let n = try await api.addIssueGroup(["name": g.name, "color": g.color, "shared": g.shared == true, "key": g.key])
-                        for id in members { try await api.editIssue(id, ["group": n.id]) }
+                        if let undo {
+                            try await api.restoreIssueGroup(undo)
+                        } else {
+                            // Older servers only return { ok: true }.
+                            let n = try await api.addIssueGroup(["name": g.name, "color": g.color, "shared": g.shared == true, "key": g.key])
+                            for id in members { try await api.editIssue(id, ["group": n.id]) }
+                        }
                     } catch {
                         store.notice = error.localizedDescription
                     }
