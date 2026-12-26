@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import type { CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import path from 'node:path';
-import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
+import { DATA_DIR, getEvents, getTask, listTasks, ownerOnlyTask } from './store.ts';
 import { isClaude, priceFor, priceIn, priceList, type ModelPrice, type Price } from './prices.ts';
 import { wallOf } from '../web/wallclock.ts';
 import { firstJsonObject } from './modeljson.ts';
@@ -475,7 +475,12 @@ async function classifyBatch(items: { id: string; title: string; folder: string;
 export function classifyMissing(taskIds: string[], key: string | null, fetchImpl: typeof fetch = fetch): Promise<void> {
   if (classifying || !key) return classifying ?? Promise.resolve();
   const have = categories();
-  const todo = taskIds.filter((id) => !have[id] && getTask(id)).slice(0, 100);
+  // Private chats (Inbox, assistant, incognito) never leave the server for the sorter.
+  const sortable = (id: string) => {
+    const t = getTask(id);
+    return !!t && !t.incognito && !ownerOnlyTask(t);
+  };
+  const todo = taskIds.filter((id) => !have[id] && sortable(id)).slice(0, 100);
   if (!todo.length) return Promise.resolve();
   classifying = (async () => {
     for (let i = 0; i < todo.length; i += 20) {
