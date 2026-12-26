@@ -519,4 +519,20 @@ test('a sealed connector: the computer claims, refreshes the sign-in itself and 
   assert.equal(sent.filter((m) => m.t === 'logins-local').length, 1);
   assert.equal(calls.length, 2);
   assert.ok(dk.DEVICE_CAPS.includes('logins-mint'));
+
+  // A second request queued with an old refresh token opens the newer box brought by logins-claimed.
+  const rotated = { ...bundle, mint: { ...bundle.mint, refreshToken: 'RT-3' } };
+  const askFresh = ask('login_dddddddddddd');
+  assert.ok(d.ask(askFresh, () => assert.fail('answered'), send));
+  await until('the third claim', () => sent.find((m) => m.t === 'logins-claim' && m.id === 'login_dddddddddddd'));
+  d.mintMessage({ t: 'logins-claimed', id: 'login_dddddddddddd', ok: true, mint: { ...askFresh.mint, box: dk.seal(v.pub, JSON.stringify(rotated), cm.fieldAad('alice', 'connector-sign-ins', item, 'value')) } }, send);
+  await until('the fresh answer', () => sent.find((m) => m.t === 'logins-local' && m.id === 'login_dddddddddddd'));
+  assert.equal(calls[2].rt, 'RT-3');
+
+  // logins-claimed cannot swap the item or flip reveal on a queued approval.
+  assert.ok(d.ask(ask('login_eeeeeeeeeeee'), () => assert.fail('answered'), send));
+  await until('the fourth claim', () => sent.find((m) => m.t === 'logins-claim' && m.id === 'login_eeeeeeeeeeee'));
+  d.mintMessage({ t: 'logins-claimed', id: 'login_eeeeeeeeeeee', ok: true, mint: { ...askFresh.mint, reveal: true } }, send);
+  const failed = await until('mint failed on reveal flip', () => sent.find((m) => m.t === 'logins-mint-failed' && m.id === 'login_eeeeeeeeeeee'));
+  assert.match(failed.error, /changed/);
 });
