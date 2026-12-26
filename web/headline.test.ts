@@ -44,6 +44,24 @@ test("a link reads as its text, outside inline code", () => {
   assert.equal(noMarks("Check [draft\nSee [the PR](u)"), "Check [draft\nSee the PR");
 });
 
+test("a star that is no emphasis stays: a product, a glob, a path", () => {
+  assert.equal(headline("Raised the timeout to 5 * 60 * 1000 ms. More."), "Raised the timeout to 5 * 60 * 1000 ms.");
+  assert.equal(noMarks("Deleted *.log and *.tmp, kept src/*.ts and lib/*.ts"), "Deleted *.log and *.tmp, kept src/*.ts and lib/*.ts");
+  assert.equal(noMarks("*.log,*.tmp and COUNT(*) + SUM(*)"), "*.log,*.tmp and COUNT(*) + SUM(*)");
+  assert.equal(noMarks("src/**/*.ts and **/*.md, 2 ** 8"), "src/**/*.ts and **/*.md, 2 ** 8");
+});
+
+test("emphasis with stars still goes, also around code and when its end is cut off", () => {
+  assert.equal(noMarks("***Both***, *one*, **a *b* c** and *a **b** c*"), "Both, one, a b c and a b c");
+  assert.equal(noMarks("*see `*args` now* and **`x` too**"), "see *args now and x too");
+  assert.equal(noMarks("**web/** changed, **cut off"), "web/ changed, cut off");
+  assert.equal(plainLine("Pick:\n* one\n* two"), "Pick: one two");
+  assert.equal(plainLine("* * *\nFixed it."), "Fixed it.");
+  assert.equal(noMarks("**iOS**/**Android** and *one*/*two*"), "iOS/Android and one/two");
+  assert.equal(noMarks("修复了*登录*问题"), "修复了登录问题");
+  assert.equal(noMarks("*See the **docs*** and ***Note:** read this*"), "See the docs and Note: read this");
+});
+
 test("plainLine: a folded card's question without its marks, on one line", () => {
   assert.equal(plainLine("Ship **it** now?"), "Ship it now?");
   assert.equal(plainLine("## Rename `user_id`?\n\n> in #4512"), "Rename user_id? in #4512");

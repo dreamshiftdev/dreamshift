@@ -43,6 +43,19 @@ final class DockTests: XCTestCase {
         XCTAssertEqual(DoneCard.headline("Renamed [`user_id`](https://example.com/a) and ![logo](a.png). More."), "Renamed user_id and logo.")
         XCTAssertEqual("[Rust](https://w.org/Rust_(lang)) and [`**kwargs`](u)".noMarks, "Rust and **kwargs")
         XCTAssertEqual("Check [draft\nSee [the PR](u)".noMarks, "Check [draft\nSee the PR")
+        // A star that is no emphasis stays (web/headline.test.ts).
+        XCTAssertEqual(DoneCard.headline("Raised the timeout to 5 * 60 * 1000 ms. More."), "Raised the timeout to 5 * 60 * 1000 ms.")
+        XCTAssertEqual("Deleted *.log and *.tmp, kept src/*.ts and lib/*.ts".noMarks, "Deleted *.log and *.tmp, kept src/*.ts and lib/*.ts")
+        XCTAssertEqual("src/**/*.ts and **/*.md, 2 ** 8".noMarks, "src/**/*.ts and **/*.md, 2 ** 8")
+        XCTAssertEqual("***Both***, *one*, **a *b* c** and *a **b** c*".noMarks, "Both, one, a b c and a b c")
+        XCTAssertEqual("*see `*args` now* and **`x` too**".noMarks, "see *args now and x too")
+        XCTAssertEqual("**web/** changed, **cut off".noMarks, "web/ changed, cut off")
+        XCTAssertEqual(FoldedCard.plainLine("Pick:\n* one\n* two"), "Pick: one two")
+        XCTAssertEqual(FoldedCard.plainLine("* * *\nFixed it."), "Fixed it.")
+        XCTAssertEqual("*.log,*.tmp and COUNT(*) + SUM(*)".noMarks, "*.log,*.tmp and COUNT(*) + SUM(*)")
+        XCTAssertEqual("**iOS**/**Android** and *one*/*two*".noMarks, "iOS/Android and one/two")
+        XCTAssertEqual("修复了*登录*问题".noMarks, "修复了登录问题")
+        XCTAssertEqual("*See the **docs*** and ***Note:** read this*".noMarks, "See the docs and Note: read this")
     }
 
     func testSupersededBugOffersCloseOnDirectReplyOrDoneButStayBehindPlainQuestionAnswer() throws {

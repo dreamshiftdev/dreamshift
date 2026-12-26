@@ -374,26 +374,28 @@ object Cards {
 
     private val CODE = Regex("`[^`\n]*`")
 
-    /** Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`).
+    /** Without emphasis stars, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`).
      *  Inline code keeps every sign it holds, only its backticks go: `__init__.py` stays
      *  "__init__.py". */
     private fun unmark(raw: String): String {
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
-        val text = raw.replace(LINK_OR_CODE, "$1$2")
+        val text = raw.replace(LINK_OR_CODE, "$1$2").replace(STAR_RUNS, "$1").replace(STAR_PAIR, "$1$2")
         val out = StringBuilder()
         var at = 0
         for (m in CODE.findAll(text)) {
-            out.append(text.substring(at, m.range.first).replace(EMPHASIS, "$1$3").replace(MARKS, ""))
+            out.append(text.substring(at, m.range.first).replace(EMPHASIS, "$1$3").replace("`", ""))
             out.append(m.value, 1, m.value.length - 1)
             at = m.range.last + 1
         }
-        out.append(text.substring(at).replace(EMPHASIS, "$1$3").replace(MARKS, ""))
+        out.append(text.substring(at).replace(EMPHASIS, "$1$3").replace("`", ""))
         return out.toString()
     }
 
     private val LINK_OR_CODE = Regex("""(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)""")
     private val EMPHASIS = Regex("""(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])""")
-    private val MARKS = Regex("[*`]")
+    // Stars as a run (`**`) or a bullet, then as a pair around words; `5 * 60`, `*.log` stay (web/headline.ts).
+    private val STAR_RUNS = Regex("""(?m)(`[^`\n]*`|[ \t]\*{2,}(?=[ \t])|/\*{2,}(?=/)|(?<!\S)\*{2,}/(?=\*))|^[ \t]*(?:\*[ \t]*){3,}$|^[ \t]*\*[ \t]+|\*\*""")
+    private val STAR_PAIR = Regex("""(`[^`\n]*`)|(?<![A-Za-z0-9*]|[^*]/)\*(?=[^\s*),])([^*`\n]*(?:`[^`\n]*`[^*`\n]*)*)(?<=[^\s*/(,])\*(?![A-Za-z0-9*])""")
     private val LIST_MARK = Regex("""^\s*(?:>\s*|(?:#{1,6}|[-*+])(?:\s+|$)|-{3,}\s*$)*(?:\d{1,9}[.)]\s+)?""")
     private val LINE_MARK = Regex("""^\s*(?:>\s*|#{1,6}(?:\s+|$))*""")
 

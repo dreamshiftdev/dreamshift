@@ -306,30 +306,30 @@ const WHY: Record<string, string> = {
 };
 
 /** Text without Markdown marks: `_` only as emphasis, so `user_id` keeps it (`noMarks`, as the open card's folded line),
- *  and `#`/`>` only where they start a heading or a quote, so "#4512" and "a > b" keep theirs. A done or error text goes
- *  through it before its prefix, while its heading still starts the line. */
+ *  and `#`/`>` only where they start a heading or a quote, so "#4512" and "a > b" keep theirs. Each text goes
+ *  through it once, before its prefix: a second pass would read inline code (`__init__.py`) as marks. */
 const plain = (t: string) => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, ''))).join(' ');
 
 /** The text of a notification: the open question or the done summary, else why the task waits. */
 export function message(task: Task, events = getEvents(task.id)): { title: string; body: string } {
   const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || e.kind === 'done' || e.kind === 'error');
   let body = WHY[task.pending ?? ''] ?? 'Needs you';
-  if (task.pending === 'ask' && last?.kind === 'ask') body = last.approval && !last.answered && !last.closed ? `${last.approval.label ?? last.question} waits for your passkey` : last.question;
+  if (task.pending === 'ask' && last?.kind === 'ask') body = plain(last.approval && !last.answered && !last.closed ? `${last.approval.label ?? last.question} waits for your passkey` : last.question);
   else if (task.pending === 'done' && last?.kind === 'done') body = `Done: ${plain(last.summary)}`;
   else if (task.pending === 'error' && last?.kind === 'error') body = `Error: ${plain(last.text)}`;
   else if (task.asking && task.status === 'working') {
     // A card while the agent goes on working (a split proposal, a Mac command): its question.
     const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed && !isTakeover(e));
-    if (open?.kind === 'ask') body = open.question;
+    if (open?.kind === 'ask') body = plain(open.question);
   }
   // A decision stack that waits (stack.ts), with no question card in front of it: how many decisions wait.
   const openAsk = events.some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.hidden && !isTakeover(e));
   const stack = !openAsk ? events.findLast((e) => e.kind === 'stack' && !e.hidden && stackWaits(e)) : undefined;
   if (stack?.kind === 'stack') {
     const n = openCards(stack).length;
-    body = `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${stack.title}`;
+    body = `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${plain(stack.title)}`;
   }
-  body = plain(body).replace(/\s+/g, ' ').trim();
+  body = body.replace(/\s+/g, ' ').trim();
   return { title: task.title || 'Dreamshift', body: body.length > 240 ? `${clip(body, 239)}…` : body };
 }
 

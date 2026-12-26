@@ -4,14 +4,21 @@
 // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
 const LINK_OR_CODE = /(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 
-/** `text` without `*`, backticks and `_`/`__` emphasis, and a link as its text. An underscore inside a name
+// Stars are marks as a run (`**`, also one whose partner a cut took), as a bullet, or as a pair around words. A star with
+// spaces around it (`5 * 60`) or in a glob (`*.log`, `src/**/*.ts`) is text. Both skip code spans, which a pair may hold.
+const STAR_RUNS = /(`[^`\n]*`|[ \t]\*{2,}(?=[ \t])|\/\*{2,}(?=\/)|(?<!\S)\*{2,}\/(?=\*))|^[ \t]*(?:\*[ \t]*){3,}$|^[ \t]*\*[ \t]+|\*\*/gm;
+const STAR_PAIR = /(`[^`\n]*`)|(?<![A-Za-z0-9*]|[^*]\/)\*(?=[^\s*),])([^*`\n]*(?:`[^`\n]*`[^*`\n]*)*)(?<=[^\s*\/(,])\*(?![A-Za-z0-9*])/gu;
+
+/** `text` without emphasis stars, backticks and `_`/`__` emphasis, and a link as its text. An underscore inside a name
  *  (`parse_date`, `MAX_RETRIES`) is not a mark, as in Markdown itself, and stays. Inline code keeps every sign it
  *  holds, only its backticks go: `` `__init__.py` `` reads "__init__.py", `` `**kwargs` `` "**kwargs". */
 export function noMarks(text: string): string {
   return text
     .replace(LINK_OR_CODE, "$1$2")
+    .replace(STAR_RUNS, "$1")
+    .replace(STAR_PAIR, "$1$2")
     .split(/(`[^`\n]*`)/)
-    .map((part, i) => (i % 2 ? part.slice(1, -1) : part.replace(/(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])/gu, "$1$3").replace(/[*`]/g, "")))
+    .map((part, i) => (i % 2 ? part.slice(1, -1) : part.replace(/(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])/gu, "$1$3").replace(/`/g, "")))
     .join("");
 }
 

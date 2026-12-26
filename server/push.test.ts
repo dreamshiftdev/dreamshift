@@ -60,6 +60,11 @@ test('message: names, numbers and arrows keep their _, # and >; only Markdown ma
   assert.equal(ask.body, 'Rename user_id in MAX_RETRIES, as #4512 says (a > b)?');
   const done = message({ ...task, pending: 'done' } as never, [{ id: 'd', at: 1, kind: 'done', summary: '## _Shipped_ the `parse_date` fix\n> **Sign in** again' }] as never);
   assert.equal(done.body, 'Done: Shipped the parse_date fix Sign in again');
+  const stars = message({ ...task, pending: 'done' } as never, [{ id: 's', at: 1, kind: 'done', summary: '**Raised** it to 5 * 60 s:\n* deleted *.log and *.tmp' }] as never);
+  assert.equal(stars.body, 'Done: Raised it to 5 * 60 s: deleted *.log and *.tmp');
+  const code = 'Fixed `**kwargs` in `__init__.py`';
+  assert.equal(message({ ...task, pending: 'done' } as never, [{ id: 'c', at: 1, kind: 'done', summary: code }] as never).body, 'Done: Fixed **kwargs in __init__.py');
+  assert.equal(message({ ...task, pending: 'error' } as never, [{ id: 'c', at: 1, kind: 'error', text: code }] as never).body, 'Error: Fixed **kwargs in __init__.py');
 });
 
 test('devices: one entry per token, each person gets only theirs', () => {

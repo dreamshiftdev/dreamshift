@@ -211,6 +211,19 @@ class DockTest {
         assertEquals("Renamed user_id and logo.", Cards.firstSentence("Renamed [`user_id`](https://example.com/a) and ![logo](a.png). More."))
         assertEquals("Rust and **kwargs", Cards.noMarks("[Rust](https://w.org/Rust_(lang)) and [`**kwargs`](u)"))
         assertEquals("Check [draft\nSee the PR", Cards.noMarks("Check [draft\nSee [the PR](u)"))
+        // A star that is no emphasis stays (web/headline.test.ts).
+        assertEquals("Raised the timeout to 5 * 60 * 1000 ms.", Cards.firstSentence("Raised the timeout to 5 * 60 * 1000 ms. More."))
+        assertEquals("Deleted *.log and *.tmp, kept src/*.ts and lib/*.ts", Cards.noMarks("Deleted *.log and *.tmp, kept src/*.ts and lib/*.ts"))
+        assertEquals("src/**/*.ts and **/*.md, 2 ** 8", Cards.noMarks("src/**/*.ts and **/*.md, 2 ** 8"))
+        assertEquals("Both, one, a b c and a b c", Cards.noMarks("***Both***, *one*, **a *b* c** and *a **b** c*"))
+        assertEquals("see *args now and x too", Cards.noMarks("*see `*args` now* and **`x` too**"))
+        assertEquals("web/ changed, cut off", Cards.noMarks("**web/** changed, **cut off"))
+        assertEquals("Pick:\none\ntwo", Cards.noMarks("Pick:\n* one\n* two"))
+        assertEquals("\nFixed it.", Cards.noMarks("* * *\nFixed it."))
+        assertEquals("*.log,*.tmp and COUNT(*) + SUM(*)", Cards.noMarks("*.log,*.tmp and COUNT(*) + SUM(*)"))
+        assertEquals("iOS/Android and one/two", Cards.noMarks("**iOS**/**Android** and *one*/*two*"))
+        assertEquals("修复了登录问题", Cards.noMarks("修复了*登录*问题"))
+        assertEquals("See the docs and Note: read this", Cards.noMarks("*See the **docs*** and ***Note:** read this*"))
     }
 
     @Test fun firstSentence() {
