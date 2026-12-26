@@ -139,6 +139,20 @@ test("linkify: mixed-case schemes keep the whole URL and its original path", () 
   assert.deepEqual(linkify("<MAILTO:jane@example.com>"), [{ text: "jane@example.com", href: "MAILTO:jane@example.com" }]);
 });
 
+test("linkify: a bare www. address links with an https href (#8102)", () => {
+  assert.deepEqual(linkify("see www.example.com/careers today"), [
+    { text: "see " },
+    { text: "www.example.com/careers", href: "https://www.example.com/careers" },
+    { text: " today" },
+  ]);
+  assert.deepEqual(linkify("(see www.example.com/careers)."), [
+    { text: "(see " },
+    { text: "www.example.com/careers", href: "https://www.example.com/careers" },
+    { text: ")." },
+  ]);
+  assert.deepEqual(linkify("www. is not a link"), [{ text: "www. is not a link" }]);
+});
+
 test("linkify: brackets that belong to an address stay in it, the ones around it do not", () => {
   const links = (text: string) => linkify(text).filter((x) => x.href).map((x) => x.href);
   const wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)";
