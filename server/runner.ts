@@ -8079,7 +8079,8 @@ async function park(taskId: string, run: Run): Promise<void> {
   if (run.parked) return;
   run.parked = true;
   const t = getTask(taskId);
-  const pending = run.inbox.left();
+  const first = !run.engineAt && run.first ? (run.first.keep ?? [run.first]) : [];
+  const pending = [...first, ...run.inbox.left()];
   if (t) updateTask(taskId, { busy: true, queue: [...t.queue, ...pending.map((p) => ({ text: p.text, mode: run.mode, evIds: p.evIds }))] });
   run.inbox.settle();
   run.inbox.unread.clear();
