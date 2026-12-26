@@ -99,6 +99,15 @@ test("plain-text mail folds English business sign-offs: Thanks & Regards, Yours 
   assert.equal(trimText("Hi team,\n\nsee below.\n\nThanks and regards to everyone who helped\nJane Doe").rest, "");
 });
 
+test("plain-text mail folds 'Thanking you' and 'Thanks in advance'", () => {
+  for (const signoff of ["Thanking you,", "Thanking You", "Thanking you in advance,", "Thanking you in anticipation,", "Thanks in advance,"]) {
+    const t = `Hi team,\n\nPlease find the report attached.\n\n${signoff}\nJane Doe\nExample Corp`;
+    assert.equal(trimText(t).rest, "Jane Doe\nExample Corp", signoff);
+  }
+  // A sentence that thanks is no sign-off.
+  assert.equal(trimText("Hi team,\n\nsee below.\n\nThanking you for the quick help\nJane Doe").rest, "");
+});
+
 test("plain-text mail folds more sign-offs with the name on the same line", () => {
   for (const signoff of ["Warm regards, Jane", "Best wishes, Jane Doe", "All the best, Jane", "Sincerely, Jane Doe", "Mit freundlichen Grüßen, Jakob", "Mit freundlichen Gruessen Jakob Muster", "Schöne Grüße, Jakob"]) {
     const t = `Hi Max,\n\nsee below.\n\n${signoff}\nHead of Sales\nAcme Inc`;
