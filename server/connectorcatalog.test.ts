@@ -684,3 +684,19 @@ test('githubEntry keeps a long display name whole at 100 characters', () => {
   };
   assert.equal(githubEntry(item)?.displayName, 'd'.repeat(99));
 });
+
+test('catalogRows pre-sorts rows in popularity order for paging and search tie-breaks', () => {
+  const c = catalogRows({
+    kit: [],
+    registry: [
+      reg('com.example/z-tool', { title: 'zebra' }),
+      reg('com.example/a-tool-2', { title: 'Alpha' }),
+      reg('com.example/a-tool-1', { title: 'alpha' }),
+      reg('com.example/m-tool', { title: 'Middle' }),
+    ],
+  });
+  const want = ['com.example/a-tool-1', 'com.example/a-tool-2', 'com.example/m-tool', 'com.example/z-tool'];
+  assert.deepEqual(c.rows.map((r) => r.e.id), want);
+  assert.deepEqual(catalogPage(c, { source: 'registry' }, false).entries.map((e) => e.id), want);
+  assert.deepEqual(catalogPage(c, { q: 'tool' }, false).entries.map((e) => e.id), want);
+});

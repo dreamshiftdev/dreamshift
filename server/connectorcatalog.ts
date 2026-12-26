@@ -312,6 +312,7 @@ export function catalogRows({ kit, registry, mine = [], github = [], pop = null,
     rows[i].parts = parts;
     rows[i].e.popularity = parts.popularity;
   });
+  rows.sort(byPopularity);
   return { rows, find: (item) => byItem.get(item) };
 }
 
@@ -331,23 +332,27 @@ export function wanted(c: Catalog): { packages: string[]; repos: string[] } {
   return { packages: [...packages], repos: [...repos] };
 }
 
-const count = (rows: Row[], key: (r: Row) => string, keys: readonly string[] = []) => {
-  const out: Record<string, number> = Object.fromEntries(keys.map((k) => [k, 0]));
-  for (const r of rows) out[key(r)] = (out[key(r)] ?? 0) + 1;
-  return out;
-};
+const titleCollator = new Intl.Collator('en', { sensitivity: 'base' });
+const idCollator = new Intl.Collator();
 
 // Equal popularity (often the same domain's reach): the server that is used more first.
 const byPopularity = (a: Row, b: Row) =>
   b.e.popularity - a.e.popularity ||
   b.parts.usage - a.parts.usage ||
-  a.e.title.localeCompare(b.e.title, 'en', { sensitivity: 'base' }) ||
-  a.e.id.localeCompare(b.e.id);
+  titleCollator.compare(a.e.title, b.e.title) ||
+  idCollator.compare(a.e.id, b.e.id);
 
 /** The `n` most popular entries that can run here, in the catalog's default order without what is connected first:
  *  setups, team and GitHub entries (never registry-only ones, which the default list leaves out too). */
 export function topRows(c: Catalog, n: number): Row[] {
-  return c.rows.filter((r) => r.here && !r.outside).sort(byPopularity).slice(0, n);
+  if (n <= 0) return [];
+  const out: Row[] = [];
+  for (const r of c.rows) {
+    if (!r.here || r.outside) continue;
+    out.push(r);
+    if (out.length >= n) break;
+  }
+  return out;
 }
 
 /** One page of the catalog for a query. */
@@ -361,44 +366,54 @@ export function catalogPage(c: Catalog, query: CatalogQuery, indexing: boolean):
   const kindOk = (r: Row) => !kinds.length || kinds.includes(r.kind);
   const categoryOk = (r: Row) => !categories.length || categories.includes(r.category);
 
-  const scores = new Map<Row, number>();
-  const matching = q
-    ? c.rows.filter((r) => {
-        const s = score(r.fields, q);
-        if (s === null) return false;
-        scores.set(r, s);
-        return true;
-      })
-    : c.rows;
+  const sourceFacet: Record<string, number> = Object.fromEntries(SOURCES.map((k) => [k, 0]));
+  const kindFacet: Record<string, number> = {};
+  const categoryFacet: Record<string, number> = {};
+  const scoredHits: { r: Row; s: number }[] = [];
+  const connectedHits: Row[] = [];
+  const restHits: Row[] = [];
 
-  const facets = {
+  for (const r of c.rows) {
+    let s = 0;
+    if (q) {
+      const hit = score(r.fields, q);
+      if (hit === null) continue;
+      s = hit;
+    }
+    const sOk = sourceOk(r);
+    const kOk = kindOk(r);
+    const cOk = categoryOk(r);
     // The source facet counts every source (also registry-only ones left out by default), so the person sees them.
-    source: count(
-      matching.filter((r) => kindOk(r) && categoryOk(r)),
-      (r) => r.e.source,
-      SOURCES,
-    ),
-    kind: count(
-      matching.filter((r) => sourceOk(r) && categoryOk(r)),
-      (r) => r.kind,
-    ),
-    category: count(
-      matching.filter((r) => sourceOk(r) && kindOk(r)),
-      (r) => r.category,
-    ),
-  };
-  const hits = matching.filter((r) => sourceOk(r) && kindOk(r) && categoryOk(r));
-  hits.sort((a, b) =>
-    q
-      ? Number(a.outside) - Number(b.outside) || scores.get(a)! - scores.get(b)! || byPopularity(a, b)
-      : Number(b.e.connected.length > 0) - Number(a.e.connected.length > 0) || byPopularity(a, b),
-  );
+    if (kOk && cOk) sourceFacet[r.e.source] = (sourceFacet[r.e.source] ?? 0) + 1;
+    if (sOk && cOk) kindFacet[r.kind] = (kindFacet[r.kind] ?? 0) + 1;
+    if (sOk && kOk) categoryFacet[r.category] = (categoryFacet[r.category] ?? 0) + 1;
+    if (!sOk || !kOk || !cOk) continue;
+    if (q) scoredHits.push({ r, s });
+    else if (r.e.connected.length > 0) connectedHits.push(r);
+    else restHits.push(r);
+  }
+
   const offset = /^\d{1,7}$/.test(query.cursor ?? '') ? Number(query.cursor) : 0;
+  let total: number;
+  let entries: CatalogEntry[];
+  if (q) {
+    // c.rows is pre-sorted by byPopularity and Array.prototype.sort is stable, so ties keep popularity order.
+    scoredHits.sort((a, b) => Number(a.r.outside) - Number(b.r.outside) || a.s - b.s);
+    total = scoredHits.length;
+    entries = scoredHits.slice(offset, offset + PAGE_SIZE).map((h) => h.r.e);
+  } else {
+    total = connectedHits.length + restHits.length;
+    entries = [];
+    const end = Math.min(total, offset + PAGE_SIZE);
+    for (let i = offset; i < end; i++) {
+      entries.push((i < connectedHits.length ? connectedHits[i] : restHits[i - connectedHits.length]).e);
+    }
+  }
   return {
-    total: hits.length,
-    facets,
-    entries: hits.slice(offset, offset + PAGE_SIZE).map((r) => r.e),
-    next: offset + PAGE_SIZE < hits.length ? String(offset + PAGE_SIZE) : null,
+    total,
+    facets: { source: sourceFacet, kind: kindFacet, category: categoryFacet },
+    entries,
+    next: offset + PAGE_SIZE < total ? String(offset + PAGE_SIZE) : null,
     indexing,
   };
 }
