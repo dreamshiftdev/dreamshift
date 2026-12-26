@@ -163,6 +163,18 @@ const rpcError = (id, message, code = -32000) => ({ jsonrpc: '2.0', id: id ?? nu
 
 const meta = new Map()
 /**
+ * The scopes the authorize request asks for: the resource's own when it names them (else the sign-in server's), plus
+ * `offline_access` when the sign-in server offers it. A server that lists only `openid` on its resource, like Vercel,
+ * issues no refresh token unless `offline_access` is asked for, so the login stops renewing an hour after the sign-in
+ * (#8001).
+ */
+export function requestedScopes(resourceScopes, authScopes) {
+  if (!Array.isArray(resourceScopes)) return resourceScopes
+  const list = resourceScopes.filter((s) => typeof s === 'string' && s)
+  return Array.isArray(authScopes) && authScopes.includes('offline_access') && !list.includes('offline_access') ? [...list, 'offline_access'] : list
+}
+
+/**
  * Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback).
  * Kept for the life of the process, but only when every lookup got an answer: one that got none (no network, a
  * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time. While the resource's own lookup got
@@ -213,7 +225,7 @@ export async function authServer(serverUrl, f = fetch) {
     for (const at of metadataUrls(issuer)) {
       const j = await lookup(at)
       if (!j?.token_endpoint) continue
-      const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
+      const m = { ...j, scopes: requestedScopes(scopes ?? j.scopes_supported, j.scopes_supported), resource: resource ?? serverUrl }
       if (!unsure) meta.set(serverUrl, m)
       return m
     }
