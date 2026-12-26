@@ -94,7 +94,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.method === 'initialize') out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
   else if (m.method === 'session/new') {
-    fs.appendFileSync(L + '/sessions', JSON.stringify(m.params) + '\\n');
+    fs.appendFileSync(L + '/sessions', JSON.stringify({ ...m.params, taskEnv: process.env.TASKDESK_TASK || null }) + '\\n');
     const s = m.params.mcpServers.find((x) => x.name === 'taskdesk');
     const env = { ...process.env, ...Object.fromEntries(s.env.map((e) => [e.name, e.value])) };
     const b = spawn(s.command, s.args, { env, stdio: ['pipe', 'pipe', 'inherit'] });
@@ -225,10 +225,13 @@ test("an ACP agent on the computer runs there, with its Dreamshift tools through
     fs.readFileSync(path.join(log, "sessions"), "utf8").trim().split("\n")[0],
   ) as {
     cwd: string;
+    taskEnv: string | null;
     mcpServers: { name: string; command: string; args: string[]; env: { name: string; value: string }[] }[];
   };
   // The folder on the computer: the same path below its home (macCwd).
   assert.equal(sess.cwd, path.join(dir, "repo"));
+  // Without the tag, cleanup.ts on the Mac cannot find what this chat leaves running after it ends.
+  assert.equal(sess.taskEnv, t.id);
   const tk = sess.mcpServers.find((s) => s.name === "taskdesk")!;
   assert.equal(tk.command, process.execPath);
   assert.equal(
