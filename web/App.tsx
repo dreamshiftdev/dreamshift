@@ -7124,12 +7124,16 @@ export function App() {
         // The side chat in the side panel has the input (chatowner.ts): Esc acts on its own reply box.
         else if (sideOwns() && sideComposingRef.current && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
           return;
-        else if (sideOwns() && sideComposingRef.current)
+        else if (sideOwns() && sideComposingRef.current) {
+          e.preventDefault();
           setSideComposing(false);
+        }
         else if (composingNow() && !sideOwns() && !document.activeElement?.closest(".term") && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
           return; // the reply box's quote went; the box stays open (quote.ts)
-        else if (composingNow() && !sideOwns() && !document.activeElement?.closest(".term"))
+        else if (composingNow() && !sideOwns() && !document.activeElement?.closest(".term")) {
+          e.preventDefault();
           setComposing(false);
+        }
         else if (isTyping() && !document.activeElement?.closest(".term"))
           (document.activeElement as HTMLElement).blur();
         // An inbox conversation opened as a task (task list, Next task): Esc goes back to the Inbox, like its Inbox button
