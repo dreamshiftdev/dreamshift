@@ -26,6 +26,8 @@ paths:
   - "server/macchannel.ts"
   - "server/passkey.test.ts"
   - "web/Browser.tsx"
+  - "web/videoretry.ts"
+  - "web/videoretry.test.ts"
   - "server/phonelogin.test.ts"
 ---
 
@@ -40,6 +42,8 @@ A page's question that holds it (Chrome's "Leave site?" on unsaved changes, `ale
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `browser-host`, `computer-channel`, `website-logins`.
 
 CDP frames are NUL-delimited UTF-8. Decode per stream on both sides of the host connection, including bytes left after the handshake. Tests in `server/cdpmux.test.ts` use in-memory streams.
+
+Live video after a network drop (`startVideo` in `web/Browser.tsx`): the pictures show while the connection is `disconnected`; when it is `connected` again the video's next picture brings the video back (the element's `onPlaying` does not come a second time); after `failed`, or when a new start shows nothing within 30 s, it sends a new `rtc-start` after the waits of `web/mediaretry.ts`, only if the video showed before, and never after `stopVideo` (parked, Fit, `rtc-end`, socket closed). The rule is a pure helper, `web/videoretry.ts` (`videoStep` for what a state means, `videoRetry` for the timer, the 30 s limit and the count of starts; no React, DOM or WebRTC), tested with a fake clock in `web/videoretry.test.ts`; `Browser.tsx` only calls it. The iPhone and Android live views (`LiveVideo.swift`, `LiveVideo.kt`) keep the old behaviour: a dropped video stays on the pictures there.
 
 WebGL without a GPU: on a Linux host with no render node (`/dev/dri/renderD*`, Xvfb or headless) `ServerBrowser.args()` adds `--use-angle=swiftshader --enable-unsafe-swiftshader` (`webglArgs`, `hasGpu` in `browser.ts`, the same flags as `cfsolve.ts`), else `getContext('webgl')` is null and maps never render; a Mac or a Linux host with a GPU keeps hardware WebGL. Test in `server/browser.test.ts` (the flags only where there is no render node).
 
