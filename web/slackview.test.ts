@@ -258,3 +258,13 @@ test("compose: a vowel sign belongs to the name", async () => {
   assert.deepEqual(mentionQuery("hi @प्रि", 8), { start: 3, q: "प्रि" });
   assert.deepEqual(insertMention("hi @प्रिया ok", 3, 5, "प्रिया"), { text: "hi @प्रिया ok", caret: 11 });
 });
+
+test("fromSlackText: a reply given back in Slack's form reads as typed, and sends the same again", async () => {
+  const { fromSlackText, toSlackText } = await import("./slackview.ts");
+  const people = [{ id: "U1", name: "Ana" }, { id: "U2", name: "Ana", full: "Ana Berg" }, { id: "U3", name: "Ana" }];
+  const typed = "Sure @Ana, @Ana Berg & I take it. a < b > c, type &amp; @here";
+  const sent = toSlackText(typed, people);
+  assert.equal(fromSlackText(sent, people), typed);
+  assert.equal(toSlackText(fromSlackText(sent, people), people), sent);
+  assert.equal(fromSlackText("Hi <@U3>", people), "Hi <@U3>");
+});

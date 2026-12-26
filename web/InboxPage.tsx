@@ -70,7 +70,7 @@ import { CalendarPane, localZone } from "./InboxCalendar.tsx";
 import { dayOf, shiftDay } from "./inboxcalendar.ts";
 /** The Inbox page's width from which the calendar pane stands beside the list; narrower, it opens over the list. */
 const CAL_BESIDE = 900;
-import { emojify, mentionPool, toggleReaction, toSlackText, type Member } from "./slackview.ts";
+import { emojify, fromSlackText, mentionPool, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
@@ -1497,12 +1497,14 @@ export function InboxThreadPane(props: {
       live = false;
     };
   }, [id, brief?.updatedAt]);
+  // Slack: a send the service gives back is in Slack's form (toSlackText); the box shows it as typed.
+  const asTyped = (text: string) => (isSlack ? fromSlackText(text, mentionPool(slack, slackMembers.current)) : text);
   useEffect(() => {
-    setReply((current) => current.dirty ? current : { text: full?.draft?.text ?? "", dirty: false });
-  }, [full?.id, full?.draft?.text, full?.draft?.at]);
+    setReply((current) => current.dirty ? current : { text: asTyped(full?.draft?.text ?? ""), dirty: false });
+  }, [full?.id, full?.draft?.text, full?.draft?.at, isSlack, slack]);
   // After the effect above, so the text given back is the last word in this render.
   useEffect(() => {
-    if (!back || back.id !== id || (full?.id !== id && !error)) return;
+    if (!back || back.id !== id || (full?.id !== id && !error) || (isSlack && slackWait)) return;
     setBack(null);
     const snap = (back.snap ?? {}) as { compose?: Compose; text?: string; fwdText?: string; remind?: Remind | null; broadcast?: boolean };
     const b = back.body;
@@ -1510,11 +1512,11 @@ export function InboxThreadPane(props: {
     setCompose(c);
     // What the box holds now (text typed since, or a newer draft) stays under the text given back (givenBackText).
     if (c.mode === "forward") setFwdText(givenBackText(snap.fwdText ?? b.text ?? "", fwdText));
-    else editReply(givenBackText(snap.text ?? b.text ?? "", dirty ? draft : (full?.draft?.text ?? ""), b.text));
+    else editReply(givenBackText(snap.text ?? asTyped(b.text ?? ""), dirty ? draft : (full?.draft?.text ?? ""), b.text));
     setRemind(snap.remind ?? null);
     setBroadcast(!!snap.broadcast);
     window.setTimeout(() => box.current?.focus(), 0);
-  }, [back, id, full, error, dirty, draft, fwdText]);
+  }, [back, id, full, error, dirty, draft, fwdText, isSlack, slackWait]);
   // Opening marks it read.
   useEffect(() => {
     if (brief?.unread) void api.inboxEditThread(id, { unread: false }).catch(() => {});
