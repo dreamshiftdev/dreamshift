@@ -890,7 +890,9 @@ export function startChannels() {
       return;
     }
     // A scheduled run's own text stays in the task: a run reaches the chat only on purpose (POST /api/chat/send).
-    if (m.event.kind === 'assistant' && task.freshRun) return;
+    // Once the person wrote to the run (an answer to its card goes on in its session), its text is the answer to them.
+    const run = m.event.kind === 'assistant' ? task.freshRun : null;
+    if (run && !getEvents(task.id).some((e) => e.kind === 'user' && e.by === 'person' && !e.queued && e.at >= run.startedAt)) return;
     // Text right after an open question in the same turn ("Waiting for your pick.", or the question once more in
     // other words): the question is the message (whatsappNote: no text after ask_user).
     if (m.event.kind === 'assistant' && afterOpenAsk(getEvents(task.id), m.event.id)) return;

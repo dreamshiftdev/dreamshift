@@ -217,6 +217,21 @@ test('a scheduled run whose text stayed in the chat still sends its card with th
   }
 });
 
+test('a scheduled run stays silent until the person writes to it: then its text is their answer', async () => {
+  sent.length = 0;
+  store.updateTask(task.id, { freshRun: { jobId: 'j1', sessionId: null, lastUuid: null, startedAt: Date.now() } });
+  try {
+    store.addEvent(task.id, { kind: 'user', text: 'Wait', by: 'person', queued: true } as never);
+    store.addEvent(task.id, { kind: 'assistant', text: 'Nothing new in the calendar.' } as never);
+    store.addEvent(task.id, { kind: 'user', text: 'Yes, reply', by: 'person' } as never);
+    store.addEvent(task.id, { kind: 'assistant', text: 'Done: I told Bob 5 pm works.' } as never);
+    await until('the answer', () => sent.length > 2);
+    assert.deepEqual(sent.map((m) => m.parts.join('')), ['💻 In Dreamshift: Wait', '💻 In Dreamshift: Yes, reply', 'Done: I told Bob 5 pm works.']);
+  } finally {
+    store.updateTask(task.id, { freshRun: null });
+  }
+});
+
 test('repeatsAsk: the question or every choice in the text; the repeat hint in the person’s language', () => {
   const ev = { id: 'q', at: 1, kind: 'ask', question: 'Which routines should I set up?', options: [{ label: 'Morning briefing' }, { label: 'Mail follow-ups' }] } as Parameters<typeof ch.repeatsAsk>[0];
   assert.equal(ch.repeatsAsk(ev, '**Which routines should I set up?** Pick several.'), true);
