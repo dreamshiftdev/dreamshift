@@ -302,6 +302,29 @@ test('remove-person.sh: checks the id; a dry run changes nothing and says the ho
   assert.match(dry.stdout, /userdel -r td-nobody-here-x/);
 });
 
+// Bash reads [a-z] in the locale's order: in Turkish it leaves out "i", so "ali" was refused and install-server.sh skipped td-ali.
+// Where tr_TR.UTF-8 is not installed (CI), localedef builds it into a temporary folder (LOCPATH), without root.
+const refusesI = (env: NodeJS.ProcessEnv) => spawnSync('bash', ['-c', '[[ i =~ ^[a-z]$ ]]'], { env }).status === 1;
+function turkishEnv(): NodeJS.ProcessEnv | null {
+  const env = { ...process.env, LC_ALL: 'tr_TR.UTF-8', SKIP_SYSTEMD: '1' };
+  if (refusesI(env)) return env;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-locale-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  spawnSync('localedef', ['-i', 'tr_TR', '-f', 'UTF-8', path.join(dir, 'tr_TR.UTF-8')]);
+  const built = { ...env, LOCPATH: dir };
+  return refusesI(built) ? built : null;
+}
+const TURKISH = turkishEnv();
+test('server scripts: an id with an "i" is taken on a server set to Turkish', { skip: noJq || (!TURKISH && 'no Turkish locale here, and localedef cannot build one') }, () => {
+  const run = (script: string, ...args: string[]) => spawnSync('bash', [path.resolve(import.meta.dirname, '../scripts', script), ...args], { encoding: 'utf8', env: TURKISH! });
+  for (const script of ['add-person.sh', 'remove-person.sh']) {
+    const r = run(script, 'ali', '--dry-run');
+    assert.doesNotMatch(r.stdout + r.stderr, /lower-case letters/, script);
+    assert.match(run(script, 'ayşe', '--dry-run').stderr, /lower-case letters/, script);
+  }
+  assert.doesNotMatch(run('person-gateway.sh', 'td-ali').stdout, /Usage:/);
+});
+
 // add-person.sh needs root too; its dry run shows the fast path: the ACL and a bind instead of a restart, no engine.
 const ADD_SCRIPT = path.resolve(import.meta.dirname, '../scripts/add-person.sh');
 test('add-person.sh: grants the service the home by ACL and bind (no restart), installs no engine', { skip: noJq }, () => {

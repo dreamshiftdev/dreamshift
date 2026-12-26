@@ -431,7 +431,7 @@ test("TZ (#2864): the wrapper's valid_tz takes zone names only, never a path or 
   const src = fs.readFileSync(new URL('../deploy/taskdesk-as', import.meta.url), 'utf8');
   const fn = /^valid_tz\(\) \{.*\}$/m.exec(src)?.[0];
   assert.ok(fn, 'valid_tz not found');
-  const ok = (v: string) => spawnSync('/bin/bash', ['-c', `${fn}\nvalid_tz "$1"`, 'x', v]).status === 0;
+  const ok = (v: string) => spawnSync('/bin/bash', ['-c', `${fn}\nvalid_tz "$1"`, 'x', v], { env: { ...process.env, LC_ALL: 'C' } }).status === 0;
   for (const v of ['America/Los_Angeles', 'Europe/Berlin', 'UTC', 'Etc/GMT+5', 'America/Argentina/Buenos_Aires']) assert.equal(ok(v), true, v);
   for (const v of ['', ':/etc/shadow', '/etc/shadow', '../../etc/shadow', 'Europe/../x', 'Europe/Berlin ', 'a//b', 'x'.repeat(65), '$(id)']) assert.equal(ok(v), false, v);
   assert.match(src, /TZ\) valid_tz "\$v" \|\| die/);

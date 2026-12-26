@@ -13,6 +13,8 @@
 # 3. Gateway: taskdesk-gateway@<user> on (once the person has a gateway.json, from export-to), then its /health is
 #    checked.
 set -euo pipefail
+# [a-z] means ASCII a to z: in a Turkish locale it leaves out "i" ("ali" is no id), in others it takes "ş".
+export LC_ALL=C
 # TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
 if [ -f "$(dirname "$0")/envalias.sh" ]; then . "$(dirname "$0")/envalias.sh"; dreamshift_env_mirror; fi
 
