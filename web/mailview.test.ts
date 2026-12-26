@@ -278,6 +278,26 @@ test("linkify: an earlier @mention does not swallow a later web link or another 
   ]);
 });
 
+test("linkify: an earlier @mention does not swallow a later name that is not another mention", () => {
+  assert.deepEqual(linkify("Hi @Alice, please email Bob<mailto:bob@example.com>"), [
+    { text: "Hi @Alice, please email " },
+    { text: "Bob", href: "mailto:bob@example.com" },
+  ]);
+  assert.deepEqual(linkify("Ping @Alice about Bob Smith<mailto:bob@example.com>"), [
+    { text: "Ping @Alice about Bob " },
+    { text: "Smith", href: "mailto:bob@example.com" },
+  ]);
+  assert.deepEqual(linkify("Thanks @Alice. Bob<mailto:bob@example.com>"), [
+    { text: "Thanks @Alice. " },
+    { text: "Bob", href: "mailto:bob@example.com" },
+  ]);
+  assert.deepEqual(linkify("Hallo @Ludwig van Beethoven<mailto:l@example.com>"), [
+    { text: "Hallo " },
+    { text: "@" },
+    { text: "Ludwig van Beethoven", href: "mailto:l@example.com" },
+  ]);
+});
+
 test("formatAddr escapes backslashes so parseAddrs keeps the recipient list intact", () => {
   const header = [
     formatAddr({ name: "Foo, Bar \\", email: "a@example.com" }),

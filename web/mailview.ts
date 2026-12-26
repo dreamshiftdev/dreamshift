@@ -153,6 +153,16 @@ const WEB_URL = String.raw`https?:\/\/(?:[^${URL_BREAK}/?#]+[/?#](?:[^${URL_BREA
 // scripts stay out: Chinese or Hindi text may stand right before an address without a space.
 const MAIL_CHAR = String.raw`\w\p{Script=Latin}\u0300-\u036f\-`;
 
+// An Outlook @mention label before `<mailto:…>`: "@Jakob Hölterhoff". The words after the @ word must be name-like
+// (capitalised, or a lowercase name particle such as "van"), so an earlier "@Alice, please email Bob<mailto:…>"
+// falls back to the last word "Bob" instead of linking from Alice on.
+const MENTION_WORD = /^\p{Lu}[\p{L}\p{M}'’.-]*$/u;
+const MENTION_PARTICLE = /^(?:al|bin|bint|da|das|de|del|della|den|der|di|do|dos|du|el|ibn|la|las|le|les|lo|los|ten|ter|van|von|zu)$/;
+const isMentionLabel = (words: string[], at: number) => {
+  const parts = words.slice(at).map((w) => w.trim());
+  return /^@[\p{L}\p{N}_][\p{L}\p{N}\p{M}_'’-]*(?:\.[\p{L}\p{N}\p{M}_'’-]+)*$/u.test(parts[0] ?? "") && parts.slice(1).every((w) => MENTION_WORD.test(w) || MENTION_PARTICLE.test(w));
+};
+
 /** Plain text with its links: URLs and addresses become links, and Outlook's `Name<mailto:x>` / `text<https://…>`
  *  becomes the name (from a mention's @, else the last word) as the link, without the raw address. */
 export function linkify(text: string): Seg[] {
@@ -177,12 +187,12 @@ export function linkify(text: string): Seg[] {
     const i = m.index ?? 0;
     const before = src.slice(last, i);
     const line = before.slice(before.lastIndexOf("\n") + 1);
-    // A mailto mention: from its nearest "@" (up to 6 words back); else the last word.
+    // A mailto mention: from its nearest "@" (up to 6 words back) when the words to the link are name-like; else the last word.
     const words = line.match(/\S+\s*/g) ?? [];
     let k = words.length - 1;
     if (/^mailto:/i.test(m[1])) {
       for (let j = words.length - 1; j >= Math.max(0, words.length - 6); j--) {
-        if (words[j].startsWith("@")) {
+        if (words[j].startsWith("@") && isMentionLabel(words, j)) {
           k = j;
           break;
         }
