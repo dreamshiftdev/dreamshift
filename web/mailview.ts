@@ -166,10 +166,10 @@ export function linkify(text: string): Seg[] {
       const i = m.index ?? 0;
       if (i > last) out.push({ text: t.slice(last, i) });
       out.push(
-            m[1]
-                ? { text: m[1], href: /^www\./i.test(m[1]) ? `https://${m[1]}` : m[1] }
-        : { text: m[2], href: `mailto:${m[2]}` },
-    );
+        m[1]
+          ? { text: m[1], href: /^www\./i.test(m[1]) ? `https://${m[1]}` : m[1] }
+          : { text: m[2], href: `mailto:${m[2]}` },
+      );
       last = i + m[0].length;
     }
     if (last < t.length) out.push({ text: t.slice(last) });
