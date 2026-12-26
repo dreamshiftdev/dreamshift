@@ -751,6 +751,22 @@ test('pptx: the slide number, date and footer have no bullet', () => {
   assert.deepEqual([...html.matchAll(/<p style="[^"]*">([^<]*)<\/p>/g)].map((m) => m[1]), ['2', '24 Dec', 'Review']);
 });
 
+test('pptx: right-to-left text and tables start on the right, and English in them keeps its order', () => {
+  const p = (text: string, attrs = '', lang = 'ar-LB') => `<a:p><a:pPr${attrs}/><a:r><a:rPr lang="${lang}"/><a:t>${text}</a:t></a:r></a:p>`;
+  const box = (ph: string, body: string) => `<p:sp><p:nvSpPr><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody>${body}</p:txBody></p:sp>`;
+  const table = `<p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tblPr rtl="1"/><a:tr><a:tc><a:txBody>${p('خلية')}</a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:defaultTextStyle><a:lvl1pPr algn="r" rtl="1"/></p:defaultTextStyle></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${box('<p:ph idx="1"/>', p('قائمة', ' rtl="1"') + p('List')) + box('', p('نص') + p('C++ ', '', 'en-US') + p('Text', ' rtl="0"')) + table}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.deepEqual([...html.matchAll(/<table[^>]*>|<p style="font-size:[^;"]*;?([^"]*)">(.*?)<\/p>/g)].map((m) => m[2] ? `${m[2].replace('\u2002', ' ')} | ${m[1]}` : m[0]), [
+    '• قائمة | direction:rtl;text-align:left;padding-right:2cqw;text-indent:-1.6cqw', '• List | padding-left:2cqw;text-indent:-1.6cqw',
+    'نص | direction:rtl;text-align:right', '<bdi dir="ltr">C++</bdi>  | direction:rtl;text-align:right', 'Text | text-align:right',
+    '<table dir="rtl">', 'خلية | ',
+  ]);
+});
+
 test('docx: a viewer page that lays the document out in the page, from the libraries under the token', () => {
   const html = docxPage('r<x>.docx', '/preview/T/_dreamshift/', '');
   assert.ok(html.includes('src="/preview/T/_dreamshift/docx/dist/docx-preview.min.js"'));

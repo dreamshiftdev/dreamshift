@@ -869,10 +869,11 @@ function movedFormula(parts: (string | FormulaRef)[], down: number, right: numbe
   return out;
 }
 
+const isOn = (v: string | undefined) => v === '1' || v === 'true';
+
 function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: boolean, room: { left: number }): string {
   const rows = new Map<number, Map<number, Cell>>();
   const hidden: Hidden = { rows: new Set(), cols: new Set() };
-  const isOn = (v: string | undefined) => v === '1' || v === 'true';
   let nRows = 0;
   let nCols = 0;
   const data = find(t, 'sheetData');
@@ -1033,16 +1034,19 @@ const SLIDE_CSS = `body{background:#e9e9ee}.slides{padding:14px;display:flex;fle
 .slide .sh{position:absolute;display:flex;flex-direction:column;overflow:hidden}.slide .sh.ctr{justify-content:center}.slide .sh.b{justify-content:flex-end}.slide .sh.tbl{overflow:visible}
 .slide p{margin:0;line-height:1.15;white-space:pre-wrap;overflow-wrap:break-word}.slide .pic{position:absolute;background-size:100% 100%;background-repeat:no-repeat}
 .slide .sh.chart svg{width:100%;height:100%;display:block}.slide .sh.chart .empty{font-size:1.2cqw;color:#777;padding:1cqw}
-.slide table{border-collapse:collapse;width:100%;height:100%}.slide table.grid{table-layout:fixed}.slide td{border:1px solid #bbb;padding:.3cqw .6cqw;vertical-align:top}
+.slide table{border-collapse:collapse;width:100%;height:100%}.slide table.grid{table-layout:fixed}.slide td{border:1px solid #bbb;padding:.3cqw .6cqw;vertical-align:top;direction:ltr}
 .sw .num{position:absolute;right:8px;bottom:8px;font-size:11px;line-height:1;color:#fff;background:rgba(40,40,44,.78);border-radius:4px;padding:4px 7px;pointer-events:none}
 @media (prefers-color-scheme:dark){body{background:#111113}}`;
 
 const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.webp': 'image/webp' };
 
+const RTL_LANG = /^(?:ar|ckb|dv|fa|he|iw|ku|prs|ps|sd|syr|ug|ur|yi)\b/i;
+const RTL_LETTER = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
 type ShapeBox = Box & { rotation: number };
-type Ph = { box?: ShapeBox; size?: number; anchor?: string; algn?: string; color?: string };
+type Ph = { box?: ShapeBox; size?: number; anchor?: string; algn?: string; rtl?: string; color?: string };
 
 function xfrmOf(n: XmlNode | undefined): ShapeBox | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
@@ -1218,8 +1222,11 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   };
   const defColor = (kind: string): string | undefined =>
     color(child(child(child(masterStyles, kind === 'title' ? 'titleStyle' : 'bodyStyle'), 'lvl1pPr'), 'defRPr'));
-  const defAlgn = (kind: string, lvl: number): string | undefined =>
-    child(child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn;
+  // Alignment and direction of a paragraph that has none of its own, as in PowerPoint: titles and lists take them from the
+  // master, table cells from its `otherStyle`, text boxes from the presentation.
+  const textBoxStyle = find(load('ppt/presentation.xml').tree, 'defaultTextStyle');
+  const defPara = (kind: string, lvl: number) =>
+    child(kind === 'other' ? textBoxStyle : child(masterStyles, kind === 'cell' ? 'otherStyle' : `${kind}Style`), `lvl${lvl + 1}pPr`)?.attrs;
   const phs = (tree: XmlNode | undefined) => {
     const byIdx = new Map<string, Ph>();
     const byType = new Map<string, Ph>();
@@ -1229,8 +1236,9 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
       const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor };
       const s = find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr')?.attrs.sz;
       if (s) info.size = Number(s);
-      const al = find(find(child(sp, 'txBody'), 'lstStyle'), 'lvl1pPr')?.attrs.algn;
-      if (al) info.algn = al;
+      const lvl1 = find(find(child(sp, 'txBody'), 'lstStyle'), 'lvl1pPr')?.attrs;
+      if (lvl1?.algn) info.algn = lvl1.algn;
+      if (lvl1?.rtl) info.rtl = lvl1.rtl;
       const c = color(find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr'));
       if (c) info.color = c;
       if (ph.attrs.idx) byIdx.set(ph.attrs.idx, info);
@@ -1243,15 +1251,15 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   const lookup = (ph: XmlNode): Ph => {
     const type = ph.attrs.type ?? 'body';
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
-    const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'color') =>
+    const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'rtl' | 'color') =>
       (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx)?.[k] : undefined) ?? lay.byType.get(type)?.[k] ?? lay.byType.get(alt)?.[k] ?? mas.byType.get(type)?.[k] ?? mas.byType.get(alt)?.[k];
-    return { box: pick('box') as ShapeBox | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
+    return { box: pick('box') as ShapeBox | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, rtl: pick('rtl') as string | undefined, color: pick('color') as string | undefined };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
   const rotationCss = (box: ShapeBox) => box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
 
-  const paras = (body: XmlNode | undefined, kind: string, phSize: number | undefined, bullets: boolean, phAlgn?: string): string => {
+  const paras = (body: XmlNode | undefined, kind: string, phSize: number | undefined, bullets: boolean, ph: Ph = {}): string => {
     if (!body) return '';
     let h = '';
     const listSize = find(child(body, 'lstStyle'), 'defRPr')?.attrs.sz;
@@ -1260,7 +1268,9 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     for (const p of kids(body, 'p')) {
       const pPr = child(p, 'pPr');
       const lvl = Math.min(8, Math.max(0, Math.floor(Number(pPr?.attrs.lvl)) || 0)); // PowerPoint has nine levels
-      const algn = pPr?.attrs.algn ?? find(child(body, 'lstStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn ?? phAlgn ?? (kind === 'other' ? undefined : defAlgn(kind, lvl));
+      const set = (k: 'algn' | 'rtl') => pPr?.attrs[k] ?? find(child(body, 'lstStyle'), `lvl${lvl + 1}pPr`)?.attrs[k] ?? ph[k] ?? defPara(kind, lvl)?.[k];
+      const algn = set('algn');
+      const rtl = isOn(set('rtl'));
       const base = Number(listSize ?? phSize ?? defSize(kind, lvl) ?? 1800);
       let inner = '';
       let first: number | undefined;
@@ -1283,8 +1293,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const c = color(rPr);
         if (c) css.push(`color:${c}`);
         const text = esc(child(r, 't')?.text ?? '');
-        inner += css.length ? `<span style="${esc(css.join(';'))}">${text}</span>` : text;
+        const styled = (t: string) => (css.length ? `<span style="${esc(css.join(';'))}">${t}</span>` : t);
+        // In right-to-left text PowerPoint keeps English in its own order: "C++", "Launch in January."
+        const english = rtl && !RTL_LANG.test(rPr?.attrs.lang ?? '') && !RTL_LETTER.test(text);
+        inner += english ? text.replace(/\S(?:.*\S)?/s, (t) => `<bdi dir="ltr">${styled(t)}</bdi>`) : styled(text);
       }
+      inner = inner.replace(/<\/bdi>(\s*)<bdi dir="ltr">/g, '$1'); // English in several styles is still one piece
       const auto = child(pPr, 'buAutoNum');
       let bu = child(pPr, 'buChar')?.attrs.char;
       // PowerPoint writes a Wingdings bullet as the letter under it ("ü" is a check mark), LibreOffice as Word does.
@@ -1306,7 +1320,8 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
       }
       const hasBullet = inner.trim() && (bu || (bullets && !child(pPr, 'buNone') && kind !== 'title'));
       const end = child(p, 'endParaRPr')?.attrs.sz;
-      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
+      // Left and right are the slide's sides in right-to-left text too, and left is the default there as well.
+      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, rtl ? 'direction:rtl' : '', algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn?.startsWith('just') ? 'text-align:justify' : rtl ? 'text-align:left' : '', lvl || hasBullet ? `padding-${rtl ? 'right' : 'left'}:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
       h += `<p style="${esc(style)}">${hasBullet ? `${esc(bu ?? '•')} ` : ''}${inner || '&#8203;'}</p>`;
     }
     return h;
@@ -1330,9 +1345,10 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const styleFill = fillRef && Number(fillRef.attrs.idx) % 1000 ? color({ name: 'solidFill', attrs: {}, text: '', children: fillRef.children }) : undefined;
         const fill = color(spPr) ?? styleFill;
         if (!box || (!body && !fill)) continue;
-        const kind = ph ? (/title/i.test(ph.attrs.type ?? '') ? 'title' : 'body') : 'other';
+        // The slide number, date and footer are placeholders, but have no bullets and take the defaults of a text box.
+        const kind = !ph || /^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? '') ? 'other' : /title/i.test(ph.attrs.type ?? '') ? 'title' : 'body';
         const anchor = find(body, 'bodyPr')?.attrs.anchor ?? info.anchor ?? (kind === 'title' ? 'ctr' : 't');
-        const text = paras(body, kind, info.size, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), info.algn);
+        const text = paras(body, kind, info.size, kind === 'body', info);
         // A shape's own text colour from its style (e.g. white on a filled shape).
         const fontRef = child(child(n, 'style'), 'fontRef');
         const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
@@ -1377,7 +1393,9 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const cols = share(kids(child(tbl, 'tblGrid'), 'gridCol'), 'w');
         const trs = kids(tbl, 'tr');
         const heights = share(trs, 'h');
-        let t = cols.some(Boolean) ? `<table class="grid"><colgroup>${cols.map((w) => (w ? `<col style="width:${w}">` : '<col>')).join('')}</colgroup>` : '<table>';
+        // Only the order of the columns: each cell's text has a direction of its own.
+        const dir = isOn(child(tbl, 'tblPr')?.attrs.rtl) ? ' dir="rtl"' : '';
+        let t = cols.some(Boolean) ? `<table class="grid"${dir}><colgroup>${cols.map((w) => (w ? `<col style="width:${w}">` : '<col>')).join('')}</colgroup>` : `<table${dir}>`;
         for (const [i, tr] of trs.entries()) {
           t += heights[i] ? `<tr style="height:${heights[i]}">` : '<tr>';
           for (const tc of kids(tr, 'tc')) {
@@ -1385,7 +1403,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
             const n = (v: string | undefined) => Math.min(100, Math.max(1, Math.floor(Number(v)) || 1));
             const span = `${tc.attrs.gridSpan ? ` colspan="${n(tc.attrs.gridSpan)}"` : ''}${tc.attrs.rowSpan ? ` rowspan="${n(tc.attrs.rowSpan)}"` : ''}`;
             const bg = color(child(tc, 'tcPr'));
-            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), 'other', 1400, false)}</td>`;
+            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), 'cell', 1400, false)}</td>`;
           }
           t += '</tr>';
         }
