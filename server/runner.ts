@@ -3511,6 +3511,8 @@ function codexEnv(useServiceKey: boolean, task: Task) {
   delete env.TASKDESK_MCP_TOKEN;
   // A single-user service can use its own OpenAI key if no provider key is set.
   if (useServiceKey && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+  // On a Mac, cleanup.ts finds a chat's leftover processes by this tag (an incognito box has its own lifetime).
+  if (!task.incognito) env.TASKDESK_TASK = task.id;
   return env;
 }
 
@@ -3757,8 +3759,9 @@ async function codexAwayFor(task: Task, op: string): Promise<CodexAway | null> {
       place, cwd, node: info.node ?? 'node', token: turn.token, close: turn.close,
       url: (n) => (n ? `${base}/${encodeURIComponent(n)}` : base),
       spawn: (argv, env, label, mcp) => {
-        if (!mcp) return spawnOnMac(person, { argv: ['codex', ...argv], cwd, env, taskId: task.id, label, kind: 'agent' });
-        const child = spawnOnMac(person, { script: `IFS= read -r TASKDESK_MCP_TOKEN; export TASKDESK_MCP_TOKEN; ${find}exec "$c" ${argv.map(sq).join(' ')}`, argv: [], cwd, env, taskId: task.id, label, kind: 'agent' });
+        const tagged = { ...env, TASKDESK_TASK: task.id };
+        if (!mcp) return spawnOnMac(person, { argv: ['codex', ...argv], cwd, env: tagged, taskId: task.id, label, kind: 'agent' });
+        const child = spawnOnMac(person, { script: `IFS= read -r TASKDESK_MCP_TOKEN; export TASKDESK_MCP_TOKEN; ${find}exec "$c" ${argv.map(sq).join(' ')}`, argv: [], cwd, env: tagged, taskId: task.id, label, kind: 'agent' });
         child.stdin.write(`${turn.token}\n`);
         return child;
       },
@@ -4886,7 +4889,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
     const sharedFrom = !secrets ? sharedLinux(provider, owner.id) : undefined;
     // The person's zone as TZ (#2864); runas.ts drops it for an older wrapper.
     // A turn's shell takes heavy-job slots through BASH_ENV (heavyEngineEnv; runas.ts drops it for an older wrapper).
-    const extra = { env: { ...sessionZoneEnv(task), ...(run ? heavyEngineEnv(task.id) : {}) }, ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
+    const extra = { env: { ...sessionZoneEnv(task), TASKDESK_TASK: task.id, ...(run ? heavyEngineEnv(task.id) : {}) }, ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
     if (run && engineRelayOn()) {
       const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
       run.relay = rc;
@@ -4898,7 +4901,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
   // The provider's own Gemini API key, when it keeps one (agentKeyEnv), plus per-account HOME/GEMINI_HOME and forced file token storage.
-  const env = { ...Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...agyAccountEnv(accountOf(provider)), ...(run ? heavyEngineEnv(task.id) : {}), ...(agentKeyEnv(provider, task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
+  const env = { ...Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), TASKDESK_TASK: task.id, ...agyAccountEnv(accountOf(provider)), ...(run ? heavyEngineEnv(task.id) : {}), ...(agentKeyEnv(provider, task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
@@ -4932,7 +4935,7 @@ function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
       const env = agentKeyEnv(provider, task.owner ?? null);
       const sharedFrom = !env && task.owner && isMultiplayer() ? sharedLinux(provider, task.owner) : undefined;
       const relay = !!run && engineRelayOn() && wrapperHasAcpRelay();
-      const child = acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, zone: { ...sessionZoneEnv(task), ...(run ? heavyEngineEnv(task.id) : {}) }, ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}), ...(sharedFrom ? { sharedFrom } : {}), ...(relay ? { relay } : {}) });
+      const child = acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, zone: { ...sessionZoneEnv(task), TASKDESK_TASK: task.id, ...(run ? heavyEngineEnv(task.id) : {}) }, ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}), ...(sharedFrom ? { sharedFrom } : {}), ...(relay ? { relay } : {}) });
       if (relay && run) run.relay = child as unknown as RelayChild;
       return child;
     },
@@ -4984,7 +4987,7 @@ async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider
     close: turn.close,
     node: info.node ?? 'node',
     url: (n?: string) => (n ? `${base}/${encodeURIComponent(n)}` : base),
-    spawn: () => spawnOnMac(person, { argv: [cmd.bin, ...cmd.args], cwd, env: cmd.env, taskId: task.id, label: `${flavor.name} session`, kind: 'agent' }) as unknown as AcpProc,
+    spawn: () => spawnOnMac(person, { argv: [cmd.bin, ...cmd.args], cwd, env: { ...cmd.env, TASKDESK_TASK: task.id }, taskId: task.id, label: `${flavor.name} session`, kind: 'agent' }) as unknown as AcpProc,
   };
 }
 

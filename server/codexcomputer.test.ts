@@ -93,7 +93,7 @@ const readline = require('node:readline');
 const { spawn } = require('node:child_process');
 const L = ${JSON.stringify(log)};
 const a = process.argv.slice(2);
-fs.appendFileSync(L + '/codex', JSON.stringify({ argv: a, cwd: process.cwd(), token: process.env.TASKDESK_MCP_TOKEN || null }) + '\\n');
+fs.appendFileSync(L + '/codex', JSON.stringify({ argv: a, cwd: process.cwd(), token: process.env.TASKDESK_MCP_TOKEN || null, task: process.env.TASKDESK_TASK || null }) + '\\n');
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 if (a[0] !== 'exec') {
   readline.createInterface({ input: process.stdin }).on('line', (line) => { const m = JSON.parse(line); if (m.id !== undefined) out({ id: m.id, error: { code: -1, message: 'fake' } }); });
@@ -206,9 +206,11 @@ test("Codex on the computer runs there, its token on stdin only, its Dreamshift 
   );
   assert.ok(store.getEvents(t.id).some((e) => e.kind === "assistant" && e.text.includes("with 2 tools.")));
   assert.equal(store.getTask(t.id)?.sessionId, "thread-computer");
-  const exec = fs.readFileSync(path.join(log, "codex"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { argv: string[]; cwd: string; token: string | null }).find((r) => r.argv[0] === "exec")!;
+  const exec = fs.readFileSync(path.join(log, "codex"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { argv: string[]; cwd: string; token: string | null; task: string | null }).find((r) => r.argv[0] === "exec")!;
   // A per-turn token reached its env through stdin: never the task's own token, never in its argv or in the prompt.
   assert.ok(exec.token && exec.token !== issuedMcpToken(t.id));
+  // Without the tag, cleanup.ts on the Mac cannot find what this chat leaves running after it ends.
+  assert.equal(exec.task, t.id);
   assert.ok(!exec.argv.join(" ").includes(exec.token));
   assert.ok(!fs.readFileSync(path.join(log, "prompt"), "utf8").includes(exec.token));
   // The server folder below the person's home is the same path below the computer's home (macplace.ts macCwd).
