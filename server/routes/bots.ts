@@ -12,6 +12,8 @@ import { readChat } from '../chatlog.ts';
 import { inBotTeam } from '../../web/view.ts';
 import { costOf, loadLedgerRows, paidOf, warmLedger } from '../usagelog.ts';
 import { botsShown } from '../settings.ts';
+import { everyoneQuery } from '../botscope.ts';
+
 import { autoOf, readInbox } from '../inbox.ts';
 import { managerStats } from '../inboxmanager.ts';
 import { assistantStats, familyOf, monthStart, paidSpentOf, shippedOf, spentOf, statsOf, subLedgerOf, subscriptionPctFrom, sumsByTask, weekStart, type BotStats } from '../bots.ts';
@@ -43,7 +45,9 @@ export function register(router: Router) {
       firstRead = undefined;
     });
     await firstRead;
-    const everyone = isAdmin(ctx) && url.searchParams.get('all') === '1';
+    const scope = everyoneQuery(ctx, url.searchParams.get('all'), isAdmin(ctx));
+    if (scope === 'refuse') return json(res, 403, { error: 'Only a person can list every person’s Bots.' });
+    const everyone = scope === 'all';
     const botIds = visibleBotIds(ctx.person, everyone);
     await ensureShipped(botIds, Date.now());
     // Built again only when a task changed (store.ts tasksVersion) or after CACHED_BODY_MS (15 s: the spend, chat and
