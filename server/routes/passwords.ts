@@ -294,12 +294,19 @@ export function register(router: Router) {
           changed(p);
           return json(res, 200, { item: { id: it.id, title: it.title } });
         }
-        case 'delete-item':
-          return json(res, 200, { ok: deleteItem(p, body.slug, body.id, body.archive !== false) });
-        case 'restore-item':
-          return json(res, 200, { ok: restoreItem(p, body.slug, body.id) });
+        case 'delete-item': {
+          const ok = deleteItem(p, body.slug, body.id, body.archive !== false);
+          if (ok) changed(p);
+          return json(res, 200, { ok });
+        }
+        case 'restore-item': {
+          const ok = restoreItem(p, body.slug, body.id);
+          if (ok) changed(p);
+          return json(res, 200, { ok });
+        }
         case 'move': {
           const it = moveItem(p, body.slug, body.id, body.to);
+          changed(p);
           return json(res, 200, { item: { id: it.id, title: it.title } });
         }
         case 'move-many': {
@@ -363,6 +370,7 @@ export function register(router: Router) {
         }
         case 'stop-sync':
           stopSync(p, body.slug);
+          changed(p);
           return json(res, 200, { ok: true });
         case 'generate':
           return json(res, 200, { password: generatePassword(typeof body.length === 'number' ? body.length : 24, body.symbols !== false) });
