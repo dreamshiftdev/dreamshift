@@ -442,10 +442,13 @@ export function shareUpstreamError(port: number, err: unknown): { status: number
 /**
  * How the proxies reach the shared port: 127.0.0.1 first and `::1` when that refuses, since some local servers (Vite,
  * recent Node) listen only on `::1`. The address list is fixed here, never resolved through DNS or /etc/hosts.
+ * Node would also give up on 127.0.0.1 after 250 ms, which a busy moment of this process is enough for: a refusal comes
+ * at once here, so nothing else needs to end the first try.
  */
-const LOOPBACK: Pick<net.TcpNetConnectOpts, 'host' | 'lookup' | 'autoSelectFamily'> = {
+const LOOPBACK: Pick<net.TcpNetConnectOpts, 'host' | 'lookup' | 'autoSelectFamily' | 'autoSelectFamilyAttemptTimeout'> = {
   host: 'localhost',
   autoSelectFamily: true,
+  autoSelectFamilyAttemptTimeout: 30_000,
   lookup: (_host, _opts, cb) => cb(null, [{ address: '127.0.0.1', family: 4 }, { address: '::1', family: 6 }]),
 };
 

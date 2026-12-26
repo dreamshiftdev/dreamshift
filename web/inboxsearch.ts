@@ -177,7 +177,8 @@ export function searchThreads<T extends InboxThread>(threads: T[], q: string | I
 }
 
 /** The words a row marks: every plain word and phrase, and the values of from:, to: and subject:. */
-export const marksOf = (s: InboxSearch) => [...new Set([...s.terms, ...s.from, ...s.to, ...s.subject].filter((v) => v && v !== "me"))];
+export const marksOf = (s: InboxSearch) =>
+  [...new Set([...s.terms, ...[...s.from, ...s.to].filter((v) => v !== "me"), ...s.subject].filter(Boolean))];
 
 /** `text` in parts, the found words marked (`hit`), matched without case and accents. Pure. */
 export const highlight = (text: string, words: string[]) => hitParts(text, words);
@@ -221,12 +222,13 @@ export function gmailQuery(q: string): string {
     .trim();
 }
 
-/** The query Slack's search gets: the plain words, phrases and -words only (Slack's from: wants a member id, and the
- *  Inbox's other operators mean nothing there). Empty: Slack is not asked. Pure. */
-export function slackQuery(q: string): string {
-  return tokens(q)
+/** The query Slack's search gets: words, phrases and the attachment filter (`has:file` in Slack).
+ *  Empty: Slack is not asked. Pure. */
+export function slackQuery(q: string | InboxSearch): string {
+  const s = typeof q === "string" ? parseSearch(q) : q;
+  const parts = s.tokens
     .filter((t) => !t.key && t.value.trim())
-    .map((t) => (t.raw.includes('"') ? `${t.neg ? "-" : ""}"${t.value.replace(/"/g, "")}"` : t.raw))
-    .join(" ")
-    .trim();
+    .map((t) => (t.raw.includes('"') ? `${t.neg ? "-" : ""}"${t.value.replace(/"/g, "")}"` : t.raw));
+  if (s.attachment !== undefined) parts.push(s.attachment ? "has:file" : "-has:file");
+  return parts.join(" ").trim();
 }

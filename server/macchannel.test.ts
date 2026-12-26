@@ -445,6 +445,30 @@ test('a handover or archive drops a command queued for the away Mac: it never ru
   assert.equal(runsOf(ask.id).length, 0);
 });
 
+test('reconnecting reads the card index, not open chats that left memory, and skips hidden queued cards', async () => {
+  const idle = store.createTask({ prompt: 'idle chat', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+  store.addEvent(idle.id, { kind: 'assistant', text: 'x'.repeat(10_000) });
+  const hiddenAsk = store.addEvent(idle.id, {
+    kind: 'ask', question: 'Rewound card', options: [], links: [],
+    commands: [{ label: 'Command', command: 'echo should-not-run', where: 'mac' }],
+  });
+  store.patchEvent(idle.id, hiddenAsk.id, { mac: { 0: { state: 'queued', by: 'Ann' } }, hidden: 'rewound' });
+  agent.stopMacAgent();
+  await until('offline', () => !mc.macConnected('ann'));
+  const ask = card('echo reconnect-check');
+  assert.equal(mc.approveCardCommand(task.id, ask.id, 0, 'Ann'), 'queued');
+  store.sweepEvents(0);
+  assert.equal(store.eventsLoaded(idle.id), false);
+  try {
+    agent.startMacAgent();
+    await until('queued run finishes', () => runsOf(ask.id).length === 1);
+    assert.equal(store.eventsLoaded(idle.id), false, 'idle chat stays out of memory across reconnect');
+    assert.equal(store.getEvents(idle.id).filter((e) => e.kind === 'command' && e.askId === hiddenAsk.id).length, 0);
+  } finally {
+    store.deleteTask(idle.id);
+  }
+});
+
 test('the server itself, another person’s Mac and an unknown device are refused', async () => {
   for (const [ip, who] of [
     ['100.64.0.202', 'ann@taskdesk.invalid'],

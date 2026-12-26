@@ -512,9 +512,13 @@ export function localLanguage(m: SpeechModel, lang: string, p: Pick<SpeechPrefs,
 export function finishText(raw: string, p: SpeechPrefs, language: string): string {
   let text = raw.replace(/\s+/g, ' ').trim();
   if (HALLUCINATIONS.test(text)) return '';
-  const all = allWords(p);
-  text = makeSpeechTextCorrector(all.map((w) => w.term), all)(text);
-  if (p.removeFillers) text = removeSpeechFillerWords(text, language === 'auto' ? (guessLanguage(text) ?? undefined) : language);
+  // Built-in names match only their spellings and aliases: fuzzy matching turns everyday phrases ("test does", "task takes") into "Taskdesk".
+  text = makeSpeechTextCorrector(p.words.map((w) => w.term), allWords(p))(text);
+  if (p.removeFillers) {
+    // Same guard as heardLanguage (#5726): guessLanguage knows only German and English and misreads words like Portuguese "a" as English.
+    const lang = language !== 'auto' ? language : p.languages.length === 1 ? p.languages[0] : p.languages.every((l) => /^(de|en)(-|$)/i.test(l)) ? (guessLanguage(text) ?? undefined) : undefined;
+    text = removeSpeechFillerWords(text, lang);
+  }
   return spokenMarks(text);
 }
 

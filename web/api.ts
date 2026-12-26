@@ -1115,8 +1115,9 @@ const rawApi = {
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
   setModel: (id: string, provider: string, model: string) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
-  /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once. */
-  openSideChat: (id: string, p: { title?: string; brief?: string } = {}) => call<{ ok: boolean; newTaskId: string; task: Task }>('POST', `/api/tasks/${id}/side`, p),
+  /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once.
+   *  In a teammate's chat the request is held until the owner allows it (server/teammatemsg.ts): `text` says so. */
+  openSideChat: (id: string, p: { title?: string; brief?: string } = {}) => call<{ ok: boolean; newTaskId: string; task: Task } | { ok: boolean; held: true; card: string; text: string }>('POST', `/api/tasks/${id}/side`, p),
   /** Read (default) or marked unread for the person (web/unread.ts). */
   setSeen: (id: string, unread = false) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/seen`, { unread }),
   /** A card's tickbox (a blocked-site card's Report to Dreamshift): the person's own click. */

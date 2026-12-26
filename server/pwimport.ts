@@ -55,6 +55,12 @@ const MAX_ZIP_BYTES = 50 * 1024 * 1024;
 /** Rows of a CSV text: quoted fields, "" inside quotes, CR/LF or LF line ends, newlines inside quotes, BOM stripped. */
 export function parseCsv(text: string): string[][] {
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  // Excel on European Windows re-saves CSVs with `;` (and optionally a `sep=;` header line).
+  const directive = /^sep=([,;\t|])(?:\r\n?|\n)/i.exec(text);
+  if (directive) text = text.slice(directive[0].length);
+  const head = (text.match(/^[^\r\n]*\S[^\r\n]*/m)?.[0] ?? '').replace(/"(?:[^"]|"")*"/g, '');
+  const [best, parts] = [',', ';', '\t'].map((s) => [s, head.split(s).length] as const).sort((a, b) => b[1] - a[1])[0];
+  const sep = directive?.[1] ?? (parts > 1 ? best : ',');
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -71,7 +77,7 @@ export function parseCsv(text: string): string[][] {
       field += c; i++; continue;
     }
     if (c === '"' && field === '') { quoted = true; i++; continue; }
-    if (c === ',') { row.push(field); field = ''; i++; continue; }
+    if (c === sep) { row.push(field); field = ''; i++; continue; }
     if (c === '\r' || c === '\n') {
       row.push(field); rows.push(row); row = []; field = '';
       i += c === '\r' && text[i + 1] === '\n' ? 2 : 1;

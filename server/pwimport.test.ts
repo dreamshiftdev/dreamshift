@@ -673,3 +673,11 @@ test('parseXml: close tags with no open element of that name stay linear', () =>
   const stray = parseXml('<r><x></q>a</x><x>b</x></r>');
   assert.deepEqual(stray.kids[0]!.kids.map((c) => c.text), ['a', 'b']);
 });
+
+test('CSV: semicolon-separated exports and Excel sep= lines import cleanly', () => {
+  const semi = parseImport('Chrome Passwords.csv', Buffer.from('name;url;username;password\nBank;https://bank.example;alice;pw123\n'));
+  assert.equal(semi.format, 'chrome-csv');
+  assert.deepEqual(semi.items.map((i) => [i.title, i.username, i.password]), [['Bank', 'alice', 'pw123']]);
+  const withDir = parseImport('Export.csv', Buffer.from('sep=;\r\nname;url;username;password\r\nMail;https://mail.example;bob;pw456\r\n'));
+  assert.deepEqual(withDir.items.map((i) => [i.title, i.username, i.password]), [['Mail', 'bob', 'pw456']]);
+});

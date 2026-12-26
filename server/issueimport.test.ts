@@ -101,6 +101,24 @@ test('Linear again: an issue deleted or archived there is asked with the archive
   mock.restoreAll();
 });
 
+test("Linear: an issue marked as a duplicate there is not added, and one already here becomes won't do", async () => {
+  mock.restoreAll();
+  const one = (n: number, type: string) => ({ ...node(n), id: `d-${n}`, identifier: `DUP-${n}`, team: { key: 'DUP', name: 'Duplicate team' }, state: { name: type, type } });
+  let there = [one(1, 'started'), one(2, 'duplicate')];
+  // Linear's answer: by id, else every issue whose state type the query does not leave out.
+  mock.method(globalThis, 'fetch', async (_url: string, init: { body: string }) => {
+    const b = JSON.parse(init.body) as { query: string; variables: { ids?: string[] } };
+    const out = /nin: (\[[^\]]*\])/.exec(b.query)?.[1] ?? '[]';
+    const nodes = there.filter((x) => (b.variables.ids ? b.variables.ids.includes(x.id) : !(JSON.parse(out) as string[]).includes(x.state.type)));
+    return Response.json({ data: { issues: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } });
+  });
+  assert.equal((await importLinear(null, 'k', ['DUP'])).added, 1);
+  there = [one(1, 'duplicate')];
+  await importLinear(null, 'k', ['DUP']);
+  assert.equal(issues.findIssue(null, 'DUP-1')!.status, 'canceled');
+  mock.restoreAll();
+});
+
 test('a Linear refresh only closes issues from the teams picked for this run', async (t) => {
   const teamIssue = (key: string) => ({ ...node(1), id: `team-${key}`, identifier: `${key}-1`, team: { key, name: key } });
   const moved = { ...teamIssue('MKT'), id: 'moved', identifier: 'MKT-2' };
@@ -167,6 +185,7 @@ test('GitHub issues: status, priority from labels, colors, the number kept, peop
   assert.deepEqual(lx.labelColors, { ['a'.repeat(29)]: 'ff0000' });
   assert.equal(fromGithub('acme/rocket', g({ assignees: [] }), () => null).status, 'backlog');
   assert.equal(fromGithub('acme/rocket', g({ state: 'closed', reason: 'not_planned' }), () => null).status, 'canceled');
+  assert.equal(fromGithub('acme/rocket', g({ state: 'closed', reason: 'duplicate' }), () => null).status, 'canceled');
   assert.equal(fromGithub('acme/rocket', g({ state: 'closed', reason: 'completed' }), () => null).status, 'done');
   const r = issues.importIssues(null, [x]);
   assert.equal(r.added, 1);
@@ -174,6 +193,23 @@ test('GitHub issues: status, priority from labels, colors, the number kept, peop
   assert.equal(got.key, 'ROC-42');
   assert.equal(issues.listIssues(null).labels.find((l) => l.name === 'bug')!.color, '#d73a4a', 'the label keeps its color');
   assert.equal(keyFrom('42'), 'IMP');
+});
+
+test('GitHub import does not reuse a moved to-do key alias', () => {
+  const row = fromGithub('acme/alias-reservation', {
+    number: 1, title: 'Imported checklist', state: 'open', labels: [], assignees: [],
+    url: 'https://github.com/acme/alias-reservation/issues/1', created: '2026-03-01T00:00:00Z',
+  }, () => null);
+  const group = issues.addGroup(null, { name: row.group.name, key: row.group.key });
+  assert.equal(group.key, row.group.key);
+  const original = issues.addIssue({ person: null }, { title: 'My checklist', group: group.id });
+  issues.updateIssue({ person: null }, original.id, { group: null });
+  assert.equal(issues.findIssue(null, original.key)?.id, original.id);
+
+  assert.equal(issues.importIssues(null, [row]).added, 1);
+  const imported = issues.listIssues(null).issues.find((i) => i.ext?.github === 'acme/alias-reservation#1')!;
+  assert.equal(imported.key, `${group.key}-2`);
+  assert.equal(issues.findIssue(null, original.key)?.id, original.id);
 });
 
 test('GitHub: changing the case of the owner and repository keeps the same to-do', () => {

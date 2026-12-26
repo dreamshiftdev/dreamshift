@@ -156,7 +156,7 @@ import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThrea
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
 import { DefaultFolderRow } from "./DefaultFolder.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
-import { INBOX_ACT, inboxCommands, inboxSel, keptInboxSource } from "./inboxcommands.ts";
+import { INBOX_ACT, inboxCommands, inboxSel } from "./inboxcommands.ts";
 import { MailCompose } from "./MailCompose.tsx";
 import { insertSnippetCommand, requestNewSnippet, saveSnippetCommand, SNIPPET_NEW, SnippetsPage } from "./Snippets.tsx";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
@@ -183,7 +183,7 @@ import { appendStream, clearStream, replaceStreams } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
-import { canResume, canStop, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { canResume, canStop, KeptUnsent, patches, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { setTasks, useSharedList, useTaskList } from "./taskstore.ts";
 import { isEndedBot, TaskRow, WORKING_HEAD, type RowActions } from "./TaskRow.tsx";
 import { useStableHandlers } from "./stable.ts";
@@ -2615,10 +2615,12 @@ export function App() {
     [flash, denied],
   );
   const renameTask = useCallback(
-    (t: Task, title: string) => {
+    (t: Task, typed: string) => {
       if (denied(t, "rename")) return Promise.resolve();
       const old = t.title;
       const oldBotName = t.bot?.name;
+      const title = renameTitle(typed, oldBotName ?? old);
+      if (title === null) return Promise.resolve();
       const patch = (nextTitle: string, nextBotName?: string) => ({
         ...patches.rename(nextTitle),
         ...(t.bot && nextBotName !== undefined ? { bot: { ...t.bot, name: nextBotName } } : {}),
@@ -2628,10 +2630,9 @@ export function App() {
           api.rename(t.id, nextTitle),
           ...(t.bot && nextBotName !== undefined ? [api.setBot(t.id, { name: nextBotName })] : []),
         ]);
-      if ((oldBotName ?? old) !== title)
-        record(tr("Renamed {old} to {title}", { old: quote(oldBotName ?? old), title: quote(title) }), () =>
-          mutateRef.current(t.id, patch(old, oldBotName), () => run(old, oldBotName)),
-        );
+      record(tr("Renamed {old} to {title}", { old: quote(oldBotName ?? old), title: quote(title) }), () =>
+        mutateRef.current(t.id, patch(old, oldBotName), () => run(old, oldBotName)),
+      );
       return mutate(t.id, patch(title, t.bot ? title : undefined), () => run(title, t.bot ? title : undefined)).catch((e) => flash((e as Error).message));
     },
     [mutate, flash, denied],
@@ -4551,6 +4552,8 @@ export function App() {
     flash(tr("Opening a side chat…"));
     try {
       const r = await api.openSideChat(mainTask.id);
+      // A teammate's chat: its owner has to allow it first, so there is no side chat to open or to undo yet.
+      if ("held" in r) return flash(serverText(r.text));
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       if (!hasChat(r.task.id)) storeChat(r.task.id, []);
@@ -9788,7 +9791,7 @@ export function App() {
           }}
         />
       )}
-      {inboxOn && inboxPage && inbox && <MailCompose sources={inbox.sources} filtered={keptInboxSource()} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
+      {inboxOn && inboxPage && inbox && <MailCompose sources={inbox.sources} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
       {inboxOn && <SendingToast onOpen={openInboxThread} />}
       {palette && (
         <CommandPalette
