@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { until } from './testuntil.ts';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mediaaccess-'));
 const people = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mediaaccess-home-'));
@@ -119,7 +120,7 @@ test('after a handover, a path the old owner\'s agent named before stays theirs:
   assert.equal(store.getTask(t.id)?.owner, 'bob');
   assert.equal(mayView(ann, { file: f }), false);
   // What Bob's agent shows after the handover is his to share.
-  await new Promise((r) => setTimeout(r, 5));
+  await until('the clock to pass the handover', () => Date.now() > store.getTask(t.id)!.pastOwners!.at(-1)!.until, 1000, { poll: 1 });
   store.addEvent(t.id, { kind: 'assistant', text: `Now: ${f}` } as never);
   assert.equal(mayView(ann, { file: f }), true);
 });
