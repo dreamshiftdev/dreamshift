@@ -1022,10 +1022,10 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
 }
 
 /** The `repeat` of a new task: `{cron, about?}`; the cron meets the rules of every job without a gate (addjob.ts). */
-function repeatOf(v: unknown): { cron: string; about?: string } | { error: string } {
+function repeatOf(v: unknown, tz: string | null): { cron: string; about?: string } | { error: string } {
   const r = v as { cron?: unknown; about?: unknown };
   if (!r || typeof r !== 'object' || typeof r.cron !== 'string') return { error: 'Repeat needs a cron.' };
-  const c = checkCron(r.cron);
+  const c = checkCron(r.cron, undefined, tz);
   if (!c.ok) return { error: c.why === 'invalid' ? 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' : c.why === 'one-date' ? 'This cron fires on one date only. Set a reminder instead.' : 'A chat can repeat at most once an hour.' };
   const about = typeof r.about === 'string' && r.about.trim() ? clip(r.about.replace(/\s+/g, ' ').trim(), 200) : undefined;
   return { cron: c.cron, ...(about ? { about } : {}) };
@@ -1140,7 +1140,7 @@ export function register(router: Router) {
         if (traits === null) return json(res, 400, { error: 'traits: an object of at most 16 picks, each a string (at most 40 characters) or true/false' });
         // Repeat (New task screen, web/repeat.ts): the task starts now and Dreamshift adds a scheduled job for it in code
         // (addjob.ts, the same rules as the agent's `schedule` tool); no gate, so at most once an hour.
-        const repeat = body.repeat === undefined || body.repeat === null ? null : repeatOf(body.repeat);
+        const repeat = body.repeat === undefined || body.repeat === null ? null : repeatOf(body.repeat, zoneOrNull(body.tz) ?? personZone(origin(ctx).owner));
         if (repeat && 'error' in repeat) return json(res, 400, { error: repeat.error });
         if (repeat && (voice || body.incognito === true || body.channel || fromTodo)) return json(res, 400, { error: 'Repeat needs a written message (no voice message, incognito chat or to-do).' });
         // Incognito (incognito.ts): no folder or place to pick. The agent runs in a box of its own: Claude Code, or a
