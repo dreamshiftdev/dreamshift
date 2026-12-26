@@ -657,6 +657,7 @@ export function InboxList(props: {
       const k = e.key;
       // The calendar pane: 0 shows or hides it; while it shows, ← → step a day (→ leaves the toast's Next task alone), T today.
       if (k === "0") return take(), toggleCal();
+      if (calShown && k === "Enter" && e.target instanceof Element && e.target.closest(".ib-cal a[href], .ib-cal button")) return;
       if (calShown && !e.shiftKey) {
         if (k === "ArrowLeft") return take(), calStep(-1);
         if (k === "ArrowRight" && !document.querySelector(".toast-btn.go")) return take(), calStep(1);
