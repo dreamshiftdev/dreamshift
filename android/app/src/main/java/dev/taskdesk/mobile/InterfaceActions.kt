@@ -269,6 +269,7 @@ object InterfaceActions {
         "bots.running-fold",
         "bots.team",
         "bots.handover",
+        "bots.archives",
         "bots.end",
         "bots.routine-run",
         "bots.routine-edit",

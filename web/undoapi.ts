@@ -348,6 +348,8 @@ export const NO_STEP = [
   "setProfilePicture",
   // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
   "devServerStart", "devServerRestart", "devServerStop",
+  // Archived chats left by an older Bot handover (web/Bots.tsx): Offer, Take the offer back, Take them and No are the way back.
+  "botArchiveAct",
   // The desktop app reports its own version (Settings › Maintenance › Versions); nothing the person changed.
   "deviceSeen",
   // clipboard_set (server/clipboard.ts): a window says it is in use, a device reports a copy; nothing to take back.

@@ -400,9 +400,9 @@
   "Suggestions: {field}": "Sugerencias: {field}",
   "Take it over": "Hacerse cargo",
   "{name} hands this Bot over to you": "{name} te traspasa este Bot",
-  "It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open chats it started for {name} come along. Its routines pause: resume them after a look.": "Entonces se ejecutará como tú, con tus cuentas e inicios de sesión; sus tarjetas, aprobaciones y tareas te llegarán a ti, y {name} saldrá de él. Los chats abiertos que inició para {name} vienen contigo. Sus rutinas se pausan: reanúdalas tras echarles un vistazo.",
+  "It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. Its chats for {name} move with it, including archived chats. Its routines pause: resume them after a look.": "Entonces se ejecutará como tú, con tus cuentas e inicios de sesión; sus tarjetas, aprobaciones y tareas te llegarán a ti, y {name} saldrá de él. Sus chats para {name} pasan a ti, incluidos los archivados. Sus rutinas se pausan: reanúdalas tras echarles un vistazo.",
   "Owner": "Propietario",
-  "Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.": "Al guardar se le ofrece a {name}. Cuando {name} se haga cargo, se ejecutará como {name} con sus cuentas e inicios de sesión, sus tarjetas, aprobaciones y tareas irán para esa persona y tú saldrás del Bot. Los archivos de tu carpeta personal se quedan ahí.",
+  "Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Its chats move too, including archived chats. Files in your home stay there.": "Al guardar se le ofrece a {name}. Cuando {name} se haga cargo, se ejecutará como {name} con sus cuentas e inicios de sesión, sus tarjetas, aprobaciones y tareas irán para esa persona y tú saldrás del Bot. Sus chats también se transfieren, incluidos los archivados. Los archivos de tu carpeta personal se quedan ahí.",
   "To hand it over, pick someone on its team.": "Para traspasarlo, elige a alguien de su equipo.",
   "To hand it over, put the person on its team first.": "Para traspasarlo, añade primero a esa persona a su equipo.",
   "{name} · owner": "{name} · propietario",
@@ -827,5 +827,14 @@
   "An agent starts it when {keys} is done": "Un agente la empieza cuando {keys} esté hecha",
   "Subfolder": "Subcarpeta",
   "e.g. Dreamshift": "p. ej. Dreamshift",
-  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Su carpeta de proyecto y subcarpeta en la barra lateral y en Todos los Bots. Usa / para una subcarpeta más profunda, p. ej. Ingeniería / Plataforma."
+  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Su carpeta de proyecto y subcarpeta en la barra lateral y en Todos los Bots. Usa / para una subcarpeta más profunda, p. ej. Ingeniería / Plataforma.",
+  "Offer": "Ofrecer",
+  "Take the offer back": "Retirar la oferta",
+  "Take them": "Aceptarlos",
+  "Waiting for {person} to take {n} archived chat of {name}.": "Esperando a que {person} acepte {n} chat archivado de {name}.",
+  "Waiting for {person} to take {n} archived chats of {name}.": "Esperando a que {person} acepte {n} chats archivados de {name}.",
+  "{person} offers you {n} archived chat of {name}. It stays archived.": "{person} te ofrece {n} chat archivado de {name}. Sigue archivado.",
+  "{person} offers you {n} archived chats of {name}. They stay archived.": "{person} te ofrece {n} chats archivados de {name}. Siguen archivados.",
+  "{n} archived chat of {name} is still yours. Offer it to {person}: it stays archived.": "{n} chat archivado de {name} sigue siendo tuyo. Ofrécelo a {person}: sigue archivado.",
+  "{n} archived chats of {name} are still yours. Offer them to {person}: they stay archived.": "{n} chats archivados de {name} siguen siendo tuyos. Ofrécelos a {person}: siguen archivados."
 }

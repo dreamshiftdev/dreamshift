@@ -452,6 +452,8 @@ export function allowed(method: string, parts: string[]): boolean {
   // Closing the one-time notice of a shared server (teammates read your chats; their messages wait for your OK).
   if (parts[1] === 'me' && parts.length === 3 && parts[2] === 'shared-chats-seen') return method === 'POST';
   // The Bots section and a Bot's stat tiles (hiring stays on the web; a Bot's settings are task actions below).
+  // Archived chats an earlier Bot handover left behind: the person's own clicks (handover.ts archiveTransfers).
+  if (parts[1] === 'bots' && parts.length === 3 && parts[2] === 'archives') return method === 'GET' || method === 'POST';
   if (parts[1] === 'bots' && parts.length === 3) return (method === 'GET' && parts[2] === 'templates') || (method === 'POST' && parts[2] === 'brief');
   if (parts[1] === 'bots' && parts.length === 2) return method === 'GET';
   // Places: the list (for the new task, a move and Settings › Environments), and as on the web adding an SSH

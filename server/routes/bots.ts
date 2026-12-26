@@ -1,6 +1,7 @@
 // GET /api/bots: the person's Bots (bots.ts, docs/bots.md) with their stats: spent this week, shipped, last and next
 // wake-up, needs you, stuck. Multiplayer: everyone's Bots for an admin, else the person's own.
 import { TEMPLATES } from '../../web/bottemplates.ts';
+import { archiveTransfers } from '../handover.ts';
 import { hireBrief } from '../hirebrief.ts';
 import type { Router } from './router.ts';
 import { json, jsonCachedBy, readBody, route } from './router.ts';
@@ -24,6 +25,11 @@ export function register(router: Router) {
   let firstRead: Promise<void> | undefined;
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
+    if (parts[1] === 'bots' && parts.length === 3 && parts[2] === 'archives' && (method === 'GET' || method === 'POST')) {
+      const result = archiveTransfers(ctx, method === 'POST' ? await readBody(req) : undefined);
+      if ('error' in result) return json(res, result.status, { error: result.error });
+      return json(res, 200, result);
+    }
     // Hire a Bot on a phone. Preparing the first message has no side effects. As on the web,
     // the client starts the chat through POST /api/tasks with its own idempotency key.
     if (parts[1] === 'bots' && parts.length === 3 && parts[2] === 'templates' && method === 'GET')

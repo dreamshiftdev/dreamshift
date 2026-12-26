@@ -957,7 +957,13 @@ fun ChatScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (bot != null) item(key = "bot-tiles") { BotTiles(bot) { if (bot.channel == null) working = true } }
+                    if (bot != null) item(key = "bot-tiles") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            BotTiles(bot) { if (bot.channel == null) working = true }
+                            // In the same item: the chat search counts the items above the messages (findPrefix).
+                            if (previewApi != null && people.isNotEmpty()) BotArchiveOffers(previewApi, offline, nameOf, botId = bot.id)
+                        }
+                    }
                     when (loadState) {
                         dev.taskdesk.mobile.ChatLoad.State.LOADING -> item(key = "chat-skeleton") { ChatSkeleton() }
                         dev.taskdesk.mobile.ChatLoad.State.FAILED -> item(key = "chat-load-failed") {

@@ -266,6 +266,9 @@ struct BotsBoardView: View {
     @State private var emptyFolders: [String] = []
     @State private var botOrder: [String] = []
 
+    /// Archived chats an earlier handover left behind (BotArchives.swift).
+    @State private var archives: [BotArchiveOffer] = []
+
     @State private var showHire = false
     @State private var settingsBot: BotStats?
     @State private var faceBot: BotStats?
@@ -306,6 +309,9 @@ struct BotsBoardView: View {
         List {
             if store.offline {
                 Section { OfflineNote() }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            }
+            if !archives.isEmpty {
+                Section { BotArchiveOffers(rows: archives, all: $archives) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
             }
             if !stateFilter.isEmpty || groupFilter != nil {
                 Section {
@@ -381,6 +387,7 @@ struct BotsBoardView: View {
                 .disabled(store.offline)
             }
         }
+        .loadsBotArchives($archives)
         .onAppear { loadDeviceState() }
         .onChange(of: storageKey) { _, _ in loadDeviceState() }
         .sheet(isPresented: $showHire) {

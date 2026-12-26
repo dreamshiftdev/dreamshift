@@ -400,9 +400,9 @@
   "Suggestions: {field}": "Suggestions : {field}",
   "Take it over": "Prendre le relais",
   "{name} hands this Bot over to you": "{name} vous confie ce Bot",
-  "It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open chats it started for {name} come along. Its routines pause: resume them after a look.": "Il fonctionne alors en votre nom, avec vos comptes et identifiants ; ses cartes, validations et tâches arrivent chez vous, et {name} le quitte. Les discussions ouvertes qu’il a lancées pour {name} suivent. Ses routines se mettent en pause : reprenez-les après vérification.",
+  "It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. Its chats for {name} move with it, including archived chats. Its routines pause: resume them after a look.": "Il fonctionne alors en votre nom, avec vos comptes et identifiants ; ses cartes, validations et tâches arrivent chez vous, et {name} le quitte. Ses discussions pour {name} suivent, y compris les discussions archivées. Ses routines se mettent en pause : reprenez-les après vérification.",
   "Owner": "Propriétaire",
-  "Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.": "Enregistrer le propose à {name}. Une fois que {name} le reprend, il fonctionne en tant que {name} avec ses comptes et identifiants, ses cartes, approbations et tâches lui sont transmises, et vous le quittez. Les fichiers dans votre dossier personnel y restent.",
+  "Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Its chats move too, including archived chats. Files in your home stay there.": "Enregistrer le propose à {name}. Une fois que {name} le reprend, il fonctionne en tant que {name} avec ses comptes et identifiants, ses cartes, approbations et tâches lui sont transmises, et vous le quittez. Ses discussions suivent aussi, même celles qui sont archivées. Les fichiers dans votre dossier personnel y restent.",
   "To hand it over, pick someone on its team.": "Pour le céder, choisissez quelqu’un dans son équipe.",
   "To hand it over, put the person on its team first.": "Pour le céder, ajoutez d’abord la personne à son équipe.",
   "{name} · owner": "{name} · propriétaire",
@@ -834,5 +834,14 @@
   "An agent starts it when {keys} is done": "Un agent la commence dès que {keys} est terminée",
   "Subfolder": "Sous-dossier",
   "e.g. Dreamshift": "ex. Dreamshift",
-  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Son dossier de projet et son sous-dossier dans la barre latérale et dans Tous les Bots. Utilisez / pour un sous-dossier plus profond, ex. Engineering / Platform."
+  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Son dossier de projet et son sous-dossier dans la barre latérale et dans Tous les Bots. Utilisez / pour un sous-dossier plus profond, ex. Engineering / Platform.",
+  "Offer": "Proposer",
+  "Take the offer back": "Retirer l’offre",
+  "Take them": "Les reprendre",
+  "Waiting for {person} to take {n} archived chat of {name}.": "En attente que {person} reprenne {n} discussion archivée de {name}.",
+  "Waiting for {person} to take {n} archived chats of {name}.": "En attente que {person} reprenne {n} discussions archivées de {name}.",
+  "{person} offers you {n} archived chat of {name}. It stays archived.": "{person} vous propose {n} discussion archivée de {name}. Elle reste archivée.",
+  "{person} offers you {n} archived chats of {name}. They stay archived.": "{person} vous propose {n} discussions archivées de {name}. Elles restent archivées.",
+  "{n} archived chat of {name} is still yours. Offer it to {person}: it stays archived.": "{n} discussion archivée de {name} est encore à vous. Proposez-la à {person} : elle reste archivée.",
+  "{n} archived chats of {name} are still yours. Offer them to {person}: they stay archived.": "{n} discussions archivées de {name} sont encore à vous. Proposez-les à {person} : elles restent archivées."
 }

@@ -77,6 +77,8 @@ fun BotsScreen(
     onRefresh: () -> Unit,
     onOpen: (String) -> Unit,
     botSheet: (@Composable (id: String, onDismiss: () -> Unit) -> Unit)? = null,
+    /** Shared server: a person's name by id, for the archived chats a handover left behind (BotArchiveOffers); null: not shared. */
+    nameOf: ((String) -> String)? = null,
 ) {
     val p = LocalPalette.current
     var showEnded by rememberSaveable { mutableStateOf(false) }
@@ -137,6 +139,8 @@ fun BotsScreen(
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (offline) OfflineLine()
+            if (!showEnded && nameOf != null)
+                BotArchiveOffers(api, offline, nameOf, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onTaken = onRefresh)
             if (!showEnded) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(tr("Filter Bots")) }, modifier = Modifier.weight(1f))
                 if (filtered) TextButton(onClick = { query = ""; state = ""; company = null }) { Text(tr("Reset")) }

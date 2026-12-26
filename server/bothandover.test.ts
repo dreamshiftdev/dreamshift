@@ -107,7 +107,7 @@ test('the owner takes an offer back', async () => {
   assert.equal((await take(ctx('bob'), t.id)).status, 400);
 });
 
-test('the open tasks the Bot started go along; archived ones and other people’s stay', async () => {
+test('Bot chats move together and archived chats stay closed', async () => {
   const t = bot();
   const child = (extra: Partial<Parameters<typeof store.updateTask>[1]> = {}) => {
     const c = store.createTask({ prompt: 'child', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: t.id } });
@@ -117,22 +117,31 @@ test('the open tasks the Bot started go along; archived ones and other people’
   const open = child();
   const busy = child({ busy: true });
   const done = child({ status: 'archived' });
+  const placing = child({ placeWait: { place: 'mac', since: 1 } as never });
   const mine = store.createTask({ prompt: 'ann’s own', cwd: dir, model: 'opus', owner: 'ann' });
   assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
   const r = await take(ctx('bob'), t.id);
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal((r.body as { tasks: number; later: number }).tasks, 1);
-  assert.equal((r.body as { tasks: number; later: number }).later, 1);
+  assert.equal((r.body as { tasks: number; later: number }).tasks, 2);
+  assert.equal((r.body as { tasks: number; later: number }).later, 2);
   assert.equal(store.getTask(open.id)!.owner, 'bob');
   assert.equal(store.getTask(open.id)!.sessionId, null);
-  assert.equal(store.getTask(done.id)!.owner, 'ann');
+  assert.equal(store.getTask(done.id)!.owner, 'bob');
+  assert.equal(store.getTask(done.id)!.status, 'archived');
+  assert.equal(store.getTask(done.id)!.sessionId, null);
   assert.equal(store.getTask(mine.id)!.owner, 'ann');
   assert.equal(store.getTask(busy.id)!.owner, 'ann', 'it works: it moves when its turn ends');
-  store.updateTask(busy.id, { busy: false });
+  store.updateTask(busy.id, { busy: false, status: 'archived' });
   const { afterTurnHandover } = await import('./handover.ts');
   afterTurnHandover(busy.id);
   assert.equal(store.getTask(busy.id)!.owner, 'bob');
   assert.equal(store.getTask(busy.id)!.ownerOffer, null);
+  assert.equal(store.getTask(busy.id)!.status, 'archived');
+  afterTurnHandover(placing.id);
+  assert.equal(store.getTask(placing.id)!.owner, 'ann');
+  store.updateTask(placing.id, { placeWait: null });
+  afterTurnHandover(placing.id);
+  assert.equal(store.getTask(placing.id)!.owner, 'bob');
 });
 
 test('a task the Bot started that waits for its place moves when its wait ends, not as the new owner', async () => {
@@ -655,6 +664,64 @@ test('changing a Bot’s team or manager updates the followers of the tasks it a
     assert.equal(store.getTask(grandchild.id)!.followers, undefined);
   } finally {
     for (const id of [grandchild.id, child.id, t.id]) store.deleteTask(id);
+  }
+});
+
+const archives = (person: string, action?: string, token?: string) =>
+  callApi(ctx(person), action ? 'POST' : 'GET', '/api/bots/archives', action ? { action, token } : {});
+async function oldTransfer() {
+  const t = bot();
+  const child = (parent: string) => store.createTask({ prompt: 'old', cwd: t.cwd, model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: parent } });
+  const a = child(t.id);
+  const b = child(a.id);
+  const live = child(t.id);
+  await offer(ctx('ann'), t.id, 'bob');
+  await take(ctx('bob'), t.id);
+  // Reproduce the persisted state of a pre-fix handover after the Bot ran again.
+  store.updateTask(t.id, { ownerFrom: null });
+  for (const chat of [a, b]) store.updateTask(chat.id, { owner: 'ann', status: 'archived' });
+  store.updateTask(live.id, { owner: 'ann', status: 'input' });
+  const r = await archives('ann');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const row = (r.body as { count: number; token: string; bot: string }[]).find(x => x.bot === t.id)!;
+  assert.equal(row.count, 2);
+  return { t, a, b, live, token: row.token };
+}
+
+test('older Bot transfer requires two personal clicks and keeps the archive intact', async () => {
+  const { t, a, b, live, token } = await oldTransfer();
+  assert.deepEqual((await archives('bob')).body, []);
+  assert.equal((await callApi(agentOf('ann', a.id), 'POST', '/api/bots/archives', { action: 'offer', token })).status, 403);
+  assert.equal((await archives('ann', 'offer', token)).status, 200);
+  assert.equal(store.getTask(a.id)?.owner, 'ann');
+  const pending = store.getTask(t.id)!.archiveOffer!.id;
+  assert.equal((await archives('ann', 'accept', pending)).status, 403);
+  assert.deepEqual((await archives('cid')).body, []);
+  assert.equal((await archives('bob', 'accept', pending)).status, 200);
+  for (const chat of [a, b]) {
+    assert.equal(store.getTask(chat.id)?.owner, 'bob');
+    assert.equal(store.getTask(chat.id)?.status, 'archived');
+  }
+  assert.equal(store.getTask(live.id)?.owner, 'ann');
+  assert.equal((await archives('bob', 'accept', pending)).status, 409);
+});
+
+test('withdrawn, declined or stale archive offers cannot transfer chats', async () => {
+  const { t, a, b, token } = await oldTransfer();
+  assert.equal(store.getTask(t.id)!.archiveOffer ?? null, null, 'no offer stored before the loop');
+  for (const action of ['cancel', 'decline', 'reopen', 'change']) {
+    const offered = await archives('ann', 'offer', token);
+    assert.equal(offered.status, 200, JSON.stringify(offered.body));
+    const id = store.getTask(t.id)!.archiveOffer!.id;
+    if (action === 'change') store.updateTask(t.id, { owner: 'cid' });
+    else if (action === 'reopen') store.updateTask(b.id, { status: 'input' });
+    else assert.equal((await archives(action === 'cancel' ? 'ann' : 'bob', action, id)).status, 200);
+    assert.equal((await archives('bob', 'accept', id)).status, 409);
+    assert.equal(store.getTask(a.id)?.owner, 'ann');
+    if (action === 'reopen') {
+      store.updateTask(b.id, { status: 'archived' });
+      assert.equal((await archives('ann', 'cancel', id)).status, 200);
+    }
   }
 });
 

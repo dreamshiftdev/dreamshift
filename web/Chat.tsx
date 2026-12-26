@@ -71,6 +71,7 @@ import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
 import { FoldRow, foldAnswerText } from "./DecisionLook.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
+import { ArchiveTransfers } from "./Bots.tsx";
 import { showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
 import { ModelTrigger } from "./ModelPicker.tsx";
@@ -3375,6 +3376,7 @@ export const Chat = memo(function Chat(props: {
 
       <div className="chat-row">
       <div className="chat-col">
+      {task.bot && !embedded && <ArchiveTransfers botId={task.id} />}
       {finding && (
         <ChatFind
           scrollRef={scrollRef}

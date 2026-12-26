@@ -1198,6 +1198,9 @@ const rawApi = {
   sendNow: (id: string, eventId: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/send-now`, { eventId }),
   /** The person's Bots with their stats (spent this week, shipped, wake-ups, needs you, stuck). */
   bots: () => list<BotStats>('/api/bots', 'Bot list'),
+  /** Archived chats a past Bot handover left with the former owner (server/handover.ts archiveTransfers). */
+  botArchives: () => call<{ token: string; bot: string; name: string; other: string; count: number; state: 'available' | 'sent' | 'incoming' }[]>('GET', '/api/bots/archives'),
+  botArchiveAct: (action: 'offer' | 'cancel' | 'accept' | 'decline', token: string) => call<{ token: string; bot: string; name: string; other: string; count: number; state: 'available' | 'sent' | 'incoming' }[]>('POST', '/api/bots/archives', { action, token }),
   /** One task's Bot settings with its folder (`dir`), or null when the task is no Bot. */
   bot: (id: string) => call<{ bot: Bot | null }>('GET', `/api/tasks/${id}/bot`),
   /** Make a task a Bot or change it (only the fields given): name, face (emoji), job, budget (USD a month of company spend, 0 = every payment is a card),
