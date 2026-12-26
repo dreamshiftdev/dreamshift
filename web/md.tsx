@@ -1,20 +1,16 @@
 import { useMemo } from 'react';
-import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
 import { copyLine } from './copyline.ts';
 import { calloutOf, linkLine, linkPlace, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
 import { appPage } from './links.ts';
-import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput } from './mdclean.ts';
+import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput, markdownHtml } from './mdclean.ts';
 import { SHARE_HREF } from './netlinks.ts';
 import { OPEN_FILE_EVENT, type OpenFileDetail } from './filetree.ts';
 import { chatPathOf } from './chatpath.ts';
 import { splitStreamed } from './streamsplit.ts';
-import { twoTildes } from './strike.ts';
 
-marked.setOptions({ gfm: true, breaks: true });
-marked.use(twoTildes);
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   // A link to a Dreamshift page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
   // An SVG link too: its tagName is "a", lower case, and without a target it would replace the app's page.
@@ -242,7 +238,7 @@ function cardParts(frag: DocumentFragment) {
 /** The sanitized HTML of a message's markdown (with its copy and Run buttons; `card`: its card parts). */
 function mdHtml(text: string, runs: boolean, card: boolean | undefined): string {
   // Add the copy button to the sanitized DOM, not to the HTML string (a "<pre>" inside text stays text).
-  const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS, FORBID_ATTR }) as DocumentFragment;
+  const frag = DOMPurify.sanitize(markdownHtml(text), { RETURN_DOM_FRAGMENT: true, FORBID_TAGS, FORBID_ATTR }) as DocumentFragment;
   for (const pre of frag.querySelectorAll('pre')) {
     const code = pre.querySelector('code');
     const shell = !!code && SHELL_LANGS.has(langOf(code.getAttribute('class')));
