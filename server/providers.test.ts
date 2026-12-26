@@ -166,6 +166,18 @@ test('custom endpoints: the default key name comes from the host, so another hos
   assert.notEqual(long, defaultKeyName(`https://${'very-long-name.'.repeat(6)}example.org`));
 });
 
+test('a local model address saved with /v1 at its end loses it', async () => {
+  const { addProvider, removeProvider } = await import('./providers.ts');
+  for (const [kind, port] of [['ollama', 11434], ['lmstudio', 1234]] as const) {
+    const p = addProvider({ kind, baseUrl: `http://127.0.0.1:${port}/v1` });
+    try {
+      assert.equal(p.baseUrl, `http://127.0.0.1:${port}`);
+    } finally {
+      await removeProvider(p.id);
+    }
+  }
+});
+
 test('custom endpoints at read time: a key name unless nearby or "No key", /v1 taken off', () => {
   const remote: Provider = { id: 'custom', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://llm.example.com', models: [] };
   assert.equal(withCustomKey(remote).key, 'CUSTOM_LLM_EXAMPLE_COM_API_KEY');

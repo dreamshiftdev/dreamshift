@@ -317,7 +317,8 @@ export const needsKey = (p: Provider) => p.kind !== 'claude' && (!KINDS[p.kind].
 function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined, keyless = false): { baseUrl: string; key: string } {
   const info = KINDS[kind];
   let url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
-  if (kind === 'anthropic') url = withoutV1(url);
+  // Ollama's and LM Studio's OpenAI examples end in /v1; the status, model list and Claude Code add their own path.
+  if (kind === 'anthropic' || kind === 'ollama' || kind === 'lmstudio') url = withoutV1(url);
   let name = keyless ? '' : (key ?? '').trim();
   if (name && !KEY_NAME.test(name)) throw new Error('The key name has only A-Z, 0-9 and _ (e.g. OPENROUTER_API_KEY).');
   // AGENT_… is the agents' own namespace (loginmethods.ts agentStoreKey): no other provider reads or writes a key there.
