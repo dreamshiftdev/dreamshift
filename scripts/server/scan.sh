@@ -166,9 +166,21 @@ if "$TRIVY" image --download-db-only >/dev/null 2>"$R/trivy-db.log"; then
 else
   err "the vulnerability database could not be updated (trivy-db.log): findings may be out of date"
 fi
-"$TRIVY" rootfs / --scanners vuln --severity HIGH,CRITICAL --skip-db-update --timeout 30m \
+# trivy_scan <what> <trivy args>: one scan. When it fails, the error carries Trivy's own reason (the end of it, where
+# the cause is), else its exit code: the log is root's and the next scan replaces it.
+trivy_scan() {
+  local what="$1" code=0 why
+  shift
+  "$TRIVY" "$@" >/dev/null 2>"$R/trivy-run.log" || code=$?
+  cat "$R/trivy-run.log" >>"$R/trivy.log"
+  [ "$code" = 0 ] && return 0
+  why="$(sed -n '/FATAL/,$p' "$R/trivy-run.log" | tr -s '[:space:]' ' ' | sed -e 's/^.*FATAL \(Fatal error \)\{0,1\}//' -e 's/ $//')"
+  [ "${#why}" -le 200 ] || why="…${why: -200}"
+  err "$what failed (trivy.log: ${why:-exit code $code})"
+}
+trivy_scan "the host scan" rootfs / --scanners vuln --severity HIGH,CRITICAL --skip-db-update --timeout 30m \
   --skip-dirs /proc,/sys,/dev,/run,/home,/srv,/root,/var/lib/taskdesk-accounts,/tmp,/mnt,/media,/snap,/var/lib/docker,/var/lib/containerd,/var/cache,/var/backups,/var/lib/taskdesk-security \
-  -f json -o "$R/trivy-host.json" >/dev/null 2>>"$R/trivy.log" || err "the host scan failed (trivy.log)"
+  -f json -o "$R/trivy-host.json"
 
 # Running containers: system Docker and every person's rootless Docker; one scan per image.
 : >"$R/containers.tsv"
@@ -187,9 +199,8 @@ for s in "${socks[@]}"; do
     [ -n "$id" ] && [ -z "${seen[$id]:-}" ] || continue
     seen[$id]=1
     n=$((n + 1))
-    "$TRIVY" image --docker-host "$s" --image-src docker --scanners vuln --severity HIGH,CRITICAL --skip-db-update \
-      --timeout 15m -f json -o "$R/trivy-image-$n.json" "$image" >/dev/null 2>>"$R/trivy.log" \
-      || err "the scan of image $image failed (trivy.log)"
+    trivy_scan "the scan of image $image" image --docker-host "$s" --image-src docker --scanners vuln --severity HIGH,CRITICAL \
+      --skip-db-update --timeout 15m -f json -o "$R/trivy-image-$n.json" "$image"
   done < <(DOCKER_HOST="$s" docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}' 2>/dev/null)
 done
 
