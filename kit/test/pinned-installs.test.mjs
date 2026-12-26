@@ -61,6 +61,8 @@ test('pinned installs, lockfile installs and plain text pass', () => {
     'npm ci',
     'npm install',
     'npm install ./local-dir',
+    'npm install . -g',
+    'pip install ".[dev]"',
     'uvx ruff@0.14.2 check .',
     'uvx workspace-mcp==2.7.1 --help',
     'pip install -r requirements.txt',
