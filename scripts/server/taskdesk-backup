@@ -9,7 +9,7 @@
 #   taskdesk-backup init        create the repository if there is none
 #   taskdesk-backup snapshots   list the snapshots
 #   taskdesk-backup check       restic check (reads a 5% sample of the data)
-#   taskdesk-backup restore <snapshot|latest> <target-dir> [restic restore options, e.g. --include /etc/taskdesk]
+#   taskdesk-backup restore <snapshot|latest> <target-dir> [restic restore options, e.g. --include /etc/dreamshift]
 #                               (to /: each person's files get the ids that person has on this server)
 #   taskdesk-backup restic ...  any restic command with the repository set
 set -euo pipefail
@@ -278,6 +278,54 @@ case "$cmd" in
     snap="${1:?snapshot id or latest}"
     target="${2:?target folder}"
     shift 2
+    # The settings folder is /etc/dreamshift in snapshots made after the move and /etc/taskdesk in older ones, and
+    # restic matches the snapshot's own paths: an include under either name asks for both (docs/dreamshift-paths.md).
+    # restic also ends with 0 when no include matches anything, so the snapshot is asked first. Only where the answer is
+    # certain (check=1): plain absolute paths, and no option that could change what restic looks at or restores.
+    opts=() paths=() pick=() name="" check=1
+    case "$snap" in *:*) check=0 ;; esac # <snapshot>:<folder>
+    for a in "$@"; do
+      opts+=("$a")
+      if [ -n "$name" ]; then
+        val="$a"
+      else
+        case "$a" in
+          --include | --iinclude | -i | --host | -H | --tag | --path | --overwrite) name="$a"; continue ;;
+          --include=* | --iinclude=* | --host=* | --tag=* | --path=* | --overwrite=*) name="${a%%=*}" val="${a#*=}" ;;
+          -i?*) name=-i val="${a#-i}" val="${val#=}" ;;
+          --no-lock | --no-cache) pick+=("$a"); continue ;;
+          --quiet | -q | --json | --verbose | --verbose=* | -v | --verify | --sparse | --dry-run) continue ;;
+          *) check=0; continue ;;
+        esac
+      fi
+      case "$name" in
+        --host | -H | --tag | --path) pick+=("$name" "$val") ;; # which snapshot "latest" is
+        --include | --iinclude | -i)
+          other=""
+          case "$val" in
+            /etc/taskdesk | /etc/taskdesk/*) other="/etc/dreamshift${val#/etc/taskdesk}" ;;
+            /etc/dreamshift | /etc/dreamshift/*) other="/etc/taskdesk${val#/etc/dreamshift}" ;;
+          esac
+          [ -z "$other" ] || opts+=("$name" "$other")
+          [ "$name" != --iinclude ] || check=0
+          case "$val" in
+            / | *'*'* | *'?'* | *'['* | *\\* | *//* | */./* | */../* | */. | */..) check=0 ;;
+            /*) paths+=("${val%/}"); [ -z "$other" ] || paths+=("${other%/}") ;;
+            *) check=0 ;;
+          esac
+          ;;
+      esac
+      name=""
+    done
+    set -- "${opts[@]+"${opts[@]}"}"
+    # A failed or unreadable listing decides nothing: restic restore then runs and reports for itself.
+    if [ "$check" = 1 ] && [ "${#paths[@]}" -gt 0 ] &&
+      found="$(restic ls --json "${pick[@]+"${pick[@]}"}" "$snap" "${paths[@]}" 2>/dev/null |
+        awk '/"(struct|message)_type":"snapshot"/ { s = 1 } /"(struct|message)_type":"node"/ { n = 1 } END { print (s && !n) ? "none" : "" }')" &&
+      [ "$found" = none ]; then
+      echo "taskdesk-backup: nothing to restore: snapshot $snap has none of ${paths[*]} (see: taskdesk-backup restic ls $snap)" >&2
+      exit 1
+    fi
     # Anywhere else the files keep the old server's ids: a new target folder is root's only.
     [ "$target" = / ] || [ -e "$target" ] || install -d -m 0700 "$target"
     # A restore of one folder does not write the dump, so the one the last nightly run left must not go over the live

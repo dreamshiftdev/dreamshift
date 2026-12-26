@@ -406,6 +406,7 @@ function restoreNetwork(includes, fail) {
     const me = [process.getuid(), process.getgid()];
     fs.writeFileSync(path.join(bin, 'id'), `#!/usr/bin/env bash\ncase "$*" in "-u headscale") echo ${me[0]} ;; "-g headscale") echo ${me[1]} ;; -u|"") echo 0 ;; *) exit 1 ;; esac\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'restic'), `#!/usr/bin/env bash\n${fail ? 'exit 1' : ''}
+[ "$1" = restore ] || exit 0
 d="$TASKDESK_STATE_ROOT/var/backups/taskdesk/headscale" inc=0 hit=0
 while [ $# -gt 0 ]; do [ "$1" != --include ] || { inc=1; case /var/backups/taskdesk/headscale/db.sqlite in "$2" | "$2"/*) hit=1 ;; esac; shift; }; shift; done
 [ $inc = 1 ] && [ $hit = 0 ] || printf snapshot > "$d/db.sqlite"\n`, { mode: 0o755 });
@@ -434,6 +435,132 @@ test('taskdesk-backup: a restore to / puts back only a dump it brought, and a fa
     const row = `${includes.join(' ') || 'everything'}${fail ? ' (restic fails)' : ''}: ${r.out}`;
     assert.equal(r.status !== 0, fail, row);
     assert.deepEqual([r.live, r.dump, r.files], [live, dump, ['db.sqlite']], row);
+  }
+});
+
+// restic matches an --include against the snapshot's own paths: /etc/taskdesk in a snapshot from before the Dreamshift
+// move, /etc/dreamshift in one from after it. The fake restic holds `snapshot` (and another one for --host other): `ls`
+// lists what is under its folders as `ls --json` does, `restore` writes what the includes match. Like restic, both end
+// with 0 when nothing matches. restore's stdout goes to a file, to see that the script hands it through untouched.
+function restoreInclude(snapshot, args, { ls = 'ok', status = 0, summary = 'restic restore output' } = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-restore-inc-'));
+  try {
+    const bin = path.join(tmp, 'bin');
+    const target = path.join(tmp, 'out');
+    const log = path.join(tmp, 'restic.log');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'id'), '#!/usr/bin/env bash\necho 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'restic'), `#!/usr/bin/env node
+const fs = require('node:fs'), path = require('node:path');
+const [cmd, ...argv] = process.argv.slice(2);
+const opts = {}, rest = [];
+for (let i = 0; i < argv.length; i++) {
+  const m = /^(--include|--target|--host|--tag|--path|--overwrite|--exclude|--include-file|-i)(?:=(.*))?$/.exec(argv[i]);
+  const short = /^-i=?(.+)$/.exec(argv[i]);
+  if (m) (opts[m[1] === '-i' ? '--include' : m[1]] ??= []).push(m[2] ?? argv[++i]);
+  else if (short) (opts['--include'] ??= []).push(short[1]);
+  else if (!argv[i].startsWith('-')) rest.push(argv[i]);
+}
+const files = opts['--host']?.[0] === 'other' ? ['/opt/other'] : ${JSON.stringify(snapshot)};
+const under = (f, dirs) => dirs.some((d) => f === d || f.startsWith(d.replace(/\\/$/, '') + '/'));
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cmd, argv, stdoutIsFile: fs.fstatSync(1).isFile() }) + '\\n');
+if (cmd === 'ls') {
+  const mode = ${JSON.stringify(ls)};
+  if (mode === 'fails') process.exit(1);
+  if (mode === 'silent') process.exit(0);
+  console.log(JSON.stringify({ struct_type: 'snapshot', paths: files }));
+  for (const f of files.filter((f) => under(f, rest.slice(1)))) console.log(JSON.stringify({ path: f, struct_type: 'node' }));
+} else {
+  const hit = files.filter((f) => !opts['--include'] || under(f, opts['--include']));
+  for (const f of hit) { fs.mkdirSync(path.dirname(path.join(opts['--target'][0], f)), { recursive: true }); fs.writeFileSync(path.join(opts['--target'][0], f), 'x'); }
+  console.log(${JSON.stringify(summary)});
+  process.exit(${status});
+}
+`, { mode: 0o755 });
+    const envFile = path.join(tmp, 'backup.env');
+    fs.writeFileSync(envFile, 'RESTIC_REPOSITORY=/tmp/fake-repo\n');
+    const stdout = path.join(tmp, 'stdout');
+    const fd = fs.openSync(stdout, 'w');
+    const r = spawnSync('bash', [SCRIPT, 'restore', 'latest', target, ...args], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TASKDESK_BACKUP_ENV: envFile },
+      stdio: ['ignore', fd, 'pipe'],
+      encoding: 'utf8',
+    });
+    fs.closeSync(fd);
+    const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+    return {
+      status: r.status,
+      stderr: r.stderr,
+      stdout: fs.readFileSync(stdout, 'utf8'),
+      restore: calls.find((c) => c.cmd === 'restore'),
+      ls: calls.find((c) => c.cmd === 'ls'),
+      files: snapshot.filter((f) => fs.existsSync(path.join(target, f))),
+      madeTarget: fs.existsSync(target),
+    };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+const OLD_SNAPSHOT = ['/etc/taskdesk/env', '/etc/taskdesk-old/env', '/srv/taskdesk/data/tasks.json'];
+const NEW_SNAPSHOT = ['/etc/dreamshift/env', '/etc/dreamshift-old/env', '/srv/taskdesk/data/tasks.json'];
+
+test('taskdesk-backup: an include of the settings folder works under either name, on snapshots from before and after the move', () => {
+  for (const [snapshot, file] of [[NEW_SNAPSHOT, '/etc/dreamshift/env'], [OLD_SNAPSHOT, '/etc/taskdesk/env']]) {
+    for (const dir of ['/etc/taskdesk', '/etc/dreamshift']) {
+      for (const args of [['--include', dir], [`--include=${dir}/`], ['-i', dir], [`-i${dir}`], ['--include', `${dir}/env`], ['--quiet', '--include', dir], ['--include', dir, '--json']]) {
+        const r = restoreInclude(snapshot, args);
+        assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+        // Only the settings folder: not a folder whose name merely starts like it.
+        assert.deepEqual(r.files, [file], args.join(' '));
+      }
+    }
+  }
+  // Other paths go to restic as they are.
+  const data = restoreInclude(NEW_SNAPSHOT, ['--include', '/srv/taskdesk/data']);
+  assert.deepEqual(data.restore.argv.slice(-2), ['--include', '/srv/taskdesk/data']);
+});
+
+test('taskdesk-backup: a restore whose include matches nothing fails before restic restores, in every output mode', () => {
+  for (const args of [['--include', '/etc/nothing'], ['--quiet', '--include', '/etc/nothing'], ['--include=/etc/nothing', '--json'], ['-i', '/etc/nothing', '--include', '/etc/no', '-q']]) {
+    const r = restoreInclude(NEW_SNAPSHOT, args);
+    assert.equal(r.status, 1, args.join(' '));
+    assert.match(r.stderr, /nothing to restore/, args.join(' '));
+    assert.equal(r.stdout, '', args.join(' '));
+    assert.ok(!r.restore && !r.madeTarget, args.join(' '));
+  }
+  // One of several includes is enough: restic restores what there is.
+  assert.equal(restoreInclude(NEW_SNAPSHOT, ['--include', '/etc/nothing', '--include', '/etc/dreamshift']).status, 0);
+  // The listing is of the snapshot the restore takes: the same filters.
+  const host = restoreInclude(NEW_SNAPSHOT, ['--host', 'other', '--include', '/etc/dreamshift']);
+  assert.equal(host.status, 1, host.stderr);
+  assert.deepEqual(host.ls.argv.slice(0, 3), ['--json', '--host', 'other']);
+});
+
+test('taskdesk-backup: restic restore keeps its output, its progress and its exit status', () => {
+  // Unchanged files are skipped (restic 0.17 and later) and nothing is restored: the paths are there, so no failure.
+  const skipped = 'Summary: Restored 0 files/dirs (0 B) in 0:00, skipped 1 files/dirs 2 B';
+  for (const args of [['--include', '/etc/dreamshift'], ['--overwrite', 'never', '--include', '/etc/dreamshift'], []]) {
+    const r = restoreInclude(NEW_SNAPSHOT, args, { summary: skipped });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, `${skipped}\n`);
+    // Not piped: restic draws its progress on the terminal as before.
+    assert.ok(r.restore.stdoutIsFile, args.join(' '));
+  }
+  assert.equal(restoreInclude(NEW_SNAPSHOT, ['--include', '/etc/dreamshift'], { status: 3 }).status, 3);
+});
+
+test('taskdesk-backup: a restore is left to restic when the listing cannot tell', () => {
+  // A listing that fails, or lists no snapshot (restic 0.14 on an unknown id), is no "nothing matched".
+  for (const ls of ['fails', 'silent']) {
+    const r = restoreInclude(NEW_SNAPSHOT, ['--include', '/etc/nothing'], { ls, status: 7 });
+    assert.equal(r.status, 7, `${ls}: ${r.stderr}`);
+    assert.doesNotMatch(r.stderr, /nothing to restore/);
+  }
+  // Patterns and options the check does not read: restic restore decides alone.
+  for (const args of [['--include', '*.json'], ['--include', 'env'], ['--include', '/etc/*/env'], ['--include-file', '/tmp/list'], ['--iinclude', '/ETC/x'], ['--exclude', '/etc/nothing']]) {
+    const r = restoreInclude(NEW_SNAPSHOT, args);
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+    assert.ok(r.restore && !r.ls, args.join(' '));
   }
 });
 
