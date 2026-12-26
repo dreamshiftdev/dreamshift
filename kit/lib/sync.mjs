@@ -95,6 +95,14 @@ export function sync({ apply = false, quiet = false } = {}) {
   for (const [name, { m, src }] of [...newest].sort()) {
     if (deleted.has(name.slice(6, -5))) continue
     const text = fs.readFileSync(path.join(src, name), 'utf8')
+    // A copy cut short (a full disk, a crash) is not a session: as the newest copy it would replace the good one in
+    // every other account.
+    try {
+      JSON.parse(text)
+    } catch {
+      say(`  ${name} in ${rel(src)} is not whole JSON: not copied`)
+      continue
+    }
     for (const dst of dirs) {
       if (dst === src) continue
       const target = path.join(dst, name)
@@ -102,8 +110,17 @@ export function sync({ apply = false, quiet = false } = {}) {
       if (tm !== null && tm >= m - SAME_MS) continue
       note(`${name} -> ${rel(dst)}`)
       if (apply) {
-        fs.writeFileSync(target, text.split(`scratch-workspaces/${rel(src)}`).join(`scratch-workspaces/${rel(dst)}`), { mode: 0o600 })
-        fs.utimesSync(target, m / 1000, m / 1000)
+        // Through a temp file with the source's time already set: a write that fails halfway never leaves a part of
+        // the session in its place, with the time of now, that the next run takes for the newest copy.
+        const tmp = `${target}.claude-sync.tmp`
+        try {
+          fs.writeFileSync(tmp, text.split(`scratch-workspaces/${rel(src)}`).join(`scratch-workspaces/${rel(dst)}`), { mode: 0o600 })
+          fs.utimesSync(tmp, m / 1000, m / 1000)
+          fs.renameSync(tmp, target)
+        } catch (e) {
+          fs.rmSync(tmp, { force: true })
+          throw e
+        }
       }
     }
   }

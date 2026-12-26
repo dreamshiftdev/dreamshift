@@ -106,7 +106,7 @@ Labels with "5-hour" count for the 5-hour limit, labels with "Weekly" for the we
 
 Every account and org folder of the desktop app is merged:
 
-- **Sessions:** the newest copy of each session wins.
+- **Sessions:** the newest copy of each session wins. A copy is written whole or not at all (through a temp file), and a copy that is not whole JSON (cut off by a full disk or a crash) is never copied, so it cannot replace the good copies.
 - **Deleted sessions** stay deleted everywhere. **Archive state** follows the account the app is on: what you archive or un-archive there is copied to every other account and org, and on a switch the account you leave wins, so you always take one set of open sessions with you.
 - **Scheduled tasks:** the copy in the most recently changed account wins, so a renamed, rescheduled or turned-off task is the same everywhere. The whole file wins, not each task: if two accounts change different tasks before the next sync, the change in the account edited first is lost, so edit scheduled tasks in one account at a time.
 - **Scratch workspaces with their transcripts, folder trust and session presets** are copied to every account.
