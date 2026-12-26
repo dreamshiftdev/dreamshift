@@ -13,6 +13,7 @@ import { ariaKeys } from "./keys.ts";
 import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { agoText } from "./ago.ts";
+import { unsavedText } from "./issueunsaved.ts";
 import { api, nowText, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { fold, hasFolded } from "./find.ts";
 import { terms } from "./search.ts";
@@ -1692,6 +1693,15 @@ function Detail({
   const [newGroup, setNewGroup] = useState(false);
   useEffect(() => setTitle(i.text), [i.text]);
   useEffect(() => setNotes(i.notes ?? ""), [i.notes]);
+  // A reload or a closed tab does not blur the focused field: save what is typed when the page goes.
+  useEffect(() => {
+    const away = () => {
+      const fields = unsavedText(i, title, notes);
+      if (fields) api.saveIssueOnLeave(i.id, fields);
+    };
+    window.addEventListener("pagehide", away);
+    return () => window.removeEventListener("pagehide", away);
+  }, [i, title, notes]);
   const g = data.groups.find((x) => x.id === i.group);
   const nameOf = (by: string) => (by === "agent" ? tr("Agent") : by === "taskdesk" ? "Dreamshift" : by === data.me ? tr("You") : data.people.find((p) => p.id === by)?.name ?? by);
   const due = i.due ?? "";

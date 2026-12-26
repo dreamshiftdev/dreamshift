@@ -1292,6 +1292,11 @@ const rawApi = {
   issues: () => call<IssueList>('GET', '/api/issues'),
   addIssue: (fields: IssueFields & { title: string }) => call<Issue>('POST', '/api/issues', fields),
   editIssue: (ref: string, fields: IssueFields) => call<Issue>('POST', `/api/issues/${encodeURIComponent(ref)}`, fields),
+  /** editIssue while the page goes (a reload, a closed tab): keepalive lets the request outlive the page. */
+  saveIssueOnLeave: (ref: string, fields: IssueFields) => {
+    if (viewOnly) return;
+    void fetch(`/api/issues/${encodeURIComponent(ref)}`, { method: 'POST', headers: { 'x-taskdesk': '1', 'content-type': 'application/json' }, body: JSON.stringify(fields), keepalive: true }).catch(() => {});
+  },
   deleteIssue: (ref: string) => call<{ ok: boolean }>('DELETE', `/api/issues/${encodeURIComponent(ref)}`),
   /** Undo of a delete: the issue as it was. */
   restoreIssue: (issue: Pick<Issue, 'id'>) => call<Issue>('POST', '/api/issues/restore', { issue }),
