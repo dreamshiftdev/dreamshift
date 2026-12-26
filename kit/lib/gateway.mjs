@@ -95,6 +95,22 @@ export function saveLogin(name, entry) {
   writeJson(LOGINS, all)
 }
 
+const loginStore = { logins: () => loadLogins(), saveLogin: (name, entry) => saveLogin(name, entry) }
+const connectorConfig = name => readJson(path.join(CONFIG_DIR, 'connectors.json'), { connectors: {} }).connectors?.[name]
+
+/**
+ * Forgets a dynamically registered client the service no longer accepts (`invalid_client`), so the next sign-in
+ * registers a new one. An OAuth app of the person's own (`oauthClient`) is not a registration and stays in the
+ * connector's settings.
+ */
+function dropRegisteredClient(store, name, c) {
+  if (c?.oauthClient?.id) return
+  const entry = store.logins()[name]
+  if (!entry || (!entry.clientId && !entry.clientSecret)) return
+  const { clientId: _clientId, clientSecret: _clientSecret, ...rest } = entry
+  store.saveLogin(name, rest)
+}
+
 /** Which keys a local connector would start with now (a hash, in memory only), or null when one cannot be read: Dreamshift
  *  may be restarting, and the running server has its key. */
 function keyStamp(store, c) {
@@ -250,7 +266,7 @@ async function tokenRequest(endpoint, params, entry, f = fetch, { sleep } = {}) 
   const got = params.grant_type === 'refresh_token' ? await retryToken(once, sleep ? { sleep } : {}) : await once()
   if (got.ok) return got.t
   const why = got.network ? `no answer: ${got.why}` : `${got.status}${got.error ? ` ${got.error}` : ''}`
-  throw Object.assign(new Error(`token endpoint ${why}`), { kind: got.kind ?? tokenFailure(got) })
+  throw Object.assign(new Error(`token endpoint ${why}`), { kind: got.kind ?? tokenFailure(got), oauthError: got.error })
 }
 
 /** `s` cut to `n` UTF-16 units, never between the two halves of an emoji (web/imagerefs.ts `clip` is the same rule). */
@@ -320,6 +336,7 @@ export function accessToken(store, name, c, { force = false, failedToken = null,
       store.saveLogin(name, { ...clean, accessToken: t.access_token, refreshToken: t.refresh_token ?? now.refreshToken, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, refreshedAt: Date.now() })
       return t.access_token
     } catch (err) {
+      if (err.oauthError === 'invalid_client') dropRegisteredClient(store, name, c)
       // The provider's own trouble (still there after the retries): the login is fine, so it is not marked broken
       // and nobody is sent to sign in again; the next call renews it.
       if (err.kind === 'temporary') throw new Error(`${name}: the login could not be renewed just now (${err.message}): the provider had a temporary problem, try again in a moment`)
@@ -440,7 +457,13 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
   if (!q.get('code')) throw new Error('No code in the address.')
   // The code goes to the token endpoint of the server the sign-in started with (older waiting logins: look it up).
   const m = p.tokenEndpoint ? { token_endpoint: p.tokenEndpoint, resource: p.resource } : await authServer(p.serverUrl, f)
-  const t = await tokenRequest(m.token_endpoint, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: p.redirectUri, code_verifier: p.verifier, resource: m.resource }, p, f)
+  let t
+  try {
+    t = await tokenRequest(m.token_endpoint, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: p.redirectUri, code_verifier: p.verifier, resource: m.resource }, p, f)
+  } catch (err) {
+    if (err.oauthError === 'invalid_client') dropRegisteredClient(loginStore, p.connector, connectorConfig(p.connector))
+    throw err
+  }
   // The token endpoint is kept with the login, for its refreshes. An own app's secret stays in the key store only.
   saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret && !p.ownSecret ? { clientSecret: p.clientSecret } : {}), tokenEndpoint: m.token_endpoint, ...(m.resource ? { resource: m.resource } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
   done()
