@@ -160,3 +160,42 @@ test('a reminder before the picked option does not move the tick to another opti
   ]);
   assert.equal(md, '# Mail\n\n## Question\n\nSend it?\n\n- [x] Send now\n- [ ] Discard\n');
 });
+
+test('Markdown export keeps a custom question and its answer on a card exactly once', () => {
+  const q = 'Is the backup performed daily?';
+  const a = 'Yes, every day at 3 AM.';
+  const md = eventsToMarkdown({ title: 'Backup', cwd: '', incognito: false }, [
+    ev({
+      id: 'c', kind: 'ask', question: 'Which database?', options: [{ label: 'Postgres' }, { label: 'SQLite' }], links: [], commands: [],
+      qa: [{ id: 'q-1', q, option: 0, at: 1, a, aAt: 2 }],
+    }),
+    ev({ kind: 'user', by: 'person', mode: 'wait', text: q, explain: true, cardQ: { card: 'c', q: 'q-1' } }),
+  ]);
+  assert.deepEqual([q, a].map((s) => md.split(s).length - 1), [1, 1]);
+  assert.ok(md.includes(`- **Postgres:** ${q}\n  > ${a}`));
+  assert.doesNotMatch(md, /^Explain$/m);
+});
+
+test('next steps and decisions keep questions in order, without repeating answers from the chat', () => {
+  const md = eventsToMarkdown({ title: 'Release', cwd: '', incognito: false }, [
+    ev({ kind: 'done', summary: 'Ready.', nextSteps: [{ label: 'Test' }, { label: 'Deploy' }], qa: [
+      { id: 'a', option: 1, q: 'Where?', a: 'São Paulo.\nThen Zürich.', at: 1 },
+      { id: 'b', option: 1, q: 'When?', at: 2 },
+    ] }),
+    ev({ id: 's', kind: 'stack', cards: [
+      { id: 'x', question: 'Ship?', state: 'open', options: [{ label: 'Yes' }], qa: [
+        { id: 'c', q: 'Any risks?', a: 'None.', at: 3 },
+        { id: 'd', option: 0, q: 'Is "Yes" final?', a: 'It is.', fromChat: true, at: 4 },
+      ] },
+      { id: 'y', question: 'Removed?', state: 'withdrawn', qa: [{ id: 'e', q: 'Why?', at: 5 }] },
+    ] }),
+    ev({ kind: 'user', by: 'person', mode: 'wait', text: 'Is "Yes" final?', explain: true, cardQ: { card: 's', stackCard: 'x', q: 'd' } }),
+    ev({ kind: 'assistant', text: 'It is.' }),
+  ]);
+  assert.equal(md, [
+    '# Release', '', '## Done', '', 'Ready.', '',
+    '- **Deploy:** Where?', '  > São Paulo.', '  > Then Zürich.', '', '- **Deploy:** When?', '',
+    '## Decisions', '', '- Ship? — *(open)*', '  - **Question:** Any risks?', '    > None.', '  - **Yes:** Is "Yes" final?', '',
+    '## Agent', '', 'It is.', '',
+  ].join('\n'));
+});
