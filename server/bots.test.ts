@@ -252,6 +252,23 @@ test('assistantStats: the WhatsApp chat as a read-only Bot (messages this week, 
   assert.equal(off.stuck?.why, 'No messenger is linked');
 });
 
+test('assistantStats: a renamed assistant still names the messenger it is linked to', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet', channel: 'whatsapp' });
+  const save = async (patch: Record<string, unknown>) => assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, patch)).status, 200);
+  const bot = (via: string[]) => bots.assistantStats(store.getTask(t.id)!, [], { linked: true, via, state: 'off', number: null, allowed: 0, guests: 0 }, 0).bot;
+  await save({ name: 'Reel' });
+  assert.equal(bot(['Telegram']).name, 'Reel');
+  const telegram = bot(['Telegram']).job;
+  assert.match(telegram, /^Your personal assistant in Telegram:/);
+  await save({ job: telegram });
+  assert.match(bot(['Telegram', 'Slack']).job, /^Your personal assistant in Telegram, Slack:/, 'it follows the messengers linked later');
+  const custom = telegram.replace('Telegram', 'my team’s Telegram');
+  await save({ job: custom });
+  assert.equal(bot(['Telegram']).job, custom, "the person's own description stays");
+});
+
 test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule; refuses a busy one', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
   const b = bots.botFrom({ name: 'Now', job: 'j' }, null, t.id);
