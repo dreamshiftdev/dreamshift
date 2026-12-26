@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FAV, SHOWN, foldAccounts, foldPicks, forPlace, initialTab, kindTags, rowsFor, score } from './modelpicker.ts';
+import { FAV, SHOWN, foldAccounts, foldPicks, forPlace, initialTab, kindTags, rowsFor } from './modelpicker.ts';
 
 const providers = [
   { id: 'claude', name: 'Claude', kind: 'claude' as const, ready: true },
@@ -8,7 +8,7 @@ const providers = [
   { id: 'or', name: 'OpenRouter', kind: 'openrouter' as const, ready: false },
 ];
 const m = (provider: string, id: string, label = id) => ({ provider, id, label });
-const models = [m('claude', 'opus', 'Opus 5.5'), m('claude', 'sonnet', 'Sonnet 5.5'), m('codex', 'gpt-5.5', 'GPT-5.5'), ...Array.from({ length: 12 }, (_, i) => m('or', `vendor/model-${i}`))];
+const models = [m('claude', 'opus', 'Opus 5.6'), m('claude', 'sonnet', 'Sonnet 5.6'), m('codex', 'gpt-5.5', 'GPT-5.5'), ...Array.from({ length: 12 }, (_, i) => m('or', `vendor/model-${i}`))];
 const base = { models, providers, favs: [], q: '', open: new Set<string>(), auto: false, current: { provider: 'claude', model: 'opus' } };
 const ids = (rows: ReturnType<typeof rowsFor>) => rows.map((r) => (r.kind === 'model' ? `${r.provider}/${r.id}` : `more:${r.open}`));
 
@@ -42,13 +42,15 @@ test('search: across every provider, best match first, a typed id on a provider 
   assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', q: 'auto', auto: true })).slice(0, 1), ['auto/auto']);
 });
 
-test('score: exact before prefix before word start before anywhere; every word must match; favourites rank higher', () => {
-  const s = (q: string, f: string[], fav = false) => score(q.split(' '), f, fav);
-  assert.ok(s('opus', ['opus'])! < s('opus', ['opus 5.5'])!);
-  assert.ok(s('opus', ['opus 5.5'])! < s('5', ['opus 5.5'])!);
-  assert.ok(s('5', ['opus 5.5'])! < s('pus', ['opus 5.5'])!);
-  assert.equal(s('opus haiku', ['opus 5.5']), null);
-  assert.ok(s('opus', ['opus 5.5'], true)! < s('opus', ['opus 5.5'])!);
+test('model search uses folded terms across fields and favourites break ties between equally good matches', () => {
+  const models = [
+    m('claude', 'first', 'Opus 5.6'),
+    m('claude', 'fav', 'Opus 5.6'),
+    m('claude', 'exact', 'Opus'),
+  ];
+  const favs = [{ provider: 'claude', model: 'fav' }];
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', models, favs, q: 'ÓPUS' })), ['claude/exact', 'claude/fav', 'claude/first']);
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', models, favs, q: '5.6 CLAUDE opus' })), ['claude/fav', 'claude/first']);
 });
 
 test('kindTags: only providers that share a kind get a number', () => {
@@ -85,7 +87,7 @@ test('Antigravity only offers model ids reported by the active account', () => {
 });
 
 test('Favorites: then per ready provider its last used model and its recommended one, never twice', () => {
-  const withDefaults = [{ ...m('claude', 'opus', 'Opus 5.5'), isDefault: true }, m('claude', 'sonnet', 'Sonnet 5.5'), { ...m('codex', 'gpt-5.5', 'GPT-5.5'), isDefault: true }, m('codex', 'gpt-5.5-mini'), { ...m('or', 'vendor/x'), isDefault: true }];
+  const withDefaults = [{ ...m('claude', 'opus', 'Opus 5.6'), isDefault: true }, m('claude', 'sonnet', 'Sonnet 5.6'), { ...m('codex', 'gpt-5.5', 'GPT-5.5'), isDefault: true }, m('codex', 'gpt-5.5-mini'), { ...m('or', 'vendor/x'), isDefault: true }];
   const recents = [{ provider: 'codex', model: 'gpt-5.5-mini' }, { provider: 'claude', model: 'opus' }, { provider: 'codex', model: 'gpt-5.5' }];
   const rows = rowsFor({ ...base, models: withDefaults, tab: FAV, favs: [{ provider: 'claude', model: 'sonnet' }], recents, auto: true });
   // OpenRouter is not ready: nothing from it.

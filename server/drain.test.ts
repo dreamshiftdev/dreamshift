@@ -118,8 +118,22 @@ test('drain: ends sessions after their tool call, cuts off one past the limit, k
   await until('both tool calls run', () => events(ua).includes('tool-start') && events(ub).includes('tool-start'));
   await wait(200);
 
+  // A follow-up whose turn is still preparing when the drain starts: its message has not reached the engine yet.
+  const prep = newTask();
+  store.updateTask(prep.id, { sessionId: 's-prep' });
+  const preparing = new Promise<void>((resolve) => {
+    const off = store.onChange(() => {
+      if (!store.getTask(prep.id)?.account) return;
+      off();
+      resolve();
+    });
+  });
+  void send(prep.id, 'deploy it', 'continue', 'person', undefined, { person: 'sam' });
+  await preparing;
+
   let done: { parked: number; forced: number; detached: number } | null = null;
   const drained = drain(3000).then((r) => (done = r));
+  assert.deepEqual(store.getTask(prep.id)!.queue.map((q) => q.text), ['deploy it'], 'message waiting in preparation is kept for after the restart');
   await wait(800);
   assert.equal(done, null, 'drain waits while the tool calls run');
   assert.deepEqual(stops(), [], 'no session ended in the middle of its tool call');
@@ -127,7 +141,9 @@ test('drain: ends sessions after their tool call, cuts off one past the limit, k
   // A message for a task without a session while the service stops: it waits for the start.
   await send(idle.id, 'later please', 'continue', 'person', undefined, { person: 'sam' });
   assert.ok(!fs.existsSync(path.join(log, `${unitForTask(idle.id)}.pid`)), 'no new session starts');
-  assert.deepEqual(store.getTask(idle.id)!.queue, [{ text: 'later please', mode: 'continue' }]);
+  // With its chat row, so the turn after the start marks it queued and then read.
+  const later = store.getEvents(idle.id).findLast((e) => e.kind === 'user')!;
+  assert.deepEqual(store.getTask(idle.id)!.queue, [{ text: 'later please', mode: 'continue', evIds: [later.id] }]);
   assert.equal(store.getTask(idle.id)!.busy, true);
 
   // An option click on a question card while the service stops: the card is answered now (it does not stay open
@@ -148,7 +164,7 @@ test('drain: ends sessions after their tool call, cuts off one past the limit, k
   assert.ok(!stops().includes(ub));
 
   await drained;
-  assert.deepEqual(done, { parked: 1, forced: 1, detached: 0 });
+  assert.deepEqual(done, { parked: 2, forced: 1, detached: 0 });
   await until('B ends', () => events(ub).includes('sigterm'));
   assert.deepEqual(events(ub), ['tool-start', 'sigterm'], 'B was cut off at the limit');
   await until('runs gone', () => !isRunning(a.id) && !isRunning(b.id));

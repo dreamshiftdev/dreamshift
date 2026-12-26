@@ -1,12 +1,13 @@
 // One mail's body in the Inbox's thread view, like Superhuman and Gmail (docs/inbox.md, "Reading"). HTML mail shows as
 // the sender made it, in a sandboxed frame (no scripts, no forms, links open in a new tab; a Content-Security-Policy
-// allows only images through Taskdesk's proxy (server/mailimg.ts), inline styles and inline fonts), cleaned first:
+// allows only images through Dreamshift's proxy (server/mailimg.ts), inline styles and inline fonts), cleaned first:
 // scripts, frames, forms, event handlers, remote stylesheets, tracking pixels.
 // Quoted earlier mail, the signature and the footer after the sign-off fold behind "···" (rules in mailview.ts).
 // Plain-text mail (and Slack) shows with links and the same fold.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { isProse, isSignoff, linkify, proxyCss, styledHtml, trimText } from "./mailview.ts";
 import { useT } from "./i18n.ts";
+import { useIsDark } from "./theme.ts";
 import { Button } from "./ui.tsx";
 
 // Containers of quoted earlier mail and signatures that mail apps mark (Gmail, Apple Mail, Outlook, Thunderbird, Yahoo).
@@ -30,6 +31,9 @@ const DROP = "script, iframe, frame, frameset, object, embed, applet, form, inpu
 /** Links keep only these schemes: a click on anything else (taskdesk://, file:, an app's own scheme) would reach the app. */
 const SAFE_LINK = /^(https?:|mailto:|tel:|#)/i;
 
+/** A remote image address, with its scheme or without (`//cdn…`). */
+const REMOTE = /^(https?:|\/\/)/i;
+
 /** The mail's HTML made safe to show and split into what shows and what folds. Runs in the page (DOMParser).
  *  `images`: the server's proxied path for each remote image address (server/mailimg.ts); an address not in it does
  *  not load (the frame's Content-Security-Policy blocks every other remote address too). */
@@ -43,7 +47,7 @@ export function prepareHtml(html: string, images: Record<string, string> = {}, o
       continue;
     }
     const src = el.getAttribute("src");
-    if (src && /^https?:/i.test(src.trim())) {
+    if (src && REMOTE.test(src.trim())) {
       const p = via(src);
       if (p) el.setAttribute("src", p);
       else el.removeAttribute("src");
@@ -51,7 +55,7 @@ export function prepareHtml(html: string, images: Record<string, string> = {}, o
     if (el.hasAttribute("srcset")) el.removeAttribute("srcset"); // src is enough; each candidate would be one more fetch
     for (const a of ["background", "poster"]) {
       const v = el.getAttribute(a);
-      if (v && /^https?:/i.test(v.trim())) {
+      if (v && REMOTE.test(v.trim())) {
         const p = via(v);
         if (p) el.setAttribute(a, p);
         else el.removeAttribute(a);
@@ -150,18 +154,6 @@ html.td-open .td-trimmed{display:block;margin-top:8px;opacity:.75;}
 pre{white-space:pre-wrap;}
 `;
 
-function useDark() {
-  const q = typeof window !== "undefined" ? window.matchMedia?.("(prefers-color-scheme: dark)") : undefined;
-  const [dark, setDark] = useState(!!q?.matches);
-  useEffect(() => {
-    if (!q) return;
-    const on = () => setDark(q.matches);
-    q.addEventListener("change", on);
-    return () => q.removeEventListener("change", on);
-  }, [q]);
-  return dark;
-}
-
 /** The "···" under a mail that shows or hides its folded tail. */
 export function TrimToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const tr = useT();
@@ -173,7 +165,7 @@ export function TrimToggle({ open, onToggle }: { open: boolean; onToggle: () => 
 }
 
 export function HtmlMail({ html, images }: { html: string; images?: Record<string, string> }) {
-  const dark = useDark();
+  const dark = useIsDark();
   const base = useMemo(() => prepareHtml(html, images), [html, images]);
   // Mail whose own CSS paints a background (a card, a table) that styledHtml's text check missed: found after it loaded.
   const [painted, setPainted] = useState(false);

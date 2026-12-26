@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -210,6 +211,21 @@ test('RelayChild: open control requests, replay first without moving the offset,
   assert.equal(await end, 7, 'the exit code of Claude Code, not of the attach');
 });
 
+test('RelayChild: a delayed Claude SDK kill cannot stop Grok in the same task unit', () => {
+  const p = fakeProc();
+  let stops = 0;
+  const child = new RelayChild(p as never, { from: 0, stopUnit: () => stops++ });
+  child.kill('SIGTERM');
+  assert.equal(stops, 1);
+  p.emit('exit', null, 'SIGTERM');
+  p.emit('close', null, 'SIGTERM');
+  assert.equal(child.signalCode, 'SIGTERM');
+  // The SDK checks only exitCode five seconds later. The fallback already owns the unit.
+  if (child.exitCode === null) child.kill('SIGKILL');
+  assert.equal(stops, 1);
+  assert.equal(p.killedWith, 'SIGTERM');
+});
+
 test('RelayChild: a detach neither ends the unit nor sends eof; held lines are not counted', async () => {
   const p = fakeProc();
   let stops = 0;
@@ -301,6 +317,26 @@ test('RelayChild: keeps the answer to initialize; a reattach answers its own ini
   assert.deepEqual(r.initResponse, { commands: [1] });
 });
 
+test('RelayChild: knows which user messages the SDK really wrote to Claude Code (a detach puts the rest back in the queue)', async () => {
+  const p = fakeProc();
+  const c = new RelayChild(p as never, { from: 0, stopUnit: () => {} });
+  lines(c);
+  const sent: string[] = [];
+  p.stdin.on('data', (d: Buffer) => sent.push(d.toString()));
+  c.stdin.write('{"type":"control_request","request_id":"i1","request":{"subtype":"initialize"}}\n');
+  c.stdin.write('{"type":"user","message":{"role":"user","content":"first"},"parent_tool_use_id":null,"uuid":"u-1"}\n');
+  await until('both lines reached Claude Code', () => sent.join('').includes('u-1'), 5000);
+  assert.equal(c.gaveUser('u-1'), true);
+  // Taken from the inbox by the SDK but held (Claude Code has not answered initialize): never written, so not given.
+  assert.equal(c.gaveUser('u-2'), false);
+  // A tool result or a control line with "user" in its text is not a user message of the person.
+  c.stdin.write('{"type":"control_request","request_id":"r2","request":{"subtype":"x","note":"user"},"uuid":"u-3"}\n');
+  await until('the control line went out', () => sent.join('').includes('r2'), 5000);
+  assert.equal(c.gaveUser('u-3'), false);
+  // Codex and agy under the relay: nothing is known, so nothing is sent twice after a restart.
+  assert.equal(new RelayChild(fakeProc() as never, { proto: 'jsonrpc', from: 0, stopUnit: () => {} }).gaveUser('u-9'), true);
+});
+
 test('RelayChild jsonrpc (agy): requests of the agent stay open until the client answers them; no Claude init handling', async () => {
   const p = fakeProc();
   const c = new RelayChild(p as never, { from: 0, proto: 'jsonrpc', initResponse: { x: 1 }, stopUnit: () => {} });
@@ -343,6 +379,19 @@ test('RelayChild lines (Codex): no acks, so a later attach can read again from 0
   await until('sent2.join(\'\').includes(\'\0k\')', () => sent2.join('').includes('\0k'), 5000);
 });
 
+test('relay: stderr from before the first client waits for it and comes before the exit code', async () => {
+  // A session that fails at once is over before the attach connects, and its reason is on stderr.
+  const sock = path.join(dir, 'early.sock');
+  const over = path.join(dir, 'early.over');
+  const relay = spawn(...serveCmd(['serve', sock, '--', 'sh', '-c', 'echo "{}"; echo "no such model" >&2; echo > "$0"; exit 4', over]), { stdio: 'ignore', env });
+  await until('the session is over', () => fs.existsSync(over), 5000);
+  const a = attach(sock, 0);
+  const got = lines(a.child);
+  assert.equal(await exited(a.child), 4);
+  assert.deepEqual([got, a.errs.join('')], [['{}'], 'no such model\n']);
+  await until('relay.exitCode !== null', () => relay.exitCode !== null, 5000);
+});
+
 test('relay with plain lines: a Codex-like child reads its prompt to eof; a new attach from 0 replays all and the exit', async () => {
   const sock = path.join(dir, 'c.sock');
   // Like codex exec --experimental-json: reads stdin to its end, then writes events and exits 0.
@@ -380,8 +429,9 @@ test('relay: a last line without a newline keeps the frames after it: the exit c
   const killed = await run('k.sock', `process.stdout.write('{"a":1}\\n{"type":"resu',()=>process.kill(process.pid,'SIGKILL'));`);
   assert.equal(killed.code, 137, 'the kill is seen, not exit 0');
   assert.deepEqual(killed.got, ['{"a":1}', '{"type":"resu']);
-  // stdout ends first, stderr and the exit come later.
-  const late = await run('l.sock', `process.stdout.write('not signed in',()=>{require('fs').closeSync(1);setTimeout(()=>{process.stderr.write('oops\\n',()=>setTimeout(()=>process.exit(3),200));},200);});`);
+  // stdout ends first, stderr and the exit come later. /dev/null takes fd 1 at once: on macOS libuv's next own fd got
+  // number 1, and closing it aborted the child (uv__close asserts fd > STDERR_FILENO), exit 134 instead of 3.
+  const late = await run('l.sock', `process.stdout.write('not signed in',()=>{const fs=require('fs');fs.closeSync(1);fs.openSync('/dev/null','w');setTimeout(()=>{process.stderr.write('oops\\n',()=>setTimeout(()=>process.exit(3),200));},200);});`);
   assert.equal(late.code, 3);
   assert.deepEqual(late.got, ['not signed in']);
   assert.ok(late.errs.includes('oops'), 'stderr after the last line');
@@ -403,4 +453,59 @@ test('RelayChild: waits for close so stdout and frames arriving after exit are n
   assert.deepEqual(errs, ['late err']);
   assert.equal(c.offset, Buffer.byteLength('{"id":1,"result":{"ok":true}}\n'));
 
+});
+
+for (const exitedFirst of [false, true]) test(`relay: an explicit stop skips detached replay wait (child already exited: ${exitedFirst})`, async () => {
+  const sock = path.join(dir, `stop-${exitedFirst}.sock`);
+  const marker = sock + '.ready';
+  const script = `require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid));${exitedFirst ? '' : 'setInterval(() => {}, 1000);'}`;
+  const relay = spawn(...serveCmd(['serve', sock, '--', process.execPath, '-e', script]), { stdio: 'ignore', env });
+  try {
+    await until('detached session ready', () => fs.existsSync(sock) && fs.existsSync(marker) && Number(fs.readFileSync(marker, 'utf8')));
+    const pid = Number(fs.readFileSync(marker, 'utf8'));
+    if (exitedFirst) await until('child reaped', () => {
+      try { process.kill(pid, 0); return false; } catch { return true; }
+    });
+    assert.equal(relay.kill('SIGTERM'), true);
+    await until('relay stopped without waiting for reattach', () => relay.exitCode !== null, 3000);
+    assert.equal(relay.exitCode, 0);
+    assert.equal(fs.existsSync(sock), false);
+  } finally {
+    if (relay.exitCode === null) relay.kill('SIGKILL');
+  }
+});
+
+// The client drops while the exit frame still waits behind buffered output: the relay must linger, so a reattach gets it all.
+test('relay: a client that drops during the buffered final write loses nothing on reattach', async () => {
+  const sock = path.join(dir, 'abort-reattach.sock');
+  const marker = `${sock}.done`;
+  // 8 MB of lines once stdin gets a line, then exit 3.
+  const burst = `process.stdin.once('data', () => {
+    const pad = 'a'.repeat(1024 * 1024); let n = 0;
+    (function write() {
+      while (n < 8) if (!process.stdout.write(JSON.stringify({ n: n++, pad }) + '\\n')) return process.stdout.once('drain', write);
+      require('fs').writeFileSync(${JSON.stringify(marker)}, 'x'); process.exit(3);
+    })();
+  });`;
+  const relay = spawn(...serveCmd(['serve', sock, '--', process.execPath, '-e', burst]), { stdio: 'ignore', env: { ...env, RELAY_LINGER_MS: '5000' } });
+  let client: net.Socket | undefined;
+  try {
+    await until('relay socket ready', () => fs.existsSync(sock), 5000);
+    client = net.connect(sock);
+    client.on('error', () => {});
+    client.pause();
+    client.write('\0a 0\ngo\n');
+    await until('burst child done', () => fs.existsSync(marker), 10_000);
+    await new Promise((r) => setTimeout(r, 100)); // allow: let stdout EOF and the exit reach finish() before the drop
+    client.destroy();
+    const b = attach(sock, 0);
+    const got = lines(b.child);
+    assert.equal(await exited(b.child), 3);
+    assert.equal(got.length, 8);
+    await until('relay exited after replay', () => relay.exitCode !== null, 5000);
+    assert.equal(fs.existsSync(sock), false);
+  } finally {
+    client?.destroy();
+    if (relay.exitCode === null) relay.kill('SIGKILL');
+  }
 });

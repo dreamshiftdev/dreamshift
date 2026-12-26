@@ -13,7 +13,7 @@ test('spokenMarks: marks that cannot mean anything else', () => {
   assert.equal(spokenMarks('Kommst du morgen Fragezeichen'), 'Kommst du morgen?');
   assert.equal(spokenMarks('Kommst du morgen Fragezeichen ich hoffe es Ausrufezeichen'), 'Kommst du morgen? Ich hoffe es!');
   assert.equal(spokenMarks('Wichtig Doppelpunkt alles fertig'), 'Wichtig: alles fertig');
-  assert.equal(spokenMarks('das Projekt Klammer auf Taskdesk Klammer zu läuft'), 'das Projekt (Taskdesk) läuft');
+  assert.equal(spokenMarks('das Projekt Klammer auf Dreamshift Klammer zu läuft'), 'das Projekt (Dreamshift) läuft');
   assert.equal(spokenMarks('er sagte Anführungszeichen unten ja Anführungszeichen oben'), 'er sagte „ja“');
 });
 
@@ -35,6 +35,11 @@ test('spokenMarks: after an article the words name the thing and stay words', ()
   assert.equal(spokenMarks('schreib einen neuen Absatz über Preise'), 'schreib einen neuen Absatz über Preise');
 });
 
+test('spokenMarks: "my new line manager" stays words, as after your, our, their and its', () => {
+  for (const s of ['My new line manager starts on Monday', 'your next line should be a comment', 'read our new paragraph about pricing']) assert.equal(spokenMarks(s), s);
+  assert.equal(spokenMarks('oh my new line thanks for the flowers'), 'oh my\nThanks for the flowers');
+});
+
 test('spokenMarks: a mark after a word that only looks like an article is still a mark', () => {
   // A German one-word mark: "das" and "ein" end questions.
   assert.equal(spokenMarks('Was kostet das Fragezeichen'), 'Was kostet das?');
@@ -47,10 +52,34 @@ test('spokenMarks: a mark after a word that only looks like an article is still 
   assert.equal(spokenMarks('new line hello'), 'Hello');
 });
 
+test('spokenMarks: a number after a mark keeps its space', () => {
+  assert.equal(spokenMarks('Are you coming question mark 5 people are in'), 'Are you coming? 5 people are in');
+  assert.equal(spokenMarks('Kommst du Fragezeichen 5 Leute sind da'), 'Kommst du? 5 Leute sind da');
+  assert.equal(spokenMarks('Great exclamation mark 3 more to go'), 'Great! 3 more to go');
+  assert.equal(spokenMarks('first semicolon 2 more'), 'first; 2 more');
+  assert.equal(spokenMarks('open bracket draft close bracket 2 pages'), '(draft) 2 pages');
+  assert.equal(spokenMarks('Anführungszeichen unten ja Anführungszeichen oben 2 Stimmen'), '„ja“ 2 Stimmen');
+  // Its sign or currency belongs to the number.
+  assert.equal(spokenMarks('Is that all question mark $20 is fine'), 'Is that all? $20 is fine');
+  // A colon can be part of what follows: a time, a port, a line number.
+  assert.equal(spokenMarks('Wir treffen uns um 9 Doppelpunkt 30'), 'Wir treffen uns um 9:30');
+  assert.equal(spokenMarks('localhost Doppelpunkt 3000'), 'localhost:3000');
+  // Not after an opening bracket, nor in what the transcription already has.
+  assert.equal(spokenMarks('open bracket 2 pages close bracket'), '(2 pages)');
+  assert.equal(spokenMarks('Open example.com/?1=a at 9:30'), 'Open example.com/?1=a at 9:30');
+});
+
 test('applySnippets: a dictation that is only the cue becomes the text', () => {
   const s = [{ cue: 'mein Kalenderlink', text: 'https://cal.example/me' }];
   assert.deepEqual(applySnippets('Mein Kalenderlink.', s), { text: 'https://cal.example/me', used: ['mein Kalenderlink'] });
   assert.deepEqual(applySnippets('mein-Kalenderlink', s).text, 'https://cal.example/me');
+});
+
+test('applySnippets: a vowel sign or joiner after the cue is still the same word', () => {
+  const s = [{ cue: 'मेरा घर', text: '12 Main St' }, { cue: 'రాజ్', text: 'RAJ' }];
+  assert.deepEqual(applySnippets('मेरा घरेलू काम', s), { text: 'मेरा घरेलू काम', used: [] });
+  assert.equal(applySnippets('రాజ్\u200cకుమార్ వచ్చాడు', s).text, 'రాజ్\u200cకుమార్ వచ్చాడు');
+  assert.equal(applySnippets('मेरा घर यहाँ है', s).text, '12 Main St यहाँ है');
 });
 
 test('applySnippets: a cue inside a sentence, longest first, whole words only', () => {
@@ -63,6 +92,13 @@ test('applySnippets: a cue inside a sentence, longest first, whole words only', 
   assert.deepEqual(applySnippets('nichts davon', s), { text: 'nichts davon', used: [] });
 });
 
+test('applySnippets: the full stop after a cue stays when the text goes on', () => {
+  const s = [{ cue: 'my link', text: 'https://cal.example/me' }, { cue: 'my sign-off', text: 'Best, Ada.' }];
+  assert.equal(applySnippets('Here is my link. Talk soon.', s).text, 'Here is https://cal.example/me. Talk soon.');
+  assert.equal(applySnippets('Here is my link.', s).text, 'Here is https://cal.example/me');
+  assert.equal(applySnippets('Add my sign-off. Then send it.', s).text, 'Add Best, Ada. Then send it.');
+});
+
 test('applySnippets: a cue inside another snippet\'s text is left alone; several cues in one text all go', () => {
   const s = [
     { cue: 'my email', text: 'alice@example.com' },
@@ -73,4 +109,27 @@ test('applySnippets: a cue inside another snippet\'s text is left alone; several
   assert.deepEqual(applySnippets('example and example', s), { text: 'Example Inc and Example Inc', used: ['example'] });
   // Snippet text with $-patterns is inserted as written.
   assert.equal(applySnippets('price my price', [{ cue: 'my price', text: '$& $1' }]).text, 'price $& $1');
+});
+
+test('spokenMarks: a bracket or quote keeps the sentence end the person said around it', () => {
+  assert.equal(spokenMarks('We meet tomorrow open bracket maybe close bracket. Then we eat.'), 'We meet tomorrow (maybe). Then we eat.');
+  assert.equal(spokenMarks('Er sagte Anführungszeichen unten ja Anführungszeichen oben. Dann ging er.'), 'Er sagte „ja“. Dann ging er.');
+  assert.equal(spokenMarks('It was good. Open bracket really close bracket'), 'It was good. (really)');
+  // A comma whisper put around the marks still goes; one after the closing bracket is the person's.
+  assert.equal(spokenMarks('We meet tomorrow, open bracket, maybe, close bracket, then we eat.'), 'We meet tomorrow (maybe), then we eat.');
+  assert.equal(spokenMarks('Klammer auf. siehe oben. Klammer zu'), '(siehe oben)');
+  assert.equal(spokenMarks('Is it done question mark. Yes.'), 'Is it done? Yes.');
+});
+
+test('spokenMarks: an opening quote leaves no space inside after a comma or period', () => {
+  assert.equal(spokenMarks('Er sagte, Anführungszeichen unten, ja, Anführungszeichen oben, dann ging er.'), 'Er sagte „ja“, dann ging er.');
+  assert.equal(spokenMarks('Er sagte. Anführungszeichen unten, ja Anführungszeichen oben.'), 'Er sagte. „ja“.');
+  assert.equal(spokenMarks('Er sagte Anführungszeichen unten. Ja Anführungszeichen oben.'), 'Er sagte „Ja“.');
+  assert.equal(spokenMarks('Er sagte Anführungszeichen auf, bitte Anführungszeichen zu'), 'Er sagte „bitte“');
+  assert.equal(spokenMarks('Er sagte Anführungszeichen unten, 5 Euro Anführungszeichen oben'), 'Er sagte „5 Euro“');
+  assert.equal(spokenMarks('Anführungszeichen unten, Hallo Anführungszeichen oben'), '„Hallo“');
+  // A literal opening quote already in the text is left alone.
+  assert.equal(spokenMarks('Er sagte „ hallo“'), 'Er sagte „ hallo“');
+  // A named English phrase with a comma stays words.
+  assert.equal(spokenMarks('it needs an open bracket, at the end'), 'it needs an open bracket, at the end');
 });

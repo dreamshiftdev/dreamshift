@@ -1,7 +1,8 @@
-// Voice messages on the web and in the Mac app: record in the page, send at once, Taskdesk transcribes afterwards
+// Voice messages on the web and in the Mac app: record in the page, send at once, Dreamshift transcribes afterwards
 // (server/voice.ts). The recording becomes a 16 kHz mono 16-bit WAV, the format the speech to text takes.
 import { firstMic, loadOrder } from './mics.ts';
 import { clientOs } from './device.ts';
+import { altGrText } from './keys.ts';
 
 export type Recording = {
   wav: Blob;
@@ -78,6 +79,11 @@ export class Recorder {
   constructor(onLevel: (l: number) => void, onPcm?: (pcm: ArrayBuffer) => void) {
     this.onLevel = onLevel;
     this.onPcm = onPcm;
+  }
+
+  /** The microphone's track while recording (live text listens to the same microphone, web/livetext.ts). */
+  get track(): MediaStreamTrack | undefined {
+    return this.stream?.getAudioTracks()[0];
   }
 
   static supported(): boolean {
@@ -193,6 +199,14 @@ export function cancelableVoice<E extends { id: string; kind: string; voice?: { 
   return undefined;
 }
 
+type VoiceKey = { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; code: string; getModifierState?: (k: string) => boolean };
+// AltGr characters (Ctrl+Alt on Windows and Linux) are typing, not Ctrl+Alt shortcuts (keys.ts altGrText).
+const voiceMod = (e: VoiceKey) => e.ctrlKey && e.altKey && !e.metaKey && !altGrText(e);
+/** ^⌥T in a task: transcribe its newest failed voice message again (Chat.tsx). */
+export const isVoiceRetryKey = (e: VoiceKey) => voiceMod(e) && e.code === 'KeyT';
+/** ^⌥X in a task: cancel the transcription of its newest voice message still transcribing (Chat.tsx, #1238). */
+export const isVoiceCancelKey = (e: VoiceKey) => voiceMod(e) && e.code === 'KeyX';
+
 /** A voice bubble's line and its button, on the web, the iPhone and Android alike (voicebubble.cases.json): Cancel while
  *  it transcribes, Transcribe again once it failed, was cancelled or heard nothing (#1238, #1254). A message still on its
  *  way (no id yet, `local`) is not on the service: nothing to stop or transcribe again. */
@@ -225,7 +239,7 @@ export function micErrorText(err: unknown, t: (s: string) => string, os: string,
   if (p === 'other') return t('The microphone did not start. Check that it is connected and try again.');
   if (!app) return t("The microphone is blocked. Allow it for this page in your browser's site settings.");
   if (os === 'windows') return t('The microphone is blocked. Turn it on in Windows Settings › Privacy & security › Microphone.');
-  if (os === 'mac') return t('The microphone is blocked. Allow Taskdesk in System Settings › Privacy & Security › Microphone.');
+  if (os === 'mac') return t('The microphone is blocked. Allow Dreamshift in System Settings › Privacy & Security › Microphone.');
   return t("The microphone is blocked. Check your system's privacy and sound settings.");
 }
 
