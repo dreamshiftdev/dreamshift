@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
+import { parseTotp, totpCode } from './onepass.ts';
 import { FORMATS, detectFormat, parseCsv, parseImport, parseXml, readZip, type ImportFormat } from './pwimport.ts';
 
 // ---------- a tiny ZIP writer (deflate, or stored with `store`) ----------
@@ -507,6 +508,26 @@ line2 <raw>]]></Value></String>
   assert.equal(r.items[1].folder, 'Work/Servers');
   assert.equal(r.items[1].totp, 'otpauth://totp/Box?secret=ABC&period=30');
   assert.equal(r.skipped, 1, 'the recycle bin entry (found by its UUID, any name)');
+});
+
+test('KeePass XML: a one-time code keeps its length, period and algorithm', () => {
+  // RFC 6238, appendix B: the seeds and the 8-digit codes at 59 seconds.
+  const sha1 = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  const sha256 = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA';
+  const totp = (fields: Record<string, string>) => {
+    const strings = Object.entries({ Title: 'Bank', Password: 'pw', ...fields }).map(([k, v]) => `<String><Key>${k}</Key><Value>${v}</Value></String>`).join('');
+    return read('db.xml', buf(`<KeePassFile><Root><Group><Name>DB</Name><Entry>${strings}</Entry></Group></Root></KeePassFile>`), 'keepass-xml').items[0].totp ?? '';
+  };
+  const code = (v: string) => totpCode(parseTotp(v), 59_000);
+  // KeePass 2 writes a setting only when it is not the default.
+  assert.equal(code(totp({ 'TimeOtp-Secret-Base32': sha1, 'TimeOtp-Length': '8' })), '94287082');
+  assert.equal(code(totp({ 'TimeOtp-Secret-Base32': sha256, 'TimeOtp-Length': '8', 'TimeOtp-Algorithm': 'HMAC-SHA-256' })), '46119246');
+  assert.equal(parseTotp(totp({ 'TimeOtp-Secret-Base32': sha1, 'TimeOtp-Period': '60' })).period, 60);
+  // KeePassXC's older fields: "period;digits".
+  assert.equal(code(totp({ 'TOTP Seed': sha1, 'TOTP Settings': '30;8' })), '94287082');
+  // Default settings, or some that say nothing: the secret as it is.
+  assert.equal(totp({ 'TimeOtp-Secret-Base32': sha1, 'TimeOtp-Length': '6', 'TimeOtp-Period': '30', 'TimeOtp-Algorithm': 'HMAC-SHA-1' }), sha1);
+  assert.equal(totp({ 'TOTP Seed': sha1, 'TOTP Settings': '30;S' }), sha1);
 });
 
 test('KeePass XML: unknown and Object.prototype entity names stay literal', () => {

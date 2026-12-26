@@ -684,6 +684,24 @@ const KEEPASS_MORE_URLS = /^(KP2A_URL(_\d+)?|URL_\d+)$/i;
 /** The strings of a KeePass entry the import has a place for; a protected string outside them goes into the notes. */
 const KEEPASS_KEYS = new Set(['Title', 'URL', 'UserName', 'Password', 'Notes', 'otp', 'TimeOtp-Secret-Base32', 'TOTP Seed']);
 
+/** A KeePass entry's one-time code, with its length, period and algorithm: KeePassXC's `otp` field (an otpauth URI),
+ *  KeePass 2's `TimeOtp-…` fields, or the older `TOTP Seed` + `TOTP Settings` ("period;digits"). The bare base32 secret
+ *  when the settings are the defaults, else an otpauth URI. Also reads a connected database (keepassxc.ts). */
+export function keepassTotp(f: Record<string, string>): string | undefined {
+  const otp = f.otp?.trim();
+  if (otp) return otp;
+  const own = f['TimeOtp-Secret-Base32']?.replace(/\s/g, '');
+  const secret = own || f['TOTP Seed']?.replace(/\s/g, '');
+  if (!secret) return undefined;
+  const num = (v: string | undefined) => (/^\d+$/.test(v?.trim() ?? '') ? Number(v) : undefined);
+  let [period, digits] = own ? [num(f['TimeOtp-Period']), num(f['TimeOtp-Length'])] : (f['TOTP Settings'] ?? '').split(';').map(num);
+  // Older settings count only as a pair ("30;S" is a Steam code).
+  if (!own && (!period || !digits)) period = digits = undefined;
+  const sha = own ? /^HMAC-SHA-(256|512)$/i.exec(f['TimeOtp-Algorithm']?.trim() ?? '')?.[1] : undefined;
+  if ((period ?? 30) === 30 && (digits ?? 6) === 6 && !sha) return secret;
+  return `otpauth://totp/KeePass?secret=${encodeURIComponent(secret)}&period=${period ?? 30}&digits=${digits ?? 6}${sha ? `&algorithm=SHA${sha}` : ''}`;
+}
+
 function parseKeepassXml(data: Buffer, out: Out) {
   const doc = parseXml(text(data));
   const file = kid(doc, 'KeePassFile');
@@ -707,7 +725,7 @@ function parseKeepassXml(data: Buffer, out: Out) {
         username: s.UserName,
         password: s.Password,
         notes: s.Notes,
-        totp: s.otp || s['TimeOtp-Secret-Base32'] || s['TOTP Seed'],
+        totp: keepassTotp(s),
         folder: path.join('/'),
         sourceId: kid(e, 'UUID')?.text.trim(),
         hidden,
