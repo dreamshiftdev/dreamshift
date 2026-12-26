@@ -1,5 +1,5 @@
 // ACP agents: coding agents that speak the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot,
-// Grok Build, Pi, Muse, goose, Qwen Code, … from the public ACP registry), run by the generic `acp` engine (engines.ts, `acpTurn`
+// Grok Build, Pi, Muse, goose, Qwen Code, Devin, … from the public ACP registry), run by the generic `acp` engine (engines.ts, `acpTurn`
 // in runner.ts) through the same client as Google Antigravity (antigravity.ts `Acp`). One row of AGENTS per agent: what
 // to start, how to sign in, which session settings give it full access (Dreamshift never asks: every task runs without
 // approvals), its vendor for the lists. The ids are the registry's.
@@ -17,7 +17,7 @@ import type { LimitMark } from './fallback.ts';
 import { preferMedium, reasoningOf, type OptionChoice, type OptionDescriptor, type Traits } from '../web/modeloptions.ts';
 import { clip } from '../web/imagerefs.ts';
 
-export type AcpVendor = 'google' | 'amazon' | 'meta' | 'cursor' | 'github' | 'xai' | 'alibaba' | 'open';
+export type AcpVendor = 'google' | 'amazon' | 'meta' | 'cursor' | 'github' | 'xai' | 'alibaba' | 'cognition' | 'open';
 
 export type AcpAgentSpec = {
   /** The ACP registry's id (also the wrapper mode `acp-<id>` and the folder under AGENTS_ROOT). */
@@ -42,6 +42,8 @@ export type AcpAgentSpec = {
   login: string[];
   /** A short sign-in check (exit 0 = signed in); without one the ACP probe decides. */
   status?: string[];
+  /** Output of the sign-in check that means signed out although it exits 0 (Devin: "Not logged in."). */
+  signedOutText?: RegExp;
   /** Session settings that give full access (config option id → value), set when the live session lists them. */
   fullAccess?: Record<string, string | boolean>;
   /** Session modes (session/set_mode) that mean full access, the first one the session lists is set. */
@@ -283,6 +285,33 @@ export const AGENTS: AcpAgentSpec[] = [
     docs: 'https://qwenlm.github.io/qwen-code-docs/en/users/overview',
     limitMark: 'none',
     authFiles: ['.qwen/oauth_creds.json'],
+  },
+  {
+    id: 'devin',
+    label: 'Devin',
+    vendor: 'cognition',
+    bin: 'devin',
+    // Its own install script puts it here.
+    homeBins: ['.local/bin'],
+    system: sys('devin', 'bin/devin'),
+    args: ['acp'],
+    // Only an install made by its own script updates itself, by swapping its own `current` link; `devin acp`, the
+    // sign-in and the pinned, root-owned folder never do (checked on 3000.18.2: the folder stays as installed).
+    // A token to paste: the browser sign-in's localhost return does not reach a server. `in-process`: no background
+    // daemon left running after the sign-in terminal closes.
+    login: ['auth', 'login', '--force-manual-token-flow', '--process-model', 'in-process'],
+    // Its sessions open without a sign-in too, so the probe alone would say signed in. `auth status` exits 0 either way:
+    // its words decide.
+    status: ['auth', 'status', '--process-model', 'in-process'],
+    signedOutText: /^Not logged in/m,
+    // Its session mode "Bypass Permissions" runs every tool without asking.
+    fullAccessModes: ['bypass'],
+    hint: 'Cognition\'s Devin agent with your Devin plan (devin auth login).',
+    short: 'Sign in with your Devin account.',
+    docs: 'https://docs.devin.ai/cli',
+    // Not seen yet how it ends a turn at a limit.
+    limitMark: 'unmarked',
+    authFiles: ['.local/share/devin/credentials.toml'],
   },
 ];
 

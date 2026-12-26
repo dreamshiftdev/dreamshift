@@ -218,6 +218,12 @@ async function probeNow(spec: AcpAgentSpec, person: string | null | undefined, k
   // An agent with a sign-in check of its own: no session without a sign-in (Kiro would open a browser login).
   if (spec.status && !env) {
     const st = await acpRun(spec, person, spec.status);
+    // A check that says so in its words although it exits 0 (spec.signedOutText).
+    if (st.ok && spec.signedOutText?.test(st.out)) {
+      const r = { ok: false, signedOut: true, error: clip(st.out.split('\n')[0] ?? '', 200), models: learnedModels(spec.id, person) };
+      if (isFresh()) probes.set(key, { at: Date.now(), r });
+      return r;
+    }
     if (!st.ok) {
       // Only a check that ends by itself with an error code means signed out. One that cannot start, is killed,
       // times out or prints past the cap is an error with its own words, not "Not signed in".

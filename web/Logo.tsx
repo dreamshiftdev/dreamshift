@@ -33,6 +33,8 @@ const PATHS: Record<string, ReactNode> = {
   'qwen-code': <path d="M12 2l1.8 5.9 6-1.4-4.2 4.5 4.2 4.5-6-1.4L12 20l-1.8-5.9-6 1.4 4.2-4.5-4.2-4.5 6 1.4L12 2zm0 7.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6z"></path>,
   // Grok Build: a ring cut by a diagonal slash.
   'grok-build': <><path d="M12 4.5a7.5 7.5 0 100 15 7.5 7.5 0 000-15z" fill="none" stroke="currentColor" strokeWidth="2.2" /><path d="M3.5 20.5L20.5 3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></>,
+  // Devin: a bold letter D.
+  devin: <path d="M5 3h6.5a9 9 0 010 18H5V3zm3.5 3.5v11h3a5.5 5.5 0 000-11h-3z"></path>,
   // Custom endpoint: a plug.
   anthropic: <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 01-12 0V7zM12 17v5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />,
 };
