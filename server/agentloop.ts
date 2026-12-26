@@ -144,6 +144,14 @@ export function saveSession(file: string, s: Session) {
   fs.renameSync(tmp, file);
 }
 
+/** A turn that ends before runLoop (Stop while a connector listed its tools): its message still goes in the session, as
+ *  runLoop's first step does, so Send now and the next turn have it. */
+export function keepMessage(file: string, sessionId: string, message: string) {
+  const s = loadSession(file, sessionId);
+  s.messages.push({ role: 'user', content: message });
+  saveSession(file, s);
+}
+
 /** Whether the loop's session file holds `message` as its last message: the loop saved it before the model read it. */
 export function holdsMessage(file: string, message: string): boolean {
   const last = loadSession(file, '').messages.at(-1);
@@ -887,8 +895,8 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
  *  session and the call. */
 const uniqueUsage = (u: LoopUsage, call: string): LoopUsage => ({ ...u, id: `${u.id || 'call'}:${call}` });
 
-/** Races a promise against the abort: Stop ends a tool call that hangs (a connector that never answers). */
-function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T): Promise<T> {
+/** Races a promise against the abort: Stop ends a tool call or a tool list that hangs (a connector that never answers). */
+export function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T): Promise<T> {
   if (!signal) return p;
   if (signal.aborted) return Promise.resolve(stopped);
   return new Promise<T>((resolve, reject) => {

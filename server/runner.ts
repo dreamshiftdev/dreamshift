@@ -106,7 +106,7 @@ import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, engineSafeAnswer, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
 import { WATCH_EVERY_MS, stalledFor, stalledText, turnClock } from './turnwatch.ts';
 import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
-import { LoopHttpError, apiMessage, askOnce, holdsMessage, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { LoopHttpError, apiMessage, askOnce, holdsMessage, keepMessage, lineCount, orAbort, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { claudeCodeContextProblem } from './ollamacontext.ts';
 import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -4389,7 +4389,7 @@ async function loopTools(task: Task, run: Run): Promise<ExternalTool[]> {
   type McpTool = { name: string; description?: string; inputSchema?: Record<string, unknown> };
   type ListAnswer = { result?: { tools?: McpTool[] }; error?: { message: string } };
   const toolsOf = async (server: string): Promise<McpTool[]> => {
-    const ask = (m: { id: number; method: string; params?: Record<string, unknown> }) => (server === 'taskdesk' ? handleMcp(task.id, m) : handleEngineMcp(task.id, server, m)) as Promise<ListAnswer | null>;
+    const ask = (m: { id: number; method: string; params?: Record<string, unknown> }) => run.abort.signal.aborted ? Promise.resolve(null) : orAbort((server === 'taskdesk' ? handleMcp(task.id, m) : handleEngineMcp(task.id, server, m)) as Promise<ListAnswer | null>, run.abort.signal, null);
     try {
       await ask({ id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk-loop', version: '1' } } });
       // OpenAI and Gemini refuse the whole request over one tool with an array without `items`: no turn would get an answer.
@@ -4487,6 +4487,13 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: placeOf(task).id, reportedContext: undefined });
     }
     const tools = await loopTools(task, run);
+    // Stopped while a connector had not listed its tools yet: the model is not asked. The message (with a handover)
+    // stays in the session as runLoop keeps it, so Send now and the next turn still have it.
+    if (run.abort.signal.aborted) {
+      if (!compactRequest(message)) keepMessage(path.join(DATA_DIR, 'loop', `${sessionId}.json`), sessionId, message);
+      run.outcome.aborted = !run.sendNow;
+      return;
+    }
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
     const system = loopIntro(task.cwd, ownerName(task), personZone(task.owner)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);

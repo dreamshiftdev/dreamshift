@@ -77,7 +77,8 @@ and its caps, so the UI hides what the engine cannot do.
   (lists and calls every tool). Dreamshift tool calls get no chat row (like Codex).
 - A failed tool (an error, invalid JSON arguments, an unknown tool) goes back to the model as `Error: …`; the turn goes
   on. Invalid JSON arguments stay in the session as `{}`: strict servers (vLLM, llama.cpp) parse them again with every
-  later request. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort).
+  later request. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort), and the wait for a
+  connector that does not list its tools at the start of a turn (test `server/loopstop.test.ts`).
 
 ## Hooks and Bot levels (`server/loophooks.ts`)
 
