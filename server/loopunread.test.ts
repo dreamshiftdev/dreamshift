@@ -119,6 +119,33 @@ test('a model without token counts that answered has read the message', async ()
   assert.equal(times('delete the old logs'), 1);
 });
 
+test('a failed model call leaves its mid-turn follow-ups individually queued', async () => {
+  const { id } = store.createTask({ prompt: 'start', cwd: dir, model: 'mock', provider: p.id });
+  const before = asked;
+  let answer = () => {};
+  hold = new Promise((r) => (answer = r));
+  fine = 1; // The first call asks for a tool. The call carrying the follow-ups fails.
+  status = 400;
+  const turn = send(id, 'start', 'wait', 'person');
+  try {
+    await until('the first model call', () => asked > before);
+    await send(id, 'drop this', 'wait', 'person');
+    await send(id, 'keep this', 'wait', 'person');
+  } finally {
+    hold = null;
+    answer();
+  }
+  await turn;
+  await until('the failed turn ends', () => !isRunning(id));
+  const queued = store.getEvents(id).filter((e) => e.kind === 'user' && e.queued);
+  assert.equal(queued.length, 2, 'both follow-ups are still queued');
+  await cancelQueued(id, queued[0].id);
+  status = 200;
+  await send(id, 'continue', 'wait', 'person');
+  await until('the next turn ends', () => !isRunning(id));
+  assert.deepEqual([times('drop this'), times('keep this')], [0, 1]);
+});
+
 test('a Stop before the model answered: the message waits as Queued, out of the session, and reaches the agent once', async () => {
   // The turn of 'check the size' carries the waiting message; the loop's session holds both before the model answers.
   const c = await failed(400);

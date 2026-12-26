@@ -106,7 +106,7 @@ import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, engineSafeAnswer, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
 import { WATCH_EVERY_MS, stalledFor, stalledText, turnClock } from './turnwatch.ts';
 import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
-import { LoopHttpError, apiMessage, askOnce, lineCount, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { LoopHttpError, apiMessage, askOnce, lineCount, runLoop, takeBackMessages, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { claudeCodeContextProblem } from './ollamacontext.ts';
 import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -1494,8 +1494,8 @@ type Run = {
   /** The turn is only the person's `/compact`: when it fails there is no work to go on with (settleTurn). A message that
    *  comes while it runs makes it an ordinary turn. */
   compactOnly?: boolean;
-  /** Dreamshift's own loop: the session file and the message it put in there before the model read it (settleTurn). */
-  loopMessage?: { file: string; text: string };
+  /** What the loop saved for the unanswered call. After the opening prompt, keep each follow-up's events too. */
+  loopMessage?: { file: string; texts: string[]; batch?: Pushed[] };
   /** The silence watchdog ended this turn (turnwatch.ts): how long the engine had sent nothing. Its end is an error. */
   stalled?: number;
   /** When the engine last showed life for the silence watchdog: new or changed `assistant`/`tool` events, streamed
@@ -2933,17 +2933,19 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
   if (add.length) updateTask(taskId, { unread: [...(getTask(taskId)?.unread ?? []), ...add] });
 }
 
-/** The turn's first message, by its parts, when no engine read it: it waits in Task.unread for the next turn of any
+/** The turn's first message by its parts, or the loop's latest batch of follow-ups, when unread: it waits in Task.unread for the next turn of any
  *  engine (a Stop: takeLeft; an error: settleTurn). The own loop saved it in its session before the model read it: it
  *  comes out of there, else the agent reads it twice, or after a Delete. None once read, and none for a fresh run's own
  *  message once its session started (its own retry sends it). Dreamshift's own note waits only when no session started. */
 function firstUnread(run: Run, started: boolean): Pushed[] {
   const first = !run.first || run.outcome.read || (run.fresh && started) ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
-  if (first.length && run.loopMessage) {
-    takeBackMessage(run.loopMessage.file, run.loopMessage.text);
+  const loop = run.loopMessage;
+  const unread = loop?.batch ?? first;
+  if (unread.length && loop) {
+    takeBackMessages(loop.file, loop.texts);
     run.loopMessage = undefined; // taken: a second Stop or the end of the turn must not take it again
   }
-  return first;
+  return unread;
 }
 
 /** Takes every message a stopped turn's engine did not read, to wait for the next turn. Claude Code's (and the other
@@ -4525,7 +4527,9 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         if (!canSteer(run.session.now)) return [];
         const next = run.inbox.takeUnsent();
         for (const p of next) markTaken(task.id, p);
-        return next.map((p) => p.text);
+        const texts = next.map((p) => p.text);
+        if (next.length) run.loopMessage = { file: sessionFile, texts, batch: next };
+        return texts;
       },
       contextWindow: window,
       // Ollama gets the window as its num_ctx: else it runs the model with its default (often 4k) and cuts the prompt.
@@ -4555,7 +4559,8 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         else toolEvents.set(id, addEvent(task.id, ev).id);
       },
       onAnswer: () => {
-        run.outcome.read = true; // it read the message
+        run.outcome.read = true;
+        run.loopMessage = undefined;
       },
       onUsage: (u) => {
         loopUsage(task, run.fresh || runJobs.has(task.id) ? 'workflow' : 'task', provider)(u);
@@ -4569,7 +4574,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         updateTask(task.id, { reportedContext: { provider: provider.id, used: after, capacity: window }, contextUsed: after, contextUsedAt: Date.now() });
       },
     };
-    run.loopMessage = { file: sessionFile, text: message };
+    run.loopMessage = { file: sessionFile, texts: [message] };
     // The loop's turn runs from here until runLoop returns (its own state, like the other engines').
     run.session.on({ type: compactRequest(message) ? 'compact' : 'prompt' });
     const r = await runLoop(opts, message, sessionId).finally(() => run.session.on({ type: 'turnEnd' }));
