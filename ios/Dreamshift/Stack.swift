@@ -490,7 +490,7 @@ struct StackDockCard: View {
         if Stacks.asking(c) { banner(tr("Waiting for the agent’s reply. You can decide the other cards now."), Palette.infoSoft) }
         if let info, info.card != c.id { banner(info.text, Palette.surfaceHover) }
         if let error { banner(error, Palette.dangerSoft) }
-        Markdown(text: c.question).font(.callout.weight(.semibold))
+        Markdown(text: c.question).font(.callout.weight(.semibold)).accessibilityAddTraits(.isHeader)
         let text = Stacks.cardText(c)
         if !text.isEmpty { Markdown(text: text).font(.callout).foregroundStyle(Palette.inkMuted) }
         if let media = c.media, !media.isEmpty { MediaList(paths: media, captions: c.captions) }
