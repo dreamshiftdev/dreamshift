@@ -315,6 +315,7 @@ export async function writePath(person: RunAsPerson | undefined, root: string, r
   const tmp = path.join(path.dirname(real), `.taskdesk-save.${process.pid}.${Date.now()}`);
   try {
     fs.writeFileSync(tmp, text, { mode, flag: 'wx' });
+    fs.chmodSync(tmp, mode); // the umask took bits off the mode above
     fs.renameSync(tmp, real);
   } catch (e) {
     fs.rmSync(tmp, { force: true });
