@@ -407,6 +407,69 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
     // A shared page (and any page of the server on the Dreamshift network) has none a browser could reach: neither is
     // offered, only Copy link with its `taskdesk://netshare/<id>` link, which opens it in the phone and desktop apps.
     val shareUrl = if (kind == Previews.Kind.TASK_FILE) preview.url else (current?.takeUnless { demoHtml != null } ?: startApp ?: preview.url)
+    val file = current.orEmpty().substringBefore('?').substringBefore('#')
+    var available by remember(file) { mutableStateOf(false) }
+    var publication by remember(file) { mutableStateOf<org.json.JSONObject?>(null) }
+    var publishDialog by remember(file) { mutableStateOf(false) }
+    var removing by remember(file) { mutableStateOf(false) }
+    var publishing by remember(file) { mutableStateOf(false) }
+    LaunchedEffect(file, taskId) {
+        if (demo || api == null || taskId == null || !Regex("""^/(local-browser|preview)/[\w-]+/.+\.html?$""", RegexOption.IGNORE_CASE).matches(file) || file.endsWith(".widget.html", true)) return@LaunchedEffect
+        try {
+            val result = org.json.JSONObject(api.call("/api/tasks/$taskId/published?file=${Uri.encode(file)}"))
+            if (!result.optBoolean("fileScoped")) return@LaunchedEffect
+            publication = result.optJSONArray("pages")?.optJSONObject(0)
+            available = result.optBoolean("available")
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+    }
+    if (publishDialog && api != null && taskId != null) {
+        val page = publication
+        fun close() { publishDialog = false; removing = false }
+        fun update() {
+            publishing = true
+            scope.launch {
+                try {
+                    if (removing && page != null) {
+                        api.call("/api/published/${page.getString("key")}", "DELETE")
+                        publication = null
+                        close()
+                    } else {
+                        publication = org.json.JSONObject(api.call("/api/tasks/$taskId/publish", "POST", mapOf("url" to file)))
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    android.widget.Toast.makeText(ctx, tr("Request failed"), android.widget.Toast.LENGTH_SHORT).show()
+                } finally { publishing = false }
+            }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!publishing) close() },
+            title = { Text(if (removing) tr("Unpublish") else tr("Publish")) },
+            text = {
+                Column {
+                    if (removing) Text(tr("Unpublish? Its link stops working and every published version is deleted."))
+                    else {
+                        Text(tr("Publishing makes this page public. Anyone with the link can open it."))
+                        Text(tr("Only the HTML file will be shared. Separate files are excluded."))
+                        if (page != null) {
+                            val link = page.getString("url")
+                            Text(link)
+                            TextButton(enabled = !publishing, onClick = {
+                                ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText(null, link))
+                                close()
+                            }) { Text(tr("Copy link")) }
+                            TextButton(enabled = !publishing, onClick = { removing = true }) { Text(tr("Unpublish")) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(enabled = !publishing, onClick = { update() }) { Text(if (removing) tr("Unpublish") else tr("Make public")) } },
+            dismissButton = { TextButton(enabled = !publishing, onClick = { close() }) { Text(tr("Cancel")) } },
+        )
+    }
+
     val shownShare = (current ?: startApp)?.let { (dev.taskdesk.mobile.NetLinks.routeLink(it, dev.taskdesk.mobile.NetLinks.NO_CTX) as? dev.taskdesk.mobile.NetLinks.Link.Share)?.id }
     val appOnly = shownShare != null || kind == Previews.Kind.SHARE || kind == Previews.Kind.PORT || kind == Previews.Kind.SERVER
     val heading = title.takeIf { it.isNotBlank() && it != current && !it.startsWith("http") } ?: Previews.nameOf(preview.url, preview.label)
@@ -444,6 +507,10 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, tr("More")) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (available) DropdownMenuItem(text = { Text(if (publication == null) tr("Publish") else tr("Published")) }, onClick = {
+                                menu = false
+                                publishDialog = true
+                            })
                             if (web != null && !demo) DropdownMenuItem(text = { Text(tr("Search Google or type an address")) }, onClick = {
                                 menu = false
                                 address = current?.takeIf { !appOnly && kind == Previews.Kind.WEB }.orEmpty()

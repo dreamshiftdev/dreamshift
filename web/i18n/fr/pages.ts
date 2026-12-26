@@ -522,6 +522,8 @@ export const FR_PAGES: Record<string, string> = {
   "Make public": "Rendre public",
   "Making it public…": "Publication publique…",
   "Make this version public": "Rendre cette version publique",
+  "Only the HTML file will be shared. Separate files are excluded.": "Seul le fichier HTML sera partagé. Les fichiers séparés sont exclus.",
+  "Publish its newest state": "Publier sa dernière version",
   "Notices in place": "Avis en place",
   "The app's floating parts with long texts, so the design audit checks how they wrap at every width.": "Les éléments flottants de l’application avec de longs textes, pour que l’audit de design vérifie leur retour à la ligne à chaque largeur.",
   "Connect the Google account of the team and check the shared calendars": "Connecter le compte Google de l’équipe et vérifier les calendriers partagés",

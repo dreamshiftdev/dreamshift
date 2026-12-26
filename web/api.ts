@@ -1602,8 +1602,8 @@ const rawApi = {
   createMeshShare: (body: { port: number; label?: string; people?: string[] }) => call<{ share: MeshShare; path: string; link: string }>('POST', '/api/mesh/shares', body),
   deleteMeshShare: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/shares/${encodeURIComponent(id)}`),
   // Published pages (server/publish.ts, like Conductor's Publish): a widget page made public by the person's click.
-  published: (taskId: string) => call<{ available: boolean; pages: PublishedPage[] }>('GET', `/api/tasks/${taskId}/published`),
-  publish: (taskId: string, event: string) => call<PublishedPage & { version: number; added: boolean }>('POST', `/api/tasks/${taskId}/publish`, { event }),
+  published: (taskId: string, file?: string) => call<{ available: boolean; fileScoped?: boolean; pages: PublishedPage[] }>('GET', `/api/tasks/${taskId}/published${file ? `?file=${encodeURIComponent(file)}` : ""}`),
+  publish: (taskId: string, what: { event: string } | { url: string }) => call<PublishedPage & { version: number; added: boolean }>('POST', `/api/tasks/${taskId}/publish`, what),
   /** A widget page's preview address (server/widgetpreview.ts), for its Open in the local browser button. */
   widgetLocalBrowser: (taskId: string, event: string) => call<{ url: string }>('POST', `/api/tasks/${taskId}/widget-local-browser`, { event }),
   unpublish: (key: string) => call<{ ok: boolean }>('DELETE', `/api/published/${encodeURIComponent(key)}`),
