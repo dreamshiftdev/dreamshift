@@ -114,7 +114,9 @@ where each app exports its passwords. Importing the same file again updates item
 source's item id, else kind + title + websites + username, and the last 4 digits for cards; entries in one file that
 share that key are numbered in file order, so each lands as its own item). It updates only the fields the source gives
 and keeps the rest (such as a one-time-code secret, note, card, folder or website added in Dreamshift); the same holds for
-a connected-vault sync and for moving an item into a vault that already holds the same import.
+a connected-vault sync and for moving an item into a vault that already holds the same import. An item deleted in Dreamshift
+comes back from the archive when its file is imported again (counted as new); a sync, an agent's import and an item moved
+to another vault leave it there.
 
 A CSV that Excel saved again on Windows (Windows-1252, or UTF-16 with a byte order mark) keeps its ü, é and €, in the
 same way as the to-do import (`web/csvtext.ts`).
