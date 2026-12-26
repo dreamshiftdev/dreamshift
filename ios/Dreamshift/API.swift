@@ -1224,6 +1224,8 @@ struct BotStats: Codable, Identifiable, Equatable {
     static let levels = ["Watch and tell", "Propose", "Merge on green", "Deploy"] // i18n-ignore (shown through tr in levelText)
     var levelText: String { BotStats.levels.indices.contains(bot.level) ? tr(BotStats.levels[bot.level]) : "" }
     static func money(_ d: Double) -> String { d >= 100 || d == d.rounded() ? "$\(Int(d.rounded()))" : String(format: "$%.2f", d) }
+    /// The budget as the edit field shows it first: empty for none, else the exact amount (`money` rounds $100+, and Save would send that).
+    static func budgetField(_ d: Double) -> String { d == 0 ? "" : d == d.rounded() ? "\(Int(d))" : String(format: "%.2f", d) }
     /// "$12 / $150 a month", "$12 this month", "no budget".
     var spendText: String {
         budget > 0 ? tr("{spent} / {budget} a month", ["spent": BotStats.money(spent), "budget": BotStats.money(budget)]) : spent > 0 ? tr("{spent} this month", ["spent": BotStats.money(spent)]) : tr("no budget")

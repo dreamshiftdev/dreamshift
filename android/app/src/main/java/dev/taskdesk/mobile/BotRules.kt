@@ -56,8 +56,8 @@ object BotRules {
         return t.replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 && !it.isNaN() && !it.isInfinite() }
     }
 
-    /** The budget as the field shows it first: empty for none, else the amount without the "$". */
-    fun budgetField(budget: Double): String = if (budget == 0.0) "" else money(budget).removePrefix("$")
+    /** The budget as the field shows it first: empty for none, else the exact amount (`money` rounds $100+, and Save would send that). */
+    fun budgetField(budget: Double): String = if (budget == 0.0) "" else if (budget == Math.rint(budget)) "${Math.round(budget)}" else String.format(Locale.ROOT, "%.2f", budget)
 
     /** "09:30" today, "Tue 09:30" within six days (before or after), else the date: "24 Dec 09:30" ("3 Jan 2027 09:30" in
      *  another year). A monthly job's next run three weeks on is never "Tue 09:30", which reads as this coming Tuesday.

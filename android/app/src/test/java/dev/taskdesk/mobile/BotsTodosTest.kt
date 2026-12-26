@@ -28,6 +28,8 @@ class BotsTodosTest {
         assertNull(BotRules.budget("-3"))
         assertEquals("", BotRules.budgetField(0.0))
         assertEquals("50", BotRules.budgetField(50.0))
+        assertEquals("149.99", BotRules.budgetField(149.99))
+        assertEquals("120.40", BotRules.budgetField(120.4))
     }
 
     @Test fun cronWords() {
