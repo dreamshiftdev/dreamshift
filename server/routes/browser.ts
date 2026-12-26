@@ -10,6 +10,7 @@ import { extFeatureOn, notInStoreText, refreshStoreVersion, storeChannel, storeC
 import { getTask } from '../store.ts';
 import { serverUpdate } from '../serverupdate.ts';
 import { can, isAdmin } from '../authz.ts';
+import { byAgent } from '../ctx.ts';
 import { homeIpStatus, markHomeIpReady, parseUpstream, removeUpstream, saveUpstream, setAlways, testUpstream } from '../homeip.ts';
 import { userName } from '../settings.ts';
 import { type MacBrowserOp, computerChromePort, installChromeOnMac, macBrowserOnMac, macStatus, macStatusOf, openChromeStoreOnMac, pairedComputers } from '../macchannel.ts';
@@ -32,6 +33,7 @@ export function register(router: Router) {
       // Which exit a site goes through (browsernet.ts), and moving a site to one: e.g. "careful" (careful.ts).
       if (method === 'GET' && parts[2] === 'routes' && parts.length === 3) return json(res, 200, browserRoutes(ctx));
       if (method === 'POST' && parts[2] === 'routes' && parts.length === 3) {
+        if (!isAdmin(ctx) && !byAgent(ctx)) return json(res, 403, { error: 'Only an admin of this server changes site routes.' });
         const body = await readBody(req);
         const exit = typeof body.exit === 'string' && body.exit && body.exit !== 'default' ? body.exit.toLowerCase() : null;
         try {
