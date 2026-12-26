@@ -374,6 +374,10 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 
 ### Server upgrade smoke test
 
+**Server upgrade smoke** checks each published service beta on a fresh Ubuntu runner and verifies the tag still points to the published commit. When Promote uses `GITHUB_TOKEN`, GitHub suppresses the release event, so Promote calls the workflow directly for newly created betas only.
+
+To repeat the check, run `gh workflow run server-upgrade-smoke.yml --ref master -f beta=v0.4.0-beta.5`. The resolver also considers stable hotfixes on release branches. Add `-f stable=v0.3.2` to specify the baseline.
+
 Use a disposable Ubuntu 24.04 VM with systemd for the upgrade check in the release checklist. Install the previous stable service in single-user mode, with automatic updates off so the baseline stays pinned during the test. Use no real Dreamshift data or provider credentials.
 
 ```sh
