@@ -70,8 +70,15 @@ test('comments: a picked element from the frame, and the text for the reply box'
   assert.equal(readWidgetMsg({ dreamshiftWidget: 'w2', picked: { n: 1, label: 'a', x: 1, y: 1 } }, 'w1'), null);
   assert.equal(commentsText('Entwürfe', []), '');
   assert.equal(commentsText('Entwürfe', [{ n: 1, label: 'div "Retry payment"', text: ' make it amber ' }, { n: 2, label: 'button "OK"', text: '  ' }]), 'Comments on "Entwürfe":\n1. div "Retry payment": make it amber');
-  assert.equal(fileName('Felix-Hinweis (nur Admins): vier Entwürfe'), 'felix-hinweis-nur-admins-vier-entwurfe.html');
+  assert.equal(fileName('Felix-Hinweis (nur Admins): vier Entwürfe'), 'felix-hinweis-nur-admins-vier-entwürfe.html');
   assert.equal(fileName('***'), 'visual.html');
+});
+
+test('the download name keeps the letters of every script', () => {
+  assert.equal(fileName('مبيعات الشهر'), 'مبيعات-الشهر.html');
+  assert.equal(fileName('نتائج Q4 2026'), 'نتائج-q4-2026.html');
+  assert.equal(fileName('Продажи: йогурт'), 'продажи-йогурт.html');
+  assert.equal(fileName('𠮷'.repeat(80)), `${'𠮷'.repeat(60)}.html`);
 });
 
 test('versions: the widgets with the same title, oldest first, without rewound ones', () => {
