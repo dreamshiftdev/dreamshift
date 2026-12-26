@@ -241,7 +241,18 @@ function denyHits(line, deny, cache) {
     const folded = words.map(w => fold(w[0]))
     for (let i = 0; i + 1 < words.length; i++) {
       let name = folded[i]
-      for (let j = i + 1; j < Math.min(words.length, i + DENY_WORDS); j++) look((name += ` ${folded[j]}`), words[i].index)
+      // `written` keeps a hyphen or apostrophe between words, as deny-add hashed "Anna-Lena Quorn" or "Zed O'Quorn".
+      let written = folded[i]
+      let joined = false
+      for (let j = i + 1; j < Math.min(words.length, i + DENY_WORDS); j++) {
+        look((name += ` ${folded[j]}`), words[i].index)
+        if (written === null) continue
+        const gap = line.slice(words[j - 1].index + words[j - 1][0].length, words[j].index)
+        if (/^\s+$/.test(gap)) written += ` ${folded[j]}`
+        else if (/^['’-]$/.test(gap)) (written += `${gap}${folded[j]}`), (joined = true)
+        else written = null
+        if (joined && written !== null) look(written, words[i].index)
+      }
     }
   }
   for (const p of deny.patterns) {
