@@ -556,10 +556,10 @@ export function afterOpenAsk(events: ChatEvent[], id: string): boolean {
   return e?.kind === 'ask' && openAsk([e])?.id === e.id;
 }
 
-/** The agent's text right before the event (only the orchestrator's and Dreamshift's own rows between), if any. */
+/** The agent's text right before the event (only the orchestrator's and Dreamshift's own rows between), if it went out. */
 export function textBefore(events: ChatEvent[], id: string): string | null {
   const e = eventBefore(events, id);
-  return e?.kind === 'assistant' ? e.text : null;
+  return e?.kind === 'assistant' && sentEvents.has(e.id) ? e.text : null;
 }
 
 /** Text compared loosely: lower case, no markdown marks or punctuation, single spaces. */

@@ -203,6 +203,20 @@ test('a question the agent text just asked goes out once: the card adds only its
   store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
 });
 
+test('a scheduled run whose text stayed in the chat still sends its card with the question', async () => {
+  sent.length = 0;
+  store.updateTask(task.id, { freshRun: { jobId: 'j1', sessionId: null, lastUuid: null, startedAt: Date.now() } });
+  store.addEvent(task.id, { kind: 'assistant', text: 'Your 3 pm meeting moved. Should I reply to Bob that 5 pm works?' } as never);
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Reply to Bob that 5 pm works?', options: [{ label: 'Yes, reply' }, { label: 'No, leave it' }] } as never);
+  try {
+    await until('the card', () => sent.length);
+    assert.match(sent[0].parts.join(''), /^❓ \*\*Reply to Bob that 5 pm works\?/);
+  } finally {
+    store.patchEvent(task.id, ask.id, { answered: 'Yes, reply' });
+    store.updateTask(task.id, { freshRun: null });
+  }
+});
+
 test('repeatsAsk: the question or every choice in the text; the repeat hint in the person’s language', () => {
   const ev = { id: 'q', at: 1, kind: 'ask', question: 'Which routines should I set up?', options: [{ label: 'Morning briefing' }, { label: 'Mail follow-ups' }] } as Parameters<typeof ch.repeatsAsk>[0];
   assert.equal(ch.repeatsAsk(ev, '**Which routines should I set up?** Pick several.'), true);
