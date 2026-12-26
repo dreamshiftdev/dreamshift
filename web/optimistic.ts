@@ -48,7 +48,6 @@ export function localMessage(id: string, text: string, mode: "wait" | "continue"
 
 /** The service shows the change: the local copy can go. busy is not compared (the service sets it when the turn starts). */
 function shows(t: Task | undefined, p: TaskPatch): boolean {
-  if (p.deleted) return !t;
   if (!t) return true;
   if (p.status !== undefined && t.status !== p.status) return false;
   if (p.pending !== undefined && t.pending !== p.pending) return false;
@@ -71,6 +70,7 @@ export function useOptimisticTasks(server: Task[]) {
   const [local, setLocal] = useState<Record<string, Local>>({});
   // New tasks the service does not list yet (a new task shows at once; its create call runs in the background).
   const [added, setAdded] = useState<Task[]>([]);
+  const [deleting, setDeleting] = useState<{ id: string }[]>([]);
   const seq = useRef(0);
   useEffect(() => {
     setAdded((list) => (list.some((t) => server.some((s) => s.id === t.id)) ? list.filter((t) => !server.some((s) => s.id === t.id)) : list));
@@ -99,23 +99,37 @@ export function useOptimisticTasks(server: Task[]) {
   }, [local]);
 
   const tasks = useMemo(() => {
-    const fresh = added.filter((t) => !server.some((s) => s.id === t.id));
-    if (!Object.keys(local).length) return fresh.length ? [...fresh, ...server] : server;
+    const hidden = new Set(deleting.map((t) => t.id));
+    const fresh = added.filter((t) => !hidden.has(t.id) && !server.some((s) => s.id === t.id));
+    if (!hidden.size && !Object.keys(local).length) return fresh.length ? [...fresh, ...server] : server;
     const out: Task[] = [...fresh];
     for (const t of server) {
+      if (hidden.has(t.id)) continue;
       const l = local[t.id];
       if (!l) out.push(t);
-      else if (!l.patch.deleted) {
-        const { deleted: _, ...p } = l.patch;
+      else {
+        const p = l.patch;
         out.push({ ...t, ...p, remindAt: "remindAt" in p ? p.remindAt : t.remindAt, updatedAt: Math.max(t.updatedAt, l.at) } as Task);
       }
     }
     return out;
-  }, [server, local, added]);
+  }, [server, local, added, deleting]);
 
   /** Show the change now, run the call in the background; a failed call takes the change back and throws. */
   const mutate = useCallback(async <T,>(id: string, patch: TaskPatch, call: () => Promise<T>): Promise<T> => {
     if (isViewOnly()) throw new Error(VIEW_ONLY);
+    if (patch.deleted) {
+      // A snapshot or another mutation can arrive before Stop and Delete finish.
+      const operation = { id };
+      setDeleting((list) => [...list, operation]);
+      try {
+        const result = await call();
+        setAdded((list) => list.filter((t) => t.id !== id));
+        return result;
+      } finally {
+        setDeleting((list) => list.filter((entry) => entry !== operation));
+      }
+    }
     const mine = ++seq.current;
     setLocal((all) => ({ ...all, [id]: { patch: { ...all[id]?.patch, ...patch }, at: Date.now(), seq: mine } }));
     try {

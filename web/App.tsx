@@ -3394,16 +3394,19 @@ export function App() {
   // The open task in full (the list leaves out its session details: slash commands, connectors, subagents), and a
   // task the list does not have (a link to an archived one) loaded on its own. Once per task and page load.
   // Wait while a newly started task is still being created on the server (no 404 before POST /api/tasks finishes).
-  const fullLoaded = useRef(new Set<string>());
+  const fullLoaded = useRef(new Map<string, symbol>());
   useEffect(() => {
     if (!loaded || !selected || inboxThread || fullLoaded.current.has(selected) || pendingTasks.has(selected)) return;
     const have = tasksAll.find((t) => t.id === selected);
     if (!have && starting.current.has(selected)) return;
     if (have && "commands" in have) return;
-    fullLoaded.current.add(selected);
+    const load = Symbol();
+    fullLoaded.current.set(selected, load);
     api
       .task(selected)
-      .then((t) => setTasks((live) => mergeSome(live, [t])))
+      .then((t) => {
+        if (fullLoaded.current.get(selected) === load) setTasks((live) => mergeSome(live, [t]));
+      })
       .catch(() => {});
   }, [loaded, selected, inboxThread, tasksAll, pendingTasks]);
   // A task opens on the chat that was open in it last (like Conductor's tabs).
@@ -4535,9 +4538,10 @@ export function App() {
         await mutate(t.id, patches.delete(), async () => {
           await api.action(t.id, "stop").catch(() => {});
           await api.action(t.id, "delete");
+          fullLoaded.current.delete(t.id);
+          setTasks((l) => l.filter((x) => x.id !== t.id));
+          setSelected((s) => (s === t.id ? null : s));
         });
-        setTasks((l) => l.filter((x) => x.id !== t.id));
-        setSelected((s) => (s === t.id ? null : s));
         flash(tr("Deleted"));
       } catch (e) {
         flash((e as Error).message);
