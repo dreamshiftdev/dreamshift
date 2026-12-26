@@ -71,6 +71,10 @@ export function connectPrompt(
     shared
       ? `\`api\` POST /api/logins/login with {"name": "${n}"} gives the link; open it in the server browser and finish it with \`login_fill\`.`
       : kitSignIn(n, "Chrome");
+  // Google and Microsoft accounts are local programs with a token file, no OAuth connectors: the kit's own `taskdesk
+  // login` signs them in. Only Google on a shared server goes through the server (googlesignin.ts).
+  const accountSignIn = (n: string) =>
+    shared && e.id === "google" ? signIn(n) : `put \`taskdesk login ${n}\` on a card for me.`;
   const redirectStep = shared
     ? `the address from \`api\` GET /api/logins/redirect?name=${name}`
     : "`http://localhost:53682/callback`";
@@ -100,14 +104,14 @@ export function connectPrompt(
             ]
           : existing && e.how === "account"
             ? [
-                `${there}. Sign it in: ${signIn(name)} Only a step only I can do goes on a card.`,
+                `${there}. Sign it in: ${accountSignIn(name)} Only a step only I can do goes on a card.`,
               ]
             : e.id === "google"
-              ? googleSteps({ shared, signIn })
+              ? googleSteps({ shared, signIn: accountSignIn })
               : e.how === "account"
                 ? [
                     `Ask me on a card which ${e.title} account to connect (offer the addresses you know from my saved logins), unless only one fits.`,
-                    `\`taskdesk add ${e.add} --account <short name> --email <address>\`, then sign it in: ${signIn("<the connector's name>")} Only a step only I can do goes on a card.`,
+                    `\`taskdesk add ${e.add} --account <short name> --email <address>\`, then sign it in: ${accountSignIn("<the connector's name>")} Only a step only I can do goes on a card.`,
                   ]
                 : [
                     existing
