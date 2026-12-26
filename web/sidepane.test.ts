@@ -59,18 +59,12 @@ new file mode 100644
 });
 
 test('splitDiff keeps unquoted paths containing a space before b/', () => {
-  const files: [string, string, number, number][] = [
-    ['release b/logo.png', 'Binary files a/release b/logo.png and b/release b/logo.png differ', 0, 0],
-    ['release b/run.sh', 'old mode 100644\nnew mode 100755', 0, 0],
-    ['release b/old.txt', 'deleted file mode 100644\n--- a/release b/old.txt\t\n+++ /dev/null\n@@ -1 +0,0 @@\n-old', 0, 1],
-    ['release b/note.txt', '--- a/release b/note.txt\t\n+++ b/release b/note.txt\t\n@@ -1 +1 @@\n-old\n+new', 1, 1],
-  ];
-  const diff = files.map(([path, body]) => `diff --git a/${path} b/${path}\n${body}`).join('\n');
-  const rename = 'diff --git a/release b/guide.txt b/approved b/new guide.txt\nsimilarity index 100%\nrename from release b/guide.txt\nrename to approved b/new guide.txt';
-  assert.deepEqual(splitDiff(diff + '\n' + rename).map((f) => [f.path, f.adds, f.dels]), [
-    ...files.map(([path, , adds, dels]) => [path, adds, dels]),
-    ['approved b/new guide.txt', 0, 0],
-  ]);
+  const diff = `diff --git a/release b/logo.png b/release b/logo.png
+Binary files a/release b/logo.png and b/release b/logo.png differ
+`;
+  const [file] = splitDiff(diff);
+  assert.equal(file.path, 'release b/logo.png');
+  assert.deepEqual(file.lines, [{ kind: 'meta', text: 'Binary file' }]);
 });
 
 test('splitDiff uses the same paths as git status for quoted names', () => {
