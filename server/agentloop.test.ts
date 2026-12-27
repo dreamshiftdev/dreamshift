@@ -900,6 +900,26 @@ test('Grep with ripgrep finds text in .github and .env.example, not in .git or n
   assert.deepEqual(r.text.trim().split('\n').sort(), ['.env.example', '.github/workflows/release.yml', 'src/a.ts'].map((f) => `${path.join(base, f)}:1:needle`));
 });
 
+test('Grep: a folder it may not read does not make the whole search an error', async (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'grepdenied-')));
+  const closed = path.join(base, 'pgdata');
+  fs.writeFileSync(path.join(base, 'a.ts'), 'needle\n');
+  fs.mkdirSync(closed, { mode: 0o000 });
+  t.after(() => fs.chmodSync(closed, 0o700));
+  if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('chmod 000 stops nobody on Windows or as root');
+  const grep = (a: Record<string, unknown>) => runBuiltin('Grep', a, { cwd: base });
+  const hit = await grep({ pattern: 'needle' });
+  assert.ok(!hit.isError);
+  assert.match(hit.text, /a\.ts:1:needle/);
+  assert.match(hit.text, /pgdata: Permission denied/);
+  const none = await grep({ pattern: 'nothere' });
+  assert.ok(!none.isError);
+  assert.match(none.text, /^No matches\.\n.*pgdata: Permission denied/);
+  // Still errors: that folder itself, and a broken pattern.
+  assert.equal((await grep({ pattern: 'needle', path: closed })).isError, true);
+  assert.equal((await grep({ pattern: '(' })).isError, true);
+});
+
 test('Glob: an absolute pattern lists the files where they are, not under the folder a second time', async () => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'glob-')));
   fs.mkdirSync(path.join(base, 'src'));
