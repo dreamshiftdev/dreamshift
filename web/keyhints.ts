@@ -63,6 +63,9 @@ export function hintsOn(s: Storage): boolean {
   }
 }
 
+/** A phone or tablet is used by touch and has no key to press, so it gets no hint (the phone apps: only with a keyboard). */
+const byTouch = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 /** Whether a mouse use of `id` shows its hint now (pure). */
 export function shouldShow(st: HintState, id: HintId, now: number): boolean {
   const p = st.per[id] ?? {};
@@ -75,7 +78,7 @@ export function shouldShow(st: HintState, id: HintId, now: number): boolean {
 
 /** A mouse use of `id`: true when its hint shows now (and counts it). */
 export function onMouse(s: Storage, id: HintId, now = Date.now()): boolean {
-  if (!hintsOn(s)) return false;
+  if (byTouch() || !hintsOn(s)) return false;
   const st = readState(s);
   if (!shouldShow(st, id, now)) return false;
   const p = st.per[id] ?? {};
@@ -115,7 +118,7 @@ export const FIRST_FOR = 6000;
 
 /** The first card of this kind: true when its hint shows now (and marks it shown for good). */
 export function onFirst(s: Storage, id: FirstId, now = Date.now()): boolean {
-  if (!hintsOn(s)) return false;
+  if (byTouch() || !hintsOn(s)) return false;
   const st = readState(s);
   const p = st.per[id] ?? {};
   if (p.first !== undefined || (p.used ?? 0) > 0) return false;

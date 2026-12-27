@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HINTS, LIMITS, OFF_KEY, isHintId, onKey, onMouse, readState } from './keyhints.ts';
+import { HINTS, LIMITS, OFF_KEY, isHintId, onFirst, onKey, onMouse, readState } from './keyhints.ts';
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -110,4 +110,16 @@ test('first-time hints: once each, never after the key was used', async () => {
   assert.equal(onFirst(s, 'archive', 3), false);
   m.set('keyHints', '0');
   assert.equal(onFirst({ getItem: (k: string) => (k === 'keyHints' ? '0' : null), setItem: () => {} }, 'archive', 4), false);
+});
+
+test('a touch screen has no keys to press: no hint there, on a tap or on the first card', (t) => {
+  const s = mem();
+  let coarse = true;
+  Object.assign(globalThis, { matchMedia: (q: string) => ({ matches: q === '(pointer: coarse)' && coarse }) });
+  t.after(() => Reflect.deleteProperty(globalThis, 'matchMedia'));
+  assert.equal(onMouse(s, 'archive', 0), false);
+  assert.equal(onFirst(s, 'option', 0), false);
+  coarse = false;
+  assert.equal(onMouse(s, 'archive', 0), true);
+  assert.equal(onFirst(s, 'option', 0), true);
 });
