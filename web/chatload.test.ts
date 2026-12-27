@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ChatEvent } from './api.ts';
+import { openStackOf } from './stack.ts';
 import { applyDelta, chatLoadError, chatsToTrim, newerVersion, noteLive, noteLoaded, openChatToLoad, prependPage, reloadOnReconnect, startOf, trimChat } from './chatload.ts';
 
 test('a failed chat load names the task and the reason', () => {
@@ -112,7 +114,12 @@ test('a delayed older page keeps a live card answer in its place and leaves a hi
 });
 
 test('a chat cut back keeps its end and its newest question and done card', () => {
-  const list = [ev('d1', 1, 'done'), ev('q1', 2, 'ask'), ev('m1', 3), ev('q2', 4, 'ask'), ev('m2', 5), ev('m3', 6), ev('m4', 7)];
+  const msg = (id: string, at: number): ChatEvent => ({ id, at, kind: 'assistant', text: id });
+  const ask = (id: string, at: number): ChatEvent => ({ id, at, kind: 'ask', question: id, options: [], links: [], commands: [] });
+  const list: ChatEvent[] = [
+    { id: 'd1', at: 1, kind: 'done', summary: 'Done', links: [] },
+    ask('q1', 2), msg('m1', 3), ask('q2', 4), msg('m2', 5), msg('m3', 6), msg('m4', 7),
+  ];
   assert.equal(trimChat(list, 10), null);
   const t = trimChat(list, 2)!;
   assert.deepEqual(t.events.map((e) => e.id), ['d1', 'q2', 'm3', 'm4']);
@@ -123,4 +130,16 @@ test('chats looked at longest ago are cut first, shown ones never', () => {
   const chats = [{ id: 'a', size: 5000, seen: 3 }, { id: 'b', size: 8000, seen: 1 }, { id: 'c', size: 9000, seen: 2 }, { id: 'd', size: 50, seen: 0 }];
   assert.deepEqual(chatsToTrim(chats, new Set(['c']), 10000, 60), ['b', 'a']);
   assert.deepEqual(chatsToTrim(chats, new Set(), 100000, 60), []);
+});
+
+test('trimming an inactive chat keeps its waiting decision even with a newer finished stack', () => {
+  const card = { id: 'pick', question: 'Which day?', options: [], links: [], rev: 1, state: 'open' as const };
+  const waiting: ChatEvent = { id: 'waiting', kind: 'stack', at: 1, title: 'Schedule', cards: [card] };
+  const closed: ChatEvent = { ...waiting, id: 'finished', at: 2, closed: 'done' };
+  const latest: ChatEvent = { id: 'text', kind: 'assistant', at: 3, text: 'Working' };
+  const older = { ...closed, id: 'older', at: 0 };
+  const trimmed = trimChat([older, waiting, closed, latest], 1)!;
+  assert.equal(openStackOf(trimmed.events)?.id, waiting.id);
+  assert.deepEqual(trimmed.events, [waiting, closed, latest]);
+  assert.equal(trimmed.from, latest.id);
 });

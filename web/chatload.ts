@@ -1,4 +1,6 @@
 // Loading a task's chat (#1322): what a failed load reports, and which chats load again after a reconnect.
+import type { ChatEvent } from './api.ts';
+import { unfinished } from '../server/stack.ts';
 
 /** The line for the client error log (web/errors.ts) when a chat did not load. */
 export function chatLoadError(taskId: string, message: string): string {
@@ -101,19 +103,20 @@ export function prependPage<E extends Ev>(list: E[], from: string | undefined, p
   return [...list.slice(0, cut).filter((e) => !rows.has(e.id)), ...rows.values(), ...list.slice(cut).filter((e) => !rows.has(e.id))];
 }
 
-/** A chat cut back to its last `keep` events and its newest question and done card (like the server's eventsPage), for
- *  a chat nobody looks at; `from` is where its own run starts now, null when nothing was cut. */
-export function trimChat<E extends Ev>(list: E[], keep: number): { events: E[]; from: string } | null {
+/** Keep the chat's tail, newest cards and every stack with outstanding work, as eventsPage does on the server. */
+export function trimChat(list: ChatEvent[], keep: number): { events: ChatEvent[]; from: string } | null {
   if (list.length <= keep) return null;
   const cut = list.length - keep;
   const tail = list.slice(cut);
-  const head: E[] = [];
-  for (const kind of ["done", "ask"]) {
-    if (tail.some((e) => e.kind === kind)) continue;
-    for (let i = cut - 1; i >= 0; i--) if (list[i].kind === kind) { head.push(list[i]); break; }
+  const head: ChatEvent[] = [];
+  const seen = new Set(tail.map((e) => e.kind));
+  for (let i = cut - 1; i >= 0; i--) {
+    const e = list[i];
+    if (e.kind !== 'done' && e.kind !== 'ask' && e.kind !== 'stack') continue;
+    if (!seen.has(e.kind) || (e.kind === 'stack' && unfinished(e).length > 0)) head.push(e);
+    seen.add(e.kind);
   }
-  head.sort((a, b) => list.indexOf(a) - list.indexOf(b));
-  return { events: [...head, ...tail], from: tail[0].id };
+  return { events: [...head.reverse(), ...tail], from: tail[0].id };
 }
 
 /** Which loaded chats to cut back (trimChat) so the chats in memory hold at most `cap` events: the ones looked at
