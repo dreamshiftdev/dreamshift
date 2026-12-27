@@ -175,6 +175,36 @@ test('report from a raw folder: missing KEV list and a failed scan are named', (
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('scan.sh: a failed Trivy scan says why, without the log only root can read', () => {
+  const sh = fs.readFileSync(new URL('./server/scan.sh', import.meta.url), 'utf8');
+  const part = (re) => re.exec(sh)?.[0] ?? assert.fail(`${re} not found in scan.sh`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-scan-why-'));
+  const trivy = path.join(dir, 'trivy');
+  fs.writeFileSync(
+    trivy,
+    `#!/bin/bash
+case "$1" in
+  good) echo "2026-12-25T00:19:57+01:00	WARN	something small" >&2 ;;
+  bad) printf '2026-12-25T00:19:57+01:00\\tFATAL\\tFatal error\\trun error: 1 error occurred:\\n\\t* no such file\\n\\n' >&2; exit 1 ;;
+  long) printf '2026-12-25T00:19:57+01:00\\tFATAL\\tFatal error\\t%0300d the cause\\n' 0 >&2; exit 1 ;;
+  killed) exit 137 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  const script = `set -uo pipefail\n${part(/^err\(\) \{.*\}$/m)}\n${part(/^trivy_scan\(\) \{[\s\S]*?^\}$/m)}\nfor k in good bad long killed; do trivy_scan "scan $k" "$k"; done`;
+  execFileSync('bash', ['-c', script], { env: { ...process.env, R: dir, TRIVY: trivy } });
+  const errors = fs.readFileSync(path.join(dir, 'errors.txt'), 'utf8').trim().split('\n');
+  const log = fs.readFileSync(path.join(dir, 'trivy.log'), 'utf8');
+  fs.rmSync(dir, { recursive: true });
+  assert.equal(errors.length, 3);
+  assert.equal(errors[0], 'scan bad failed (trivy.log: run error: 1 error occurred: * no such file)');
+  assert.match(errors[1], /^scan long failed \(trivy\.log: …0+ the cause\)$/);
+  assert.ok(errors[1].length < 300, 'fits the report');
+  assert.equal(errors[2], 'scan killed failed (trivy.log: exit code 137)', 'not the reason of an earlier scan');
+  assert.match(log, /something small[\s\S]*no such file/, 'the log keeps every scan');
+});
+
 test('scan.sh: off while Server Security is off (timer), pinned Trivy with a checksum', () => {
   const sh = fs.readFileSync(new URL('./server/scan.sh', import.meta.url), 'utf8');
   assert.match(sh, /"\$MODE" = timer \] && \[ "\$SEC_MODE" = off \]/);

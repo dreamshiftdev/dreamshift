@@ -112,7 +112,7 @@ On a server with several people (each person's agents run as their own `td-*` us
 
 ## The bot
 
-With "Dreamshift takes care of it" (mode `full`) Dreamshift makes one Bot, **Server Security**, owned by the admin who chose it. It runs on a cheap model and is never on a schedule: every few minutes the service compares the last scan with what the bot already saw, and wakes it only when there is something new that matters: a new `act` finding, a port newly open to the internet, new scan errors, or a scan older than 3 hours (once). Nothing new, no model call. Its instructions are `bot.md` in its folder; you can change them like any Bot's.
+With "Dreamshift takes care of it" (mode `full`) Dreamshift makes one Bot, **Server Security**, owned by the admin who chose it. It runs on a cheap model and is never on a schedule: every few minutes the service compares the last scan with what the bot already saw, and wakes it only when there is something new that matters: a new `act` finding, a port newly open to the internet, new scan errors (with Trivy's reason), or a scan older than 3 hours (once). A scan with errors can miss findings, so what the bot already saw stays seen until a scan without errors. Nothing new, no model call. Its instructions are `bot.md` in its folder; you can change them like any Bot's.
 
 It works only through the API, as any admin's agent could:
 

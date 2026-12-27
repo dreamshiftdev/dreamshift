@@ -539,6 +539,9 @@ export function ensureSecurityBot(person: string | null, cwd: string, model: { p
 export type Seen = { act: string[]; kev: string[]; ports: string[]; errors: string; staleSent?: number; scanAt?: number };
 export type News = { act: Finding[]; ports: string[]; errors: string[]; stale: boolean };
 
+/** Scan errors without Trivy's reason (`trivy_scan` in scan.sh): the same scan failing for another reason is no news. */
+const errorKey = (errors: string) => errors.replace(/ \(trivy\.log.*$/gm, '');
+
 /** What is new since the bot last looked: act findings (KEV ones too), open ports, scan errors, a scan too old. Pure. */
 export function newsOf(scan: Scan | null, seen: Seen | null, now: number, enabledAt = now): { news: News | null; seen: Seen } {
   const prev: Seen = seen ?? { act: [], kev: [], ports: [], errors: '' };
@@ -553,13 +556,15 @@ export function newsOf(scan: Scan | null, seen: Seen | null, now: number, enable
   const act = scan.findings.filter((f) => f.level === 'act');
   const ports = [...new Set(scan.ports.filter((p) => p.exposure === 'open').map((p) => `${p.proto}/${p.port}`))];
   const errors = scan.errors.join('\n');
-  const next: Seen = { act: act.map((f) => f.id), kev: act.filter((f) => f.kev.length).map((f) => f.id), ports, errors, scanAt: scan.at };
+  // A scan with errors may miss findings that are still there: what the bot judged stays seen until a scan without any.
+  const keep = (ids: string[], before: string[]) => (scan.ok ? ids : [...new Set([...before, ...ids])]);
+  const next: Seen = { act: keep(act.map((f) => f.id), prev.act), kev: keep(act.filter((f) => f.kev.length).map((f) => f.id), prev.kev), ports, errors, scanAt: scan.at };
   const had = new Set(prev.act);
   const knownExploited = new Set(prev.kev);
   const news: News = {
     act: act.filter((f) => !had.has(f.id) || (f.kev.length > 0 && !knownExploited.has(f.id))),
     ports: ports.filter((p) => !prev.ports.includes(p)),
-    errors: errors && errors !== prev.errors ? scan.errors : [],
+    errors: errors && errorKey(errors) !== errorKey(prev.errors) ? scan.errors : [],
     stale: false,
   };
   // The first scan establishes the port baseline (even after a stale missing-scan alert saved `seen`).
