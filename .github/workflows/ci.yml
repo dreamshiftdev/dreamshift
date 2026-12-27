@@ -36,6 +36,7 @@ jobs:
     outputs:
       core: ${{ steps.files.outputs.core }}
       base: ${{ steps.files.outputs.base }}
+      inside: ${{ steps.files.outputs.inside }}
       mac_cua: ${{ steps.files.outputs.mac_cua }}
       native: ${{ steps.files.outputs.native }}
       win_import: ${{ steps.files.outputs.win_import }}
@@ -46,6 +47,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'merge_group'
         with:
+          # master's own script: a PR must not decide with its own version that its tests are skipped.
+          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: scripts/merge-queue
       - id: files
         env:
@@ -77,7 +80,11 @@ jobs:
           fi
           # A merge_group whose files are exactly a state inside a batch the queue bot already tested green: the core jobs
           # ran on them once. Anything else (a PR alone, a batch that master overtook) runs in full.
-          if [ "$EVENT" = merge_group ] && scripts/merge-queue/batch-covers.sh "$AFTER"; then core=false; fi
+          if [ "$EVENT" = merge_group ] && covered="$(scripts/merge-queue/batch-covers.sh "$AFTER")"; then
+            core=false
+            echo "$covered"
+            case "$covered" in *"inside the batch"*) echo "inside=true" >> "$GITHUB_OUTPUT" ;; esac
+          fi
           echo "core=$core" >> "$GITHUB_OUTPUT"
           # A batch's branch is new, so the push has no commit before it: it is compared with the master it was built on.
           case "$GITHUB_REF" in
@@ -419,6 +426,17 @@ jobs:
           path: chat-e2e-out/
           retention-days: 14
           if-no-files-found: ignore
+
+  # A mark on commits that are a state between two PRs of a batch: only the state with the whole batch was tested, so no
+  # release is made of such a commit (scripts/release-gh.mjs, ciOf).
+  inside:
+    name: Tested only with the PRs behind it
+    needs: changes
+    if: needs.changes.outputs.inside == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "Tested only together with the PRs behind it in its batch."
 
   # The one required check of this file: it passes when every blocking job above passed (or was skipped on purpose).
   # Post-merge macOS jobs (`native`, `mac-cua`) run on master only and stay out of `needs` so macOS runner queues never

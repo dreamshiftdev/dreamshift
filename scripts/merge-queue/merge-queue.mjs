@@ -779,10 +779,16 @@ function runBatches(ready, { queued, state, status, dryRun, paused }) {
     }
     if (dryRun) return;
     const { trunk, tree } = batchCheck(state.batch.sha);
-    try {
-      if (stoppedInside(state.batch.trees, tree)) startVerify(state, trunk);
-    } catch (err) {
-      log(`could not test ${TRUNK} on its own (the next batch tests its files too): ${err.message.split('\n')[0]}`);
+    if (stoppedInside(state.batch.trees, tree)) {
+      try {
+        startVerify(state, trunk, state.batch.base);
+        state.batchErrors = 0;
+      } catch (err) {
+        state.batchErrors = (state.batchErrors || 0) + 1;
+        log(`could not test ${TRUNK} on its own (${state.batchErrors}/${MAX_ERRORS}): ${err.message.split('\n')[0]}`);
+        if (state.batchErrors < MAX_ERRORS) return; // the next pass tries again
+        state.batchErrors = 0; // the next batch tests these files too
+      }
     }
     dropBatch(state);
     if (state.verify) return show(list, 'held');
@@ -797,6 +803,7 @@ function runBatches(ready, { queued, state, status, dryRun, paused }) {
     log(`batch ${state.batch.branch}: ${check}, ${todo}`);
     if (todo === 'land') {
       state.batch.landing = now;
+      saveState(state); // a restart between here and the end of the pass still knows that this batch is landing
       return give(members());
     }
     if (todo === 'halve') state.halves = [...halvesOf(state.batch.prs).map((prs) => ({ prs })), ...state.halves];
@@ -821,11 +828,13 @@ function runBatches(ready, { queued, state, status, dryRun, paused }) {
   if (settling && now - state.settling < BATCH_PATIENCE_MS) return;
   const next = nextBatch(list, state.halves, queued, now);
   if (!next) return;
-  if (next.split) state.halves = state.halves.filter((h) => !next.prs.some((n) => has(h.prs, n)));
-  if (next.prs.length === 1) return give(next.prs);
+  const taken = () => { state.halves = state.halves.filter((h) => !next.prs.some((n) => has(h.prs, n))); };
+  if (next.prs.length === 1) return taken(), give(next.prs);
   try {
-    if (!buildBatch(next.prs, { state, give, split: next.split })) return;
+    const built = buildBatch(next.prs, { state, give, split: next.split });
+    taken(); // not before: after an error a half is tried again as that half
     state.batchErrors = 0;
+    if (!built) return;
     show(members(), `in batch ${state.batch.branch}: being tested`);
   } catch (err) {
     // Never hold the queue for a batch that cannot be built: after MAX_ERRORS tries these PRs go one by one.
@@ -834,6 +843,7 @@ function runBatches(ready, { queued, state, status, dryRun, paused }) {
     log(status.notes.at(-1));
     if (state.batchErrors >= MAX_ERRORS) {
       state.batchErrors = 0;
+      taken();
       give(next.prs);
     }
   }
@@ -905,10 +915,10 @@ function dropBatch(state) {
 }
 
 /** Tests the trunk as it is now: its files in a new commit (GitHub's checks on the trunk's own commit are the short ones
- * of its merge_group) on a branch of its own. */
-function startVerify(state, trunk) {
+ * of its merge_group) on top of the batch's `base`, so ci.yml sees what landed since, on a branch of its own. */
+function startVerify(state, trunk, base) {
   const git = fetchTrunk();
-  const sha = git('commit-tree', `${trunk}^{tree}`, '-p', trunk, '-m', `Check ${TRUNK} at ${trunk.slice(0, 8)}`).trim();
+  const sha = git('commit-tree', `${trunk}^{tree}`, '-p', base, '-m', `Check ${TRUNK} at ${trunk.slice(0, 8)}`).trim();
   const branch = `${BATCH_PREFIX}verify-${trunk.slice(0, 12)}`;
   git('push', '--quiet', '--force', 'origin', `${sha}:refs/heads/${branch}`);
   state.verify = { branch, sha, trunk, at: Date.now(), reran: false };

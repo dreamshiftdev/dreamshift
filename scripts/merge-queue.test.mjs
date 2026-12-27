@@ -315,16 +315,19 @@ if (k === undefined) process.exit(1)
 console.log(a[k])
 `, { mode: 0o755 })
   return spawnSync('bash', ['scripts/merge-queue/batch-covers.sh', 'c1'],
-    { env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r' }, encoding: 'utf8' }).status
+    { env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r' }, encoding: 'utf8' })
 }
+const status = (answers) => covers(answers).status
 
 test('a merge_group skips the core jobs only for exactly the files of a batch that passed', () => {
   const ok = { 'git/commits/c1': 't2', 'matching-refs': 'h1 refs/heads/queue-batch/1-2', compare: 't1\nt2', 'actions/workflows': 'success' }
-  assert.equal(covers(ok), 0)
-  assert.equal(covers({ ...ok, compare: 't1\nt3' }), 1) // other files
-  assert.equal(covers({ ...ok, 'actions/workflows': 'failure' }), 1)
-  assert.equal(covers({ ...ok, 'actions/workflows': '' }), 1) // no push run of this repository
-  assert.equal(covers({ ...ok, 'matching-refs': '' }), 1) // no batch
+  assert.equal(status(ok), 0)
+  assert.match(covers(ok).stdout, /are the whole batch/)
+  assert.match(covers({ ...ok, compare: 't2\nt3' }).stdout, /are a state inside the batch/) // ci.yml marks the commit
+  assert.equal(status({ ...ok, compare: 't1\nt3' }), 1) // other files
+  assert.equal(status({ ...ok, 'actions/workflows': 'failure' }), 1)
+  assert.equal(status({ ...ok, 'actions/workflows': '' }), 1) // no push run of this repository
+  assert.equal(status({ ...ok, 'matching-refs': '' }), 1) // no batch
   const { compare, ...noCompare } = ok
-  assert.equal(covers(noCompare), 1) // GitHub did not answer
+  assert.equal(status(noCompare), 1) // GitHub did not answer
 })

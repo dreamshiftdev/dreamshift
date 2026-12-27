@@ -12,7 +12,8 @@ heads="$(gh api "$repo/git/matching-refs/heads/queue-batch/" --jq '.[] | "\(.obj
 while read -r head ref; do
   [ -n "$head" ] || continue
   # The batch's own commits: everything it adds to master, one per PR.
-  gh api "$repo/compare/master...$head?per_page=100" --jq '.commits[].commit.tree.sha' | grep -qx "$tree" || continue
+  trees="$(gh api "$repo/compare/master...$head?per_page=100" --jq '.commits[].commit.tree.sha')" || continue
+  grep -qx "$tree" <<< "$trees" || continue
   # The run ends a moment after its last job, "CI passed", which the bot waits for: give it up to 30 s.
   for _ in 1 2 3 4 5 6; do
     state="$(gh api "$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=push&per_page=5" \
@@ -20,7 +21,9 @@ while read -r head ref; do
     case "$state" in in_progress|queued) sleep 5 ;; *) break ;; esac
   done
   if [ "$state" = success ]; then
-    echo "CI passed on ${ref#refs/heads/} (${head:0:8}), which contains exactly these files: skipping the core jobs."
+    where="the whole batch"
+    [ "$(tail -n 1 <<< "$trees")" = "$tree" ] || where="a state inside the batch"
+    echo "CI passed on ${ref#refs/heads/} (${head:0:8}), exactly these files are $where: skipping the core jobs."
     exit 0
   fi
 done <<< "$heads"
