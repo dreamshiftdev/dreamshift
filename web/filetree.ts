@@ -142,3 +142,16 @@ export function fileUrlPath(url: string, cwd: string): { path: string } | null {
  *  and calls `copied` (the click copied the text). */
 export const OPEN_FILE_EVENT = "taskdesk:open-file";
 export type OpenFileDetail = { text: string; copied: () => void };
+
+/** How often the Files tab reloads the open file and unfolded folders while visible (matches ChangesView). */
+export const FILE_REFRESH_MS = 10_000;
+
+/** Reload an open file only while the tab is visible and no edit, save or save error is active. */
+export function shouldRefreshFile(visible: boolean, hasPending: boolean, save: "idle" | "saving" | "saved" | "error"): boolean {
+  return visible && !hasPending && save !== "saving" && save !== "error";
+}
+
+/** Root plus each unique unfolded folder path to refresh in place. */
+export function dirsToRefresh(expanded: Iterable<string>): string[] {
+  return ["", ...new Set([...expanded].filter(Boolean))];
+}
