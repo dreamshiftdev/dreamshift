@@ -293,6 +293,16 @@ test('waits for: the shared cases (web/issues.cases.json `blockers`, also run by
   for (const [id, ids] of Object.entries(c.choices)) assert.deepEqual(blockerChoices(by.get(id)!, c.rows, by).map((x) => x.id), ids, `choices for ${id}`);
 });
 
+test('a card dragged over the No group column keeps its drop position (empty lane id)', async () => {
+  const { cardDropOver } = await import('./issues.ts');
+  const next = (lane: string, id: string) => (lane === '' && id === 'call' ? 'rent' : null);
+  // "No group" is the column with the empty id: a real lane, not "no lane".
+  assert.deepEqual(cardDropOver('', 'call', 110, 100, 40, next), { lane: '', before: 'call' }, 'top half: above this card');
+  assert.deepEqual(cardDropOver('', 'call', 130, 100, 40, next), { lane: '', before: 'rent' }, 'bottom half: above the next card');
+  assert.equal(cardDropOver(undefined, 'call', 110, 100, 40, next), null, 'no column: no position');
+  assert.equal(cardDropOver(null, 'call', 110, 100, 40, next), null);
+});
+
 test('S cycles a to-do through all six statuses, including Won\'t do, and wraps back to Backlog', async () => {
   const { ISSUE_STATUSES, nextStatus } = await import('./issues.ts');
   assert.deepEqual(ISSUE_STATUSES.map(nextStatus), ['todo', 'progress', 'review', 'done', 'canceled', 'backlog']);

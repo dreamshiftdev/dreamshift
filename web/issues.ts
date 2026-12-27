@@ -76,6 +76,21 @@ export function dropInto(lane: LaneId, i: Laned, me: string): { status?: IssueSt
   return { status: i.status === 'backlog' || i.status === 'done' || i.status === 'canceled' ? 'todo' : i.status, assignee: i.assignee && i.assignee !== 'agent' ? i.assignee : me };
 }
 
+/** The drop position of a card dragged over a board card (`data-lane` of its column). The "No group" column's lane id is
+ *  the empty string, which is a real lane, so only a missing lane (no column) gives no position. The card lands before
+ *  itself in its top half, else before the next card of its column. */
+export function cardDropOver(
+  lane: string | null | undefined,
+  id: string,
+  clientY: number,
+  top: number,
+  height: number,
+  nextId: (lane: string, id: string) => string | null,
+): { lane: string; before: string | null } | null {
+  if (lane === null || lane === undefined) return null;
+  return { lane, before: clientY < top + height / 2 ? id : nextId(lane, id) };
+}
+
 /** Whether a to-do shows on the To-dos page at all: never the issues agents do (a task's own issue). */
 export const forPeople = (i: { assignee: string | null }) => i.assignee !== 'agent';
 

@@ -63,7 +63,7 @@ const store = {
 export { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY } from "./issues.ts";
 export { PriorityIcon } from "./PriorityIcon.tsx";
 import { PriorityIcon } from "./PriorityIcon.tsx";
-import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, TODO_KEYS, keysReach, blockState, byIdOf, nextStatus, waitsFor, type Blocking } from "./issues.ts";
+import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, TODO_KEYS, keysReach, blockState, byIdOf, nextStatus, waitsFor, cardDropOver, type Blocking } from "./issues.ts";
 import { BlockedBy, WaitChip } from "./IssueBlockers.tsx";
 
 const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
@@ -790,8 +790,8 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
           e.preventDefault();
           e.stopPropagation();
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          const lane = laneOfEl(e.currentTarget as HTMLElement);
-          if (lane) setOver({ lane, before: e.clientY < r.top + r.height / 2 ? i.id : nextIdIn(lane, i.id) });
+          const target = cardDropOver(laneOfEl(e.currentTarget as HTMLElement), i.id, e.clientY, r.top, r.height, nextIdIn);
+          if (target) setOver(target);
         }}
         onClick={() => {
           setSel(i.id);
