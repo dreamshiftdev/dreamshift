@@ -1,7 +1,7 @@
 // Spanish for send timing in the Inbox (web/SendTiming.tsx, docs/inbox.md "Send timing"): Undo send, Send later,
 // "Remind me if no reply". Keys are the English source strings.
-// Not translated on purpose: 'Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.' lists example words that
-// web/when.ts must understand in Spanish first; until then it shows the English hint.
+// 'Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.' names times in numbers: web/when.ts does not read Spanish
+// words yet, and every example there must be one it reads (web/when.test.ts).
 export const ES_SENDTIME: Record<string, string> = {
   "No reply yet": "Sin respuesta aún",
   "{key} send later": "{key} enviar más tarde",
@@ -56,5 +56,5 @@ export const ES_SENDTIME: Record<string, string> = {
   "Z  (after Send)": "Z  (tras Enviar)",
   "Undo send: the text goes back into the compose": "Deshacer envío: el texto vuelve al borrador",
   "No answer from Dreamshift. Send again: it will not go out twice.": "Dreamshift no responde. Envía de nuevo: no se enviará dos veces.",
-  "Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.": "Escribe una hora: mañana 15:00, vie 9, en 2 días, 24.12.",
+  "Type a time: tomorrow 3pm, fri 9, in 2 days, 24.12.": "Escribe una hora: 15:00, 30 min, 24.12. 18:00",
 };
