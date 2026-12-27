@@ -130,7 +130,8 @@ test('folded pages hold whole turns, and a short one reads on until it has enoug
   assert.deepEqual([rows(end), end.older], [['q3', 'fold', 'a3'], 10]);
   const before = await get(id, `limit=3&before=${end.from}&folded=1`);
   assert.deepEqual(rows(before), ['q2', 'fold', moved, 'a2']);
-  assert.deepEqual(rows(await get(id, 'tail=4&folded=1')), ['q1', 'fold', 'a1', 'q2', 'fold', moved, 'a2', 'q3', 'fold', 'a3']);
+  // Reads on in proportion to the rows it got (three of four), not fourfold: the turn before is enough here.
+  assert.deepEqual(rows(await get(id, 'tail=4&folded=1')), ['q2', 'fold', moved, 'a2', 'q3', 'fold', 'a3']);
   // A fold's id leads on without folding too, and opens its steps, the same on the phones.
   const fold = before.events[1].id;
   assert.deepEqual(rows(await get(id, `limit=2&before=${fold}`)), ['a1', 'q2']);

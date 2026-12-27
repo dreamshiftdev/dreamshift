@@ -1866,8 +1866,7 @@ struct API {
     /// server, or one that no longer knows that list, answers with the whole list.
     func tasks(etag: String? = nil, since have: [TaskItem]? = nil) async throws -> (tasks: [TaskItem]?, etag: String?) {
         let delta = etag != nil && have != nil
-        // `for=phone`: without the fields the app never reads (server tasklist.ts phoneTask), about half the size.
-        let r = try await exchange("/api/tasks?archived=none&for=phone\(delta ? "&delta=1" : "")", timeout: 10, ifNoneMatch: etag)
+        let r = try await exchange(Self.listPath(delta: delta), timeout: 10, ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
         return (try Perf.interval("list decode") {
             if delta, let have, r.data.starts(with: ListDelta.prefix) {
@@ -1916,6 +1915,16 @@ struct API {
         let page = try Perf.interval("chat decode") { try Self.chatPage(r.data) }
         return (page.events, r.etag, page.older, page.from)
     }
+    /// The list without the archive. `for=phone`: without the fields the app never reads (server tasklist.ts phoneTask),
+    /// about half the size. The cases of web/chatwire.cases.json (ChatPageTests; server/mobilewire.test.ts holds the
+    /// answer to its byte budget).
+    static func listPath(delta: Bool) -> String {
+        "/api/tasks?archived=none&for=phone" + (delta ? "&delta=1" : "")
+    }
+    /// The steps of one folded turn (`foldEvents`), a case of web/chatwire.cases.json.
+    static func foldPath(_ id: String, fold: String) -> String {
+        "/api/tasks/\(id)/events?fold=\(API.queryPart(fold))&\(API.itemShape)"
+    }
     static func eventsPath(_ id: String, folded: Bool, limit: Int?, before: String? = nil, since: String? = nil) -> String {
         let b = limit == nil ? nil : before.map { "before=" + API.queryPart($0) }
         let q = [folded ? "folded=1" : nil, limit.map { "limit=\($0)" }, b, API.itemShape, since.map { "since=" + API.queryPart($0) }].compactMap { $0 }
@@ -1963,8 +1972,7 @@ struct API {
     }
     /// The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold).
     func foldEvents(_ id: String, fold: String) async throws -> [ChatEvent] {
-        let q = API.queryPart(fold)
-        return try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events?fold=\(q)&\(API.itemShape)")).map { $0.filledFromItem() }
+        try JSONDecoder().decode([ChatEvent].self, from: await send(Self.foldPath(id, fold: fold))).map { $0.filledFromItem() }
     }
     /// The person's projects and which chat is in which (Projects.swift). Older servers answer 404: then nil.
     func projects() async throws -> ProjectsInfo? {

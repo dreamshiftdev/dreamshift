@@ -265,7 +265,7 @@ class Api(private val pairing: Pairing) {
     suspend fun tasks(etag: String? = null, since: List<TaskItem>? = null): Pair<List<TaskItem>?, String?> {
         val seen = mutableMapOf<String, String>()
         val delta = etag != null && since != null
-        val text = sendRaw(LIST_PATH + (if (delta) "&delta=1" else ""), "GET", null, ifNoneMatch = etag, seen = seen)
+        val text = sendRaw(ChatPage.listPath(delta), "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
         return withContext(Dispatchers.Default) {
             if (delta && since != null && text.startsWith("{\"changed\"")) dev.taskdesk.mobile.TaskListMerge.applying(json.decodeFromString(ListDelta.serializer(), text), since)
@@ -348,7 +348,7 @@ class Api(private val pairing: Pairing) {
     }
     /** The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold). */
     suspend fun foldEvents(id: String, fold: String): List<ChatEvent> {
-        val text = send("/api/tasks/$id/events?fold=" + enc(fold) + "&" + ItemFields.SHAPE)
+        val text = send(ChatPage.foldPath(id, fold))
         return withContext(Dispatchers.Default) { ChatPerf.decode { json.decodeFromString(ListSerializer(ChatEvent.serializer()), text).map(ItemFields::fill) } }
     }
     /** One tool step's raw JSON input for "Copy the input as JSON" (mobile.ts slimEvents omits large inputs). */
