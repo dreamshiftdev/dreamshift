@@ -2145,7 +2145,7 @@
     "cards": [
      {
       "id": "c1",
-      "title": "PR 1",
+      "question": "Merge PR 1?",
       "state": "open",
       "options": [
        {
@@ -2172,7 +2172,7 @@
     "cards": [
      {
       "id": "c1",
-      "title": "PR 1",
+      "question": "Merge PR 1?",
       "state": "open",
       "options": [
        {
@@ -2199,7 +2199,7 @@
     "cards": [
      {
       "id": "c1",
-      "title": "PR 1",
+      "question": "Merge PR 1?",
       "state": "open",
       "options": [
        {

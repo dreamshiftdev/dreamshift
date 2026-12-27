@@ -51,7 +51,7 @@ const corpus: [string, Record<string, unknown>][] = [
   ['a question card', { kind: 'ask', question: 'Merge it?', context: 'Checks are green.', options: [{ label: 'Merge', reply: 'Merge it' }], links: [], commands: [], answered: true }],
   ['a closed question card', { kind: 'ask', question: 'Still needed?', options: [], links: [], commands: [], closed: 'No longer applies' }],
   ['a done card', { kind: 'done', summary: 'The login works again.', links: [], nextSteps: [{ label: 'Ship it', kind: 'here' }] }],
-  ['a decision stack', { kind: 'stack', title: 'PR round', cards: [{ id: 'c1', title: 'PR 1', state: 'open', options: [{ label: 'Merge' }] }] }],
+  ['a decision stack', { kind: 'stack', title: 'PR round', cards: [{ id: 'c1', question: 'Merge PR 1?', state: 'open', options: [{ label: 'Merge' }] }] }],
 ];
 
 const events = (): ChatEvent[] => corpus.map(([, e], i) => ({ id: `e${i + 1}`, at: 1_700_000_000_000 + i * 1000, ...e }) as unknown as ChatEvent);
