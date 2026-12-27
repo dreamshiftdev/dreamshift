@@ -37,7 +37,7 @@ for a in "$@"; do
     --pretend-required) PRETEND=1 ;;
     --ignore-window) IGNORE_WINDOW=1 ;;
     --status) cat "$STATE/status.json" 2>/dev/null || echo "no decision yet"; exit 0 ;;
-    -h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
 done

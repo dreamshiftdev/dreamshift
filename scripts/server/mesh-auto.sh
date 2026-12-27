@@ -30,7 +30,7 @@ NOW=0
 case "${1:-}" in
   "") ;;
   --now) NOW=1 ;;
-  -h | --help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "unknown option $1 (--now)" >&2; exit 2 ;;
 esac
 

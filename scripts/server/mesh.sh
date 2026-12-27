@@ -46,7 +46,7 @@ case "${1:-}" in
     [ -n "$JOIN" ] || die "--join needs a person id (or 'owner' on a server without people.json)"
     case "${3:-}" in "") ;; --raw) RAW=1 ;; *) die "unknown option $3 (--join <person> [--raw])" ;; esac
     ;;
-  -h | --help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
   *) die "unknown option $1 (--join <person> [--raw], --dry-run)" ;;
 esac
 need_root
