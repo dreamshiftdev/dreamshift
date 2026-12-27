@@ -387,3 +387,66 @@ test('a Windows PC: Claude Code servers become connectors with their keys, its m
   const mem = fs.readdirSync(path.join(s.home, '.taskdesk', 'memory')).filter(f => f.endsWith('.md')).sort()
   assert.deepEqual(mem, ['MEMORY.md', 'tea--c-users-ann-web.md', 'tea.md'])
 })
+
+test('_import-from-computer: notes forgotten on the server stay out of MEMORY.md, while a newer copy restores both file and index', () => {
+  const c = user('comp-forget')
+  c.write('.taskdesk/memory/keep.md', '---\nname: keep\ndescription: keep this\ntype: user\n---\nKeep.\n')
+  c.write('.taskdesk/memory/old.md', '---\nname: old\ndescription: secret note\ntype: user\n---\nSecret.\n')
+  c.write('.taskdesk/memory/MEMORY.md', '- [Keep](keep.md) — keep this\n- [Old](old.md) — secret note\n')
+  // Backdate the computer's copy so the server's forget timestamp is newer than it.
+  const past = new Date(Date.now() - 60_000)
+  for (const f of ['keep.md', 'old.md', 'MEMORY.md']) fs.utimesSync(path.join(c.home, '.taskdesk', 'memory', f), past, past)
+  const bundle = JSON.parse(c.kit(['_export-bundle', '--json']).stdout)
+
+  const s = user('srv-forget')
+  s.write('.taskdesk/memory/keep.md', '---\nname: keep\ndescription: keep this\ntype: user\n---\nKeep.\n')
+  s.write('.taskdesk/memory/old.md', '---\nname: old\ndescription: secret note\ntype: user\n---\nSecret.\n')
+  s.write('.taskdesk/memory/MEMORY.md', '- [Keep](keep.md) — keep this\n- [Old](old.md) — secret note\n')
+  assert.equal(s.kit(['memory', 'forget', 'old', '--json']).status, 0)
+
+  const r1 = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: bundle.memory })).stdout)
+  assert.equal(r1.parts.memory.state, 'skipped')
+  assert.equal(fs.existsSync(path.join(s.home, '.taskdesk', 'memory', 'old.md')), false)
+  const idx1 = fs.readFileSync(path.join(s.home, '.taskdesk', 'memory', 'MEMORY.md'), 'utf8')
+  assert.match(idx1, /keep\.md/)
+  assert.doesNotMatch(idx1, /old\.md/, 'forgotten note must not come back into MEMORY.md')
+
+  // Even when the server has no MEMORY.md file yet after forgetting its only note, import must not re-add it.
+  const sOnly = user('srv-forget-only')
+  sOnly.write('.taskdesk/memory/old.md', '---\nname: old\ndescription: secret note\ntype: user\n---\nSecret.\n')
+  sOnly.write('.taskdesk/memory/MEMORY.md', '- [Old](old.md) — secret note\n')
+  assert.equal(sOnly.kit(['memory', 'forget', 'old', '--json']).status, 0)
+  fs.rmSync(path.join(sOnly.home, '.taskdesk', 'memory', 'MEMORY.md'))
+  const onlyBundle = {
+    list: { files: { 'old.md': bundle.memory.list.files['old.md'], 'MEMORY.md': bundle.memory.list.files['MEMORY.md'] }, tombstones: {} },
+    files: { 'old.md': bundle.memory.files['old.md'], 'MEMORY.md': { content: Buffer.from('- [Old](old.md) — secret note\r\n').toString('base64'), mtimeMs: bundle.memory.files['MEMORY.md'].mtimeMs } },
+  }
+  const r2 = JSON.parse(sOnly.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: onlyBundle })).stdout)
+  assert.equal(r2.parts.memory.state, 'skipped')
+  assert.equal(fs.existsSync(path.join(sOnly.home, '.taskdesk', 'memory', 'old.md')), false)
+  const idxOnlyPath = path.join(sOnly.home, '.taskdesk', 'memory', 'MEMORY.md')
+  assert.equal(fs.existsSync(idxOnlyPath) ? fs.readFileSync(idxOnlyPath, 'utf8') : '', '')
+
+  // A newer copy saved on the computer after the forget restores both the note and its MEMORY.md line.
+  const future = new Date(Date.now() + 10_000)
+  c.write('.taskdesk/memory/old.md', '---\nname: old\ndescription: restored note\ntype: user\n---\nRestored.\n')
+  c.write('.taskdesk/memory/MEMORY.md', '- [Keep](keep.md) — keep this\n- [Old](old.md) — restored note\n')
+  for (const f of ['old.md', 'MEMORY.md']) fs.utimesSync(path.join(c.home, '.taskdesk', 'memory', f), future, future)
+  const newerBundle = JSON.parse(c.kit(['_export-bundle', '--json']).stdout)
+  const r3 = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: newerBundle.memory })).stdout)
+  assert.equal(r3.parts.memory.state, 'done')
+  assert.equal(fs.existsSync(path.join(s.home, '.taskdesk', 'memory', 'old.md')), true)
+  const idx3 = fs.readFileSync(path.join(s.home, '.taskdesk', 'memory', 'MEMORY.md'), 'utf8')
+  assert.match(idx3, /old\.md/)
+
+  // CRLF on the server's MEMORY.md with an LF incoming index must not duplicate headings.
+  const sCrlf = user('srv-crlf')
+  sCrlf.write('.taskdesk/memory/keep.md', '---\nname: keep\ndescription: keep this\ntype: user\n---\nKeep.\n')
+  sCrlf.write('.taskdesk/memory/MEMORY.md', '# Memory\r\n- [Keep](keep.md) — keep this\r\n')
+  const lfBundle = {
+    list: { files: { 'MEMORY.md': { sha: 'other', mtimeMs: Date.now() - 1000 } }, tombstones: {} },
+    files: { 'MEMORY.md': { content: Buffer.from('# Memory\n- [Keep](keep.md) — keep this\n').toString('base64'), mtimeMs: Date.now() - 1000 } },
+  }
+  JSON.parse(sCrlf.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: lfBundle })).stdout)
+  assert.equal(fs.readFileSync(path.join(sCrlf.home, '.taskdesk', 'memory', 'MEMORY.md'), 'utf8'), '# Memory\n- [Keep](keep.md) — keep this\n')
+})
