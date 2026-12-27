@@ -289,6 +289,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       const src = host._debugSource;
       // React 19 has no _debugSource: the stack of where the element was made (its first frame outside React). Its
       // place is in the served (compiled) module; describe() maps it back through the module's source map.
+      // The top frame is always React's own jsxDEV; its address does not say so in a Turbopack chunk.
       let file: string | undefined;
       let line: number | undefined;
       let column: number | undefined;
@@ -299,11 +300,11 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
         column = src.columnNumber;
       } else {
         const stack = host._debugStack?.stack ?? '';
-        for (const l of stack.split('\n').slice(1)) {
-          const m = /\(?((?:https?|file|webpack[\w-]*):\/\/[^\s)]+?):(\d+):(\d+)\)?\s*$/.exec(l);
+        for (const l of stack.replace(/^Error.*\n/, '').split('\n').slice(1)) {
+          const m = /\(?((?:https?|file|webpack[\w-]*):\/\/\S+?):(\d+):(\d+)\)?\s*$/.exec(l);
           if (!m || /node_modules|react-dom|react\.development|jsx-runtime|jsx-dev-runtime|\/\.vite\/deps\//.test(m[1])) continue;
           at = m[1];
-          file = m[1].replace(/^(https?:\/\/[^/]+|file:\/\/|webpack[\w-]*:\/\/\/?)/, '').replace(/\?[^/]*$/, '');
+          file = m[1].replace(/^(https?:\/\/[^/]+|file:\/\/|webpack[\w-]*:\/\/\/?(?:\([\w-]+\)\/\.\/)?)/, '').replace(/\?[^/]*$/, '');
           line = Number(m[2]);
           column = Number(m[3]);
           break;
@@ -351,12 +352,20 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       if (code.length > 8_000_000) return null;
       const ref = /\/\/[#@] sourceMappingURL=(\S+)\s*$/.exec(code.slice(-2_000_000));
       if (!ref) return null;
-      let map: { sources?: string[]; sourceRoot?: string; mappings?: string };
+      type SourceMap = { sources?: string[]; sourceRoot?: string; mappings?: string; sections?: { offset: { line: number; column: number }; map: SourceMap }[] };
+      let map: SourceMap;
       if (ref[1].startsWith('data:')) {
         const b64 = ref[1].slice(ref[1].indexOf(',') + 1);
         const raw = ref[1].includes(';base64,') ? atob(b64) : decodeURIComponent(b64);
         map = JSON.parse(new TextDecoder().decode(Uint8Array.from(raw, (ch) => ch.charCodeAt(0))));
       } else map = await (await get(new URL(ref[1], url).href)).json();
+      // Turbopack: one map per module of the chunk, each from its offset on. The last one that starts before the place.
+      const part = map.sections?.findLast(({ offset: o }) => o.line < line - 1 || (o.line === line - 1 && o.column < column));
+      if (part) {
+        if (part.offset.line === line - 1) column -= part.offset.column;
+        line -= part.offset.line;
+        map = part.map;
+      }
       const lines = (map.mappings ?? '').split(';');
       if (line < 1 || line > lines.length) return null;
       let src = 0;
@@ -397,6 +406,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       // Vite names the file by its path in the project (/src/x.tsx) or on disk; others relative to the map.
       let file = (map.sourceRoot ? `${map.sourceRoot.replace(/\/$/, '')}/` : '') + name;
       if (/^https?:/.test(file)) file = new URL(file).pathname;
+      else if (/^file:/.test(file)) file = decodeURI(new URL(file).pathname);
       else if (!file.startsWith('/') && !/^[a-z]+:/i.test(file)) file = new URL(file, url).pathname;
       return { file: file.replace(/^\/@fs\//, '/').replace(/^webpack:\/\/[^/]*\//, ''), line: best[1] + 1, column: best[2] + 1 };
     } catch {
