@@ -35,6 +35,32 @@ function openQuote(cmd: string): string {
   const closed = q === '"' ? /^"(?:[^"\\]|\\[\s\S])*"$/ : q === "'" ? /^'[^']*'$/ : /^'(?:[^'\\]|\\[\s\S])*'$/;
   return closed.test(last.t) ? "" : q;
 }
+/** How many loops, `if`s, `case`s and `{` blocks a line opens, less those it closes. The words count only where a
+ *  command starts (`echo for` opens nothing). */
+function blocksOpened(line: string): number {
+  let open = 0;
+  let start = true;
+  for (const { t, k } of shellTokens(line)) {
+    if (k === "com" || /^\s+$/.test(t)) continue;
+    if (k === "op") {
+      if (!/[<>]/.test(t)) start = true;
+      continue;
+    }
+    if (t === "{" || (start && /^(?:for|while|until|if|case)$/.test(t))) open++;
+    else if (start && /^(?:done|fi|esac|\})$/.test(t)) open--;
+    start = t === "{" || (start && /^(?:do|then|else|time|!)$/.test(t));
+  }
+  return open;
+}
+/** The line a loop, `if`, `case` or `{` block opened in line `i` ends on, before the next prompt; `i` when none is open. */
+function blockEnd(lines: string[], i: number, line: string): number {
+  let open = line.split("\n").reduce((n, l) => n + blocksOpened(l), 0);
+  for (let at = i + 1; open > 0 && at < lines.length && !PROMPT.test(lines[at]); at++) {
+    open += blocksOpened(lines[at].replace(MORE_PROMPT, ""));
+    if (open <= 0) return at;
+  }
+  return i;
+}
 const HEREDOC_WORD = /^\\?([A-Za-z_][\w.-]*)$/;
 const HEREDOC_QUOTED = /^(?:'([A-Za-z_][\w.-]*)'|"([A-Za-z_][\w.-]*)")$/;
 
@@ -68,8 +94,9 @@ function heredocEnd(line: string): string | undefined {
 
 /** The command to run from a block's text: `$ ` prompts dropped; when some lines have a prompt, only those count (the
  *  rest is output), together with the lines that belong to a prompted command: those after a line ending in `\`, `&&`,
- *  `||` or `|`, those up to the end of a quoted string (when it ends before the next prompt) and a heredoc's body up to
- *  its end word. The shell's `> ` prompt on those lines goes too. Empty when nothing is left. */
+ *  `||` or `|`, those up to the end of a quoted string or of a loop, `if`, `case` or `{` block (when it ends before
+ *  the next prompt) and a heredoc's body up to its end word. The shell's `> ` prompt on those lines goes too. Empty
+ *  when nothing is left. */
 export function commandOf(text: string, lang: string): string {
   const lines = text.replace(/\n$/, "").split("\n");
   void lang;
@@ -92,6 +119,14 @@ export function commandOf(text: string, lang: string): string {
       while (quote && end + 1 < lines.length && !PROMPT.test(lines[end + 1])) quote = openQuote(`${quote}\n${lines[++end]}`);
       if (!quote && end > i) {
         line = [line, ...unprompted(lines.slice(i + 1, end + 1))].join("\n");
+        i = end;
+      }
+      end = blockEnd(lines, i, line);
+      if (end > i) {
+        kept.push(line);
+        const rest = unprompted(lines.slice(i + 1, end + 1));
+        kept.push(...rest.slice(0, -1));
+        line = rest.at(-1) ?? "";
         i = end;
       }
       kept.push(line);

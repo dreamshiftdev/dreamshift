@@ -59,6 +59,17 @@ test("commandOf keeps the line after a prompted command that ends in &&, || or |
   assert.equal(commandOf("$ make ||\n$ echo 'a &&'\na &&", "console"), "make ||\necho 'a &&'");
 });
 
+test("commandOf keeps a prompted loop, if, case or function up to its end", () => {
+  assert.equal(commandOf("$ for f in *.txt; do\n>   cat $f\n> done\nhello\n$ ls\na.txt", "console"), "for f in *.txt; do\n  cat $f\ndone\nls");
+  assert.equal(commandOf("$ if [ -f .env ]; then\n    echo yes\n  else\n    echo no\n  fi\nyes", "console"), "if [ -f .env ]; then\n    echo yes\n  else\n    echo no\n  fi");
+  assert.equal(commandOf("$ for d in a b\n> do\n> if cd $d; then for f in *; do\n> echo $f; done; fi\n> done | sort\nx", "console"), "for d in a b\ndo\nif cd $d; then for f in *; do\necho $f; done; fi\ndone | sort");
+  assert.equal(commandOf("$ hi() {\n>   echo hi\n> }\n$ hi\nhi", "console"), "hi() {\n  echo hi\n}\nhi");
+  // One that ends on its own line, one without an end, and the words as arguments take no output along.
+  assert.equal(commandOf("$ for i in 1 2; do echo $i; done\n1\n2", "console"), "for i in 1 2; do echo $i; done");
+  assert.equal(commandOf("$ for i in 1 2; do\n1\n$ echo if for\nif for\ndone", "console"), "for i in 1 2; do\necho if for");
+  assert.equal(commandOf("$ npm test\n> app@1.0.0 test\n> node --test", "console"), "npm test");
+});
+
 test("shellTokens colors program, sudo, flags, strings, operators and comments", () => {
   const k = (l: string) => shellTokens(l).filter((t) => t.k).map((t) => `${t.k}:${t.t}`);
   assert.deepEqual(k("sudo xcode-select -s /Applications/Xcode.app"), ["sudo:sudo", "cmd:xcode-select", "flag:-s"]);
