@@ -333,7 +333,9 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
         const n = c.type?.__name || c.type?.name || (c.type?.__file ? c.type.__file.split('/').pop()?.replace(/\.vue$/, '') : '');
         if (n && !chain.includes(n)) chain.push(n);
       }
-      return { framework: 'vue', chain: chain.length ? chain : ['?'], file: vue.type?.__file };
+      // The component whose template writes the element: for content in a slot that is not the component around it.
+      const owner = (any.__vnode as { ctx?: VueC | null } | undefined)?.ctx ?? vue;
+      return { framework: 'vue', chain: chain.length ? chain : ['?'], file: owner.type?.__file };
     }
     const vue2 = any.__vue__ as { $options?: { name?: string; __file?: string } } | undefined;
     if (vue2?.$options) return { framework: 'vue', chain: [vue2.$options.name || '?'], file: vue2.$options.__file };
