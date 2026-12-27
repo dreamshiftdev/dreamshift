@@ -35,6 +35,8 @@ Separator of a CSV import: `csvSeparator` (`server/csvsep.ts`), the same rule as
 
 Import of app logins (`okUrl` in `server/pwimport.ts`): Google Password Manager's `android://<certificate hash>@<package>/` (the Chrome, Edge and Brave CSV) is read as `androidapp://<package>`, the form the phone app fills by, and the package must pass the same check; the hash is dropped. Test in `server/pwimport.test.ts`.
 
+What an import leaves out (`skip` and `passkeys` on `Out` in `server/pwimport.ts`: skipped items, the passkeys of Bitwarden and Proton Pass logins, the items over `MAX_ITEMS`) is always a warning, in `preview` and `import`; `deleteAfter` in `server/routes/passwords.ts` trashes the export only without a warning (one rule for every format, no per-format checks). The apps show the warnings in the preview (web, iPhone, Android). Test in `server/passwordsroute.test.ts`.
+
 KeePass additional websites (`KEEPASS_MORE_URLS`, `server/pwimport.ts`): the XML import reads the same extra URL strings as `server/keepassxc.ts` reads from a connected database. Test in `server/pwimport.test.ts`.
 
 Import of hidden fields (`hidden` on `Raw`, joined in `finish`, `server/pwimport.ts`): a field the export marks hidden that has no place of its own (Bitwarden JSON custom fields of type Hidden, KeePass XML strings with `ProtectInMemory="True"` outside the known keys, Proton Pass JSON hidden extra fields and a card's PIN, NordPass CSV hidden `custom_fields`, Enpass JSON `sensitive` fields not kept as the password, TOTP, card number or CVC) goes into the item's notes as a `name: value` line after its own notes; an empty name reads `Hidden field`, an empty value adds nothing. Plain text fields stay out. Test in `server/pwimport.test.ts`.
