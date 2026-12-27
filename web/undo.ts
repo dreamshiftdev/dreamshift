@@ -170,13 +170,3 @@ export function chatWentOn(chat: readonly { kind: string; text?: string; hidden?
   }
   return false;
 }
-
-/** Delete a forked chat only after checking its unfolded events (folded pages hide the "Forked from" row). */
-export async function undoFork(
-  id: string,
-  events: (id: string) => Promise<readonly { kind: string; text?: string; hidden?: string }[]>,
-  remove: (id: string) => Promise<unknown>,
-): Promise<void> {
-  if (chatWentOn(await events(id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
-  await remove(id);
-}

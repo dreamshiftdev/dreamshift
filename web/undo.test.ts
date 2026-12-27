@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatWentOn, makeHistory, quiet, quote, record, recordCant, history, undoable, undoFork, undoLast, UNDO_MAX } from "./undo.ts";
+import { chatWentOn, makeHistory, quiet, quote, record, recordCant, history, undoable, undoLast, UNDO_MAX } from "./undo.ts";
 
 test("undo: Z takes steps back newest first, many in a row", async () => {
   const h = makeHistory();
@@ -94,33 +94,4 @@ test("chatWentOn: false for a new or freshly forked chat, true after an answer o
   assert.equal(chatWentOn(copied), false);
   assert.equal(chatWentOn([...copied, { kind: "user" }]), true);
   assert.equal(chatWentOn([...copied, { kind: "user" }, { kind: "assistant" }]), true);
-});
-
-test("undoFork: checks unfolded events when client cache is folded and fails closed on work or errors", async () => {
-  const foldedCache = [{ kind: "user" }, { kind: "fold" }, { kind: "assistant" }];
-  assert.equal(chatWentOn(foldedCache), true, "folded cache hides the Forked from row");
-
-  const unfoldedUntouched = [
-    { kind: "user" },
-    { kind: "tool" },
-    { kind: "assistant" },
-    { kind: "status", text: "Forked from “A” before “b”." },
-  ];
-  const deleted: string[] = [];
-  await undoFork("fork-1", async () => unfoldedUntouched, async (id) => { deleted.push(id); });
-  assert.deepEqual(deleted, ["fork-1"]);
-
-  const deletedWithWork: string[] = [];
-  await assert.rejects(
-    undoFork("fork-2", async () => [...unfoldedUntouched, { kind: "user" }], async (id) => { deletedWithWork.push(id); }),
-    /The chat has work in it now\. Delete it from its menu\./,
-  );
-  assert.deepEqual(deletedWithWork, []);
-
-  const deletedOnError: string[] = [];
-  await assert.rejects(
-    undoFork("fork-3", async () => { throw new Error("Offline"); }, async (id) => { deletedOnError.push(id); }),
-    /Offline/,
-  );
-  assert.deepEqual(deletedOnError, []);
 });
