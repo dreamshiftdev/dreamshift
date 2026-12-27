@@ -1549,11 +1549,13 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d('Claude Code process exited with code 1. stderr: Error: EACCES: permission denied', 1), null);
   assert.equal(d('Claude Code process exited with code 1. stderr: API Error: 529 overloaded_error', 1), 30);
   assert.equal(d('Claude Code process exited with code 1. stderr: Failed to start transient service unit: Unit td-x.service was already loaded or has a fragment file.', 1), 30, 'the unit is stopped, the next try is free');
-  // Antigravity / Gemini gRPC 5xx errors are transient; 4xx errors (INVALID_ARGUMENT, NOT_FOUND) are not retried.
+  // Antigravity / Gemini gRPC 5xx errors and its transient "Requested entity was not found." 404 are retried;
+  // other 4xx errors (INVALID_ARGUMENT, missing models) are not.
   assert.equal(d('UNAVAILABLE (code 503): The service is currently unavailable.', 1), 30);
   assert.equal(d('INTERNAL (code 500): Internal error encountered.', 1), 30);
+  assert.equal(d('NOT_FOUND (code 404): Requested entity was not found.', 1), 30);
   assert.equal(d('INVALID_ARGUMENT (code 400): missing field.', 1), null);
-  assert.equal(d('NOT_FOUND (code 404): Requested entity was not found.', 1), null);
+  assert.equal(d('NOT_FOUND (code 404): models/does-not-exist is not found.', 1), null);
 });
 
 test('a missing or too old engine reads as one plain sentence: no retry, no bug report offer (#1720, #2309)', async () => {

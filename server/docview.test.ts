@@ -610,6 +610,19 @@ test('xlsx: custom text formats label stored strings and cached formula results'
   assert.match(html, /data-f="TEXT\(42,&quot;0000&quot;\)"[^>]*>\[0042\]</);
 });
 
+test('xlsx: a Windows line break shows as a line break, without the _x000D_ Excel writes for its return', () => {
+  const buf = zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/sharedStrings.xml': '<sst><si><t>Beirut_x000D_\nLebanon</t></si><si><t>_x005F_x000D_</t></si></sst>',
+    'xl/worksheets/sheet1.xml':
+      '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="str"><f>A1</f><v>Beirut_x000d_\nLebanon</v></c><c r="C1" t="inlineStr"><is><t>Beirut_x000D_\nLebanon</t></is></c><c r="D1" t="s"><v>1</v></c></row></sheetData></worksheet>',
+  });
+  const html = xlsxPage('s.xlsx', buf, '');
+  assert.ok(html.includes('<td>Beirut\nLebanon</td><td data-f="A1">Beirut\nLebanon</td><td>Beirut\nLebanon</td>'));
+  assert.ok(html.includes('<td>_x000D_</td>'), 'typed as text it stays');
+});
+
 test('xlsx: hidden rows and columns are left out, as Excel shows the sheet', () => {
   const cell = (r: string, v: string) => `<c r="${r}" t="inlineStr"><is><t>${v}</t></is></c>`;
   const buf = zip({
@@ -877,6 +890,17 @@ test('pptx: text boxes keep their rotation', () => {
   assert.equal(styles.length, 2);
   assert.doesNotMatch(styles[0]!, /transform:/);
   assert.match(styles[1]!, /;transform:rotate\(-90deg\)/);
+});
+
+test('pptx: a text box shows its whole text, and on one line when its lines do not wrap', () => {
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${[' wrap="none"', ' wrap="square"', ''].map((wrap) => `<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:bodyPr${wrap}/><a:p><a:pPr algn="ctr"/><a:r><a:t>Net price: 1,250 EUR</a:t></a:r></a:p></p:txBody></p:sp>`).join('')}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.deepEqual([...html.matchAll(/<div class="(sh[^"]*)"[^>]*><p style="[^"]*align:center/g)].map((m) => m[1]), ['sh nowrap', 'sh', 'sh']);
+  assert.match(html, /\.sh\.nowrap p\{white-space:pre\}\.slide \.sh\.nowrap p\[style\*="align:center"\]\{align-self:center\}/);
+  assert.doesNotMatch(html, /\.slide \.sh\{[^}]*overflow/, 'text that needs more room than its box is not cut off');
 });
 
 test('pptx: a picture keeps its crop when rotated', () => {

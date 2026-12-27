@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spellLetters } from './letters.mjs'
+import { asciiFold } from './letters.mjs'
 import dreamshiftPaths from './dreamshift-paths.cjs'
 
 export const HOME = os.homedir()
@@ -93,11 +93,8 @@ export function has(cmd) {
 }
 
 export const slug = s =>
-  spellLetters(s)
+  asciiFold(s)
     .toLowerCase()
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
@@ -110,5 +107,8 @@ export function fail(msg, code = 1) {
 export function fill(value, lookup) {
   return value.replace(/\$\{([A-Za-z0-9_]+)\}/g, (_, n) => (n === 'HOME' ? HOME : n === 'TASKDESK_KIT_HOME' ? CONFIG_DIR : lookup(n)))
 }
+
+/** A path from a connector's environment with ${HOME} and ${TASKDESK_KIT_HOME} (the config folder `dir`) filled in. */
+export const expandKitPath = (v, dir = CONFIG_DIR) => String(v ?? '').replaceAll('${HOME}', HOME).replaceAll('${TASKDESK_KIT_HOME}', dir)
 
 export const placeholders = value => [...String(value).matchAll(/\$\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]).filter(n => n !== 'HOME' && n !== 'TASKDESK_KIT_HOME')

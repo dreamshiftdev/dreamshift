@@ -1,6 +1,6 @@
 {
   "comment": "Pinned ACP agents for scripts/install-acp-agent.sh (server only, Linux). Copied from the public ACP registry (https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json); each version was out for at least 3 days on `checked` (supply chain rule, CLAUDE.md). binary: one archive per Linux target with its sha256 (the registry's, GitHub's asset digest, or our own when the registry has none); `brotli`: a file in the archive that is the brotli-compressed command (npm platform packages like Grok's), unpacked to cmd. npm: exact versions, installed with npm i --prefix --ignore-scripts --before=<checked>; `integrity` is the registry's own for the top package. An entry without a pin for a target is not installable there (install-acp-agent.sh refuses). settings: files the installer writes as JSON into the agent's folder (root-owned like the rest), for an agent whose updater only a settings file turns off (Gemini CLI); the agent table's env points at them. server/acpagents.test.ts checks this file against the agent table and the run-as wrapper.",
-  "checked": "2026-12-12",
+  "checked": "2026-12-26",
   "agents": {
     "kiro": {
       "version": "3.8.2",
@@ -84,6 +84,16 @@
       "published": "2026-12-06",
       "npm": [{ "package": "@qwen-code/qwen-code", "version": "0.29.5", "integrity": "sha512-NBJyw3RpgjubZzd/isc4L5H17ZjA4Exsu2akCkluc+QUAq3Qzp3ZgUZupLlPSwHyYZe60Uwl3RqnVARR+nf6Iw==" }],
       "cmd": "node_modules/.bin/qwen"
+    },
+    "devin": {
+      "version": "3000.18.2",
+      "published": "2026-12-22",
+      "binary": {
+        "linux-x86_64": { "archive": "https://static.devin.ai/cli/3000.18.2/devin-3000.18.2-x86_64-unknown-linux.tar.gz", "sha256": "62ce560074330aee1276a6823c1793660f040e91ecd3b289fbf70f8bcc8fe8a4" },
+        "linux-aarch64": { "archive": "https://static.devin.ai/cli/3000.18.2/devin-3000.18.2-aarch64-unknown-linux.tar.gz", "sha256": "e882c8fec54338cbb93cbe1c56e3d6c107c7c620d07f3f983ba7d3dc2990c2eb" }
+      },
+      "cmd": "bin/devin",
+      "note": "The registry gives no sha256: ours of the archive as downloaded on checked. The release date is the registry's update to this version."
     }
   }
 }

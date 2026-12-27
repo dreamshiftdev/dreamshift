@@ -198,6 +198,10 @@ describe('payload parsing & untrusted framing', () => {
 
     const sentry = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { issue: { title: 'TypeError: x is undefined' } } }), 'application/json', { sender: 'Sentry', event: 'issue' });
     assert.equal(sentry.ok && sentry.payload.title, 'Sentry issue created: TypeError: x is undefined');
+    const sentryMetric = webhooks.parseWebhookPayload(JSON.stringify({ action: 'critical', data: { metric_alert: { alert_rule: { name: 'Too many errors' } }, description_title: 'Critical: Too many errors' } }), 'application/json', { sender: 'Sentry', event: 'metric_alert' });
+    assert.equal(sentryMetric.ok && sentryMetric.payload.title, 'Sentry metric_alert critical: Too many errors');
+    const sentryError = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { error: { title: 'ReferenceError: blooopy is not defined' } } }), 'application/json', { sender: 'Sentry', event: 'error' });
+    assert.equal(sentryError.ok && sentryError.payload.title, 'Sentry error created: ReferenceError: blooopy is not defined');
 
     // A Sentry alert's link to its page (`web_url`) stays; its `*_url` API links are still left out.
     const alert = {

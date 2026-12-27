@@ -7,7 +7,7 @@
 # when that version is there).
 # Run it from the root-owned deploy checkout, so the pin file it reads is the one root deploys (never a person's clone):
 #   sudo /opt/taskdesk-deploy/scripts/install-acp-agent.sh <agent>      e.g. kiro, opencode, cursor, gemini,
-#                                                                        github-copilot-cli, grok-build, pi-acp, goose, qwen-code
+#                                                                        github-copilot-cli, grok-build, pi-acp, goose, qwen-code, devin
 # Layout: /usr/local/lib/taskdesk-agents/<agent> is a link to .store/<agent>-<version>-<stamp>; a new version is built
 # next to it and the link is swapped in one rename (atomic), one install at a time (flock).
 # A newer version: change its entry in deploy/acp-agents.json (version, published, the archive and sha256 per target or

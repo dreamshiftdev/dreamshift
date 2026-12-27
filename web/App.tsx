@@ -30,8 +30,8 @@ import {
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { clip, keepMessage, takeBackSent } from "./imagerefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
-import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, olderOf, setChat as storeChat, setOlder, startSync, updateChat } from "./eventstore.ts";
-import { chatLoadError, chatsToTrim, newerVersion, noteLive, noteLoaded, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
+import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, loadedVersion, olderOf, setChat as storeChat, setOlder, startSync, updateChat, versionOf } from "./eventstore.ts";
+import { chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
 import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND } from "./find.ts";
@@ -80,7 +80,7 @@ import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
-import { abortStaleReads, NO_ANSWER_EVENT, nowLine, setViewOnly } from "./api.ts";
+import { abortStaleReads, NO_ANSWER_EVENT, nowLine, probeRemoved, setViewOnly } from "./api.ts";
 import { check as checkProbe, CHECK_MS as PROBE_CHECK_MS, fresh as freshProbe, pinged, received as receivedProbe } from "./liveprobe.ts";
 import { remindAtOf, whenText } from "./when.ts";
 import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, scheduledTasks, viewFor, viewOf, type View } from "./view.ts";
@@ -181,8 +181,8 @@ import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfileP
 import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream, replaceStreams } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
-import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
-import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
+import { chatWentOn, history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
+import { drawerShown, readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, canStop, KeptUnsent, patches, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { setTasks, useSharedList, useTaskList } from "./taskstore.ts";
 import { isEndedBot, TaskRow, WORKING_HEAD, type RowActions } from "./TaskRow.tsx";
@@ -503,9 +503,6 @@ export function App() {
   const [evErrors, setEvErrors] = useState<Record<string, string>>({});
   const evErrorsRef = useRef(evErrors);
   evErrorsRef.current = evErrors;
-  // Each loaded chat's version (server/store.ts eventsVersion), from its load and its live events: a reconnect asks only
-  // for what changed since (syncChat) instead of loading every chat again.
-  const versionsRef = useRef(new Map<string, string>());
   const syncChatRef = useRef<(id: string) => void>(() => {});
   const watchRef = useRef(watchChats);
   watchRef.current = watchChats;
@@ -555,7 +552,7 @@ export function App() {
             });
             // A change that came live while this load ran (a card answered meanwhile) can be missing from its answer:
             // ask for what changed since the answer's version.
-            if (noteLoaded(versionsRef.current, next, version)) syncChatRef.current(next);
+            if (loadedVersion(next, version)) syncChatRef.current(next);
             // The chat as the service has it now: my optimistic messages settle against it (unsent.ts).
             chatLoadedRef.current(next);
             q.tries.delete(next);
@@ -592,7 +589,7 @@ export function App() {
   // without a version (a service from before versions) or one the service no longer knows (it restarted) loads again.
   const syncChat = useCallback((id: string) => {
     const reload = () => loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
-    const version = versionsRef.current.get(id);
+    const version = versionOf(id);
     if (!version) return reload();
     if (unfoldsNow(id)) return loadEvents(id, id === selectedRef.current, true, !watchRef.current.includes(id));
     // Live events go on meanwhile: eventstore.ts puts the answer in before the ones newer than it.
@@ -602,7 +599,6 @@ export function App() {
       .then((d) => {
         if (!("events" in d) || changesFold(id, d)) return instead();
         if (!finishSync(id, sync, d)) return;
-        if (newerVersion(d.version, versionsRef.current.get(id))) versionsRef.current.set(id, d.version!);
         chatLoadedRef.current(id);
       })
       .catch(instead);
@@ -622,7 +618,7 @@ export function App() {
     const p = api.eventsBefore(id, from, CHAT_PAGE, { folded: stepsModeRef.current === "fold" })
       .then((page) => {
         if (olderOf(id)?.from !== from) return;
-        const live = versionsRef.current.get(id);
+        const live = versionOf(id);
         // A page at or beyond the live revision already includes those changes.
         const keepChanges = !page.version || !live || newerVersion(live, page.version);
         updateChat(id, (list) => (list ? prependPage(list, from, page.events, keepChanges ? atRequest : undefined) : list));
@@ -2112,6 +2108,7 @@ export function App() {
       record(tr("Started the new chat {title}", { title: quote(t.title || text) }), async () => {
         await made.catch(() => {});
         if (!tasksRef.current.some((x) => x.id === t.id)) throw new Error(tr("The chat is gone already."));
+        if (chatWentOn(storedChat(t.id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
         await api.action(t.id, "stop").catch(() => {});
         await api.action(t.id, "delete");
         setTasks((l) => l.filter((x) => x.id !== t.id));
@@ -2170,16 +2167,21 @@ export function App() {
         remindAt: null,
         archivedAt: undefined,
       };
+      const copied = evs.slice(0, at).filter((e) => !("local" in e && e.local));
       keepMessage(id, ev.text);
-      storeChat(id, evs.slice(0, at).filter((e) => !("local" in e && e.local)));
+      storeChat(id, copied);
       setSelected(id);
       flash(tr("Forked into a new chat"), { undo: true });
+      let made: Promise<unknown> = Promise.resolve();
       record(tr("Forked {title}", { title: quote(from.title) }), async () => {
+        await made.catch(() => {});
+        const cur = storedChat(id);
+        if (cur !== copied && chatWentOn(cur)) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
         await api.action(id, "delete");
         setTasks((l) => l.filter((x) => x.id !== id));
         setSelected((s) => (s === id ? from.id : s));
       });
-      addNow(t, async () => {
+      made = addNow(t, async () => {
         await api.fork(from.id, evId, id);
         // The service's copy of the chat (its own event ids, the "Forked from" line).
         loadEvents(id, true, true);
@@ -2809,6 +2811,8 @@ export function App() {
       if (closed) return;
       since ??= Date.now();
       const wait = Math.round(Math.min(15_000, 1000 * 2 ** attempt) * (0.8 + 0.4 * Math.random()));
+      // Removed from the server on another device? One quick read asks the network (the first tries, then every 4th).
+      if (attempt < 2 || attempt % 4 === 0) void probeRemoved();
       attempt += 1;
       setReconnect({ since, nextAt: Date.now() + wait, attempt });
       if (retry) clearTimeout(retry);
@@ -2946,15 +2950,13 @@ export function App() {
           const owner = tasksRef.current.find((t) => t.id === msg.taskId);
           const note = teammateNote(msg.event, owner, owner?.pending === "ask");
           if (note) {
-            if (!notifyTeammate(note, msg.taskId)) flashRef.current(note);
+            if (!notifyTeammate(note, msg.taskId, (id) => openNeedsYou.current(id))) flashRef.current(note);
           }
           // Into the loaded chat (rewound or cancelled: out of it, and out of the number keys). Only what shows that chat
           // draws again (web/eventstore.ts).
           const rev = typeof msg.rev === "string" ? msg.rev : undefined;
-          liveEvent(msg.taskId, msg.event, rev, msg.patch === true);
-          // The chat's version moves with its live events (server/store.ts eventsVersion), for the next reconnect's delta
-          // and for a load that still runs.
-          noteLive(versionsRef.current, msg.taskId, rev, hasChat(msg.taskId), evLoads.current.busy.has(msg.taskId));
+          // The chat's version moves with it (eventstore.ts), for the next reconnect's delta and for a load that still runs.
+          liveEvent(msg.taskId, msg.event, rev, msg.patch === true, evLoads.current.busy.has(msg.taskId));
         } else if (msg.type === "secrets") {
           // My secrets changed (server/routes/secrets.ts): the shared needs-you count.
           loadNeedsRef.current();
@@ -3583,7 +3585,9 @@ export function App() {
       },
     });
     // Z: the new Bot's task stops and goes (like a new task's, startTask).
+    if (!hasChat(t.id)) storeChat(t.id, []);
     record(tr("Hired a Bot"), async () => {
+      if (chatWentOn(storedChat(t.id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
       await api.action(t.id, "stop").catch(() => {});
       await api.action(t.id, "delete");
     });
@@ -4386,14 +4390,15 @@ export function App() {
   // Bottom drawers (Later, Scheduled, Archived; in Bots mode: Ended Bots), shared between rendering and J/K navigation.
   const drawerGroups = useMemo<{ id: string; label: string; rows: Task[]; keys?: string; more?: boolean; /** null: not known yet */ count?: number | null; thin?: boolean }[]>(
     () =>
-      botsMode
+      (botsMode
         ? [{ id: "archived-bots", label: "Ended Bots", rows: archivedBotTasks, count: archivedBotTasks.length, thin: true }] // i18n-ignore
         : [
             { id: "reminders", label: "Later", rows: byTab.reminders, keys: "G R" }, // i18n-ignore
             { id: "workflows", label: "Scheduled", rows: flowTasks, keys: "G F" }, // i18n-ignore
             { id: "archived", label: "Archived", rows: byTab.archived.filter((t) => !t.bot), keys: "G A", more: true, count: archivedChats, thin: true }, // i18n-ignore
-          ],
-    [botsMode, archivedBotTasks, byTab.reminders, byTab.archived, flowTasks, archivedChats],
+          ]
+      ).filter((g) => drawerShown(g.id, sideHidden)),
+    [botsMode, archivedBotTasks, byTab.reminders, byTab.archived, flowTasks, archivedChats, sideHidden],
   );
   // In Needs you, J/K go only to tasks that still need the person (an open task from another tab keeps a row there,
   // J/K skip it). When the open chat is inside an expanded bottom drawer, stay in that drawer instead of jumping back
@@ -6952,12 +6957,13 @@ export function App() {
       else if (id === "settings") (setPalette(false), toggleSettingsFull());
       else {
         setPalette(false);
-        runCmd(id);
+        // Go › Working: without a Working tab ⌘K has no such command; open Active, as G W does (`switchTab`).
+        runCmd(id === "tab-working" && !workingTab ? "tab-input" : id);
       }
     };
     window.addEventListener("taskdesk:cmd", on);
     return () => window.removeEventListener("taskdesk:cmd", on);
-  }, [runCmd]);
+  }, [runCmd, workingTab]);
 
   // ⇧U loads a waiting new version. Capture phase: the docked browser's picture and an open (unfocused) reply box take
   // letters for themselves, but this key must work wherever the banner shows, except in a real text field.
@@ -8754,7 +8760,7 @@ export function App() {
     shortcuts: () => openSettingsFull("keybindings"),
     tour: () => setTour(true),
     report: () => void openReport({ task: task?.id ?? null }),
-    signOut: () => servers.add(),
+    signOut: () => servers.signOut?.(),
     setupOpen: openSetupTask,
     pair: () => setPairOpen(true),
     install: installMacApp,
@@ -9410,7 +9416,7 @@ export function App() {
             onShortcuts={chromeOn.shortcuts}
             onTour={chromeOn.tour}
             onReport={chromeOn.report}
-            onSignOut={servers.desktop ? chromeOn.signOut : undefined}
+            onSignOut={servers.signOut ? chromeOn.signOut : undefined}
           />
         </div>
         </div>

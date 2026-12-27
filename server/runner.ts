@@ -2949,14 +2949,22 @@ function firstUnread(run: Run, started: boolean): Pushed[] {
   return first;
 }
 
-/** Takes every message a stopped turn's engine did not read, to wait for the next turn. Claude Code's (and the other
- *  engines') own first message is the turn's, not a queued one: it is not sent again, only the messages it carried
- *  (`Run.waited`). The own loop's whole message waits, as after an error (firstUnread). */
+/** Takes every message a stopped turn's engine did not read, to wait for the next turn. Once the engine started,
+ *  Claude Code's (and the other engines') own first message is the turn's, not a queued one: it is not sent again,
+ *  only the messages it carried (`Run.waited`). Before the engine started (`!run.engineAt`), no session has it, so it
+ *  waits too (without Dreamshift's own notes). The own loop's whole message waits, as after an error (firstUnread). */
 function takeLeft(run: Run): Pushed[] {
   // Claude Code's first message is in the inbox until it is read, or until a drain moves it whole to the task's queue.
   const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read;
-  const first = run.loopMessage ? firstUnread(run, true) : unreadFirst ? (run.waited ?? []) : [];
+  const first = run.loopMessage
+    ? firstUnread(run, true)
+    : !run.engineAt && run.first
+      ? (run.first.keep ?? [run.first]).filter((p) => !p.note)
+      : unreadFirst
+        ? (run.waited ?? [])
+        : [];
   const left = [...first, ...run.inbox.left(run.firstUuid ?? undefined)];
+  if (!run.engineAt) run.first = undefined; // a second Stop or drain must not take it again
   run.waited = undefined; // a second Stop must not take them again
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
@@ -4461,14 +4469,19 @@ function loopEnv(task: Task): Record<string, string> {
   return { ...env, TASKDESK_SESSION: '1', TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) };
 }
 
+/** What the loop adds to every OpenRouter request (loopTarget). */
+export const OPENROUTER_LOOP_BODY = Object.freeze({ usage: { include: true }, provider: { data_collection: 'deny' } });
+
 /** Where the loop calls the provider (address, key, headers, model). Throws a message for the person when it cannot. */
 function loopTarget(task: Task, provider: Provider, model = task.model || provider.models[0] || '') {
   const ep = loopEndpoint(provider, readKeyFor(provider.key, isMultiplayer() ? task.owner ?? null : null));
   if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › AI providers.`);
   if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › AI providers.`);
   if (!model) throw new Error(`${provider.name} has no model for this chat. Pick one: ⌘⇧M (⌘K → Model…).`);
-  // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
-  return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
+  // OpenRouter: the cost of each call in its usage, and only providers that do not store or train on the person's data
+  // (provider.data_collection "deny"; OpenRouter's default is "allow": https://openrouter.ai/docs/guides/routing/provider-selection).
+  // Only there: other servers may refuse a field they do not know.
+  return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: OPENROUTER_LOOP_BODY } : {}) };
 }
 
 /** The window of a loop turn: the model's (loopWindow), or the smaller one the person picked for the chat. */
@@ -4585,6 +4598,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     run.outcome.lastText = r.lastText;
     if (r.stopped === 'aborted' || run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else if (r.stopped === 'max_steps') addEvent(task.id, { kind: 'status', text: `Stopped after ${r.steps} model calls in one turn.` });
+    else if (run.compactOnly && !run.compact) run.outcome.error = `${provider.name} could not compact this conversation.`;
   } catch (e) {
     if (run.abort.signal.aborted) {
       run.outcome.aborted = !run.sendNow;
@@ -8111,6 +8125,7 @@ async function park(taskId: string, run: Run): Promise<void> {
   run.parked = true;
   const t = getTask(taskId);
   const first = !run.engineAt && run.first ? (run.first.keep ?? [run.first]) : [];
+  if (first.length) run.first = run.waited = undefined;
   const pending = [...first, ...run.inbox.left()];
   if (t) updateTask(taskId, { busy: true, queue: [...t.queue, ...pending.map((p) => ({ text: p.text, mode: run.mode, evIds: p.evIds }))] });
   run.inbox.settle();

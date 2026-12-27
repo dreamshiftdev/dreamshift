@@ -41,7 +41,7 @@ On Linux, `pnpm install` builds `node-pty` from source (it ships no Linux build)
 
 Open http://127.0.0.1:5271. The UI, settings and most pages work at once; agents need a model account (a Claude Code login, or another provider in Settings). `/tmp/td-dev` holds all data of this instance: delete it to start fresh. `TASKDESK_REPORT_URL=off` keeps its bug reports on this computer, so a dev instance never sends one to the Dreamshift team (without a GitHub login, the nightly check-up sends failure reports there by itself: [docs/care.md](docs/care.md#4-report-upstream)). `pnpm typecheck` and `pnpm test` (about a minute) need no Mac and no model login. Some tests call `jq`, `openssl`, `sqlite3`, `cmp`, `ps` and `unzip`, which a minimal install or a container may lack: `sudo apt install jq openssl sqlite3 diffutils procps unzip` or `sudo dnf install jq openssl sqlite diffutils procps-ng unzip`. Run the tests as a normal user, not root: a few check file ownership and fail as root.
 
-Looking for something to start with? Issues labelled [good first issue](https://github.com/dreamshiftdev/dreamshift/labels/good%20first%20issue) are small and name the files to look at. Comment on one so nobody else picks it, and ask in the issue when you are stuck.
+Looking for something to start with? Issues labelled [good first issue](https://github.com/dreamshiftdev/dreamshift/labels/good%20first%20issue) are small and name the files to look at. Claim one as described under [Pull requests](#pull-requests), and ask in the issue when you are stuck.
 
 ## Develop
 
@@ -61,7 +61,7 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_REPORT_URL=off TASKDESK
 
 `env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET` keeps a second instance off the running service's unix sockets (on a server they are in the service's environment). A test instance must never use them; give it socket paths of its own under a fresh tmp dir when you test the sockets. A test instance still runs as you and sees your own Claude Code setup (`~/.claude`, your memory); it never changes your `~/.claude/settings.json`, but only a separate `HOME` (`HOME=/tmp/td-home`) isolates it fully.
 
-[CLAUDE.md](CLAUDE.md) explains how the code base runs and its rules; [.claude/rules/](.claude/rules/) has one note per feature (Claude Code loads a note when an agent touches its files). Both are written for coding agents, but they are the best map for people too.
+[CLAUDE.md](CLAUDE.md) explains how the code base runs and its rules; [.claude/rules/](.claude/rules/) has one note per feature (Claude Code loads a note when an agent touches its files). Both are written for coding agents, but they are the best map for people too. A note holds a feature's rules, not the cases of one fix: the case goes into your test (see "Feature notes" in CLAUDE.md).
 
 ## What we merge from outside
 

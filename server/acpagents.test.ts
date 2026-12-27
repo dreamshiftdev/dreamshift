@@ -37,6 +37,8 @@ const UPDATE_SWITCHES: Record<string, Record<string, string> | null> = {
   // Only `goose update` by hand.
   goose: null,
   'qwen-code': { QWEN_CODE_SKIP_UPDATE_CHECK_ONCE: 'true' },
+  // Only an install made by its own script updates itself; acp and the sign-in leave the pinned folder as it is.
+  devin: null,
 };
 
 test('every agent starts with its own updater off, also in the wrapper and the sign-in terminal', () => {

@@ -142,7 +142,7 @@ async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remin
   return {};
 }
 
-/** The provider and model for a task started from `task` (a split, a reminder, a side chat): the same as far as it
+/** The provider and model for a task started from `task` (a split, a next step, a reminder, a side chat): the same as far as it
  *  still exists. A part of an automatic task is automatic too: the router picks for it. */
 async function sameModel(task: Task): Promise<{ want: string; routed: boolean; model: string } | { error: string }> {
   const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
@@ -151,6 +151,9 @@ async function sameModel(task: Task): Promise<{ want: string; routed: boolean; m
   if (model === null) return { error: `Pick a model for ${getProvider(want).name} first.` };
   return { want, routed, model };
 }
+
+/** Automatic for a next step's new chat, in the mode picked for `task` (none: the person's setting). */
+const routeFrom = (task: Task) => ({ route: { pick: 'pending' as const, ...(task.route?.mode ? { mode: task.route.mode } : {}) } });
 
 /**
  * A side chat (web/sidechats.ts): a session of its own in the same folder that shows as a tab of the main task, not
@@ -1107,13 +1110,14 @@ export function register(router: Router) {
         const me = ctxPerson(ctx);
         if (ctx.person !== null && !me) return json(res, 403, { error: 'You are not a person of this server.' });
         // A to-do handed to an agent (the to-do list's "Let an agent do it"): the prompt says what and how to tick it,
-        // the person's text (body.prompt) is a note; the folder is the one of the task it came from, else Auto.
+        // the person's text (body.prompt) is a note; the folder is the one of the task it came from when it exists and
+        // is inside the person's home, else Auto.
         const fromTodo = body.todo ? todoSource(ctx, body.todo) : null;
         if (fromTodo && 'error' in fromTodo) return json(res, 400, { error: fromTodo.error });
         if (fromTodo) {
           if (body.incognito === true || body.voice !== undefined) return json(res, 400, { error: 'A to-do goes to a normal chat.' });
           body.prompt = todoTaskPrompt(userName(), fromTodo.todo, fromTodo.tick, fromTodo.from, String(body.prompt ?? '').trim() || undefined);
-          if (!body.cwd) body.cwd = fromTodo.from && fs.existsSync(fromTodo.from.cwd) ? fromTodo.from.cwd : AUTO_FOLDER;
+          if (!body.cwd) body.cwd = fromTodo.from && fs.existsSync(fromTodo.from.cwd) && (!me || insideHome(me, fromTodo.from.cwd)) ? fromTodo.from.cwd : AUTO_FOLDER;
         }
         const prompt = String(body.prompt ?? '').trim();
         const mayChooseProject = !body.incognito && !body.channel && !fromTodo;
@@ -1647,14 +1651,13 @@ export function register(router: Router) {
             nextInFlight.add(done.id);
             try {
               if (fresh.length) {
-                const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
-                const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
-                if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
+                const m = await sameModel(task);
+                if ('error' in m) return json(res, 400, { error: m.error });
                 // Only new tasks picked: the person's note goes to each of them (with a "here" step it goes to this task).
                 const freshNote = !here.length ? stepNote : '';
                 for (const st of fresh) {
                   const prompt = `${withNote(st.prompt ?? '', freshNote)}\n\n(Follow-up from the Dreamshift chat "${task.title}".)`;
-                  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: st.label, place: task.place, ...origin(ctx, task.owner) });
+                  const next = createTask({ prompt, cwd: task.cwd, provider: m.want, model: m.model, title: st.label, place: task.place, ...(m.routed ? routeFrom(task) : {}), ...origin(ctx, task.owner) });
                   void sendAs(ctx, next.id, prompt, 'continue');
                   void summarize(next.id);
                   newTaskIds.push(next.id);
@@ -1701,12 +1704,11 @@ export function register(router: Router) {
           nextInFlight.add(done.id);
           let nextId: string;
           try {
-            const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
-            const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
-            if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
+            const m = await sameModel(task);
+            if ('error' in m) return json(res, 400, { error: m.error });
             const prompt = `${withNote(step.prompt ?? '', stepNote)}\n\n(Follow-up from the Dreamshift chat "${task.title}".)`;
             // The follow-up runs in the same folder, so it belongs to the same person (whoever picked the step).
-            const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: step.label, place: task.place, ...origin(ctx, task.owner) });
+            const next = createTask({ prompt, cwd: task.cwd, provider: m.want, model: m.model, title: step.label, place: task.place, ...(m.routed ? routeFrom(task) : {}), ...origin(ctx, task.owner) });
             void sendAs(ctx, next.id, prompt, 'continue');
             void summarize(next.id);
             patchEvent(task.id, done.id, { chosen: index, newTaskId: next.id });
@@ -1962,7 +1964,10 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           stop(task.id);
-          updateTask(task.id, { status: 'archived', pending: null, remindAt: null, ...(body.endJobs === true ? { workflow: null, endedJobs: [...(task.endedJobs ?? []), ...(task.workflow?.jobs ?? [])] } : {}) });
+          const endBot = body.endJobs === true;
+          const hadOffer = endBot && !!task.ownerOffer;
+          updateTask(task.id, { status: 'archived', pending: null, remindAt: null, ...(endBot ? { workflow: null, endedJobs: [...(task.endedJobs ?? []), ...(task.workflow?.jobs ?? [])], ...(hadOffer ? { ownerOffer: null } : {}) } : {}) });
+          if (hadOffer) syncOfferCard(task.id);
           archiveSideChats(task);
           activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
