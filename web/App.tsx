@@ -7113,25 +7113,31 @@ export function App() {
       }
       if (e.key === "Escape") {
         if (browserOpen && !browserDockMode) return; // the full-screen browser handles its own Escape
+        // An Escape that closed something here is used up: without preventDefault Safari also leaves full screen.
+        if (escapeCloses()) e.preventDefault();
+        return;
+      }
+      function escapeCloses(): boolean {
         if (creating) setCreating(false);
         else if (settings && !keyAway()) {
           // A dialog over Settings (add a provider, a key) closes first; the embedded dialogs handle their own Esc.
-          if (!document.querySelector(".scrim")) setSettings(null);
+          if (document.querySelector(".scrim")) return false;
+          setSettings(null);
         }
         else if (providers && !keyAway()) setProviders(false);
         else if (accounts && !keyAway()) setAccounts(false);
         else if (connectors && !keyAway()) setConnectors(false);
-        else if ((loginsOpen || macOpen || pairOpen) && !keyAway()) return; // Logins, MacDialog and PairPhone handle their own Escape
+        else if ((loginsOpen || macOpen || pairOpen) && !keyAway()) return false; // Logins, MacDialog and PairPhone handle their own Escape
         else if (placesOpen) setPlacesOpen(false);
         else if (LIST_PAGES.has(routeRef.current.page) && !document.querySelector(".scrim")) closePage(routeRef.current.page);
         else if (taskModel) setTaskModel(false);
         // The side chat in the side panel has the input (chatowner.ts): Esc acts on its own reply box.
         else if (sideOwns() && sideComposingRef.current && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
-          return;
+          return true;
         else if (sideOwns() && sideComposingRef.current)
           setSideComposing(false);
         else if (composingNow() && !sideOwns() && !document.activeElement?.closest(".term") && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
-          return; // the reply box's quote went; the box stays open (quote.ts)
+          return true; // the reply box's quote went; the box stays open (quote.ts)
         else if (composingNow() && !sideOwns() && !document.activeElement?.closest(".term"))
           setComposing(false);
         else if (isTyping() && !document.activeElement?.closest(".term"))
@@ -7139,7 +7145,8 @@ export function App() {
         // An inbox conversation opened as a task (task list, Next task): Esc goes back to the Inbox, like its Inbox button
         // says. InboxThreadPane leaves Esc to this chain then, so the reply box, a quote and dialogs close first.
         else if (taskThread && !inboxThread && !document.querySelector(".scrim")) go({ page: "inbox" }, true);
-        return;
+        else return false;
+        return true;
       }
       // Z undoes in Settings too (a switch, a pick there), as long as no dialog is open over it.
       if (e.key.toLowerCase() === "z" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && settings && !e.defaultPrevented && !isTyping() && !document.querySelector(".scrim")) {
