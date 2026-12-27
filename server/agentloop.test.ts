@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, searchInWorker, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_LOOP_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { until } from './testuntil.ts';
@@ -916,6 +916,30 @@ test('Grep with ripgrep finds text in .github and .env.example, not in .git or n
   }
   const r = await runBuiltin('Grep', { pattern: 'needle' }, { cwd: base });
   assert.deepEqual(r.text.trim().split('\n').sort(), ['.env.example', '.github/workflows/release.yml', 'src/a.ts'].map((f) => `${path.join(base, f)}:1:needle`));
+});
+
+test('Grep without rg reads globs and patterns as rg does (#4862)', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'grepjs-')));
+  fs.mkdirSync(path.join(base, 'src/a'), { recursive: true });
+  fs.writeFileSync(path.join(base, 'src/a/x.ts'), 'const needle = 1;\n');
+  fs.writeFileSync(path.join(base, 'src/a/x.test.ts'), 'needle test\n');
+  const grep = async (re: string, glob = '') => {
+    const r = await searchInWorker({ cwd: base, grep: { re, flags: '', glob, max: 1000 } });
+    return typeof r === 'string' ? r : r.found.map((l) => path.basename(l.split(':')[0])).sort();
+  };
+  for (const glob of ['**/*.ts', 'src/**/*.ts', '*.{ts,js}']) assert.deepEqual(await grep('needle', glob), ['x.test.ts', 'x.ts'], glob);
+  assert.deepEqual(await grep('needle', '!*.test.ts'), ['x.ts']);
+  assert.deepEqual(await grep('needle = \\d'), ['x.ts']);
+});
+
+test('Glob with rg finds files in dot folders, not in .git or node_modules', { skip: spawnSync('rg', ['--version']).status !== 0 && 'needs rg' }, async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'globdot-')));
+  for (const f of ['.github/workflows/release.yml', 'src/a.yml', '.git/x.yml', 'node_modules/x/i.yml']) {
+    fs.mkdirSync(path.dirname(path.join(base, f)), { recursive: true });
+    fs.writeFileSync(path.join(base, f), '');
+  }
+  const r = await runBuiltin('Glob', { pattern: '**/*.yml' }, { cwd: base });
+  assert.deepEqual(r.text.split('\n'), ['.github/workflows/release.yml', 'src/a.yml'].map((f) => path.join(base, f)));
 });
 
 test('Grep: a folder it may not read does not make the whole search an error', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod 000 stops nobody here' }, async (t) => {

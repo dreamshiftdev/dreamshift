@@ -544,7 +544,7 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
   },
   {
     name: 'Grep',
-    description: 'Search file contents with a regular expression (ripgrep when installed, else grep -rnE). Returns file:line:text.',
+    description: 'Search file contents with a regular expression (ripgrep when installed, else a built-in search). Returns file:line:text.',
     parameters: { type: 'object', properties: { pattern: { type: 'string' }, path: { type: 'string' }, glob: { type: 'string', description: 'Only files matching this glob' }, ignore_case: { type: 'boolean' } }, required: ['pattern'] },
   },
   {
@@ -666,33 +666,78 @@ function notSpecial(file: string): string {
   return file;
 }
 
-const GLOB_WORKER = `
+/** Folders Glob and Grep never go into, with rg and without. */
+const SKIP = ['node_modules', '.git'];
+const rgSkip = SKIP.flatMap((d) => ['--glob', `!${d}`]);
+
+/** Glob and Grep when rg is not there. Glob: `fs.globSync`. Grep: every file under the folder that `glob` takes (rg's
+ *  rules: without a slash it matches the name, with one the path, `!` leaves out), searched line by line in JavaScript.
+ *  Both without hidden files, as `globSync` has no dot option. Lines past `max` characters are only counted; what it
+ *  may not read is listed in `unread`. */
+const SEARCH_WORKER = `
 const fs = require('node:fs');
-const { parentPort, workerData } = require('node:worker_threads');
-const found = fs.globSync(workerData.pattern, { cwd: workerData.cwd, exclude: (p) => /(^|\\/)(node_modules|\\.git)(\\/|$)/.test(p) });
-parentPort.postMessage(found);
+const path = require('node:path');
+const { parentPort, workerData: d } = require('node:worker_threads');
+const exclude = (p) => d.skip.includes(path.basename(p));
+if (!d.grep) parentPort.postMessage({ found: fs.globSync(d.pattern, { cwd: d.cwd, exclude }), dropped: 0, unread: [] });
+else {
+  const { re, flags, glob, max } = d.grep;
+  const rx = new RegExp(re, flags);
+  const no = glob.startsWith('!');
+  const g = glob.slice(no ? 1 : 0).replace(/^\\//, '');
+  const takes = (rel) => !glob || no !== path.matchesGlob(g.includes('/') ? rel : path.basename(rel), g);
+  const files = fs.statSync(d.cwd).isDirectory() ? fs.globSync('**', { cwd: d.cwd, exclude }).filter(takes).map((f) => path.join(d.cwd, f)) : [d.cwd];
+  const found = [], unread = [];
+  let size = 0, dropped = 0;
+  for (const f of files) {
+    let text;
+    try {
+      const st = fs.lstatSync(f);
+      if (st.isDirectory()) fs.accessSync(f, fs.constants.R_OK | fs.constants.X_OK);
+      if (!st.isFile()) continue;
+      const b = fs.readFileSync(f);
+      if (b.subarray(0, 8000).includes(0)) continue;
+      text = b.toString('utf8');
+    } catch (e) {
+      if (e.code === 'EACCES') unread.push(f + ': Permission denied');
+      continue;
+    }
+    text.split(/\\r?\\n/).forEach((l, i) => {
+      if (!rx.test(l)) return;
+      const line = f + ':' + (i + 1) + ':' + (l.length > 400 ? '[Omitted long matching line]' : l);
+      if (size > max) dropped += line.length + 1;
+      else (found.push(line), (size += line.length + 1));
+    });
+  }
+  parentPort.postMessage({ found, dropped, unread });
+}
 `;
 
-/** Runs `fs.globSync` in a worker thread so a large folder never freezes the service and Stop terminates it at once.
- *  Uses `globSync` rather than `fs.promises.glob`, which throws on unreadable folders on Node 22.18. */
-function globInWorker(pattern: string, cwd: string, signal?: AbortSignal): Promise<string[] | null> {
-  if (signal?.aborted) return Promise.resolve(null);
+type Search = { found: string[]; dropped: number; unread: string[] };
+
+/** Runs SEARCH_WORKER in a worker thread, so a large folder or a slow expression never freezes the service; Stop and
+ *  the timeout terminate it at once. Uses `globSync` rather than `fs.promises.glob`, which throws on unreadable folders
+ *  on Node 22.18. */
+export function searchInWorker(data: { pattern?: string; cwd: string; grep?: { re: string; flags: string; glob: string; max: number } }, signal?: AbortSignal, timeoutMs?: number): Promise<Search | 'cancelled' | 'timed out'> {
+  if (signal?.aborted) return Promise.resolve('cancelled');
   return new Promise((resolve, reject) => {
-    const w = new Worker(GLOB_WORKER, { eval: true, execArgv: [], workerData: { pattern, cwd } });
+    const w = new Worker(SEARCH_WORKER, { eval: true, execArgv: [], workerData: { ...data, skip: SKIP } });
     let done = false;
-    const finish = (err: Error | null, v: string[] | null) => {
+    const finish = (err: Error | null, v: Search | 'cancelled' | 'timed out') => {
       if (done) return;
       done = true;
+      clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       void w.terminate();
       if (err) reject(err);
       else resolve(v);
     };
-    const onAbort = () => finish(null, null);
+    const onAbort = () => finish(null, 'cancelled');
+    const timer = timeoutMs ? setTimeout(() => finish(null, 'timed out'), timeoutMs) : undefined;
     signal?.addEventListener('abort', onAbort, { once: true });
-    w.once('message', (v: string[]) => finish(null, v));
-    w.once('error', (e: Error) => finish(e, null));
-    w.once('exit', (code) => finish(signal?.aborted ? null : new Error(`Glob stopped before it finished (exit ${code}).`), null));
+    w.once('message', (v: Search) => finish(null, v));
+    w.once('error', (e: Error) => finish(e, 'cancelled'));
+    w.once('exit', (code) => (signal?.aborted ? finish(null, 'cancelled') : finish(new Error(`The search stopped before it finished (exit ${code}).`), 'cancelled')));
   });
 }
 
@@ -779,20 +824,46 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const st = fs.statSync(base, { throwIfNoEntry: false });
       if (!st) return { text: `Folder does not exist: ${base}.`, isError: true };
       if (!st.isDirectory()) return { text: `${base} is not a folder.`, isError: true };
-      // An absolute pattern comes back as absolute paths: resolve, not join, keeps them as they are.
-      // Runs in a worker thread: a big folder takes seconds on the main thread, and Stop terminates the worker.
-      const found = await globInWorker(str(a.pattern), base, o.signal);
-      if (found === null) return { text: '[cancelled]', isError: true };
-      const list = found.filter((f) => !/(^|\/)(node_modules|\.git)\//.test(f)).slice(0, 500);
-      return { text: list.length ? list.map((f) => path.resolve(base, f)).join('\n') + (found.length > 500 ? `\n[${found.length - 500} more]` : '') : 'No files found.' };
+      hasRg ??= (await runCommand('rg', ['--version'], { cwd: o.cwd, timeoutMs: 5000 })).code === 0;
+      let files: string[];
+      if (hasRg) {
+        // rg lists the files under the pattern's fixed start (an absolute pattern's too), the rest as an anchored glob:
+        // the same files as Grep, hidden ones included.
+        const parts = str(a.pattern).split('/');
+        const fixed = Math.max(0, parts.findIndex((p, i) => i === parts.length - 1 || /[*?[{]/.test(p)));
+        const root = path.resolve(base, parts.slice(0, fixed).join('/') || '.');
+        if (!fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) return { text: 'No files found.' };
+        // rg anchors a glob at its working folder, not at the folder it searches.
+        const r = await runCommand('rg', ['--files', '--hidden', '--sort', 'path', ...rgSkip, '--glob', `/${parts.slice(fixed).join('/')}`], { cwd: root, timeoutMs: 60_000, signal: o.signal });
+        if (r.timedOut || r.code === null || o.signal?.aborted) return { text: r.timedOut ? '[timed out]' : '[cancelled]', isError: true };
+        files = r.out.split('\n').filter((l) => l && !l.startsWith('rg: ')).map((f) => path.resolve(root, f));
+      } else {
+        // An absolute pattern comes back as absolute paths: resolve, not join, keeps them as they are.
+        const r = await searchInWorker({ pattern: str(a.pattern), cwd: base }, o.signal);
+        if (typeof r === 'string') return { text: `[${r}]`, isError: true };
+        files = r.found.map((f) => path.resolve(base, f));
+      }
+      return { text: files.length ? files.slice(0, 500).join('\n') + (files.length > 500 ? `\n[${files.length - 500} more]` : '') : 'No files found.' };
     }
     case 'Grep': {
       const where = a.path ? abs(a.path) : o.cwd;
       hasRg ??= (await runCommand('rg', ['--version'], { cwd: o.cwd, timeoutMs: 5000 })).code === 0;
-      const args = hasRg
-        ? ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', '--glob', '!.git', '--glob', '!node_modules', '-e', str(a.pattern), where]
-        : ['-rnE', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
-      const r = await runCommand(hasRg ? 'rg' : 'grep', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
+      if (!hasRg) {
+        if (!fs.existsSync(where)) return { text: `${where} does not exist.`, isError: true };
+        const flags = a.ignore_case ? 'i' : '';
+        try {
+          new RegExp(str(a.pattern), flags);
+        } catch (e) {
+          return { text: `Not a valid regular expression: ${(e as Error).message}`, isError: true };
+        }
+        const r = await searchInWorker({ cwd: where, grep: { re: str(a.pattern), flags, glob: str(a.glob), max: OUT_MAX * 4 } }, o.signal, 60_000);
+        if (typeof r === 'string') return { text: `[${r}]`, isError: true };
+        // Folders and files it may not read are named, as rg does, so "No matches." is never taken for all of it.
+        const text = commandText([...r.found, ...r.unread].join('\n'), r.dropped);
+        return { text: r.found.length ? text : `No matches.${text ? `\n${text}` : ''}` };
+      }
+      const args = ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', ...rgSkip, '-e', str(a.pattern), where];
+      const r = await runCommand('rg', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
       if (r.timedOut || r.code === null) return { text: commandText(r.out, r.dropped, `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`), isError: true };
       if (r.code === 1 && !r.out.trim()) return { text: 'No matches.' };
       // A folder on the way that cannot be read (a database's data folder) also ends in an exit code, but the rest was searched: its result counts.
