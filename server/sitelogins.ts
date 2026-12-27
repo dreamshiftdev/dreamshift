@@ -186,6 +186,8 @@ export type LoginGrant = {
   mint?: { vault: string; id: string; title: string; reveal?: true; moveTo?: { vault: string; id: string } };
   /** The device that claimed the mint request (`claimLogin`): only it refreshes, also later in the approval. */
   claimedBy?: string;
+  /** When it claimed it: the claim holds the sign-in for CLAIM_LEASE_MS at most (`sweep`). */
+  claimedAt?: number;
 };
 
 export const DEFAULT_MINUTES = 120;
@@ -327,6 +329,8 @@ function load(): Saved {
       g.state = 'pending';
       g.rev++;
       delete g.by;
+      delete g.claimedBy;
+      delete g.claimedAt;
     }
     if (g.state === 'active') Object.assign(g, { state: 'ended', endedBy: 'restart' });
     // Files from before 02.12.2026 kept them after the decision too.
@@ -894,6 +898,13 @@ export function sweep(now = Date.now()) {
   for (const g of load().grants) {
     if (g.kind === 'change' && g.state === 'approving') {
       if (now - (g.decidedAt ?? g.createdAt) > CHANGE_WAIT_MS) (finish(g, 'expired'), (changed = true));
+    } else if (g.mint && g.state === 'approving') {
+      // A device that claimed and then went away (closed, offline): the sign-in is free for the next approval.
+      if (now - (g.claimedAt ?? g.createdAt) > CLAIM_LEASE_MS) {
+        g.error = 'The device did not finish the approval in time.';
+        finish(g, 'ended', 'error');
+        changed = true;
+      }
     } else if (g.state === 'active' && (g.until ?? 0) <= now) (finish(g, 'ended', 'time'), (changed = true));
   }
   if (changed) save();
@@ -1125,19 +1136,52 @@ const tellMint: MintListener = (g, change) => {
  * devices never refresh with the same refresh token (a provider that detects reuse ends the sign-in). `who`: the
  * device ('phone', or `computer:<public key>`).
  */
-export function claimLogin(person: string, grantId: string, rev: unknown, by: 'phone' | 'mac', who: string): LoginGrant {
+export function claimLogin(person: string, grantId: string, rev: unknown, by: 'phone' | 'mac', who: string, now = Date.now()): LoginGrant {
+  sweep(now);
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
   if (!g.mint) throw new Error('This request has nothing to claim.');
   if (g.state === 'approving' && g.claimedBy === who) return g;
   if (g.state !== 'pending') throw new Error(g.state === 'approving' ? 'Approved on another device.' : `This request is ${g.state} already.`);
   if (rev !== g.rev) throw new Error('The request changed since it was shown. Look at it again.');
+  if (refreshing(g)) throw new Error(BUSY);
   g.state = 'approving';
   g.by = by;
   g.claimedBy = who;
+  g.claimedAt = now;
   save();
   tellMint(g, 'claimed');
   return g;
+}
+
+/** How long a claim holds its sign-in: a refresh at the provider is done well within it. */
+export const CLAIM_LEASE_MS = 2 * 60_000;
+const BUSY = 'Another approval of this sign-in is being finished: try again in a moment.';
+/** Where a mint request's sign-in is: its item, and the one it moves to. */
+const signinOf = (g: LoginGrant) => (g.mint ? [`${g.mint.vault}/${g.mint.id}`, ...(g.mint.moveTo ? [`${g.mint.moveTo.vault}/${g.mint.moveTo.id}`] : [])] : []);
+/** Another request of the same sign-in a device refreshes right now: one refresh at a time per sign-in, so a rotating
+ *  refresh token is never used twice (#3887). */
+function refreshing(g: LoginGrant): LoginGrant | undefined {
+  const mine = signinOf(g);
+  return load().grants.find((x) => x.id !== g.id && x.person === g.person && x.state === 'approving' && signinOf(x).some((k) => mine.includes(k)));
+}
+
+/**
+ * The claim as the devices make it: waits up to `waitMs` while another approval of the same sign-in is finished, then
+ * claims, and answers with the sign-in as it is now (`mint`, this device's boxes): an approval before it may have
+ * rotated the refresh token, so the boxes the device was shown can hold one the provider no longer accepts.
+ */
+export async function claimMint(person: string, grantId: string, rev: unknown, by: 'phone' | 'mac', who: string, device: string, waitMs = 10_000): Promise<{ grant: LoginGrant; mint: Record<string, unknown> | null }> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    sweep();
+    const g = getLoginGrant(grantId);
+    const busy = g?.state === 'pending' ? refreshing(g) : undefined;
+    if (!busy || Date.now() >= until) break;
+    await untilDone(busy.id, until - Date.now());
+  }
+  const grant = claimLogin(person, grantId, rev, by, who);
+  return { grant, mint: mintAskOf(grant, device) };
 }
 
 /** What the device answered for a mint request, by request: memory only, taken once (connseal.ts). */
@@ -1840,6 +1884,20 @@ function wake(id: string) {
 /** Requests a call is waiting on right now: the decision is that call's result, so tools.ts sends no message. */
 const waited = new Map<string, number>();
 export const loginWaited = (id: string) => waited.has(id);
+/** Resolves once the request is decided (`wake`) or after `ms`. */
+function untilDone(id: string, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(t);
+      waiters.get(id)?.delete(done);
+      resolve();
+    };
+    const t = setTimeout(done, Math.max(1, ms));
+    t.unref?.();
+    if (!waiters.has(id)) waiters.set(id, new Set());
+    waiters.get(id)!.add(done);
+  });
+}
 export function waitForLogin(id: string, ms: number): Promise<LoginGrant | undefined> {
   const g = getLoginGrant(id);
   if (!g || (g.state !== 'pending' && g.state !== 'approving')) return Promise.resolve(g);

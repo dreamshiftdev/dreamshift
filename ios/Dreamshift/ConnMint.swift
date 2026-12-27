@@ -10,6 +10,9 @@ struct LoginMintMoveTo: Codable {
     var keep: SealedToken
 }
 
+/// The answer to a claim (server/mobile.ts, sitelogins.ts claimMint): the sign-in as it is now.
+struct ClaimAnswer: Decodable { var mint: LoginMint? }
+
 struct LoginMint: Codable {
     var vault: String
     var item: String
@@ -261,52 +264,13 @@ enum ConnMint {
         return RefreshResult(accessToken: access, expiresAt: now + life * 1000, scope: scope, refreshToken: newRt)
     }
 
-    private static func isoNoZ(_ ms: Double) -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: Date(timeIntervalSince1970: ms / 1000)).replacingOccurrences(of: "Z", with: "")
-    }
-
-    /// Deep-copies the bundle and updates the rotated refresh token everywhere it is kept (mint, logins, Google/MS files).
+    /// The bundle with the new refresh token in its mint part, nothing else changed: the kit writes it into the token
+    /// files when the sign-in goes back to "Fills at once" (kit/lib/credseal.mjs importCred, electron/connmint.cjs rotate).
     static func rotate(_ bundle: [String: Any], got: RefreshResult) -> [String: Any] {
-        guard let raw = try? JSONSerialization.data(withJSONObject: bundle),
-              var next = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
-        else { return bundle }
+        var next = bundle
         var mint = next["mint"] as? [String: Any] ?? [:]
         if let rt = got.refreshToken { mint["refreshToken"] = rt }
         next["mint"] = mint
-        let rt = mint["refreshToken"] as? String ?? ""
-        if var logins = next["logins"] as? [String: Any] {
-            logins["refreshToken"] = rt
-            logins["accessToken"] = got.accessToken
-            logins["expiresAt"] = got.expiresAt
-            next["logins"] = logins
-        }
-        if var files = next["files"] as? [[String: Any]] {
-            for i in files.indices {
-                guard let env = files[i]["env"] as? String,
-                      let content = files[i]["content"] as? String,
-                      var j = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any]
-                else { continue }
-                if env == "WORKSPACE_MCP_CREDENTIALS_DIR" {
-                    j["refresh_token"] = rt
-                    j["token"] = got.accessToken
-                    j["expiry"] = isoNoZ(got.expiresAt)
-                } else if env == "MS365_MCP_TOKEN_CACHE_PATH", var rts = j["RefreshToken"] as? [String: Any] {
-                    for (k, v) in rts {
-                        if var entry = v as? [String: Any] {
-                            entry["secret"] = rt
-                            rts[k] = entry
-                        }
-                    }
-                    j["RefreshToken"] = rts
-                } else { continue }
-                if let out = try? JSONSerialization.data(withJSONObject: j), let s = String(data: out, encoding: .utf8) {
-                    files[i]["content"] = s
-                }
-            }
-            next["files"] = files
-        }
         return next
     }
 
@@ -326,6 +290,20 @@ enum ConnMint {
             "box": s.box.base64EncodedString(),
             "kid": PwCrypto.keyCode(target.publicKey),
         ]
+    }
+
+    /// The sign-in to open after the claim (#3887, electron/connmint.cjs claimedMint): the claim's answer brings it as
+    /// it is now, since an approval of the same sign-in just before may have rotated its refresh token. It must be the
+    /// request shown: the same item (and move), or the item it moved to since, and the same reveal. `moved`: it is in
+    /// the vault of the shown `moveTo` now. No fresh one (an older server): the one shown.
+    static func claimed(shown: LoginMint, fresh: LoginMint?) throws -> (mint: LoginMint, moved: Bool) {
+        guard let f = fresh else { return (shown, false) }
+        let same = f.vault == shown.vault && f.item == shown.item
+        let ok = (f.reveal ?? false) == (shown.reveal ?? false) && (same
+            ? (f.moveTo == nil && shown.moveTo == nil) || (f.moveTo != nil && f.moveTo?.vault == shown.moveTo?.vault && f.moveTo?.item == shown.moveTo?.item)
+            : shown.moveTo != nil && f.vault == shown.moveTo?.vault && f.item == shown.moveTo?.item && f.moveTo == nil)
+        guard ok else { throw APIError.http(0, tr("The sign-in changed since it was shown. Look at it again.")) }
+        return (f, !same)
     }
 
     /// Opens the sign-in with the vault key from this phone's `keep` box, refreshes it and returns the answer for the
@@ -409,16 +387,10 @@ actor MintHolder {
         entries.removeValue(forKey: id)
     }
 
-    /// Login grant IDs whose held sign-in must stay across `/api/vault` polls, including active linked connector grants.
-    static func activeIds(logins: [LoginGrantItem], grants: [VaultGrant]) -> Set<String> {
-        var ids = Set(logins.filter { $0.state == "active" || $0.state == "approving" || $0.remint == true }.map(\.id))
-        for g in grants where g.state == "active" { if let id = g.linked { ids.insert(id) } }
-        return ids
-    }
-
-    func prune(activeIds: Set<String>) {
+    /// Drops what the server no longer lists as held (`hold`, server connseal.ts mintHolds).
+    func prune(keep: Set<String>) {
         pruneExpired()
-        for id in entries.keys where !activeIds.contains(id) {
+        for id in entries.keys where !keep.contains(id) {
             entries.removeValue(forKey: id)
         }
     }

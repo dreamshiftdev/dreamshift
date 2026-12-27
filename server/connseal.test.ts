@@ -306,12 +306,14 @@ test('a device that does not refresh later in the approval: the access ends and 
   const lg = sl.getLoginGrant(g.linked!)!;
   await approveOn('ann', lg, 'phone');
   assert.equal(v.getGrant(g.id)!.state, 'active');
+  assert.ok(cs.mintHolds('ann').includes(lg.id), 'the key request ended used, the phone keeps what it holds while the approval runs');
   // Nothing holds it (the phone was suspended): no answer in time.
   const { remintFor } = cs;
   const orig = sl.REMINT_MS;
   assert.equal(await Promise.race([remintFor(v.getGrant(g.id)!), new Promise((r) => setTimeout(() => r('waiting'), 50))]), 'waiting');
   sl.forgetMint(lg.id);
   await until('the approval ends', () => v.getGrant(g.id)!.state !== 'active', 5000);
+  assert.ok(!cs.mintHolds('ann').includes(lg.id), 'then the phone drops it');
   assert.ok(orig > 0);
 });
 
@@ -367,9 +369,30 @@ test('the computer approves the same way; a rotated refresh token is sealed agai
   // The phone opens the new one with its own copy (the computer may be off next time).
   const now = signinValue('ann', 'gmail', 'phone');
   assert.match(now.mint.refreshToken, /^RT-rotated-/);
-  assert.equal(JSON.parse(now.files[0].content).refresh_token, now.mint.refreshToken, 'the token file too, for "Fills at once"');
   assert.ok(!onDisk(data).includes(now.mint.refreshToken), 'never in the clear on the server');
   v.end('ann', g.id);
+});
+
+test('two requests of the same sign-in: one refresh at a time, the next claim brings the rotated sign-in, a lost claim frees it', async () => {
+  const tasks = [1, 2, 3].map(() => store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]));
+  const [a, b, c] = tasks.map((t) => sl.getLoginGrant(v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((x) => x.connector === 'gmail')!, reason: 'read mail' }).linked!)!);
+  const shown = cm.readMint((sl.phoneView('ann').grants.find((x) => x.id === b.id) as unknown as { mint: unknown }).mint)!;
+  provider.rotate = true;
+  const doneA = approveOn('ann', a, 'phone');
+  await assert.rejects(sl.claimMint('ann', b.id, b.rev, 'mac', who('computer'), macPub, 0), /being finished/);
+  // A rotates the refresh token while B waits for it; B's claim then opens the newest one.
+  const waiting = sl.claimMint('ann', b.id, b.rev, 'mac', who('computer'), macPub);
+  await doneA;
+  provider.rotate = false;
+  const { mint } = await waiting;
+  const fresh = cm.claimedMint(shown, mint);
+  assert.notDeepEqual(fresh.mint.box, shown.box);
+  assert.match(signinValue('ann', 'gmail', 'computer').mint.refreshToken, /^RT-rotated-/);
+  assert.throws(() => cm.claimedMint(fresh.mint, { ...mint, reveal: true }), /changed since it was shown/);
+  // A device that claims and goes away holds the sign-in for CLAIM_LEASE_MS at most.
+  sl.claimLogin('ann', c.id, c.rev, 'phone', 'phone', Date.now() + sl.CLAIM_LEASE_MS + 1);
+  assert.equal(sl.getLoginGrant(b.id)!.state, 'ended');
+  for (const t of tasks) v.endTaskGrants(t.id);
 });
 
 test('a refresh that fails on the device ends the request with the reason; nothing is replaced', async () => {

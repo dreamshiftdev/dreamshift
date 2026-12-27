@@ -138,6 +138,21 @@ function withMintPart(held) {
 }
 
 /**
+ * The sign-in to open after the claim (#3887): the claim's answer brings it as it is now (`fresh`), since an approval of
+ * the same sign-in just before may have rotated its refresh token and the one shown would then be refused. It must be
+ * the request shown: the same item (and move), or the item it moved to since, and the same reveal. `moved`: it is in
+ * the vault of the shown `moveTo` now, opened with that vault's key. No `fresh` (an older server): the one shown.
+ */
+function claimedMint(shown, fresh) {
+  if (fresh === undefined || fresh === null) return { mint: shown, moved: false };
+  const f = readMint(fresh);
+  const at = (a, b) => !!a && !!b && a.vault === b.vault && a.item === b.item;
+  const ok = f && !!f.reveal === !!shown.reveal && (at(f, shown) ? (!f.moveTo && !shown.moveTo) || at(f.moveTo, shown.moveTo) : at(f, shown.moveTo) && !f.moveTo);
+  if (!ok) throw new Error('The sign-in changed since it was shown. Look at it again.');
+  return { mint: f, moved: !at(f, shown) };
+}
+
+/**
  * Refreshes at the provider: { accessToken, expiresAt, scope?, refreshToken? } (refreshToken only when the provider
  * sent a new one). A static sign-in hands over its token as it is.
  */
@@ -165,30 +180,11 @@ async function refresh(mint, { fetch: f = fetch, now = Date.now(), sleep } = {})
   return { accessToken: t.access_token, expiresAt: now + life * 1000, ...(typeof t.scope === 'string' ? { scope: t.scope.slice(0, 4000) } : {}), ...(typeof t.refresh_token === 'string' && t.refresh_token && t.refresh_token !== mint.refreshToken ? { refreshToken: t.refresh_token } : {}) };
 }
 
-/** The bundle with a new refresh token (and the access token it came with) everywhere it is kept: the mint part, the
- *  OAuth entry, a Google token file, a Microsoft token cache. So "Fills at once" later writes the newest one back. */
+/** The bundle with a new refresh token in its mint part, and nothing else changed: the kit writes it into the OAuth
+ *  entry or the token file it replaces when the sign-in goes back to "Fills at once" (credseal.mjs importCred, only
+ *  where the old one was: a second account in the same Microsoft cache keeps its own). */
 function rotate(bundle, got) {
-  const next = JSON.parse(JSON.stringify(bundle));
-  if (got.refreshToken) next.mint.refreshToken = got.refreshToken;
-  const rt = next.mint.refreshToken;
-  if (next.logins && typeof next.logins === 'object') next.logins = { ...next.logins, refreshToken: rt, accessToken: got.accessToken, expiresAt: got.expiresAt };
-  for (const f of Array.isArray(next.files) ? next.files : []) {
-    let j;
-    try {
-      j = JSON.parse(f.content);
-    } catch {
-      continue;
-    }
-    if (f.env === 'WORKSPACE_MCP_CREDENTIALS_DIR' && j && typeof j === 'object') {
-      j.refresh_token = rt;
-      j.token = got.accessToken;
-      j.expiry = new Date(got.expiresAt).toISOString().replace('Z', '');
-    } else if (f.env === 'MS365_MCP_TOKEN_CACHE_PATH' && j?.RefreshToken && typeof j.RefreshToken === 'object') {
-      for (const e of Object.values(j.RefreshToken)) if (e && typeof e === 'object') e.secret = rt;
-    } else continue;
-    f.content = JSON.stringify(j);
-  }
-  return next;
+  return { ...bundle, mint: { ...bundle.mint, refreshToken: got.refreshToken } };
 }
 
 /**
@@ -278,7 +274,8 @@ function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), lo
       }
       let r;
       try {
-        r = await mintFromAsk({ person, mint, vaultToken, targetToken }, { open, seal, fetch: f, now: now() });
+        const at = claimedMint(mint, c.mint);
+        r = await mintFromAsk({ person, mint: at.mint, vaultToken: at.moved ? targetToken : vaultToken, targetToken: at.moved ? undefined : targetToken }, { open, seal, fetch: f, now: now() });
       } catch (e) {
         log(`${id}: ${e.message}`);
         send({ t: 'logins-mint-failed', id, error: String(e.message).slice(0, 300) });
@@ -291,7 +288,7 @@ function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), lo
     /** The server's mint messages; true when it was one. */
     onMessage(m) {
       if (!m || typeof m.id !== 'string') return false;
-      if (m.t === 'logins-claimed') return (claims.get(m.id)?.({ ok: m.ok === true, error: typeof m.error === 'string' ? m.error : undefined }), true);
+      if (m.t === 'logins-claimed') return (claims.get(m.id)?.({ ok: m.ok === true, error: typeof m.error === 'string' ? m.error : undefined, mint: m.mint }), true);
       if (m.t === 'logins-forget') return (held.delete(m.id), true);
       if (m.t !== 'logins-remint') return false;
       const h = held.get(m.id);
@@ -311,4 +308,4 @@ function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), lo
   };
 }
 
-module.exports = { fieldAad, vaultKey, readMint, refresh, rotate, mintFromAsk, mintHeld, mintPartOf, mintOfBundle, createMinter };
+module.exports = { fieldAad, vaultKey, readMint, claimedMint, refresh, rotate, mintFromAsk, mintHeld, mintPartOf, mintOfBundle, createMinter };

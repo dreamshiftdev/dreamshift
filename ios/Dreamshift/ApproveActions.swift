@@ -131,12 +131,15 @@ enum ApproveActions {
                 let targetToken = try mint.moveTo.map { try LoginsKey.open($0.keep, .keep, person: page.person, vault: $0.vault, context: ctx) }
                 // Claim before refreshing so only one device uses a rotating refresh token. If another device claimed it
                 // first, return without calling /fail (which would abort the other device's approval).
+                let claim: Data
                 do {
-                    _ = try await api.send("/api/vault/logins/\(g.id)/claim", method: "POST", body: ["rev": g.rev ?? 1], timeout: 20)
+                    claim = try await api.send("/api/vault/logins/\(g.id)/claim", method: "POST", body: ["rev": g.rev ?? 1], timeout: 20)
                 } catch {
                     return (false, error.localizedDescription)
                 }
-                let minted = try await ConnMint.mintFromAsk(person: page.person, mint: mint, vaultToken: vaultToken, targetToken: targetToken)
+                // The sign-in as it is now: an approval of it just before may have rotated its refresh token.
+                let at = try ConnMint.claimed(shown: mint, fresh: (try? JSONDecoder().decode(ClaimAnswer.self, from: claim))?.mint)
+                let minted = try await ConnMint.mintFromAsk(person: page.person, mint: at.mint, vaultToken: at.moved ? (targetToken ?? "") : vaultToken, targetToken: at.moved ? nil : targetToken)
                 if let held = minted.held { await MintHolder.shared.hold(g.id, held, minutes: g.minutes) }
                 body["tokens"] = tokens
                 body["mint"] = minted.answer

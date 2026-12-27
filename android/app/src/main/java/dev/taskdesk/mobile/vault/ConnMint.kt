@@ -20,9 +20,6 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URL
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 /** A sealed connector's sign-in in a login request (server/sitelogins.ts `mintAskOf`, electron/connmint.cjs). */
@@ -233,53 +230,28 @@ object ConnMint {
         return RefreshResult(access, now + lifeSec * 1000L, scope, newRt)
     }
 
-    private fun isoNoZ(ms: Long): String =
-        DateTimeFormatter.ISO_INSTANT.withZone(ZoneOffset.UTC).format(Instant.ofEpochMilli(ms)).removeSuffix("Z")
-
-    /** Updates the rotated refresh token everywhere it is kept (mint, logins, Google/MS token files). */
+    /** The bundle with the new refresh token in its mint part, nothing else changed: the kit writes it into the token
+     *  files when the sign-in goes back to "Fills at once" (kit/lib/credseal.mjs importCred, electron/connmint.cjs rotate). */
     fun rotate(bundle: JsonObject, got: RefreshResult): JsonObject {
-        val next = bundle.toMutableMap()
-        val mintMap = (bundle["mint"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
-        if (got.refreshToken != null) mintMap["refreshToken"] = JsonPrimitive(got.refreshToken)
-        next["mint"] = JsonObject(mintMap)
-        val rt = (mintMap["refreshToken"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val rt = got.refreshToken ?: return bundle
+        val mint = (bundle["mint"] as? JsonObject).orEmpty() + ("refreshToken" to JsonPrimitive(rt))
+        return JsonObject(bundle + ("mint" to JsonObject(mint)))
+    }
 
-        (bundle["logins"] as? JsonObject)?.let { logins ->
-            val lm = logins.toMutableMap()
-            lm["refreshToken"] = JsonPrimitive(rt)
-            lm["accessToken"] = JsonPrimitive(got.accessToken)
-            lm["expiresAt"] = JsonPrimitive(got.expiresAt)
-            next["logins"] = JsonObject(lm)
+    /** The sign-in to open after the claim (#3887, electron/connmint.cjs claimedMint): the claim's answer brings it as
+     *  it is now, since an approval of the same sign-in just before may have rotated its refresh token. It must be the
+     *  request shown: the same item (and move), or the item it moved to since, and the same reveal. `moved`: it is in
+     *  the vault of the shown `moveTo` now. No fresh one (an older server): the one shown. */
+    fun claimed(shown: LoginMint, fresh: LoginMint?): Pair<LoginMint, Boolean> {
+        val f = fresh ?: return shown to false
+        val same = f.vault == shown.vault && f.item == shown.item
+        val ok = (f.reveal == true) == (shown.reveal == true) && if (same) {
+            (f.moveTo == null && shown.moveTo == null) || (f.moveTo != null && f.moveTo.vault == shown.moveTo?.vault && f.moveTo.item == shown.moveTo.item)
+        } else {
+            shown.moveTo != null && f.vault == shown.moveTo.vault && f.item == shown.moveTo.item && f.moveTo == null
         }
-
-        (bundle["files"] as? JsonArray)?.let { files ->
-            val updated = files.map { el ->
-                val f = el as? JsonObject ?: return@map el
-                val env = str(f, "env") ?: return@map el
-                val content = str(f, "content") ?: return@map el
-                val parsed = runCatching { json.parseToJsonElement(content).jsonObject }.getOrNull() ?: return@map el
-                val jm = parsed.toMutableMap()
-                when (env) {
-                    "WORKSPACE_MCP_CREDENTIALS_DIR" -> {
-                        jm["refresh_token"] = JsonPrimitive(rt)
-                        jm["token"] = JsonPrimitive(got.accessToken)
-                        jm["expiry"] = JsonPrimitive(isoNoZ(got.expiresAt))
-                    }
-                    "MS365_MCP_TOKEN_CACHE_PATH" -> {
-                        val rts = parsed["RefreshToken"] as? JsonObject ?: return@map el
-                        val newRts = rts.mapValues { (_, v) ->
-                            val entry = v as? JsonObject ?: return@mapValues v
-                            JsonObject(entry.toMutableMap().apply { put("secret", JsonPrimitive(rt)) })
-                        }
-                        jm["RefreshToken"] = JsonObject(newRts)
-                    }
-                    else -> return@map el
-                }
-                JsonObject(f.toMutableMap().apply { put("content", JsonPrimitive(JsonObject(jm).toString())) })
-            }
-            next["files"] = JsonArray(updated)
-        }
-        return JsonObject(next)
+        if (!ok) throw IllegalStateException(tr("The sign-in changed since it was shown. Look at it again."))
+        return f to !same
     }
 
     /** Opens the sign-in with the vault key from this phone's `keep` box, refreshes it and returns the answer for the
@@ -363,17 +335,12 @@ object MintHolder {
         synchronized(lock) { entries.remove(id) }
     }
 
-    /** Login grant IDs whose held sign-in must stay across `/api/vault` polls, including active linked connector grants. */
-    fun activeIds(logins: List<LoginGrant>, grants: List<VaultGrant>): Set<String> = buildSet {
-        for (g in logins) if (g.state == "active" || g.state == "approving" || g.remint == true) add(g.id)
-        for (g in grants) if (g.state == "active") g.linked?.let(::add)
-    }
-
-    fun prune(activeIds: Set<String>) {
+    /** Drops what the server no longer lists as held (`hold`, server connseal.ts mintHolds). */
+    fun prune(keep: Set<String>) {
         val now = System.currentTimeMillis()
         synchronized(lock) {
             pruneLocked(now)
-            entries.keys.retainAll(activeIds)
+            entries.keys.retainAll(keep)
         }
     }
 

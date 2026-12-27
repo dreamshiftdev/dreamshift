@@ -97,7 +97,8 @@ final class ConnMintTests: XCTestCase {
         ) { try v.priv.sharedSecretFromKeyAgreement(with: $0) }
         let again = try XCTUnwrap(JSONSerialization.jsonObject(with: opened) as? [String: Any])
         XCTAssertEqual((again["mint"] as? [String: Any])?["refreshToken"] as? String, "RT-2")
-        XCTAssertEqual((again["logins"] as? [String: Any])?["refreshToken"] as? String, "RT-2")
+        // Only the mint part changes: the kit writes the new token into the sign-in when it goes back in the clear.
+        XCTAssertEqual((again["logins"] as? [String: Any])?["refreshToken"] as? String, "RT-1")
 
         // Remint uses the rotated refresh token without resealing again when provider doesn't rotate.
         let held = try XCTUnwrap(res.held)
@@ -247,28 +248,5 @@ final class ConnMintTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("sign the connector in again"))
         }
         XCTAssertEqual(gone.n, 1)
-    }
-
-    func testActiveIdsKeepsLinkedActiveConnectorGrant() throws {
-        let data = Data("""
-        {
-          "providers": [], "accounts": [],
-          "grants": [
-            {"id":"g1","taskId":"","taskTitle":"","account":"","reason":"","minutes":120,"state":"active","linked":"login_1","calls":[]},
-            {"id":"g2","taskId":"","taskTitle":"","account":"","reason":"","minutes":120,"state":"ended","linked":"login_2","calls":[]}
-          ],
-          "logins": {
-            "person": "p", "minutes": 120, "vaults": [],
-            "grants": [
-              {"id":"login_1","taskTitle":"","reason":"","sites":[],"items":[],"vaults":[],"minutes":120,"state":"ended","fills":[]},
-              {"id":"login_2","taskTitle":"","reason":"","sites":[],"items":[],"vaults":[],"minutes":120,"state":"ended","fills":[]},
-              {"id":"login_3","taskTitle":"","reason":"","sites":[],"items":[],"vaults":[],"minutes":120,"state":"approving","fills":[]}
-            ]
-          }
-        }
-        """.utf8)
-        let page = try JSONDecoder().decode(VaultPage.self, from: data)
-        let logins = try XCTUnwrap(try JSONDecoder().decode(LoginsEnvelope.self, from: data).logins)
-        XCTAssertEqual(MintHolder.activeIds(logins: logins.grants, grants: page.grants), ["login_1", "login_3"])
     }
 }

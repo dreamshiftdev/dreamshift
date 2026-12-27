@@ -36,7 +36,7 @@ import { CRED_SERVICE, findSecret, secretsVault, setSecretLevel } from './secret
 import { type StoredVault, createVault, deleteItem, hasDevice, newItemId, putItem, putSealedSignin, storedVaults } from './pwstore.ts';
 import { type Sealed, isSealed } from './sealed.ts';
 import { type Cred, type Grant, approve, deny, end, fail, grantsOf, onGrantChange, renewMinted, setKitAsk, setLinker } from './vault.ts';
-import { type LoginGrant, askRemint, boxFor, computersOf, endLogin, forgetMint, getLoginGrant, loginGrantsOf, onLoginGrantChange, phoneKeyOf, requestSecret, retargetMint, setMintBoxes, takeMinted, takeSecretValues, vaultsOf } from './sitelogins.ts';
+import { type LoginGrant, askRemint, boxFor, computersOf, endLogin, forgetMint, getLoginGrant, loginGrantsOf, onLoginGrantChange, phoneKeyOf, remintWaiting, requestSecret, retargetMint, setMintBoxes, takeMinted, takeSecretValues, vaultsOf } from './sitelogins.ts';
 import { setAside } from './setaside.ts';
 
 /** Why "Asks you" is not offered to a person without a device (the level form, the level route). */
@@ -414,6 +414,18 @@ function onTaskRequest(g: Grant) {
   const lg = getLoginGrant(g.linked);
   if (lg && (lg.state === 'pending' || lg.state === 'approving')) endLogin(lg.person, lg.id);
   if (lg?.mint) forgetMint(lg.id);
+}
+
+/**
+ * The key requests whose opened sign-in the approving device keeps for a refresh later (`remintFor`): while the
+ * request is open or asks again, and while its task request is still approved (the key request itself has ended
+ * `used` by then). The phones drop whatever else they hold on each read of /api/vault (`hold`); the computers follow
+ * `logins-forget` (onTaskRequest).
+ */
+export function mintHolds(person: string): string[] {
+  const ids = new Set(grantsOf(person).filter((g) => g.state === 'active' && g.linked).map((g) => g.linked!));
+  for (const lg of loginGrantsOf(person)) if (lg.mint && (lg.state === 'approving' || lg.state === 'active' || remintWaiting(lg.id))) ids.add(lg.id);
+  return [...ids];
 }
 
 /**

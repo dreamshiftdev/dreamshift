@@ -124,7 +124,8 @@ class ConnMintTest {
         )
         val again = json.parseToJsonElement(PwKeys.openField(PwKeys.parse(token), pub, item, "value", resealed)).jsonObject
         assertEquals("RT-2", again["mint"]?.jsonObject?.get("refreshToken")?.jsonPrimitive?.content)
-        assertEquals("RT-2", again["logins"]?.jsonObject?.get("refreshToken")?.jsonPrimitive?.content)
+        // Only the mint part changes: the kit writes the new token into the sign-in when it goes back in the clear.
+        assertEquals("RT-1", again["logins"]?.jsonObject?.get("refreshToken")?.jsonPrimitive?.content)
 
         // Remint uses the rotated refresh token and does not reseal when provider doesn't rotate again.
         val held = res.held!!
@@ -303,14 +304,5 @@ class ConnMintTest {
             assertTrue(e.message!!.contains("sign the connector in again"))
         }
         assertEquals(1, calls)
-    }
-
-    @Test
-    fun activeIdsKeepsLinkedActiveConnectorGrant() {
-        val page = json.decodeFromString(
-            VaultPage.serializer(),
-            """{"grants":[{"id":"g1","state":"active","linked":"login_1"},{"id":"g2","state":"ended","linked":"login_2"}],"logins":{"grants":[{"id":"login_1","state":"ended"},{"id":"login_2","state":"ended"},{"id":"login_3","state":"approving"}]}}""",
-        )
-        assertEquals(setOf("login_1", "login_3"), MintHolder.activeIds(page.logins!!.grants, page.grants))
     }
 }
