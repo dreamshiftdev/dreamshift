@@ -425,8 +425,12 @@ test('CSV import reads US time zone abbreviations in the person’s zone', () =>
 });
 
 test('CSV import: a Notion time keeps its day, with the time zone Notion puts in brackets', () => {
+  const year = new Date().getFullYear();
   assert.equal(csvDate('December 16, 2026 11:30 PM (GMT+5:30)', false, 'Asia/Kolkata'), '2026-12-16');
   assert.equal(csvDate('December 16, 2026 12:30 AM (EST)', false, 'America/New_York'), '2026-12-16');
+  // Without a year, keep the unwrapped zone too instead of re-parsing the bracketed form.
+  assert.equal(csvDate('December 16 12:30 AM (EST)', false, 'America/New_York'), `${year}-12-16`);
+  assert.equal(csvDate('Dec 16 11:30 PM (UTC)', false, 'Asia/Kolkata'), `${year}-12-17`);
   // The offset before a zone's name already says the zone (RFC 2822).
   assert.equal(csvDate('Wed, 16 Dec 2026 23:30:00 -0500 (EST)', false, 'America/New_York'), '2026-12-16');
 });

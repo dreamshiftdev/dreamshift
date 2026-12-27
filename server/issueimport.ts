@@ -517,7 +517,7 @@ export function csvDate(s: string, dayFirst = false, tz?: string | null): string
   // so do we, the year as it is in `tz`. The only number left without the time and zone is then the day.
   const numbers = v.replace(/\d{1,2}:\d{2}(?::\d{2})?|[+-]\d{2}:?\d{2}\b/g, ' ').match(/\d+/g) ?? [];
   if (!Number.isNaN(t) && numbers.length === 1 && numbers[0].length <= 2) {
-    t = Date.parse(`${v} ${dayInZone(Date.now(), tz)?.slice(0, 4)}`);
+    t = Date.parse(`${text} ${dayInZone(Date.now(), tz)?.slice(0, 4)}`);
   }
   if (!Number.isNaN(t) && /[a-z]/i.test(v)) {
     // Text timestamps that carry a time and zone (RFC 2822, "Dec 16, 2026 11:30 PM UTC") read as the day in `tz`;
