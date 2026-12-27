@@ -44,7 +44,7 @@ export function saveMemoryConfig({ host, user = null, remote = SERVER_MEMORY_DIR
 /** Names the pair of folders a sync state belongs to. */
 export const targetOf = (host, user, remote, local) => `${host}|${user ?? ''}|${remote}|${local}`
 
-const indexKey = l => l.match(/\]\(([^)\s]+\.md)\)/)?.[1] ?? null
+export const indexKey = l => l.match(/\]\(([^)\s]+\.md)\)/)?.[1] ?? null
 const lines = t => {
   const s = t.replace(/\n+$/, '')
   return s ? s.split('\n') : []

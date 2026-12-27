@@ -19,7 +19,7 @@ import os from 'node:os'
 import { getSecret, hasSecret, secretExists, setSecret, setSecrets } from './secrets.mjs'
 import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from './util.mjs'
 import { mayCall, meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
-import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
+import { INDEX, indexKey, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
 import { connectorsFromClaude, memoryFromClaudeFiles } from './wincomputer.mjs'
 
@@ -672,18 +672,30 @@ export function mergeMemoryIn(dir, incoming, now = new Date()) {
   const mine = listMemory(dir)
   const plan = planSync(theirs, mine.files, {}, incoming?.list?.tombstones ?? {}, mine.tombstones ?? {})
   const backup = path.join(HOME, '.claude', 'backups', 'memory-import', stampOf(now))
-  const push = plan.push.filter(n => files[n])
+  const push = plan.push.filter(n => n !== INDEX && files[n])
   const r = push.length ? writeMemory(dir, { files: push.map(n => ({ name: n, content: files[n].content, mtimeMs: files[n].mtimeMs, expect: mine.files[n]?.sha ?? null })), backup }) : {}
   const written = push.filter(n => r[n] === 'ok')
   const idx = files[INDEX]
-  if (plan.index && idx) {
+  if ((plan.index || plan.push.includes(INDEX)) && idx) {
     const here = readMemory(dir, [INDEX])[INDEX]
-    const text = mergeIndex(Buffer.from(here?.content ?? '', 'base64').toString('utf8'), Buffer.from(idx.content, 'base64').toString('utf8'), !!here && idx.mtimeMs > here.mtimeMs)
-    writeMemory(dir, { files: [{ name: INDEX, content: Buffer.from(text).toString('base64'), mtimeMs: now.getTime(), expect: here?.sha ?? null }], backup })
+    const hereRaw = Buffer.from(here?.content ?? '', 'base64').toString('utf8')
+    const hereText = hereRaw.replace(/\r\n?/g, '\n')
+    const incomingText = Buffer.from(idx.content, 'base64').toString('utf8').replace(/\r\n?/g, '\n')
+    // Notes forgotten on this store and not restored by this import stay out of MEMORY.md too.
+    const forgotten = new Set(
+      Object.entries(mine.tombstones ?? {})
+        .filter(([n, at]) => n !== INDEX && typeof at === 'number' && !mine.files[n] && !r[n])
+        .map(([n]) => n),
+    )
+    const merged = mergeIndex(hereText, incomingText, !!here && idx.mtimeMs > here.mtimeMs)
+    const kept = forgotten.size ? merged.split('\n').filter(l => !forgotten.has(indexKey(l))) : null
+    const text = kept ? (kept.some(l => l.trim()) ? `${kept.join('\n').replace(/\n*$/, '')}\n` : '') : merged
+    if (text !== hereRaw) {
+      writeMemory(dir, { files: [{ name: INDEX, content: Buffer.from(text).toString('base64'), mtimeMs: now.getTime(), expect: here?.sha ?? null }], backup })
+    }
   }
   // Notes only: the index (MEMORY.md) is not a note, as in the scan's count.
-  const notes = written.filter(n => n !== INDEX)
-  return { added: notes.filter(n => !mine.files[n]).length, updated: notes.filter(n => mine.files[n]).length, kept: plan.pull.filter(n => theirs[n] && n !== INDEX).length }
+  return { added: written.filter(n => !mine.files[n]).length, updated: written.filter(n => mine.files[n]).length, kept: plan.pull.filter(n => theirs[n] && n !== INDEX).length }
 }
 
 const stampOf = d => d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
