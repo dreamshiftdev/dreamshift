@@ -92,6 +92,15 @@ final class DockTests: XCTestCase {
         XCTAssertNil(done.chosen)
     }
 
+    /// A done card the orchestrator still decides on (report_done's `deciding`) is not the open done card yet.
+    func testDoneCardTheOrchestratorDecidesOnIsNotOpen() throws {
+        let deciding = try event(#"{"id":"d","at":1,"kind":"done","summary":"Done.","links":[],"deciding":true}"#)
+        XCTAssertNil(ChatModel.compute([deciding], ChatInput(), quotable: [:]).d.dockDone)
+        var shown = deciding
+        shown.deciding = false
+        XCTAssertEqual(ChatModel.compute([shown], ChatInput(), quotable: [:]).d.dockDone?.id, "d")
+    }
+
     /// A folded card's one-line question: every line without its marks, joined by spaces.
     @MainActor func testPlainLineJoinsUnmarkedLines() {
         XCTAssertEqual(FoldedCard.plainLine("Merge [the PR](https://example.com/pull/1) now?"), "Merge the PR now?")

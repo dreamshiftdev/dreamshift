@@ -475,7 +475,7 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       if (ev.hidden) continue;
       if (movesOn(ev)) break;
       if (ev.kind === 'done') {
-        if (!doneChosen(ev) && !str(ev.closed)) openDone = i;
+        if (!doneChosen(ev) && !str(ev.closed) && ev.deciding !== true) openDone = i;
         break;
       }
     }

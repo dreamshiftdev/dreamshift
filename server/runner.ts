@@ -8359,13 +8359,13 @@ export function cutBetweenTurns(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 
   return t.status === 'working' && !t.busy && !!t.sessionId && !t.placeWait && !t.macWait;
 }
 
-/** A question card still marked `deciding` at start: ask_user put it up while the orchestrator decided whether it answers
- *  it, and that decision ended with the old service (nothing else clears the flag). The card goes to the person, as after
- *  an escalation: it shows in every app and, like any new card, replaces the earlier open ones. The resumed agent is told
- *  it is still open (`stillOpen`), so it waits for the answer. */
-function openUndecided(taskId: string, ev: Extract<ChatEvent, { kind: 'ask' }>) {
+/** A card still marked `deciding` at start: ask_user or report_done put it up while the orchestrator decided on it, and
+ *  that decision ended with the old service (nothing else clears the flag). The card goes to the person, as after an
+ *  escalation: it shows in every app and a question card, like any new one, replaces the earlier open ones. The resumed
+ *  agent is told a question card is still open (`stillOpen`), so it waits for the answer. */
+function openUndecided(taskId: string, ev: Extract<ChatEvent, { kind: 'ask' | 'done' }>) {
   patchEvent(taskId, ev.id, { deciding: false });
-  if (ev.answered || ev.closed) return;
+  if (ev.kind !== 'ask' || ev.answered || ev.closed) return;
   for (const a of openAsks(taskId)) if (a.id !== ev.id && !waitsForComputer(a)) closeAsk(taskId, a.id, 'Replaced by a newer card.');
 }
 

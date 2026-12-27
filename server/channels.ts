@@ -546,6 +546,7 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
     return { text: cardAsk(ev, buttons, lang, !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'done') {
+    if (ev.deciding) return null;
     const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
     return { text: cardDone(ev, buttons, lang), media: ev.media ?? [], ...(steps.length ? { choices: steps.map((s) => ({ label: s.label })), card: ev.id } : {}) };
   }
@@ -928,10 +929,10 @@ export function startChannels() {
   onChange((msg) => {
     const m = msg as { type?: string; taskId?: string; event?: ChatEvent; patch?: boolean };
     if (m.type !== 'event' || !m.taskId || !m.event) return;
-    // Only new events go out, and a question card when it opens: ask_user makes it "deciding" (the orchestrator may
-    // answer it) and opens it with an update. Other updates (a card answered or closed) never go out again, also
-    // after a restart, when the list of sent events is empty.
-    if (m.patch && !(m.event.kind === 'ask' && openAsk([m.event])?.id === m.event.id)) return;
+    // Only new events go out, and a card when it opens: ask_user and report_done make it "deciding" (the orchestrator
+    // may answer it or say the work is not done) and open it with an update. Other updates (a card answered or closed)
+    // never go out again, also after a restart, when the list of sent events is empty.
+    if (m.patch && !(m.event.kind === 'ask' ? openAsk([m.event])?.id === m.event.id : m.event.kind === 'done' && !m.event.deciding && !m.event.closed && m.event.chosen === undefined)) return;
     const task = getTask(m.taskId);
     if (!isChatTask(task)) return;
     // An event goes out once (a second emit of the same event, e.g. from a resumed turn).
