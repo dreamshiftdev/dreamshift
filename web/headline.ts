@@ -4,14 +4,25 @@
 // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
 const LINK_OR_CODE = /(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 
-/** `text` without `*`, backticks and `_`/`__` emphasis, and a link as its text. An underscore inside a name
- *  (`parse_date`, `MAX_RETRIES`) is not a mark, as in Markdown itself, and stays. Inline code keeps every sign it
- *  holds, only its backticks go: `` `__init__.py` `` reads "__init__.py", `` `**kwargs` `` "**kwargs". */
+// Emphasis: a pair of `_`/`__` or `*`/`**`/`***` around text, not inside a word. A `*` of the text itself
+// ("*.tmp", "s3:*", "0 9 * * 1-5", "src/**/*.ts") has no pair and stays.
+const UNDER = /(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])/gu;
+const STARS = /(^|[^\p{L}\p{N}*])(\*{1,3})(?=[^\s*])(.+?)(?<=[^\s*])\2(?![\p{L}\p{N}])/gu;
+const unpair = (s: string, re: RegExp): string => {
+  const t = s.replace(re, "$1$3");
+  return t === s ? s : unpair(t, re);
+};
+
+/** `text` without `*`/`_` emphasis, a list's `*`, lone backticks, and a link as its text. An underscore inside a name
+ *  (`parse_date`, `MAX_RETRIES`) and a `*` without its pair (`*.tmp`) are not marks, as in Markdown itself, and stay.
+ *  Inline code keeps every sign it holds, only its backticks go: `` `__init__.py` `` reads "__init__.py",
+ *  `` `**kwargs` `` "**kwargs". */
 export function noMarks(text: string): string {
   return text
+    .replace(/^[ \t]*\*[ \t]+/gm, "")
     .replace(LINK_OR_CODE, "$1$2")
     .split(/(`[^`\n]*`)/)
-    .map((part, i) => (i % 2 ? part.slice(1, -1) : part.replace(/(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])/gu, "$1$3").replace(/[*`]/g, "")))
+    .map((part, i) => (i % 2 ? part.slice(1, -1) : unpair(part.replace(UNDER, "$1$3"), STARS).replace(/`/g, "")))
     .join("");
 }
 
