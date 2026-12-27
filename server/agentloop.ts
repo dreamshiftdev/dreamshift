@@ -794,11 +794,13 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       return { text: list.length ? list.map((f) => path.resolve(base, f)).join('\n') + (found.length > 500 ? `\n[${found.length - 500} more]` : '') : 'No files found.' };
     }
     case 'Grep': {
-      const where = a.path ? abs(a.path) : o.cwd;
+      const pattern = typeof a.pattern === 'string' ? a.pattern : '';
+      if (!pattern) return { text: 'pattern is missing.', isError: true };
+      const where = notSpecial(a.path ? abs(a.path) : o.cwd);
       hasRg ??= (await runCommand('rg', ['--version'], { cwd: o.cwd, timeoutMs: 5000 })).code === 0;
       const args = hasRg
-        ? ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', '--glob', '!.git', '--glob', '!node_modules', '-e', str(a.pattern), where]
-        : ['-rnE', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
+        ? ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', '--glob', '!.git', '--glob', '!node_modules', '-e', pattern, '--', where]
+        : ['-rnE', '-D', 'skip', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', pattern, '--', where];
       const r = await runCommand(hasRg ? 'rg' : 'grep', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
       if (r.timedOut || r.code === null) return { text: commandText(r.out, r.dropped, `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`), isError: true };
       if (r.code === 1 && !r.out.trim()) return { text: 'No matches.' };

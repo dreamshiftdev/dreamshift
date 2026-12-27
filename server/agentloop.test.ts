@@ -890,6 +890,30 @@ test('a cancelled Grep is not an empty successful search', async () => {
   assert.match(r.text, /cancelled/);
 });
 
+test('Grep returns an error when pattern is missing or empty', async () => {
+  const base = fs.mkdtempSync(path.join(dir, 'grepempty-'));
+  fs.writeFileSync(path.join(base, 'a.txt'), 'hello\n');
+  for (const input of [{ path: base }, { pattern: '', path: base }, { pattern: null, path: base }]) {
+    const r = await runBuiltin('Grep', input, { cwd: base });
+    assert.equal(r.isError, true);
+    assert.match(r.text, /pattern is missing/i);
+  }
+});
+
+test('Grep refuses a FIFO path and skips FIFOs inside a folder without hanging', { skip: process.platform === 'win32' }, async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'grepfifo-')));
+  fs.writeFileSync(path.join(base, 'a.txt'), 'needle\n');
+  const fifo = path.join(base, 'pipe');
+  assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+  await assert.rejects(
+    runBuiltin('Grep', { pattern: 'needle', path: fifo }, { cwd: base, signal: AbortSignal.timeout(3000) }),
+    /not a regular file/,
+  );
+  const r = await runBuiltin('Grep', { pattern: 'needle', path: base }, { cwd: base, signal: AbortSignal.timeout(3000) });
+  assert.equal(r.isError, false);
+  assert.equal(r.text.trim(), `${path.join(base, 'a.txt')}:1:needle`);
+});
+
 test('Grep with ripgrep finds text in .github and .env.example, not in .git or node_modules', { skip: spawnSync('rg', ['--version']).status !== 0 && 'needs rg' }, async () => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'grep-')));
   for (const f of ['.github/workflows/release.yml', '.env.example', '.git/config', 'node_modules/x/i.js', 'src/a.ts']) {
