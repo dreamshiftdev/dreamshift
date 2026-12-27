@@ -14,7 +14,7 @@ import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
-import { automationSummary, errorSummary, jobNameFromPrompt, tidyJobTitle } from "../shared/items/originsummary.ts";
+import { automationSummary, errorSummary, jobLabel } from "../shared/items/originsummary.ts";
 import { canResume, canStop, TaskActions } from "./optimistic.ts";
 import {
   api,
@@ -102,7 +102,6 @@ import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
 import { QuestionThread } from "./CardQA.tsx";
 import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
-import { headline, plainLine } from "./headline.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -1205,9 +1204,7 @@ function agentSenderTitle(text: string, fallback: string): string {
 
 /** A job's short name for the chat: its title (tidied), else its prompt's first sentence (shared/items/originsummary.ts). */
 function automationName(job: { title?: string; prompt?: string } | undefined): string | undefined {
-  const title = job?.title?.trim();
-  if (title) return tidyJobTitle(title);
-  return job?.prompt ? jobNameFromPrompt(job.prompt, 80) || undefined : undefined;
+  return (job && jobLabel(job, 80)) || undefined;
 }
 
 /** A message an automation sent, as one quiet line like the other origin rows: "Automation · <job name>" and a

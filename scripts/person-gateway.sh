@@ -90,13 +90,13 @@ systemctl enable "taskdesk-gateway@$U" >/dev/null 2>&1
 if ! systemctl is-active -q "taskdesk-gateway@$U"; then
   # A gateway started by hand (before it had a unit) still holds the port: the unit retries every 3 s and takes over
   # once that one ends (at the latest with the next restart of taskdesk.service, whose agents started it).
-  curl -fsS -o /dev/null "http://127.0.0.1:$port/health" 2>/dev/null \
+  curl -m 5 -fsS -o /dev/null "http://127.0.0.1:$port/health" 2>/dev/null \
     && warn "another process already serves 127.0.0.1:$port: taskdesk-gateway@$U takes over once it ends"
   systemctl start "taskdesk-gateway@$U"
 fi
 # The gateway listens on 127.0.0.1 at once (serveWhenReady in kit/lib/gateway.mjs); give it a few seconds to start.
-for _ in $(seq 1 30); do curl -fsS -o /dev/null "http://127.0.0.1:$port/health" 2>/dev/null && break; sleep 0.5; done
-curl -fsS -o /dev/null "http://127.0.0.1:$port/health" || fail "taskdesk-gateway@$U does not answer on $port: journalctl -u taskdesk-gateway@$U -n 30"
+for _ in $(seq 1 30); do curl -m 5 -fsS -o /dev/null "http://127.0.0.1:$port/health" 2>/dev/null && break; sleep 0.5; done
+curl -m 5 -fsS -o /dev/null "http://127.0.0.1:$port/health" || fail "taskdesk-gateway@$U does not answer on $port: journalctl -u taskdesk-gateway@$U -n 30"
 systemctl is-active -q "taskdesk-gateway@$U" \
   || warn "taskdesk-gateway@$U is not running yet (another process serves the port): journalctl -u taskdesk-gateway@$U -n 30"
 ok "taskdesk-gateway@$U answers on 127.0.0.1:$port"

@@ -224,14 +224,9 @@ export type Task = {
   remindThen?: { reply: string; askId?: string; by?: string } | null;
   /** Recurring runs Dreamshift starts itself (a Workflow). */
   workflow?: Workflow | null;
-  /** Routines ended by End Bot: filled by `archive` (`endJobs: true`) and emptied by Undo (`restore`, `jobs: true`). */
-  endedJobs?: WorkflowJob[] | null;
-  /** The follow-up of a reminder that ended without firing (archive, Remove reminder, a reply) and the time it was set
-   *  for (`at`): Undo (`restore`) reads who set it (`by`) from here, never from the request. Gone once `remindThen` is
-   *  set or cleared again. Only the service reads it (publictask.ts). */
-  endedRemindThen?: (NonNullable<Task['remindThen']> & { at: number }) | null;
-  /** The reminder put away with this side chat when its main chat was archived. */
-  archivedSideReminder?: { at: number; then?: Task['remindThen'] };
+  /** What Undo (`restore`, `unarchive`) can put back that the task no longer shows. Only the service reads it
+   *  (publictask.ts); change it with `undoWith`. */
+  undo?: Undo;
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
   bot?: Bot | null;
   /** A Bot's work list (worklist.ts): its one-off items with Backlog / In progress / Done. */
@@ -383,6 +378,7 @@ import type { TeammateProposal } from './teammatemsg.ts';
 export type { SiteBlockedProposal } from './siteblock.ts';
 import type { SiteBlockedProposal } from './siteblock.ts';
 import { homeData } from './datahome.ts';
+import { writeAtomic } from './writeatomic.ts';
 
 /** The cards of hardsites.ts: a sign-in that waits (risky-login) or a hint (hard-site). */
 export type HardSiteProposal =
@@ -515,7 +511,7 @@ function load(): Task[] {
     if (!Array.isArray(list)) throw new Error('not a list');
   } catch (e) {
     // Only a missing file starts empty; a file that does not read is kept aside, never saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(TASKS_FILE, e);
+    setAside(TASKS_FILE, e);
     return [];
   }
   let commands: Record<string, unknown[]> = {};
@@ -523,7 +519,7 @@ function load(): Task[] {
     commands = JSON.parse(fs.readFileSync(COMMANDS_FILE, 'utf8')) as Record<string, unknown[]>;
     if (!commands || typeof commands !== 'object' || Array.isArray(commands)) throw new Error('not an object');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(COMMANDS_FILE, e);
+    setAside(COMMANDS_FILE, e);
     commands = {};
   }
   commandsKey = listsKey(commands);
@@ -553,17 +549,6 @@ const taskFile = new TaskFileCache<Task>(60, (id) => {
   missed.add(id);
   console.error(`store: task ${id} changed without updateTask; written by the check in turn`);
 });
-function writeAtomic(file: string, text: string | Buffer) {
-  const tmp = `${file}.tmp`;
-  const fd = fs.openSync(tmp, 'w');
-  try {
-    fs.writeFileSync(fd, text);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.renameSync(tmp, file);
-}
 const unwritten = new Map<string, string>();
 /** Tasks deleted while the service runs: a turn still shutting down (stop only aborts) must not write their chat again. */
 const deleted = new Set<string>();
@@ -801,6 +786,24 @@ function rememberOwnSession(id: string) {
   } catch {}
 }
 
+export type Undo = {
+  /** Routines ended by End Bot: filled by `archive` (`endJobs: true`), emptied when they go back (Restore Bot, Undo). */
+  jobs?: WorkflowJob[];
+  /** The follow-up of a reminder that ended without firing (archive, Remove reminder, a reply) and the time it was set
+   *  for (`at`): Undo reads who set it (`by`) from here, never from the request. Gone once `remindThen` is set or
+   *  cleared again. */
+  remind?: NonNullable<Task['remindThen']> & { at: number };
+  /** The reminder put away with this side chat when its main chat was archived. Gone once it leaves Archive. */
+  sideReminder?: { at: number; then?: Task['remindThen'] };
+};
+
+/** The task's Undo record with `part` changed (an undefined key removes that part); undefined once nothing is left. */
+export function undoWith(t: Pick<Task, 'undo'>, part: Partial<Undo>): Undo | undefined {
+  const next: Undo = { ...t.undo, ...part };
+  for (const k of Object.keys(next) as (keyof Undo)[]) if (next[k] === undefined) delete next[k];
+  return Object.keys(next).length ? next : undefined;
+}
+
 /** Called when a task leaves Archive (stackflow.ts reschedules picks that waited while it was archived). */
 const leaveArchiveListeners = new Set<(taskId: string) => void>();
 export function onLeaveArchive(fn: (taskId: string) => void) {
@@ -808,7 +811,7 @@ export function onLeaveArchive(fn: (taskId: string) => void) {
   return () => leaveArchiveListeners.delete(fn);
 }
 
-export function updateTask(id: string, patch: Partial<Task>, { restoreSideReminders = false } = {}): Task | undefined {
+export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   const task = getTask(id);
   if (!task) return undefined;
   const now = Date.now();
@@ -853,15 +856,16 @@ export function updateTask(id: string, patch: Partial<Task>, { restoreSideRemind
   if ((task.status !== 'working' || task.busy) && task.judgingStop) delete task.judgingStop;
   if (task.judgingStop === null) delete task.judgingStop;
   // A reminder that ends without firing (removed, a reply, archive) takes its follow-up with it.
-  // Undo may put it back, so it is kept in endedRemindThen until remindThen is next set or cleared.
+  // Undo may put it back, so it is kept in undo.remind until remindThen is next set or cleared.
   if (patch.remindAt === null && !('remindThen' in patch)) {
-    if (task.remindThen && wasRemindAt) task.endedRemindThen = { ...task.remindThen, at: wasRemindAt };
+    if (task.remindThen && wasRemindAt) task.undo = undoWith(task, { remind: { ...task.remindThen, at: wasRemindAt } });
     delete task.remindThen;
-  } else if ('remindThen' in patch) delete task.endedRemindThen;
+  } else if ('remindThen' in patch) task.undo = undoWith(task, { remind: undefined });
   if (task.status === 'archived') {
     if (!wasArchived) task.archivedAt = now;
   } else delete task.archivedAt;
-  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) delete task.archivedSideReminder;
+  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) task.undo = undoWith(task, { sideReminder: undefined });
+  if (!task.undo) delete task.undo;
   // Archiving a task with a schedule (or sending a standing Bot Back to Bots) puts its open cards away: the person
   // decided, and an archived workflow or idle Bot with an open card would stay under Needs input (viewOf in push.ts,
   // the apps' `view`). A card a later run puts up still shows.
@@ -874,9 +878,10 @@ export function updateTask(id: string, patch: Partial<Task>, { restoreSideRemind
   if (followersMayChange) syncFollowersFrom(id);
   // A task that leaves Archive, by whatever way (unarchive, undo, a reply, a card answer, a reminder), takes back the
   // side chats that were put away with it: `archivedAt` is gone from the task now, so this is the one place that knows it.
+  // Their reminders come back only with an Undo, which brings the side chats back itself first (`leaveArchiveByUndo`).
   if (wasArchived && task.status !== 'archived') {
     for (const fn of leaveArchiveListeners) fn(id);
-    if (wasArchivedAt && !task.sideOf) bringBackSideChats(id, wasArchivedAt, restoreSideReminders);
+    if (wasArchivedAt && !task.sideOf) bringBackSideChats(id, wasArchivedAt, false);
   }
   if (closing) {
     const why = backToBotsClose ? 'Back to Bots' : 'Archived';
@@ -893,11 +898,17 @@ export function updateTask(id: string, patch: Partial<Task>, { restoreSideRemind
 export function bringBackSideChats(mainId: string, since: number, restoreReminders: boolean) {
   for (const s of tasks) {
     if (s.sideOf !== mainId || s.status !== 'archived' || (s.archivedAt ?? 0) < since) continue;
-    const reminder = restoreReminders && s.archivedSideReminder;
+    const reminder = restoreReminders && s.undo?.sideReminder;
     // Match Undo on the main chat: once the scheduled time has passed, the follow-up stays canceled.
     const restored = reminder && reminder.at > Date.now() ? { remindAt: reminder.at, remindThen: reminder.then ?? null } : {};
     updateTask(s.id, { status: 'input', pending: null, ...restored });
   }
+}
+
+/** Undo or Restore that takes an archived main chat out of Archive: its side chats come back with the reminders they
+ *  had (updateTask alone brings them back without). Call before the updateTask that leaves Archive. */
+export function leaveArchiveByUndo(t: Task) {
+  if (t.status === 'archived' && t.archivedAt && !t.sideOf) bringBackSideChats(t.id, t.archivedAt, true);
 }
 
 /** Startup migrations (migrate.ts): `fn` changes a task in place and returns true when it did. No updatedAt, no
@@ -1026,9 +1037,8 @@ function compactEvents(taskId: string, list: ChatEvent[], size: number, patchByt
   try {
     writeAtomic(eventsFile(taskId), text);
   } catch (e) {
-    // The file is as it was (the rename did not happen). No half-written copy stays behind, and no retry on every
-    // read until the next start (a full disk).
-    fs.rmSync(`${eventsFile(taskId)}.tmp`, { force: true });
+    // The file is as it was and writeAtomic left no half-written copy behind. No retry on every read until the next
+    // start (a full disk).
     compactFailed.add(taskId);
     console.error(`[store] could not compact the events of ${taskId}: ${(e as Error).message}`);
     return size;
@@ -1643,8 +1653,57 @@ function recoveryFromRows(rows: readonly ChatEvent[], checkCards: boolean, owner
   return { undecided, pendingVoice };
 }
 
-function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>) {
+/** Top-level numeric `"at"` of a complete JSONL event line (0 for patch, truncated, or malformed lines).
+ *  Order-independent (notes, steps, and activities put extra fields before `id`/`at`), ignores strings and nested objects. */
+function topLevelAt(line: string): number {
+  if (!line.startsWith('{') || !line.endsWith('}')) return 0;
+  let i = 1;
+  const n = line.length;
+  let depth = 1;
+  let expectKey = true;
+  while (i < n) {
+    const c = line.charCodeAt(i);
+    if (c === 32 || c === 9 || c === 13) { i++; continue; }
+    if (c === 34) {
+      const start = i + 1;
+      i++;
+      while (i < n) {
+        const ch = line.charCodeAt(i);
+        if (ch === 92) { i += 2; continue; }
+        if (ch === 34) break;
+        i++;
+      }
+      if (i >= n) return 0;
+      const isAtKey = depth === 1 && expectKey && i - start === 2 && line.charCodeAt(start) === 97 && line.charCodeAt(start + 1) === 116;
+      i++;
+      if (isAtKey) {
+        while (i < n && (line.charCodeAt(i) === 32 || line.charCodeAt(i) === 9)) i++;
+        if (line.charCodeAt(i) !== 58) continue;
+        expectKey = false;
+        i++;
+        while (i < n && (line.charCodeAt(i) === 32 || line.charCodeAt(i) === 9)) i++;
+        const numStart = i;
+        while (i < n && line.charCodeAt(i) >= 48 && line.charCodeAt(i) <= 57) i++;
+        const after = line.charCodeAt(i);
+        if (i > numStart && (after === 44 || after === 125 || after === 32 || after === 9 || after === 13)) {
+          return Number(line.slice(numStart, i));
+        }
+      }
+      continue;
+    }
+    if (c === 123 || c === 91) { depth++; expectKey = c === 123; }
+    else if (c === 125 || c === 93) { depth--; expectKey = false; }
+    else if (depth === 1 && c === 58) expectKey = false;
+    else if (depth === 1 && c === 44) expectKey = true;
+    i++;
+  }
+  return 0;
+}
+
+function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>, newest: { at: number }) {
   if (!line) return;
+  const at = topLevelAt(line);
+  if (at > newest.at) newest.at = at;
   if (!line.includes('"ask"') && !line.includes('"stack"') && !line.includes('"voice"') && !line.includes('"patch"')) return;
   let rec: Record<string, unknown>;
   try {
@@ -1652,6 +1711,7 @@ function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>) {
   } catch {
     return;
   }
+  if (typeof rec.at === 'number' && rec.at > newest.at) newest.at = rec.at;
   if (typeof rec.patch === 'string') {
     const ev = seen.get(rec.patch);
     if (ev && rec.fields && typeof rec.fields === 'object') Object.assign(ev, rec.fields);
@@ -1661,7 +1721,7 @@ function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>) {
   }
 }
 
-function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, text: string, checkCards: boolean, owner: string | undefined, stale = false): RecoveryScan {
+function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, newest: { at: number }, text: string, checkCards: boolean, owner: string | undefined, stale = false): RecoveryScan {
   // The chat changed while the text was read or scanned (the async scan yields): the text misses those events, so it
   // must not become the loaded list (a later compaction would write the file again without them). Read it again.
   if (stale && !events.has(taskId)) storedEvents(taskId);
@@ -1675,6 +1735,7 @@ function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, text
     storedEvents(taskId, text);
   } else if (!events.has(taskId)) {
     askIndex.set(taskId, asks);
+    lastAt.set(taskId, Math.max(lastAt.get(taskId) ?? 0, newest.at));
   }
   syncAsking(taskId);
   const res = recoveryFromRows(rows, checkCards, owner);
@@ -1708,13 +1769,14 @@ export function scanTaskRecovery(taskId: string, checkCards: boolean, owner?: st
     return { undecided: [], pendingVoice: [] };
   }
   const seen = new Map<string, ChatEvent>();
+  const newest = { at: 0 };
   for (let pos = 0; pos < text.length; ) {
     const nl = text.indexOf('\n', pos);
     const line = nl < 0 ? text.slice(pos) : text.slice(pos, nl);
     pos = nl < 0 ? text.length : nl + 1;
-    applyRecoveryLine(line, seen);
+    applyRecoveryLine(line, seen, newest);
   }
-  return finalizeRecoveryScan(taskId, seen, text, checkCards, owner);
+  return finalizeRecoveryScan(taskId, seen, newest, text, checkCards, owner);
 }
 
 /** Async background recovery scan for idle chats: reads the file asynchronously and yields every ~8 ms so startup
@@ -1742,6 +1804,7 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
     return recoveryFromRows(loadedNow, checkCards, owner);
   }
   const seen = new Map<string, ChatEvent>();
+  const newest = { at: 0 };
   let count = 0;
   let sliceStart = performance.now();
   for (let pos = 0; pos < text.length; ) {
@@ -1752,11 +1815,11 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
     const nl = text.indexOf('\n', pos);
     const line = nl < 0 ? text.slice(pos) : text.slice(pos, nl);
     pos = nl < 0 ? text.length : nl + 1;
-    applyRecoveryLine(line, seen);
+    applyRecoveryLine(line, seen, newest);
   }
   const taskAfter = getTask(taskId);
   if (!taskAfter || taskAfter.status === 'archived') return { undecided: [], pendingVoice: [] };
-  return finalizeRecoveryScan(taskId, seen, text, checkCards, owner, eventsRev(taskId) !== rev);
+  return finalizeRecoveryScan(taskId, seen, newest, text, checkCards, owner, eventsRev(taskId) !== rev);
 }
 
 const isStepInput = (e: { kind: string }) => e.kind === 'orchestrator' || e.kind === 'command' || e.kind === 'compact';

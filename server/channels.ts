@@ -32,10 +32,11 @@ import { MEDIA_MAX, MEDIA_TYPES, mediaProblem, mediaReadableFor, uploadsDir, wri
 import { safeFileName } from './filenames.ts';
 import { DEFAULT_SERVICE, findSecret, oldStoresRead, pw, putSecret, removeSecret, serverSecret } from './secrets.ts';
 import { archivedSecretOf } from './pwstore.ts';
-import { setAside } from './setaside.ts';
+import { readJson, writeJson } from './jsonfile.ts';
 import { getSettings, type Language } from './settings.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { clip } from '../web/imagerefs.ts';
+import { urlChar } from '../web/urlfind.ts';
 
 export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';
 export const CHANNEL_IDS: ChannelId[] = ['whatsapp', 'telegram', 'slack', 'discord', 'email', 'imessage'];
@@ -78,6 +79,8 @@ export interface Channel {
   typing?(person: string | null): void;
   /** One emoji on the person's message (`native`: the adapter's handle of it); '' removes it. */
   react?(person: string | null, native: unknown, emoji: string): Promise<void>;
+  /** The line when a file of the person's message did not load (default: files up to 100 MB). */
+  lostFileNote?: string;
 }
 
 const registry = new Map<ChannelId, Channel>();
@@ -143,22 +146,6 @@ export function linkedLabels(person: string | null): string[] {
 // ---------- files of the adapters ----------
 
 export const channelDir = (id: ChannelId, person: string | null) => path.join(DATA_DIR, 'channels', id, keyOf(person));
-
-export function writeJson(file: string, value: unknown) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-}
-
-export function readJson<T>(file: string, fallback: T): T {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
-  } catch (e) {
-    if (e instanceof SyntaxError) setAside(file, e); // never written over: the allowlist, the chat and the names stay
-    return fallback;
-  }
-}
 
 /** The plain keys of a messenger: kept as secrets in the person's vaults (Settings › Passwords and keys › Keys, secrets.ts), under
  *  these names; secret.json keeps only the rest (an email account's servers). */
@@ -244,7 +231,8 @@ export function store<C extends { allow: string[] }, S extends object>(id: Chann
   };
 }
 
-/** The person id of a folder name (`keyOf`): 'local' is the single person of a Mac or a one-person server. */
+/** The person id of a folder name (`keyOf`): 'local' is the single person of a Mac or a one-person server (never a
+ *  person's id: shared/people/reserved-ids.json). */
 export const personOfKey = (k: string): string | null => (k === 'local' ? null : k);
 
 // ---------- link codes ----------
@@ -294,21 +282,55 @@ export const BOLD_UNDER = /(?<!\w)__(?=[^\s_])(.+?)(?<=[^\s_])__(?!\w)/g;
 // Markdown's **bold**. Marks with a space on their inside (`a ** 2 + b ** 2`) or between two slashes (`src/**/*.ts`) are text.
 export const BOLD = /(?<!\/(?=\*\*\/))\*\*(?!\s)((?:(?!\*\*).|(?<=\/)\*\*(?=\/))+)(?<!\s|\/(?=\*\*\/))\*\*/g;
 
+// A link's or an image's address may hold one pair of parentheses (`https://en.wikipedia.org/wiki/Foo_(bar)`).
+const ADDRESS = String.raw`(?:[^()\s]|\([^()\s]*\))+`;
+/** Markdown's image `![alt](url)`: the address is `$1`. */
+export const MD_IMAGE = new RegExp(String.raw`!\[[^\]]*\]\((${ADDRESS})\)`, 'g');
+/** Markdown's link `[label](url)` with any address: the label is `$1`, the address `$2`. */
+export const MD_LINK = new RegExp(String.raw`\[([^\]]+)\]\((${ADDRESS})\)`, 'g');
+/** A link to a web address only (`http:`, `https:`, any case), for messengers whose own link takes no other. */
+export const MD_WEB_LINK = new RegExp(String.raw`\[([^\]]+)\]\((https?:${ADDRESS})\)`, 'gi');
+
+/** Markdown's single-star emphasis (`*word*`): only with no space inside next to a star, so `*.log and *.tmp` and
+ *  `5 * 60 * 1000` keep their stars. What stands before it is `$1`, the text `$2`. */
+export const ITALIC_STAR = /(^|[\s(])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=[\s).,:;!?]|$)/g;
+/** The same with underscores (`_word_`): `_ a _ and _ b _` keep theirs. */
+export const ITALIC_UNDER = /(^|[\s(])_([^\s_](?:[^_\n]*[^\s_])?)_(?=[\s).,:;!?]|$)/g;
+
+/** Sets fenced and inline code aside, so no mark, link or tag rule reads inside it: `text` holds a placeholder for
+ *  each part, `aside` sets any other part aside the same way (an address), and `back` puts every part back (also one
+ *  inside another, as an escape inside a link's address). `fence` and `inline` give what the messenger shows for the
+ *  code (`whole`: as written, `body`: the code alone); `inline: null` leaves inline code to the caller. Carriage
+ *  returns and NUL go first: a NUL in the text could be read as a placeholder. */
+export function setAsideCode(
+  md: string,
+  fence: (whole: string, body: string) => string = (whole) => whole,
+  inline: ((whole: string, body: string) => string) | null = (whole) => whole,
+) {
+  const parts: string[] = [];
+  const aside = (m: string) => `\u0000${parts.push(m) - 1}\u0000`;
+  let text = md.replace(/[\r\u0000]/g, '').replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (m, body: string) => aside(fence(m, body)));
+  if (inline) text = text.replace(/`([^`\n]+)`/g, (m, body: string) => aside(inline(m, body)));
+  const back = (t: string): string => t.replace(/\u0000(\d+)\u0000/g, (m, i: string) => (parts[Number(i)] === undefined ? m : back(parts[Number(i)])));
+  return { text, aside, back };
+}
+
 /** A heading's own bold marks (`## **Summary**`): the heading is bold already, and a bold inside it would close it. */
 export const unbold = (h: string) => h.replace(BOLD_ITALIC, '$1$2$3$4').replace(BOLD, '$1').replace(BOLD_UNDER, '$1');
 
+const BARE_URL = new RegExp(String.raw`https?:\/\/${urlChar(String.raw`<>\u0000`)}+`, 'giu');
 /** Bare web addresses in the text, each replaced by `aside(url)`, so no mark rule (`__init__`, `*`, `~~`) runs inside
  *  one: `…/pkg/__init__.py` stays a working address. As GitHub's autolinks: the address ends before a space or `<`,
  *  and the punctuation that ends a sentence after it (`.`, `,`, `)` without its `(`, a closing `**`) is not part of it.
- *  The `\u0000` of a part set aside already ends it too, and so does Chinese and Japanese punctuation (`，。；！？、【】（）`,
- *  as for mail's links in `web/mailview.ts`), which has no space after it. A Markdown autolink in text escaped already
+ *  The `\u0000` of a part set aside already ends it too, and so does the punctuation of every other script (`urlChar`
+ *  in `web/urlfind.ts`, as for mail's links), which has no space after it. A Markdown autolink in text escaped already
  *  (`toTelegram`, `toSlack`: `&lt;https://…&gt;`, `&lt;ada@example.com&gt;`) is its address without the brackets, as
  *  `toChatText` keeps it. */
 export function asideUrls(s: string, aside: (url: string) => string): string {
   s = s
     .replace(/&lt;((?:https?|mailto):[^\s<>\u0000]+?)&gt;/gi, (_m, url: string) => aside(url))
     .replace(/&lt;([^\s<>@&;\u0000]+@[^\s<>@&;\u0000]+\.[a-z]{2,})&gt;/gi, (_m, mail: string) => aside(mail));
-  return s.replace(/https?:\/\/[^\s<>\u0000，。；！？、【】（）]+/gi, (m) => {
+  return s.replace(BARE_URL, (m) => {
     let url = m;
     for (;;) {
       const end = /[.,:;!?*_~'"]+$/.exec(url);
@@ -324,45 +346,42 @@ export function asideUrls(s: string, aside: (url: string) => string): string {
 /** The HTML tags an agent's Markdown may carry, opening or closing, with or without attributes. */
 const HTML_TAG = /<\/?(?:a|abbr|b|big|blockquote|br|center|code|dd|del|details|div|dl|dt|em|font|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|s|small|span|strike|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|tt|u|ul|var)\b[^<>]*>/gi;
 
+/** Drops those tags until none is left, so a tag split by another (`<<b>b>`) cannot come back whole once the inner one goes. */
+function dropTags(s: string): string {
+  for (let before = ''; before !== s; ) {
+    before = s;
+    s = s.replace(HTML_TAG, '');
+  }
+  return s;
+}
+
 /** Markdown as plain chat text (WhatsApp style): **bold** → *bold*, headings bold, [label](url) → label (url).
  *  Fenced and inline code stay as written: nothing inside it is a mark, a link or a tag (set aside as `toSlack` does);
  *  nor is a link's address or a bare one (`asideUrls`). */
 export function toChatText(md: string): string {
-  const code: string[] = [];
-  const aside = (m: string) => `\u0000${code.push(m) - 1}\u0000`;
-  const s = md
-    .replace(/[\r\u0000]/g, '')
-    .replace(/```[\s\S]*?```/g, aside)
-    .replace(/`([^`\n]+)`/g, aside)
-    .replace(/!\[[^\]]*\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, url: string) => aside(url))
-    .replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => (label === url ? aside(url) : `${label} (${aside(url)})`))
+  const { text, aside, back } = setAsideCode(md);
+  const s = text
+    .replace(MD_IMAGE, (_m, url: string) => aside(url))
+    .replace(MD_LINK, (_m, label: string, url: string) => (label === url ? aside(url) : `${label} (${aside(url)})`))
     // Markdown's autolinks (`<https://…>`, `<ada@example.com>`) are the address itself, not a tag to drop.
     .replace(/<((?:https?|mailto):[^\s<>]+)>/gi, (_m, url: string) => aside(url))
     .replace(/<([^\s<>@]+@[^\s<>@]+\.[a-z]{2,})>/gi, (_m, mail: string) => aside(mail));
-  return asideUrls(s, aside)
+  const marked = asideUrls(s, aside)
     .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `*${unbold(h)}*`)
     .replace(BOLD_ITALIC, '*_$1$2$3$4_*')
     .replace(BOLD, '*$1*')
     .replace(BOLD_UNDER, '*$1*')
     .replace(/~~(.+?)~~/g, '~$1~')
     // Only HTML's own tags go (`<b>`, `<details>`; `<br>` is a new line): `Promise<void>` or `Map<string, number>` is text.
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(HTML_TAG, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-    .replace(/\u0000(\d+)\u0000/g, (m, i: string) => code[Number(i)] ?? m);
+    .replace(/<br\s*\/?>/gi, '\n');
+  return back(dropTags(marked).replace(/\n{3,}/g, '\n\n').trim());
 }
 
 /** Markdown without any marks, for messengers that show none (iMessage, an email's plain part). */
 export function toPlainText(md: string): string {
-  const code: string[] = [];
-  const aside = (m: string) => `\u0000${code.push(m) - 1}\u0000`;
-  return toChatText(md)
-    .replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, body: string) => aside(body))
-    .replace(/`([^`\n]+)`/g, (_m, body: string) => aside(body))
-    .replace(/(^|[\s(])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=[\s).,:;!?]|$)/g, '$1$2')
-    .replace(/(^|[\s(])_([^\s_](?:[^_\n]*[^\s_])?)_(?=[\s).,:;!?]|$)/g, '$1$2')
-    .replace(/\u0000(\d+)\u0000/g, (m, i: string) => code[Number(i)] ?? m);
+  const body = (_whole: string, code: string) => code;
+  const { text, back } = setAsideCode(toChatText(md), body, body);
+  return back(text.replace(ITALIC_STAR, '$1$2').replace(ITALIC_UNDER, '$1$2'));
 }
 
 /** The language of a code block still open at the end of the text ('' for a plain ```), or null when none is. A fence
@@ -703,7 +722,34 @@ export type InMsg = {
   card?: string;
   /** The person's own words when `text` carries more (an email's rest of the mail); commands and picks are read from these. */
   own?: string;
+  /** A file of the message did not load (too big, no access): the message runs without it, and the person is told. */
+  lostFile?: boolean;
 };
+
+/** A message that waited at the messenger longer than this (Dreamshift was away) does not run. */
+export const MISSED_MAX = 24 * 3_600_000;
+
+/** Whether a message that waited at the messenger while Dreamshift was away (sent at `at`, in ms) still runs. An older
+ *  one does not: the first of them per `told` key gets the line saying so, sent with `tell`. */
+export async function runsLate(person: string | null, at: number, told: Set<string>, key: string, tell: (text: string) => Promise<unknown>): Promise<boolean> {
+  if (Date.now() - at <= MISSED_MAX) return true;
+  if (told.has(key)) return false;
+  told.add(key);
+  await tell(ownWords(person, 'Dreamshift was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.'));
+  return false;
+}
+
+/** A check that is true the first time it gets an id and false after, so a message the messenger delivers twice (live
+ *  and in a catch-up, or a redelivered event) runs once. Keeps the last `max` ids. */
+export function firstSeen(max = 2000) {
+  const seen = new Set<string>();
+  return (id: string) => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    if (seen.size > max) seen.delete(seen.values().next().value!);
+    return true;
+  };
+}
 
 /** A person's message into the chat (logged, then into the chat task). */
 export async function inbound(person: string | null, ch: ChannelId, m: InMsg): Promise<void> {
@@ -711,6 +757,7 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
   if (person !== null && isMultiplayer() && !getPerson(person)) return;
   if (m.pick && m.card && !cardOpen(person, m.card)) return void say(person, ownWords(person, 'That question is closed already.'), [], { log: false, via: channel(ch) });
   if (chatState(person).via !== ch) writeChatState(person, { via: ch });
+  if (m.lostFile) void say(person, ownWords(person, channel(ch)?.lostFileNote ?? '⚠️ Dreamshift could not load a file from your message (files up to 100 MB).'), [], { via: channel(ch) });
   // The person's own words: commands and picks are read from these, without the quote.
   const own = (m.own ?? m.text).trim();
   let text = m.text.trim();

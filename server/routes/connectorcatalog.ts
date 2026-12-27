@@ -28,7 +28,7 @@ import { actingPerson } from '../authz.ts';
 import { isMultiplayer, type Person } from '../people.ts';
 import { DATA_DIR } from '../store.ts';
 import { isServer } from '../mode.ts';
-import { GATEWAY_KEY, KEY_NAME, KitError, addInput, gatewayStatus, kitJson, kitText, type KitPerson } from '../kit.ts';
+import { GATEWAY_KEY, KEY_NAME, KitError, addInput, keyValueProblem, gatewayStatus, kitJson, kitText, type KitPerson } from '../kit.ts';
 import { connectorIndex, type Manifest } from '../connectorindex.ts';
 import { githubList, type GithubEntry } from '../connectorgithub.ts';
 import { popularityData, type PopularityLookup } from '../connectorpopularity.ts';
@@ -43,7 +43,7 @@ import { setKitAsk } from '../vault.ts';
 import { hasDevice } from '../pwstore.ts';
 import { NO_DEVICE, sealConnector } from '../connseal.ts';
 import { kitCommandLine } from '../kitcmd.ts';
-import { spellLetters } from '../../kit/lib/letters.mjs';
+import { accountName as foldAccount } from '../../kit/lib/letters.mjs';
 import { clip } from '../../web/imagerefs.ts';
 
 /** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
@@ -151,12 +151,12 @@ function nameMap(v: unknown, what: string): Record<string, string> {
   return out;
 }
 
-/** A key's value, checked like setKey (kit.ts): not empty, at most 64 KB, no NUL. Never in an error message. */
+/** A key's value, checked by keyValueProblem (kit.ts). Never in an error message. */
 function checkKeyValue(name: string, value: string) {
   if (!KEY_NAME.test(name)) throw new Bad('A key name has upper-case letters, digits and underscores only.');
   if (name === GATEWAY_KEY) throw new Bad(`${GATEWAY_KEY} is your gateway key; Connect never changes it.`);
-  if (!value.trim()) throw new Bad(`${name} is empty.`);
-  if (value.length > 64 * 1024 || value.includes('\0')) throw new Bad(`${name} is not a key.`);
+  const problem = keyValueProblem(value);
+  if (problem) throw new Bad(problem === 'empty' ? `${name} is empty.` : `${name} is not a key.`);
 }
 
 /** `accounts`: every connector of the same service (the kit's madeFrom: recipe, registry entry or address). */
@@ -176,14 +176,9 @@ export function clientSecretKey(connector: string): string {
   return `${/^[A-Z]/.test(base) ? '' : 'MCP_'}${base}_CLIENT_SECRET`.slice(0, 100);
 }
 
-/** A typed account name as the kit takes it: accents off ("Büro" → buro), letters like đ and ł spelled out, lower case,
- *  other characters as dashes (empty stays empty, refused below). */
-export const accountName = (s: string) =>
-  spellLetters(s.trim().normalize('NFKD').replace(/\p{M}/gu, ''))
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40) || s;
+/** A typed account name as the kit takes it (kit/lib/letters.mjs accountName, the web form's rule too); a name with
+ *  nothing left stays as typed and is refused below. */
+export const accountName = (s: string) => foldAccount(s) || s;
 /** The kit's suffix of a second account's own keys (kit/lib/connectors.mjs: `--account acme` → LINEAR_API_KEY_ACME). */
 const accountSuffix = (account: string) => `_${account.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
 /** A key name the form sent (the service's, LINEAR_API_KEY) as the connector's own: the account's when only that is in the plan. */
@@ -222,7 +217,7 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   const clientId = typeof body.clientId === 'string' && body.clientId.trim() ? body.clientId.trim() : undefined;
   if (clientId !== undefined && (clientId.length > 500 || PRINTABLE_BAD.test(clientId) || /\s/.test(clientId))) throw new Bad('That is not a client id.');
   const clientSecret = typeof body.clientSecret === 'string' && body.clientSecret ? body.clientSecret : undefined;
-  if (clientSecret !== undefined && (!clientSecret.trim() || clientSecret.length > 64 * 1024 || clientSecret.includes('\0'))) throw new Bad('That is not a client secret.');
+  if (clientSecret !== undefined && keyValueProblem(clientSecret)) throw new Bad('That is not a client secret.');
   const level = body.level === undefined || body.level === null || body.level === '' ? undefined : String(body.level);
   if (level !== undefined && !LEVELS.has(level)) throw new Bad('A level is free, approval or never.');
   // "Asks you" seals the sign-in to the person's devices (connseal.ts): only on a shared server, and not without one.
@@ -301,8 +296,8 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   if (!w.person) return { status: 200, body: { name, next: 'signin', command: kitCommandLine(`login ${name}`) } };
   const p = w.person;
   const status = await gatewayStatus(p).catch(() => null);
-  if (status?.connectors.find((c) => c.name === name)?.signedIn) return { status: 200, body: { name, next: 'done' } };
   const row = (await refreshLogins(p, { notify: false }).catch(() => null))?.connectors.find((c) => c.name === name);
+  if (status?.connectors.find((c) => c.name === name)?.signedIn && row?.state === 'ok') return { status: 200, body: { name, next: 'done' } };
   // A Microsoft account signs in with a code (POST /api/logins/device), GitHub with its own device sign-in.
   if (row?.codeLogin) return { status: 200, body: { name, next: 'signin', device: 'microsoft' } };
   const provider = (await inputsOf(w).catch(() => null))?.kit.find((e) => e.id === id)?.auth?.provider;

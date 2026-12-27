@@ -236,6 +236,8 @@ targets:
         buildPhase: resources
       - path: ../web/pins.cases.json  # pinned tasks, the same cases as web/pins.test.ts
         buildPhase: resources
+      - path: ../web/readmark.cases.json  # the read mark (TaskPatch.seen), the same cases as Android's ReadMarkTest
+        buildPhase: resources
       - path: ../web/picker.cases.json  # elements picked in the preview, the same cases as web/picker.test.ts
         buildPhase: resources
       - path: ../shared/feed/workline.cases.json  # the working line and the step list, the same cases as shared/feed/workline.test.ts
@@ -268,6 +270,8 @@ targets:
         buildPhase: resources
       - path: ../web/stack.cases.json  # the decision stack, the same cases as web/stack.test.ts
         buildPhase: resources
+      - path: ../web/chatpaging.cases.json  # the open chat in pages (ChatPaging.swift), the same cases as the Android app's ChatPagingTest
+        buildPhase: resources
       - path: ../web/modelpicker.cases.json  # the model picker's rows, the same cases as web/modelpicker.test.ts
         buildPhase: resources
       - path: ../web/modeloptions.cases.json  # a model's options (reasoning, speed), the same cases as web/modeloptions.test.ts
@@ -291,6 +295,8 @@ targets:
       - path: ../web/issues.cases.json  # the To-dos Display rules, the same cases as web/issues.test.ts
         buildPhase: resources
       - path: ../web/cardfold.cases.json  # the open card's fold, the same cases as web/dock.test.ts
+        buildPhase: resources
+      - path: ../web/headline.cases.json  # Markdown marks out of a line (noMarks), the same cases as web/headline.test.ts
         buildPhase: resources
       - path: ../web/multiask.cases.json  # a card with several questions (Other, Skip, the answer), the same cases as web/multiask.test.ts
         buildPhase: resources

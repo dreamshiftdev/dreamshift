@@ -42,7 +42,7 @@ import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './r
 import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { engineSafeAnswer, handleEngineMcp } from './enginemcp.ts';
-import { runMigrations } from './migrate.ts';
+import { migrateUndoFields, runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { noteStopping, restartNotice } from './serverupdate.ts';
 import { hiddenRow } from '../shared/items/hiddenrows.ts';
@@ -839,6 +839,8 @@ try {
 } catch (e) {
   console.error(`migrate: ${(e as Error).message}`);
 }
+// Tasks from before the one Undo record (store.ts `undo`) move their old fields into it.
+migrateUndoFields();
 
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
@@ -881,7 +883,8 @@ const onListening = () => {
   // Server Security's bot wakes only when the hourly scan found something new (securityguard.ts guardTick).
   if (isServer() && !DEMO) {
     const tick = () => void guardTick((id, text) => sendToTask(id, text, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: 'server-security' } })).catch((e) => console.error(`[server-security] ${(e as Error).message}`));
-    // A server updated from before Server Security gets its three choices once (#5178, offerToUpdatedServer).
+    // A server updated from before Server Security gets its three choices once (#5178, offerToUpdatedServer). Remove
+    // after 2027-06-30, with offerToUpdatedServer and wantsUpdateOffer: every server is past that update by then.
     const offer = () => void offerToUpdatedServer().catch((e) => console.error(`[server-security] offer: ${(e as Error).message}`));
     setTimeout(offer, 150_000).unref();
     setInterval(offer, 5 * 60_000).unref();

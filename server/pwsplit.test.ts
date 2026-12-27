@@ -48,11 +48,11 @@ test('classifyItem and suggestProtected: cards, banking, and shopping only; ordi
   assert.equal(classifyItem({ id: '12', kind: 'login', title: 'Research', hosts: ['saturn.example.org'] }), null);
   assert.equal(classifyItem({ id: '13', kind: 'login', title: 'Smile', hosts: ['smile.amazon.de'] }), 'shopping');
   assert.equal(classifyItem({ id: '14', kind: 'login', title: 'UK Store', hosts: ['www.amazon.co.uk'] }), 'shopping');
-  // "depot" is a securities account in German: a known shop's address decides before a word of the title.
+  // German banks by their domain, also a regional member of a banking group; German title words decide nothing.
   assert.equal(classifyItem({ id: '15', kind: 'login', title: 'Home Depot', hosts: ['www.homedepot.com'] }), 'shopping');
-  assert.equal(classifyItem({ id: '16', kind: 'login', title: 'Office Depot', hosts: ['www.officedepot.com'] }), 'shopping');
-  assert.equal(classifyItem({ id: '17', kind: 'login', title: 'Comdirect Depot', hosts: ['www.comdirect.de'] }), 'banking');
-  assert.equal(classifyItem({ id: '18', kind: 'login', title: 'Depot', hosts: ['broker.example.com'] }), 'banking');
+  assert.equal(classifyItem({ id: '16', kind: 'login', title: 'Konto', hosts: ['www.sparkasse-hannover.de'] }), 'banking');
+  assert.equal(classifyItem({ id: '17', kind: 'login', title: 'Online-Banking', hosts: ['www.volksbank-mittelhessen.de'] }), 'banking');
+  assert.equal(classifyItem({ id: '18', kind: 'login', title: 'Steuer Depot Versicherung', hosts: ['portal.example.de'] }), null);
 
   const s = suggestProtected([
     { id: 's1', kind: 'login', title: 'Amazon', hosts: ['amazon.com'] },
@@ -267,4 +267,17 @@ test('a vault that only a replaced phone opened takes nothing more: a move keeps
   // A vault made now opens on the new phone.
   pw.moveItem(Q, free.slug, it.id, pw.createVault(Q, { name: 'New', level: 'approval' }).slug);
   assert.equal(pw.itemsOf(Q, free.slug).length, 0);
+});
+
+test('moveItem keeps a moved login out of the vault it left when the same export is imported again', () => {
+  const free = pw.createVault(P, { name: 'Reimport Free', level: 'free' });
+  const prot = pw.createVault(P, { name: 'Reimport Protected', level: 'approval' });
+  const exported = [{ kind: 'login' as const, title: 'Bank', urls: ['https://bank.example'], username: 'alice', password: ['bank', 'pw'].join('-') }];
+  pw.importItems(P, free.slug, exported, 'csv');
+  const bank = pw.itemsOf(P, free.slug).find((i) => i.title === 'Bank')!;
+  pw.moveItem(P, free.slug, bank.id, prot.slug);
+  const again = pw.importItems(P, free.slug, exported, 'csv');
+  assert.equal(again.added, 0);
+  assert.equal(pw.itemsOf(P, free.slug).some((i) => i.title === 'Bank'), false);
+  assert.equal(pw.itemsOf(P, prot.slug).filter((i) => i.title === 'Bank').length, 1);
 });

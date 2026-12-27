@@ -501,6 +501,14 @@ dictation_job() { TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/sc
 # Claude Code of the same lockfile, shared root-owned the same way: a new person runs it as themselves, with nothing
 # installed in their home (add-person.sh installs no engine; people added before keep their own ~/.local/bin/claude).
 "$APP/scripts/install-claude.sh" "$APP" | sed 's/^/  /' || warn "Claude Code not installed for everyone: new people get no Claude engine until it is"
+# The ACP agents installed here (scripts/install-acp-agent.sh), on their pin again: a no-op unless its version or its
+# settings files changed, so a switch in a settings file (Gemini CLI's updater, Kiro's telemetry) reaches an agent
+# installed before it.
+for agent_link in /usr/local/lib/taskdesk-agents/*; do
+  agent_id=${agent_link##*/}
+  { [ -L "$agent_link" ] || [ -d "$agent_link" ]; } && [[ $agent_id =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || continue
+  "$APP/scripts/install-acp-agent.sh" "$agent_id" 2>&1 | sed 's/^/  /' || warn "$agent_id: its pinned version was not installed again"
+done
 
 step "Kit (connectors, gateway, keys, accounts) in /opt/taskdesk/kit"
 # One copy for every person's user: root-owned and readable, updated with every deploy. Each person's own files stay
@@ -859,7 +867,7 @@ if systemd_up; then
   systemctl daemon-reload
   systemctl enable taskdesk-browser >/dev/null 2>&1
   BSTAMP="$ETC/running-browserhost.sha256"
-  BHASH="$(cd "$APP" && sha256sum server/browserhost.ts server/browserproxy.ts deploy/taskdesk-browser.service | sha256sum | cut -d' ' -f1)"
+  BHASH="$(cd "$APP" && sha256sum server/browserhost.ts server/browserproxy.ts server/localhosts.ts deploy/taskdesk-browser.service | sha256sum | cut -d' ' -f1)"
   if ! systemctl is-active --quiet taskdesk-browser; then
     systemctl restart taskdesk-browser && echo "$BHASH" >"$BSTAMP" && ok "taskdesk-browser started"
   elif [ "$BHASH" != "$(cat "$BSTAMP" 2>/dev/null)" ]; then
@@ -914,7 +922,9 @@ if systemd_up; then
     ok "only the web UI changed: no restart, working tasks keep running (the open web UI reloads on the new build)"
   fi
   # Any HTTP answer means it runs (with several people /api/settings answers 403 without a person's identity).
-  answers() { [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'x-taskdesk: 1' "http://127.0.0.1:$PORT/api/settings")" != 000 ]; }
+  # With a time limit: a port that systemd or a hung service holds takes the connection and never answers, and this
+  # install (with the lock every update waits for) would hang with it.
+  answers() { [ "$(curl -m 5 -s -o /dev/null -w '%{http_code}' -H 'x-taskdesk: 1' "http://127.0.0.1:$PORT/api/settings")" != 000 ]; }
   for _ in $(seq 1 30); do
     answers && break
     sleep 1

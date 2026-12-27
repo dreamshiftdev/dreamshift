@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.offset
@@ -795,8 +796,8 @@ fun TaskListScreen(
             initial = dev.taskdesk.mobile.RepeatSchedule.fromCron(currentCron),
             edit = true,
             onSave = { picked ->
-                val cron = picked.toCron()
-                if (cron != null && cron != currentCron) {
+                val cron = picked.changedCron(currentCron)
+                if (cron != null) {
                     onScheduleAction?.invoke(taskId, "schedule-time", mapOf("jobId" to jobId, "cron" to cron, "tz" to java.util.TimeZone.getDefault().id))
                 }
             },
@@ -1224,7 +1225,7 @@ internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String {
         return when {
             m < 60 -> tr("{n} min ago", "n" to m)
             m < 24 * 60 -> tr("{n} h ago", "n" to m / 60)
-            else -> tr("{n} days ago", "n" to m / (24 * 60))
+            else -> plural("1 day ago", "{n} days ago", m / (24 * 60))
         }
     }
     return DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
@@ -1399,7 +1400,7 @@ fun StaleLine(host: String, since: Long) {
         Icon(Glyphs.Sync, null, tint = p.inkMuted, modifier = Modifier.size(IconSize.inline))
         Spacer(Modifier.width(6.dp))
         Text(
-            tr("Connecting to {host}… Showing the list from {time}.", "host" to host, "time" to dev.taskdesk.mobile.BotRules.whenText(since.toDouble())),
+            tr("Connecting to {host}… Showing the list from {time}.", "host" to host, "time" to dev.taskdesk.mobile.DateText.stamp(since)),
             color = p.inkMuted, style = MaterialTheme.typography.labelMedium,
         )
     }

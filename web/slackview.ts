@@ -1,5 +1,9 @@
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fold, rankBy, terms } from "./search.ts";
+import { urlChar } from "./urlfind.ts";
+
+/** A bare web address in a reply: it ends at a space, `<` or the punctuation of every other script (web/urlfind.ts). */
+const BARE_URL = new RegExp(String.raw`https?:\/\/${urlChar("<>")}+`, "giu");
 
 // Slack's message format for the Inbox's Slack view (docs/inbox.md, "Reading Slack"; pure, tested in slackview.test.ts).
 // Slack sends "mrkdwn": *bold*, _italic_, ~strike~, `code`, ```code blocks```, "> " quotes, and its own <…> entities
@@ -249,7 +253,7 @@ export function toSlackText(text: string, people: Member[]): string {
   out = out.replace(/<(@[UW][A-Z0-9]+|#[CG][A-Z0-9]+(\|[^<>]*)?|!(here|channel|everyone)|https?:[^<>\s|]+(?:\|[^<>\r\n]*)?)>/g, preserve);
   // The lookbehind reads the text itself, so "@Ana and @Bo" finds both.
   // Protect only the @ signs in bare URLs so the rest of the URL still gets normal Slack escaping.
-  out = out.replace(/https?:\/\/[^\s<>]+/gi, (url) => url.replace(/@/g, () => `\u0000${keep.push("@") - 1}\u0000`));
+  out = out.replace(BARE_URL, (url) => url.replace(/@/g, () => `\u0000${keep.push("@") - 1}\u0000`));
   out = out.replace(/(?<![\p{L}\p{N}_@.])@([\p{L}\p{N}_-][^\n@]{0,80})/gu, (all, rest: string) => {
     const low = rest.toLowerCase();
     const hit = sorted.find((n) => low.startsWith(n) && !/[\p{L}\p{M}\p{N}_]/u.test(rest.charAt(n.length)));
@@ -267,16 +271,14 @@ export function toSlackText(text: string, people: Member[]): string {
 /** toSlackText the other way: a reply the service gives back in Slack's form (a send that failed, was cancelled or
  *  comes back to edit), as the person typed it. A mention stays <@ID> when its name would mention someone else. */
 export function fromSlackText(text: string, people: Member[]): string {
-  return text
+  const out = text
     .replace(/<@([UW][A-Z0-9]+)>/g, (mention, id: string) => {
       const p = people.find((x) => x.id === id);
       const name = [p?.name, p?.full].find((n) => n && toSlackText(`@${n}`, people) === mention);
       return name ? `@${name}` : mention;
     })
-    .replace(/<!(here|channel|everyone)>/g, "@$1")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
+    .replace(/<!(here|channel|everyone)>/g, "@$1");
+  return unescape(out);
 }
 
 /** ⌘B, ⌘I, ⌘⇧X: the selection wrapped in Slack's marker (or the marker taken off again). Spaces at the selection's ends

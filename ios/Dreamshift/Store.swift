@@ -50,7 +50,8 @@ final class Store: ObservableObject {
     /// Set when a starting task failed to create and was dropped, so an open chat closes instead of showing "No such chat".
     @Published private(set) var droppedTaskId: String?
     private var seq = 0
-    private static let keep: TimeInterval = 15
+    /// How long a local change stays on top of the list at most (web/optimistic.ts KEEP_MS; web/readmark.cases.json keepMs).
+    nonisolated static let keep: TimeInterval = 15
     @Published var error: String?
     /// Shown on the connect screen after the server removed this device from its Dreamshift network.
     @Published var disconnectNotice: String?
@@ -361,7 +362,7 @@ final class Store: ObservableObject {
         Task {
             defer { reportingTimeZone = false }
             do { try await api.setTimeZone(id) }
-            catch APIError.http(404, _) { /* Older servers do not have the route. */ }
+            catch APIError.http(404, _) { /* Older servers do not have the route. Remove after 2027-06-30 (Android Store.kt too). */ }
             catch { if reportedTimeZone?.pairing == p && reportedTimeZone?.id == id { reportedTimeZone = nil } }
         }
     }
