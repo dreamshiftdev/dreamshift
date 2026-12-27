@@ -129,6 +129,32 @@ test('levels: a higher level needs a device; Never is refused to every program; 
   assert.ok(!JSON.stringify(used.item.secret).includes('cf-example-value'));
 });
 
+test('levels: after a new phone, a key goes into a vault that phone opens, never into the old phone\'s', () => {
+  const device = () => {
+    const k = createECDH('prime256v1');
+    k.generateKeys();
+    return { priv: k.getPrivateKey(), pub: k.getPublicKey().toString('base64') };
+  };
+  const before = device();
+  const now = device();
+  sl.setPhoneKey('eve', before.pub, undefined);
+  for (const level of ['approval', 'never'] as const) {
+    s.putSecret('eve', { name: `OLD_${level}`, value: 'old' });
+    s.setSecretLevel('eve', `OLD_${level}`, 'taskdesk', level);
+  }
+  sl.setPhoneKey('eve', now.pub, undefined, true);
+  pw.resealForPhone('eve');
+  for (const level of ['approval', 'never'] as const) {
+    s.putSecret('eve', { name: `KEY_${level}`, value: `only-copy-${level}` });
+    const { vault, item } = s.setSecretLevel('eve', `KEY_${level}`, 'taskdesk', level);
+    const token = sealed.open(now.priv, now.pub, pw.storedVaults('eve').find((v) => v.slug === vault.slug)!.keep!, sealed.aadFor('keep', 'eve', vault.slug));
+    assert.equal(pw.openSecretValue('eve', vault.slug, item.id, token), `only-copy-${level}`);
+    // The new vault is used again, also once it is empty.
+    s.removeSecret('eve', `KEY_${level}`);
+    assert.equal(s.secretsVault('eve', level).slug, vault.slug);
+  }
+});
+
 /** A request to /kitapi on loopback. */
 async function kit(server: http.Server, key: string, p: string, body?: unknown) {
   const { port } = server.address() as { port: number };

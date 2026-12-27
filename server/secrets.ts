@@ -16,7 +16,7 @@
 import { getTask } from './store.ts';
 import { isMultiplayer } from './people.ts';
 import { caps } from './mode.ts';
-import { type Level, type StoredItem, type StoredVault, CRED_SERVICE, DEFAULT_SERVICE, KIT_OWN, LEVELS, OWN_SERVICES, SECRET_NAME, SECRET_SERVICE, archivedSecretOf, reservedSecret, createVault, deleteItem, hasDevice, moveItem, noteSecret, openSecretValue, putItem, secretItemsOf, storedVaults } from './pwstore.ts';
+import { type Level, type StoredItem, type StoredVault, CRED_SERVICE, DEFAULT_SERVICE, KIT_OWN, LEVELS, OWN_SERVICES, SECRET_NAME, SECRET_SERVICE, archivedSecretOf, reservedSecret, createVault, deleteItem, deviceOpens, hasDevice, moveItem, noteSecret, openSecretValue, putItem, secretItemsOf, storedVaults } from './pwstore.ts';
 import { activeSecretValue, requestSecret, waitForLogin, getLoginGrant } from './sitelogins.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { keychainRead, setLocalOnly } from '../kit/lib/secrets.mjs';
@@ -63,12 +63,13 @@ export function findSecret(person: string, name: string, service = DEFAULT_SERVI
 export const allSecrets = (person: string): Found[] => secretItemsOf(person).filter(({ item }) => item.secret!.service !== CRED_SERVICE);
 
 /** The vault new secrets of this level go into: one that holds secrets already, else the one named for it, else a
- *  new one (an "Asks you" or "Never" vault needs one of the person's devices, like every protected vault). */
+ *  new one (an "Asks you" or "Never" vault needs one of the person's devices, like every protected vault). Never a
+ *  protected vault that no device of now opens (its phone was replaced): the key would be lost there. */
 export function secretsVault(person: string, level: Level = 'free'): StoredVault {
-  const vaults = storedVaults(person).filter((v) => v.level === level);
+  const vaults = storedVaults(person).filter((v) => v.level === level && (level === 'free' || deviceOpens(person, v)));
   const holding = vaults.find((v) => v.items.some((i) => i.kind === 'secret' && !i.archivedAt));
   if (holding) return holding;
-  const named = vaults.find((v) => v.name === VAULT_NAMES[level]);
+  const named = vaults.find((v) => v.name.replace(/ \d+$/, '') === VAULT_NAMES[level]);
   if (named) return named;
   let name = VAULT_NAMES[level];
   for (let i = 2; storedVaults(person).some((v) => v.name.toLowerCase() === name.toLowerCase()); i++) name = `${VAULT_NAMES[level]} ${i}`;

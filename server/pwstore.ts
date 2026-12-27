@@ -164,6 +164,8 @@ const keepPhoneOf = (person: string, v: StoredVault): Sealed | undefined => {
   const p = phoneKeyOf(person);
   return p && v.keep && isSealed(v.keep, p.publicKey) ? v.keep : undefined;
 };
+/** Whether a device the person has now opens the vault (a new phone does not open what only the old one held). */
+export const deviceOpens = (person: string, v: StoredVault) => !!keepPhoneOf(person, v) || computersOf(person).some((m) => !!keepMacOf(person, v, m));
 
 /** For linking, on the phone's side: the phone's keep copies of the vaults the computer has none of (the phone opens
  *  them with Face ID and seals them to the computer key itself, then sends them with `setKeepMac`). */
