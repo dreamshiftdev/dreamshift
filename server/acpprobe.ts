@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { DATA_DIR } from './store.ts';
 import { clip } from '../web/imagerefs.ts';
 import { cleanEnv } from './env.ts';
-import { STATUS_OUT_CAP, capOutput, endProcess } from './capout.ts';
+import { DRAIN_MS, STATUS_OUT_CAP, capOutput, endProcess, releasePipes } from './capout.ts';
 import { isServer } from './mode.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { engineRelay, runAs, type RunAsChild } from './runas.ts';
@@ -151,20 +151,31 @@ export function acpRun(spec: AcpAgentSpec, person: string | null | undefined, ar
     const out = capOutput(child, [child.stdout, child.stderr], STATUS_OUT_CAP);
     let timedOut = false;
     let cap: NodeJS.Timeout | undefined;
+    let drain: NodeJS.Timeout | undefined;
+    let settled = false;
     const timer = setTimeout(() => {
       timedOut = true;
       stopAgent(child);
-      cap = setTimeout(() => resolve({ ok: false, out: clip(out.text.trim(), 2000), code: null, signal: null, over: out.over, timedOut }), 5000);
+      cap = setTimeout(() => settle({ ok: false, out: clip(out.text.trim(), 2000), code: null, signal: null, over: out.over, timedOut }), 5000);
     }, timeout);
-    const done = () => (clearTimeout(timer), clearTimeout(cap));
+    const settle = (result: { ok: boolean; out: string; code?: number | null; signal?: NodeJS.Signals | null; over?: boolean; timedOut?: boolean }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(cap);
+      if (drain) clearTimeout(drain);
+      releasePipes(child);
+      resolve(result);
+    };
+    const finish = (code: number | null, signal: NodeJS.Signals | null) =>
+      settle({ ok: code === 0 && !out.over, out: clip(out.text.trim(), 2000), code, signal, over: out.over, timedOut });
+    // 'close' comes when the pipes close too (no background child holds them); else 'exit' plus the drain.
+    child.on('close', finish);
     child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
-      done();
-      resolve({ ok: code === 0 && !out.over, out: clip(out.text.trim(), 2000), code, signal, over: out.over, timedOut });
+      clearTimeout(timer);
+      drain = setTimeout(() => finish(code, signal), DRAIN_MS);
     });
-    child.on('error', (e: Error) => {
-      done();
-      resolve({ ok: false, out: e.message });
-    });
+    child.on('error', (e: Error) => settle({ ok: false, out: e.message }));
   });
 }
 

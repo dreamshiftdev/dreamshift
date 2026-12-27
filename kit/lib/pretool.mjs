@@ -68,7 +68,7 @@ export function unwrapCallTool(tool, input) {
   return { tool: `mcp__${server}__${target}`, input: raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {} };
 }
 
-/** After the hook's own process exits, how long its pipes may still drain (as agentloop.ts DRAIN_MS). */
+/** After the hook's own process exits, how long its pipes may still drain (as server/capout.ts DRAIN_MS). */
 const DRAIN_MS = 200
 
 /** Kills a child spawned `detached` with everything in its process group (a child of it holds its pipes too). */
