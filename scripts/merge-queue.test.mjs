@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkState, runVerdict, trunkHealth, trunkHealthOf, trunkCapacity, order, forkWait, reviewedHead, canUpdate, headSources, hasMergeQueue, needsWorkflowScope, nextBatch, halvesOf, batchStep, PR_FIELDS, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
+import { checkState, runVerdict, trunkHealth, trunkHealthOf, trunkCapacity, order, forkWait, reviewedHead, canUpdate, headSources, hasMergeQueue, needsWorkflowScope, nextBatch, halvesOf, batchStep, stoppedInside, PR_FIELDS, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
 
 const run = (name, status = 'COMPLETED', conclusion = 'SUCCESS', startedAt = '2026-12-10T10:00:00Z') =>
   ({ __typename: 'CheckRun', name, status, conclusion, startedAt })
@@ -245,20 +245,29 @@ const nums = (b) => b && b.prs.map((p) => p.number)
 
 test('a batch starts when the first PR waited long enough or enough are ready, in the queue order', () => {
   const opt = { wait: 10 * min, max: 3 }
-  assert.equal(nextBatch([], [], 99 * min, opt), null)
-  assert.equal(nextBatch([rdy(1, 5 * min), rdy(2, 8 * min)], [], 14 * min, opt), null)
-  assert.deepEqual(nums(nextBatch([rdy(1, 5 * min), rdy(2, 8 * min)], [], 15 * min, opt)), [1, 2])
-  assert.deepEqual(nums(nextBatch([rdy(4), rdy(1), rdy(2), rdy(3)], [], 0, opt)), [4, 1, 2])
+  const next = (ready, now) => nextBatch(ready, [], ready, now, opt)
+  assert.equal(next([], 99 * min), null)
+  assert.equal(next([rdy(1, 5 * min), rdy(2, 8 * min)], 14 * min), null)
+  assert.deepEqual(nums(next([rdy(1, 5 * min), rdy(2, 8 * min)], 15 * min)), [1, 2])
+  assert.deepEqual(nums(next([rdy(4), rdy(1), rdy(2), rdy(3)], 0)), [4, 1, 2])
 })
 
 test('the halves of a failed batch go first and at once, without PRs that left or changed', () => {
-  const halves = [[{ number: 1, sha: 's1' }, { number: 2, sha: 'old' }], [{ number: 3, sha: 's3' }]]
-  const next = nextBatch([rdy(9), rdy(1), rdy(2), rdy(3)], halves, 0)
+  const halves = [{ at: 0, prs: [{ number: 1, sha: 's1' }, { number: 2, sha: 'old' }] }, { at: 0, prs: [{ number: 3, sha: 's3' }] }]
+  const all = [rdy(9), rdy(1), rdy(2), rdy(3)]
+  const next = nextBatch(all, halves, all, 0)
   assert.deepEqual([nums(next), next.split], [[1], true])
-  assert.deepEqual(nums(nextBatch([rdy(3)], halves, 0)), [3])
-  assert.equal(nextBatch([rdy(9)], halves, 0), null)
+  assert.deepEqual(nums(nextBatch([rdy(3)], halves, [rdy(3)], 0)), [3])
+  assert.equal(nextBatch([rdy(9)], halves, [rdy(9)], 0), null)
   assert.deepEqual(halvesOf([1, 2, 3, 4, 5]), [[1, 2, 3], [4, 5]])
   assert.deepEqual(halvesOf([1]), [[1]])
+})
+
+test('a half waits a while for its PRs that are queued but not ready right now, then goes without them', () => {
+  const halves = [{ at: 0, prs: [{ number: 1, sha: 's1' }, { number: 2, sha: 's2' }] }]
+  assert.equal(nextBatch([rdy(1), rdy(9)], halves, [rdy(1), rdy(2), rdy(9)], 9 * min), null)
+  assert.deepEqual(nums(nextBatch([rdy(1), rdy(9)], halves, [rdy(1), rdy(2), rdy(9)], 10 * min)), [1])
+  assert.deepEqual(nums(nextBatch([rdy(1), rdy(9)], halves, [rdy(1), rdy(9)], 0)), [1]) // #2 left the queue
 })
 
 test('a batch lands only when what was tested is what lands', () => {
@@ -271,6 +280,18 @@ test('a batch lands only when what was tested is what lands', () => {
   assert.equal(batchStep(batch, { ...now, ready: [rdy(1)] }), 'wait') // GitHub still computes something about #2
   assert.equal(batchStep(batch, { ...now, ahead: 1 }), 'wait') // a hotfix is in GitHub's queue
   assert.equal(batchStep(batch, { ...now, check: 'pending' }), 'wait')
+  // Green, but #2 has not been ready for more than 10 minutes: built again without it, unless something is ahead.
+  const stuck = { ...now, ready: [rdy(1)], now: 16 * min }
+  assert.equal(batchStep({ ...batch, greenAt: 5 * min }, stuck), 'drop')
+  assert.equal(batchStep({ ...batch, greenAt: 7 * min }, stuck), 'wait')
+  assert.equal(batchStep({ ...batch, greenAt: 5 * min }, { ...stuck, ahead: 1 }), 'wait')
+})
+
+test('master is tested again only when it stopped between two PRs of a batch', () => {
+  assert.equal(stoppedInside(['t1', 't2', 't3'], 't2'), true)
+  assert.equal(stoppedInside(['t1', 't2', 't3'], 't3'), false) // the whole batch landed: tested
+  assert.equal(stoppedInside(['t1', 't2', 't3'], 'other'), false) // a full run of GitHub's queue tested it
+  assert.equal(stoppedInside(['t1', 't1'], 't1'), false)
 })
 
 test('a failed batch: a small one goes one by one, a big one in halves; no result in time counts as failed', () => {
@@ -280,6 +301,8 @@ test('a failed batch: a small one goes one by one, a big one in halves; no resul
   assert.equal(at(5, 'red', 0), 'halve')
   assert.equal(at(5, 'pending', 89 * min), 'wait')
   assert.equal(at(5, 'pending', 91 * min), 'halve')
+  assert.equal(at(9, 'none', 9 * min), 'wait')
+  assert.equal(at(9, 'none', 11 * min), 'alone') // no run started: GitHub's queue tests each one
 })
 
 // batch-covers.sh with a stand-in for gh that answers from a table (path → text, after --jq).

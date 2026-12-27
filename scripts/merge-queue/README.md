@@ -29,13 +29,13 @@ merging (rules without the queue rule).
 GitHub's queue runs the whole CI once per PR. Before the bot hands PRs over, it tests several of them together:
 
 1. A PR that is ready waits for others: until the first of them has waited 10 minutes, or 10 are ready. A PR alone goes to GitHub's queue as before.
-2. The bot puts them on top of `master` in its clone, one commit per PR as the squash merge writes it, and pushes that as `queue-batch/<time>-<n>`. `ci.yml` runs every test on it once. A PR that conflicts with one ahead of it stays out until the next batch.
+2. The bot puts them on top of `master` in its clone, one commit per PR, and pushes that as `queue-batch/<time>-<n>`. `ci.yml` runs every test on it once. A PR that conflicts with one ahead of it stays out until the next batch.
 3. Green: the bot hands the PRs to GitHub's queue in the same order. `ci.yml` skips the core jobs of a `merge_group` whose files (the git tree) are exactly those of a state in a batch that passed (`batch-covers.sh`). GitHub still does every merge and needs both required checks. When anything differs, for example because a hotfix landed in between, that run is a full one.
 4. Red: up to 4 PRs go to GitHub's queue one by one, where each gets its own full run and the bad one is taken out. A bigger batch is tested in halves first.
 
-Between two PRs of a green batch `master` has, for a moment, a state that was not tested on its own; the state with the whole batch was.
+Between two PRs of a green batch `master` has, for a moment, a state that was not tested on its own; the state with the whole batch was. When it stops there (a later PR was taken out on the way), the bot runs every test on that state (`queue-batch/verify-<commit>`) and holds normal PRs until it is green. Red is re-run once, then it holds until a hotfix lands.
 
-`queue:hotfix` never waits for a batch, and a PR that changes `.github/workflows/` goes alone. When the bot cannot build a batch three times in a row, those PRs go one by one. `MERGE_QUEUE_BATCHES=off` in the service's environment switches batches off.
+`queue:hotfix` never waits for a batch, and a PR that changes `.github/workflows/` goes alone. When the bot cannot build a batch three times in a row, `master` moves under it three times in a row, or no CI run starts for it within 10 minutes, those PRs go one by one. A green batch waits at most 10 minutes for a PR that is not ready any more. `MERGE_QUEUE_BATCHES=off` in the service's environment switches batches off.
 
 GitHub's build concurrency for the queue is 4: with 20 runners for the whole organization, 15 full builds side by side only made each other wait.
 
