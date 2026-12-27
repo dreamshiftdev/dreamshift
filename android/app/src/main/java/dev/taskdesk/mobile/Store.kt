@@ -1295,9 +1295,12 @@ class Store(app: Application) : AndroidViewModel(app) {
                 val first = try { api.chatPoll(id, wantFolded, sentEtag, ChatPage.SIZE, sentSince) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
                 // A delta goes onto the chat's rows at once; one that cannot (a change inside a folded turn, another chat
                 // open now) or a reset (the server restarted) loads the page at once.
+                // Only while this chat is still the open one: an answer for a chat closed meanwhile changes nothing and
+                // asks for nothing more.
+                val current = gen == chatLoadGen && openTask.value == id && pairing.value == p
                 val firstDelta = first?.first as? ChatPage.Poll.Delta
-                val rows = firstDelta?.takeIf { gen == chatLoadGen && openTask.value == id && pairing.value == p }?.let { takeDelta(etagKey, it) }
-                val needPage = (firstDelta != null && rows == null) || first?.first is ChatPage.Poll.Reset
+                val rows = firstDelta?.takeIf { current }?.let { takeDelta(etagKey, it) }
+                val needPage = current && ((firstDelta != null && rows == null) || first?.first is ChatPage.Poll.Reset)
                 if (needPage) chatVersion = null
                 val answer = if (needPage) api.chatPoll(id, wantFolded, null, ChatPage.SIZE, null) else first
                 val delta = if (needPage) null else firstDelta
@@ -1314,7 +1317,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                     else -> Api.ChatPageResult(null, answer.second, 0, null)
                 }
                 // Nothing changed since that version: the chat stays, the version moves on.
-                if (delta != null && got?.events == null) chatVersion = delta.version?.takeIf { startedLocal == localGen }?.let { etagKey to it }
+                if (delta != null && deltaRows != null && got?.events == null) chatVersion = delta.version?.takeIf { startedLocal == localGen }?.let { etagKey to it }
                 // 304 (or nothing changed): nothing to decode or set (chatLoaded is already true with an ETag).
                 val ev = got?.events
                 if (got != null && pairing.value == p) {

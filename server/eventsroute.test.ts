@@ -79,6 +79,11 @@ test('a version the server does not know: the web gets a reset, the phones their
   const phone = await get('phone', task.id, 'since=zzzzzzzz.1&folded=1&limit=3');
   assert.deepEqual([phone.body?.events?.map((e) => e.text), phone.body?.older], [['m2', 'm3', 'm4'], 2]);
   assert.equal(phone.body?.version, store.eventsVersion(task.id));
+  // That page's ETag is not the one of the page asked without `since`: neither answers the other's 304.
+  const plain = await get('phone', task.id, 'folded=1&limit=3');
+  assert.notEqual(phone.etag, plain.etag);
+  assert.equal((await get('phone', task.id, 'since=zzzzzzzz.1&folded=1&limit=3', plain.etag)).status, 200);
+  assert.equal((await get('phone', task.id, 'since=zzzzzzzz.1&folded=1&limit=3', phone.etag)).status, 304);
 });
 
 test('a delta longer than the page: the page instead (a phone that was away long)', async (t) => {

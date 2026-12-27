@@ -43,7 +43,9 @@ export function answerEvents(req: http.IncomingMessage, res: http.ServerResponse
   }
   const before = limit ? q.get('before')?.replace(/^fold-/, '') || undefined : undefined; // a fold's id (foldEventsForWire) is its first event's
   const stateTag = `${task.busy ? 1 : 0}.${task.status}`;
-  const tag = `${o.tag}.${eventsVersion(task.id)}.${task.owner ?? ''}.${stateTag}.${limit ?? ''}.${before ?? ''}.${q.get('v') ?? ''}.${folded ? 'f' : ''}.${fold ?? ''}`;
+  // A page in place of a delta (`since` with `limit`) carries the version it was asked from in its ETag, so its 304 is
+  // never one of the page asked without it, and the reverse.
+  const tag = `${o.tag}.${eventsVersion(task.id)}.${task.owner ?? ''}.${stateTag}.${limit ?? ''}.${before ?? ''}.${q.get('v') ?? ''}.${folded ? 'f' : ''}.${fold ?? ''}${since ? `.s${since}` : ''}`;
   if (fold) return jsonVersioned(req, res, tag, () => out(foldSteps(task, fold, shape)));
   if (limit) return jsonVersioned(req, res, tag, () => {
     if (folded) {
