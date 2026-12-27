@@ -15,6 +15,7 @@ import type { Recording } from "./voice.ts";
 import { appendSaid, draftKey } from "./voicetext.ts";
 import { LEVELS, LEVEL_DESCRIPTIONS, TEMPLATES, money, type BotTemplate } from "./Bots.tsx";
 import type { HireChosen } from "./botdir.ts";
+import { openBotDraft, saveBotDraft } from "./botdraft.ts";
 import { useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton, IconRow } from "./ui.tsx";
@@ -250,18 +251,23 @@ export function HireBot({
 }) {
   const tr = useT();
   const initialPreset = start ? PRESET_LIST.find((p) => p.tpl?.id === start.id) : undefined;
+  // The form as it was left (botdraft.ts). Opened with a template it starts with that one and leaves the draft alone.
+  const [draft] = useState(() => (start ? null : openBotDraft()));
   const [hopKey, setHopKey] = useState(0);
-  const [presetId, setPresetId] = useState<string>(initialPreset?.id ?? "");
-  const [tpl, setTpl] = useState<BotTemplate | undefined>(start);
-  const [want, setWant] = useState(start ? tr(start.job) : "");
-  const [name, setName] = useState(initialPreset?.name ?? (start ? tr(start.name) : ""));
-  const [face, setFace] = useState(initialPreset ? makeFace("smile", botColorIdOf(initialPreset.face)) : "g:smile");
-  const [faceTouched, setFaceTouched] = useState(!!start);
-  const [level, setLevel] = useState<0 | 1 | 2 | 3>(3);
-  const [budget, setBudget] = useState<number>();
+  const [presetId, setPresetId] = useState<string>(initialPreset?.id ?? draft?.presetId ?? "");
+  const [tpl, setTpl] = useState<BotTemplate | undefined>(start ?? PRESET_LIST.find((p) => p.id === draft?.presetId)?.tpl);
+  const [want, setWant] = useState(start ? tr(start.job) : (draft?.want ?? ""));
+  const [name, setName] = useState(initialPreset?.name ?? (start ? tr(start.name) : (draft?.name ?? "")));
+  const [face, setFace] = useState(initialPreset ? makeFace("smile", botColorIdOf(initialPreset.face)) : (draft?.face ?? "g:smile"));
+  const [faceTouched, setFaceTouched] = useState(draft?.faceTouched ?? !!start);
+  const [level, setLevel] = useState<0 | 1 | 2 | 3>(draft?.level ?? 3);
+  const [budget, setBudget] = useState<number | undefined>(draft?.budget);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const files = useAttachments();
+  useEffect(() => {
+    if (!start) saveBotDraft({ name, want, presetId, face, faceTouched, level, budget });
+  }, [start, name, want, presetId, face, faceTouched, level, budget]);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const nextIdRef = useRef(1);
@@ -327,6 +333,7 @@ export function HireBot({
         chosen,
         ...(rec ? { rec } : {}),
       });
+      if (!start) saveBotDraft();
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

@@ -15,6 +15,7 @@ paths:
   - "web/takeover.ts"
   - "ios/Dreamshift/BotSheet.swift"
   - "web/botlist.ts"
+  - "web/botdraft.ts"
   - "server/authz.ts"
   - "server/routes/whatsapp.ts"
   - "server/whatsapp.ts"
@@ -41,3 +42,5 @@ On the phone, Bot settings groups the AI limit, goal tracking, work and routines
 The centered chat title opens Bot details. Its avatar follows the pointer across the whole button, including the name and chevron. A narrow web window uses a sheet. Edit profile opens the name, description, avatar and permission fields in the card for owners. Each goal row expands to its compact chart or target, with Goal details opening the full controls. The sidebar menu and ⇧G open the full editor. The editor and onboarding share permission, budget and routing controls. Usage shows monthly company spend against its budget and lists weekly AI use below. Goal details group the chart, tracking controls, source and dated readings. For every Bot, use the same `GoalTile` Bento component for the pinned chat goal and its tile in Bot details. Both expand to the same `GoalDetailChart`. The pinned tile appears as soon as the goal has a reading, including draft and single-reading baselines. Both the pinned tile and its expanded chart match the message column width. Hide it from the card and restore it from More actions. The selected metric and visibility are saved per Bot on this device. Keep the Bot-selected chart as the Auto fallback. Start tracking previews a daily measurement slot before confirming the same first check. Baseline requests target the existing metric id. In Work, the button above the scheduled runs says Resume all only when every run is paused, else Pause all: the same rule as its click and ⇧Z (`allRunsPaused` in `web/rowstatus.ts`, tested).
 
 Level card: a higher level from an agent works like a higher budget (`proposeLevel` in `routes/tasks.ts`, proposal kind `level`). The rest of the call is saved, the level stays (1 for a new Bot), and only the click of the Bot's owner or an admin raises it, from the Bot's next session. An old card never lowers a level raised since.
+
+The New bot form (`web/HireBot.tsx`, in New chat and ⇧N) keeps what was typed and picked on this device until the Bot is created (`web/botdraft.ts`, key `new-bot-draft`; tests `web/botdraft.test.ts`): New task and back, Esc and a reload keep the whole form, permission and budget too (#7874). Opened with a template it neither reads nor changes the draft. Attached files are not kept.
