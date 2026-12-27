@@ -34,7 +34,7 @@ import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../model
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
 import { SKIP, waiting } from '../stack.ts';
-import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
+import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify, type MacState } from '../macchannel.ts';
 import { addEvent, copyEvents, createTask, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, wasAtWork, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
@@ -875,7 +875,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (byAgent(ctx)) return { status: 403, body: { error: 'Only the owner of the chat approves commands for their computer, by their own click.' } };
     if (notOwner) return { status: 403, body: { error: 'Only the owner of the chat approves commands for their computer.' } };
     if (choice === 'mac-no') {
-      patchEvent(task.id, card.id, { answered: true });
+      // Too late: it went to the computer (it runs, or waits there for the Computer guard), and the card waits for its result.
+      if ((card as { mac?: MacState }).mac?.[0]?.state === 'running') return { status: 409, body: { error: 'This command already went to your computer.' } };
+      // `mac: {}`: approved earlier and still waiting for the computer, it does not run any more (runQueued).
+      patchEvent(task.id, card.id, { answered: true, mac: {} });
       addEvent(task.id, { kind: 'status', text: 'Not run on your computer.' });
       void sendAs(ctx, task.id, `${userName()} did not let this run on their Mac: \`${card.commands[0]?.command ?? ''}\`. Do not run it on the Mac; go on without it, or ask them why if you need it.`, 'continue', card.id);
       return { status: 200, body: { ok: true } };
