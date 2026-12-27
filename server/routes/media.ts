@@ -238,7 +238,7 @@ export function fileOwner(file: string): string | undefined {
 type Mention = { by: string | null; at: number };
 /** Per task: every media path its events name, with who named it and when. Built once, then only new events; again
  *  from the start after an event changed in place. */
-const mentions = new Map<string, { n: number; patches: number; refs: Map<string, Mention[]> }>();
+const mentions = new Map<string, { n: number; patches: number; owners: string; refs: Map<string, Mention[]> }>();
 const MEDIA_EXT = /\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?!\w|\.\w)/gi;
 
 /** Every non-overlapping `/….<ext>` span in a JSON-stringified text, in linear time (no regex backtracking on `/`). */
@@ -301,11 +301,15 @@ function* pathsIn(text: string): Generator<string> {
 
 function indexOf(taskId: string): Map<string, Mention[]> {
   const evs = rawEvents(taskId);
-  const owner = getTask(taskId)?.owner;
+  const task = getTask(taskId);
+  // Whose agent wrote an event: the owner at its time. After a handover (handover.ts `pastOwners`) what the old
+  // owner's agent wrote stays theirs, so a path it named never counts as named by the new owner.
+  const ownerAt = (at: number) => task?.pastOwners?.find((o) => at <= o.until)?.person ?? task?.owner;
+  const owners = JSON.stringify([task?.owner, task?.pastOwners]);
   const patches = eventPatches(taskId);
   let c = mentions.get(taskId);
-  if (!c || c.patches !== patches || c.n > evs.length) c = { n: 0, patches, refs: new Map() };
-  for (const said of evs.slice(c.n).flatMap((ev) => mentionsOf(ev, owner))) {
+  if (!c || c.patches !== patches || c.owners !== owners || c.n > evs.length) c = { n: 0, patches, owners, refs: new Map() };
+  for (const said of evs.slice(c.n).flatMap((ev) => mentionsOf(ev, ownerAt(ev.at)))) {
     for (const key of 'files' in said ? said.files : pathsIn(said.text)) {
       if (key.length > 4096) continue;
       // Also under its real path (a home reached through a link, "..") when the file is there: lookups use that.

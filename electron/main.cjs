@@ -299,10 +299,14 @@ const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|apple
 function setupArtifactSession() {
   // A plain Chrome user agent: Google sign-in refuses browsers that say "Electron".
   const ua = app.userAgentFallback.replace(/\s(Electron|Dreamshift|taskdesk)\/\S+/g, '');
-  session.fromPartition(ARTIFACT_PARTITION).setUserAgent(ua);
-  // Outside sites get no permissions: no clipboard read, microphone, camera, location, notifications, devices or
-  // external protocol handlers (Electron grants every request when no handler is set). Full screen and writing to
-  // the clipboard stay, like a browser tab without prompts.
+  // Both local browser sessions show outside pages (claude.ai artifacts, a dev server on localhost, a share link, any
+  // site) and their sign-in popups, so both get no permissions: no clipboard read, microphone, camera, location,
+  // notifications, devices or external protocol handlers (Electron grants every request when no handler is set). Full
+  // screen and writing to the clipboard stay, like a browser tab without prompts. Nothing of Dreamshift's own runs
+  // there: dictation and the page's microphone live in the main window's session.
+  const artifact = session.fromPartition(ARTIFACT_PARTITION);
+  artifact.setUserAgent(ua);
+  perms.denyPermissions(artifact);
   const web = session.fromPartition(WEB_PARTITION);
   web.setUserAgent(ua);
   perms.denyPermissions(web);
@@ -2404,7 +2408,7 @@ function menu() {
       submenu: [
         // The same names and keys as ⌘K (commands in web/App.tsx).
         item('Write a Reply', 'reply', 'Enter', true),
-        item('Ask a Question', 'ask-side', 'Q', true),
+        item('New Side Chat', 'side-chat', 'N', true),
         item('Remind Me…', 'remind', 'H', true),
         item('Remove Reminder', 'unremind'),
         item('Archive / Unarchive', 'archive', 'E', true),

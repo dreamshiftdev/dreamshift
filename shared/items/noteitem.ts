@@ -113,6 +113,11 @@ const ERRORS: Def[] = [
   ['{name} is not installed on {computer}. Install it and sign in on that computer, then press Resume, or move this chat to {place} (⌘K → Run this chat on…).', 'danger', 'computer'],
   ['{name} is not signed in on {computer}. Install it and sign in on that computer, then press Resume, or move this chat to {place} (⌘K → Run this chat on…).', 'danger', 'computer'],
   ['Codex is not signed in on {computer}: run `codex login` there (or `codex login --device-auth`), then send the message again.', 'danger', 'computer'],
+  // The chat's agent has no sign-in for the person it runs as, on this server or in an incognito chat's box (runner.ts
+  // codexSignedOut, agySignedOut, and the incognito line of an ACP turn)
+  ['{name} is not signed in for {person}. Sign in with ChatGPT once (⇧A → {name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.', 'danger', 'lock'],
+  ['{name} is not signed in for {person}: {owner} signs in once (⇧A → {name} → Sign in), then send the message again.', 'danger', 'lock'],
+  ['{name} is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → {name} → API key).', 'danger', 'lock'],
 ];
 
 /** Dreamshift's messages to the agent in the person's place (runner.ts, routes/tasks.ts: `send(…, 'system')`).

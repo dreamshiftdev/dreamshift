@@ -11,10 +11,11 @@ enum SearchMatch {
         var to: [Int] = []
     }
 
-    /// Letters that do not come apart under NFD, the final sigma, and Lao and Thai letters also typed as two (web/search.ts SPECIAL).
+    /// Letters that do not come apart under NFD, the final sigma, the apostrophes ’ and ʼ, and Lao and Thai letters also typed as two (web/search.ts SPECIAL).
     private static let special: [UInt32: String] = [
         0xDF: "ss", 0x1E9E: "ss", 0xE6: "ae", 0xC6: "ae", 0x153: "oe", 0x152: "oe", 0xF8: "o", 0xD8: "o", 0x142: "l", 0x141: "l",
         0x111: "d", 0x110: "d", 0xF0: "d", 0xD0: "d", 0xFE: "th", 0xDE: "th", 0x131: "i", 0x130: "i", 0x3C2: "\u{3C3}",
+        0x2019: "'", 0x2BC: "'",
         0xEB3: "\u{ECD}\u{EB2}", 0xEDC: "\u{EAB}\u{E99}", 0xEDD: "\u{EAB}\u{EA1}", 0xE33: "\u{E4D}\u{E32}",
     ]
 
@@ -65,9 +66,25 @@ enum SearchMatch {
     static func foldMap(_ s: String, collapseSpaces: Bool = false) -> FoldMap {
         var m = FoldMap()
         var i = 0
-        for sc in toneFirst(s) {
-            let end = i + sc.utf16.count
-            let out = foldScalar(sc)
+        var scalars = toneFirst(s).makeIterator()
+        var next = scalars.next()
+        while let sc = next {
+            var cp = sc.value
+            var end = i + sc.utf16.count
+            next = scalars.next()
+            // Unicode Hangul composition (L + V, then LV + T), retaining the original jamo span.
+            if (0x1100...0x1112).contains(cp), let v = next, (0x1161...0x1175).contains(v.value) {
+                cp = 0xAC00 + ((cp - 0x1100) * 21 + v.value - 0x1161) * 28
+                end += v.utf16.count
+                next = scalars.next()
+            }
+            if (0xAC00...0xD7A3).contains(cp), (cp - 0xAC00) % 28 == 0,
+               let t = next, (0x11A8...0x11C2).contains(t.value) {
+                cp += t.value - 0x11A7
+                end += t.utf16.count
+                next = scalars.next()
+            }
+            let out = foldScalar(Unicode.Scalar(cp)!)
             if out.isEmpty {
                 // A lone accent: it belongs to the letter before it.
                 if let last = m.from.last {

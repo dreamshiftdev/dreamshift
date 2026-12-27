@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import type { CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import path from 'node:path';
-import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
+import { DATA_DIR, getEvents, getTask, listTasks, onChange } from './store.ts';
 import { isClaude, priceFor, priceIn, priceList, type ModelPrice, type Price } from './prices.ts';
 import { wallOf } from '../web/wallclock.ts';
 import { firstJsonObject } from './modeljson.ts';
@@ -400,11 +400,55 @@ export function categories(): Record<string, CatEntry> {
     cats = cats ?? {};
   }
   catMtime = m;
+  // Only outside sessions (`s:`) keep a title here: a chat's title comes from the chat itself, so it goes when the
+  // chat is deleted. Titles an older version kept for chats are dropped from the file once.
+  let stripped = false;
+  for (const [id, e] of Object.entries(cats)) {
+    if (e.title !== undefined && !id.startsWith('s:')) {
+      delete e.title;
+      stripped = true;
+    }
+  }
+  if (stripped) {
+    try {
+      writeCategories();
+    } catch (e) {
+      console.warn(`taskdesk: usage categories: ${(e as Error).message}`);
+    }
+  }
   return cats;
 }
 
 export function saveCategories(add: Record<string, CatEntry>): void {
   cats = { ...categories(), ...add };
+  writeCategories();
+}
+
+/** A deleted chat leaves nothing here: its cost rows then count as "other" without a title (categoryFor). */
+export function forgetCategory(id: string): void {
+  if (!categories()[id]) return;
+  delete cats![id];
+  writeCategories();
+}
+
+let watching = false;
+/** Drops a chat's entry when the chat is deleted (index.ts calls it at start; store.ts imports this module back, so
+ *  it cannot listen at import time). */
+export function forgetDeletedChats(): void {
+  if (watching) return;
+  watching = true;
+  onChange((m) => {
+    const msg = m as { type?: string; id?: string } | null;
+    if (msg?.type !== 'task-deleted' || !msg.id) return;
+    try {
+      forgetCategory(msg.id);
+    } catch (e) {
+      console.warn(`taskdesk: usage categories: ${(e as Error).message}`);
+    }
+  });
+}
+
+function writeCategories(): void {
   fs.mkdirSync(usageDir(), { recursive: true });
   const tmp = `${catFile()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(cats));
@@ -486,7 +530,7 @@ export function classifyMissing(taskIds: string[], key: string | null, fetchImpl
         for (const it of items) {
           const n = got[it.id] ? 0 : (misses.get(it.id) ?? 0) + 1;
           misses.set(it.id, n);
-          if (got[it.id] || n >= 3) add[it.id] = { c: got[it.id] ?? 'other', title: it.title, at: Date.now() };
+          if (got[it.id] || n >= 3) add[it.id] = { c: got[it.id] ?? 'other', at: Date.now() };
         }
         if (Object.keys(add).length) saveCategories(add);
       } catch (e) {
@@ -718,7 +762,7 @@ export function titleOf(id: string): string | undefined {
     const t = getTask(id);
     if (t) return t.title;
   }
-  return categories()[id]?.title ?? (id.startsWith('s:') ? 'Claude Code session outside Dreamshift' : undefined);
+  return id.startsWith('s:') ? (categories()[id]?.title ?? 'Claude Code session outside Dreamshift') : undefined;
 }
 
 export const categoryOf = (id: string): Category | undefined => categories()[id]?.c;

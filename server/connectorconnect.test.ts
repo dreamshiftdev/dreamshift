@@ -260,14 +260,17 @@ test('connect: a registry entry is added by its registry name and shows as conne
   assert.equal(ok.status, 200, ok.text);
   assert.deepEqual(ok.json, { name: 'alpha-work', next: 'done' });
   assert.match(argvLog(), /^td-alice .*-- add com\.example\/alpha --account work --json$/m);
-  assert.equal((await call('alice', 'POST', '/api/connectors/connect', { id: 'x', account: 'ü' })).status, 400);
+  assert.equal((await call('alice', 'POST', '/api/connectors/connect', { id: 'x', account: '★' })).status, 400);
   // A typed name as the kit takes it: lower case, a space as a dash.
   const typed = await call('alice', 'POST', '/api/connectors/connect', { id: 'com.example/alpha', account: ' Big Client ' });
   assert.equal(typed.json.name, 'alpha-big-client', typed.text);
+  // Accents drop and letters like đ are spelled out, never cut from the name.
+  const accents = await call('alice', 'POST', '/api/connectors/connect', { id: 'com.example/alpha', account: 'Računi Đorđe' });
+  assert.equal(accents.json.name, 'alpha-racuni-dorde', accents.text);
   assert.equal((await call('alice', 'POST', '/api/connectors/connect', { id: '--evil' })).status, 400);
   const cat = await call('alice', 'GET', '/api/connectors/catalog');
   const alpha = (cat.json.entries as { id: string; connected: string[] }[]).find((e) => e.id === 'com.example/alpha');
-  assert.deepEqual(alpha?.connected, ['alpha-work', 'alpha-big-client']);
+  assert.deepEqual(alpha?.connected, ['alpha-work', 'alpha-big-client', 'alpha-racuni-dorde']);
 });
 
 test('remove: the catalog shows it as connected no longer, at once', async () => {

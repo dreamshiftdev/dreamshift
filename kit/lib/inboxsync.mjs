@@ -295,7 +295,17 @@ function htmlToText(h) {
     .replace(/<(?:br|hr)(?:[\t\n\f\r ][^<>]*)?\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
     .replace(/<\/t[dh]>/gi, ' ')
-  return decodeEntities(upToLast(t, '>', /<[^>]+>/g, ''))
+  // An opening paragraph or list item breaks a line after inline text, but adds no blank line after another block.
+  let end = 0, hasText = false
+  return decodeEntities(upToLast(t, '>', /<[^>]+>/g, (tag, start) => {
+    const between = t.slice(end, start)
+    end = start + tag.length
+    if (between.includes('\n')) hasText = false
+    if (between.slice(between.lastIndexOf('\n') + 1).trim()) hasText = true
+    if (!hasText || !/^<(?:p|div|li)(?:[\t\n\f\r >])/i.test(tag)) return ''
+    hasText = false
+    return '\n'
+  }))
 }
 
 /** The body of a payload in one type (text/plain or text/html): the first part of that type, except in a
@@ -401,13 +411,17 @@ function syncedRecipients(value) {
   return kept
 }
 
+/** A Gmail message the person sent: Gmail's SENT label decides (a From line with their address is easy to fake). Only a
+ *  message without labels at all falls back to its From. */
+export const sentByMe = (m, me) => (Array.isArray(m.labelIds) ? m.labelIds.includes('SENT') : parseAddress(header(m.payload, 'From')).email === me)
+
 /** One Gmail thread (threads.get, format full) → the Inbox's thread, or null when it is not for the Inbox. */
 export function gmailThread(th, me, { any = false } = {}) {
   const msgs = sentOf(th)
   if (!msgs.length) return null
   // `any`: a thread the person opened from a search of the whole mailbox (fetchThread), also when it is not in the inbox.
   if (!any && !msgs.some(m => (m.labelIds ?? []).includes('INBOX'))) return null
-  const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
+  const mine = m => sentByMe(m, me)
   // The Inbox mirrors the Gmail inbox: also a thread the person wrote last (`mine`: it waits on the others), and the
   // Promotions and Social tabs (automatic mail, sorted like any other).
   const others = [...msgs].reverse().find(m => !mine(m))
@@ -748,9 +762,10 @@ export function slackText(text, names = {}) {
     // The same words as the thread view (web/slackview.ts `entity`).
     .replace(/<!subteam\^[^|<>]*(?:\|([^<>]*))?>/g, (_, label) => (label ? `@${label.replace(/^@/, '')}` : '@group'))
     .replace(/<!date\^[^|<>]*(?:\|([^<>]*))?>/g, (_, label) => label ?? '')
-    // A typed email address comes as <mailto:jane@example.com|jane@example.com>: the address alone.
-    .replace(/<mailto:([^|<>]+)\|([^<>]+)>/g, '$2')
-    .replace(/<mailto:([^|<>]+)>/g, '$1')
+    // A typed email address comes as <mailto:jane@example.com|jane@example.com>, a phone number as <tel:…|…>: the
+    // address or the number alone.
+    .replace(/<(?:mailto|tel):([^|<>]+)\|([^<>]+)>/g, '$2')
+    .replace(/<(?:mailto|tel):([^|<>]+)>/g, '$1')
     .replace(/<(https?:[^|<>]+)\|([^<>]+)>/g, '$2 ($1)')
     .replace(/<(https?:[^<>]+)>/g, '$1')
     .replace(/&lt;/g, '<')
@@ -1064,7 +1079,7 @@ export function pickMessage(th, me, msg, mode) {
     if (picked) return picked
     if (mode === 'forward') throw new Error('The message you chose to forward is no longer in this conversation.')
   }
-  const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
+  const mine = m => sentByMe(m, me)
   return [...msgs].reverse().find(m => !mine(m)) || msgs.at(-1)
 }
 
@@ -1388,10 +1403,13 @@ export const MAX_INLINE_TOTAL = 8_000_000
 function splitCid(html, ref) {
   const chunks = []
   let start = 0
-  for (let i = html.indexOf(ref); i !== -1; i = html.indexOf(ref, i + ref.length)) {
-    const end = i + ref.length
+  const id = ref.slice(4)
+  if (!id) return [html]
+  for (let i = html.indexOf(id); i !== -1; i = html.indexOf(id, i + id.length)) {
+    if (i - 4 < start || html.slice(i - 4, i).toLowerCase() !== 'cid:') continue
+    const end = i + id.length
     if (end < html.length && !/["'\s>)]/.test(html[end])) continue
-    chunks.push(html.slice(start, i))
+    chunks.push(html.slice(start, i - 4))
     start = end
   }
   chunks.push(html.slice(start))
@@ -1412,6 +1430,8 @@ export function mailParts(payload) {
       if (inline) out.inline.push({ ...f, cid })
       else out.files.push(f)
     }
+    // An attached mail is one file: its own attachments and inline images are not the outer mail's.
+    if (type === 'message/rfc822' || type === 'message/global') return
     for (const c of p.parts ?? []) walk(c)
   }
   walk(payload)

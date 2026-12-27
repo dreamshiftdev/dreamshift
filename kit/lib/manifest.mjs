@@ -339,16 +339,20 @@ export function connectorFrom(m, { label = null, email, vars = {}, lenient = fal
   for (const n of Object.keys(vars)) if (!defs.some(v => v.name === n)) throw new Error(`--var ${n}: ${m.id} takes ${defs.length ? defs.map(v => v.name).join(', ') : 'no vars'}`)
   const values = {}
   const missingVars = []
+  // A value never becomes a key lookup (${OTHER_KEY} sent to this server) or a second line: neither one
+  // typed in nor the entry's own default (an entry from the registry or an address is not ours).
+  const unsafe = s => /\$\{|[\r\n\0]/.test(s)
   for (const v of defs) {
     const given = vars[v.name]
     if (given != null && given !== '') {
       const s = String(given)
-      // A value never becomes a key lookup (${OTHER_KEY} sent to this server) or a second line.
-      if (/\$\{|[\r\n\0]/.test(s)) throw new Error(`--var ${v.name}: no "\${" and no line breaks`)
+      if (unsafe(s)) throw new Error(`--var ${v.name}: no "\${" and no line breaks`)
       if (v.choices?.length && !v.choices.includes(s)) throw new Error(`--var ${v.name}: one of ${v.choices.join(', ')}`)
       values[v.name] = s
-    } else if (v.default != null) values[v.name] = v.default
-    else if (v.required === false) values[v.name] = ''
+    } else if (v.default != null) {
+      if (unsafe(String(v.default))) throw new Error(`${m.id}: the default of ${v.name} has "\${" or a line break; give it with --var ${v.name}=…`)
+      values[v.name] = String(v.default)
+    } else if (v.required === false) values[v.name] = ''
     else missingVars.push(v.name)
   }
   const sfx = suffixOf(label)

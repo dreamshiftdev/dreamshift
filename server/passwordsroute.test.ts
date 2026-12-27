@@ -203,3 +203,35 @@ test("removing a connected vault never takes a Dreamshift vault of the same name
   const shown = await callApi(LOCAL_CTX, 'POST', '/api/passwords/reveal', { slug: 'agents', id });
   assert.equal(shown.status, 200, JSON.stringify(shown.body));
 });
+
+test('delete-item, restore-item, move and stop-sync broadcast site-logins when they change a vault', async () => {
+  const { onChange } = await import('./store.ts');
+  const seen: string[] = [];
+  const off = onChange((msg) => {
+    if ((msg as { type?: string }).type === 'site-logins') seen.push('hit');
+  });
+  try {
+    const made = await callApi(LOCAL_CTX, 'POST', '/api/passwords/vault', { name: 'Sync target', level: 'free' });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const dst = (made.body as { vault: { slug: string } }).vault.slug;
+    const item = await callApi(LOCAL_CTX, 'POST', '/api/passwords/item', { slug: 'agents', title: 'Moved login', urls: ['https://moved.example.com'], username: 'u', password: 'p-1-q-2-r-3' });
+    assert.equal(item.status, 200, JSON.stringify(item.body));
+    const id = (item.body as { item: { id: string } }).item.id;
+
+    const check = async (label: string, path: string, body: Record<string, unknown>, expectHit = true) => {
+      seen.length = 0;
+      const r = await callApi(LOCAL_CTX, 'POST', path, body);
+      assert.equal(r.status, 200, `${label}: ${JSON.stringify(r.body)}`);
+      assert.equal(seen.length > 0, expectHit, `${label}: expected site-logins broadcast=${expectHit}, got ${seen.length}`);
+    };
+
+    await check('delete-item missing', '/api/passwords/delete-item', { slug: 'agents', id: 'missing-id' }, false);
+    await check('delete-item archive', '/api/passwords/delete-item', { slug: 'agents', id, archive: true });
+    await check('restore-item missing', '/api/passwords/restore-item', { slug: 'agents', id: 'missing-id' }, false);
+    await check('restore-item', '/api/passwords/restore-item', { slug: 'agents', id });
+    await check('move', '/api/passwords/move', { slug: 'agents', id, to: dst });
+    await check('stop-sync', '/api/passwords/stop-sync', { slug: dst });
+  } finally {
+    off();
+  }
+});

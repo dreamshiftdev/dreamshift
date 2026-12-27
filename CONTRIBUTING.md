@@ -67,12 +67,21 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_REPORT_URL=off TASKDESK
 
 - **Bug fixes:** welcome without asking first. A fix needs one short test that fails on `master` and passes with the fix, and it should be a problem a person really runs into (not only after editing a file by hand).
 - **Everything else** (features, new settings, UI changes, refactors, hardening against rare edge cases): open an issue first and wait for a "yes" from a maintainer before you build it. Pull requests of this kind without that yes are closed.
-- **At most 2 open pull requests per person.** When two of yours are open, wait until one is merged or closed before you open the next one. Pull requests above that limit are marked and wait.
+- **At most 2 open pull requests per person.** When two of yours are open, wait until one is merged or closed before you open the next one. A pull request above that limit is closed by a bot with a short comment; open it again once one of your others is merged or closed.
 - **Say if you used AI.** Using AI tools is fine, we build Dreamshift with them too. Fill in the "AI use" part of the pull request template, and only open a pull request once you have read every changed line yourself and tried it. A pull request that hides heavy AI use, or that its author cannot explain when asked, is closed.
 
 ## Pull requests
 
 - Before starting on an issue, check its comments and open pull requests first, and leave a short comment saying you take it so nobody else duplicates the work. A claim with no PR after ~3 days is free again.
+- Fork the repository on GitHub, then create a branch, add your fork as a second remote, and push your branch there:
+
+  ```bash
+  git switch -c my-fix
+  git remote add fork https://github.com/<your-name>/dreamshift
+  # Commit your change, then:
+  git push -u fork my-fix
+  ```
+
 - One topic per pull request. Describe what changes for the person who uses Dreamshift, and how you checked it.
 - Before you push: `pnpm typecheck` and `pnpm test`. `pnpm test` gives every test file a data folder of its own under the tmp folder, never your real `~/.taskdesk`; to run one file by hand: `node --import ./server/testenv.ts --test server/x.test.ts`. CI runs both and a build, plus `pnpm licenses:check` (run it when you change dependencies) and `shellcheck -S warning` on every shell script (when you change one: `shellcheck -S warning <file>`; CI finds the scripts itself, every `*.sh` and every file with a sh or bash shebang).
 - UI changes: add a screenshot or a short video. Build with the shared parts and tokens ([docs/design-system.md](docs/design-system.md), the gallery at `#/design`); `pnpm design:check` runs in CI, and the "Design audit" workflow checks every page in a browser.

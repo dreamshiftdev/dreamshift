@@ -274,6 +274,7 @@ mode_exe() {
     acp-goose)              exe=$AGENTS/goose/goose ;;
     acp-qwen-code)          exe=$AGENTS/qwen-code/node_modules/.bin/qwen ;;
     acp-grok-build)         exe=$AGENTS/grok-build/grok ;;
+    acp-devin)              exe=$AGENTS/devin/bin/devin ;;
     *)      die "mode not allowed: $1" ;;
   esac
   [ -x "$exe" ] || die "$1: $exe is not installed for $person"
@@ -721,6 +722,7 @@ if [[ $mode == acp-* ]] && [ -n "$shared_from" ]; then
     acp-gemini)     auth_files=(".gemini/oauth_creds.json") ;;
     acp-grok-build) auth_files=(".grok/auth.json") ;;
     acp-qwen-code)  auth_files=(".qwen/oauth_creds.json") ;;
+    acp-devin)      auth_files=(".local/share/devin/credentials.toml") ;;
     *) die "no shared auth file for $mode" ;;
   esac
   [ "${#auth_files[@]}" -gt 0 ] || die "no shared auth file for $mode"

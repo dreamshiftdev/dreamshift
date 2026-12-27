@@ -90,6 +90,18 @@ test('groups: keys, shared with the team or private, a move changes the key and 
   assert.throws(() => issues.updateGroup('bob', td.id, { shared: false }), /Only the person who made/);
 });
 
+test('groups: a group can reclaim its previous key and ignores surrounding whitespace on its own key', () => {
+  const g = issues.addGroup('ann', { name: 'Reclaimable', key: 'OLD' });
+  const item = issues.addIssue(ann, { title: 'Keep alias', group: g.id });
+  assert.equal(item.key, 'OLD-1');
+  issues.updateGroup('ann', g.id, { key: 'NEW' });
+  assert.equal(issues.findIssue('ann', item.id)!.key, 'NEW-1');
+  assert.equal(issues.updateGroup('ann', g.id, { key: ' new ' }).key, 'NEW');
+  assert.equal(issues.updateGroup('ann', g.id, { key: 'OLD' }).key, 'OLD');
+  assert.equal(issues.findIssue('ann', item.id)!.key, 'OLD-1');
+  assert.equal(issues.findIssue('ann', 'NEW-1')?.id, item.id);
+});
+
 test('a to-do given away from a private group shows for the person who does it, the rest of the group stays private', () => {
   const g = issues.addGroup('ann', { name: 'Office', shared: false });
   const given = issues.addIssue(ann, { title: 'Order the printer', group: g.id, assignee: 'bob' });
@@ -181,6 +193,19 @@ test('labels: renaming a label into an existing one merges into it once, in its 
   const both = issues.addIssue(ann, { title: 'Both labels', labels: ['MergeUrgent', 'merge-rush'] });
   assert.deepEqual(issues.setLabel('ann', { was: 'merge-rush', name: 'mergeurgent' }), urgent);
   assert.deepEqual(issues.findIssue('ann', both.id)!.labels, ['MergeUrgent']);
+});
+
+test('labels: renaming or removing a label updates issues carrying it in another case', () => {
+  const lower = issues.addIssue(ann, { title: 'Lower case', labels: ['casebug'] });
+  const upper = issues.addIssue(ann, { title: 'Upper case', labels: ['CaseBug'] });
+  issues.setLabel('ann', { was: 'casebug', name: 'casedefect' });
+  assert.deepEqual(issues.findIssue('ann', lower.id)!.labels, ['casedefect']);
+  assert.deepEqual(issues.findIssue('ann', upper.id)!.labels, ['casedefect']);
+  const a = issues.addIssue(ann, { title: 'Lower remove', labels: ['caseui'] });
+  const b = issues.addIssue(ann, { title: 'Upper remove', labels: ['CASEUI'] });
+  issues.removeLabel('ann', 'caseui');
+  assert.deepEqual(issues.findIssue('ann', a.id)!.labels, []);
+  assert.deepEqual(issues.findIssue('ann', b.id)!.labels, []);
 });
 
 test('the board: lanes and what a drop changes', () => {
@@ -375,6 +400,21 @@ test("a done card's to-do with a due date, reminder or notes stays when a newer 
   assert.deepEqual([kept.status, kept.card, kept.due, kept.remind], ['todo', undefined, '2099-01-15T09:00', [60]]);
   assert.deepEqual([issues.findIssue('ann', host.id)!.status, issues.findIssue('ann', host.id)!.card], ['todo', undefined]);
   assert.equal(issues.findIssue('ann', pack.id)!.status, 'canceled', "one nobody touched is still won't do");
+});
+
+test('a newer done card fills in a due date and group missing on the existing to-do without overwriting set ones', () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Contract', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const acme = issues.listIssues('ann').groups.find((g) => g.name === 'Acme')!;
+  store.addEvent(task.id, { kind: 'done', summary: 'Round 1', links: [], todos: [{ text: 'Send contract' }, { text: 'Archive copy', due: '2099-01-01' }] } as never);
+  const second = store.addEvent(task.id, { kind: 'done', summary: 'Round 2', links: [], todos: [{ text: 'Send contract', due: '2099-03-06', group: acme.id }, { text: 'Archive copy', due: '2099-05-05' }] } as never);
+  const send = issues.issueOfCard(task.id, 0)!;
+  const archive = issues.issueOfCard(task.id, 1)!;
+  assert.deepEqual([send.due, send.group], ['2099-03-06', acme.id]);
+  assert.equal(archive.due, '2099-01-01', 'existing due date stays');
+  const card = store.getEvents(task.id).find((e) => e.id === second.id);
+  const todos = card?.kind === 'done' ? card.todos : undefined;
+  assert.deepEqual([todos?.[0].due, todos?.[0].group, todos?.[1].due], ['2099-03-06', acme.id, '2099-01-01']);
 });
 
 test("a teammate's tick, edit and delete of a done card's to-do stay, and the owner's card follows", () => {

@@ -282,11 +282,11 @@ apps only read `accounts`. A manifest's `_meta.accounts` only names the env that
   own…". A first connector of a service keeps the service's name and asks for none, Google and Microsoft too (their
   first account asks only for its address). One rule on every app: `accountRequired` (web/connectorBrowse.ts,
   `CatalogRules` on the iPhone and Android).
-- Connect takes the name as typed and makes it the kit's (`accountName`: lower case, other characters as dashes,
-  "Big Client" → big-client; the apps send it the same way), adds with `--account <name>`: `linear-acme`, its own keys
-  (`LINEAR_API_KEY_ACME`, the kit's suffix), its own sign-in. The form names the service's keys (LINEAR_API_KEY);
-  Connect stores each as the account's own (`accountKey`) and a 400's `missing.keys` names them the form's way
-  (`serviceKey`).
+- Connect takes the name as typed and makes it the kit's (`accountName`: accents off, letters like đ and ł spelled
+  out, lower case, other characters as dashes, "Big Client" → big-client, "Büro" → buro; the apps send it the same way),
+  adds with `--account <name>`: `linear-acme`, its own keys (`LINEAR_API_KEY_ACME`, the kit's suffix), its own sign-in.
+  The form names the service's keys (LINEAR_API_KEY); Connect stores each as the account's own (`accountKey`) and a
+  400's `missing.keys` names them the form's way (`serviceKey`).
 - The kit's plan names every connector of the service (`accounts`). Connect never saves over one that works, and
   never gives a second account the plain name the first one left (`linear` free, `linear-work` connected): without a
   name it answers 400 "It is connected already as linear-work. To add another account, give it a short name of its

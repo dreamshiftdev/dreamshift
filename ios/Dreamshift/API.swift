@@ -131,10 +131,10 @@ struct TaskItem: Codable, Identifiable, Equatable {
     /// The picks of the model's options (reasoning, speed, …; ModelOptions), set with the task action `traits`.
     var traits: ModelOptions.Traits?
     struct Route: Codable, Equatable { var pick: String; var mode: String? = nil }
-    /// What the session runs on now, always: "Sonnet 5.5 · Auto", "Opus 5.5", "glm-5.4 · OpenRouter".
+    /// What the session runs on now, always: "Sonnet 5.6 · Auto", "Opus 5.6", "glm-5.4 · OpenRouter".
     var modelText: String? {
         guard let m = model, !m.isEmpty else { return nil }
-        let names = ["opus": "Opus 5.5", "sonnet": "Sonnet 5.5", "claude-opus-5-6": "Opus 5.6", "claude-sonnet-5-6": "Sonnet 5.6", "haiku": "Haiku 5.5", "claude-fable-5-2": "Fable 5.2", "auto": "Automatic"]
+        let names = ["opus": "Opus 5.6", "sonnet": "Sonnet 5.6", "claude-opus-5-6": "Opus 5.6", "claude-sonnet-5-6": "Sonnet 5.6", "haiku": "Haiku 5.5", "claude-fable-5-2": "Fable 5.2", "auto": "Automatic"]
         let name = names[m] ?? ModelNames.name(m) ?? String(m.split(separator: "/").last ?? Substring(m))
         let provNames = ["openrouter": "OpenRouter", "codex": "Codex", "antigravity": "Antigravity"]
         let base = (provider != nil && provider != "claude") ? "\(name) · \(provNames[provider!] ?? provider!)" : name
@@ -1224,6 +1224,8 @@ struct BotStats: Codable, Identifiable, Equatable {
     static let levels = ["Watch and tell", "Propose", "Merge on green", "Deploy"] // i18n-ignore (shown through tr in levelText)
     var levelText: String { BotStats.levels.indices.contains(bot.level) ? tr(BotStats.levels[bot.level]) : "" }
     static func money(_ d: Double) -> String { d >= 100 || d == d.rounded() ? "$\(Int(d.rounded()))" : String(format: "$%.2f", d) }
+    /// The budget as the edit field shows it first: empty for none, else the exact amount (`money` rounds $100+, and Save would send that).
+    static func budgetField(_ d: Double) -> String { d == 0 ? "" : d == d.rounded() ? "\(Int(d))" : String(format: "%.2f", d) }
     /// "$12 / $150 a month", "$12 this month", "no budget".
     var spendText: String {
         budget > 0 ? tr("{spent} / {budget} a month", ["spent": BotStats.money(spent), "budget": BotStats.money(budget)]) : spent > 0 ? tr("{spent} this month", ["spent": BotStats.money(spent)]) : tr("no budget")
