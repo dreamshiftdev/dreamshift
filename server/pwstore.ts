@@ -533,6 +533,8 @@ export function putSealedItem(person: string, slug: unknown, input: { id?: unkno
   // The item's id is in every field's AAD: a new item's id comes from the phone, which sealed with it.
   if (typeof input.id === 'string' && !ID.test(input.id)) throw new Error('Bad item id.');
   const known = typeof input.id === 'string' && v.items.some((i) => i.id === input.id);
+  // A new value for an item already there: its fields reach `applyItem` sealed, so it checks only a new item.
+  if (known && Object.values(fields).some((s) => s !== null)) mustOpen(person, v);
   const it = applyItem(person, v, { kind: input.kind, title: input.title, urls: input.urls, folder: input.folder, ...(known ? { id: input.id } : {}) }, undefined, now, typeof input.id === 'string' && !known ? input.id : undefined);
   const changes = Object.keys(fields).length > 0;
   if (known && changes && Object.keys(it.fields).length) {
