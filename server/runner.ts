@@ -9229,6 +9229,8 @@ export function startRepairs(now = Date.now(), dispatch = send) {
         continue;
       }
       if (heldNow(t) || gating.has(t.id) || t.pending === 'limit') continue;
+      // A Bot at its own AI usage limit: the repair waits, as its scheduled runs do (tick).
+      if (t.bot?.aiLimit && botAiLimitReached(t, now)) continue;
       const job = t.workflow?.jobs.find((j) => j.id === f.job);
       if (job?.paused && (job.failures ?? 0) < FAIL_PAUSE) {
         setRepair(person, f.id, 'dropped', 'the job was paused by hand');
