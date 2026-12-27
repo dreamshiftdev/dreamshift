@@ -18,6 +18,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
 import { clip } from '../web/imagerefs.ts';
+import { endProcess } from './capout.ts';
 import { readSafe } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
 
@@ -588,15 +589,6 @@ const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v ==
  *  background (`server &`, a daemon) may hold the pipes open for ever: the command counts as done anyway. */
 export const DRAIN_MS = 200;
 
-/** Kills a child spawned `detached` with everything in its process group (a child of it holds its pipes too). */
-export function killGroup(child: ChildProcess): void {
-  try {
-    if (child.pid) process.kill(-child.pid, 'SIGKILL');
-  } catch {
-    child.kill('SIGKILL');
-  }
-}
-
 /** Lets go of a finished command's output: a background child that still writes no longer reaches it (its writes are
  *  read and dropped: no SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting. */
 export function releasePipes(child: ChildProcess): void {
@@ -629,7 +621,8 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
     };
     child.stdout.setEncoding('utf8').on('data', add);
     child.stderr.setEncoding('utf8').on('data', add);
-    const kill = () => killGroup(child);
+    // With everything in its process group: a child of it holds its pipes too.
+    const kill = () => void endProcess(child, { group: true, graceMs: 0 });
     const timer = setTimeout(() => ((timedOut = true), kill()), o.timeoutMs);
     o.signal?.addEventListener('abort', kill, { once: true });
     let drain: NodeJS.Timeout | null = null;
@@ -802,6 +795,9 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const r = await runCommand(hasRg ? 'rg' : 'grep', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
       if (r.timedOut || r.code === null) return { text: commandText(r.out, r.dropped, `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`), isError: true };
       if (r.code === 1 && !r.out.trim()) return { text: 'No matches.' };
+      // A folder on the way that cannot be read (a database's data folder) also ends in an exit code, but the rest was searched: its result counts.
+      const unread = r.out.split('\n').filter((l) => /^\S.*: Permission denied(?: \(os error 13\))?$/.test(l) && l.includes(path.join(where, '/')) && !/:\d+:/.test(l));
+      if (r.code && unread.length) return { text: (unread.length === r.out.trim().split('\n').length ? 'No matches.\n' : '') + commandText(r.out, r.dropped) };
       return { text: commandText(r.out, r.dropped) || 'No matches.', isError: r.code > 1 };
     }
   }
@@ -838,9 +834,10 @@ function asText(messages: Msg[], max: number): string {
 
 /**
  * Replaces the older part of the session with a summary. The current turn (from its last person message on) stays,
- * unless it alone is the bulk: then everything is summarized and the agent is told to go on. Returns the sizes.
+ * unless it alone is the bulk: then everything is summarized and the agent is told to go on (unless compacted by hand,
+ * where the next message is the person's). Returns the sizes.
  */
-export async function compactSession(o: LoopOptions, s: Session, instructions = ''): Promise<{ before: number; after: number; summary: string } | null> {
+export async function compactSession(o: LoopOptions, s: Session, instructions = '', manual = false): Promise<{ before: number; after: number; summary: string } | null> {
   if (s.messages.length < 2) return null;
   // The sizes the chat shows: the whole context, the system prompt (and tools, roughly) included.
   const fixed = Math.ceil(o.system.length / 4) + 2000;
@@ -867,8 +864,9 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   // content filter) never replaces the conversation: the older messages would be gone for good. It counts like an
   // empty one (#3252).
   if (!summary || ans.finish === 'length' || ans.finish === 'content_filter') return null;
-  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${keepTail ? '' : '\n\nGo on with the task from where the summary ends.'}` };
-  s.messages = keepTail ? [note, { role: 'assistant', content: 'Understood.' }, ...tail] : [note];
+  const resume = !keepTail && !manual;
+  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${resume ? '\n\nGo on with the task from where the summary ends.' : ''}` };
+  s.messages = resume ? [note] : [note, { role: 'assistant', content: 'Understood.' }, ...tail];
   delete s.counted; // it counted the messages the summary replaced
   const after = estimate(s.messages) + fixed;
   o.onCompact?.(before, after, summary);
@@ -905,7 +903,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   const save = () => saveSession(o.sessionFile, s);
   const compactMatch = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
   if (compactMatch) {
-    await compactSession(o, s, compactMatch[1] ?? '');
+    await compactSession(o, s, compactMatch[1] ?? '', true);
     save();
     return { lastText: '', steps: 0, stopped: 'end', sessionId: s.id };
   }

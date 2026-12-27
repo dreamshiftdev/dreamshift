@@ -283,6 +283,15 @@ test('search ranks title words over body words; brief puts this folder first and
   assert.ok(!store.search('googl').some((h) => h.name === 'go-toolchain'))
 })
 
+test('search excerpts find accent-folded matches without losing the original text', () => {
+  const { store } = fresh()
+  const prefix = 'Unrelated context. 🧭 '.repeat(25)
+  store.save({ type: 'reference', description: 'Travel notes', body: `${prefix}Café in İstanbul serves coffee.`, new: true })
+  const [hit] = store.search('cafe')
+  assert.ok(hit, 'search finds the accented match')
+  assert.match(hit.excerpt, /^….*Café in İstanbul serves coffee/)
+})
+
 test('lint finds duplicates, missing types, index drift and paths that are gone', () => {
   const { store, home } = fresh()
   fs.mkdirSync(store.dir, { recursive: true })
@@ -456,6 +465,18 @@ test('lint names notes with a secret (Claude Code can write them natively)', () 
   fs.mkdirSync(store.dir, { recursive: true })
   fs.writeFileSync(path.join(store.dir, 'tok.md'), '---\nname: tok\ndescription: a token\ntype: reference\n---\nghp_abcdefghijklmnopqrstuvwxyz0123456789\n')
   assert.deepEqual(store.lint().secrets, ['tok'])
+})
+
+test('a MEMORY.md kept in a dotfiles repo stays a link when a save changes the index', () => {
+  const { home, store } = fresh()
+  const dot = path.join(home, 'dotfiles')
+  fs.mkdirSync(dot, { recursive: true })
+  fs.mkdirSync(store.dir, { recursive: true })
+  fs.writeFileSync(path.join(dot, 'MEMORY.md'), '# Mine\n')
+  fs.symlinkSync(path.join(dot, 'MEMORY.md'), path.join(store.dir, 'MEMORY.md'))
+  store.save(fb)
+  assert.ok(fs.lstatSync(path.join(store.dir, 'MEMORY.md')).isSymbolicLink())
+  assert.match(fs.readFileSync(path.join(dot, 'MEMORY.md'), 'utf8'), /^# Mine\n- \[.*\]\(.*\.md\)/)
 })
 
 test('adopt keeps a linked settings.json a link; unadopt gives Claude Code its folder back', () => {
