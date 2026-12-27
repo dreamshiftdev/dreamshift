@@ -9,12 +9,13 @@
 // A "vault" (the scope) is a group path below the root ("Agents", "Work/Agents"; its subgroups count too), "*" = the
 // whole database. Item ids are the entries' UUIDs as 32 hex digits. KeePass has no credit-card type: no cards.
 //
-// Pure parts (tested): the small XML reader, entries and their TOTP from KeePassXC's `otp` field or the older
-// `TOTP Seed` + `TOTP Settings` fields.
+// Pure parts (tested): the small XML reader, entries; their TOTP is read as in the import (`keepassTotp`,
+// pwimport.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ItemMeta, ItemSecrets } from './onepass.ts';
 import { hostOf } from './onepass.ts';
+import { keepassTotp } from './pwimport.ts';
 import { type Manager, decodeToken, findBin, firstErrorLine, runCli } from './pwmanagers.ts';
 
 export type KpxCred = { file: string; password: string; keyFile?: string };
@@ -117,17 +118,6 @@ const URL_KEY = /^(URL|KP2A_URL(_\d+)?|URL_\d+)$/i;
 const hostsOf = (e: KpxEntry) => [...new Set(Object.entries(e.fields).filter(([k]) => URL_KEY.test(k)).map(([, v]) => hostOf(v)).filter((h): h is string => !!h))];
 const titleOf = (e: KpxEntry) => (e.fields.Title ?? '').slice(0, 120) || e.id;
 
-/** The entry's TOTP as an otpauth URI or base32 secret: KeePassXC's `otp` field, else `TOTP Seed` + `TOTP Settings`. */
-export function totpOf(f: Record<string, string>): string | undefined {
-  const otp = f.otp?.trim();
-  if (otp) return otp;
-  const seed = f['TOTP Seed']?.trim().replace(/\s/g, '');
-  if (!seed) return undefined;
-  const [period, digits] = (f['TOTP Settings'] ?? '').split(';');
-  if (!digits || !/^\d+$/.test(digits) || !/^\d+$/.test(period ?? '')) return seed;
-  return `otpauth://totp/KeePass?secret=${encodeURIComponent(seed)}&period=${period}&digits=${digits}`;
-}
-
 /** The scope's login entries (with a website), no secrets. */
 export function listOf(entries: KpxEntry[], scope: string): ItemMeta[] {
   return entries
@@ -141,7 +131,7 @@ export function listOf(entries: KpxEntry[], scope: string): ItemMeta[] {
 export function itemOf(entries: KpxEntry[], scope: string, id: string): { meta: ItemMeta | null; secrets: ItemSecrets } {
   const e = entries.find((x) => x.id === id.toLowerCase());
   if (!e || !inScope(e, scope)) return { meta: null, secrets: {} };
-  const otp = totpOf(e.fields);
+  const otp = keepassTotp(e.fields);
   const f = e.fields;
   return { meta: { id: e.id, title: titleOf(e), hosts: hostsOf(e) }, secrets: { ...(f.UserName ? { username: f.UserName } : {}), ...(f.Password ? { password: f.Password } : {}), ...(otp ? { otp } : {}) } };
 }

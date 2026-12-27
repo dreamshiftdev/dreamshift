@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
+import { parseTotp, totpCode } from './onepass.ts';
 import { FORMATS, detectFormat, parseCsv, parseImport, parseXml, readZip, type ImportFormat } from './pwimport.ts';
 
 // ---------- a tiny ZIP writer (deflate, or stored with `store`) ----------
@@ -507,6 +508,16 @@ line2 <raw>]]></Value></String>
   assert.equal(r.items[1].folder, 'Work/Servers');
   assert.equal(r.items[1].totp, 'otpauth://totp/Box?secret=ABC&period=30');
   assert.equal(r.skipped, 1, 'the recycle bin entry (found by its UUID, any name)');
+});
+
+test('KeePass XML: a one-time code keeps its length and algorithm', () => {
+  // RFC 6238, appendix B: the SHA-1 and SHA-256 seeds and the 8-digit codes at 59 seconds.
+  const totp = (fields: Record<string, string>) => {
+    const strings = Object.entries({ Title: 'Bank', Password: 'pw', ...fields }).map(([k, v]) => `<String><Key>${k}</Key><Value>${v}</Value></String>`).join('');
+    return totpCode(parseTotp(read('db.xml', buf(`<KeePassFile><Root><Group><Name>DB</Name><Entry>${strings}</Entry></Group></Root></KeePassFile>`), 'keepass-xml').items[0].totp ?? ''), 59_000);
+  };
+  assert.equal(totp({ 'TimeOtp-Secret-Base32': 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 'TimeOtp-Length': '8' }), '94287082');
+  assert.equal(totp({ 'TimeOtp-Secret-Base32': 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA', 'TimeOtp-Length': '8', 'TimeOtp-Algorithm': 'HMAC-SHA-256' }), '46119246');
 });
 
 test('KeePass XML: unknown and Object.prototype entity names stay literal', () => {
