@@ -14,6 +14,11 @@ export const proposalShown = (p: ProposalLike, me: string | null): boolean => (p
 export const TEAMMATE_ALLOW = 'teammate-allow';
 export const TEAMMATE_DECLINE = 'teammate-decline';
 
+/** The server's answer to a teammate's request that waits for the owner's OK (server teammatemsg.ts `holdRequest`):
+ *  nothing ran yet, `text` says so. */
+export type Held = { ok: boolean; held: true; card: string; text: string };
+export const isHeld = (r: object | void): r is Held => !!r && 'held' in r;
+
 /** The replies of the card's two buttons (server routes/tasks.ts answerProposal). */
 export const TAKEOVER_YES = 'takeover-yes';
 export const TAKEOVER_NO = 'takeover-no';

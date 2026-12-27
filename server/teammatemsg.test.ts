@@ -24,6 +24,7 @@ process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 const store = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
 const { stop } = await import('./runner.ts');
+const { isHeld } = await import('../web/takeover.ts');
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
 const newTask = () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } });
@@ -109,6 +110,17 @@ test("a teammate's card answer, next step and Resume are held too; Stop is not",
   assert.equal(sent(t.id, 'Deploy it').length + sent(t.id, 'Continue.').length + sent(t.id, 'Yes').length, 0, 'nothing reached the agent');
   assert.equal(heldCards(t.id).length, 3, 'three cards wait for the owner');
   assert.equal((await post('bob', t.id, 'stop', {})).status, 200, 'Stop stays open to everyone');
+});
+
+test("the app tells a teammate's held next step from one that ran", async () => {
+  const t = newTask();
+  store.addEvent(t.id, { kind: 'done', summary: 'Done.', links: [], nextSteps: [{ label: 'Deploy', kind: 'here', reply: 'Deploy it' }] });
+  for (const picked of [{ index: 0 }, { indices: [0] }]) {
+    const r = (await post('bob', t.id, 'next', picked)).body as object;
+    assert.equal(isHeld(r) && r.text, 'Sent to Ann: it reaches the agent once they allow it.');
+  }
+  assert.equal(isHeld((await post('ann', t.id, 'next', { index: 0 })).body as object), false, 'the owner\'s own pick runs');
+  stop(t.id);
 });
 
 test('the owner, their own agent and a Bot\'s team are not held; an admin is', async () => {
