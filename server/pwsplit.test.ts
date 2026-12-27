@@ -237,3 +237,30 @@ test('moveItem removes the source item completely when moving, and keeps it when
   assert.equal(freeAfterCopy.items.some((i) => i.id === copied.id), true);
   assert.equal(pw.revealItem(P, free.slug, copied.id).password, 'keep-pw');
 });
+
+test('a vault that only a replaced phone opened takes nothing more: a move keeps the original', () => {
+  const key = () => {
+    const e = createECDH('prime256v1');
+    e.generateKeys();
+    return e.getPublicKey().toString('base64');
+  };
+  const Q = 'gus';
+  const login = { title: 'Bank', urls: ['https://bank.example'], username: 'gus', password: ['only', 'copy'].join('-') };
+  sl.setPhoneKey(Q, key(), undefined);
+  const old = pw.createVault(Q, { name: 'Old', level: 'approval' });
+  const free = pw.createVault(Q, { name: 'Main', level: 'free' });
+  sl.setPhoneKey(Q, key(), undefined, true);
+  pw.resealForPhone(Q);
+  const it = pw.putItem(Q, free.slug, login);
+  const refused = /None of your devices opens Old/;
+  assert.throws(() => pw.moveItem(Q, free.slug, it.id, old.slug), refused);
+  assert.throws(() => pw.moveItems(Q, free.slug, [it.id], old.slug), refused);
+  assert.throws(() => pw.putItem(Q, old.slug, login), refused);
+  assert.throws(() => pw.putSealedItem(Q, old.slug, { title: 'From the phone' }), refused);
+  assert.throws(() => pw.importItems(Q, old.slug, [{ kind: 'login', title: 'Bank', urls: [], password: 'x' }], 'csv'), refused);
+  assert.equal(pw.revealItem(Q, free.slug, it.id).password, 'only-copy');
+  assert.equal(pw.itemsOf(Q, old.slug).length, 0);
+  // A vault made now opens on the new phone.
+  pw.moveItem(Q, free.slug, it.id, pw.createVault(Q, { name: 'New', level: 'approval' }).slug);
+  assert.equal(pw.itemsOf(Q, free.slug).length, 0);
+});

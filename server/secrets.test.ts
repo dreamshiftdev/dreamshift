@@ -152,7 +152,20 @@ test('levels: after a new phone, a key goes into a vault that phone opens, never
     // The new vault is used again, also once it is empty.
     s.removeSecret('eve', `KEY_${level}`);
     assert.equal(s.secretsVault('eve', level).slug, vault.slug);
+    // A new value for a key in the old phone's vault goes there too, at the same level.
+    const again = s.putSecret('eve', { name: `OLD_${level}`, value: 'new' });
+    assert.equal(again.created, false);
+    assert.equal(again.vault.slug, vault.slug);
+    assert.equal(pw.openSecretValue('eve', vault.slug, s.findSecret('eve', `OLD_${level}`)!.item.id, token), 'new');
   }
+});
+
+test('levels: keys never go into a vault of the person\'s own with a number in its name', () => {
+  sl.setPhoneKey('fay', phonePub, undefined);
+  pw.createVault('fay', { name: 'Keys 2', level: 'free' });
+  pw.createVault('fay', { name: 'Keys (asks you) 2', level: 'approval' });
+  assert.equal(s.putSecret('fay', { name: 'A_KEY', value: 'v' }).vault.name, 'Keys');
+  assert.equal(s.setSecretLevel('fay', 'A_KEY', 'taskdesk', 'approval').vault.name, 'Keys (asks you)');
 });
 
 /** A request to /kitapi on loopback. */
