@@ -121,6 +121,15 @@ class MessageActionsTest {
 
 
     @Test
+    fun chatLinksPreserveExplicitMarkdownDestinations() {
+        val evs = listOf(ChatEvent(id = "a1", at = 1.0, kind = "assistant", text = "Download [export](https://example.com/files/report_) or visit **https://example.com/docs**. Open [preview](http://localhost:5173/preview~) and [page](https://example.com/wiki/Hello!)."))
+        assertEquals(
+            listOf("https://example.com/files/report_", "https://example.com/docs", "http://localhost:5173/preview~", "https://example.com/wiki/Hello!"),
+            ChatLinks.extract(evs).map { it.url },
+        )
+    }
+
+    @Test
     fun queuedEditRestoreExtractsQuoteAndBody() {
         val evs = listOf(
             ChatEvent(id = "a1", at = 1.0, kind = "assistant", text = "Hello world"),

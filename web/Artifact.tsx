@@ -17,7 +17,7 @@ import { isServerMode, linkTarget } from "./mode.ts";
 import { openExternal, openLink, PREVIEW_OK, previewNavKey, safeHref } from "./links.ts";
 import { previewUrlHere } from "./netlinks.ts";
 import { canonicalLink } from "./deeplink.ts";
-import { trimLinkEnd, URL_RE } from "./panellinks.ts";
+import { matchedLinkUrl, URL_RE } from "./panellinks.ts";
 import { readWidgetMsg } from "./widget.ts";
 import { frameVerdict, HELLO_WAIT_MS, isRawPreviewUrl, LOAD_WAIT_MS, probeFrame, retriable, retryDelay } from "./framecheck.ts";
 import { PreviewPageSkeleton } from "./skeletons.tsx";
@@ -145,7 +145,7 @@ export function artifactsIn(links: Link[], ...texts: (string | undefined)[]): Li
   for (const l of links) if (isArtifact(l.url) && !out.has(l.url)) out.set(l.url, l);
   for (const text of texts) {
     for (const m of (text ?? "").matchAll(URL_RE)) {
-      const url = trimLinkEnd(m[2] ?? m[3]);
+      const url = matchedLinkUrl(m);
       if (isArtifact(url) && !out.has(url))
         out.set(url, { label: m[1] ?? "", url });
     }

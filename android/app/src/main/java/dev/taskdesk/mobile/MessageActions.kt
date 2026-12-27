@@ -171,8 +171,7 @@ object ChatLinks {
                 else -> continue
             }
             for (m in LINK_RE.findAll(text)) {
-                val rawUrl = m.groupValues[2].ifEmpty { m.groupValues[3] }
-                val url = rawUrl.replace(TRAILING_PUNCT, "")
+                val url = m.groupValues[2].ifEmpty { m.groupValues[3].replace(TRAILING_PUNCT, "") }
                 val label = m.groupValues[1]
                 add(label, url)
             }
