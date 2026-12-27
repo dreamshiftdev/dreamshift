@@ -40,6 +40,8 @@ GitHub import: GitHub ignores case in owner and repository names. Compare owner/
 
 CSV import, slash dates: only valid calendar dates count when `dayFirstDates` infers the order for each due or created column. An impossible date like 31/13/2026 must not change how other rows are read. Mixed or ambiguous columns still default to month first. Test in `server/issueimport.test.ts`.
 
+CSV import, no open row left (#8220): the preview also counts `updates`, the to-dos here whose status the file changes (`importUpdates`, the rule of `importIssues`). The Import button is on when `open` or `updates` is not 0, on the web, the iPhone and Android alike. Test in `server/issueimport.test.ts`.
+
 CSV import, ClickUp's dates (#4696): its date columns are Unix times, and ClickUp keeps a day without a time at 4:00 in the zone of the person who set it. `csvDate` reads such a time as the day in `tz`, the person's zone (`personZone`, Settings `timeZone`), which `importCsv` and `previewCsv` pass (the route gives the preview the person); without a known zone the service's own, as before. Test in `server/issueimport.test.ts` (the file runs in UTC, the person in India).
 
 CSV import, zoned text timestamps: `csvDate` reads text timestamps that carry a time and zone (e.g. RFC 2822 or `"Dec 16, 2026 01:30 AM UTC"`) as the calendar day in `tz` via `wallOf`, while date-only text (`"Dec 16, 2026"`) keeps its written day. Test in `server/issueimport.test.ts`.

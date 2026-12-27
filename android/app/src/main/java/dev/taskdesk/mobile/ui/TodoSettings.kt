@@ -622,8 +622,8 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
         }
     }
     Go(
-        if (busy) tr("Importing…") else tr(if (pv.open == 1) "Import {n} to-do" else "Import {n} to-dos", "n" to pv.open),
-        pv.open > 0 && !busy && !offline,
+        if (busy) tr("Importing…") else if (pv.open == 0 && pv.updates > 0) tr("Import") else tr(if (pv.open == 1) "Import {n} to-do" else "Import {n} to-dos", "n" to pv.open),
+        (pv.open > 0 || pv.updates > 0) && !busy && !offline,
     ) {
         busy = true
         scope.launch {
