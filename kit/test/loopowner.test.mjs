@@ -14,7 +14,7 @@ test('a key goes only to a port that root (systemd) or the expected user holds, 
   assert.equal(ownListener(7391, { ...o, texts: [tcp(1001, 1)] }), true, 'this user')
   assert.equal(ownListener(7391, { ...o, texts: [tcp(1002, 1)] }), false, 'another person took the port during a restart')
   assert.equal(ownListener(7391, { ...o, allow: [1002], texts: [tcp(1002, 1)] }), true, 'the person the service calls')
-  assert.equal(ownListener(7392, { ...o, texts: [tcp(0, 1)] }), false, 'nothing listens')
+  assert.equal(ownListener(7392, { ...o, texts: [tcp(0, 1)] }), true, 'nothing listens: the call finds no one')
   // Approvals: on a shared server only the service's user (taskdesk, uid 998) counts, never the person's own agents.
   const sock = { remoteAddress: '127.0.0.1', remotePort: 40000, localAddress: '127.0.0.1', localPort: 7391 }
   const svc = { user: 'taskdesk', platform: 'linux', uid: 1001, passwd: 'taskdesk:x:998:998::/home/taskdesk:/bin/bash\n' }

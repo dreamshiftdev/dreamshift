@@ -40,13 +40,14 @@ export function listenerUids(texts, port) {
 
 /**
  * May a key go to whatever listens on 127.0.0.1:`port`? Yes when every listener there belongs to root (the systemd
- * socket), to this user or to one of `allow` (uids); no when another user holds it or nothing listens. Not Linux: yes.
+ * socket), to this user or to one of `allow` (uids), and when nothing listens (the call then finds no one); no when
+ * another user holds it. Not Linux: yes.
  */
 export function ownListener(port, { allow = [], platform = process.platform, uid = process.getuid?.(), texts } = {}) {
   if (platform !== 'linux') return true
   const uids = listenerUids(texts ?? tables(), port)
   const ok = new Set([0, uid, ...allow])
-  return uids.size > 0 && [...uids].every(u => ok.has(u))
+  return [...uids].every(u => ok.has(u))
 }
 
 /** The uid of the process at the other end of a loopback connection this process accepted (`sock`), or null. Linux. */

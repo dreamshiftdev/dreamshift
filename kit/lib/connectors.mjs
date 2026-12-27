@@ -594,7 +594,7 @@ export function printHeaders(name, { gateway = false, gatewayPort = null } = {})
     // On the server itself the gateway is this user's own (or root's systemd socket): the key never goes to a port
     // another user holds (lib/loopowner.mjs).
     const port = gatewayPort && !serverMode() ? gatewayPort() : null
-    if (port !== null && !ownListener(port)) fail(`taskdesk: 127.0.0.1:${port} is not your gateway right now (it does not run, or another user holds the port)`, 3)
+    if (port !== null && !ownListener(port)) fail(`taskdesk: 127.0.0.1:${port} is not your gateway right now (another user holds the port)`, 3)
     let headers
     try {
       headers = gatewayHeaders(token)
