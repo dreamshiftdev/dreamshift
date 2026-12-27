@@ -181,6 +181,13 @@ test('reject incomplete or conflicting phrases and preserve intentional picker c
   assert.deepEqual(suggestWhen('tom eve 8', late), [{ label: 'Tomorrow evening 8 PM', at: d(2026, 11, 21, 20) }]);
 });
 
+test('a weekday in front of a date, as the reminder chip writes it: "Fri, Dec 4" (the weekday has to match)', () => {
+  for (const s of [whenText(d(2026, 12, 4, 15), NOW, undefined, 'en-US'), 'friday dec 4 3pm', 'fri 4 dec 15:00']) assert.equal(parseWhen(s, NOW), d(2026, 12, 4, 15), s);
+  assert.equal(parseWhen('fri jan 8 2027', NOW), d(2027, 1, 8));
+  // 5 Dec 2026 is a Saturday: no time, rather than a reminder on a day the person did not mean.
+  for (const s of ['fri dec 5', 'fri dec 5 2026']) assert.equal(parseWhen(s, NOW), null, s);
+});
+
 test('"weekend" means the weekend that is under way, not next week\'s (issue 1783)', () => {
   // Saturday 8:00: the 9:00 that same Saturday; Saturday 10:00: Sunday's 9:00; Sunday 8:00: that Sunday's 9:00.
   assert.equal(parseWhen('this weekend', new Date(2026, 10, 21, 8).getTime()), d(2026, 11, 21));
