@@ -109,10 +109,12 @@ permissions:
   contents: read
 
 concurrency:
-  # One at a time, never cancelled: two publishes at once would race on the newest-release check and on the fixed release `desktop`. GitHub keeps at most one run waiting in a group, so a newer push
-  # replaces a run that has not started yet; the newer run builds the newer master, which contains the older change.
+  # One at a time, never cancelled: two publishes at once would race on the newest-release check and on the fixed
+  # release `desktop`. Every waiting run stays (queue: max): else a nightly start that has nothing to do
+  # (scripts/ran-tonight.sh) would replace a build somebody started by hand.
   group: desktop-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   decide:

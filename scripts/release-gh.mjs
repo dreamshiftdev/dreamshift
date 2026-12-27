@@ -172,6 +172,8 @@ function* desktopCommits(desktop, n, branch) {
     seen.add(d.sha)
     const c = hasMacFiles(d.name) && commitOf(d.sha)
     if (c) yield c
+    // Still here: this build is not taken. Said aloud, since the next one is a night older.
+    console.error(`Passed over ${d.name} (${d.sha.slice(0, 8)}): ${c ? 'its checks are not green' : 'it has no macOS files'}.`)
   }
 }
 
@@ -181,7 +183,7 @@ function* desktopCommits(desktop, n, branch) {
  * With `desktopOnly` only commits a complete desktop build was made of (the newest `builds` of the branch): those are
  * read from the build tags, since the nightly build can be a hundred merges back by the evening.
  */
-export function findCandidate(tags, { limit = 60, builds: newest = 20, desktopOnly = false, branch = BRANCH } = {}) {
+export function findCandidate(tags, { limit = 60, builds: newest = 7, desktopOnly = false, branch = BRANCH } = {}) {
   const { ios, android, desktop } = buildTags(tags)
   // On a hotfix release/X.Y branch, edge phone builds live on master and are not ancestors of the release branch.
   const edge = parseReleaseBranch(branch) ? [] : [ios[0], android[0]].filter(Boolean)

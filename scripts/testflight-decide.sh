@@ -2,7 +2,7 @@
 # Says whether .github/workflows/testflight.yml builds (the job "decide"): writes build=true|false to $GITHUB_OUTPUT.
 # A push or a run by hand always builds. The nightly run builds master's head only when:
 #   - the newest commit on master that touches the app (the workflow's push paths) has no ios-b tag on it or after it,
-#   - no scheduled run of the last 12 hours built already (there is a cron time every hour of the night, GitHub drops most),
+#   - no scheduled run since 00:00 UTC built already (there is a cron time every hour of the night, GitHub drops most),
 #   - no other TestFlight run is waiting or running (it builds the change, or replaces itself with a newer one), and
 #   - no earlier run of a commit that carries the change got a runner: such a run built and failed for real (or
 #     uploaded and only missed its tag), and that needs a fix or a run by hand, not a new try every night. Runs GitHub
@@ -33,7 +33,7 @@ done < <(git tag -l 'ios-b*' --sort=-version:refname | head -20)
 
 runs="$(gh api "repos/$REPO/actions/workflows/testflight.yml/runs?per_page=50" \
   -q '.workflow_runs[] | "\(.id) \(.status) \(.head_sha) \(.event) \(.head_branch) \(.created_at)"')"
-tonight="$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+tonight="$(date -u +%Y-%m-%dT00:00:00Z)"
 while read -r id status sha event branch created; do
   [ -n "$id" ] || continue
   [ "$id" = "${GITHUB_RUN_ID:-}" ] && continue

@@ -18,9 +18,11 @@ function ran(runs) {
 }
 const run = (id, conclusion) => ({ id, conclusion, html_url: `https://x/${id}` })
 
-test('an earlier scheduled run of tonight stops this one, a cancelled or later one does not', () => {
+test('an earlier scheduled run of tonight stops this one, a cancelled, later or first failed one does not', () => {
   assert.equal(ran([run(50, null), run(49, 'success')]), 0)
-  assert.equal(ran([run(49, 'failure')]), 0)
+  assert.equal(ran([run(50, null), run(49, 'failure')]), 1) // a failed one: one more try
+  assert.equal(ran([run(50, null), run(49, 'failure'), run(48, 'failure')]), 0)
+  assert.equal(ran([run(50, null), run(49, 'failure'), run(48, 'success')]), 0)
   assert.equal(ran([run(49, null)]), 0) // still running
   assert.equal(ran([run(50, null)]), 1)
   assert.equal(ran([run(51, null), run(49, 'cancelled')]), 1)

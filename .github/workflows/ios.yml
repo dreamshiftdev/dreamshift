@@ -24,7 +24,8 @@ permissions:
 
 concurrency:
   # Keep a running build and the newest pending request. Recheck manual branch requests when their runner starts.
-  group: ios-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'master' && format('-manual({0})', inputs.shots) || '' }}
+  # The nightly starts have their own group: most have nothing to do and must not replace a waiting build.
+  group: ios-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'master' && format('-manual({0})', inputs.shots) || '' }}
   cancel-in-progress: false
 
 jobs:
