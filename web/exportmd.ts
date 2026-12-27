@@ -1,6 +1,6 @@
 // Export a task's chat as clean Markdown (docs, bug reports, handing a task to someone else). Pure; tested in exportmd.test.ts.
 import { marked } from 'marked';
-import type { ChatEvent, Task } from './api.ts';
+import type { CardQuestion, ChatEvent, Task } from './api.ts';
 import { toItems, type Ev } from './chatitems.ts';
 import { splitCite } from './cite.ts';
 import { cardAnswers, doneAnswers, type CardAnswer, type DoneAnswer } from './dock.ts';
@@ -85,6 +85,14 @@ function closeFence(text: string): string {
   return open && !close?.startsWith(open) ? `${text}\n${open}` : text;
 }
 
+const formatQuestions = (qa: CardQuestion[] | undefined, options?: { label: string }[]) =>
+  (qa ?? []).map((q) => {
+    const label = q.option === undefined ? undefined : options?.[q.option]?.label;
+    // fillFromChat copied this answer from an agent turn that the transcript already includes.
+    const answer = q.a && !q.fromChat ? `\n${formatQuote(q.a)}` : '';
+    return `- **${label ?? 'Question'}:** ${q.q}${answer}`.replace(/\n/g, '\n  ');
+  });
+
 function formatAskCard(ev: Ev<'ask'>, answer: CardAnswer | undefined): string[] {
   const parts: string[] = [];
   // A card with several questions lists them all; its answers are in the one message that follows it.
@@ -156,6 +164,7 @@ export function eventsToMarkdown(
         if (ev.by === 'orchestrator' || ev.by === 'system' || ev.voice?.state === 'empty') break;
         if (ev.local && ev.sendState === 'failed') break;
         if (picks.has(ev.id)) break;
+        if (ev.cardQ) break;
         const text = formatUserMessage(ev);
         if (!text) break;
         const speaker = ev.by === 'coordinator' ? 'Coordinator' : (ev.person && opts?.personName?.(ev.person)) || 'You';
@@ -170,6 +179,7 @@ export function eventsToMarkdown(
       }
       case 'ask': {
         const parts = formatAskCard(ev, answers[ev.id]);
+        parts.push(...formatQuestions(ev.qa, ev.options));
         if (parts.length) sections.push({ kind: 'card', heading: 'Question', parts }); // i18n-ignore: the file's headings, not UI text
         break;
       }
@@ -183,13 +193,14 @@ export function eventsToMarkdown(
             const note = c.decision?.note;
             const pick = `${c.question.includes('\n') ? '\n' : ' '}— ${c.decision ? `**${c.decision.label}**` : '*(open)*'}`;
             const after = !note ? '' : note.includes('\n') ? `\n${formatQuote(note)}` : ` (${note})`;
-            return `- ${c.question}${pick}${after}`.replace(/\n/g, '\n  ');
+            return [`- ${c.question}${pick}${after}`, ...formatQuestions(c.qa, c.options)].join('\n').replace(/\n/g, '\n  ');
           });
         if (lines.length) sections.push({ kind: 'card', heading: ev.title?.trim() || 'Decisions', parts: [lines.join('\n')] }); // i18n-ignore
         break;
       }
       case 'done': {
         const parts = formatDoneCard(ev, dones[ev.id]);
+        parts.push(...formatQuestions(ev.qa, ev.nextSteps));
         if (parts.length) sections.push({ kind: 'done', heading: 'Done', parts }); // i18n-ignore
         break;
       }
