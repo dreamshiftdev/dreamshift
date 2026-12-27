@@ -136,12 +136,18 @@ export function numberLike(q: string): boolean {
   return /^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+$/u.test(host) && /\.\d+$/.test(host) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 }
 
+/** A name on the local network: one word with a port (nas:5000) or a .local name. It opens over http, like an IP address:
+ *  a server there rarely has a certificate. */
+export function localName(q: string): boolean {
+  return /^(?:(?=[^:]*\p{L})[\p{L}\p{M}\p{N}_-]+:\d{1,5}|(?:[\p{L}\p{M}\p{N}_-]+\.)+local(?::\d+)?)(?:[/?#]|$)/iu.test(q.trim());
+}
+
 /** Does the input look like an address (opens it) rather than words to search for? A host may have letters of any script
  *  (müller.de, пример.рф), as in a browser. */
 export function looksLikeUrl(q: string): boolean {
   const s = q.trim();
   if (!s || /\s/.test(s) || numberLike(s)) return false;
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(localhost|\[::1\])(:\d+)?(\/|$|\?|#)/i.test(s) || /^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:\d+)?(\/|$|\?|#)/u.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$|\?|#)/.test(s);
+  return localName(s) || /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(localhost|\[::1\])(:\d+)?(\/|$|\?|#)/i.test(s) || /^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:\d+)?(\/|$|\?|#)/u.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$|\?|#)/.test(s);
 }
 
 /**
@@ -173,12 +179,12 @@ export function searchUrl(q: string): string {
 }
 
 /** What ↵ in the local browser's address bar opens, like a browser's: an address as it is (http for localhost, its
- *  subdomains (app.localhost, which browsers send to this computer too) and IPs, else https), anything else as a
- *  Google search. The whole host decides: localhost.run or localhosting.com is a site like any other. */
+ *  subdomains (app.localhost, which browsers send to this computer too), IPs and local names, else https), anything else
+ *  as a Google search. The whole host decides: localhost.run or localhosting.com is a site like any other. */
 export function addressOrSearch(q: string): string {
   const s = q.trim();
   if (!looksLikeUrl(s)) return searchUrl(s);
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
   const host = /^(\[[^\]]*\]|[^:/?#]*)/.exec(s)?.[1] ?? '';
-  return /^(?:(?:[\w-]+\.)*localhost|\[::1\]|\d{1,3}(?:\.\d{1,3}){3})$/i.test(host) ? `http://${s}` : `https://${s}`;
+  return localName(s) || /^(?:(?:[\w-]+\.)*localhost|\[::1\]|\d{1,3}(?:\.\d{1,3}){3})$/i.test(host) ? `http://${s}` : `https://${s}`;
 }
