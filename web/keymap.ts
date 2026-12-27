@@ -91,7 +91,7 @@ export function stepOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'meta
   else if (commandMods(mods) && CODE_SYMBOL[e.code]) key = CODE_SYMBOL[e.code];
   else if (/^Digit[0-9]$/.test(e.code) && !e.shiftKey) key = e.code.slice(5);
   else if (NAMED[e.key]) key = NAMED[e.key];
-  else if (e.key.length === 1) key = /[a-z]/i.test(e.key) ? e.key.toUpperCase() : e.key;
+  else if (/^[0-9]$/.test(e.key) || (e.key.length === 1 && SYMBOL[e.key])) key = e.key;
   else return null;
   const s: Step = { ...mods, shift: e.shiftKey, key };
   if (isSymbol(key) && !commandMods(s)) s.shift = false;
@@ -215,8 +215,13 @@ export function clashes(a: KeyAction, keys: string, map: CustomKeys = custom, li
 /** The map after giving `a` these keys (null: back to the default; "": no key). Keys equal to the defaults are not kept. */
 export function withKeys(a: KeyAction, keys: string | null, map: CustomKeys = custom): CustomKeys {
   const next = { ...map };
-  const norm = keys === null ? null : keys === '' ? '' : normKeys(keys);
-  if (norm === null || (a.keys.length === 1 && norm === normKeys(a.keys[0]))) delete next[a.id];
+  if (keys === null) {
+    delete next[a.id];
+    return next;
+  }
+  const norm = keys === '' ? '' : normKeys(keys);
+  if (norm === null) return next;
+  if (a.keys.length === 1 && norm === normKeys(a.keys[0])) delete next[a.id];
   else next[a.id] = norm;
   return next;
 }
