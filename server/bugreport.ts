@@ -44,8 +44,8 @@ const PER_HOUR = 10;
 const OFFER_GAP = 24 * 3600_000;
 const RETRY_DAYS = 7;
 const KEEP_DAYS = 90;
-/** A client's performance lines in a report: a summary of the last day and a few hang stacks. */
-const PERF_LINES = 6;
+/** A client's performance lines in a report: the last day, two days of typing and of opening, a few hang stacks. */
+const PERF_LINES = 8;
 const PERF_LINE_MAX = 2000;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 

@@ -210,6 +210,7 @@ object MeshNode {
         // current one, else a node started after a network change in the background binds to the interface that is
         // gone and never reaches its server ("tsnet.Up: context deadline exceeded").
         if (lastNetwork != null) runCatching { engine.networkChanged(lastIf, lastGateway) }
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val text = try {
             engine.start(link.control, key.orEmpty(), dir.path, hostname(), link.target)
         } catch (e: Exception) {
@@ -219,7 +220,11 @@ object MeshNode {
             // gomobile turns a Go error into an Exception; its text names no secret.
             throw StartException(tr("Cannot connect to the Dreamshift network: {error}", "error" to joinProblem(e.message)))
         }
-        parseAnswer(text).also { running = it; runningFor = link; failingSince = 0L }
+        parseAnswer(text).also {
+            running = it; runningFor = link; failingSince = 0L
+            // How long the start took, for the bug report's Performance lines (PerfOpen).
+            PerfStore.record(netMs = android.os.SystemClock.elapsedRealtime() - startedAt)
+        }
     }
 
     /** Requests on their way through the node ([began]/[ended], Api). */

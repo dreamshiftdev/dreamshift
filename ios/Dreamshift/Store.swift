@@ -678,6 +678,7 @@ final class Store: ObservableObject {
     /// Control Center or Face ID). `quick`: it was in the background only a few seconds (`quickReturn`): the
     /// connections and who the phone is are still good, so only the list poll starts again.
     func start(quick: Bool = false) {
+        openedAt = pairing?.isDemo == false ? ProcessInfo.processInfo.systemUptime : nil
         reportedTimeZone = nil
         badgeDue = true
         timer?.invalidate()
@@ -720,9 +721,21 @@ final class Store: ObservableObject {
     }
 
     func stop() {
+        openedAt = nil
         timer?.invalidate()
         timer = nil
         stream.stop()
+    }
+
+    /// When the app last came to the front, until the first current list after it (`listCame`); nil: no opening waits.
+    private var openedAt: TimeInterval?
+
+    /// A list load or a change of the push stream came through: the first one after an opening is how long the
+    /// opening took to show a current list (PerfOpen, the bug report's Performance lines).
+    private func listCame() {
+        guard let at = openedAt else { return }
+        openedAt = nil
+        PerfOpen.record(listMs: (ProcessInfo.processInfo.systemUptime - at) * 1000)
     }
 
     /// A stay in the background shorter than this counts as a quick look at another app (`start(quick:)`).
@@ -782,6 +795,7 @@ final class Store: ObservableObject {
             return
         }
         takeList(Store.applying(change.delta, to: have), etag: change.etag, api: api)
+        listCame()
         if error != nil { error = nil }
         if offline { offline = false }
         listAt = Date()
@@ -838,6 +852,7 @@ final class Store: ObservableObject {
             listAt = Date()
             // A 304: the saved list is still current. Marked at most every 30 s (each mark is a write).
             if got.tasks == nil, let p = pairing, !p.isDemo, Date().timeIntervalSince(touchedAt ?? .distantPast) > 30 { ListCache.touch(); touchedAt = Date() }
+            listCame()
             ok = true
         } catch is CancellationError {
             // The load was ended (the app went away): nothing failed.
