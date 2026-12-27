@@ -1864,6 +1864,25 @@ export const AGENT_TRAINING: Record<string, Training> = {
   },
 };
 
+/** What Dreamshift turns off when it starts the tool (.claude/rules/telemetry.md), one short line the wizard shows on the
+ *  sign-in step of every app instead of the raw command. Only what is really set: Claude Code's umbrella switch
+ *  (server/env.ts `TELEMETRY_OFF`), Codex's config (`CODEX_TELEMETRY_OFF`), each ACP agent's audited switches
+ *  (server/telemetry.test.ts `ACP`; agents without a switch Dreamshift can set have no line). */
+export const KIND_TURNED_OFF: Partial<Record<Kind, string>> = {
+  claude: 'Dreamshift turns off Claude Code’s telemetry, error reports and auto-updates.',
+  codex: 'Dreamshift turns off Codex’s usage data and feedback.',
+};
+export const AGENT_TURNED_OFF: Record<string, string> = {
+  kiro: 'Dreamshift turns off Kiro’s telemetry and the sharing of your content with AWS.',
+  opencode: 'Dreamshift hides OpenCode’s free models, which may use what you send them for training.',
+  gemini: 'Dreamshift turns off Gemini CLI’s usage statistics and telemetry.',
+  'github-copilot-cli': 'Dreamshift turns off GitHub Copilot’s telemetry.',
+  'grok-build': 'Dreamshift turns off Grok Build’s telemetry, error reports and auto-updates.',
+  'muse-code': 'Dreamshift turns off Muse Code’s contributor mode, which trains on what you send.',
+  goose: 'Dreamshift turns off goose’s telemetry.',
+  'qwen-code': 'Dreamshift turns off Qwen Code’s usage statistics.',
+};
+
 /** The docs of each kind (the wizard's "Open docs"); an ACP agent has its own (acpagents.ts `docs`). */
 const KIND_DOCS: Partial<Record<Kind, string>> = {
   claude: 'https://code.claude.com/docs/en/setup',
@@ -2255,6 +2274,8 @@ export type CatalogEntry = {
   docs?: string;
   /** Whether the provider trains on the person's chats and where they turn it off (KIND_TRAINING, AGENT_TRAINING). */
   training?: Training;
+  /** What Dreamshift turns off when it starts it (KIND_TURNED_OFF, AGENT_TURNED_OFF), shown on the sign-in step. */
+  turnedOff?: string;
   /** An agent that is on this machine or that Dreamshift can install (a pinned version with its release day); the
    *  welcome tour lists only these. */
   installable?: boolean;
@@ -2310,6 +2331,7 @@ export function providerCatalog(): CatalogEntry[] {
       short: kind === 'ollama' || kind === 'lmstudio' ? localShort(server) : KIND_SHORT[kind],
       ...(KIND_DOCS[kind] ? { docs: KIND_DOCS[kind] } : {}),
       ...(KIND_TRAINING[kind] ? { training: KIND_TRAINING[kind] } : {}),
+      ...(KIND_TURNED_OFF[kind] ? { turnedOff: KIND_TURNED_OFF[kind] } : {}),
       ...(installed !== undefined ? { installed } : {}),
       ...(installed === false && server && script ? { install: `sudo ${DEPLOY}/scripts/${script}` } : {}),
       // Both Codex (CODEX_HOME) and Antigravity (per-account HOME/GEMINI_HOME + forced file token storage) support multiple accounts everywhere.
@@ -2324,7 +2346,7 @@ export function providerCatalog(): CatalogEntry[] {
     const installed = DEMO ? !demoMissing.has(a.id) : !!acpBin(a);
     if (server && !DEMO && !installed && !pins.has(a.id)) return [];
     // Only an agent with a pin that has its release day (out 3 days) installs: install-acp-agent.sh refuses the rest.
-    return [{ kind: 'acp' as const, agent: a.id, label: a.label, hint: a.hint, short: a.short, vendor: a.vendor, ...(a.docs ? { docs: a.docs } : {}), ...(AGENT_TRAINING[a.id] ? { training: AGENT_TRAINING[a.id] } : {}), installed, installable: installed || pins.has(a.id), ...(!installed && server && pins.has(a.id) ? { install: `sudo ${DEPLOY}/scripts/install-acp-agent.sh ${a.id}` } : {}), multi: false }];
+    return [{ kind: 'acp' as const, agent: a.id, label: a.label, hint: a.hint, short: a.short, vendor: a.vendor, ...(a.docs ? { docs: a.docs } : {}), ...(AGENT_TRAINING[a.id] ? { training: AGENT_TRAINING[a.id] } : {}), ...(AGENT_TURNED_OFF[a.id] ? { turnedOff: AGENT_TURNED_OFF[a.id] } : {}), installed, installable: installed || pins.has(a.id), ...(!installed && server && pins.has(a.id) ? { install: `sudo ${DEPLOY}/scripts/install-acp-agent.sh ${a.id}` } : {}), multi: false }];
   });
   return [...kinds, ...agents];
 }

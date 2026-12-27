@@ -777,4 +777,14 @@ export const DE_SERVER: Record<string, string> = {
   "Copilot Free, Pro, Pro+ and Max may use your data for training. Set “Allow GitHub to use my data for AI model training” to Disabled in your Copilot settings. Business and Enterprise data is never used.": "Copilot Free, Pro, Pro+ und Max dürfen deine Daten fürs Training nutzen. Stell „Allow GitHub to use my data for AI model training“ in deinen Copilot-Einstellungen auf Disabled. Daten von Business und Enterprise werden nie genutzt.",
   "Grok Build keeps and trains on your coding data only if you opt in. Check “Coding data, retention, and training” in its settings (/privacy).": "Grok Build speichert deine Coding-Daten und trainiert damit nur, wenn du zustimmst. Prüf „Coding data, retention, and training“ in seinen Einstellungen (/privacy).",
   "Devin may use your data for training by default. On a paid plan, turn off “Allow training” under Settings › General › Data controls & privacy.": "Devin darf deine Daten standardmäßig fürs Training nutzen. Schalte in einem bezahlten Plan „Allow training“ unter Settings › General › Data controls & privacy aus.",
+  "Dreamshift turns off Claude Code’s telemetry, error reports and auto-updates.": "Dreamshift schaltet bei Claude Code Telemetrie, Fehlerberichte und automatische Updates aus.",
+  "Dreamshift turns off Codex’s usage data and feedback.": "Dreamshift schaltet bei Codex Nutzungsdaten und Feedback aus.",
+  "Dreamshift turns off Kiro’s telemetry and the sharing of your content with AWS.": "Dreamshift schaltet bei Kiro die Telemetrie und das Teilen deiner Inhalte mit AWS aus.",
+  "Dreamshift hides OpenCode’s free models, which may use what you send them for training.": "Dreamshift blendet die kostenlosen Modelle von OpenCode aus, weil sie deine Eingaben fürs Training nutzen dürfen.",
+  "Dreamshift turns off Gemini CLI’s usage statistics and telemetry.": "Dreamshift schaltet bei Gemini CLI Nutzungsstatistiken und Telemetrie aus.",
+  "Dreamshift turns off GitHub Copilot’s telemetry.": "Dreamshift schaltet bei GitHub Copilot die Telemetrie aus.",
+  "Dreamshift turns off Grok Build’s telemetry, error reports and auto-updates.": "Dreamshift schaltet bei Grok Build Telemetrie, Fehlerberichte und automatische Updates aus.",
+  "Dreamshift turns off Muse Code’s contributor mode, which trains on what you send.": "Dreamshift schaltet bei Muse Code den Contributor-Modus aus, der mit deinen Eingaben trainiert.",
+  "Dreamshift turns off goose’s telemetry.": "Dreamshift schaltet bei goose die Telemetrie aus.",
+  "Dreamshift turns off Qwen Code’s usage statistics.": "Dreamshift schaltet bei Qwen Code die Nutzungsstatistiken aus."
 };
