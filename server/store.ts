@@ -175,6 +175,9 @@ export type Task = {
   /** Messages no session read: a turn found no usable Claude account (all at their limit), so none started. The next
    *  turn (the one after the limit) hands them to the agent first (runner.ts runTurn). `evIds`: their chat events. */
   unread?: { text: string; evIds: string[] }[];
+  /** The chat events of the running turn's own message while its engine does not have it yet (runner.ts engineGot):
+   *  a crash in that time hands it to the next turn (notRead). Internal. */
+  unsent?: string[] | null;
   lastMode: 'wait' | 'continue';
   turnStartedAt?: number;
   chrome?: boolean;
