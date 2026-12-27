@@ -12,11 +12,11 @@ on:
         description: 'Only these screenshots (SHOTS_ONLY of scripts/ios-shots.sh, e.g. models); empty: all'
         required: false
         default: ''
-  # After the merge, at most once an hour (not at every merge: a run takes a macOS runner for about 40 minutes and
-  # the organization has 5): every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET). The job
+  # After the merge, once a night (not at every merge: a run takes a macOS runner for about 40 minutes and the
+  # organization has 5): every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET). The job
   # "pick" skips the run when nothing the app builds from changed on master since the last run.
   schedule:
-    - cron: '47 * * * *'
+    - cron: '47 3 * * *'
 
 permissions:
   contents: read
@@ -55,7 +55,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          # The hourly run builds only when something the app is built from changed on master since the last successful run of
+          # The nightly run builds only when something the app is built from changed on master since the last successful run of
           # this workflow on master (scheduled or by hand). A run by hand always builds.
           paths=('ios/**' 'mesh/**' 'scripts/mesh-ios.sh' 'scripts/mesh-go.sh' 'scripts/chat-canary.scenarios.json' 'web/view.cases.json' 'web/connection.cases.json' 'web/outbox.cases.json' 'web/picker.cases.json' 'web/quote.cases.json' 'web/modelpicker.cases.json' 'web/Logo.tsx' 'web/multiask.cases.json' 'web/voicebubble.cases.json' 'web/serverinfo.cases.json' 'web/care.cases.json' 'web/plan.cases.json' 'web/toolgroup.cases.json' 'web/issues.cases.json' 'web/sharetargets.cases.json' 'web/takeover.cases.json' 'web/netlinks.cases.json' 'web/servers.cases.json' 'web/envmap.cases.json' 'web/settings.cases.json' 'web/mobile-pick.js' 'web/interface.actions.json' 'web/setupflow.cases.json' 'server/pushsid.cases.json' 'server/shown.cases.json' 'server/mobile.ts' 'server/browser.ts' 'scripts/ios-shots.sh' 'scripts/ios-perf-summary.mjs' 'scripts/ios-test-failures.mjs' 'native/applespeech.swift' '.github/workflows/ios.yml')
           if [ "$EVENT" = schedule ]; then

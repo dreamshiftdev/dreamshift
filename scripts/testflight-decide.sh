@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Says whether .github/workflows/testflight.yml builds (the job "decide"): writes build=true|false to $GITHUB_OUTPUT.
-# A push or a run by hand always builds. The hourly catch-up builds master's head only when:
+# A push or a run by hand always builds. The nightly run builds master's head only when:
 #   - the newest commit on master that touches the app (the workflow's push paths) has no ios-b tag on it or after it,
 #   - no other TestFlight run is waiting or running (it builds the change, or replaces itself with a newer one), and
 #   - no earlier run of a commit that carries the change got a runner: such a run built and failed for real (or
-#     uploaded and only missed its tag), and that needs a fix or a run by hand, not a new try every hour. Runs GitHub
+#     uploaded and only missed its tag), and that needs a fix or a run by hand, not a new try every night. Runs GitHub
 #     dropped from the queue ("not acquired by Runner", cancelled before a runner) never got one, so they are tried again.
 # Env: EVENT (github.event_name), REPO, GH_TOKEN (actions: read), GITHUB_SHA. Needs the full history with tags.
 set -euo pipefail
