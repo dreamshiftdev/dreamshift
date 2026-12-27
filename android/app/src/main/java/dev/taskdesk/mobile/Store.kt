@@ -102,6 +102,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var lastPage: List<ChatEvent> = emptyList()
     private var lastPageOlder = 0
     private var lastPageFrom: String? = null
+    /** How many rows the last polled page had as the server sent it: deltas add onto it up to ChatDelta.MAX_GROWTH. */
+    private var lastPageBase = 0
     /** Which chat and fold mode the pages above are of ("<id>|<folded>"): another one starts again from its page. */
     private var chatPagingKey: String? = null
     private fun resetPaging() {
@@ -113,6 +115,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         lastPage = emptyList()
         lastPageOlder = 0
         lastPageFrom = null
+        lastPageBase = 0
         chatPagingKey = null
     }
     /** The open chat's first load failed with nothing cached: shown in place of placeholders with Try again (#1417). */
@@ -275,6 +278,10 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  ("<id>|<folded>") and the ETag of the server's events the chat shows. The poll sends it and mostly gets a 304:
      *  nothing downloaded, decoded or set, so nothing in the chat recomposes. */
     private var chatEtag: Pair<String, String>? = null
+    /** The version of the server's chat the open chat shows ("<id>|<folded>" and server eventsVersion, from the last page
+     *  or delta): the poll asks only for what changed since (`since`, ChatDelta). Null: the next poll loads the page (a
+     *  local change, a fold mode switch, a page grown by more than ChatDelta.MAX_GROWTH rows, a server from before versions). */
+    private var chatVersion: Pair<String, String>? = null
     /** Counts the chat's local changes: a load that started before one must not bring its ETag back. */
     private var localGen = 0
     /** A change to the open chat the server does not have yet (a copy from the cache, a pick, a close, a new task's
@@ -282,6 +289,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     private fun localEvents(list: List<ChatEvent>) {
         events.value = list
         chatEtag = null
+        chatVersion = null
         localGen++
     }
     private fun setPendingPick(taskId: String, stackId: String, cardId: String, pick: Stacks.PendingPick?) {
@@ -938,6 +946,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         lastPage = page
         lastPageOlder = older
         lastPageFrom = from
+        lastPageBase = page.size
         chatCarried = ChatPaging.carried(page, from).mapTo(HashSet()) { it.id }
         val joined = if (chatEarlier) ChatPaging.join(chatServer, page, from, carriedBefore) else null
         if (joined != null) chatServer = joined
@@ -948,6 +957,19 @@ class Store(app: Application) : AndroidViewModel(app) {
             chatEarlierFrom = from
         }
         return chatServer
+    }
+
+    /** A delta (`since`) onto the open chat's server events and onto the last polled page (what the cache keeps and the
+     *  older pages go back to), by the web's rules (ChatDelta, web/chatload.ts applyDelta). Null: the page must load
+     *  again (a change inside a folded turn, or the pages are not this chat's). */
+    private fun takeDelta(key: String, d: dev.taskdesk.mobile.api.ChatPage.Poll.Delta): List<ChatEvent>? {
+        if (chatPagingKey != key) return null
+        val shown = ChatDelta.apply(chatServer, d.events, d.removed, ChatDelta.start(chatServer, chatEarlierFrom)) ?: return null
+        val page = if (chatEarlier) ChatDelta.apply(lastPage, d.events, d.removed, ChatDelta.start(lastPage, lastPageFrom)) ?: return null else shown
+        chatServer = shown
+        lastPage = page
+        chatCarried = ChatPaging.carried(page, lastPageFrom).mapTo(HashSet()) { it.id }
+        return shown
     }
 
     /** The open chat's next older page, as the person scrolls up to the top of what is loaded (ChatScreen): one page
@@ -1028,6 +1050,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (openTask.value == null) return
         chatLoadGen++
         chatEtag = null
+        chatVersion = null
         resetPaging()
         chatLoadError.value = null
         chatLoggedError = null
@@ -1263,11 +1286,36 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // The ETag only once the chat shows the server's events in this fold mode (a cached copy has none).
                 val etagKey = "$id|$wantFolded"
                 val sentEtag = chatEtag?.takeIf { it.first == etagKey && chatLoaded.value }?.second
+                // Only what changed since the server's chat the app shows (its version, ChatDelta); a server that does
+                // not know `since` answers the page as before. A Bot's page was ~0.2 MB gzipped at every line it wrote.
+                val sentSince = chatVersion?.takeIf { it.first == etagKey && chatLoaded.value && chatPagingKey == etagKey }?.second
                 val startedLocal = localGen
                 val chatAt = System.currentTimeMillis()
                 // Always only the chat's end, also with older pages loaded: a changed page joins onto them (takePage).
-                val got = try { api.events(id, wantFolded, sentEtag, ChatPage.SIZE) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
-                // 304: the chat did not change; nothing to decode or set (chatLoaded is already true with an ETag).
+                val first = try { api.chatPoll(id, wantFolded, sentEtag, ChatPage.SIZE, sentSince) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
+                // A delta goes onto the chat's rows at once; one that cannot (a change inside a folded turn, another chat
+                // open now) or a reset (the server restarted) loads the page at once.
+                val firstDelta = first?.first as? ChatPage.Poll.Delta
+                val rows = firstDelta?.takeIf { gen == chatLoadGen && openTask.value == id && pairing.value == p }?.let { takeDelta(etagKey, it) }
+                val needPage = (firstDelta != null && rows == null) || first?.first is ChatPage.Poll.Reset
+                if (needPage) chatVersion = null
+                val answer = if (needPage) api.chatPoll(id, wantFolded, null, ChatPage.SIZE, null) else first
+                val delta = if (needPage) null else firstDelta
+                val deltaRows = if (needPage) null else rows
+                val polled = answer?.first as? ChatPage.Poll.Page
+                val got = when {
+                    answer == null -> null
+                    polled != null -> Api.ChatPageResult(polled.page.events, answer.second, polled.page.older, polled.page.from, polled.page.version)
+                    // A delta has no ETag of its own: the last page's stays (an older server's 304 still needs it).
+                    delta != null && deltaRows != null -> {
+                        val changed = delta.events.isNotEmpty() || delta.removed.isNotEmpty()
+                        Api.ChatPageResult(if (changed) deltaRows else null, chatEtag?.second, lastPageOlder, lastPageFrom, delta.version)
+                    }
+                    else -> Api.ChatPageResult(null, answer.second, 0, null)
+                }
+                // Nothing changed since that version: the chat stays, the version moves on.
+                if (delta != null && got?.events == null) chatVersion = delta.version?.takeIf { startedLocal == localGen }?.let { etagKey to it }
+                // 304 (or nothing changed): nothing to decode or set (chatLoaded is already true with an ETag).
                 val ev = got?.events
                 if (got != null && pairing.value == p) {
                     // Kept messages whose copy the chat shows leave the outbox, before they could go again (resendKept).
@@ -1283,12 +1331,15 @@ class Store(app: Application) : AndroidViewModel(app) {
                                 pendingPicks = if (pruned.isEmpty()) pendingPicks - key else pendingPicks + (key to pruned)
                             }
                         }
-                        events.value = applyingStackLocal(id, takePage(etagKey, ev, got?.older ?: 0, got?.from))
-                        chatEtag = got?.etag?.takeIf { startedLocal == localGen }?.let { etagKey to it }
+                        events.value = applyingStackLocal(id, if (delta != null) ev else takePage(etagKey, ev, got?.older ?: 0, got?.from))
+                        // Grown by deltas by more than a page: the next poll loads the page again.
+                        val grown = lastPage.size - lastPageBase > ChatDelta.MAX_GROWTH
+                        chatEtag = got?.etag?.takeIf { startedLocal == localGen && !grown }?.let { etagKey to it }
+                        chatVersion = got?.version?.takeIf { startedLocal == localGen && !grown }?.let { etagKey to it }
                         chatLoaded.value = true
                         chatLoadError.value = null
                         chatLoggedError = null
-                        saveEventsOffMain(p, id, ev)
+                        saveEventsOffMain(p, id, if (delta != null) lastPage else ev)
                     }
                 }
                 // The agent's text on its way goes once the chat shows its message (or this load began after its end);

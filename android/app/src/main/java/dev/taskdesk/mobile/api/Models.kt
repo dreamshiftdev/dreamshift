@@ -343,6 +343,10 @@ data class ChatEvent(
     val from: String? = null,
     val to: String? = null,
     val files: List<String>? = null,
+    /** A fold row: when its earliest and latest step happened (ChatDelta.foldChanged: a change of an event in between
+     *  that the chat does not have is one of its steps). */
+    val start: Double? = null,
+    val end: Double? = null,
     /** command rows: where it ran ("mac": on the person's computer) and what it printed. */
     val where: String? = null,
     val output: String? = null,

@@ -297,6 +297,8 @@ targets:
         buildPhase: resources
       - path: ../web/chatpaging.cases.json  # the open chat in pages (ChatPaging.swift), the same cases as the Android app's ChatPagingTest
         buildPhase: resources
+      - path: ../web/chatdelta.cases.json  # what changed since the chat's version (ChatDelta.swift), the same cases as web/chatload.test.ts and the Android app's ChatDeltaTest
+        buildPhase: resources
       - path: ../web/modelpicker.cases.json  # the model picker's rows, the same cases as web/modelpicker.test.ts
         buildPhase: resources
       - path: ../web/modeloptions.cases.json  # a model's options (reasoning, speed), the same cases as web/modeloptions.test.ts
