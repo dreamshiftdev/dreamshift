@@ -49,8 +49,8 @@ struct TodoCsvPreview: Decodable, Equatable {
     var columns: [String: String]
     var rows: Int
     var open: Int
-    /// The to-dos here already whose status the file changes; an older server does not send it.
-    var updates: Int?
+    /// The to-dos here already whose status the file changes.
+    var updates: Int
     var groups: [String]
     var sample: [Sample]
 }
@@ -576,8 +576,7 @@ struct TodoImportSourceView: View {
                     } header: { Text(tr("First rows")) }
                 }
                 Section {
-                    let updates = p.updates ?? 0
-                    runButton(busy ? tr("Importing…") : p.open == 0 && updates > 0 ? tr("Import") : tr(p.open == 1 ? "Import {n} to-do" : "Import {n} to-dos", ["n": p.open]), disabled: p.open == 0 && updates == 0) { await runCsv() }
+                    runButton(busy ? tr("Importing…") : p.open == 0 && p.updates > 0 ? tr("Import") : tr(p.open == 1 ? "Import {n} to-do" : "Import {n} to-dos", ["n": p.open]), disabled: p.open == 0 && p.updates == 0) { await runCsv() }
                 }
             } else {
                 Section { Text(tr("No title column found: the first row needs a header like Summary, Title, Name, Task name or Card name.")).foregroundStyle(.secondary) }
