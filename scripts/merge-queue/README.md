@@ -49,10 +49,11 @@ core checks of PRs waiting, so the design audit runs every 3 hours instead (and 
 change), and by hand when someone needs it.
 The Android build (`android.yml`) works the same way: every 2 hours, skipped when the app and what it shares with
 the server did not change since the last run that passed.
-The desktop app (`desktop-release.yml`, 01:23 UTC), TestFlight (`testflight.yml`, 02:17) and the iOS simulator
-workflow with every screenshot (`ios.yml`, 03:47) build the newest `master` once a night, one after the other because
-they share the macOS runners, and skip a night without changes. The Mac app's update check (`mac-update.yml`, 05:17) and
-the CodeQL scan (`codeql.yml`, 04:41) run once a day. Run any of them by hand when a change cannot wait for the night.
+The desktop app (`desktop-release.yml`), TestFlight (`testflight.yml`) and the iOS simulator workflow with every
+screenshot (`ios.yml`) build the newest `master` once a night and skip a night without changes. Each has a start time
+every hour from 00 to 06 UTC, because GitHub starts scheduled runs late and drops most of them: the first that starts
+does the night's build (`scripts/ran-tonight.sh`). The Mac app's update check (`mac-update.yml`, 05:17) and the CodeQL
+scan (`codeql.yml`, 04:41) run once a day. Run any of them by hand when a change cannot wait for the night.
 Android releases (`android-release.yml`) check master once an hour. TestFlight and Android releases can also be
 started by hand and serialize uploads without replacing waiting requests. The TestFlight decision also retries the next
 night when GitHub drops a run that never got a macOS runner (`scripts/testflight-decide.sh`).

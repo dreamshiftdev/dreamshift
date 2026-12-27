@@ -43,7 +43,8 @@ on:
   # "The job was not acquired by Runner of type hosted even after multiple attempts", which happens after about an hour
   # in the queue while the organization's 5 macOS runners are busy). The job "decide" checks whether to build.
   schedule:
-    - cron: '17 2 * * *'
+    # Every hour of the night, since GitHub drops most scheduled runs: one build a night (scripts/testflight-decide.sh).
+    - cron: '17 0-6 * * *'
 
 permissions:
   contents: write # the build tag ios-b<build>

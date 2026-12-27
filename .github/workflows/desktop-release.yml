@@ -58,7 +58,8 @@ on:
   # nearly every merge changes, and a build is about 50 minutes on five runners, two of them macOS or Windows. The
   # nightly run builds the newest master (decide skips when nothing changed); a hotfix branch builds on push.
   schedule:
-    - cron: '23 1 * * *'
+    # Every hour of the night, since GitHub drops most scheduled runs: the first that starts builds (scripts/ran-tonight.sh).
+    - cron: '23 0-6 * * *'
   push:
     branches: ['release/*']
     paths:
@@ -120,8 +121,12 @@ jobs:
     name: Changed since the newest release?
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # scripts/ran-tonight.sh
     env:
       GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     outputs:
       publish: ${{ steps.decide.outputs.publish }}
@@ -143,6 +148,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - id: decide
         run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && scripts/ran-tonight.sh desktop-release.yml; then echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           fp="$(node scripts/build-desktop.mjs --fingerprint)"
           shown="$(node -p "require('./package.json').version")"
           mm="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")"
