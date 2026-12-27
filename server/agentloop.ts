@@ -836,8 +836,6 @@ function asText(messages: Msg[], max: number): string {
   return text;
 }
 
-const COMPACT_PREFIX = '[Dreamshift: the earlier part of this conversation was compacted.';
-
 /**
  * Replaces the older part of the session with a summary. The current turn (from its last person message on) stays,
  * unless it alone is the bulk: then everything is summarized and the agent is told to go on (unless compacted by hand,
@@ -845,7 +843,6 @@ const COMPACT_PREFIX = '[Dreamshift: the earlier part of this conversation was c
  */
 export async function compactSession(o: LoopOptions, s: Session, instructions = '', manual = false): Promise<{ before: number; after: number; summary: string } | null> {
   if (s.messages.length < 2) return null;
-  if (s.messages.length === 2 && s.messages[0].role === 'user' && s.messages[0].content.startsWith(COMPACT_PREFIX) && s.messages[1].role === 'assistant' && s.messages[1].content === 'Understood.' && !s.messages[1].tool_calls?.length) return null;
   // The sizes the chat shows: the whole context, the system prompt (and tools, roughly) included.
   const fixed = Math.ceil(o.system.length / 4) + 2000;
   const before = estimate(s.messages) + fixed;
@@ -872,7 +869,7 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   // empty one (#3252).
   if (!summary || ans.finish === 'length' || ans.finish === 'content_filter') return null;
   const resume = !keepTail && !manual;
-  const note: Msg = { role: 'user', content: `${COMPACT_PREFIX} Its summary:\n${summary}\n]${resume ? '\n\nGo on with the task from where the summary ends.' : ''}` };
+  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${resume ? '\n\nGo on with the task from where the summary ends.' : ''}` };
   s.messages = resume ? [note] : [note, { role: 'assistant', content: 'Understood.' }, ...tail];
   delete s.counted; // it counted the messages the summary replaced
   const after = estimate(s.messages) + fixed;

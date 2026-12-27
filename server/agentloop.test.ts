@@ -227,12 +227,8 @@ test('a manual /compact that summarizes the whole chat keeps user and assistant 
   ] as [string, Msg[]][]) {
     fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({ id: `loop-${name}`, updatedAt: 1, messages }));
     const s = await fakeServer([{ plain: true, text: 'SUMMARY: work done.' }, { text: 'Updated.' }]);
-    let compacted = 0;
-    const o = { ...base(s.url, name), contextWindow: 1000, onCompact: () => compacted++ };
+    const o = { ...base(s.url, name), contextWindow: 1000 };
     await runLoop(o, '/compact', `loop-${name}`);
-    // A second /compact right away has nothing new to summarize.
-    await runLoop(o, '/compact', `loop-${name}`);
-    assert.equal(compacted, 1, name);
     await runLoop(o, 'Now update the docs', `loop-${name}`);
     await s.close();
     const next = s.seen[1].req.messages;
