@@ -48,6 +48,9 @@ test('stripQuoted: a quote header in another language goes by its shape, the per
     // Thunderbird: no address, its short date and time at the start
     'Le 14/12/2026 à 10:15, Jane Weber a écrit :',
     'El 14/12/26 a las 10:15, Jane Weber escribió:',
+    // Danish and Indonesian write the time with a dot
+    'Den 14.12.2026 kl. 10.15 skrev Jane Weber:',
+    'Pada 14/12/26 10.15, Jane Weber menulis:',
   ]) assert.equal(s.stripQuoted(`Parfait.\n\n${head}\n> Jeudi ?\nOui.\n> À 10 h ?`), 'Parfait.\n\nOui.', head)
   // No date beside the address, or no quote below: the person's own line
   assert.equal(s.stripQuoted('On se voit à 10 h.\nDemande à Ada <ada@example.com> :\n> Quel jour ?'), 'On se voit à 10 h.\nDemande à Ada <ada@example.com> :')
