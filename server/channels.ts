@@ -760,7 +760,13 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
   if (person !== null && isMultiplayer() && !getPerson(person)) return;
   if (m.pick && m.card && !cardOpen(person, m.card)) return void say(person, ownWords(person, 'That question is closed already.'), [], { log: false, via: channel(ch) });
   if (chatState(person).via !== ch) writeChatState(person, { via: ch });
-  if (m.lostFile) void say(person, ownWords(person, channel(ch)?.lostFileNote ?? '⚠️ Dreamshift could not load a file from your message (files up to 100 MB).'), [], { via: channel(ch) });
+  // A voice note that does not convert (ffmpeg rejects it or is missing) is a lost file: the rest of the message still runs.
+  const voice = m.audio
+    ? await wavOf(m.audio)
+        .then((wav) => saveVoice(wav, person).id)
+        .catch((e) => void console.error(`[${ch}] voice note: ${(e as Error).message}`))
+    : undefined;
+  if (m.lostFile || (m.audio && !voice)) void say(person, ownWords(person, channel(ch)?.lostFileNote ?? '⚠️ Dreamshift could not load a file from your message (files up to 100 MB).'), [], { via: channel(ch) });
   // The person's own words: commands and picks are read from these, without the quote.
   const own = (m.own ?? m.text).trim();
   let text = m.text.trim();
@@ -770,7 +776,6 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
     text = `(Replying to: "${clipDots(qt, 300)}")\n${text}`;
   }
   if (m.files?.length) text = `${text}\n\nAttached files (open them with the Read tool):\n${m.files.map((f) => `- ${f}`).join('\n')}`.trim();
-  const voice = m.audio ? saveVoice(await wavOf(m.audio), person).id : undefined;
   if (!text && !voice) return;
   const ref = m.pick ? undefined : fileRef(person, ch, m.native);
   const at = Date.now();

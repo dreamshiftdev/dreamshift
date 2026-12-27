@@ -660,13 +660,19 @@ async function onMail(person: string | null, mail: ParsedMail) {
   const text = command ?? withRest(said, parts.rest);
   const got: string[] = [];
   let audio: Buffer | undefined;
+  // A file over 25 MB is left out; the mail's text still runs, and the person is told.
+  let lost = false;
   for (const a of mail.attachments ?? []) {
-    if (a.related || a.size > 25_000_000) continue;
+    if (a.related) continue;
+    if (a.size > 25_000_000) {
+      lost = true;
+      continue;
+    }
     if (!audio && /^audio\//.test(a.contentType)) audio = a.content;
     else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}`, 'em', person));
   }
-  if (!text && !audio && !got.length) return;
-  await inbound(person, 'email', { text, own: command ?? (fresh ? said : parts.own), audio, files: got, native: { id } });
+  if (!text && !audio && !got.length && !lost) return;
+  await inbound(person, 'email', { text, own: command ?? (fresh ? said : parts.own), audio, files: got, native: { id }, lostFile: lost });
 }
 
 // ---------- the adapter ----------

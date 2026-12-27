@@ -658,8 +658,15 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
   let audio: Buffer | undefined;
   const files: string[] = [];
   const media = msg.audioMessage ?? msg.imageMessage ?? msg.videoMessage ?? msg.documentMessage ?? msg.stickerMessage;
-  if (media) {
-    const buf = (await B.downloadMediaMessage({ ...m, message: msg } as WAMessage, 'buffer', {}, { logger: quiet as never, reuploadRequest: sock.updateMediaMessage })) as Buffer;
+  // A file that does not download never takes the message and its caption with it.
+  let lost = false;
+  const buf =
+    media &&
+    ((await B.downloadMediaMessage({ ...m, message: msg } as WAMessage, 'buffer', {}, { logger: quiet as never, reuploadRequest: sock.updateMediaMessage }).catch((e) => {
+      console.error(`[whatsapp] ${keyOf(person)}: ${(e as Error).message}`);
+      lost = true;
+    })) as Buffer | undefined);
+  if (media && buf) {
     if (msg.audioMessage) audio = buf;
     else {
       const mime = (media as { mimetype?: string | null }).mimetype ?? '';
@@ -667,7 +674,7 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
       files.push(saveFile(buf, name, 'wa', person));
     }
   }
-  await inbound(person, 'whatsapp', { text, audio, files, quoted, native: m });
+  await inbound(person, 'whatsapp', { text, audio, files, quoted, native: m, lostFile: lost });
 }
 
 // ---------- outgoing ----------

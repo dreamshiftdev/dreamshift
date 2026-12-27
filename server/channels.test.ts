@@ -280,6 +280,13 @@ test('a long quoted message keeps a whole emoji in its quote line', async () => 
   assert.ok(!/[\uD800-\uDBFF]/.test(ev.text), 'no half an emoji');
 });
 
+test('a voice note that does not convert is a lost file: its caption and quote still arrive', async () => {
+  sent.length = 0;
+  await ch.inbound(null, 'email', { text: 'See the clip', quoted: 'Send me the notes', audio: Buffer.from('not audio') });
+  await until('the caption in the chat', () => store.getEvents(task.id).some((e) => e.kind === 'user' && e.text.includes('See the clip')));
+  await until('the lost-file line', () => sent.some((m) => /could not load a file/.test(m.parts.join('\n'))));
+});
+
 test('a command sent as a reply to a message still works', async () => {
   sent.length = 0;
   await ch.inbound(null, 'email', { text: '/help', quoted: 'Done. What next?' });
