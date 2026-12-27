@@ -419,7 +419,7 @@ const HTML_EXTRA: Record<string, string> = { nbsp: " ", zwnj: "\u200c", zwj: "\u
  * the text (emoji sequences, Persian words), as in `tidyText`; between spaces, filler or the edges it is padding. */
 export function readable(t: string): string {
   const real = (c: string | undefined) => c !== undefined && !/\s/.test(c) && !/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/.test(c);
-  return decodeEntities(t, HTML_EXTRA)
+  return decodeEntities(t, { extra: HTML_EXTRA })
     .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, (m, off: number, s: string) => ((m === "\u200c" || m === "\u200d") && real(s[off - 1]) && real(s[off + 1]) ? m : ""))
     .replace(/[\u00a0\t ]+/g, " ")
     .split(/\r?\n/)
