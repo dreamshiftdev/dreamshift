@@ -1,4 +1,11 @@
 {
+  "Publish": "Veröffentlichen",
+  "Published": "Veröffentlicht",
+  "Make public": "Öffentlich machen",
+  "Unpublish": "Veröffentlichung aufheben",
+  "Unpublish? Its link stops working and every published version is deleted.": "Veröffentlichung aufheben? Der Link funktioniert dann nicht mehr und jede veröffentlichte Version wird gelöscht.",
+  "Publishing makes this page public. Anyone with the link can open it.": "Veröffentlichen macht diese Seite öffentlich. Jeder mit dem Link kann sie öffnen.",
+  "Only the HTML file will be shared. Separate files are excluded.": "Nur die HTML-Datei wird geteilt. Separate Dateien bleiben privat.",
   "Model selected automatically": "Modell automatisch gewählt",
   "Model upgraded": "Modell hochgestuft",
   "Request failed": "Anfrage fehlgeschlagen",

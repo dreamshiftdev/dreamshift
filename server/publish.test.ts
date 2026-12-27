@@ -46,3 +46,20 @@ test('the public base is an https origin only', () => {
   assert.equal(pageUrl('https://x.example.com', 'K'), 'https://x.example.com/p/K/');
   assert.equal(pageUrl('https://x.example.com', 'K', 3), 'https://x.example.com/p/K/v3');
 });
+
+test('file links stay separate from widgets and other files, and survive title changes', () => {
+  const dir = tmp();
+  try {
+    const page = { task: 't', title: 'Plan', html: 'first', event: 'file:a' };
+    const a = publishPage(dir, page);
+    const b = publishPage(dir, { ...page, event: 'file:b' });
+    const widget = publishPage(dir, { ...page, event: 'widget' });
+    assert.equal(new Set([a.page.key, b.page.key, widget.page.key]).size, 3);
+    const next = publishPage(dir, { ...page, title: 'Updated', html: 'second' });
+    assert.equal(next.page.key, a.page.key);
+    assert.equal(next.version.n, 2);
+    assert.equal(next.page.title, 'Updated');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

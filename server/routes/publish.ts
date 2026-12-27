@@ -2,6 +2,8 @@
 // body of every POST under /api/tasks/:id.
 //   GET    /api/tasks/:id/published        → { available, pages: [{ key, title, url, at, versions: [{ n, at, event, url }] }] }
 //   POST   /api/tasks/:id/publish {event}  → the page of that widget event made public (the person only, never an agent)
+//   POST   /api/tasks/:id/publish {url}    → the same for an HTML file of this chat shown in the local browser
+//          (`/local-browser/<token>/<file>`), only the HTML itself
 //   POST   /api/tasks/:id/widget-local-browser {event} → { url }: that widget page's local browser address (widgetpage.ts), for
 //          its Open in the local browser button (older widgets got none when they were made; legacy /widget-preview also accepted)
 //   DELETE /api/published/:key             → Unpublish: the link stops working, every version is deleted (the person only)
@@ -12,6 +14,9 @@ import type { Ctx } from '../ctx.ts';
 import { can } from '../authz.ts';
 import { getEvents, getTask, DATA_DIR } from '../store.ts';
 import { widgetLocalBrowser } from '../widgetpage.ts';
+import fs from 'node:fs';
+import { resolveLocalBrowser } from '../localbrowser.ts';
+import crypto from 'node:crypto';
 import { getPublished, listPublished, pageUrl, publishBase, publishPage, unpublish, type Published } from '../publish.ts';
 
 const dir = () => path.join(DATA_DIR, 'published');
@@ -22,6 +27,28 @@ function shown(base: string, p: Published) {
   return { key: p.key, title: p.title, at: p.at, url: pageUrl(base, p.key), versions: p.versions.map((v) => ({ n: v.n, at: v.at, event: v.event, url: pageUrl(base, p.key, v.n) })) };
 }
 
+// A file keeps its link across edits and title changes. Never store a local browser token in published metadata.
+function fileEvent(url: string) {
+  return 'file:' + crypto.createHash('sha256').update(url.split(/[?#]/)[0].replace(/^\/preview\//, '/local-browser/')).digest('hex');
+}
+
+export function localFile(taskId: string, url: string) {
+  const no = { error: 'No such page in this chat.' };
+  if (!/^\/(local-browser|preview)\//.test(url)) return no;
+  const hit = resolveLocalBrowser(url.split(/[?#]/)[0]);
+  if (hit.kind !== 'file') return no;
+  try {
+    if (hit.root.task !== taskId || hit.root.widget) return no;
+    if (!/\.html?$/i.test(hit.rel) || /\.widget\.html$/i.test(hit.rel)) return { error: 'Only an HTML page can be published.' };
+    if (hit.size > 5 * 1024 * 1024) return { error: 'This page is too big to publish (more than 5 MB).' };
+    const html = fs.readFileSync(hit.fd, 'utf8');
+    const title = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.trim() || path.basename(hit.rel);
+    return { html, title, event: fileEvent(url) };
+  } finally {
+    fs.closeSync(hit.fd);
+  }
+}
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -30,7 +57,11 @@ export function register(router: Router) {
       const task = getTask(parts[2]);
       if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such chat.' });
       if (method === 'GET' && parts[3] === 'published') {
-        return json(res, 200, { available: !!base, pages: base ? listPublished(dir(), task.id).map((p) => shown(base, p)) : [] });
+        const file = url.searchParams.get('file');
+        const available = !!base && (!file || can(ctx, task, 'rename'));
+        const pages = available ? listPublished(dir(), task.id) : [];
+        const event = file && fileEvent(file);
+        return json(res, 200, { available, ...(file ? { fileScoped: true } : {}), pages: pages.filter((p) => !event || p.versions[0]?.event === event).map((p) => shown(base!, p)) });
       }
       if (method === 'POST' && (parts[3] === 'widget-local-browser' || parts[3] === 'widget-preview')) {
         const body = (await readBody(req)) as { event?: unknown };
@@ -41,7 +72,13 @@ export function register(router: Router) {
         if (byAgent(ctx)) return json(res, 403, { error: PERSON_ONLY });
         if (!can(ctx, task, 'rename')) return json(res, 403, { error: 'Only the chat’s owner publishes its pages.' });
         if (!base) return json(res, 409, { error: 'Publishing is not set up on this server (scripts/server/pages.sh).' });
-        const body = (await readBody(req)) as { event?: unknown };
+        const body = (await readBody(req)) as { event?: unknown; url?: unknown };
+        if (typeof body?.url === 'string') {
+          const file = localFile(task.id, body.url);
+          if ('error' in file) return json(res, 404, { error: file.error });
+          const r = publishPage(dir(), { task: task.id, ...(task.owner ? { owner: task.owner } : {}), title: file.title, html: file.html, event: file.event });
+          return json(res, 200, { ...shown(base, r.page), version: r.version.n, added: r.added });
+        }
         const ev = getEvents(task.id).find((e) => e.id === body?.event);
         const html = ev && ev.kind === 'activity' && (ev as { act?: string }).act === 'widget' ? (ev as { html?: string }).html : undefined;
         if (!ev || !html) return json(res, 404, { error: 'No such page in this chat.' });

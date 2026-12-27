@@ -674,6 +674,66 @@ struct PreviewPage: View {
     @State private var draft: BrowserDraft?
     @State private var captureError = false
 
+    private struct PublicFile: Decodable {
+        let key: String
+        let url: String
+    }
+    private struct FileLinks: Decodable {
+        let fileScoped: Bool
+        let available: Bool
+        let pages: [PublicFile]
+    }
+    @State private var canPublish = false
+    @State private var published: PublicFile?
+    @State private var showPublish = false
+    @State private var removeLink = false
+    @State private var publishing = false
+    @State private var publishError = false
+
+    private var publishPath: String {
+        guard let u = web.url, web.owner(of: u) == .files, let port = u.port,
+              let file = PreviewListeners.filePath(of: u, port: port)?.components(separatedBy: "?").first,
+              ["html", "htm"].contains(u.pathExtension.lowercased()), !u.path.lowercased().hasSuffix(".widget.html")
+        else { return "" }
+        return file
+    }
+
+    private func loadPublication() async {
+        canPublish = false
+        published = nil
+        showPublish = false
+        removeLink = false
+        guard let api, !api.pairing.isDemo, let taskId, !publishPath.isEmpty,
+              let file = publishPath.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return }
+        do {
+            let data = try await api.send("/api/tasks/\(taskId)/published?file=\(file)")
+            let links = try JSONDecoder().decode(FileLinks.self, from: data)
+            guard links.fileScoped, !Task.isCancelled else { return }
+            published = links.pages.first
+            canPublish = links.available
+        } catch { /* Older servers have no Publish action. */ }
+    }
+
+    private func updatePublication(removing key: String? = nil) {
+        guard let api, let taskId, !publishing else { return }
+        let file = publishPath
+        publishing = true
+        Task {
+            defer { publishing = false }
+            do {
+                if let key {
+                    _ = try await api.send("/api/published/\(key)", method: "DELETE")
+                    if file == publishPath { published = nil }
+                } else {
+                    let data = try await api.send("/api/tasks/\(taskId)/publish", method: "POST", body: ["url": file])
+                    guard file == publishPath else { return }
+                    published = try JSONDecoder().decode(PublicFile.self, from: data)
+                    showPublish = true
+                }
+            } catch { publishError = true }
+        }
+    }
+
     private var link: PreviewLink { PreviewLink.resolve(preview.url, paired: api != nil, net: NetCtx.current) }
     private var start: PreviewTarget? {
         if case .port = link { return portShare }
@@ -707,6 +767,22 @@ struct PreviewPage: View {
                 if start != nil { ToolbarItemGroup(placement: .bottomBar) { navButtons } }
             }
         }
+        .task(id: publishPath) { await loadPublication() }
+        .alert(tr("Publish"), isPresented: $showPublish) {
+            if let published {
+                Button(tr("Copy link")) { UIPasteboard.general.string = published.url }
+                Button(tr("Unpublish"), role: .destructive) { removeLink = true }
+            }
+            Button(tr("Make public")) { updatePublication() }
+            Button(tr("Cancel"), role: .cancel) {}
+        } message: {
+            Text((published?.url ?? "") + "\n" + tr("Publishing makes this page public. Anyone with the link can open it.") + "\n" + tr("Only the HTML file will be shared. Separate files are excluded."))
+        }
+        .alert(tr("Unpublish? Its link stops working and every published version is deleted."), isPresented: $removeLink) {
+            Button(tr("Unpublish"), role: .destructive) { if let published { updatePublication(removing: published.key) } }
+            Button(tr("Cancel"), role: .cancel) {}
+        }
+        .alert(tr("Request failed"), isPresented: $publishError) { Button(tr("OK")) {} }
         .alert(tr("Address"), isPresented: $editingAddress) {
             TextField(tr("Search Google or type an address"), text: $address)
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -807,6 +883,10 @@ struct PreviewPage: View {
     /// shared page, or a page of the server on the Dreamshift network, opens in no browser: only Copy link.
     @ViewBuilder private var shareMenu: some View {
         Menu {
+            if canPublish && !publishPath.isEmpty {
+                Button(published == nil ? tr("Publish") : tr("Published"), systemImage: "globe") { showPublish = true }
+                    .disabled(publishing)
+            }
             if start != nil, api?.pairing.isDemo != true {
                 Button(tr("Search Google or type an address"), systemImage: "magnifyingglass") {
                     address = shownAddress
