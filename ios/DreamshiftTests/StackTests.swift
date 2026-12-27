@@ -115,4 +115,13 @@ final class StackTests: XCTestCase {
         XCTAssertFalse(Stacks.isCardExplain(text: "Why?", index: nil))
         XCTAssertFalse(Stacks.isCardExplain(text: "", index: 0))
     }
+
+    /// The way back to a failed pick keeps its unticked items and the error; another card clears both, a newer
+    /// revision of the same card only the items (web Stack.tsx, Android StackRetryUiTest).
+    func testFailedPickComesBackAsARetry() {
+        let c1 = Stacks.Shown(id: "c1", rev: 1)
+        XCTAssertEqual(Stacks.reset(seen: Stacks.Shown(id: "c2", rev: 1), now: c1), .all)
+        XCTAssertEqual(Stacks.reset(seen: c1, now: c1), .none, "a failed pick hands its card as seen")
+        XCTAssertEqual(Stacks.reset(seen: c1, now: Stacks.Shown(id: "c1", rev: 2)), .items)
+    }
 }

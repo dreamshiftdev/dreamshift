@@ -201,14 +201,23 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
     // Callbacks run after the stack moved on: they read the card and the cards on screen now.
     val nowShown by rememberUpdatedState(shownId)
     val nowCards by rememberUpdatedState(cards)
-    // A new card on screen starts clean: every item ticked, no error; a target in the reply box set on another card goes.
-    LaunchedEffect(shownId) {
-        leftOut = emptyList()
-        error = null
+    // A new card on screen starts clean: every item ticked, no error; a newer revision of the same card ticks every item
+    // again. A target in the reply box set on another card goes. `lastShown` is the card and revision seen last (web
+    // Stack.tsx lastShown/lastRev): a failed pick sets it before it returns to its card, so that is a retry, not a new card.
+    val lastShown = remember(stack.id) { arrayOfNulls<Any>(2) }
+    LaunchedEffect(shownId, card?.rev) {
+        val rev = card?.rev ?: 0
+        if (lastShown[0] != shownId) {
+            leftOut = emptyList()
+            error = null
+        } else if (lastShown[1] != rev) {
+            leftOut = emptyList()
+        }
+        lastShown[0] = shownId
+        lastShown[1] = rev
         val t = link?.target()
         if (t != null && t.card.startsWith("${stack.id}:") && t.card != "${stack.id}:${shownId ?: ""}") link?.clear()
     }
-    LaunchedEffect(card?.rev) { leftOut = emptyList() }
 
     fun go(id: String?) {
         error = null
@@ -237,9 +246,11 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
     }
     /** A pick the agent's change or an error refused: back to the card, the typed note back into the reply box. */
     fun back(c: StackCard, note: String?, out: List<Int>, message: String) {
+        lastShown[0] = c.id
+        lastShown[1] = c.rev
         at = c.id
         note?.let { link?.restoreDraft(it) }
-        if (out.isNotEmpty()) leftOut = out
+        leftOut = out
         error = message
     }
     /** An option (0…), or SKIP: the card is done for the person without an option. Text that waits in the reply box for
