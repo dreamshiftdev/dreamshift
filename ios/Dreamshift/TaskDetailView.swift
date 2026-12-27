@@ -784,6 +784,7 @@ struct TaskChat: View {
                     }
                     .animation(.snappy, value: store.flash)
                 if !linearIssues.isEmpty { linearBar }
+                if store.multiplayer, task?.bot != nil { BotArchiveBar(botId: taskId) }
             }
         }
         // The visible chat: this height less the reply box (the keyboard makes it smaller). Into ChatLayout, not state.

@@ -120,6 +120,13 @@ test('the phone reads the Bots list and templates, and prepares a hiring brief',
   assert.equal(ok('POST', '/api/bots/brief/x'), false);
 });
 
+test('the phone reads and answers the offer for archived chats of a handed-over Bot', () => {
+  assert.equal(ok('GET', '/api/bots/archives'), true);
+  assert.equal(ok('POST', '/api/bots/archives'), true);
+  assert.equal(ok('DELETE', '/api/bots/archives'), false);
+  assert.equal(ok('POST', '/api/bots/archives/x'), false);
+});
+
 test('the phone manages a Bot: settings, End Bot, rename, its routines', () => {
   for (const a of ['bot', 'rename', 'pause-job', 'resume-job', 'run-job', 'schedule-title', 'unschedule', 'work']) {
     assert.equal(ok('POST', `/api/tasks/t1/${a}`), true, a);

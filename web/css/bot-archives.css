@@ -1,0 +1,5 @@
+/* bot-archives: the offer for archived chats a past Bot handover left behind. Loaded after styles.css. */
+.bots-archive { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; min-width: 0; }
+.chat-col > .bots-archive { margin: 8px 12px 0; }
+.bots-archive-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.bots-archive-row .bot-hint { color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }

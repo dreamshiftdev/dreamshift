@@ -181,6 +181,76 @@ function BotLine({ b, sub, pill, gear, onOpen, onSettings, query }: { b: BotStat
   );
 }
 
+type ArchiveRow = { token: string; bot: string; name: string; other: string; count: number; state: "available" | "sent" | "incoming" };
+
+/** Archived chats a past Bot handover left with the former owner. One offer, then the current owner's own click.
+ *  Pass `botId` in that Bot's chat; Manage Bots shows every offer. */
+export function ArchiveTransfers({ botId }: { botId?: string }) {
+  const tr = useT();
+  const [rows, setRows] = useState<ArchiveRow[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isMultiplayer()) return;
+    let live = true;
+    api.botArchives().then((list) => {
+      if (live) setRows(botId ? list.filter((r) => r.bot === botId) : list);
+    }).catch(() => {
+      if (live) setRows([]);
+    });
+    return () => {
+      live = false;
+    };
+  }, [botId]);
+  if (!rows?.length) return null;
+  const act = async (token: string, action: "offer" | "cancel" | "accept" | "decline") => {
+    setBusy(token);
+    setErr(null);
+    try {
+      const list = await api.botArchiveAct(action, token);
+      setRows(botId ? list.filter((r) => r.bot === botId) : list);
+    } catch (e) {
+      setErr((e as Error).message);
+      const list = await api.botArchives().catch(() => [] as ArchiveRow[]);
+      setRows(botId ? list.filter((r) => r.bot === botId) : list);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const line = (row: ArchiveRow) => {
+    const person = personName(row.other);
+    const n = row.count;
+    const name = row.name;
+    if (row.state === "sent") return tr(n === 1 ? "Waiting for {person} to take {n} archived chat of {name}." : "Waiting for {person} to take {n} archived chats of {name}.", { person, n, name });
+    if (row.state === "incoming") return tr(n === 1 ? "{person} offers you {n} archived chat of {name}. It stays archived." : "{person} offers you {n} archived chats of {name}. They stay archived.", { person, n, name });
+    return tr(n === 1 ? "{n} archived chat of {name} is still yours. Offer it to {person}: it stays archived." : "{n} archived chats of {name} are still yours. Offer them to {person}: they stay archived.", { n, name, person });
+  };
+  return (
+    <div className="bots-archive" data-testid="bot-archives">
+      {rows.map((row) => (
+        <div className="bots-archive-row" key={row.bot}>
+          <span className="bot-hint">{line(row)}</span>
+          <div className="bot-chips">
+            {row.state === "available" && (
+              <Button size="sm" variant="primary" disabled={busy === row.token} onClick={() => void act(row.token, "offer")}>{tr("Offer")}</Button>
+            )}
+            {row.state === "sent" && (
+              <Button size="sm" disabled={busy === row.token} onClick={() => void act(row.token, "cancel")}>{tr("Take the offer back")}</Button>
+            )}
+            {row.state === "incoming" && (
+              <>
+                <Button size="sm" variant="primary" disabled={busy === row.token} onClick={() => void act(row.token, "accept")}>{tr(row.count === 1 ? "Take it over" : "Take them")}</Button>
+                <Button size="sm" disabled={busy === row.token} onClick={() => void act(row.token, "decline")}>{tr("No")}</Button>
+              </>
+            )}
+          </div>
+        </div>
+      ))}
+      {err && <span className="bot-error">{err}</span>}
+    </div>
+  );
+}
+
 /** All Bots: one card per Bot; with none yet, the templates to start from. */
 /** The folder actions of the Bots page's headings (the sidebar's, web/BotFolders.tsx); paths "Project / Sub". */
 export type BotFolderActions = { folders: string[]; add: (parent: string, name: string) => void; rename: (path: string, name: string) => void; remove: (path: string) => void };
@@ -274,6 +344,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
         <Button variant="primary" onClick={() => onHire()} tip={tr("Hire a Bot · ⇧N")} kbd="⇧N">
           <I.plus /> {tr("Hire a Bot")}</Button>
       </header>
+      {isMultiplayer() && <ArchiveTransfers />}
       {(bots.length > 0 || archived.length > 0) && (
         <div className="bots-filter-bar">
           <SearchField
@@ -604,7 +675,7 @@ function Owner({ was, owner, setOwner, team }: { was: string; owner: string; set
       <Select value={owner} ariaLabel={tr("Owner")} withIcon onChange={setOwner} options={people.map((p) => ({ value: p.id, label: p.name, icon: <Avatar person={p.id} size={18} /> }))} />
       <span className="bot-hint">
         {owner !== was
-          ? tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.", { name: personName(owner) })
+          ? tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Its chats move too, including archived chats. Files in your home stay there.", { name: personName(owner) })
           : people.length > 1
             ? tr("To hand it over, pick someone on its team.")
             : tr("To hand it over, put the person on its team first.")}
@@ -643,7 +714,7 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
   return (
     <div className="bot-team">
       <span className="bot-team-label">{tr("{name} hands this Bot over to you", { name: personName(task.owner) })}</span>
-      <span className="bot-hint">{tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open chats it started for {name} come along. Its routines pause: resume them after a look.", { name: personName(task.owner) })}</span>
+      <span className="bot-hint">{tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. Its chats for {name} move with it, including archived chats. Its routines pause: resume them after a look.", { name: personName(task.owner) })}</span>
       <div className="bot-chips">
         <Button variant="primary" size="sm" disabled={busy} onClick={() => void act(false)}>
           {tr("Take it over")}

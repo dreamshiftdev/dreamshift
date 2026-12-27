@@ -269,7 +269,7 @@ enum Demo {
                 ["id": "ib1", "at": now - 60_000, "kind": "assistant", "text": "Morning round done: 14 mails answered, 2 leads added to the CRM, one bug filed as an issue."],
                 ["id": "ib2", "at": now - 25_000, "kind": "activity", "act": "schedule", "text": "Offered to Alice: it is theirs once they take it over", "who": "Bob"],
                 ["id": "ib3", "at": now - 25_000, "kind": "ask", "question": "Take over Inbound Manager?",
-                 "context": "Bob hands this Bot over to you. It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and Bob leaves it. The open chats it started for Bob come along. Its routines pause: resume them after a look.",
+                 "context": "Bob hands this Bot over to you. It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and Bob leaves it. Its chats for Bob move with it, including archived chats. Its routines pause: resume them after a look.",
                  "options": [["label": "Take it over", "reply": Takeover.yes], ["label": "No", "reply": Takeover.no]],
                  "links": [Any](), "commands": [Any](), "proposal": ["kind": "takeover", "to": "demo", "from": "bob"]],
             ]
@@ -380,6 +380,7 @@ enum Demo {
             case "/api/todos": return encode(["todos": s.todos, "groups": s.groups])
             case "/api/issues": return encode(["issues": s.issues, "groups": s.issueGroups, "labels": s.issueLabels, "people": s.people, "me": "demo"])
             case "/api/bots": return encode(s.me["multiplayer"] as? Bool == true ? s.bots : [Any]())
+            case "/api/bots/archives": return encode([Any]())
             case "/api/people": return encode(s.people)
             case "/api/profile-picture":
                 if s.me["multiplayer"] as? Bool == true { return encode(s.profilePicture) }

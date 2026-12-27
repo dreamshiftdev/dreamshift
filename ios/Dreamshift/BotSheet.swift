@@ -267,7 +267,7 @@ struct BotSheet: View {
         } header: {
             Text(tr("{name} hands this Bot over to you", ["name": personName(taskOwner)]))
         } footer: {
-            Text(tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open chats it started for {name} come along. Its routines pause: resume them after a look.", ["name": personName(taskOwner)]))
+            Text(tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. Its chats for {name} move with it, including archived chats. Its routines pause: resume them after a look.", ["name": personName(taskOwner)]))
         }
     }
 
@@ -286,7 +286,7 @@ struct BotSheet: View {
             }
         } footer: {
             Text(owner != taskOwner
-                ? tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.", ["name": personName(owner)])
+                ? tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Its chats move too, including archived chats. Files in your home stay there.", ["name": personName(owner)])
                 : choices.count > 1 ? tr("To hand it over, pick someone on its team.") : tr("To hand it over, put the person on its team first."))
         }
     }
