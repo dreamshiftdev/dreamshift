@@ -92,7 +92,7 @@ test('a crash retry that waited when the service stopped runs once after the sta
     process.exit(0);
   `)) as { id: string; unit: string; task: { status: string; wakeups?: { due?: { reason: string; at: number; note?: string }[]; tries?: { crash?: number } } } };
   assert.equal(s1.task.status, 'working');
-  assert.deepEqual(s1.task.wakeups?.due?.map((w) => [w.reason, w.note]), [['retry', 'The Claude Code process stopped unexpectedly. Check where you stopped and continue.']]);
+  assert.deepEqual(s1.task.wakeups?.due?.map((w) => [w.reason, w.note]), [['retry', 'Claude was unavailable. Check where you stopped and continue.']]);
   assert.equal(s1.task.wakeups?.tries?.crash, 1);
   assert.equal(claudeRuns(s1.unit), 1);
 
@@ -117,7 +117,7 @@ test('a crash retry that waited when the service stopped runs once after the sta
 
   // Then: the retry ran once (the second try, which fails again: the error card), no restart note
   assert.equal(claudeRuns(s1.unit), 2, `one retry after the restart: ${JSON.stringify(got)}`);
-  assert.deepEqual(got.notes, ['The Claude Code process stopped unexpectedly. Check where you stopped and continue.']);
+  assert.deepEqual(got.notes, ['Claude was unavailable. Check where you stopped and continue.']);
   assert.ok(!got.statuses.some((s) => /restarted/.test(s)), `no restart note: ${JSON.stringify(got.statuses)}`);
   assert.equal(got.task.wakeups ?? null, null, 'nothing left to wake or count');
 });

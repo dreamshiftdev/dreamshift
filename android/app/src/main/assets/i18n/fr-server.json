@@ -413,6 +413,7 @@
   "The {engine} process stopped unexpectedly. Check where you stopped and continue.": "Le processus {engine} s’est arrêté de façon inattendue. Vérifiez où vous vous êtes arrêté et continuez.",
   "The {engine} session of this task is gone; Dreamshift starts a new one with the conversation so far.": "La session {engine} de cette discussion a disparu ; Dreamshift en démarre une nouvelle avec la conversation jusqu’ici.",
   "The {provider} request failed for a short time (in-flight credits). Continue where you stopped.": "La requête {provider} a échoué momentanément (crédits en cours). Continuez là où vous vous êtes arrêté.",
+  "{provider} was unavailable. Check where you stopped and continue.": "{provider} n’était pas disponible. Vérifiez où vous vous êtes arrêté et continuez.",
   "This Mac": "Ce Mac",
   "This agent takes no key named {key}.": "Cet agent n’accepte aucune clé nommée {key}.",
   "This computer": "Cet ordinateur",
