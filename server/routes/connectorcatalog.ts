@@ -43,6 +43,7 @@ import { setKitAsk } from '../vault.ts';
 import { hasDevice } from '../pwstore.ts';
 import { NO_DEVICE, sealConnector } from '../connseal.ts';
 import { kitCommandLine } from '../kitcmd.ts';
+import { spellLetters } from '../../kit/lib/letters.mjs';
 import { clip } from '../../web/imagerefs.ts';
 
 /** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
@@ -175,10 +176,10 @@ export function clientSecretKey(connector: string): string {
   return `${/^[A-Z]/.test(base) ? '' : 'MCP_'}${base}_CLIENT_SECRET`.slice(0, 100);
 }
 
-/** A typed account name as the kit takes it: lower case, other characters as dashes (empty stays empty, refused below). */
+/** A typed account name as the kit takes it: accents off ("Büro" → buro), letters like đ and ł spelled out, lower case,
+ *  other characters as dashes (empty stays empty, refused below). */
 export const accountName = (s: string) =>
-  s
-    .trim()
+  spellLetters(s.trim().normalize('NFKD').replace(/\p{M}/gu, ''))
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -380,8 +381,18 @@ export function register(router: Router) {
       const failed = sp.get('failed') ? clip(sp.get('failed')!, 500) || undefined : undefined;
       // Connected already: the brief adds another account under a name of its own, never over one that works.
       const others = name ? [] : await workingOf(w, sp.get('id')?.trim() ?? '');
+      // Another service's connector has the plain name: the new one gets the name the kit gives it (linear-2), as with Connect.
+      const taken = !DEMO && !name && !others.length && (await inputsOf(w)).mine.some((c) => c.name === e.id);
+      let free: string | undefined;
+      if (taken) {
+        try {
+          free = planOf(await kitJson(w.kit, ['add', e.add, '--plan'], { env: kitEnv(), timeoutMs: SLOW })).name;
+        } catch (err) {
+          return json(res, err instanceof KitError && err.code === null ? 400 : 502, { error: err instanceof Error ? err.message : String(err) });
+        }
+      }
       res.setHeader('cache-control', 'no-store');
-      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), failed, name, others }) });
+      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), computer: !isMultiplayer() && !isServer(), failed, name, others, free }) });
     }
     if (parts[2] === 'catalog') {
       if (method !== 'GET') return false;

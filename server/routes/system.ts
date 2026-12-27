@@ -13,7 +13,7 @@ import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, chunksOf, expandHome, json, readBody, route, tooLarge } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
-import { recentFolders, subfolders } from '../folderpick.ts';
+import { projectsRoot, recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider, modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
@@ -176,6 +176,8 @@ export function setupBase(ctx: Ctx) {
     };
   const claude = claudeInstalled();
   const profiles = chromeProfiles();
+  const home = homeOf(ctx);
+  const root = projectsRoot(home);
   return {
     name: ctxPerson(ctx)?.name ?? userName(),
     claude,
@@ -183,7 +185,7 @@ export function setupBase(ctx: Ctx) {
     chrome: caps.chromeLocal && chromeInstalled(),
     extension: profiles.some((p) => p.extension),
     profiles: profiles.map((p) => ({ name: p.name, email: p.email, extension: p.extension })),
-    folders: folders(ctx).length,
+    folders: folders(ctx).filter((f) => f.path !== home && f.path !== root).length,
     connections: connections(),
     kit: hasKit(),
     walkthrough: walkthroughReady(),

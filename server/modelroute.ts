@@ -175,6 +175,12 @@ export function parsePickIn(mode: RouteMode, text: string): RoutePick {
   return { ...p, effort: clampEffort('balanced', p.effort) };
 }
 
+/** Pick from the original answer positions; a missing Balanced vote counts as unclear, not agreement. */
+export function pickFromAnswers(mode: RouteMode, answers: readonly string[]): RoutePick {
+  const first = parsePickIn(mode, answers[0] ?? '');
+  return routeCalls(mode) > 1 ? combinePicks(first, parsePickIn(mode, answers[1] ?? '')) : first;
+}
+
 /** Sonnet turns after which the early check looks at the task once more (is it bigger than it looked?). */
 export const EARLY_CHECK_TURN = 2;
 
@@ -305,7 +311,7 @@ export const runModelFor = (kind: string, runModel: string | null | undefined, f
 };
 
 /** How a model and effort show in an activity row: Claude's by name, others by id ('' = the provider's default model). */
-export const modelWords = (model: string) => ({ opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5' })[model] ?? (model || 'default model');
+export const modelWords = (model: string) => ({ opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', haiku: 'Haiku 5.5' })[model] ?? (model || 'default model');
 export const effortWords = (effort: RouteEffort) => ({ low: 'Low', medium: 'Medium', high: 'High' })[effort];
 /** The activity row of a pick: the subscription, its model, and its routed effort when present. */
 export const pickText = (provider: string, model: string, reason: string, effort?: RouteEffort) =>

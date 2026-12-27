@@ -196,6 +196,17 @@ test('gmailThread: encoded-word senders and subjects read as text', () => {
   assert.equal(t.messages[0].addr, 'j@example.com')
 })
 
+test('gmailThread: only Gmail\'s SENT label makes a mail the person\'s own, not a From line with their address', () => {
+  const real = msg('m1', 'Ann <ann@example.com>', 'Can you send the numbers?')
+  const fake = msg('m2', 'Me <me@example.com>', 'Done, thanks!')
+  const t = s.gmailThread({ id: 't-from', messages: [real, fake] }, 'me@example.com')
+  assert.deepEqual(t.messages.map(m => m.fromMe), [false, false])
+  assert.equal(s.pickMessage({ messages: [real, fake] }, 'me@example.com').id, 'm2')
+  const sent = msg('m3', 'Me <me@example.com>', 'Here they are.', ['SENT'])
+  assert.deepEqual(s.gmailThread({ id: 't-sent', messages: [real, sent] }, 'me@example.com').messages.map(m => m.fromMe), [false, true])
+  assert.equal(s.pickMessage({ messages: [real, sent] }, 'me@example.com').id, 'm1')
+})
+
 test('gmailThread: the Cc header is kept next to To, and left out when the mail has none', () => {
   const mail = (id, extra) => ({
     id,
@@ -220,6 +231,31 @@ test('gmailThread: a shortened To or Cc never suggests a different address', () 
   assert.equal(cut.to, prefix.slice(0, -2))
   assert.equal(cut.cc, cut.to)
   assert.equal(synced(prefix + address + ', next@example.org').to, prefix + address)
+})
+
+test('gmailThread: an encoded "Last, First" name in To or Cc stays one recipient', () => {
+  const mueller = '=?UTF-8?Q?M=C3=BCller=2C_J=C3=BCrgen?= <juergen@example.com>'
+  const weber = '=?UTF-8?Q?Weber=2C_Anna?= <anna@example.com>'
+  const m = msg('m1', 'bob@example.org', 'hello')
+  m.payload.headers = [
+    { name: 'From', value: 'bob@example.org' },
+    { name: 'To', value: `${mueller}, me@example.com` },
+    { name: 'Cc', value: weber },
+    { name: 'Subject', value: 'Plan' },
+  ]
+  const synced = s.gmailThread({ id: 't-enc-comma', messages: [m] }, 'me@example.com').messages[0]
+  assert.equal(synced.to, '"Müller, Jürgen" <juergen@example.com>, me@example.com')
+  assert.equal(synced.cc, '"Weber, Anna" <anna@example.com>')
+  assert.deepEqual(s.splitAddresses(synced.to), ['"Müller, Jürgen" <juergen@example.com>', 'me@example.com'])
+  // When the 400-character limit falls across the name (391 + ', Müller' <= 400), the whole recipient is left out rather than keeping "Müller".
+  const prefix = 'team@example.org, '.repeat(21) + 'a@example.org'
+  m.payload.headers = [
+    { name: 'From', value: 'bob@example.org' },
+    { name: 'To', value: `${prefix}, ${mueller}` },
+    { name: 'Subject', value: 'Plan' },
+  ]
+  const cut = s.gmailThread({ id: 't-enc-cut', messages: [m] }, 'me@example.com').messages[0]
+  assert.equal(cut.to, prefix)
 })
 
 test('gmailThread: a long To header cut at 400 keeps a whole emoji', () => {
@@ -252,6 +288,14 @@ test('decodeEntities: a capital letter stays capital, an all-caps name still rea
   assert.equal(s.decodeEntities('&AMP; &LT;b&GT;'), '& <b>')
   assert.equal(s.decodeEntities('&EUml;'), '&EUml;', 'a mixed-case name it does not know stays as it is')
   assert.equal(s.decodeEntities('&constructor;&CONSTRUCTOR;&toString;&valueOf;'), '&constructor;&CONSTRUCTOR;&toString;&valueOf;')
+})
+
+test('bodyOf: arrows, spaces, maths signs and Greek letters of an HTML mail show, not their HTML names', () => {
+  const body = html => s.bodyOf({ mimeType: 'text/html', body: { data: enc(html) } })
+  assert.equal(body('<p>View your order &rarr;</p><p>Total:&ensp;&euro;12 &minus;&thinsp;20%</p>'), 'View your order →\nTotal: €12 − 20%')
+  assert.equal(body('<p>&lsaquo; Back &#124; Next &rsaquo;</p><p>&check; Du&scaron;an, 5 &le; 6</p>'), '‹ Back | Next ›\n✓ Dušan, 5 ≤ 6')
+  assert.equal(s.decodeEntities('&Delta; &delta; &Prime; &prime; &rArr; &there4;'), 'Δ δ ″ ′ ⇒ ∴', 'names that differ only in case')
+  assert.equal(body('<p>Hi</p>&emsp;&lrm;&emsp;&rlm;&emsp;'), 'Hi', 'preheader padding goes')
 })
 
 test('decodeEntities: the letters of Spanish, Portuguese and French, and signs as £ and °', () => {
@@ -1586,3 +1630,14 @@ test('HTML mail keeps an amount separate from the paragraph that follows it', ()
     assert.ok(s.forwardBlock({ payload }).endsWith('\n\n' + text))
   }
 })
+
+for (const list of ['ul', 'ol']) {
+  test(`HTML mail starts the first ${list} item on a new line after text`, () => {
+    const html = `<li>Seats: 12<${list}><li>3 assigned</li></${list}></li>`
+    const mail = body => ({ mimeType: 'text/html', body: { data: enc(body) } })
+    const text = 'Seats: 12\n3 assigned'
+    assert.equal(s.bodyOf(mail(html)), text)
+    assert.ok(s.forwardBlock({ payload: mail(html) }).endsWith('\n\n' + text))
+    assert.equal(s.bodyOf(mail(`Seats: 12<${list}><li>3 assigned</li></${list}>`)), text)
+  })
+}

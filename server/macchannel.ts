@@ -29,7 +29,7 @@ import type { Ctx } from './ctx.ts';
 import { isMultiplayer, personByLogin } from './people.ts';
 import { agentPeer } from './localcaller.ts';
 import { viaSocket as viaServe } from './routes/router.ts';
-import { DATA_DIR, addEvent, broadcast, getEvents, getTask, listTasks, patchEvent, type Command } from './store.ts';
+import { DATA_DIR, addEvent, askEvents, broadcast, getEvents, getTask, listTasks, patchEvent, type Command } from './store.ts';
 import { turnMcpTokenOk } from './authz.ts';
 import { mcpDispatch } from './mcpdispatch.ts';
 import { afterCardCommand } from './asks.ts';
@@ -1916,9 +1916,10 @@ export function endTaskMacQueue(taskId: string): number {
 async function runQueued(person: string | null, macId?: string) {
   for (const t of listTasks()) {
     if ((t.owner ?? null) !== person || t.status === 'archived') continue;
-    for (const e of getEvents(t.id)) {
+    // The card index, not the whole chat: this runs over every open chat each time a computer connects.
+    for (const e of [...askEvents(t.id)]) {
       // An approved command runs also when a message answered its card meanwhile; only a card the agent closed is off.
-      if (e.kind !== 'ask' || (e as { closed?: string }).closed) continue;
+      if (e.hidden || e.kind !== 'ask' || (e as { closed?: string }).closed) continue;
       const state = (e as { mac?: MacState }).mac ?? {};
       for (const [i, s] of Object.entries(state)) {
         const idx = Number(i);

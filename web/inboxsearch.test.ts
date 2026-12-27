@@ -159,6 +159,11 @@ test("searchThreads: every view, newest first", () => {
   assert.deepEqual(searchThreads(list, "", now), []);
 });
 
+test("marksOf: highlight literal me outside participant filters", () => {
+  const queries = ["me", "subject:me", "from:me", "to:me", "cc:me", "me from:me", "subject:me to:me"];
+  assert.deepEqual(queries.map((q) => marksOf(parseSearch(q))), [["me"], ["me"], [], [], [], ["me"], ["me"]]);
+});
+
 test("highlight and snippetOf: the found words marked, accents too", () => {
   assert.deepEqual(highlight("Café Müller", ["muller"]), [{ text: "Café ", hit: false }, { text: "Müller", hit: true }]);
   assert.deepEqual(highlight("Preis price", ["price"]), [{ text: "Preis ", hit: false }, { text: "price", hit: true }]);

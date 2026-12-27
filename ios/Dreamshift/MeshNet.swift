@@ -49,6 +49,8 @@ enum MeshNet {
     nonisolated(unsafe) private static var running: Endpoint?
     /// The server the running node belongs to.
     nonisolated(unsafe) private static var runningFor: MeshServer?
+    /// The server the open preview listeners belong to (closed when that server leaves or another server starts).
+    nonisolated(unsafe) private static var previewFor: MeshServer?
     /// Start and Stop block (joining takes seconds): one serial queue, so they never overlap.
     private static let queue = DispatchQueue(label: "dev.taskdesk.mesh")
 
@@ -59,7 +61,12 @@ enum MeshNet {
     static func isRunning(for server: MeshServer) -> Bool { lock.withLock { running != nil && runningFor == server } }
 
     /// Tests only: a node "running" at this address.
-    static func setCurrentForTests(_ e: Endpoint?, server: MeshServer? = nil) { lock.withLock { running = e; runningFor = e == nil ? nil : server } }
+    static func setCurrentForTests(_ e: Endpoint?, server: MeshServer? = nil, preview: MeshServer? = nil) {
+        lock.withLock { running = e; runningFor = e == nil ? nil : server; previewFor = preview }
+    }
+
+    /// Tests only: wait for queued node/preview work to finish.
+    static func flushForTests() { queue.sync {} }
 
     /// mobile.Start's answer: {"listen":"127.0.0.1:<port>","secret":"…","ip":"…"}. The proxy must be on loopback.
     static func endpoint(from json: String) -> Endpoint? {
@@ -145,6 +152,9 @@ enum MeshNet {
                 if lock.withLock({ running != nil }) { // another server's node (a new pairing): end it first
                     lock.withLock { running = nil; runningFor = nil }
                     MobileStop()
+                }
+                if lock.withLock({ guard let p = previewFor, p != server else { return false }; previewFor = nil; return true }) {
+                    closePreviews()
                 }
                 // The phone's network is watched from the first start on, before it: the start below names its
                 // current interface.
@@ -359,6 +369,8 @@ enum MeshNet {
 
     /// Tells the running node (on the node's queue, after a start or stop that is still going on). Tests replace it.
     nonisolated(unsafe) static var tell: (String) -> Void = { primary in queue.async { MobileNetworkChanged(primary, "") } }
+    /// Closes every preview listener on the node's queue. Tests replace it.
+    nonisolated(unsafe) static var closePreviews: () -> Void = { MobilePreviewClose() }
 
     /// Tests only: forget the last network and the last start-again; `front: false` keeps a test from starting a
     /// real node after a start-again.
@@ -392,6 +404,7 @@ enum MeshNet {
                 if !MobilePreviewFiles(bearer, &port, &err) || port <= 0 {
                     c.resume(throwing: APIError.mesh(err?.localizedDescription ?? tr("unexpected answer from the network")))
                 } else {
+                    lock.withLock { previewFor = runningFor }
                     c.resume(returning: port)
                 }
             }
@@ -410,6 +423,7 @@ enum MeshNet {
                       let port = o["port"] as? Int, let token = o["token"] as? String, port > 0, !token.isEmpty else {
                     return c.resume(throwing: APIError.mesh(tr("unexpected answer from the network")))
                 }
+                lock.withLock { previewFor = runningFor }
                 c.resume(returning: (port, token))
             }
         }
@@ -440,8 +454,14 @@ enum MeshNet {
                     running = nil; runningFor = nil; failingSince = nil
                     return true
                 }
+                let closePreview = lock.withLock { () -> Bool in
+                    guard was || now || previewFor == server else { return false }
+                    guard previewFor == nil || previewFor == server else { return false }
+                    previewFor = nil
+                    return true
+                }
                 if was || now { MobileStop() }
-                MobilePreviewClose() // the preview listeners hold the bearer of the server that left
+                if closePreview { closePreviews() } // the preview listeners hold the bearer of the server that left
                 if removeState { try? FileManager.default.removeItem(at: stateDir(server)) }
             }
         }

@@ -198,7 +198,10 @@ export function readReminder(text: string): Reminder | null {
   // it stays ("9.30", "24.12.").
   s = s.toLowerCase().replace(decimalComma, '$1.$2').replace(/(?<=\p{L})\.(?= |$)/gu, '').replace(/[,\s]+/g, ' ').trim()
     .replace(/(^| )end of (?:the )?day(?= |$)/g, '$1eod')
-    .replace(/(^| )(?:tonight (?:at )?midnight|midnight tonight)(?= |$)/g, '$1midnight').replace(/^(?:at|um|on|am|in(?! the )) /, '');
+    .replace(/(^| )(?:tonight (?:at )?midnight|midnight tonight)(?= |$)/g, '$1midnight');
+  // "at 17h" is the time 17:00; "17h" and "in 17h" are 17 hours from now.
+  const clockFirst = /^(?:at|um) \d{1,2} ?h(?= |$)/.test(s);
+  s = s.replace(/^(?:at|um|on|am|in(?! the )) /, '');
   if (!s) return null;
   if (/^half (an )?hour$/.test(s)) return relativeReminder({ amount: 30, unit: 'minute' });
   const hm = s.match(hoursAndMinutes);
@@ -217,7 +220,7 @@ export function readReminder(text: string): Reminder | null {
         s = named.rest;
         continue;
       }
-      const q = s.match(quantity);
+      const q = (!clockFirst || clock) && s.match(quantity);
       if (q) {
         relative = { amount: NUMBERS[q[1]] ?? Number(q[1]), unit: unitNames.get(q[2])! };
         s = s.slice(q[0].length).trimStart();

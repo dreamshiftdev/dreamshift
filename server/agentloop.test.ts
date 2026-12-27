@@ -654,6 +654,17 @@ test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CL
   assert.equal(loopInstructions(fs.mkdtempSync(path.join(dir, 'none-')), fs.mkdtempSync(path.join(dir, 'nohome-'))), '');
 });
 
+test('instructions: a project\'s .claude/CLAUDE.md loads, as in Claude Code, with its imports relative to it', () => {
+  const home = fs.mkdtempSync(path.join(dir, 'dot-home-'));
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.claude'));
+  fs.writeFileSync(path.join(repo, '.claude', 'style.md'), 'STYLE RULE');
+  fs.writeFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'DOT RULE\n@style.md\n');
+  const text = loopInstructions(repo, home);
+  assert.ok(text.includes('DOT RULE') && text.includes('STYLE RULE'));
+});
+
 test('instructions: @ imports as Claude Code reads them: inside a sentence too, never in code, relative to the file', () => {
   const home = fs.mkdtempSync(path.join(dir, 'imp-home-'));
   const repo = path.join(home, 'repo');
@@ -897,6 +908,38 @@ test('Glob: an absolute pattern lists the files where they are, not under the fo
   assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
+});
+
+test('Glob returns an error when path does not exist or is not a folder', async () => {
+  const base = fs.mkdtempSync(path.join(dir, 'globmiss-'));
+  const file = path.join(base, 'a.ts');
+  fs.writeFileSync(file, '');
+  const missing = await runBuiltin('Glob', { pattern: '*.ts', path: 'nope' }, { cwd: base });
+  assert.equal(missing.isError, true);
+  assert.match(missing.text, /does not exist/i);
+  const notDir = await runBuiltin('Glob', { pattern: '*.ts', path: file }, { cwd: base });
+  assert.equal(notDir.isError, true);
+  assert.match(notDir.text, /not a folder/i);
+});
+
+test('Glob lets the service answer others while it searches, and Stop ends it', async () => {
+  const base = fs.mkdtempSync(path.join(dir, 'globfree-'));
+  for (const d of ['a', 'b', 'c']) {
+    fs.mkdirSync(path.join(base, d));
+    fs.writeFileSync(path.join(base, d, 'x.ts'), '');
+  }
+  let others = 0;
+  setImmediate(() => others++);
+  const r = await runBuiltin('Glob', { pattern: '**/*.ts' }, { cwd: base });
+  assert.equal(r.text.split('\n').length, 3);
+  assert.equal(others, 1, 'nothing else ran during the search');
+
+  const ac = new AbortController();
+  const pending = runBuiltin('Glob', { pattern: '**/*.ts' }, { cwd: base, signal: ac.signal });
+  ac.abort();
+  const mid = await pending;
+  assert.equal(mid.isError, true);
+  assert.match(mid.text, /cancelled/);
 });
 
 test('complete tries again when the connection drops mid-stream (#3251)', async (t) => {

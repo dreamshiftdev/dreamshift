@@ -80,7 +80,7 @@ import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
-import { abortStaleReads, NO_ANSWER_EVENT, nowLine, setViewOnly } from "./api.ts";
+import { abortStaleReads, NO_ANSWER_EVENT, nowLine, probeRemoved, setViewOnly } from "./api.ts";
 import { check as checkProbe, CHECK_MS as PROBE_CHECK_MS, fresh as freshProbe, pinged, received as receivedProbe } from "./liveprobe.ts";
 import { remindAtOf, whenText } from "./when.ts";
 import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, scheduledTasks, viewFor, viewOf, type View } from "./view.ts";
@@ -156,7 +156,7 @@ import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThrea
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
 import { DefaultFolderRow } from "./DefaultFolder.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
-import { INBOX_ACT, inboxCommands, inboxSel, keptInboxSource } from "./inboxcommands.ts";
+import { INBOX_ACT, inboxCommands, inboxSel } from "./inboxcommands.ts";
 import { MailCompose } from "./MailCompose.tsx";
 import { insertSnippetCommand, requestNewSnippet, saveSnippetCommand, SNIPPET_NEW, SnippetsPage } from "./Snippets.tsx";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
@@ -181,9 +181,9 @@ import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfileP
 import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream, replaceStreams } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
-import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
-import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
-import { canResume, canStop, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { chatWentOn, history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
+import { drawerShown, readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
+import { canResume, canStop, KeptUnsent, patches, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { setTasks, useSharedList, useTaskList } from "./taskstore.ts";
 import { isEndedBot, TaskRow, WORKING_HEAD, type RowActions } from "./TaskRow.tsx";
 import { useStableHandlers } from "./stable.ts";
@@ -2112,6 +2112,7 @@ export function App() {
       record(tr("Started the new chat {title}", { title: quote(t.title || text) }), async () => {
         await made.catch(() => {});
         if (!tasksRef.current.some((x) => x.id === t.id)) throw new Error(tr("The chat is gone already."));
+        if (chatWentOn(storedChat(t.id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
         await api.action(t.id, "stop").catch(() => {});
         await api.action(t.id, "delete");
         setTasks((l) => l.filter((x) => x.id !== t.id));
@@ -2170,16 +2171,21 @@ export function App() {
         remindAt: null,
         archivedAt: undefined,
       };
+      const copied = evs.slice(0, at).filter((e) => !("local" in e && e.local));
       keepMessage(id, ev.text);
-      storeChat(id, evs.slice(0, at).filter((e) => !("local" in e && e.local)));
+      storeChat(id, copied);
       setSelected(id);
       flash(tr("Forked into a new chat"), { undo: true });
+      let made: Promise<unknown> = Promise.resolve();
       record(tr("Forked {title}", { title: quote(from.title) }), async () => {
+        await made.catch(() => {});
+        const cur = storedChat(id);
+        if (cur !== copied && chatWentOn(cur)) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
         await api.action(id, "delete");
         setTasks((l) => l.filter((x) => x.id !== id));
         setSelected((s) => (s === id ? from.id : s));
       });
-      addNow(t, async () => {
+      made = addNow(t, async () => {
         await api.fork(from.id, evId, id);
         // The service's copy of the chat (its own event ids, the "Forked from" line).
         loadEvents(id, true, true);
@@ -2615,10 +2621,12 @@ export function App() {
     [flash, denied],
   );
   const renameTask = useCallback(
-    (t: Task, title: string) => {
+    (t: Task, typed: string) => {
       if (denied(t, "rename")) return Promise.resolve();
       const old = t.title;
       const oldBotName = t.bot?.name;
+      const title = renameTitle(typed, oldBotName ?? old);
+      if (title === null) return Promise.resolve();
       const patch = (nextTitle: string, nextBotName?: string) => ({
         ...patches.rename(nextTitle),
         ...(t.bot && nextBotName !== undefined ? { bot: { ...t.bot, name: nextBotName } } : {}),
@@ -2628,10 +2636,9 @@ export function App() {
           api.rename(t.id, nextTitle),
           ...(t.bot && nextBotName !== undefined ? [api.setBot(t.id, { name: nextBotName })] : []),
         ]);
-      if ((oldBotName ?? old) !== title)
-        record(tr("Renamed {old} to {title}", { old: quote(oldBotName ?? old), title: quote(title) }), () =>
-          mutateRef.current(t.id, patch(old, oldBotName), () => run(old, oldBotName)),
-        );
+      record(tr("Renamed {old} to {title}", { old: quote(oldBotName ?? old), title: quote(title) }), () =>
+        mutateRef.current(t.id, patch(old, oldBotName), () => run(old, oldBotName)),
+      );
       return mutate(t.id, patch(title, t.bot ? title : undefined), () => run(title, t.bot ? title : undefined)).catch((e) => flash((e as Error).message));
     },
     [mutate, flash, denied],
@@ -2808,6 +2815,8 @@ export function App() {
       if (closed) return;
       since ??= Date.now();
       const wait = Math.round(Math.min(15_000, 1000 * 2 ** attempt) * (0.8 + 0.4 * Math.random()));
+      // Removed from the server on another device? One quick read asks the network (the first tries, then every 4th).
+      if (attempt < 2 || attempt % 4 === 0) void probeRemoved();
       attempt += 1;
       setReconnect({ since, nextAt: Date.now() + wait, attempt });
       if (retry) clearTimeout(retry);
@@ -2945,7 +2954,7 @@ export function App() {
           const owner = tasksRef.current.find((t) => t.id === msg.taskId);
           const note = teammateNote(msg.event, owner, owner?.pending === "ask");
           if (note) {
-            if (!notifyTeammate(note, msg.taskId)) flashRef.current(note);
+            if (!notifyTeammate(note, msg.taskId, (id) => openNeedsYou.current(id))) flashRef.current(note);
           }
           // Into the loaded chat (rewound or cancelled: out of it, and out of the number keys). Only what shows that chat
           // draws again (web/eventstore.ts).
@@ -3582,7 +3591,9 @@ export function App() {
       },
     });
     // Z: the new Bot's task stops and goes (like a new task's, startTask).
+    if (!hasChat(t.id)) storeChat(t.id, []);
     record(tr("Hired a Bot"), async () => {
+      if (chatWentOn(storedChat(t.id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
       await api.action(t.id, "stop").catch(() => {});
       await api.action(t.id, "delete");
     });
@@ -4385,14 +4396,15 @@ export function App() {
   // Bottom drawers (Later, Scheduled, Archived; in Bots mode: Ended Bots), shared between rendering and J/K navigation.
   const drawerGroups = useMemo<{ id: string; label: string; rows: Task[]; keys?: string; more?: boolean; /** null: not known yet */ count?: number | null; thin?: boolean }[]>(
     () =>
-      botsMode
+      (botsMode
         ? [{ id: "archived-bots", label: "Ended Bots", rows: archivedBotTasks, count: archivedBotTasks.length, thin: true }] // i18n-ignore
         : [
             { id: "reminders", label: "Later", rows: byTab.reminders, keys: "G R" }, // i18n-ignore
             { id: "workflows", label: "Scheduled", rows: flowTasks, keys: "G F" }, // i18n-ignore
             { id: "archived", label: "Archived", rows: byTab.archived.filter((t) => !t.bot), keys: "G A", more: true, count: archivedChats, thin: true }, // i18n-ignore
-          ],
-    [botsMode, archivedBotTasks, byTab.reminders, byTab.archived, flowTasks, archivedChats],
+          ]
+      ).filter((g) => drawerShown(g.id, sideHidden)),
+    [botsMode, archivedBotTasks, byTab.reminders, byTab.archived, flowTasks, archivedChats, sideHidden],
   );
   // In Needs you, J/K go only to tasks that still need the person (an open task from another tab keeps a row there,
   // J/K skip it). When the open chat is inside an expanded bottom drawer, stay in that drawer instead of jumping back
@@ -4551,6 +4563,8 @@ export function App() {
     flash(tr("Opening a side chat…"));
     try {
       const r = await api.openSideChat(mainTask.id);
+      // A teammate's chat: its owner has to allow it first, so there is no side chat to open or to undo yet.
+      if ("held" in r) return flash(serverText(r.text));
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       if (!hasChat(r.task.id)) storeChat(r.task.id, []);
@@ -6949,12 +6963,13 @@ export function App() {
       else if (id === "settings") (setPalette(false), toggleSettingsFull());
       else {
         setPalette(false);
-        runCmd(id);
+        // Go › Working: without a Working tab ⌘K has no such command; open Active, as G W does (`switchTab`).
+        runCmd(id === "tab-working" && !workingTab ? "tab-input" : id);
       }
     };
     window.addEventListener("taskdesk:cmd", on);
     return () => window.removeEventListener("taskdesk:cmd", on);
-  }, [runCmd]);
+  }, [runCmd, workingTab]);
 
   // ⇧U loads a waiting new version. Capture phase: the docked browser's picture and an open (unfocused) reply box take
   // letters for themselves, but this key must work wherever the banner shows, except in a real text field.
@@ -8751,7 +8766,7 @@ export function App() {
     shortcuts: () => openSettingsFull("keybindings"),
     tour: () => setTour(true),
     report: () => void openReport({ task: task?.id ?? null }),
-    signOut: () => servers.add(),
+    signOut: () => servers.signOut?.(),
     setupOpen: openSetupTask,
     pair: () => setPairOpen(true),
     install: installMacApp,
@@ -9407,7 +9422,7 @@ export function App() {
             onShortcuts={chromeOn.shortcuts}
             onTour={chromeOn.tour}
             onReport={chromeOn.report}
-            onSignOut={servers.desktop ? chromeOn.signOut : undefined}
+            onSignOut={servers.signOut ? chromeOn.signOut : undefined}
           />
         </div>
         </div>
@@ -9788,7 +9803,7 @@ export function App() {
           }}
         />
       )}
-      {inboxOn && inboxPage && inbox && <MailCompose sources={inbox.sources} filtered={keptInboxSource()} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
+      {inboxOn && inboxPage && inbox && <MailCompose sources={inbox.sources} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
       {inboxOn && <SendingToast onOpen={openInboxThread} />}
       {palette && (
         <CommandPalette

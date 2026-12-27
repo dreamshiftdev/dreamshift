@@ -50,8 +50,9 @@ export const HOOKS = {
   },
   'merge-needs-green': {
     // The GitHub tools of a server of its own, of the GitHub plugin (mcp__plugin_github_github__…) and of the claude.ai
-    // connector (mcp__claude_ai_GitHub__…): githubTool in the hook decides.
-    events: [['PreToolUse', 'Bash|mcp__(plugin_[^_]+_|claude_ai_)?[Gg]it[Hh]ub.*__(merge_pull_request|cancel_workflow_run|actions_run_trigger)']],
+    // connector (mcp__claude_ai_GitHub__…): githubTool in the hook decides. The label-setting tools for the Bot levels (a
+    // `queue` label merges in a repository with a merge queue).
+    events: [['PreToolUse', 'Bash|mcp__(plugin_[^_]+_|claude_ai_)?[Gg]it[Hh]ub.*__(merge_pull_request|cancel_workflow_run|actions_run_trigger|issue_write|update_issue|update_pull_request)']],
     script: path.join(KIT, 'hooks', 'merge-needs-green.mjs'),
     about: 'no PR merge while its checks fail or still run, none past a merge queue, no cancelled runs, no fast watch loops (free stand-in for branch protection)',
     timeout: 30,

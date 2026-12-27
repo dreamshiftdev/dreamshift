@@ -17,6 +17,7 @@ const {
   createShare,
   deleteShare,
   devShareId,
+  endShareConnections,
   forwardHeaders,
   getShare,
   listShares,
@@ -393,6 +394,71 @@ test('proxyShare: an upstream that breaks after the header breaks the response, 
     const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}/`);
     assert.equal(res.status, 200);
     await assert.rejects(res.text());
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
+test('an open stream through a share ends when the share is deleted or its person is removed', async () => {
+  const streams: http.ServerResponse[] = [];
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: hello\n\n');
+    streams.push(res);
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const front = http.createServer((req, res) => proxyShare(req, res, getShare(req.headers['x-share'] as string)!, '/', '', { prefix: false, person: req.headers['x-person'] as string }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  // Opens a stream and waits for its first event; `ended` resolves once the stream ends, `next` with its next event.
+  const open = (share: string, person: string) =>
+    new Promise<{ ended: Promise<void>; next: () => Promise<void> }>((ready) =>
+      http.get({ host: '127.0.0.1', port: (front.address() as { port: number }).port, headers: { 'x-share': share, 'x-person': person } }, (res) => {
+        const ended = new Promise<void>((done) => res.on('close', done));
+        res.on('error', () => {});
+        res.once('data', () => ready({ ended, next: () => new Promise<void>((got) => res.once('data', () => got())) }));
+      }),
+    );
+  try {
+    // Two shares of the same port need two owners (one person's second share of a port is the same share).
+    const a = createShare({ port, label: 'A', owner: 'alice', people: ['bob'] });
+    const b = createShare({ port, label: 'B', owner: 'carol', people: ['alice', 'bob'] });
+    assert.notEqual(a.id, b.id);
+    const aliceOnA = (await open(a.id, 'alice')).ended;
+    const bobOnB = (await open(b.id, 'bob')).ended;
+    const aliceOnB = await open(b.id, 'alice');
+    assert.equal(deleteShare(a.id, 'alice', true), 'deleted');
+    await aliceOnA;
+    endShareConnections({ person: 'bob' });
+    await bobOnB;
+    // Another person on a share that stays keeps their stream: its next event still arrives.
+    const more = aliceOnB.next();
+    for (const r of streams) if (!r.destroyed) r.write('data: more\n\n');
+    await more;
+    endShareConnections({ id: b.id });
+    await aliceOnB.ended;
+  } finally {
+    front.closeAllConnections();
+    front.close();
+    upstream.closeAllConnections();
+    upstream.close();
+  }
+});
+
+test('a share answers although the service is busy for a moment while it connects', async () => {
+  const { proxyShare } = await import('./meshshare.ts');
+  const upstream = http.createServer((_req, res) => res.end('app page'));
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const share = { id: 'abcdefabcdefabcdefabcdefabcdefab', port: (upstream.address() as { port: number }).port, label: 'Dev', owner: 'alice', people: [], createdAt: 1 };
+  const front = http.createServer((req, res) => {
+    proxyShare(req, res, share, '/');
+    for (const end = performance.now() + 400; performance.now() < end; );
+  });
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}/`);
+    assert.equal(`${res.status} ${await res.text()}`, '200 app page');
   } finally {
     front.close();
     upstream.close();

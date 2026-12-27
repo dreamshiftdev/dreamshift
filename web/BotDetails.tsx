@@ -42,6 +42,7 @@ import { I } from "./icons.tsx";
 import { toggleAllJobs, toggleJob } from "./jobs.tsx";
 import { ago } from "./md.tsx";
 import { cronText, schedTitle } from "./Panel.tsx";
+import { allRunsPaused } from "./rowstatus.ts";
 import { amAdmin, firstChar, getMe, initial, isMine, isMultiplayer, myId, personColor, personName } from "./team.ts";
 import { Button, Chip, Dialog, IconButton, IconRow, Select, Skeleton, Switch } from "./ui.tsx";
 import { record, undoable } from "./undo.ts";
@@ -1374,7 +1375,7 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
   const mine = isMine(task);
   const jobs = task.workflow?.jobs ?? [];
   const onCount = jobs.filter((j) => !j.paused).length;
-  const allOn = jobs.length > 0 && onCount === jobs.length;
+  const allPaused = allRunsPaused(task);
   const workItems = task.work ?? [];
   const [draft, setDraft] = useState<{ text: string } | null>(autoAdd ? { text: "" } : null);
   const adding = draft !== null;
@@ -1429,11 +1430,11 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
         {mine && jobs.length > 0 && (
           <Button
             size="sm"
-            variant={allOn ? "outline" : "primary"}
+            variant={allPaused ? "primary" : "outline"}
             onClick={() => toggleAllJobs(task)}
           >
-            {allOn ? <I.pause /> : <I.play />}
-            {allOn ? tr("Pause all") : tr("Resume all")}
+            {allPaused ? <I.play /> : <I.pause />}
+            {allPaused ? tr("Resume all") : tr("Pause all")}
           </Button>
         )}
       </div>

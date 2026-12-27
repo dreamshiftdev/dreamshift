@@ -18,7 +18,7 @@ process.env.HOME = path.join(dir, 'home');
 process.env.TASKDESK_KIT_HOME = path.join(dir, 'kit');
 process.env.TASKDESK_KIT_SECRETS = 'file';
 
-const { commandOf, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, splitMail, toEmail, withRest, isAddress } = await import('./email.ts');
+const { commandOf, freshMail, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, splitMail, toEmail, withRest, isAddress } = await import('./email.ts');
 
 const headers = (h: Record<string, string>) => ({ headers: new Map(Object.entries(h)) }) as never;
 
@@ -117,6 +117,22 @@ test('a forged Authentication-Results header in a parsed mail does not confirm t
   assert.equal(results.length, 2);
   assert.match(results[0], /dmarc=fail/);
   assert.equal(senderVerified(results, 'ada@example.com', ['google.com']), false);
+});
+
+test('only a mail written to the agent now counts: its address in To or Cc, a recent Date, a new Message-ID', async () => {
+  const now = Date.parse('2026-06-10T12:00:00Z');
+  const mail = (h: string) => simpleParser(`From: Ada <ada@example.com>\r\n${h}\r\nSubject: Hi\r\n\r\nYes, go ahead.`);
+  const recent = 'Date: Wed, 10 Jun 2026 11:00:00 +0000\r\nMessage-ID: <m1@example.com>';
+  assert.equal(freshMail(await mail(`To: Agent <Agent@Example.com>\r\n${recent}`), 'agent@example.com', [], now), true);
+  assert.equal(freshMail(await mail(`To: bob@example.com\r\nCc: agent+dreamshift@example.com\r\n${recent}`), 'agent@example.com', [], now), true);
+  // Sent to someone else and delivered here again.
+  assert.equal(freshMail(await mail(`To: bob@example.com\r\n${recent}`), 'agent@example.com', [], now), false);
+  // Months old, or without a date.
+  assert.equal(freshMail(await mail('To: agent@example.com\r\nDate: Mon, 02 Feb 2026 09:00:00 +0000\r\nMessage-ID: <m2@example.com>'), 'agent@example.com', [], now), false);
+  assert.equal(freshMail(await mail('To: agent@example.com\r\nMessage-ID: <m3@example.com>'), 'agent@example.com', [], now), false);
+  // The same mail a second time.
+  assert.equal(freshMail(await mail(`To: agent@example.com\r\n${recent}`), 'agent@example.com', ['<m1@example.com>'], now), false);
+  assert.equal(freshMail(await mail(`To: agent@example.com\r\n${recent}`), null, [], now), false);
 });
 
 test('mail servers on internal networks are refused', () => {

@@ -622,7 +622,8 @@ const normBlock = b => b.replace(/\s+/g, ' ').trim()
 /**
  * The person's CLAUDE.md on the server after an import (pure). Never replaces what is there: an empty or missing file
  * gets the computer's rules (the kit's profile imports pointed at the server's kit) plus the server addendum; a file
- * with rules keeps them and gets only the computer's paragraphs it does not have yet, under one marked heading.
+ * with rules keeps them and gets only the computer's paragraphs it does not have yet, under one marked heading, each
+ * with the heading of its section (also one the server has already: else it would read as part of the section before).
  * → { text, added: paragraphs added, changed }
  */
 export function mergeClaudeMd(server, computer, { from = 'your computer', date = '', addendum = SERVER_ADDENDUM } = {}) {
@@ -631,10 +632,26 @@ export function mergeClaudeMd(server, computer, { from = 'your computer', date =
   if (!incoming.length) return { text: server ?? '', added: 0, changed: false }
   if (!have) return { text: `${incoming.join('\n\n')}\n\n${addendum}`.replace(/\s*$/, '\n'), added: incoming.length, changed: true }
   const known = new Set(blocksOf(have).map(normBlock))
-  const fresh = incoming.filter(b => !known.has(normBlock(b)))
-  if (!fresh.length) return { text: server, added: 0, changed: false }
+  const fresh = []
+  let added = 0
+  let section = null // the heading above, when the server has it and it is not in `fresh` yet
+  let code = false // a "# comment" in a code block is no heading
+  for (const b of incoming) {
+    const isNew = !known.has(normBlock(b))
+    if (!code && /^#{1,6}\s/.test(b)) section = isNew ? null : b.split('\n')[0]
+    else if (isNew && section) {
+      fresh.push(section)
+      section = null
+    }
+    if (isNew) {
+      fresh.push(b)
+      added++
+    }
+    if ((b.match(/^\s*(```|~~~)/gm) ?? []).length % 2) code = !code
+  }
+  if (!added) return { text: server, added: 0, changed: false }
   const head = `## From ${from}${date ? ` (imported ${date})` : ''}`
-  return { text: `${have}\n\n${head}\n\n${fresh.join('\n\n')}\n`, added: fresh.length, changed: true }
+  return { text: `${have}\n\n${head}\n\n${fresh.join('\n\n')}\n`, added, changed: true }
 }
 
 /**

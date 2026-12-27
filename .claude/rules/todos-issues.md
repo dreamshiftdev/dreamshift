@@ -36,7 +36,7 @@ Esc in the new-group and "+ tag" fields cancels only that field: it carries `dat
 
 Linear reimport: prioritize the selected teams before capping the missing-ID lookups, or other teams can fill the 1,000-ID budget and leave the selected team's closures forever open. Use the last team key from Linear (the original issue URL for older imports), not Dreamshift's editable group or key. Spare capacity can still find issues that moved; the provider's team filter and the response check decide what may change. Tests in `server/issueimport.test.ts`.
 
-GitHub import: GitHub ignores case in owner and repository names. Compare owner/repo#number without regard to case both when matching a to-do (`extKey` in `server/issues.ts`) and when checking for closures (`missingGithubIssues` in `server/issueimport.ts`). Keep the spelling stored on the to-do. Tests in `server/issueimport.test.ts`.
+GitHub import: GitHub ignores case in owner and repository names. Compare owner/repo#number without regard to case both when matching a to-do (`extKey` in `server/issues.ts`) and when checking for closures (`missingGithubIssues` in `server/issueimport.ts`). Keep the spelling stored on the to-do. When choosing imported keys, reserve existing to-do keys and aliases so a new import cannot take over an older reference. Tests in `server/issueimport.test.ts`.
 
 CSV import, slash dates: only valid calendar dates count when `dayFirstDates` infers the order for each due or created column. An impossible date like 31/13/2026 must not change how other rows are read. Mixed or ambiguous columns still default to month first. Test in `server/issueimport.test.ts`.
 

@@ -215,3 +215,28 @@ test('bug-report offer cards close on report_done, on a direct person reply, and
   assert.equal(card(t3.id, stale.id).answered, true);
   assert.equal(card(t3.id, stale.id).closed, 'No longer needed.');
 });
+
+test('POST /api/care/failures/:id with fixed: true closes open bug-report offer cards on that task', async () => {
+  const br = await import('./bugreport.ts');
+  const care = await import('./care.ts');
+  const { callApi } = await import('./tools.ts');
+
+  const t = newTask();
+  assert.equal(br.offerReport(t.id, 'error', 'NOT_FOUND (code 404): Requested entity was not found.').ok, true);
+  const bug = store.getEvents(t.id).find((e): e is Ask => e.kind === 'ask' && e.proposal?.kind === 'bug')!;
+  const rep = (bug.proposal as { report: string }).report;
+  const f = care.withCare(null, (file) => care.addFailure(file, { kind: 'turn-error', task: t.id, title: 'Bot', text: 'NOT_FOUND (code 404): Requested entity was not found.' }));
+  const agent = { person: null, actor: { kind: 'agent' as const, taskId: t.id, person: null as unknown as string } };
+
+  const r1 = (await callApi(agent as never, 'POST' as never, `/api/care/failures/${f.id}`, { cause: 'outside', note: 'Checking', fixed: false })) as { status: number };
+  assert.equal(r1.status, 200);
+  assert.equal(card(t.id, bug.id).answered, undefined, 'unfixed failure keeps the offer open');
+  assert.equal(br.getStored(rep)?.status, 'offered');
+
+  const r2 = (await callApi(agent as never, 'POST' as never, `/api/care/failures/${f.id}`, { cause: 'outside', note: 'Reran cleanly', fixed: true })) as { status: number };
+  assert.equal(r2.status, 200);
+  assert.equal(card(t.id, bug.id).answered, true);
+  assert.equal(card(t.id, bug.id).closed, 'No longer needed.');
+  assert.equal(br.getStored(rep)?.status, 'declined');
+  assert.equal(store.hasOpenCard(t.id), false);
+});

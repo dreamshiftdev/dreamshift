@@ -413,7 +413,7 @@ class MainActivity : ComponentActivity() {
                     onPhoneKey = { id, n -> onPhone(id, n).also { if (it) KeyHints.used(this@MainActivity, id) } }
                     onDispose { onPhoneKey = null }
                 }
-                var newTaskRepeat by remember { mutableStateOf(false) }
+                var newTaskRepeat by rememberSaveable { mutableStateOf(false) }
                 // The task list; with a `pick` it is "Share to…" (a row or Bot takes the share, New task on top).
                 val taskListFor: @Composable (dev.taskdesk.mobile.ui.ListPick?) -> Unit = { pick ->
                     TaskListRoute(
@@ -628,7 +628,7 @@ class MainActivity : ComponentActivity() {
                             // Environments, with the network blocks (the old pages Network and "server", Updates and system, open it too).
                             else if (sub == "devices" || sub == "network" || sub == "server") dev.taskdesk.mobile.ui.DevicesScreen(
                                 Api(pairing!!), pairing!!, me, windowsOnly = store.vault.computerPlatform == "windows",
-                                offline = offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
+                                offline = offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.signOut() },
                                 servers = dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }),
                                 onRemove = { store.removeServer(it) },
                             ) { subpage.value = null }

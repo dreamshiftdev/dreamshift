@@ -55,6 +55,34 @@ test('Esc in a new group or tag field reaches the field, with the To-dos page\'s
   assert.deepEqual(press({}), ['stop', 'blur'], 'any other field: the page leaves it');
 });
 
+test('Enter on a calendar link does not open the selected Inbox conversation', () => {
+  const src = readFileSync(new URL('./InboxPage.tsx', import.meta.url), 'utf8');
+  const start = src.search(/const on = \(e: KeyboardEvent\) => \{\s+if \(inOverlay\(e\)\)/);
+  const code = src.slice(start, src.indexOf('window.addEventListener("keydown", on, true)', start));
+  const opened: string[] = [];
+  const cur = { id: 'thread' };
+  const scope = { inOverlay, typing: isTyping, calShown: true, searching: false, view: 'inbox', cur, live: [cur], props: { onOpen: (id: string) => opened.push(id) } };
+  const on = new Function(...Object.keys(scope), `${stripTypeScriptTypes(code)}; return on;`)(...Object.values(scope));
+  const calendar = new El('ASIDE', body, 'ib-cal');
+  const link = new El('A', calendar, '', { href: 'https://example.com/calendar' });
+  const closest = link.closest.bind(link);
+  link.closest = (selectors) => selectors.split(',').some((selector) => {
+    const [ancestor, control] = selector.trim().split(' ');
+    return control === 'a[href]' && calendar.matches(ancestor);
+  }) ? link : closest(selectors);
+  const press = (target: El, shiftKey = false) => {
+    let prevented = false;
+    doc.activeElement = target;
+    on({ key: 'Enter', shiftKey, target, preventDefault: () => { prevented = true; }, stopPropagation: () => {} });
+    doc.activeElement = null;
+    return prevented;
+  };
+  assert.deepEqual([press(link), press(link, true)], [false, false], 'Enter and Shift+Enter leave the link to the browser');
+  assert.deepEqual(opened, []);
+  assert.equal(press(body), true, 'Enter in the Inbox still opens the selected conversation');
+  assert.deepEqual(opened, ['thread']);
+});
+
 test('text fields, selects, editable text and the terminal are fields', () => {
   for (const el of [new El('INPUT', body), new El('TEXTAREA', body), new El('SELECT', body), new El('DIV', body, '', { contenteditable: 'true' }), new El('SPAN', new El('DIV', body, 'term'))])
     assert.equal(inField(el as unknown as Element), true, el.tagName);

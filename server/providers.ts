@@ -16,7 +16,7 @@ import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_pro
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
 import { getSettings } from './settings.ts';
-import { cleanEnv } from './env.ts';
+import { cleanEnv, codexTelemetryArgs } from './env.ts';
 import { STATUS_OUT_CAP, capOutput } from './capout.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
@@ -130,8 +130,12 @@ type KindInfo = {
   fixedUrl?: boolean;
 };
 
+/** Claude ids the picker no longer lists but a saved task, favourite or API call may still name: the explicit 5.6 picks
+ *  from before Claude Code 2.1.354 made them the `opus` and `sonnet` aliases. They still run on Claude as they are. */
+export const CLAUDE_PINNED = ['claude-opus-5-6', 'claude-sonnet-5-6'];
+
 export const KINDS: Record<Kind, KindInfo> = {
-  claude: { label: 'Claude', engine: 'claude', fixedUrl: true, models: ['opus', 'sonnet', 'claude-opus-5-6', 'claude-sonnet-5-6', 'haiku', 'claude-fable-5-2'], hint: 'Claude Code agent: sign in with your Claude plan (Pro or Max).' },
+  claude: { label: 'Claude', engine: 'claude', fixedUrl: true, models: ['opus', 'sonnet', 'haiku', 'claude-fable-5-2'], hint: 'Claude Code agent: sign in with your Claude plan (Pro or Max).' },
   openrouter: {
     label: 'OpenRouter',
     engine: 'claude',
@@ -242,7 +246,7 @@ export const engineOf = (p: Provider): Engine => (ownLoop(p) ? 'loop' : KINDS[p.
 /** A model-only task starts on the one provider that offers the model. Ambiguous ids keep the default; an unlisted "vendor/model" id goes to OpenRouter. */
 export function inferProvider(model: unknown, fallback: string, providers: Provider[] = listProviders()): string {
   if (typeof model !== 'string' || !model.trim()) return fallback;
-  const matches = providers.filter((p) => p.models.includes(model.trim()));
+  const matches = providers.filter((p) => p.models.includes(model.trim()) || (p.kind === 'claude' && CLAUDE_PINNED.includes(model.trim())));
   if (matches.length === 1) return matches[0].id;
   // OpenRouter ids are "vendor/model" and any id works there, listed or not: a "vendor/model" id no provider lists goes to the one OpenRouter provider.
   const routers = providers.filter((p) => p.kind === 'openrouter');
@@ -313,7 +317,8 @@ export const needsKey = (p: Provider) => p.kind !== 'claude' && (!KINDS[p.kind].
 function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined, keyless = false): { baseUrl: string; key: string } {
   const info = KINDS[kind];
   let url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
-  if (kind === 'anthropic') url = withoutV1(url);
+  // Ollama's and LM Studio's OpenAI examples end in /v1; the status, model list and Claude Code add their own path.
+  if (kind === 'anthropic' || kind === 'ollama' || kind === 'lmstudio') url = withoutV1(url);
   let name = keyless ? '' : (key ?? '').trim();
   if (name && !KEY_NAME.test(name)) throw new Error('The key name has only A-Z, 0-9 and _ (e.g. OPENROUTER_API_KEY).');
   // AGENT_… is the agents' own namespace (loginmethods.ts agentStoreKey): no other provider reads or writes a key there.
@@ -972,7 +977,7 @@ function codexRequests(bin: string, person: string | null | undefined, methods: 
     let buf = '';
     let child: ChildProcess;
     try {
-      child = codexSpawn(bin, ['app-server', '--listen', 'stdio://'], person, account);
+      child = codexSpawn(bin, ['app-server', ...codexTelemetryArgs(), '--listen', 'stdio://'], person, account);
     } catch {
       return resolve(results);
     }
@@ -1520,15 +1525,6 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
   return { apiKeyHelper: `echo ${p.kind}` };
 }
 
-/** A model the Claude login cannot run (#1600): an Ollama or LM Studio "name:tag", an OpenRouter "vendor/model", or a
- *  model another provider lists. Never the default (empty), an id with "claude" in it or one of Claude's own names.
- *  Claude Code would only start to refuse it. */
-export function claudeCannotRun(model: string | undefined, providers: Provider[] = listProviders()): boolean {
-  const m = model?.trim();
-  if (!m || /claude/i.test(m) || KINDS.claude.models.includes(m)) return false;
-  return m.includes(':') || m.includes('/') || providers.some((p) => p.kind !== 'claude' && p.models.includes(m));
-}
-
 /** The model Claude Code refused, from its error: older versions exit with "[claude-code:unrecognized_model]
  *  {"model":"gemma4:e4b",…}" on stderr, newer ones end the turn with "There's an issue with the selected model
  *  (gemma4:e4b). It may not exist or you may not have access to it." '' when it names none; null for other errors. */
@@ -1544,7 +1540,7 @@ export function refusedModel(error: string | null | undefined): string | null {
 export function dropModelNotice(error: string): string {
   const rest = error.replace(/\[claude-code:unrecognized_model\] (\{[^\n]*\})\s*/g, (line, json: string) => {
     const model = json.match(/"model"\s*:\s*"([^"\\\n]+)"/)?.[1];
-    return model && KINDS.claude.models.includes(model) ? '' : line;
+    return model && (KINDS.claude.models.includes(model) || CLAUDE_PINNED.includes(model)) ? '' : line;
   });
   return rest === error ? error : rest.replace(/\. stderr:\s*$/, '').trim();
 }
@@ -1647,7 +1643,7 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
 }
 
 const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
-const LABELS: Record<string, string> = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', 'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-5-6': 'Sonnet 5.6', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
+const LABELS: Record<string, string> = { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', 'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-5-6': 'Sonnet 5.6', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
 
 /** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models).
  *  An ACP agent's are what `person`'s own sessions reported (acpprobe.ts keeps them per person). */
@@ -1819,6 +1815,29 @@ export async function allModels(person?: string | null): Promise<Model[]> {
   const lists = await Promise.all(shownProviders().map((p) => providerModels(p, person)));
   return lists.flat();
 }
+
+/** Training on the person's chats: an account setting at the provider that Dreamshift cannot switch (except OpenRouter in
+ *  Dreamshift's own agent loop, loopTarget in runner.ts). Each text and page is from the provider's own documentation
+ *  (checked 2026-12-26); the wizard shows it on the sign-in step of every app. Local servers keep everything on the computer. */
+export type Training = { note: string; url: string };
+export const KIND_TRAINING: Partial<Record<Kind, Training>> = {
+  claude: {
+    note: 'Claude trains on your chats only if you allowed it. Check “Model Improvement” in your Claude privacy settings.',
+    url: 'https://claude.ai/settings/data-privacy-controls',
+  },
+  codex: {
+    note: 'Personal ChatGPT plans train on your chats unless you turn off “Improve the model for everyone” in ChatGPT › Settings › Data controls. An OpenAI API key is never used for training.',
+    url: 'https://help.openai.com/en/articles/7730893-data-controls-faq',
+  },
+  antigravity: {
+    note: 'Turn off data collection in the Settings panel of Antigravity.',
+    url: 'https://antigravity.google/docs/faq',
+  },
+  openrouter: {
+    note: 'Dreamshift’s own agent loop only uses providers that do not collect your data. For Claude Code on OpenRouter, turn off training in your OpenRouter privacy settings.',
+    url: 'https://openrouter.ai/settings/privacy',
+  },
+};
 
 /** The docs of each kind (the wizard's "Open docs"); an ACP agent has its own (acpagents.ts `docs`). */
 const KIND_DOCS: Partial<Record<Kind, string>> = {
@@ -2191,7 +2210,7 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
   }
 }
 
-/** A model's name alone: "Opus 5.5", "Kimi K3.1 Pro" (OpenRouter's own name, modelnames.ts), else the id's short form. */
+/** A model's name alone: "Opus 5.6", "Kimi K3.1 Pro" (OpenRouter's own name, modelnames.ts), else the id's short form. */
 export const modelName = (model: string) => LABELS[model] ?? displayName(model) ?? (model ? short(model) : 'Default model');
 export const label = (p: Provider, model: string) => `${modelName(model)}${p.kind === 'claude' ? '' : ` · ${p.name}`}`;
 
@@ -2209,6 +2228,8 @@ export type CatalogEntry = {
   short?: string;
   vendor?: string;
   docs?: string;
+  /** Whether the provider trains on the person's chats and where they turn it off (KIND_TRAINING). */
+  training?: Training;
   /** An agent that is on this machine or that Dreamshift can install (a pinned version with its release day); the
    *  welcome tour lists only these. */
   installable?: boolean;
@@ -2263,6 +2284,7 @@ export function providerCatalog(): CatalogEntry[] {
       hint: info.hint,
       short: kind === 'ollama' || kind === 'lmstudio' ? localShort(server) : KIND_SHORT[kind],
       ...(KIND_DOCS[kind] ? { docs: KIND_DOCS[kind] } : {}),
+      ...(KIND_TRAINING[kind] ? { training: KIND_TRAINING[kind] } : {}),
       ...(installed !== undefined ? { installed } : {}),
       ...(installed === false && server && script ? { install: `sudo ${DEPLOY}/scripts/${script}` } : {}),
       // Both Codex (CODEX_HOME) and Antigravity (per-account HOME/GEMINI_HOME + forced file token storage) support multiple accounts everywhere.

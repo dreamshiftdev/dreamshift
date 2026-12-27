@@ -17,7 +17,9 @@ import { placeGhToken } from './accounts.ts';
 import { hubName, isServer } from './mode.ts';
 import { currentPerson, personDir } from './settings.ts';
 import { serverLabel } from './servername.ts';
-import { writeUnique } from './routes/media.ts';
+import { uploadMayGo, writeUnique } from './routes/media.ts';
+import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
+import { taskVoiceFiles } from './voice.ts';
 import { clip } from '../web/imagerefs.ts';
 
 export type Place = {
@@ -152,7 +154,7 @@ export const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const SSH_OPTS = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 
 /** Runs a shell command on the place. `input` goes to its stdin (secrets: never in the command line). */
-export function sshRun(p: Place, script: string, timeoutMs = 20_000, input?: string): Promise<{ code: number; out: string; err: string }> {
+export function sshRun(p: Place, script: string, timeoutMs = 20_000, input?: string | Buffer): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) => {
     const child = spawn('ssh', [...SSH_OPTS, p.ssh!, script], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
@@ -499,6 +501,28 @@ export async function fetchFiles(p: Place, files: string[], taskId: string, pers
         }),
     ),
   );
+}
+
+/**
+ * Files dropped into a message for a chat on the place: each one the message names is copied to the place's
+ * ~/tmp/taskdesk-uploads and the message points there, as sendUploadsToMac does for the person's computer. A file that
+ * cannot be copied keeps its path (the agent then says it cannot read it).
+ */
+export async function sendUploads(p: Place, taskId: string, message: string, writers: readonly (string | null | undefined)[]): Promise<string> {
+  const root = path.join(DATA_DIR, 'uploads') + path.sep;
+  const isFile = (f: string) => path.resolve(f).startsWith(root) && !!fs.statSync(f, { throwIfNoEntry: false })?.isFile() && uploadMayGo(f, writers);
+  let out = message;
+  for (const from of [...uploadPaths(message, root, isFile), ...taskVoiceFiles(message, taskId)]) {
+    try {
+      const to = path.posix.join(await remoteHome(p), 'tmp', 'taskdesk-uploads', uploadCopyName(path.resolve(from)));
+      const r = await sshRun(p, `umask 077; mkdir -p ${sq(path.posix.dirname(to))} && : > ${sq(to)} && chmod 600 ${sq(to)} && cat > ${sq(to)}`, 120_000, await fs.promises.readFile(from));
+      if (r.code !== 0) throw new Error(r.err.trim().slice(0, 200) || `exit ${r.code}`);
+      out = out.split(from).join(to);
+    } catch (e) {
+      console.error(`[${taskId}@${p.id}] could not copy an upload to ${p.name}: ${(e as Error).message}`);
+    }
+  }
+  return out;
 }
 
 // ---- The same setup as this Mac ----

@@ -284,8 +284,9 @@ export function webhookEvent(headers: http.IncomingHttpHeaders): WebhookEvent | 
   return null;
 }
 
-// Where a sender's payload names what happened: a pull request, an issue, a failed run, a Sentry issue, a Linear issue.
-const SUBJECTS = ['pull_request.title', 'issue.title', 'workflow_run.name', 'check_run.name', 'release.name', 'data.issue.title', 'data.event.title', 'data.title'];
+// Where a sender's payload names what happened: a pull request, an issue, a failed run, a Sentry issue, error or metric
+// alert (the rule's name first: `description_title` repeats the action, "Critical: …"), a Linear issue.
+const SUBJECTS = ['pull_request.title', 'issue.title', 'workflow_run.name', 'check_run.name', 'release.name', 'data.issue.title', 'data.event.title', 'data.error.title', 'data.metric_alert.alert_rule.name', 'data.description_title', 'data.title'];
 
 function pick(obj: Record<string, unknown>, dotted: string): unknown {
   return dotted.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), obj);
@@ -303,6 +304,10 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
   // dropping the rest of `api.github.com`. An account's page is left out too: every delivery names who sent it, so
   // that link would send it into any task that once printed it (taskForLinks).
   const subjectLinks: string[] = [];
+  // Sentry puts what the site's own client sent (`contexts`, `request`) inside `data.event`: only a link directly on
+  // `data` or on the object one level below it (`data.event`, `data.issue`) names the alert.
+  const data = (obj.data ?? {}) as Record<string, unknown>;
+  const own = ev.sender === 'Sentry' ? [data, ...Object.values(data)] : null;
   const linkField = (k: string) => k === 'html_url' || k === 'web_url' || (k === 'url' && ev.sender === 'Linear');
   let text = JSON.stringify(
     obj,
@@ -314,7 +319,7 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
       }
       if (typeof v === 'string' && v.startsWith('https://api.github.com/')) return undefined;
       if (k === 'html_url' && typeof this.login === 'string') return undefined;
-      if (typeof v === 'string' && linkField(k)) subjectLinks.push(v);
+      if (typeof v === 'string' && linkField(k) && (!own || own.includes(this))) subjectLinks.push(v);
       return v;
     },
     1,

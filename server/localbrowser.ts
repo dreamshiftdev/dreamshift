@@ -497,8 +497,8 @@ export function markdownPage(name: string, md: string, shim: string): string {
 const MEDIA_KIND: Record<string, 'video' | 'audio'> = { '.mp4': 'video', '.webm': 'video', '.mov': 'video', '.mp3': 'audio', '.wav': 'audio', '.ogg': 'audio', '.m4a': 'audio' };
 
 /** A video or sound file in a player: controls, no autoplay; the file itself comes from `?raw=1`. */
-export function mediaPage(name: string, kind: 'video' | 'audio', shim: string): string {
-  const src = `${encodeURIComponent(name)}?raw=1`;
+export function mediaPage(name: string, kind: 'video' | 'audio', shim: string, alone = false): string {
+  const src = alone ? '?raw=1' : `${encodeURIComponent(name)}?raw=1`;
   const player = kind === 'video' ? `<video controls playsinline preload="metadata" src="${esc(src)}" style="max-width:100%;max-height:80vh"></video>` : `<audio controls preload="metadata" src="${esc(src)}" style="width:100%"></audio>`;
   return page(name, `<h1>${esc(name)}</h1>${player}`, shim);
 }
@@ -648,7 +648,7 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   const media = MEDIA_KIND[ext];
   if (media && url.searchParams.get('raw') !== '1' && (!dest || dest === 'iframe' || dest === 'document')) {
     fs.closeSync(r.fd);
-    return send('text/html', mediaPage(path.basename(r.file), media, shim));
+    return send('text/html', mediaPage(path.basename(r.file), media, shim, !r.rel));
   }
   // Code and text as a readable page when opened as a page; ?raw=1 and a page's own fetch get the file itself.
   if (url.searchParams.get('raw') !== '1' && (MARKDOWN.has(ext) || TEXT.has(ext)) && r.size <= MAX_RENDER && (!dest || dest === 'iframe' || dest === 'document')) {

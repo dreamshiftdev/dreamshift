@@ -137,6 +137,9 @@ export type Task = {
   /** Multiplayer: who handed this task over to its owner, and its folder then. Its next turn starts a new session as
    *  the new owner's user, with the conversation so far (runner.ts); then it is cleared. */
   ownerFrom?: { person: string; cwd: string } | null;
+  /** Multiplayer: who owned it before a handover, each until when (handover.ts, the last 20): what their agent wrote
+   *  then stays theirs (routes/media.ts), never the new owner's. */
+  pastOwners?: { person: string; until: number }[];
   /** Claude Code could not resume the session: the next turn starts a new one with a handover (runner.ts). */
   lostSession?: boolean | null;
   /** A session the person ran outside Dreamshift and brought in (sessionimport.ts): its engine, its id there and the
@@ -1658,7 +1661,10 @@ function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>) {
   }
 }
 
-function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, text: string, checkCards: boolean, owner: string | undefined): RecoveryScan {
+function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, text: string, checkCards: boolean, owner: string | undefined, stale = false): RecoveryScan {
+  // The chat changed while the text was read or scanned (the async scan yields): the text misses those events, so it
+  // must not become the loaded list (a later compaction would write the file again without them). Read it again.
+  if (stale && !events.has(taskId)) storedEvents(taskId);
   const rows = [...seen.values()];
   const asks: ChatEvent[] = [];
   for (const ev of rows) {
@@ -1719,6 +1725,8 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
     syncAsking(taskId);
     return recoveryFromRows(loaded, checkCards, owner);
   }
+  // Events added or patched from here on are not certain to be in the text read below.
+  const rev = eventsRev(taskId);
   let text: string;
   try {
     text = await readEventsTextAsync(taskId);
@@ -1748,7 +1756,7 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
   }
   const taskAfter = getTask(taskId);
   if (!taskAfter || taskAfter.status === 'archived') return { undecided: [], pendingVoice: [] };
-  return finalizeRecoveryScan(taskId, seen, text, checkCards, owner);
+  return finalizeRecoveryScan(taskId, seen, text, checkCards, owner, eventsRev(taskId) !== rev);
 }
 
 const isStepInput = (e: { kind: string }) => e.kind === 'orchestrator' || e.kind === 'command' || e.kind === 'compact';

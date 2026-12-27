@@ -56,7 +56,7 @@ export function formatGoalValue(value: number, unit: string, short = false): str
   }
   if (!unit) return text;
   if (short) return text;
-  if (value === 1 && /^(runs|jobs|tests|builds|metrics)$/.test(unit)) return `${text} ${unit.slice(0, -1)}`;
+  if (Math.abs(rounded) === 1 && /^(runs|jobs|tests|builds|metrics)$/.test(unit)) return `${text} ${unit.slice(0, -1)}`;
   return `${text} ${unit}`;
 }
 

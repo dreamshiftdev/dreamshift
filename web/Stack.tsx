@@ -411,8 +411,11 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
       }
       // Genuine error or agent updated card (`changed`): the typed note goes back into the reply box, nothing is lost.
       setAt(pickedCard.id);
+      // Returning to the failed pick is a retry, not a fresh card. A newer revision still resets the checklist.
+      lastShown.current = pickedCard.id;
+      lastRev.current = pickedCard.rev;
       restoreTargetDraft(task.id, note);
-      if (pickedLeftOut.length) setLeftOut(pickedLeftOut);
+      setLeftOut(pickedLeftOut);
       setError((e as Error).message);
     } finally {
       setCardInFlight(pickedCard.id, false);

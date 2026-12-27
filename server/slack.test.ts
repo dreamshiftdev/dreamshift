@@ -378,6 +378,14 @@ test('mrkdwn: bold inside a heading is not doubled', () => {
   assert.equal(sl.toSlack('## Plan'), '*Plan*');
 });
 
+test('mrkdwn: links and bare URLs inside headings stay whole without stray control bytes', () => {
+  assert.equal(sl.toSlack('## Docs: https://example.com'), '*Docs: https://example.com*');
+  assert.equal(sl.toSlack('## See https://example.com/pkg/__init__.py'), '*See https://example.com/pkg/__init__.py*');
+  assert.equal(sl.toSlack('## See [module](https://example.com/pkg/__init__.py)'), '*See <https://example.com/pkg/__init__.py|module>*');
+  assert.equal(sl.toSlack('## <https://example.com/pkg/__init__.py>'), '*https://example.com/pkg/__init__.py*');
+  assert.equal(sl.toSlack('## **[Docs](https://example.com)**'), '*<https://example.com|Docs>*');
+});
+
 test('mrkdwn: a message carrying one of the marks of the conversion keeps its own text', () => {
   assert.equal(sl.toSlack('\u00000\u0000 and `secret`'), '0 and `secret`');
   assert.equal(sl.toSlack('x\u00009\u0000y'), 'x9y');

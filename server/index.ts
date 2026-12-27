@@ -29,6 +29,7 @@ import { MAC_PLACE } from './macplace.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
+import { systemdFd } from '../kit/lib/loopowner.mjs';
 import { serverMcp, startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import { assetEncodings } from './assetencoding.ts';
@@ -67,7 +68,7 @@ import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } 
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
-import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, sendShareNotFound, shareOriginUrl } from './meshshare.ts';
+import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, endShareConnections, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, sendShareNotFound, shareOriginUrl } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
@@ -133,7 +134,7 @@ import { watchDevServers } from './devservers.ts';
 import * as webhookRoutes from './routes/webhooks.ts';
 import * as approvalRoutes from './routes/approvals.ts';
 import { WEBHOOK_PREFIX } from './webhooks.ts';
-import { flushUsage } from './usagelog.ts';
+import { flushUsage, forgetDeletedChats } from './usagelog.ts';
 import { startPrices } from './prices.ts';
 import { startPlanPrices } from './fees.ts';
 import { startTodoReminders } from './todos.ts';
@@ -325,7 +326,7 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Forbidden');
       return;
     }
-    proxyShare(req, res, share, url.pathname, url.search, { prefix: false, multi: isMultiplayer() });
+    proxyShare(req, res, share, url.pathname, url.search, { prefix: false, multi: isMultiplayer(), person: ctx.person });
     return;
   }
   if (url.pathname.startsWith(MAIL_IMG)) {
@@ -387,7 +388,7 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(302, { location: `${isolated}${parsed.rest}${url.search}`, 'cache-control': 'no-store' }).end();
       return;
     }
-    proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer() });
+    proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer(), person: ctx.person });
     return;
   }
   if (isLocalBrowserPath(url.pathname)) {
@@ -428,7 +429,7 @@ const onRequest: http.RequestListener = (req, res) => {
   // app's proxy reaches only this port. Bearer key, no x-taskdesk header (Claude Code calls it); the Host check stops
   // DNS rebinding, and only the caller's own gateway.
   if (url.pathname.startsWith('/gateway/') && isServer()) {
-    handleGateway(req, res, url, ctx.person, { allowed: allowedHost, multi: isMultiplayer(), portOf: (id) => getPerson(id)?.gateway?.port, singlePort: singleGatewayPort() });
+    handleGateway(req, res, url, ctx.person, { allowed: allowedHost, multi: isMultiplayer(), portOf: (id) => getPerson(id)?.gateway?.port, userOf: (id) => getPerson(id)?.linuxUser, singlePort: singleGatewayPort() });
     return;
   }
   if (url.pathname.startsWith('/api/')) {
@@ -568,6 +569,8 @@ onPersonRemoved((id) => {
   // would leave them open.
   for (const s of personSockets.get(id) ?? []) s.destroy();
   personSockets.delete(id);
+  // Their open streams through shared app links (a plain HTTP response, not an upgrade) end as well.
+  endShareConnections({ person: id });
   killPersonTerminals(id);
   dropInvited(id);
 });
@@ -644,6 +647,7 @@ function liveVisible(ctx: Ctx, msg: unknown): boolean {
   const privateTo = ownerOnlyTask(hidden) ? (hidden?.owner ?? null) : undefined;
   return visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo);
 }
+forgetDeletedChats();
 onChange((msg) => {
   if (!clients.size) return;
   const live = liveTask(msg);
@@ -713,7 +717,7 @@ function upgradeAs(ctx: Ctx, req: http.IncomingMessage, socket: import('node:str
       socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
       return;
     }
-    proxyShareUpgrade(req, socket, head, share, { multi: isMultiplayer() });
+    proxyShareUpgrade(req, socket, head, share, { multi: isMultiplayer(), person: ctx.person });
     return;
   }
   const origin = req.headers.origin ?? '';
@@ -845,8 +849,11 @@ server.once('error', (e: NodeJS.ErrnoException) => {
   console.error(`Port ${PORT} is in use (another Dreamshift running?). Set TASKDESK_PORT to another port.`);
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Dreamshift on http://127.0.0.1:${PORT}`);
+// A server's systemd socket (deploy/taskdesk.socket) holds the port while the service restarts, so no other Linux user
+// can take it and collect the keys the kits send (kit/lib/loopowner.mjs); without one (a computer, a test instance) as before.
+const sdFd = systemdFd();
+const onListening = () => {
+  console.log(`Dreamshift on http://127.0.0.1:${PORT}${sdFd === null ? '' : ' (systemd socket)'}`);
   // What 1Password's op left behind in an earlier run of the service (op daemon, dbus-daemon; issue #249).
   if (isServer() && !DEMO) {
     const n = endOpStrays();
@@ -951,7 +958,9 @@ server.listen(PORT, '127.0.0.1', () => {
     planBrowsers(false);
     console.error(`[browser] ${(e as Error).message}`);
   });
-});
+};
+if (sdFd === null) server.listen(PORT, '127.0.0.1', onListening);
+else server.listen({ fd: sdFd }, onListening);
 
 // Server mode: a stop or restart of the service (deploy, `systemctl restart`) lets go of each session that runs behind
 // the relay (deploy/taskdesk-relay.mjs): Claude Code, Codex and Antigravity go on in their units and recover() attaches

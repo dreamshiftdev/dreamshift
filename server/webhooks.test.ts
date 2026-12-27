@@ -198,6 +198,10 @@ describe('payload parsing & untrusted framing', () => {
 
     const sentry = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { issue: { title: 'TypeError: x is undefined' } } }), 'application/json', { sender: 'Sentry', event: 'issue' });
     assert.equal(sentry.ok && sentry.payload.title, 'Sentry issue created: TypeError: x is undefined');
+    const sentryMetric = webhooks.parseWebhookPayload(JSON.stringify({ action: 'critical', data: { metric_alert: { alert_rule: { name: 'Too many errors' } }, description_title: 'Critical: Too many errors' } }), 'application/json', { sender: 'Sentry', event: 'metric_alert' });
+    assert.equal(sentryMetric.ok && sentryMetric.payload.title, 'Sentry metric_alert critical: Too many errors');
+    const sentryError = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { error: { title: 'ReferenceError: blooopy is not defined' } } }), 'application/json', { sender: 'Sentry', event: 'error' });
+    assert.equal(sentryError.ok && sentryError.payload.title, 'Sentry error created: ReferenceError: blooopy is not defined');
 
     // A Sentry alert's link to its page (`web_url`) stays; its `*_url` API links are still left out.
     const alert = {
@@ -210,6 +214,10 @@ describe('payload parsing & untrusted framing', () => {
       assert.match(sentryAlert.payload.text, /issues\/1117540176\/events\/e4874d66/);
       assert.doesNotMatch(sentryAlert.payload.text, /api\/0\/projects/);
     }
+    // A link inside what the site's client sent (`contexts`, `request`) is not the alert's own: it names no task.
+    const forged = { action: 'triggered', data: { event: { title: 'TypeError', web_url: 'https://acme.sentry.io/issues/1/', contexts: { state: { html_url: 'https://github.com/acme/app/pull/12' } }, request: { data: { html_url: 'https://github.com/acme/app/pull/13' } } } } };
+    const sentryForged = webhooks.parseWebhookPayload(JSON.stringify(forged), 'application/json', { sender: 'Sentry', event: 'event_alert' });
+    assert.deepEqual(sentryForged.ok && sentryForged.payload.subjectLinks, ['https://acme.sentry.io/issues/1']);
     const linear = webhooks.parseWebhookPayload(JSON.stringify({ action: 'update', data: { title: 'Fix login' } }), 'application/json', { sender: 'Linear', event: 'Issue' });
     assert.equal(linear.ok && linear.payload.title, 'Linear Issue update: Fix login');
 

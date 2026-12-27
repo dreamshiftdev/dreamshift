@@ -23,7 +23,7 @@ import type { UpdateFeed } from './updateprogress.ts';
 import type { SessionCommand } from './slash.ts';
 import { asList } from './lists.ts';
 import type { SeenDevice } from './devices.ts';
-import { budget, failureOfAnswer, failureOfError, LostError, plan, SEND_TRY_MS, type Failure } from './connection.ts';
+import { budget, failureOfAnswer, failureOfError, LostError, noteRemoved, plan, removedAnswer, SEND_TRY_MS, type Failure } from './connection.ts';
 import type { Priority } from './priority.ts';
 import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
 import type { AutoDraft, InboxSource, InboxThread } from './inbox-rules.ts';
@@ -372,7 +372,7 @@ export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent
  *  (device), a command the person runs in the app terminal (terminal), or an API key typed into a field (key). */
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };
 /** One entry of the add-provider wizard's list (server/providers.ts providerCatalog). */
-export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; short?: string; installable?: boolean; vendor?: string; docs?: string; installed?: boolean; install?: string; multi: boolean; account?: boolean };
+export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; short?: string; installable?: boolean; vendor?: string; docs?: string; /** Whether the provider trains on chats and where to turn it off. */ training?: { note: string; url: string }; installed?: boolean; install?: string; multi: boolean; account?: boolean };
 /** `existing`: the providers already added, without their live status. */
 export type ProviderCatalog = { entries: CatalogEntry[]; existing: ProviderStub[]; admin: boolean; canEdit: boolean; server: boolean; shared: boolean };
 /** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google). */
@@ -569,6 +569,11 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
       }
       if (!res.ok) {
         const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+        // Removed from the Dreamshift network on another device: no wait for a restart, the app signs out (noteRemoved).
+        if (removedAnswer(res.status, res.headers.get('x-taskdesk-net-error'))) {
+          noteRemoved();
+          throw new ApiError(res.status, tr('This device was removed from the server.'), payload);
+        }
         if (gatewayDown(res.status, payload)) {
           // The proxy answers for the service while it restarts (an update): a read waits for it a while, its
           // loading state still on, instead of failing with "HTTP 502" (restartnotice.ts).
@@ -618,7 +623,8 @@ export function abortStaleReads() {
 }
 /** Resolves when the live connection is open again, at the latest after 30 s (then the read just tries). */
 function reachableAgain(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.resolve();
+  // On reconnect, App can dispatch the connected event before the aborted fetch reaches its catch.
+  if (typeof window === 'undefined' || !isViewOnly()) return Promise.resolve();
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(t);
@@ -628,6 +634,16 @@ function reachableAgain(): Promise<void> {
     const t = setTimeout(done, 30_000);
     window.addEventListener(CONNECTED_EVENT, done);
   });
+}
+/** The live connection dropped: one quick read tells whether the Dreamshift network's proxy says this device was
+ *  removed (the WebSocket never shows the answer's headers), so the app signs out instead of reconnecting forever. */
+export async function probeRemoved(): Promise<void> {
+  try {
+    const res = await fetch('/api/version', { headers: { 'x-taskdesk': '1' }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    if (removedAnswer(res.status, res.headers.get('x-taskdesk-net-error'))) noteRemoved();
+  } catch {
+    // no answer: an ordinary lost connection
+  }
 }
 /** One signal for several (AbortSignal.any where the browser has it). */
 function anySignal(signals: AbortSignal[]): AbortSignal {
@@ -700,8 +716,11 @@ async function changeTries(method: string, url: string, body: unknown, timeoutMs
       });
       const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
       const f = failureOfAnswer(res.status, res.headers.get('x-taskdesk-net-error'), typeof payload.error === 'string');
-      // This device left the Dreamshift network: no try gets through again (the desktop app shows its own page).
-      if (f === 'removed') throw new ApiError(res.status, tr('The server is restarting or not answering (HTTP {status}). Try again in a moment.', { status: res.status }), payload);
+      // This device was removed from the Dreamshift network: no try gets through again (the desktop app signs out).
+      if (f === 'removed') {
+        noteRemoved();
+        throw new ApiError(res.status, tr('This device was removed from the server.'), payload);
+      }
       if (!f) {
         if (!res.ok) throw new ApiError(res.status, typeof payload.error === 'string' ? payload.error : `HTTP ${res.status}`, payload);
         return data;
@@ -1115,8 +1134,9 @@ const rawApi = {
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
   setModel: (id: string, provider: string, model: string) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
-  /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once. */
-  openSideChat: (id: string, p: { title?: string; brief?: string } = {}) => call<{ ok: boolean; newTaskId: string; task: Task }>('POST', `/api/tasks/${id}/side`, p),
+  /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once.
+   *  In a teammate's chat the request is held until the owner allows it (server/teammatemsg.ts): `text` says so. */
+  openSideChat: (id: string, p: { title?: string; brief?: string } = {}) => call<{ ok: boolean; newTaskId: string; task: Task } | { ok: boolean; held: true; card: string; text: string }>('POST', `/api/tasks/${id}/side`, p),
   /** Read (default) or marked unread for the person (web/unread.ts). */
   setSeen: (id: string, unread = false) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/seen`, { unread }),
   /** A card's tickbox (a blocked-site card's Report to Dreamshift): the person's own click. */
@@ -1276,7 +1296,10 @@ const rawApi = {
   saveSnippet: (s: Partial<import('./snippets.ts').Snippet> & { name: string; body: string }) => call<{ snippet: import('./snippets.ts').Snippet; before: import('./snippets.ts').Snippet | null }>('POST', '/api/snippets', s),
   deleteSnippet: (snippetId: string) => call<{ snippet: import('./snippets.ts').Snippet }>('DELETE', `/api/snippets/${encodeURIComponent(snippetId)}`),
   /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */
-  todos: (cards = false) => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', cards ? '/api/todos?cards=1' : '/api/todos'),
+  todos: async (cards = false) => {
+    const data = await call<{ todos?: unknown; groups?: unknown } | null>('GET', cards ? '/api/todos?cards=1' : '/api/todos');
+    return { todos: asList<OwnTodo>(data?.todos, 'to-dos'), groups: asList<TodoGroup>(data?.groups, 'to-do groups') };
+  },
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),
   editTodo: (todoId: string, fields: TodoFields) => call<OwnTodo>('POST', `/api/todos/${todoId}`, fields),
   deleteTodo: (todoId: string) => call<{ ok: boolean }>('DELETE', `/api/todos/${todoId}`),

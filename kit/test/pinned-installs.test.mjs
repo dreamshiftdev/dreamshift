@@ -107,6 +107,13 @@ test('packages named by npx -p/--package and uvx --with/--from need a pin too', 
   assert.deepEqual(pinned('uvx --with=ok==1.0.0 ruff@0.14.2'), [{ eco: 'pypi', name: 'ruff', version: '0.14.2' }, { eco: 'pypi', name: 'ok', version: '1.0.0' }])
 })
 
+test("a tool's own -p after the command name is no npx package", () => {
+  assert.deepEqual(loose('npx tsc --noEmit -p tsconfig.json'), [])
+  assert.deepEqual(loose('npx -y vitest@1.2.3 -p forks'), [])
+  assert.deepEqual(loose('npx -y -p some-mcp some-bin'), ['npx --package some-mcp'])
+  assert.deepEqual(loose("npx '-p' some-mcp tsc"), ['npx --package some-mcp'], 'a quoted -p is still npx\'s own')
+})
+
 test('a redirection after an install is not a package', () => {
   for (const c of [
     'npm i -g typescript@5.9.3 2>&1 | tail -5',

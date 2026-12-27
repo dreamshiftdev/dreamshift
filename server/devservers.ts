@@ -351,14 +351,19 @@ export type DevServerView = { name: string; port: number | null; url: string | n
 /** A task's dev servers: every configured one with its state, plus ones still running whose config is gone. */
 export async function listDevServers(task: Task): Promise<{ root: string | null; servers: DevServerView[]; errors: string[] }> {
   const launch = await readLaunch(task);
-  const mine = load().filter((e) => e.taskId === task.id);
+  const all = load();
+  const mine = all.filter((e) => e.taskId === task.id);
   const servers: DevServerView[] = [];
   for (const c of launch?.configs ?? []) {
     const e = mine.find((x) => x.name === c.name);
-    const on = (e ? await running(e) : false) || (c.port ? await portAnswers(c.port, 200) : false);
-    const port = (on && e?.port) || c.port || null;
-    const url = on && e ? e.url : (c.url ? null : devShare(task, c.name, port ?? undefined)) ?? devUrl(c, port ?? undefined);
-    servers.push({ name: c.name, port, url, running: on, startedAt: on && e ? e.startedAt : null, configured: true });
+    const ownOn = e ? await running(e) : false;
+    // Do not attribute another chat's running dev server (or a different port after an autoPort exit) to this chat.
+    const probePort = !ownOn && !!c.port && !(e?.port && e.port !== c.port);
+    const otherOnPort = probePort && (await Promise.all(all.filter((x) => x.taskId !== task.id && x.port === c.port).map(running))).some(Boolean);
+    const on = ownOn || (probePort && !otherOnPort && (await portAnswers(c.port!, 200)));
+    const port = (ownOn && e?.port) || c.port || null;
+    const url = ownOn && e ? e.url : (c.url ? null : devShare(task, c.name, port ?? undefined)) ?? devUrl(c, port ?? undefined);
+    servers.push({ name: c.name, port, url, running: on, startedAt: ownOn && e ? e.startedAt : null, configured: true });
   }
   for (const e of mine) if (!servers.some((s) => s.name === e.name)) servers.push({ name: e.name, port: e.port ?? null, url: e.url, running: await running(e), startedAt: e.startedAt, configured: false });
   return { root: launch?.root ?? null, servers, errors: launch?.errors ?? [] };

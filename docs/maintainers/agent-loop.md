@@ -69,7 +69,7 @@ and its caps, so the UI hides what the engine cannot do.
   is an error that names its size and kind instead of mojibake; a long file stops at the last whole line that fits and
   names the offset to read on from), `Write`, `Edit`
   (exact replacement, unique unless `replace_all`; all three refuse a pipe, socket or device), `Glob`
-  (`fs.globSync`), `Grep` (ripgrep, else grep -rnE; both search hidden files, not `.git` or `node_modules`). Other output
+  (`fs.globSync` in a worker thread, so the service goes on answering and Stop terminates it), `Grep` (ripgrep, else grep -rnE; both search hidden files, not `.git` or `node_modules`). Other output
   is cut in the middle at 30k characters. Commands get the service's env without provider keys, plus `TASKDESK_TASK`.
 - Dreamshift tools and the task's connectors: the same set as Codex and Antigravity (`engineServers`), called in process
   (`handleMcp`, `handleEngineMcp`), no HTTP. Function names `mcp__<server>__<tool>` (made valid and at most 64
@@ -111,7 +111,7 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 ## Instructions files
 
 The system prompt ends with the instructions Claude Code would load (`loopInstructions` in `loopturn.ts`): the
-person's `~/.claude/CLAUDE.md`, then each `CLAUDE.md` and `AGENTS.md` from the repository root down to the task folder,
+person's `~/.claude/CLAUDE.md`, then each `CLAUDE.md`, `.claude/CLAUDE.md` and `AGENTS.md` from the repository root down to the task folder,
 with `@path` imports resolved as Claude Code reads them, by the rule `taskdesk doctor` counts them with
 (`importRefs` and `importTarget` in `kit/lib/claudeimports.mjs`): anywhere in the text, "See @README.md for …" too, relative to
 the file, `\ ` for a space; none in a code span, a fenced code block or quotes; four hops deep; a line that is only an

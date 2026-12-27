@@ -188,6 +188,26 @@ test('a video or a sound opens in a player that does not start by itself and can
   assert.match(song.body, /<audio controls[^>]*src="song\.mp3\?raw=1"/);
 });
 
+test('a video or sound opened alone from a home folder loads its media from ?raw=1', async () => {
+  fs.writeFileSync(path.join(work, 'lone-clip.mp4'), 'solo video');
+  fs.writeFileSync(path.join(work, 'lone-song.mp3'), 'solo audio');
+  for (const [file, tag, type, content] of [
+    ['lone-clip.mp4', 'video', 'video/mp4', 'solo video'],
+    ['lone-song.mp3', 'audio', 'audio/mpeg', 'solo audio'],
+  ] as const) {
+    const url = pv.localBrowserUrlFor(task, file, [work]);
+    const page = await get(url, { 'sec-fetch-dest': 'iframe' });
+    assert.equal(page.status, 200);
+    const src = new RegExp(`<${tag}[^>]*src="([^"]+)"`).exec(page.body)?.[1];
+    assert.equal(src, '?raw=1');
+    const resolved = new URL(src!, `http://x${url}`);
+    const media = await get(resolved.pathname + resolved.search, { 'sec-fetch-dest': tag });
+    assert.equal(media.status, 200);
+    assert.equal(media.h.get('content-type'), type);
+    assert.equal(media.body, content);
+  }
+});
+
 test('secret names', () => {
   for (const n of ['.git/config', 'a/.ssh/id_rsa', 'id_ed25519', 'x.key', 'prod.env', 'credentials.json', 'node_modules/x/index.js', 'secrets.yaml', 'db.sqlite'])
     assert.ok(pv.secretName(n), n);

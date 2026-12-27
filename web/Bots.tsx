@@ -880,6 +880,7 @@ function BotSettingsForm({ task, onClose, flash }: { task: Task; onClose: () => 
   return (
     <form
       className="bot-form"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         void save();
