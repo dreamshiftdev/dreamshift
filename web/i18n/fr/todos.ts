@@ -558,6 +558,7 @@ export const FR_TODOS: Record<string, string> = {
   "Inbox › Channels and style": "Boîte de réception › Canaux et style",
   "Inbox manager": "Gestionnaire de boîte de réception",
   "{n} conversations wait for its next round": "{n} conversations attendent son prochain passage",
+  "1 conversation waits for its next round": "1 conversation attend son prochain passage",
   "nothing waits; it looks again after every sync": "rien en attente ; il vérifie à nouveau après chaque synchronisation",
   "Looked at · 7 days": "Examinés · 7 jours",
   "{n} archived by your rules": "{n} archivés selon vos règles",

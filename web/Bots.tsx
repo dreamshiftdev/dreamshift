@@ -22,7 +22,7 @@ import { Page } from "./Page.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
 import { botAlertOf, BotFace, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
-import { ownerAfterTeam } from "./botlist.ts";
+import { ownerAfterTeam, waitingText } from "./botlist.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
 
 // LEVELS, LEVEL_HINT, WAKES, NEEDS and TEMPLATES keep their English words (the Bot's own prompt reads them, botdir.ts); the UI translates them as it shows them (tr).
@@ -543,7 +543,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
   if (b.channel === "inbox" && ib) {
     return (
       <div className="bot-tiles" data-testid="bot-tiles">
-        {tile(tr("Inbox manager"), <span className={b.stuck ? "bad" : ""}>{!ib.on ? tr("Off") : b.working ? tr("Working now") : tr("On")}</span>, ib.waiting ? tr("{n} conversations wait for its next round", { n: ib.waiting }) : tr("nothing waits; it looks again after every sync"))}
+        {tile(tr("Inbox manager"), <span className={b.stuck ? "bad" : ""}>{!ib.on ? tr("Off") : b.working ? tr("Working now") : tr("On")}</span>, ib.waiting ? waitingText(ib.waiting, tr) : tr("nothing waits; it looks again after every sync"))}
         {tile(tr("Looked at · 7 days"), `${ib.looked}`, tr("{n} archived by your rules", { n: ib.archived }) + (ib.lastAt ? ` · ${tr("last {when}", { when: agoText(ib.lastAt, now) })}` : ""))}
         {tile(tr("Drafts ready"), `${ib.drafts}`, tr(ib.needs === 1 ? "{n} needs you" : "{n} need you", { n: ib.needs }))}
         {tile(tr("AI use · this week"), money(b.aiCost), tr("information only"))}

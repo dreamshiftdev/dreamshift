@@ -37,6 +37,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { useConfirm } from "./ConfirmDialog.tsx";
+import { mergedText } from "./botlist.ts";
 import { t, uiLocale, useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
 import { toggleAllJobs, toggleJob } from "./jobs.tsx";
@@ -1603,7 +1604,7 @@ function ShippedView({ task, stats }: { task: Task; stats?: BotStats | null }) {
         ) : (
           <span className="bento-helper-text">
             {shipped > 0
-              ? tr("{n} pull requests merged in the last 7 days.", { n: shipped })
+              ? mergedText(shipped, tr)
               : tr("No pull requests shipped in the last 7 days.")}
           </span>
         )}

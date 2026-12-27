@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Task } from './api.ts';
-import { archivedBots, botsBehind, isGoalTrackingActive, ownerAfterTeam } from './botlist.ts';
+import { archivedBots, botsBehind, isGoalTrackingActive, mergedText, ownerAfterTeam, waitingText } from './botlist.ts';
+import { translate } from './i18n.ts';
 
 const bot = { name: 'Testbot', face: '🤖', job: 'keep it green', budget: 0, level: 1 as const, dir: '/tmp/b', since: 1 };
 const task = (id: string, extra: Partial<Task>) => ({ id, title: id, status: 'archived', updatedAt: 1, ...extra }) as Task;
@@ -54,4 +55,12 @@ test('ownerAfterTeam resets handover pick when that member leaves the team', () 
   assert.equal(ownerAfterTeam('td-bob', 'td-alice', []), 'td-alice');
   assert.equal(ownerAfterTeam('td-bob', 'td-alice', ['td-bob', 'td-carol']), 'td-bob');
   assert.equal(ownerAfterTeam('td-alice', 'td-alice', []), 'td-alice');
+});
+
+test('one merged pull request and one waiting conversation read in the singular', () => {
+  const en = (key: string, vars?: Record<string, string | number>) => translate('en', key, vars);
+  assert.equal(mergedText(1, en), '1 pull request merged in the last 7 days.');
+  assert.equal(mergedText(2, en), '2 pull requests merged in the last 7 days.');
+  assert.equal(waitingText(1, en), '1 conversation waits for its next round');
+  assert.equal(waitingText(2, en), '2 conversations wait for its next round');
 });

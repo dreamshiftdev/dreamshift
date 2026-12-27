@@ -2,6 +2,7 @@
 // sidebar and the phone apps list only Bots at work), so All Bots lists those from the task list instead, to open
 // one again or bring it back (Unarchive in its chat).
 import type { Bot, Task } from './api.ts';
+import type { Tr } from './when.ts';
 
 /** The archived Bots that GET /api/bots left out (`live`), newest archived first. `mine` keeps the person's own in a team. */
 export function archivedBots(tasks: readonly Task[], live: readonly { id: string }[], mine: (t: Task) => boolean = () => true): Task[] {
@@ -30,3 +31,11 @@ export function isGoalTrackingActive(task: Pick<Task, 'workflow'>, goal: Pick<No
 export function ownerAfterTeam(owner: string, taskOwner: string | undefined, team: readonly string[]): string {
   return taskOwner && owner !== taskOwner && !team.includes(owner) ? taskOwner : owner;
 }
+
+/** How many pull requests of a Bot were merged this week (Bot details, Shipped). */
+export const mergedText = (n: number, tr: Tr): string =>
+  n === 1 ? tr('1 pull request merged in the last 7 days.') : tr('{n} pull requests merged in the last 7 days.', { n });
+
+/** How many conversations wait for the inbox manager (its tile in Bots). */
+export const waitingText = (n: number, tr: Tr): string =>
+  n === 1 ? tr('1 conversation waits for its next round') : tr('{n} conversations wait for its next round', { n });
