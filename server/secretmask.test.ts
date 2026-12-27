@@ -37,3 +37,10 @@ test('a bug report masks the same keys, with its own label', async () => {
   const key = ['ghp', 'Q'.repeat(36)].join('_');
   assert.equal(mask(`push failed with ${key}`, []), 'push failed with [secret]');
 });
+
+test('a long text without secrets is masked in linear time', () => {
+  const long = `${'a'.repeat(200_000)} ${'b1'.repeat(50_000)} https://example.com/x`;
+  const t = performance.now();
+  assert.equal(scrubSecrets(long), long);
+  assert.ok(performance.now() - t < 500, `took ${Math.round(performance.now() - t)} ms`);
+});

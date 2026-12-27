@@ -7,7 +7,8 @@
  *  tokens, JWTs). */
 const PREFIX_KEYS = /\b(?:sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[baprs]-[\w-]+|AIza[0-9A-Za-z_-]{30,}|ya29\.[\w.-]{10,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)|(?<![\w/])1\/\/[\w.-]{10,}/g;
 // A value already masked (`[secret]` in bug reports, `[hidden]` elsewhere) is not masked again.
-const URL_PASSWORD = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\s/@"']*:)(?!\[(?:secret|hidden)\])([^\s/@"']+)@/g;
+// The scheme starts at a word's edge and is short: from every letter of a long run it would scan the run again.
+const URL_PASSWORD = /((?<![a-zA-Z0-9+.-])[a-zA-Z][a-zA-Z0-9+.-]{0,31}:\/\/[^:\s/@"']*:)(?!\[(?:secret|hidden)\])([^\s/@"']+)@/g;
 const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[(?:secret|hidden)\])([^\s"',;]{8,})/g;
 // A quoted value, here and below, ends at the quote it began with, backslashes included: \"…\" is JSON in JSON. A line
 // that was cut may have none. A name that ends in _PWD / -PWD (MYSQL_PWD) is a password; a plain PWD or OLDPWD is the
