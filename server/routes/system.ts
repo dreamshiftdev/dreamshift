@@ -13,7 +13,7 @@ import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, chunksOf, expandHome, json, readBody, route, tooLarge } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
-import { projectsRoot, recentFolders, subfolders } from '../folderpick.ts';
+import { isExistingDir, projectsRoot, recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider, modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
@@ -424,7 +424,7 @@ export function register(router: Router) {
     if (parts[1] === 'folder-info') {
       const dir = expandHome(url.searchParams.get('cwd') ?? '', homeOf(ctx));
       const me = ctxPerson(ctx);
-      if (!dir || !fs.existsSync(dir) || (me && !insideHome(me, dir))) return json(res, 200, { exists: false, branch: null, changed: 0, ahead: 0 });
+      if (!dir || !isExistingDir(dir) || (me && !insideHome(me, dir))) return json(res, 200, { exists: false, branch: null, changed: 0, ahead: 0 });
       // `instructions`: the folder has a CLAUDE.md or AGENTS.md (the new-task view offers to write one when not).
       const instructions = ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md'].some((f) => fs.existsSync(path.join(dir, f)));
       return json(res, 200, { exists: true, instructions, ...(await gitInfoAs(me, dir)) });

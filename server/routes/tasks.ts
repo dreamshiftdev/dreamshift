@@ -55,7 +55,7 @@ import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
 import { linkPeers } from '../overlap.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
-import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
+import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, isExistingDir, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../slashout.ts';
@@ -1191,7 +1191,7 @@ export function register(router: Router) {
           return json(res, 200, task);
         }
         if (me && cwd && !insideHome(me, cwd)) return json(res, 400, { error: 'Pick a folder in your home folder.' });
-        if (!cwd || !fs.existsSync(cwd)) return json(res, 400, { error: 'This folder does not exist.' });
+        if (!cwd || !isExistingDir(cwd)) return json(res, 400, { error: 'This folder does not exist.' });
         const use = getSettings().use;
         const def = defaultProvider(currentPerson());
         // Automatic (modelroute.ts): asked for, or the default (no saved default, no model or provider given). It starts
