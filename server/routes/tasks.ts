@@ -2213,6 +2213,8 @@ export function register(router: Router) {
             const gate = typeof body.gate === 'string' ? body.gate.trim() : '';
             if (gate.length > 2000 || /[\0\n]/.test(gate)) return json(res, 400, { error: 'The gate is one shell command line.' });
             patch.gate = gate || undefined;
+            // A run the old gate said yes to does not wait on: the new one decides.
+            if (patch.gate !== job.gate) patch.held = undefined;
           }
           if (body.cron !== undefined || body.gate !== undefined) {
             // Check the resulting schedule. Clearing a gate sets patch.gate to undefined, unlike omitting the field.

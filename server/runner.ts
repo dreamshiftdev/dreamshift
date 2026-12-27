@@ -9016,16 +9016,20 @@ export function tick() {
     // One run at a time: the due job that has waited longest runs now (stored order would let an hourly run that
     // just came due jump ahead of a daily report waiting since 09:00, #5979). Other jobs due at the same time wait
     // for the next free tick (up to 2 h) while this task's gate or scheduled run is going; busy for another reason,
-    // they are skipped.
+    // they are skipped, except a run its gate already said yes to (`held`).
     const job = due.reduce((a, b) => (b.nextRunAt < a.nextRunAt ? b : a));
     const lastRun = job.lastRunAt ?? undefined;
     const limitReached = free && !!t.bot?.aiLimit && botAiLimitReached(t, now);
-    const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || runJobs.has(t.id)) && now - Math.max(j.nextRunAt, wokeAt) < 2 * 3_600_000;
-    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !limitReached && !j.gate ? now : j.lastRunAt } : j));
+    const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || runJobs.has(t.id) || isHeld(j)) && now - Math.max(j.nextRunAt, wokeAt) < 2 * 3_600_000;
+    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !limitReached && (!j.gate || isHeld(j)) ? now : j.lastRunAt, held: undefined } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
     if (limitReached) {
       noteAiLimitPaused(t, now);
+      continue;
+    }
+    if (job.held && isHeld(job)) {
+      startRun(t.id, job, job.held.note);
       continue;
     }
     if (!job.gate) {
@@ -9082,6 +9086,10 @@ function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now:
 const heldNow = (t: Task) => running.has(t.id) || t.busy || !!t.remindAt || isPlacing(t.id) || runJobs.has(t.id) || !!t.macWait;
 const freeForRun = (t: Task) => !heldNow(t) && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
 
+/** The job's due run is one its gate said yes to while the chat was busy (`gated`). A new next run (Resume, an edited
+ *  schedule) ends the wait. */
+const isHeld = (j: WorkflowJob) => !!j.held && j.held.at === j.nextRunAt;
+
 export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
   // A chat on another place has its gate run there, in its folder there: the agent wrote and tried it there (#4657).
@@ -9113,8 +9121,9 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
     patchJob({ lastCheckAt: at, skips: (current.skips ?? 0) + 1 });
     return;
   }
-  // The gate took a while: the person or another turn may have come first.
-  if (!freeForRun(now)) return;
+  // The gate took a while: the person or another turn may have come first. The run waits for the next free tick with
+  // the gate's output: a gate with its own cursor has moved it on and would not report the same news again.
+  if (!freeForRun(now)) return patchJob({ lastCheckAt: at, skips: 0, nextRunAt: at, held: { at, note: d.note } });
   patchJob({ lastCheckAt: at, lastRunAt: at, skips: 0 });
   launch(t.id, current, d.note);
 }
