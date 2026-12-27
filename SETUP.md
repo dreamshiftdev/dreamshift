@@ -130,12 +130,13 @@ Chats can also run on other models than Claude, with all of Dreamshift (question
 
 | Provider | Runs on | What the person needs |
 | --- | --- | --- |
-| OpenRouter | Claude Code (Anthropic-compatible API) | a key from openrouter.ai/keys, typed with `taskdesk secret set OPENROUTER_API_KEY` |
+| OpenRouter | Claude Code (Anthropic-compatible API), or Dreamshift's own agent loop | a key from openrouter.ai/keys, typed with `taskdesk secret set OPENROUTER_API_KEY` |
 | OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`). On a server the sign-in is a device code: allow it once in ChatGPT › Settings › Security › "Enable device code sign-in for Codex", else ChatGPT stops at the code |
-| Ollama | Claude Code | Ollama 0.14 or newer running (`ollama serve`) and a model pulled (`ollama pull qwen3-coder:30b`) |
-| LM Studio | Claude Code | LM Studio 0.4.1 or newer with the server on (port 1234) |
+| Ollama | Claude Code, or Dreamshift's own agent loop | Ollama 0.14 or newer running (`ollama serve`) and a model pulled (`ollama pull qwen3-coder:30b`) |
+| LM Studio | Claude Code, or Dreamshift's own agent loop | LM Studio 0.4.1 or newer with the server on (port 1234) |
 | Custom endpoint | Claude Code | any Anthropic-compatible address (LiteLLM, a gateway); key optional |
 
+- You can use OpenRouter, Ollama and LM Studio without Claude Code: Dreamshift then runs them on its own agent loop. If Claude Code is installed, it is used instead, unless you set `TASKDESK_OWN_LOOP=1`. The loop does not run on a shared server.
 - Keys stay in the macOS Keychain (service `taskdesk`). Dreamshift only stores the key's name in `~/.taskdesk/providers.json`; Claude Code reads the key through `apiKeyHelper`, so it is never in the agent's environment. **Person:** types the key in the terminal that `Y` (in `⇧A`) opens. Never type it into a chat or a file.
 - Pick a provider row in `⇧A` (number or `↵`), then a model: new chats run on it, and chats stopped by a usage limit move to it and go on. The footer shows "Chats: <model>". Picking the Claude account goes back to Claude.
 - One chat to another model: `⌘⇧M` (or `⌘K` → "Model…", or click the model in the panel). The new provider gets a handover of the chat.
