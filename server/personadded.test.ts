@@ -52,8 +52,7 @@ test('people added while the service runs get their kit link and server browser 
   assert.ok(renamePerson('ann', 'Ann B'));
   await until('dave gets a kit link and a server browser', () => linked('dave') === 1 && hasProfile('dave'), 5_000);
 
-  // Read again with nobody new: nothing runs twice.
+  // Read again with nobody new: no hook runs (they run inside the read), so nothing runs twice.
   assert.equal(reloadPeopleLive(), true);
-  await new Promise((r) => setTimeout(r, 200));
   for (const id of ['ann', 'bob', 'cara', 'dave']) assert.equal(linked(id), 1);
 });
