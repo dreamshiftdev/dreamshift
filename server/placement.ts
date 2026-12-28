@@ -14,12 +14,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import type { Task } from './store.ts';
 import { availableMb } from './places.ts';
-import { getPerson, isMultiplayer } from './people.ts';
-import { runAs } from './runas.ts';
-import { prepareMacFolder } from './macplace.ts';
+import { isMultiplayer } from './people.ts';
+import { gitAs, prepareMacFolder } from './macplace.ts';
 import { touchedOf } from './closing.ts';
 
 import { type UseMac, useMacOf } from './settings.ts';
@@ -250,26 +248,6 @@ export function serverLoad(): ServerLoad {
 }
 
 // ---- The folder on the server ----
-
-/** `git` in the folder, as its owner on a shared server (the service may not read their repository). */
-function gitAs(person: string | null, cwd: string, args: string[]): Promise<string | null> {
-  const p = person ? getPerson(person) : undefined;
-  return new Promise((resolve) => {
-    if (!p || !isMultiplayer()) return execFile('git', ['-C', cwd, ...args], { timeout: 5000 }, (e, out) => resolve(e ? null : String(out)));
-    let child: ReturnType<typeof runAs>;
-    try {
-      child = runAs(p, 'git', args, { cwd });
-    } catch {
-      return resolve(null);
-    }
-    let text = '';
-    child.stdout?.setEncoding('utf8').on('data', (d: string) => (text += d));
-    child.stderr?.resume();
-    const timer = setTimeout(() => child.kill(), 5000);
-    child.once('error', () => (clearTimeout(timer), resolve(null)));
-    child.once('close', (code) => (clearTimeout(timer), resolve(code === 0 ? text : null)));
-  });
-}
 
 /** `git status --porcelain=v2 --branch` + the origin, in the Folder shape. */
 export function parseFolder(status: string | null, origin: string | null): Folder {

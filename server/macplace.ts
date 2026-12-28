@@ -18,7 +18,7 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { personHome } from './authz.ts';
 import { writeUnique } from './routes/media.ts';
 import { runAs } from './runas.ts';
-import { type Place, type PlaceStatus, httpsOrigin, sendUploadsTo, setMacPlaces, sq } from './places.ts';
+import { type Place, type PlaceStatus, bringFolder, sendUploadsTo, setMacPlaces, sq } from './places.ts';
 import { execOnMac, macCanSpawn, macStatusOf, sameComputer, spawnOnMac } from './macchannel.ts';
 import { type Provider, engineOf } from './providers.ts';
 import { notReadyOn } from './agentready.ts';
@@ -78,24 +78,23 @@ export function macCwd(person: string | null, serverCwd: string): string {
   return path.posix.join(home, rel.split(path.sep).join('/'));
 }
 
-/** origin of the server folder, read as its owner (their home is not the service's to read). */
-function serverOrigin(person: string | null, cwd: string): Promise<string> {
+/** `git` in the folder, as its owner on a shared server (the service may not read their repository). */
+export function gitAs(person: string | null, cwd: string, args: string[]): Promise<string | null> {
   const p = person ? getPerson(person) : undefined;
   return new Promise((resolve) => {
-    if (p && isMultiplayer()) {
-      let out = '';
-      try {
-        const child = runAs(p, 'git', ['remote', 'get-url', 'origin'], { cwd });
-        child.stdout?.setEncoding('utf8').on('data', (d: string) => (out += d));
-        child.stderr?.resume();
-        child.once('error', () => resolve(''));
-        child.once('close', (code) => resolve(code === 0 ? out.trim() : ''));
-      } catch {
-        resolve('');
-      }
-      return;
+    if (!p || !isMultiplayer()) return execFile('git', ['-C', cwd, ...args], { timeout: 5000 }, (e, out) => resolve(e ? null : String(out)));
+    let child: ReturnType<typeof runAs>;
+    try {
+      child = runAs(p, 'git', args, { cwd });
+    } catch {
+      return resolve(null);
     }
-    execFile('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { timeout: 5000 }, (e, o) => resolve(e ? '' : String(o).trim()));
+    let text = '';
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => (text += d));
+    child.stderr?.resume();
+    const timer = setTimeout(() => child.kill(), 5000);
+    child.once('error', () => (clearTimeout(timer), resolve(null)));
+    child.once('close', (code) => (clearTimeout(timer), resolve(code === 0 ? text : null)));
   });
 }
 
@@ -110,26 +109,26 @@ export function macCloneScript(origin: string, dir: string): string {
   return `mkdir -p ${sq(path.posix.dirname(dir))} && { ${clone}${retry}; }`;
 }
 
-/**
- * Makes sure the task's folder is on the Mac. Missing: a git folder is cloned from its origin there with the Mac's
- * own git login, anything else starts as an empty folder. Returns the folder on the Mac.
- */
-export async function prepareMacFolder(person: string | null, taskId: string, serverCwd: string, log: (text: string) => void): Promise<string> {
-  const dir = macCwd(person, serverCwd);
-  const has = await execOnMac(person, { script: `test -d ${sq(dir)} && echo yes || echo no`, cwd: '~', taskId, label: `check ${dir}` });
-  if (has.code === null) throw new Error(`Could not reach the Mac: ${has.err.trim() || 'no answer'}`);
-  if (has.out.toString().trim() === 'yes') return dir;
-  const origin = httpsOrigin(await serverOrigin(person, serverCwd));
-  if (!origin) {
-    const r = await execOnMac(person, { script: `mkdir -p ${sq(dir)}`, cwd: '~', taskId, label: `mkdir ${dir}` });
-    if (r.code !== 0) throw new Error(`Could not create ${dir} on your computer: ${r.err.trim()}`);
-    log(`Created the empty folder ${dir} on your computer (it was not there).`);
-    return dir;
-  }
-  log(`Cloning ${origin} into ${dir} on your computer…`);
-  const r = await execOnMac(person, { script: macCloneScript(origin, dir), cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000 });
-  if (r.code !== 0) throw new Error(`Could not clone ${origin} on your computer: ${r.err.trim().slice(0, 300)}${/authentication|token|password/i.test(r.err) ? ' (sign in again to git on that computer: run `gh auth login` there, or remove the old github.com entry from its git credential store)' : ''}`);
-  return dir;
+/** Makes sure the task's folder is on the Mac (places.ts bringFolder), cloned with the Mac's own git login. */
+export function prepareMacFolder(person: string | null, taskId: string, serverCwd: string, log: (text: string) => void): Promise<string> {
+  return bringFolder(
+    {
+      where: 'your computer',
+      git: async (cwd, args) => (await gitAs(person, cwd, args))?.trim() ?? '',
+      dirOf: (cwd) => macCwd(person, cwd),
+      run: async (script, label) => {
+        const r = await execOnMac(person, { script, cwd: '~', taskId, label });
+        if (r.code === null) throw new Error(`Could not reach the Mac: ${r.err.trim() || 'no answer'}`);
+        return { code: r.code, out: r.out.toString(), err: r.err };
+      },
+      clone: async (origin, dir, then) => {
+        const r = await execOnMac(person, { script: macCloneScript(origin, dir) + then, cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000 });
+        if (r.code !== 0) throw new Error(`Could not clone ${origin} on your computer: ${r.err.trim().slice(0, 300)}${/authentication|token|password/i.test(r.err) ? ' (sign in again to git on that computer: run `gh auth login` there, or remove the old github.com entry from its git credential store)' : ''}`);
+      },
+    },
+    serverCwd,
+    log,
+  );
 }
 
 /** Of the SDK's environment for the session, only what Claude Code needs (never the server's PATH, HOME or keys). */

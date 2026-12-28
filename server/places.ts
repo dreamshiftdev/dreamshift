@@ -210,36 +210,83 @@ const GIT_GH = `git -c credential.https://github.com.helper= -c 'credential.http
 /** The same for every git a session starts, only in that session (the place's own git config stays as it is). */
 const GIT_GH_ENV = `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=credential.https://github.com.helper 'GIT_CONFIG_VALUE_1=!gh auth git-credential'`;
 
+/** The other machine a task's folder is brought to (an SSH place: prepareFolder; the person's computer: prepareMacFolder). */
+export type FolderTarget = {
+  /** In the lines: "on {where}". */
+  where: string;
+  /** `git <args>` in a folder here (as its owner), trimmed; '' when it fails. */
+  git: (cwd: string, args: string[]) => Promise<string>;
+  /** The folder there for a folder here. */
+  dirOf: (cwd: string) => string | Promise<string>;
+  /** A short script there (a folder check, a mkdir). */
+  run: (script: string, label: string) => Promise<{ code: number | null; out: string; err: string }>;
+  /** Clones `origin` into `dir` there and runs `then` after it in the same script; throws "Could not clone …". */
+  clone: (origin: string, dir: string, then: string) => Promise<void>;
+  /** The line for a folder here that is not a git repository with an origin. */
+  noOrigin?: (dir: string, cwd: string) => string;
+};
+
 /**
- * Makes sure the task's folder exists on the place. A git repository that is not there yet is cloned from its
- * origin (on the branch this Mac has, when origin has it), with this Mac's GitHub login. Returns the folder on the place.
+ * Makes sure a task's folder is on the other machine. A folder there is never touched. A git repository that is not
+ * there yet is cloned from its origin to the repository's own path (a folder below its top gets the whole repository,
+ * then its folder of it, made empty when that copy lacks it), on the branch this folder has when origin has it;
+ * anything else starts as an empty folder. Returns the folder there.
  */
-export async function prepareFolder(p: Place, localCwd: string, log: (text: string) => void): Promise<string> {
-  const dir = await remoteCwd(p, localCwd);
-  const has = await sshRun(p, `test -d ${sq(dir)} && echo yes || echo no`);
-  if (has.out.trim() === 'yes') return dir;
-  // Never send a user or token from the Mac's URL (logs, the card, `ps` there). The token goes through stdin.
-  const origin = httpsOrigin(await git(localCwd, ['remote', 'get-url', 'origin']));
-  if (!origin) {
-    const r = await sshRun(p, `mkdir -p ${sq(dir)}`);
-    if (r.code !== 0) throw new Error(`Could not create ${dir} on ${p.name}: ${r.err.trim()}`);
-    log(`Created the empty folder ${dir} on ${p.name} (${localCwd} is not a git repository with an origin, so nothing was copied).`);
+export async function bringFolder(t: FolderTarget, cwd: string, log: (text: string) => void): Promise<string> {
+  const dir = await t.dirOf(cwd);
+  if ((await t.run(`test -d ${sq(dir)} && echo yes || echo no`, `check ${dir}`)).out.trim() === 'yes') return dir;
+  const mkdir = async (line: string) => {
+    const r = await t.run(`test -d ${sq(dir)} || { mkdir -p ${sq(dir)} && echo new; }`, `mkdir ${dir}`);
+    if (r.code !== 0) throw new Error(`Could not create ${dir} on ${t.where}: ${r.err.trim()}`);
+    if (r.out.trim()) log(line);
     return dir;
+  };
+  const made = `Created the empty folder ${dir} on ${t.where} (it was not there).`;
+  // Never send a user or token from the URL here (logs, the card, `ps` there).
+  const origin = httpsOrigin(await t.git(cwd, ['remote', 'get-url', 'origin']));
+  if (!origin) return mkdir(t.noOrigin?.(dir, cwd) ?? made);
+  // Git answers in a folder below the repository's top too: the repository goes to its own path there first.
+  // Only when the folder above is that top: a folder reached through a link stays as it was.
+  const [sub, top] = await Promise.all([t.git(cwd, ['rev-parse', '--show-prefix']), t.git(cwd, ['rev-parse', '--show-toplevel'])]);
+  const full = `${path.resolve(cwd)}/`;
+  const up = sub && full.endsWith(`/${sub}`) ? path.resolve(full.slice(0, -sub.length)) : '';
+  if (up && (await t.git(up, ['rev-parse', '--show-toplevel'])) === top) {
+    await bringFolder(t, up, log);
+    return mkdir(made);
   }
-  const branch = await git(localCwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  log(`Cloning ${origin} into ${dir} on ${p.name}…`);
-  const r = await sshRun(
-    p,
-    `IFS= read -r GH_TOKEN; [ -n "$GH_TOKEN" ] && export GH_TOKEN || unset GH_TOKEN; ` +
-      `mkdir -p ${sq(path.posix.dirname(dir))} && GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_SSH_COMMAND='ssh -o BatchMode=yes' ${GIT_GH} clone -q -- ${sq(origin)} ${sq(dir)}` +
-      (branch && branch !== 'HEAD' ? ` && (git -C ${sq(dir)} checkout -q ${sq(branch)} 2>/dev/null || true)` : ''),
-    300_000,
-    `${placeGhToken() ?? ''}\n`,
-  );
-  if (r.code !== 0) {
-    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that ${hubOwns()} GitHub login (\`gh auth status\`) can read it, or move this chat back to ${serverLabel()}.`);
-  }
+  const branch = await t.git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  log(`Cloning ${origin} into ${dir} on ${t.where}…`);
+  // `--`: a branch named like a folder of the repository is the branch. Not on origin: the clone stays on its default.
+  await t.clone(origin, dir, branch && branch !== 'HEAD' ? ` && (git -C ${sq(dir)} checkout -q ${sq(branch)} -- 2>/dev/null || true)` : '');
   return dir;
+}
+
+/** Makes sure the task's folder exists on the place (bringFolder), cloned with this Mac's GitHub login. */
+export function prepareFolder(p: Place, localCwd: string, log: (text: string) => void): Promise<string> {
+  return bringFolder(
+    {
+      where: p.name,
+      git,
+      dirOf: (cwd) => remoteCwd(p, cwd),
+      run: (script) => sshRun(p, script),
+      noOrigin: (dir, cwd) => `Created the empty folder ${dir} on ${p.name} (${cwd} is not a git repository with an origin, so nothing was copied).`,
+      // The token goes through stdin.
+      clone: async (origin, dir, then) => {
+        const r = await sshRun(
+          p,
+          `IFS= read -r GH_TOKEN; [ -n "$GH_TOKEN" ] && export GH_TOKEN || unset GH_TOKEN; ` +
+            `mkdir -p ${sq(path.posix.dirname(dir))} && GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_SSH_COMMAND='ssh -o BatchMode=yes' ${GIT_GH} clone -q -- ${sq(origin)} ${sq(dir)}${then}`,
+          300_000,
+          `${placeGhToken() ?? ''}\n`,
+        );
+        if (r.code !== 0) {
+          throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that ${hubOwns()} GitHub login (\`gh auth status\`) can read it, or move this chat back to ${serverLabel()}.`);
+        }
+      },
+    },
+    localCwd,
+    log,
+  );
 }
 
 // Environment of a Claude Code process on the place: only what the SDK and Dreamshift set, never the Mac's own

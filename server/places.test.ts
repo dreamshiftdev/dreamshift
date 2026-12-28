@@ -19,7 +19,7 @@ process.env.PATH = `${bin}:${process.env.PATH}`;
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 beforeEach(() => fs.rmSync(file, { force: true }));
 
-const { fetchFiles, listPlaces, removePlace, savePlace } = await import('./places.ts');
+const { fetchFiles, listPlaces, prepareFolder, removePlace, savePlace } = await import('./places.ts');
 
 const add = (name: string, n: number) => savePlace({ name, ssh: `user@192.0.2.${n}` });
 
@@ -91,4 +91,33 @@ test('a place name cut at 40 characters keeps whole characters', () => {
   const p = add(`${'a'.repeat(39)}\u{1F600}tail`, 20);
   assert.equal(p.name, 'a'.repeat(39));
   assert.ok(!/[\uD800-\uDBFF]$/.test(p.name));
+});
+
+test('a missing folder below a repository top: the repository goes to its own path there, on the branch it has here', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const there = path.join(dir, 'there');
+  const origin = path.join(dir, 'origin.git');
+  const mono = path.join(dir, 'mono');
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@example.com', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  // A stand-in ssh: runs the script here, with the place's home.
+  fs.mkdirSync(there);
+  fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\nfor a; do :; done\nHOME='${there}' exec /bin/sh -c "$a"\n`, { mode: 0o755 });
+  git('init', '-q', '--bare', '-b', 'main', origin);
+  git('clone', '-q', origin, mono);
+  fs.mkdirSync(path.join(mono, 'web'));
+  fs.writeFileSync(path.join(mono, 'web', 'app.ts'), 'x');
+  git('-C', mono, 'add', '.');
+  git('-C', mono, 'commit', '-qm', 'one');
+  git('-C', mono, 'push', '-q', 'origin', 'HEAD:main', 'HEAD:web');
+  git('-C', mono, 'checkout', '-qB', 'web', '--'); // a branch named like a folder of the repository
+  const box = savePlace({ name: 'Box', ssh: 'box.example.com', home: there });
+  const got = await prepareFolder(box, path.join(mono, 'web'), () => {});
+  assert.equal(got, path.join(there, 'mono', 'web'));
+  assert.deepEqual(fs.readdirSync(got), ['app.ts']);
+  assert.equal(git('-C', path.join(there, 'mono'), 'branch', '--show-current'), 'web');
+  // A folder the copy there lacks (not pushed): made empty, and said so.
+  fs.mkdirSync(path.join(mono, 'docs'));
+  const logs: string[] = [];
+  assert.deepEqual(fs.readdirSync(await prepareFolder(box, path.join(mono, 'docs'), (t) => logs.push(t))), []);
+  assert.match(logs.join('\n'), /Created the empty folder .*docs on Box \(it was not there\)/);
 });
