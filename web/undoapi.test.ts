@@ -126,3 +126,48 @@ test("every change call the web makes has an undo step", () => {
   assert.deepEqual(missing, [], `no undo step for: ${missing.join(", ")} (add it to UNDO_TABLE, AT_CLICK or NO_STEP in undoapi.ts)`);
   for (const n of AT_CLICK) assert.ok(!(n in UNDO_TABLE), `${n} is in AT_CLICK and in UNDO_TABLE: it would record twice`);
 });
+
+test("withUndo: undoing snippet create, edit, and delete notifies the UI to reload (#8608)", async () => {
+  history.clear();
+  const events: string[] = [];
+  const target = new EventTarget();
+  target.addEventListener("taskdesk:snippets", () => events.push("reloaded"));
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = target;
+  try {
+    const ops: string[] = [];
+    const snipApi = withUndo({
+      ...raw,
+      saveSnippet: async (b: { id?: string; name: string; body: string }) => {
+        ops.push(`save ${b.id ?? "new"}:${b.body}`);
+        return b.id
+          ? { snippet: b, before: { id: b.id, name: b.name, body: "old" } }
+          : { snippet: { ...b, id: "s1" }, before: null };
+      },
+      deleteSnippet: async (id: string) => {
+        ops.push(`del ${id}`);
+        return { snippet: { id, name: "Thanks", body: "Thank you!" } };
+      },
+    });
+
+    await snipApi.saveSnippet({ name: "Thanks", body: "Thank you!" });
+    assert.equal((await undoLast()).ok, true);
+    await snipApi.saveSnippet({ id: "s1", name: "Thanks", body: "new" });
+    assert.equal((await undoLast()).ok, true);
+    await snipApi.deleteSnippet("s1");
+    assert.equal((await undoLast()).ok, true);
+
+    assert.deepEqual(ops, [
+      "save new:Thank you!",
+      "del s1",
+      "save s1:new",
+      "save s1:old",
+      "del s1",
+      "save s1:Thank you!",
+    ]);
+    assert.equal(events.length, 3, "every snippet undo dispatches taskdesk:snippets");
+  } finally {
+    if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = prevWindow;
+  }
+});

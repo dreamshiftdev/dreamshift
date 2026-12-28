@@ -30,6 +30,11 @@ const SECURITY = () => t("Security settings change only by a new click, never by
 const SECRET = () => t("A key or sign-in went to the server; change it again where you set it.");
 
 const setupBack: Record<string, string> = { done: "undone", undone: "done", skip: "unskip", decline: "unskip" };
+/** Fired after Undo reverts a snippet so SnippetsPage and compose pickers reload. */
+export const SNIPPETS_CHANGED = "taskdesk:snippets";
+const notifySnippets = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SNIPPETS_CHANGED));
+};
 
 export const UNDO_TABLE: Record<string, Entry> = {
   // Tasks and the agent. Archive, unarchive and reminders record at the click (App.tsx remember).
@@ -270,14 +275,16 @@ export const UNDO_TABLE: Record<string, Entry> = {
     inverse: (api, _a, r) => {
       const res = r as { snippet: { id: string }; before: Record<string, unknown> | null } | undefined;
       if (!res?.snippet) return null;
-      return res.before ? () => api.saveSnippet(...([res.before] as never[])) : () => api.deleteSnippet(...([res.snippet.id] as never[]));
+      return res.before
+        ? async () => { await api.saveSnippet(...([res.before] as never[])); notifySnippets(); }
+        : async () => { await api.deleteSnippet(...([res.snippet.id] as never[])); notifySnippets(); };
     },
   },
   deleteSnippet: {
     what: () => t("Deleted a snippet"),
     inverse: (api, _a, r) => {
       const s = (r as { snippet?: Record<string, unknown> } | undefined)?.snippet;
-      return s ? () => api.saveSnippet(...([s] as never[])) : null;
+      return s ? async () => { await api.saveSnippet(...([s] as never[])); notifySnippets(); } : null;
     },
   },
   // Chat
