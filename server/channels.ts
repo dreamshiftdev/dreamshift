@@ -272,12 +272,18 @@ export function codeOpen(id: ChannelId, owner: string | null, now = Date.now()):
   return false;
 }
 
-/** The person a code in this text links on this messenger (and forgets the code), else null. */
-export function claimCode(id: ChannelId, owner: string | null, text: string, now = Date.now()): boolean {
+/** The person's open link code on this messenger in this text, else null (the code stays open). */
+export function codeIn(id: ChannelId, owner: string | null, text: string, now = Date.now()): string | null {
   const code = /\bTD-[0-9A-F]{8}\b/i.exec(plainInput(text))?.[0]?.toUpperCase();
   const c = code ? codes.get(code) : undefined;
-  if (!c || c.channel !== id || c.until < now || c.person !== owner) return false;
-  codes.delete(code!);
+  return c && c.channel === id && c.until >= now && c.person === owner ? code! : null;
+}
+
+/** The person a code in this text links on this messenger (and forgets the code), else null. */
+export function claimCode(id: ChannelId, owner: string | null, text: string, now = Date.now()): boolean {
+  const code = codeIn(id, owner, text, now);
+  if (!code) return false;
+  codes.delete(code);
   return true;
 }
 

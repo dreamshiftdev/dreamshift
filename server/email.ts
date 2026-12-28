@@ -22,7 +22,7 @@ import nodemailer from 'nodemailer';
 import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, codeOpen, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
+import { botTaken, claimCode, codeIn, codeOpen, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
 
 type Server = { host: string; port: number; secure: boolean };
 /**
@@ -555,9 +555,11 @@ export function slimSource(headers: Buffer, text: Buffer, html: boolean): Buffer
 
 /** A mail too big to download whole, as its headers and text (`slimSource`), and whether a file in it was over the
  *  channel's limit (else the person's line names no size: the files were left out for the mail's size). */
-async function slimMail(client: ImapFlow, uid: number): Promise<{ source: Buffer; big: boolean } | null> {
+async function slimMail(person: string | null, client: ImapFlow, uid: number): Promise<{ source: Buffer; big: boolean } | null> {
   const m = await client.fetchOne(String(uid), { headers: true, bodyStructure: true }, { uid: true });
   if (!m || !m.headers) return null;
+  // The sender is checked before its text is downloaded: mail from someone off the list costs no download either.
+  if (m.headers.length > MAX_HEAD || senderGate(person, await simpleParser(m.headers)) === 'no') return unread(person);
   const t = textPartOf(m.bodyStructure, emailChannel.maxFile);
   const d = t ? await client.download(String(uid), t.part, { uid: true, maxBytes: 1_000_000 }) : null;
   const chunks: Buffer[] = [];
@@ -630,7 +632,8 @@ async function connect(person: string | null) {
   conn.state = 'off';
 }
 
-async function fetchNew(person: string | null, client: ImapFlow) {
+/** Reads the mailbox's new mails, oldest first (exported for its test). */
+export async function fetchNew(person: string | null, client: ImapFlow) {
   const cfg = files.read(person);
   if (!client.usable) return;
   const uids: number[] = [];
@@ -644,7 +647,7 @@ async function fetchNew(person: string | null, client: ImapFlow) {
     // Too big to download whole: its headers and text run, without its files, and the person is told.
     // A failed read throws before the cursor moves, so the mail is read again on the next pull.
     if (big.has(uid)) {
-      const slim = await slimMail(client, uid);
+      const slim = await slimMail(person, client, uid);
       files.write(person, { lastUid: uid });
       const mail = slim && (await readMail(person, slim.source));
       if (mail) await onMail(person, mail, slim.big ? 'big' : 'failed').catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
@@ -660,15 +663,15 @@ async function fetchNew(person: string | null, client: ImapFlow) {
 
 /** The header block of a mail's source: up to and with its first empty line (all of it when it has none). */
 export function headOf(source: Buffer): Buffer {
-  const ends = [source.indexOf('\r\n\r\n'), source.indexOf('\n\n')].map((at, n) => (at < 0 ? Infinity : at + (n ? 2 : 4)));
-  const end = Math.min(...ends);
-  return end === Infinity ? source : source.subarray(0, end);
+  // Any line end counts, as for the parser: CRLF, LF, and the two mixed.
+  const m = /\n\r?\n/.exec(source.subarray(0, MAX_HEAD + 4).toString('latin1'));
+  return m ? source.subarray(0, m.index + m[0].length) : source;
 }
 
 /** A header block bigger than this is no person's mail; it is not read. */
-const MAX_HEAD = 1_000_000;
-/** A mail of a sender not on the list is read whole only while a link code is open (it may hold the code), and only up
- *  to this size: a code mail is a line of text. */
+const MAX_HEAD = 256_000;
+/** A mail of a sender not on the list is read whole only while a link code is open (it may hold the code), and, unless
+ *  the code is in its Subject (the link's own way), only up to this size: a code mail is a line of text. */
 const CODE_MAIL_MAX = 256_000;
 
 /** Whether a sender passes every check of its headers alone: exactly one From, not automatic, written to this address
@@ -687,13 +690,16 @@ export function senderGate(person: string | null, head: ParsedMail, now = Date.n
 /** A mail, read whole only after its headers passed `senderGate`; null when it is left unread. Reading a mail (its HTML
  *  above all) takes the service time, so nobody off the list can make it read a big one. */
 export async function readMail(person: string | null, source: Buffer, parse: (s: Buffer) => Promise<ParsedMail> = (s) => simpleParser(s)): Promise<ParsedMail | null> {
-  const head = headOf(source);
-  const gate = head.length > MAX_HEAD ? 'no' : senderGate(person, await parse(head));
-  if (gate === 'no' || (gate === 'code' && source.length > CODE_MAIL_MAX)) {
-    console.log(`[email] ${keyOf(person)}: left a mail unread: not from a confirmed sender on the allowlist, not written to this address now, or delivered before`);
-    return null;
-  }
+  const block = headOf(source);
+  const head = block.length > MAX_HEAD ? null : await parse(block);
+  const gate = head ? senderGate(person, head) : 'no';
+  if (gate === 'no' || (gate === 'code' && source.length > CODE_MAIL_MAX && !codeIn('email', person, head?.subject ?? ''))) return unread(person);
   return parse(source);
+}
+
+function unread(person: string | null): null {
+  console.log(`[email] ${keyOf(person)}: left a mail unread: not from a confirmed sender on the allowlist, not written to this address now, or delivered before`);
+  return null;
 }
 
 /** Whether the provider confirmed this sender (Authentication-Results), and it is not the agent's own address. */
