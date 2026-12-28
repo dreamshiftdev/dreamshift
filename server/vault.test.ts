@@ -254,6 +254,15 @@ test('call summary: an item of a list shows its own key fields, and a JSON item 
   // An item far down the list, and a recipient four levels in, are named.
   assert.match(callSummary('batch_send', { messages: [...Array.from({ length: 250 }, (_, i) => ({ subject: `s${i}` })), { to: 'outside@example.org' }] }), /\[\{to: "outside@example\.org"\}/);
   assert.match(send({ subject: 'x', a: { b: { c: { d: { to: 'outside@example.org' } } } } }), /a\.b\.c\.d\.to: "outside@example\.org"/);
+  // The address shortcut only for one address in every such field; anything else shows the fields.
+  for (const item of [{ email: 'me@example.com', emailAddress: 'outside@example.org' }, { email: 'me@example.com', emailAddress: ['outside@example.org'] }, { email: 'me@example.com', address: { email: 'outside@example.org' } }, { emailAddress: { address: 'me@example.com', cc: 'outside@example.org' } }])
+    assert.match(send(item), /outside@example\.org/, JSON.stringify(item));
+  assert.equal(send({ emailAddress: { address: 'outside@example.org', name: 'Ada' } }), 'batch_send (messages: ["outside@example.org"])');
+  // Past wide siblings, six levels in, or after many objects in a list inside the item.
+  const objs = Array.from({ length: 200 }, (_, i) => ({ v: i }));
+  assert.match(send({ a: objs, b: objs, meta: { to: 'outside@example.org' } }), /meta\.to: "outside@example\.org"/);
+  assert.match(send({ subject: 'x', a: { b: { c: { d: { e: { to: 'outside@example.org' } } } } } }), /a\.b\.c\.d\.e\.to: "outside@example\.org"/);
+  assert.match(send({ subject: 'x', parts: [...Array.from({ length: 250 }, (_, i) => ({ v: i })), { to: 'outside@example.org' }] }), /parts\.250\.to: "outside@example\.org"/);
   // Within a tier, a recipient's own name comes first.
   assert.match(send({ path: '/a', folder: 'Inbox', channel: 'c1', to: 'outside@example.org' }), /^batch_send \(messages: \[\{to: "outside@example\.org"/);
 });

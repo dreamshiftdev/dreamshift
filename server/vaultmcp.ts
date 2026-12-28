@@ -293,12 +293,11 @@ function nameOf(x: unknown): string | null {
 type ItemKey = { label: string; v: unknown; t: number; own: boolean };
 /** keysOf's answers during one callSummary (each item is looked at once, however often the line is fitted). */
 let keyCache: WeakMap<object, ItemKey[]> | null = null;
-/** How many names keysOf looks at further in than an item's own, all levels together (plain values in lists are not
- *  counted: they hold no names). */
-const ITEM_NAMES = 400;
+/** How many levels further in than an item's own keysOf looks (each object once per line: `keyCache`). */
+const ITEM_DEPTH = 8;
 /** A recipient's own name (`to`, `cc`, `bcc`, `recipients`, `send_to`): first among key fields of its tier. */
 const RECIPIENT = /(^|[_.])(to|cc|bcc|recipients?)$/i;
-/** The key fields of an object: all its own, then those up to four levels further in, level by level, also inside
+/** The key fields of an object: all its own, then those up to ITEM_DEPTH levels further in, level by level, also inside
  *  lists of objects (by dotted name, `meta.to`, `meta.0.to`; a name of its own holding a `.` is quoted, so it cannot
  *  pass for a path); by tier, recipients' own names first, own before deeper. */
 function keysOf(o: Record<string, unknown>): ItemKey[] {
@@ -312,17 +311,14 @@ function keysOf(o: Record<string, unknown>): ItemKey[] {
     if (t >= 0) out.push({ label: seg(k), v, t, own: true });
     else if (v && typeof v === 'object') level.push({ x: v, prefix: `${seg(k)}.` });
   }
-  let budget = ITEM_NAMES;
-  for (let depth = 1; depth <= 4 && level.length && budget > 0; depth++) {
+  for (let depth = 1; depth <= ITEM_DEPTH && level.length; depth++) {
     const next: typeof level = [];
     for (const { x, prefix } of level) {
-      if (budget <= 0) break;
       if (Array.isArray(x)) {
-        for (let i = 0; i < x.length && i < MAX_FIELDS && budget > 0; i++) if (x[i] && typeof x[i] === 'object') (budget--, next.push({ x: x[i], prefix: `${prefix}${i}.` }));
+        for (let i = 0; i < x.length; i++) if (x[i] && typeof x[i] === 'object') next.push({ x: x[i], prefix: `${prefix}${i}.` });
         continue;
       }
       for (const k of Object.keys(x as object)) {
-        if (--budget < 0) break;
         const v = (x as Record<string, unknown>)[k];
         const t = tierOf(k);
         if (t >= 0) out.push({ label: `${prefix}${seg(k)}`, v, t, own: false });
@@ -348,9 +344,15 @@ function showItem(x: unknown, max: number, tier: number, depth = 0): string {
     const o = x as Record<string, unknown>;
     const keys = keysOf(o);
     // An entry that is only an address (`{emailAddress: {address}}`, `{email}`, nothing else that counts) shows as it.
-    const ea = o.emailAddress as Record<string, unknown> | undefined;
-    const addrs = new Set([ea && typeof ea === 'object' ? ea.address : undefined, o.address, o.email].filter((v): v is string => typeof v === 'string'));
-    if (addrs.size === 1 && keys.every((e) => /^(emailAddress|address|email)(\.address)?$/.test(e.label))) return showItem([...addrs][0], max, tier);
+    // Only when every key field holds that one address: a plain string, or `{address}` (with a `name` at most).
+    const addressOf = (v: unknown) => {
+      if (typeof v === 'string') return v;
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+      const e = v as Record<string, unknown>;
+      return typeof e.address === 'string' && Object.keys(e).every((k) => k === 'address' || k === 'name') ? e.address : null;
+    };
+    const only = keys.length ? addressOf(keys[0].v) : null;
+    if (only !== null && keys.every((e) => /^(emailAddress|address|email)$/.test(e.label) && addressOf(e.v) === only)) return showItem(only, max, tier);
     if (keys.length) {
       const shown = keys.slice(0, ITEM_KEYS).map((e) => `${e.label}: ${showKey(e.v, Math.min(max, 24), e.t, depth + 1)}`);
       return `{${shown.join(', ')}${keys.length > ITEM_KEYS ? `, +${keys.length - ITEM_KEYS}` : ''}}`;
