@@ -96,6 +96,12 @@ test("Z on the setup chat just started deletes it", async () => {
   await setupApi.setupAgent();
   assert.equal((await undoLast()).ok, true);
   assert.deepEqual(calls, ["stop s1", "delete s1"]);
+  // The setup chat that was already working (no new one) is never deleted.
+  calls.length = 0;
+  const opened = withUndo({ ...raw, setupAgent: async () => ({ id: "s0", reused: true }), events: async () => [{ kind: "user" }] });
+  await opened.setupAgent();
+  assert.equal((await undoLast()).ok, false);
+  assert.deepEqual(calls, []);
 });
 
 test("withUndo: every entry names a call that exists", async () => {

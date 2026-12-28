@@ -228,6 +228,7 @@ export const ES_UNDO: Record<string, string> = {
   "{name} off": "{name} desactivado",
   "Started the new chat {title}": "Nuevo chat iniciado: {title}",
   "Started the setup chat": "Chat de configuración iniciado",
+  "It opened the setup chat you already had.": "El chat de configuración ya estaba abierto.",
   "Started a chat to connect {name}": "Chat iniciado para conectar {name}",
   "Forked {title}": "{title} bifurcado",
   "Open the next chat after a decision": "Abrir el siguiente chat tras una decisión",
