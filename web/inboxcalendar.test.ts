@@ -2,7 +2,7 @@
 // meeting link, one event's shape, the merge and sort of several accounts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayOf, dayRange, joinKind, joinLink, mergeAgenda, nowIndex, onDay, parseDay, relativeDay, shiftDay, toEvent, zoneOf, type CalEvent } from './inboxcalendar.ts';
+import { dayOf, dayRange, joinKind, joinLink, mergeAgenda, nowIndex, onDay, parseDay, relativeDay, shiftDay, toEvent, urlsIn, zoneOf, type CalEvent } from './inboxcalendar.ts';
 
 const H = 3_600_000;
 
@@ -94,6 +94,12 @@ test('joinLink: Hindi, Urdu and Arabic punctuation after a meeting link stays ou
     assert.equal(joinLink({ location: `मीटिंग ${meet}${mark}` })?.url, meet);
     assert.equal(joinLink({ urls: [`${meet}${mark}`] })?.url, meet);
   }
+});
+
+test('joinLink: a closing *, ` or ] stays outside the meeting link, while a * inside stays', () => {
+  const meet = 'https://meet.google.com/abc-defg-hij';
+  for (const mark of ['*', '`', ']']) assert.equal(joinLink({ location: `Join: ${meet}${mark}` })?.url, meet);
+  assert.deepEqual(urlsIn('see https://example.com/a*b*'), ['https://example.com/a*b']);
 });
 
 test('joinLink: accept mixed-case HTTPS in locations and descriptions without changing the URL', () => {

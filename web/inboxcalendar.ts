@@ -139,10 +139,10 @@ export function joinKind(url: string): JoinKind | null {
 
 /** Web addresses in a text (location, description), https only, trailing punctuation cut. An address also ends at the
  *  punctuation of every other script (urlChar in web/urlfind.ts). */
-const HTTPS_URL = new RegExp(String.raw`https:\/\/${urlChar(`<>"'()`)}+`, "giu");
+const HTTPS_URL = new RegExp(String.raw`https:\/\/${urlChar(`<>"'\x60()`)}+`, "giu");
 export function urlsIn(text: string | undefined): string[] {
   const out: string[] = [];
-  for (const m of String(text ?? "").matchAll(HTTPS_URL)) out.push(m[0].replace(/[.,;:!?)\]>]+$/, ""));
+  for (const m of String(text ?? "").matchAll(HTTPS_URL)) out.push(m[0].replace(/[.,;:!?)\]>*`]+$/, ""));
   return out;
 }
 
