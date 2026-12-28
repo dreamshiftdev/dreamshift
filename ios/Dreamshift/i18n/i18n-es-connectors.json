@@ -59,7 +59,7 @@
   "Leave it empty when the app has none. It goes into your key store and never shows again.": "Déjalo vacío si la app no tiene. Va a tu almacén de claves y no se vuelve a mostrar.",
   "Nothing to sign in to": "Sin inicio de sesión",
   "On this server: {what}": "En este servidor: {what}",
-  "On this computer: {what}": "En este ordenador: {what}",
+  "On this computer: {what}": "En esta computadora: {what}",
   "Paste the key": "Pega la clave",
   "Redirect address for your OAuth app": "Dirección de redirección para tu app OAuth",
   "Sign in in the browser": "Iniciar sesión en el navegador",
