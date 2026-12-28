@@ -1502,6 +1502,7 @@ class MainActivity : ComponentActivity() {
                 sid, task, page, grant = intent.getStringExtra(EXTRA_GRANT), action = action,
                 ask = intent.getStringExtra(dev.taskdesk.mobile.push.NotificationActions.ASK),
                 answer = intent.getStringExtra(dev.taskdesk.mobile.push.NotificationActions.TEXT), reply = typed,
+                after = intent.getDoubleExtra(dev.taskdesk.mobile.push.NotificationActions.AFTER, System.currentTimeMillis().toDouble()),
             )
             return
         }

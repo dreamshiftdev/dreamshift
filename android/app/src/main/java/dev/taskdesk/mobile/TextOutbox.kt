@@ -67,9 +67,24 @@ object TextOutbox {
     private fun load(ctx: Context) {
         val d = File(ctx.filesDir, "text-outbox").apply { mkdirs() }
         dir = d
-        val saved = runCatching { json.decodeFromString(ListSerializer(Item.serializer()), File(d, "outbox.json").readText()) }.getOrNull().orEmpty()
-        items.value = restored(saved)
+        items.value = restored(read(d))
     }
+
+    private fun read(d: File): List<Item> =
+        runCatching { json.decodeFromString(ListSerializer(Item.serializer()), File(d, "outbox.json").readText()) }.getOrNull().orEmpty()
+
+    private fun write(d: File, list: List<Item>) {
+        runCatching { File(d, "outbox.json").writeText(json.encodeToString(ListSerializer(Item.serializer()), list)) }
+    }
+
+    /** Adds to the outbox saved in `folder`, another server's (ServerFiles), which loads it when it is current again. */
+    fun addTo(folder: File, item: Item) {
+        folder.mkdirs()
+        write(folder, read(folder) + item)
+    }
+
+    /** No answer at all, so not a refusal: the message waits here. */
+    fun noAnswer(e: Throwable): Boolean = e is ApiException && e.code == 0 && !e.removed
 
     /** How long a message stays kept at most (its task deleted, or never opened again): then it goes. */
     const val KEEP_DAYS = 7
@@ -126,7 +141,6 @@ object TextOutbox {
     @Synchronized private fun update(f: (List<Item>) -> List<Item>) {
         val next = f(items.value)
         items.value = next
-        val d = dir ?: return
-        runCatching { File(d, "outbox.json").writeText(json.encodeToString(ListSerializer(Item.serializer()), next)) }
+        write(dir ?: return, next)
     }
 }

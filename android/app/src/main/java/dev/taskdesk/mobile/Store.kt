@@ -490,6 +490,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     class NotificationTap(
         val sid: String?, val task: String?, val page: String? = null, val grant: String? = null,
         val action: String? = null, val ask: String? = null, val answer: String? = null, val reply: String? = null,
+        val after: Double = -1.0,
     )
     val notificationTap = MutableStateFlow<NotificationTap?>(null)
 
@@ -507,7 +508,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             "todos" -> openTodos()
             else -> {
                 val id = tap.task ?: return false
-                tap.action?.let { notificationAction(it, id, tap.ask, tap.answer, tap.reply, sid) }
+                tap.action?.let { notificationAction(it, id, tap.ask, tap.answer, tap.reply, tap.after, sid) }
                 setTab(Tab.TASKS)
                 if (openTask.value == id) reloadChat() else open(id)
             }
@@ -668,15 +669,15 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /**
      * A notification's button of a server the app had to switch to first (DreamshiftMessaging: a Dreamshift-network server
-     * that was not the current one): done here, after the switch. A reply that did not go out waits in the reply box.
+     * that was not the current one): done here, after the switch. A reply that did not go out waits in the chat
+     * (NotificationActions.deliver).
      */
-    fun notificationAction(action: String, taskId: String, askId: String?, answer: String?, typed: String?, sid: String?) {
+    fun notificationAction(action: String, taskId: String, askId: String?, answer: String?, typed: String?, after: Double, sid: String?) {
         val p = pairing.value?.takeUnless { it.isDemo } ?: return
         viewModelScope.launch {
-            val r = runCatching { dev.taskdesk.mobile.push.NotificationActions.perform(Api(p), action, taskId, askId, answer, typed) }
+            val r = runCatching { dev.taskdesk.mobile.push.NotificationActions.perform(ctx, Api(p), action, taskId, askId, answer, typed, after, sid) }
             androidx.core.app.NotificationManagerCompat.from(ctx).cancel(Push.tag(sid, taskId), 1)
             r.onFailure { e ->
-                if (!typed.isNullOrEmpty()) Drafts.restore(ctx, taskId, typed)
                 toast.value = Toast(e.message ?: tr("Did not go through."))
             }
             refresh()
@@ -1438,7 +1439,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val putBack = MutableStateFlow<PutBack?>(null)
 
     /** No answer at all within the send's budget (Api.sendRaw's code 0): the connection, not a refusal of the server. */
-    private fun noAnswer(e: Exception) = e is ApiException && e.code == 0 && !e.removed
+    private fun noAnswer(e: Exception) = TextOutbox.noAnswer(e)
 
     /** A new outbox item for a text reply to the open chat `taskId` (TextOutbox). */
     private fun keptReply(taskId: String, text: String, askId: String?, serverId: String?, failed: String? = null): TextOutbox.Item {
