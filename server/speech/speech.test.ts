@@ -278,31 +278,33 @@ test('Dreamshift (and Taskdesk, its former name) is always in the dictionary but
   assert.deepEqual(p.words.map((w) => w.term), ['Linedesk']);
   assert.deepEqual(allWords(p).map((w) => w.term), ['Linedesk', 'Dreamshift', 'Taskdesk']);
   const { finishText } = await import('../dictate.ts');
-  assert.equal(finishText('open task desk please', prefsOf({ removeFillers: false }), 'en'), 'open Taskdesk please');
+  assert.equal(finishText('open task desk please', prefsOf({ removeFillers: false }), 'en', 'en'), 'open Taskdesk please');
 });
 
 test('built-in names do not fuzzy-match ordinary English phrases', async () => {
   const { prefsOf } = await import('./prefs.ts');
   const { finishText } = await import('../dictate.ts');
   const p = prefsOf({ removeFillers: false });
-  assert.equal(finishText('The test does not pass, and the task takes too long.', p, 'en'), 'The test does not pass, and the task takes too long.');
-  assert.equal(finishText('open dream shift and task desk', p, 'en'), 'open Dreamshift and Taskdesk');
+  assert.equal(finishText('The test does not pass, and the task takes too long.', p, 'en', 'en'), 'The test does not pass, and the task takes too long.');
+  assert.equal(finishText('open dream shift and task desk', p, 'en', 'en'), 'open Dreamshift and Taskdesk');
 });
 
 test('auto filler removal does not guess English on Portuguese speech and still removes fillers for de/en', async () => {
   const { prefsOf } = await import('./prefs.ts');
   const { finishText } = await import('../dictate.ts');
   const pt = 'Tenho um problema com a fatura, a data está errada.';
-  assert.equal(finishText(pt, prefsOf({ languages: ['pt', 'en'] }), 'auto'), pt);
-  assert.equal(finishText(pt, prefsOf({ languages: ['pt'] }), 'auto'), pt);
-  assert.equal(finishText('I think um this is a test for the release.', prefsOf({ languages: ['de', 'en'] }), 'auto'), 'I think this is a test for the release.');
+  assert.equal(finishText(pt, prefsOf({ languages: ['pt', 'en'] }), 'auto', 'en'), pt);
+  assert.equal(finishText(pt, prefsOf({ languages: ['pt'] }), 'auto', 'en'), pt);
+  assert.equal(finishText('I think um this is a test for the release.', prefsOf({ languages: ['de', 'en'] }), 'auto', 'en'), 'I think this is a test for the release.');
+  // No dictation language set: the app's language is the person's, nothing is guessed (#7983).
+  assert.equal(finishText(pt, prefsOf({}), 'auto', 'pt'), pt);
 });
 
 test('a sentence that starts like a line Whisper makes up on silence is kept, the made-up line is not', async () => {
   const { prefsOf } = await import('./prefs.ts');
   const { finishText } = await import('../dictate.ts');
-  for (const said of ['Untertitel in allen Videos einschalten.', 'Untertitel im ZDF einschalten, dann die Rechnung schicken.', 'Thanks for watching the kids yesterday.']) assert.equal(finishText(said, prefsOf({}), 'auto'), said);
-  for (const noise of ['Untertitel der Amara.org-Community', 'Untertitelung des ZDF, 2020', 'Thanks for watching!', 'Thanks for watching, see you in the next video.']) assert.equal(finishText(noise, prefsOf({}), 'auto'), '');
+  for (const said of ['Untertitel in allen Videos einschalten.', 'Untertitel im ZDF einschalten, dann die Rechnung schicken.', 'Thanks for watching the kids yesterday.']) assert.equal(finishText(said, prefsOf({}), 'auto', 'en'), said);
+  for (const noise of ['Untertitel der Amara.org-Community', 'Untertitelung des ZDF, 2020', 'Untertitel im Auftrag des ZDF für funk, 2017', 'Untertitel im Auftrag des ZDF', 'Thanks for watching!', 'Thanks for watching, see you in the next video.']) assert.equal(finishText(noise, prefsOf({}), 'auto', 'en'), '');
 });
 
 // Where the env is not the person's own key store (a single-person server keeps its keys there).
@@ -455,3 +457,11 @@ test('a cloud error cut at 200 keeps a whole emoji', async () => {
     delete process.env.TASKDESK_SECRET_OPENAI_API_KEY
   }
 })
+
+test('clean-up through an endpoint sends what each model accepts', async () => {
+  const { cleanupParams } = await import('./llm.ts');
+  assert.deepEqual(cleanupParams('qwen3-coder', 200), { max_tokens: 200, temperature: 0 });
+  // Claude refuses temperature; up to Opus 5 and Sonnet 5 thinking can be off.
+  for (const m of ['claude-haiku-5-5', 'claude-sonnet-5', 'claude-opus-4-8', 'claude-sonnet-5-20261001']) assert.deepEqual(cleanupParams(m, 200), { max_tokens: 200, thinking: { type: 'disabled' } }, m);
+  for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6', 'anthropic/claude-sonnet-5.5', 'claude-fable-5-2']) assert.deepEqual(cleanupParams(m, 200), { max_tokens: 1224, output_config: { effort: 'low' } }, m);
+});

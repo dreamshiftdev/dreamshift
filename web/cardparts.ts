@@ -9,18 +9,25 @@
  * - a table → key facts.
  * The pure rules here are shared with the iPhone and Android apps: the cases in cardparts.cases.json.
  */
+import { urlChar, urlEnd } from './urlfind.ts';
+
 export type LinkLine = { url: string; label: string };
 export type Callout = 'note' | 'tip' | 'important' | 'warning' | 'caution';
 
-const URL_ = String.raw`https?://(?:[^\s<>\`()\[\]]|\([^\s<>\`()\[\]]*\)){1,1999}(?:\([^\s<>\`()\[\]]*\)|[^\s<>\`()\[\].,;:!?'"])`;
-const BARE = new RegExp(`^(${URL_})$`);
+// A bare link ends where every link finder ends it (urlChar, urlEnd in urlfind.ts): a paragraph is only a link when
+// nothing of it is cut off, so the Open button goes where the chat's own link goes. The plain-text end (a sign-in
+// token's last `_` stays), as the link row opens exactly the address the agent wrote.
+const IN = urlChar('<>`()[\\]');
+const BARE = new RegExp(String.raw`^(https?:\/\/(?:${IN}|\(${IN}*\)){1,2000})$`, 'u');
 const ANGLE = /^<(https?:\/\/[^\s<>`]{1,2000})>$/;
 const MDLINK = /^\[([^\]\n`]{1,160})\]\((https?:\/\/(?:[^\s<>`()]|\([^\s<>`()]*\)){1,2000})\)$/;
 
 /** The link row of one paragraph or list item's markdown source (only one link, nothing else), or null. */
 export function linkLine(src: string): LinkLine | null {
   const s = src.trim();
-  const b = BARE.exec(s) ?? ANGLE.exec(s);
+  const bare = BARE.exec(s);
+  if (bare && urlEnd(bare[1]) === bare[1]) return { url: bare[1], label: '' };
+  const b = ANGLE.exec(s);
   if (b) return { url: b[1], label: '' };
   const m = MDLINK.exec(s);
   if (m) return { url: m[2], label: m[1].trim() === m[2] ? '' : m[1].trim() };

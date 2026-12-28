@@ -13,7 +13,7 @@ import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
 import type { DevServerList, DevServerStart } from './devservers.ts';
 import type { OptionDescriptor, Traits } from './modeloptions.ts';
 import { serverText, t as tr } from './i18n.ts';
-import { clip } from './imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 import { GATEWAY_GAP_MS, GATEWAY_WAIT_MS, gatewayDown } from './restartnotice.ts';
 // Client side of the Dreamshift service.
 import type { FeatureSettings } from './features.ts';
@@ -372,7 +372,7 @@ export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent
  *  (device), a command the person runs in the app terminal (terminal), or an API key typed into a field (key). */
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };
 /** One entry of the add-provider wizard's list (server/providers.ts providerCatalog). */
-export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; short?: string; installable?: boolean; vendor?: string; docs?: string; /** Whether the provider trains on chats and where to turn it off. */ training?: { note: string; url: string }; installed?: boolean; install?: string; multi: boolean; account?: boolean };
+export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; short?: string; installable?: boolean; vendor?: string; docs?: string; /** Whether the provider trains on chats and where to turn it off. */ training?: { note: string; url: string }; /** What Dreamshift turns off when it starts it (telemetry and the like), one short line. */ turnedOff?: string; installed?: boolean; install?: string; multi: boolean; account?: boolean };
 /** `existing`: the providers already added, without their live status. */
 export type ProviderCatalog = { entries: CatalogEntry[]; existing: ProviderStub[]; admin: boolean; canEdit: boolean; server: boolean; shared: boolean };
 /** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google). */
@@ -432,7 +432,7 @@ export type IssueLabel = { name: string; color: string };
 /** What an import did (server/issueimport.ts): new to-dos, ones that took the status they have there now, the rest. */
 export type IssueImportResult = { added: number; updated: number; skipped: number; groups: string[] };
 /** What a CSV file would bring (the import dialog shows it first). */
-export type CsvPreview = { columns: Record<string, string>; rows: number; open: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
+export type CsvPreview = { columns: Record<string, string>; rows: number; open: number; updates: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
 export type IssueList = { issues: Issue[]; groups: IssueGroup[]; labels: IssueLabel[]; people: { id: string; name: string }[]; me: string };
 export type IssueFields = { title?: string; notes?: string; status?: IssueStatus; priority?: number; labels?: string[]; group?: string | null; assignee?: string | null; due?: string | null; remind?: number[]; order?: number; taskId?: string | null; tidy?: boolean; blockedBy?: string[]; agentWhenReady?: boolean };
 export type TodoFields = { text?: string; notes?: string; group?: string | null; due?: string | null; remind?: number[]; done?: boolean; taskId?: string | null };
@@ -452,7 +452,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** A decision stack (server/stack.ts, web/stack.ts): many prepared decisions, one after the other. */
   | ({ kind: 'stack' } & StackData)
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the options and their answers (server/cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Dreamshift" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Dreamshift saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'level' | 'bug' | 'takeover' | 'risky-login' | 'hard-site' | 'site-blocked' | 'security-mode' | 'teammate'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts); teammate: the owner who decides, and who wrote it (server/teammatemsg.ts) */ to?: string; from?: string }; /** a tickbox under the options (a blocked-site card's Report to Dreamshift, server/siteblock.ts) */ tick?: { label: string; on: boolean; hint?: string }; /** a proposal's option the person picked (its index): the fold line shows it */ chosen?: number; /** Dreamshift watches whether the step worked (server/cardwatch.ts): `done` when it saw it work and answered the card */ watch?: { done?: number }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
-  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; qa?: CardQuestion[]; nextSteps?: NextStep[]; /** The next steps are alternatives: no tick boxes, one is started. */ oneOf?: true; todos?: Todo[]; chosen?: number; reminded?: number[]; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string; /** Back to Bots without picking a step: the card is no longer open (why) */ closed?: string }
+  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; qa?: CardQuestion[]; nextSteps?: NextStep[]; /** The next steps are alternatives: no tick boxes, one is started. */ oneOf?: true; todos?: Todo[]; chosen?: number; reminded?: number[]; chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string; /** Back to Bots without picking a step: the card is no longer open (why) */ closed?: string; /** report_done: the orchestrator still decides whether the work is done; not open yet */ deciding?: boolean }
   | ({ kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string } & Partial<StepNote>)
   | ({ kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string } & Partial<StepNote>)
   | ({ kind: 'status'; text: string } & Partial<NoteItem>)
@@ -779,9 +779,8 @@ export function fitQuery(text: string, keep: 'start' | 'end', max = 4000): strin
   let t = text;
   while (t && encodeURIComponent(t).length > max) {
     const n = Math.floor(t.length * 0.8);
-    t = keep === 'end' ? t.slice(t.length - n) : t.slice(0, n);
-    // A cut through an emoji leaves half of it, and encodeURIComponent throws on a half ("URI malformed").
-    t = keep === 'end' ? t.replace(/^[\uDC00-\uDFFF]/, '') : t.replace(/[\uD800-\uDBFF]$/, '');
+    // Never through an emoji: encodeURIComponent throws on half of one ("URI malformed").
+    t = keep === 'end' ? clipEnd(t, n) : clip(t, n);
   }
   return t;
 }
@@ -1132,7 +1131,8 @@ const rawApi = {
   codexLoginCallback: (id: string, flowId: string, url: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/callback`, { url }),
   codexLoginCancel: (id: string, flowId: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/cancel`, {}),
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
-  setModel: (id: string, provider: string, model: string) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
+  /** `was`: the model (and options) before, for the undo step (web/undoapi.ts); Automatic is provider and model `auto`. */
+  setModel: (id: string, provider: string, model: string, _was: { provider: string; model: string; traits?: Traits }) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
   /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once.
    *  In a teammate's chat the request is held until the owner allows it (server/teammatemsg.ts): `text` says so. */
@@ -1316,6 +1316,8 @@ const rawApi = {
   addIssueGroup: (fields: { name: string; color?: string; shared?: boolean; key?: string }) => call<IssueGroup>('POST', '/api/issues/groups', fields),
   editIssueGroup: (groupId: string, fields: { name?: string; color?: string; shared?: boolean; key?: string }) => call<IssueGroup>('POST', `/api/issues/groups/${groupId}`, fields),
   deleteIssueGroup: (groupId: string) => call<{ ok: boolean }>('DELETE', `/api/issues/groups/${groupId}`),
+  /** Undo of removing a group: back with its id, its to-dos back in it (also the teammates' ones). */
+  restoreIssueGroup: (groupId: string) => call<IssueGroup>('POST', '/api/issues/restore', { group: groupId }),
   setIssueLabel: (fields: { name: string; color?: string; was?: string }) => call<IssueLabel>('POST', '/api/issues/labels', fields),
   deleteIssueLabel: (name: string) => call<{ ok: boolean }>('DELETE', `/api/issues/labels/${encodeURIComponent(name)}`),
   /** Every open Linear issue, once (again: only the new ones). The person only. */
@@ -1469,14 +1471,15 @@ const rawApi = {
   onboardingStep: (step: string, action: 'done' | 'skip' | 'reopen', value?: unknown) => call<OnboardingState>('POST', '/api/onboarding', { step, action, ...(value !== undefined ? { value } : {}) }),
   onboardingFinish: (then: 'agent' | 'none') => call<OnboardingState>('POST', '/api/onboarding', { action: 'finish', then }),
   onboardingSteps: (steps: string[]) => call<OnboardingState>('POST', '/api/onboarding', { action: 'steps', steps }),
-  setupAgent: (ids?: string[]) => call<Task>('POST', '/api/setup-items/agent', ids ? { ids } : {}),
+  /** `reused`: the setup chat that was already working, no new one. */
+  setupAgent: (ids?: string[]) => call<Task & { reused?: true }>('POST', '/api/setup-items/agent', ids ? { ids } : {}),
   /** Opens "Create my server" in the person's open desktop app (the setup agent's `place` step), optionally with a
    *  provider (hetzner, digitalocean, vultr, linode, hostinger) and size (small, rec, team) picked ahead. 409 when no
    *  desktop app window is open: then walk the person through docs/deploy.md (Make a setup token) instead. */
   openCreateServer: (provider?: string, size?: string) => call<{ ok: boolean; preset: { provider?: string; size?: string }; note: string }>('POST', '/api/setup/create-server', { provider, size }),
   settings: () => call<Settings>('GET', '/api/settings'),
   /** The app reports the person's time zone (server/cronzone.ts): their scheduled jobs run on its wall clock. */
-  setTimeZone: (timeZone: string) => call<Settings>('POST', '/api/settings', { timeZone }),
+  setTimeZone: (timeZone: string) => call<{ timeZone: string }>('POST', '/api/settings/time-zone', { timeZone }),
   /** The GitHub star prompt (StarPrompt.tsx): done = the person starred or closed it before. */
   githubStar: () => call<{ repo: string; done: 'dismissed' | 'starred' | null; starred: boolean }>('GET', '/api/github-star'),
   githubStarNow: () => call<{ ok: boolean; repo: string }>('POST', '/api/github-star', { action: 'star' }),
@@ -1731,7 +1734,7 @@ export type UpdateChannel = 'stable' | 'beta' | 'edge';
 /** GET /api/server-update (server/serverupdate.ts). */
 /** Server Security (server/securityguard.ts guardOverview, docs/server-security.md). */
 export type GuardMode = "off" | "basic" | "full";
-export type GuardFinding = { id: string; kind: "host" | "image" | "kernel"; target: string; image?: string; pkg: string; installed: string; fixed: string[]; severity: string; cves: string[]; cveCount: number; kev: string[]; exposed: boolean; why: string; level: "act" | "watch" | "info"; ignored?: string };
+export type GuardFinding = { id: string; kind: "host" | "image" | "kernel"; target: string; image?: string; images?: string[]; pkg: string; installed: string; fixed: string[]; severity: string; cves: string[]; cveCount: number; kev: string[]; exposed: boolean; why: string; level: "act" | "watch" | "info"; ignored?: string };
 /** GET /api/server-security: the hardening (server/serversecurity.ts) and Server Security (`guard`). */
 export type ServerSecurityState = {
   installed: boolean;

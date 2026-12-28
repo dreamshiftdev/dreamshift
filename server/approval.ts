@@ -13,7 +13,7 @@
 // so instead of offering a dead page, and the card's "New request" option asks the agent for a fresh one. That option
 // is on every approval card, also without `expires` or `check`: the person sees a page with nothing to approve and
 // taps it.
-import { createRequire } from 'node:module';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 import type { ChatEvent } from './store.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -43,14 +43,12 @@ export const RENEW_LABEL = 'New request';
 /** The longest `expires` an agent may give (a week): anything later is a mistake, not a request. */
 const MAX_LIFE_MS = 7 * 86_400_000;
 
-/** Whether a URL hostname names this machine: the desktop app's rule (electron/approval.cjs), one copy for both. */
-const { isLocalHost } = createRequire(import.meta.url)('../electron/approval.cjs') as { isLocalHost: (hostname: string) => boolean };
 
 /** An https URL that is not this machine; null otherwise. */
 export function httpsUrl(raw: unknown): string | null {
   if (typeof raw !== 'string' || !/^https:\/\//i.test(raw.trim()) || !URL.canParse(raw.trim())) return null;
   const u = new URL(raw.trim());
-  if (!u.hostname || isLocalHost(u.hostname)) return null;
+  if (!u.hostname || isThisMachine(u.hostname)) return null;
   return u.toString();
 }
 

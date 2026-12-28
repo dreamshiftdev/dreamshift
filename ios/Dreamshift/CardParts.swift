@@ -7,8 +7,9 @@ import Foundation
 enum CardParts {
     struct LinkLine: Equatable { var url: String; var label: String }
 
-    private static let urlRule = "https?://(?:[^\\s<>`()\\[\\]]|\\([^\\s<>`()\\[\\]]*\\)){1,1999}(?:\\([^\\s<>`()\\[\\]]*\\)|[^\\s<>`()\\[\\].,;:!?'\"])"
-    private static let bare = try! NSRegularExpression(pattern: "^(" + urlRule + ")$")
+    // A bare link ends where every link finder ends it (UrlFind, web/urlfind.ts): only a link when nothing is cut off.
+    private static let urlIn = UrlFind.char(#"<>`()\[\]"#)
+    private static let bare = try! NSRegularExpression(pattern: #"^(https?://(?:"# + urlIn + #"|\("# + urlIn + #"*\)){1,2000})$"#)
     private static let angle = try! NSRegularExpression(pattern: "^<(https?://[^\\s<>`]{1,2000})>$")
     private static let mdLink = try! NSRegularExpression(pattern: "^\\[([^\\]\\n`]{1,160})\\]\\((https?://(?:[^\\s<>`()]|\\([^\\s<>`()]*\\)){1,2000})\\)$")
     private static let alert = try! NSRegularExpression(pattern: "^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\][ \\t]*(?:\\n|$)", options: [.caseInsensitive])
@@ -22,7 +23,8 @@ enum CardParts {
     /// The link row of one paragraph or list item's markdown (only one link, nothing else), or nil.
     static func linkLine(_ src: String) -> LinkLine? {
         let s = src.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let g = groups(bare, s) ?? groups(angle, s) { return LinkLine(url: g[1], label: "") }
+        if let g = groups(bare, s), UrlFind.end(g[1]) == g[1] { return LinkLine(url: g[1], label: "") }
+        if let g = groups(angle, s) { return LinkLine(url: g[1], label: "") }
         if let g = groups(mdLink, s) {
             let label = g[1].trimmingCharacters(in: .whitespaces)
             return LinkLine(url: g[2], label: label == g[2] ? "" : label)

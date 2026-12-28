@@ -1,5 +1,7 @@
 // The open cards (docs/cards.md §1): what in a task needs the person. They show at the end of the chat's stream, right
 // above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
+import { movesOn, openDoneAt } from '../shared/items/chatitem.ts';
+export { movesOn };
 import { perList } from './evcache.ts';
 import type { ChatEvent, NextStep } from './api.ts';
 import { plainLines } from './headline.ts';
@@ -27,23 +29,11 @@ export type Dock = {
 export const isOpenAsk = (e: ChatEvent): e is AskEv => e.kind === 'ask' && askIsOpen(e);
 export const askIsOpen = (e: AskEv): boolean => !e.answered && !e.closed && !e.hidden && !(e as { deciding?: boolean }).deciding;
 
-/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not
- *  an Explain, not a question the agent only answered, and not a voice message in which nothing was said (the service
- *  gives it to nobody, as for the open question card: `closesCard`). Dreamshift's note of a person's act (`handover`: a
- *  merge) counts as theirs (`asks`, stamped by the service when the turn ends: the task went back to its done card,
- *  server runner.ts). */
-export const movesOn = (e: ChatEvent): boolean =>
-  e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator' || !!e.handover) && !e.explain && !e.asks && e.mode !== 'wait' && e.voice?.state !== 'empty';
-
-/** The newest done card when no person message moved on after it and none of its next steps was chosen. */
+/** The newest done card when no person message moved on after it and none of its next steps was chosen
+ *  (`openDoneAt`, the one rule of shared/items/chatitem.ts). */
 export function openDoneOf(events: ChatEvent[]): DoneEv | null {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (e.hidden) continue;
-    if (movesOn(e)) return null;
-    if (e.kind === 'done') return e.chosen === undefined && !e.chosenMany?.length && !e.closed ? e : null;
-  }
-  return null;
+  const i = openDoneAt(events);
+  return i < 0 ? null : (events[i] as DoneEv);
 }
 
 /** A person's message below an open card: it closes the card (server runner.ts `markAnswered`, any message, also a
@@ -197,7 +187,6 @@ export function cardFolded(cardId: string, sent: number, f: CardFold): boolean {
   return sent > 0 || f.fold === cardId;
 }
 
-/** What the folded line of the open card says. `t`: the app's translator (Dock.tsx passes useT's). */
 /** Tab and Shift+Tab in a card's form field go to the next or the previous field (#5733): the field's mic sits between
  *  them in the page, and a letter typed after Tab landed on the mic ran the chat's one-key shortcuts (E archived the
  *  chat). Null at the ends: there the browser's own Tab order goes on (to Send, or before the form). */
@@ -206,11 +195,6 @@ export function fieldTabTarget(index: number, count: number, back: boolean): num
   return to >= 0 && to < count ? to : null;
 }
 
-export function foldLineText(card: AskEv | DoneEv, t: (k: string, v?: Record<string, string>) => string = (k, v) => k.replace(/\{(\w+)\}/g, (_, n) => v?.[n] ?? '')): string {
-  if (card.kind === 'done') return t('Done · {text}', { text: firstLine(card.summary) });
-  if (card.proposal?.kind === 'risky-login' || card.proposal?.kind === 'hard-site' || card.proposal?.kind === 'site-blocked') return t('Dreamshift warns · {text}', { text: firstLine(card.question) });
-  return card.proposal ? t('Dreamshift suggests · {text}', { text: firstLine(card.question) }) : firstLine(card.question);
-}
 /** What a card folded in the chat shows (docs/cards.md "Folded cards"): its kind's icon, the question (or the done
  *  card's first line) and, on the right, what came of it. `answer` is the person's own text (picked labels, their
  *  note); `answerKey` a status to translate (`n` fills "{n}"). Shared with the phones: cardfold.cases.json "line". */
@@ -245,7 +229,7 @@ export function foldLine(card: AskEv | DoneEv, answer?: { picked?: number[]; not
   if (labels.length) return { ...base, answer: withNote(labels, answer.note) };
   return { ...base, answerKey: 'You replied below' };
 }
-// The first line with text, without Markdown marks (`plainLines`, as the done card's folded line).
+// The first line with text, without Markdown marks (`plainLines` of headline.ts).
 const firstLine = (t: string): string => plainLines(t)[0] ?? '';
 
 type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { proposal?: unknown; question?: string; more?: AskEv['more'] };

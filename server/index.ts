@@ -42,7 +42,7 @@ import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './r
 import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { engineSafeAnswer, handleEngineMcp } from './enginemcp.ts';
-import { runMigrations } from './migrate.ts';
+import { migrateFixedBotDefaults, migrateUndoFields, runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { noteStopping, restartNotice } from './serverupdate.ts';
 import { hiddenRow } from '../shared/items/hiddenrows.ts';
@@ -151,6 +151,7 @@ import { endOpStrays } from './onepass.ts';
 import { stopConnectors } from './mcpproxy.ts';
 import { idempotent, IDEMPOTENCY_HEADER, tapBody } from './idempotency.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 
 // Many calls start work in the background (`void send(…)`, `void summarize(…)`). One that rejects must not end the
 // service with every running task in it: log it and go on (Node's default for an unhandled rejection is to exit).
@@ -214,7 +215,7 @@ function ctxOf(req: http.IncomingMessage, opts: { allowLocal?: boolean } = {}): 
   return resolveCtx(req, opts);
 }
 
-const isLoopback = (req: http.IncomingMessage) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+const isLoopback = (req: http.IncomingMessage) => isThisMachine(req.socket.remoteAddress ?? '');
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -839,6 +840,10 @@ try {
 } catch (e) {
   console.error(`migrate: ${(e as Error).message}`);
 }
+// Tasks from before the one Undo record (store.ts `undo`) move their old fields into it.
+migrateUndoFields();
+// Fixed Bots saved before #8470 drop their copy of the old default name, face and description.
+migrateFixedBotDefaults();
 
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
@@ -881,7 +886,8 @@ const onListening = () => {
   // Server Security's bot wakes only when the hourly scan found something new (securityguard.ts guardTick).
   if (isServer() && !DEMO) {
     const tick = () => void guardTick((id, text) => sendToTask(id, text, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: 'server-security' } })).catch((e) => console.error(`[server-security] ${(e as Error).message}`));
-    // A server updated from before Server Security gets its three choices once (#5178, offerToUpdatedServer).
+    // A server updated from before Server Security gets its three choices once (#5178, offerToUpdatedServer). Remove
+    // after 2027-06-30, with offerToUpdatedServer and wantsUpdateOffer: every server is past that update by then.
     const offer = () => void offerToUpdatedServer().catch((e) => console.error(`[server-security] offer: ${(e as Error).message}`));
     setTimeout(offer, 150_000).unref();
     setInterval(offer, 5 * 60_000).unref();

@@ -33,10 +33,10 @@ const skipped = (r: GateResult) => (!r.timedOut && r.code === SKIP_CODE) || !!r.
 /** What a gate's result means for the run (pure). */
 export function gateDecision(r: GateResult): GateDecision {
   if (skipped(r)) return { run: false };
-  const out = r.out.trim().slice(-MAX_OUT);
+  const out = clipEnd(r.out.trim(), MAX_OUT);
   if (!r.timedOut && r.code === 0) return { run: true, note: out ? `\n\n[Dreamshift: the gate of this run printed:]\n${out}` : '' };
   const why = r.timedOut ? `did not finish in ${GATE_TIMEOUT / 1000} s` : `exited with ${r.code}`;
-  const err = r.err.trim().slice(-1000);
+  const err = clipEnd(r.err.trim(), 1000);
   return { run: true, note: `\n\n[Dreamshift: the gate of this run ${why}, so the run starts anyway. Check the gate command (it is in the schedule).${err ? `\nIts error output: ${err}` : ''}${out ? `\nIts output: ${out}` : ''}]` };
 }
 

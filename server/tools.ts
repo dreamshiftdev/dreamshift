@@ -42,8 +42,9 @@ import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './cardwatch.ts';
 import { askBeforeAnswer, cardNeedsText, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
-import { addJob, checkCron, normalizeCron } from './addjob.ts';
+import { addJob, checkCron, jobWithCron, normalizeCron } from './addjob.ts';
 import { metrics } from './goaltypes.ts';
+import { cleanDue } from '../web/todos.ts';
 import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
@@ -74,7 +75,7 @@ const prRefused = new Map<string, Set<string>>();
 const scheduleRefused = new Map<string, string>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { meshNet, notDoneWhilePrOpen, pagesByUrl } from './prompts.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 
@@ -583,7 +584,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
         const selfWatch = [
-          watchCmd ? ` Dreamshift runs your watch \`${watchCmd.length > 120 ? `${watchCmd.slice(0, 120)}…` : watchCmd}\` every few seconds and, once it exits 0, closes the card and sends you a message to go on.` : '',
+          watchCmd ? ` Dreamshift runs your watch \`${clipDots(watchCmd, 120)}\` every few seconds and, once it exits 0, closes the card and sends you a message to go on.` : '',
           login ? ` Dreamshift watches your server-browser tab: once ${n}'s sign-in left the sign-in pages, it closes the card and sends you a message to check it and go on.` : '',
           derived ? ` You gave no \`watch\`, so Dreamshift watches by itself for ${derivedWhat(derived)} and, once it sees that, closes the card and sends you a message to go on. For any other step a command can check, give \`watch\` next time.` : '',
         ].join('');
@@ -733,8 +734,18 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           // Alternatives only mean something with two or more steps to start (reminders are chips of their own).
           ...(args.one_of && steps.filter((s) => s.kind !== 'remind').length > 1 ? { oneOf: true as const } : {}),
           ...(todos.length ? { todos } : {}),
+          // Not shown as open while the orchestrator decides whether the work is done (like ask_user's card).
+          deciding: true,
         }) as NonNullable<ToolOutcome['done']>;
-        const more = await orchestrate(taskId, 'done');
+        let more: string | null = null;
+        try {
+          more = await orchestrate(taskId, 'done');
+        } finally {
+          // "Not done yet" closes this card before it leaves deciding, so it never shows as open in between; it keeps no
+          // to-dos (`todoCardOf`), also when Back to Bots closed it meanwhile.
+          if (more) patchEvent(taskId, ev.id, { closed: 'Not done yet.', turnedBack: true });
+          patchEvent(taskId, ev.id, { deciding: false });
+        }
         if (more) return text(`Not done yet. The orchestrator says:\n${more}\nContinue the work.`);
         outcome().done = ev;
         updateTask(taskId, { status: 'input', pending: 'done' });
@@ -764,11 +775,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
       },
       async (args) => {
         // Calling it again with the same cron updates that job: fields not given keep their current values.
-        // Match addJob: a goal check at the same time is a separate job.
-        const task = getTask(taskId);
-        const goalIds = new Set(metrics(task?.bot).map((g) => g.id));
-        const cron = normalizeCron(args.cron);
-        const old = task?.workflow?.jobs.find((j) => !goalIds.has(j.id) && normalizeCron(j.cron) === cron);
+        const old = jobWithCron(getTask(taskId), args.cron);
         const gate = args.gate !== undefined ? args.gate.trim() || undefined : old?.gate;
         const c = checkCron(args.cron, gate);
         if (!c.ok && c.why === 'invalid') return text('Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.', true);
@@ -794,11 +801,12 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         const kept = all.filter((j) => goals.has(j.id));
         const jobs = all.filter((j) => !goals.has(j.id));
         const cron = normalizeCron(args.cron ?? '');
-        const same = (j: { cron: string }) => normalizeCron(j.cron) === cron;
-        if (cron && jobs.some((j) => !same(j))) {
-          if (!jobs.some(same)) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
+        // The same search as schedule (addJob): the job with this cron that is not a goal check.
+        const job = cron ? jobWithCron(t, cron) : undefined;
+        if (cron && jobs.some((j) => j !== job)) {
+          if (!job) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
           scheduleRefused.delete(taskId);
-          updateTask(taskId, { workflow: { jobs: all.filter((j) => goals.has(j.id) || !same(j)) } });
+          updateTask(taskId, { workflow: { jobs: all.filter((j) => j !== job) } });
           activity(taskId, 'unschedule', `Job ${cron} ended`);
           return text(`The job ${cron} is ended. The other jobs go on.`);
         }
@@ -1192,15 +1200,13 @@ export function pageRow(taskId: string, url: string, label: string, where: 'loca
 export function parseWhen(v: string | undefined, end = false, tz?: string | null): number | undefined {
   if (!v?.trim()) return undefined;
   const bad = () => new Error(`Not a date: "${v}" (use 2026-12-03 or 2026-12-03 18:30)`);
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(v.trim());
-  if (!m) throw bad();
-  const [y, mo, d, h, mi] = m.slice(1).map((x) => (x === undefined ? undefined : Number(x)));
-  // Date.UTC rolls out-of-range fields over instead of failing (2026-02-31 → Mar 3, 25:10 → 1:10 next
-  // day); a field that moved means the caller reads a silently shifted range, so it is refused too.
-  const dt = new Date(Date.UTC(y!, mo! - 1, d!, h ?? 0, mi ?? 0));
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo! - 1 || dt.getUTCDate() !== d || dt.getUTCHours() !== (h ?? 0) || dt.getUTCMinutes() !== (mi ?? 0)) throw bad();
-  if (h !== undefined || !end) return instantAt(dt.getTime(), tz);
-  return instantAt(dt.getTime() + 86_400_000, tz) - 1;
+  // The to-do due check (cleanDue) also refuses impossible dates and times (2026-02-31, 25:10).
+  const due = cleanDue(v.trim().replace(/^(\S+)[ T](\d):/, '$1T0$2:').replace(' ', 'T'));
+  if (!due) throw bad();
+  const [y, mo, d, h, mi] = due.split(/[-T:]/).map(Number);
+  const wall = Date.UTC(y, mo - 1, d, h ?? 0, mi ?? 0);
+  if (h !== undefined || !end) return instantAt(wall, tz);
+  return instantAt(wall + 86_400_000, tz) - 1;
 }
 
 /** `cwd` with a home-dir prefix shown as `~`; a home-dir string mid-path is left alone. */

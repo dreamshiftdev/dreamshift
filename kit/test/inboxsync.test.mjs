@@ -282,6 +282,11 @@ test('gmailThread: a long attachment name cut at 200 keeps a whole emoji', () =>
   assert.equal(s.gmailThread(th, 'me@example.com').messages[0].files[0], 'f'.repeat(199))
 })
 
+test('decodeEntities: a code point that is no character is dropped with invalid (the XML readers), else stays', () => {
+  assert.equal(s.decodeEntities('&#0;&#xD800;&#55296;&#x110000;'), '&#0;&#xD800;&#55296;&#x110000;')
+  assert.equal(s.decodeEntities('&#xD800;&#55296;ok&amp;&lt;&#x26;', { invalid: '' }), 'ok&<&')
+})
+
 test('decodeEntities: a capital letter stays capital, an all-caps name still reads', () => {
   assert.equal(s.decodeEntities('&Eacute;cole, &Egrave;re, &Agrave; bient&ocirc;t'), 'École, Ère, À bientôt')
   assert.equal(s.decodeEntities('&eacute;t&eacute;'), 'été')
@@ -1589,9 +1594,11 @@ test('mailParts and readMail: uppercase CID: scheme renders inline', async () =>
   assert.equal(r.messages[0].html, '<img src="data:image/png;base64,aGk=">')
 })
 
-test('HTML mail keeps an amount separate from the paragraph that follows it', () => {
+test('HTML mail keeps an amount separate from a following paragraph, table or heading', () => {
   for (const html of [
     'Balance: $120<div>30 days left</div>',
+    'Balance: <b>$120</b><table><tr><td>30 days left</td></tr></table>',
+    'Balance: $120<H2 class="due">30 days left</H2>',
     'Balance: <b>$120</b><P class="due">30 days left</P>',
     '<p>Balance: $120</p><div>30 days left</div>',
   ]) {
@@ -1612,3 +1619,36 @@ for (const list of ['ul', 'ol']) {
     assert.equal(s.bodyOf(mail(`Seats: 12<${list}><li>3 assigned</li></${list}>`)), text)
   })
 }
+
+test('stripQuoted: the reply line above the earlier mail and the mail app\'s end line, in the app\'s languages (as the Email channel)', () => {
+  for (const sep of ['-----Original Message-----', '-----Ursprüngliche Nachricht-----', '-----Mensaje original-----', "-----Message d'origine-----"]) {
+    assert.equal(s.stripQuoted(`Gracias.\n\n${sep}\nFrom: Jane\nOld mail`), 'Gracias.', sep)
+  }
+  for (const end of ['Sent from my iPhone', 'Von meinem iPhone gesendet', 'Enviado desde mi iPhone', 'Envoyé de mon iPhone']) {
+    assert.equal(s.stripQuoted(`Passt.\n\n${end}`), 'Passt.', end)
+  }
+  // A forward keeps what it forwards; a line of the person's own that only starts like an app's stays.
+  assert.equal(s.stripQuoted('FYI\n\n---------- Forwarded message ---------\nFrom: Jane\nHi'), 'FYI\n\n---------- Forwarded message ---------\nFrom: Jane\nHi')
+  assert.equal(s.stripQuoted('Hola\n\nEnviado desde la oficina de Bob'), 'Hola\n\nEnviado desde la oficina de Bob')
+  assert.equal(s.stripQuoted('Sent from my iPhone'), 'Sent from my iPhone')
+})
+
+test('threadReplies: a long thread gives its first message and the newest replies', async () => {
+  const root = { ts: '1700000000.000100', text: 'root' }
+  const all = Array.from({ length: 450 }, (_, i) => ({ ts: `${1700000001 + i}.000100`, text: `reply ${i + 1}` }))
+  const fetcher = async url => {
+    const from = Number(new URL(url).searchParams.get('cursor') ?? 0)
+    const next = from + 200 < all.length ? String(from + 200) : ''
+    return new Response(JSON.stringify({ ok: true, messages: [root, ...all.slice(from, from + 200)], response_metadata: { next_cursor: next } }))
+  }
+  const got = await s.threadReplies(fetcher, 'xoxp-1', 'C1', root.ts, 50)
+  assert.deepEqual([got.length, got[0].text, got[1].text, got.at(-1).text], [50, 'root', 'reply 402', 'reply 450'])
+})
+
+test('HTML mail keeps web and mail link targets in its text, for forwards and agents alike (#7962)', () => {
+  const html = '<p><a href="https://example.com/c?a=1&amp;b=2">Confirm your booking</a>, <a href="https://example.com/help">example.com/help</a>, <a href="mailto:team@example.com">Write us</a>, <a href="javascript:alert(1)">bad</a></p>'
+  const payload = { mimeType: 'text/html', body: { data: enc(html) } }
+  const text = 'Confirm your booking (https://example.com/c?a=1&b=2), example.com/help, Write us (team@example.com), bad'
+  assert.equal(s.bodyOf(payload), text)
+  assert.ok(s.forwardBlock({ payload }).endsWith('\n\n' + text))
+})

@@ -220,6 +220,24 @@ test('a manual /compact only compacts; errors carry their status', async () => {
   await s.close();
 });
 
+test('a manual /compact that summarizes the whole chat keeps user and assistant turns alternating', async () => {
+  for (const [name, messages] of [
+    ['manual-single', [{ role: 'user', content: 'Refactor parser' }, { role: 'assistant', content: 'Done.' }]],
+    ['manual-longtail', [{ role: 'user', content: 'First' }, { role: 'assistant', content: 'Ok.' }, { role: 'user', content: 'Second' }, { role: 'assistant', content: 'x'.repeat(2000) }]],
+  ] as [string, Msg[]][]) {
+    fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({ id: `loop-${name}`, updatedAt: 1, messages }));
+    const s = await fakeServer([{ plain: true, text: 'SUMMARY: work done.' }, { text: 'Updated.' }]);
+    const o = { ...base(s.url, name), contextWindow: 1000 };
+    await runLoop(o, '/compact', `loop-${name}`);
+    await runLoop(o, 'Now update the docs', `loop-${name}`);
+    await s.close();
+    const next = s.seen[1].req.messages;
+    assert.deepEqual(next.map((m) => m.role), ['system', 'user', 'assistant', 'user'], name);
+    assert.doesNotMatch(String(next[1].content), /Go on with the task/, name);
+    assert.equal(next[3].content, 'Now update the docs', name);
+  }
+});
+
 test('LoopHttpError cuts a 500-character body without half an emoji', () => {
   assert.equal(new LoopHttpError(400, `${'a'.repeat(499)}📅tail`).message, `HTTP 400: ${'a'.repeat(499)}`);
   assert.equal(new LoopHttpError(500, 'boom').message, 'HTTP 500: boom');
@@ -387,8 +405,8 @@ test('guard: a hook without "timeout" may run 600 s, as in Claude Code; its time
   await until("the stopped hook's child to end", childGone);
 });
 
-test('a tool output cut through an emoji still goes out as valid JSON', async () => {
-  // The output limit bisects an emoji in this string of surrogate pairs.
+test('a tool output cut at an emoji keeps whole emojis and goes out as valid JSON', async () => {
+  // The output limit falls inside an emoji in this string of surrogate pairs: the cut keeps whole ones.
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
   const r = await runLoop(base(s.url, 'emoji'), 'Print emoji', 'loop-emoji');
   await s.close();
@@ -396,7 +414,7 @@ test('a tool output cut through an emoji still goes out as valid JSON', async ()
   const out = s.seen[1].req.messages.find((m) => m.role === 'tool') as { content: string };
   assert.match(out.content, /characters cut/);
   assert.doesNotMatch(out.content, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'no half of a surrogate pair in the request');
-  assert.ok(out.content.includes('\uFFFD'));
+  assert.ok(!out.content.includes('\uFFFD'), 'no emoji replaced by a broken character');
 });
 
 test('Bash: a child started in the background does not hold the command; it keeps running', async () => {
@@ -624,6 +642,35 @@ test("loopWindow: an OpenRouter routing variant (:nitro) has its plain model's w
   const or = { id: 'or-variant', kind: 'openrouter' } as never;
   assert.equal(await loopWindow(or, 'acme/m:nitro', 'k', f), 32_768);
   assert.equal(await loopWindow(or, 'acme/m:free', 'k', f), 8_192);
+});
+
+test('loopWindow: LM Studio chats get the context their model is loaded with, else 32k', async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(() => {
+    _resetLoopWindowCache();
+    if (prevEnv !== undefined) process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00Z') });
+  const lm = { id: 'lm-window', kind: 'lmstudio', baseUrl: 'http://127.0.0.1:1234' } as never;
+  let loaded: { id: string; config: { context_length: number } }[] = [];
+  let status = 200;
+  const f = (async (url: string) => {
+    assert.equal(url, 'http://127.0.0.1:1234/api/v1/models');
+    return new Response(JSON.stringify({ models: [{ key: 'acme/m', loaded_instances: loaded, max_context_length: 262_144 }] }), { status });
+  }) as unknown as typeof fetch;
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'not loaded yet: the default, never the longest it could have');
+  loaded = [{ id: 'acme/m', config: { context_length: 131_072 } }];
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 131_072);
+  loaded = [];
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'unloaded while idle: the default');
+  status = 500;
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'no answer: the default');
+  status = 200;
+  loaded = [{ id: 'acme/m', config: { context_length: 16_384 } }];
+  t.mock.timers.tick(60_000);
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 16_384);
 });
 
 test('the loop prompt names today where the person is, not the UTC date', () => {
@@ -898,6 +945,18 @@ test('Grep with ripgrep finds text in .github and .env.example, not in .git or n
   }
   const r = await runBuiltin('Grep', { pattern: 'needle' }, { cwd: base });
   assert.deepEqual(r.text.trim().split('\n').sort(), ['.env.example', '.github/workflows/release.yml', 'src/a.ts'].map((f) => `${path.join(base, f)}:1:needle`));
+});
+
+test('Grep: a folder it may not read does not make the whole search an error', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod 000 stops nobody here' }, async (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'grepdenied-')));
+  fs.writeFileSync(path.join(base, 'a.log'), 'needle\n');
+  fs.mkdirSync(path.join(base, 'pgdata'), { mode: 0o000 });
+  t.after(() => fs.chmodSync(path.join(base, 'pgdata'), 0o700));
+  const hit = await runBuiltin('Grep', { pattern: 'needle' }, { cwd: base });
+  assert.ok(!hit.isError && !hit.text.startsWith('No matches') && hit.text.includes('a.log:1:needle'), hit.text);
+  const none = await runBuiltin('Grep', { pattern: 'nothere' }, { cwd: base });
+  assert.ok(!none.isError && none.text === 'No matches.', none.text);
+  assert.equal((await runBuiltin('Grep', { pattern: '(' }, { cwd: base })).isError, true, 'a bad pattern stays an error');
 });
 
 test('Glob: an absolute pattern lists the files where they are, not under the folder a second time', async () => {

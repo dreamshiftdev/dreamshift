@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { until } from './testuntil.ts';
+import { MAX_MESSAGES } from '../web/inbox-rules.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-inboxsend-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
@@ -23,6 +24,7 @@ fs.writeFileSync(path.join(dir, 'kit', 'google', 'me@example.com.json'), JSON.st
 
 const enc = (t: string) => Buffer.from(t).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
 const sent: { raw: string; threadId?: string }[] = [];
+const gmailThreads = new Map<string, { id: string; from: string }[]>();
 let n = 0;
 let hang: (() => void) | null = null;
 let hangThread = '';
@@ -44,7 +46,9 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (u.pathname.endsWith('/modify')) return ok({});
   const th = u.pathname.match(/\/threads\/([^/]+)$/)?.[1];
   if (th) {
-    const head = (from: string, subject: string) => [{ name: 'From', value: from }, { name: 'To', value: 'me@example.com' }, { name: 'Subject', value: subject }, { name: 'Message-ID', value: `<${th}@example.com>` }];
+    const head = (from: string, subject: string, id = th) => [{ name: 'From', value: from }, { name: 'To', value: 'me@example.com' }, { name: 'Subject', value: subject }, { name: 'Message-ID', value: `<${id}@example.com>` }];
+    const messages = gmailThreads.get(th);
+    if (messages) return ok({ id: th, messages: messages.map(({ id, from }) => ({ id, threadId: th, payload: { headers: head(from, 'Pricing', id) } })) });
     return ok({ id: th, messages: [{ id: `${th}-a`, threadId: th, labelIds: th.startsWith('t-new') ? ['SENT'] : ['INBOX'], internalDate: '1000', payload: { mimeType: 'text/plain', headers: th.startsWith('t-new') ? [{ name: 'From', value: 'Me <me@example.com>' }, { name: 'To', value: 'jane@example.com' }, { name: 'Subject', value: 'Lunch' }] : head('Ann <ann@example.com>', 'Pricing'), body: { data: enc('hello') } } }] });
   }
   return new Response('{}', { status: 404 });
@@ -397,6 +401,26 @@ test('Send later never forwards a different mail when the chosen message is gone
   assert.equal(result.state, 'failed');
   assert.match(result.error!, /message.*forward/i);
   assert.equal(inbox.findThread(null, id)!.messages.length, 1);
+});
+
+test('a scheduled Gmail reply keeps the selected mail after it leaves the local history', async (t) => {
+  const ext = 'scheduled-reply-target';
+  const selected = `${ext}-a`;
+  const id = await thread(ext);
+  gmailThreads.set(ext, [{ id: selected, from: 'Ann <ann@example.com>' }, { id: `${ext}-${MAX_MESSAGES - 1}`, from: 'Bea <bea@example.com>' }]);
+  t.after(() => gmailThreads.delete(ext));
+  const { item } = await out.createSend(null, {
+    key: 'reply-original', kind: 'reply', thread: id, body: { mode: 'reply', msg: selected, text: 'Here is the quote.' }, sendAt: now + 60_000,
+  });
+  const arrivals = Array.from({ length: MAX_MESSAGES }, (_, i) => ({ id: `${ext}-${i}`, from: 'Bea', at: now + i, text: 'New update' }));
+  inbox.upsertThread(null, { source: src.id, ext, messages: arrivals });
+  assert.equal(inbox.findThread(null, id)!.messages.some((m) => m.id === selected), false);
+
+  now = item.sendAt;
+  assert.equal((await out.fire(null, item.id))?.state, 'sent');
+  const mime = Buffer.from(sent.at(-1)!.raw, 'base64url').toString();
+  assert.match(mime, /^To: Ann <ann@example\.com>\r?$/m);
+  assert.match(mime, new RegExp(`^In-Reply-To: <${selected}@example\\.com>\\r?$`, 'm'));
 });
 
 test('after a restart, two due replies to one thread go out in order on successive ticks', async () => {

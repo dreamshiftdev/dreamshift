@@ -175,18 +175,12 @@ function GroupsBlock({ data, error, onReload, flash }: { data: IssueList | null;
     for (const k of Object.keys(f) as (keyof typeof f)[]) (back as Record<string, unknown>)[k] = g[k];
     return undoable(f.name !== undefined && f.name !== g.name ? tr("Renamed the group “{name}”", { name: g.name }) : tr("Changed the group “{name}”", { name: g.name }), () => api.editIssueGroup(g.id, f), () => api.editIssueGroup(g.id, back).then(done)).then(done, (e: Error) => flash(e.message));
   };
-  const remove = (g: IssueGroup) => {
-    const members = (data?.issues ?? []).filter((i) => i.group === g.id).map((i) => i.id);
-    return undoable(
+  const remove = (g: IssueGroup) =>
+    undoable(
       tr("Removed the group “{name}”", { name: g.name }),
       () => api.deleteIssueGroup(g.id),
-      async () => {
-        const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: g.shared, key: g.key });
-        await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
-        done();
-      },
+      () => api.restoreIssueGroup(g.id).then(done),
     ).then(() => (setOpen(null), done(), flash(tr("Removed the group “{name}”", { name: g.name }), { undo: true })), (e: Error) => flash(e.message));
-  };
   const add = () => {
     const name = adding.trim();
     if (!name) return;
@@ -562,8 +556,8 @@ function CsvImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
               </SetGroup>
             )}
             <Go>
-              <Button variant="primary" busy={busy} disabled={!preview.open} onClick={run}>
-                {busy ? tr("Importing…") : tr(preview.open === 1 ? "Import {n} to-do" : "Import {n} to-dos", { n: preview.open })}
+              <Button variant="primary" busy={busy} disabled={!preview.open && !preview.updates} onClick={run}>
+                {busy ? tr("Importing…") : !preview.open && preview.updates ? tr("Import") : tr(preview.open === 1 ? "Import {n} to-do" : "Import {n} to-dos", { n: preview.open })}
               </Button>
             </Go>
           </>

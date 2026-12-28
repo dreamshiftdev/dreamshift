@@ -650,6 +650,16 @@ describe('service: multiplayer', () => {
     assert.ok(runs.every((l) => l.endsWith('-- status --porcelain=v2 --branch')), runs.join('\n'));
   });
 
+  test('a file is not a folder: the picker says so and no chat starts there', async () => {
+    const cwd = path.join(svc.peopleHome, 'td-bob', 'notes.txt');
+    fs.writeFileSync(cwd, 'x');
+    const info = await as('bob@taskdesk.invalid', 'GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`);
+    assert.equal(info.json().exists, false);
+    const r = await as('bob@taskdesk.invalid', 'POST', '/api/tasks', { prompt: 'Do it', cwd });
+    assert.equal(r.status, 400, r.body);
+    assert.equal(r.json().error, 'This folder does not exist.');
+  });
+
   test('/api/use: the default model of the caller, not of the server', async () => {
     const before = fs.readFileSync(path.join(svc.td, 'settings.json'), 'utf8');
     const use = { provider: 'claude', model: 'sonnet' };

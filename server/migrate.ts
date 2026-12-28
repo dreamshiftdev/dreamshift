@@ -5,8 +5,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMultiplayer, listPeople } from './people.ts';
-import { DATA_DIR, migrateTasks } from './store.ts';
+import { DATA_DIR, migrateTasks, type Task, type Undo } from './store.ts';
 import { setAside } from './setaside.ts';
+import { UI_DICTS } from '../web/i18n/server.ts';
 
 const STATE_FILE = () => path.join(DATA_DIR, 'migrations.json');
 type State = { multiplayer?: { backup: string; at: number } };
@@ -18,7 +19,7 @@ function readState(): State {
     return v as State;
   } catch (e) {
     // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(STATE_FILE(), e);
+    setAside(STATE_FILE(), e);
     return {};
   }
 }
@@ -86,4 +87,59 @@ export async function runMigrations(): Promise<MigrationResult> {
   }
   if (result.owned || result.settings) console.error(`migrate: ${result.owned} tasks now belong to ${admin.id}${result.settings ? ', settings copied' : ''}`);
   return result;
+}
+
+type OldUndoFields = { endedJobs?: Undo['jobs'] | null; endedRemindThen?: Undo['remind'] | null; archivedSideReminder?: Undo['sideReminder'] };
+
+/** Tasks written before the Undo record: their three separate fields (`endedJobs`, `endedRemindThen`,
+ *  `archivedSideReminder`) move into `undo` once, written at once. Remove after 2027-06-30. */
+export function migrateUndoFields(): number {
+  return migrateTasks((task) => {
+    const t = task as Task & OldUndoFields;
+    if (!('endedJobs' in t) && !('endedRemindThen' in t) && !('archivedSideReminder' in t)) return false;
+    const undo: Undo = { ...t.undo };
+    if (t.endedJobs?.length) undo.jobs = t.endedJobs;
+    if (t.endedRemindThen) undo.remind = t.endedRemindThen;
+    if (t.archivedSideReminder) undo.sideReminder = t.archivedSideReminder;
+    delete t.endedJobs;
+    delete t.endedRemindThen;
+    delete t.archivedSideReminder;
+    if (Object.keys(undo).length) t.undo = undo;
+    else delete t.undo;
+    return true;
+  });
+}
+
+/** The fixed Bots' defaults that were written into task.bot before #8470 (the first save of the Bot settings stored the
+ *  name, face and description it showed; the web sent them through tr, so in the person's language too). */
+const OLD_WA_JOB = 'Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.';
+const OLD_INBOX_JOB = 'Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know.';
+/** The same description naming the messengers linked then ("in Telegram, WhatsApp"), and its first wording. */
+const OLD_WA_JOB_SHAPE = /^Your personal assistant in [^:\n]{1,80}: travel and bookings, reminders, mails and the daily summary\. You talk to it (?:there|in [^;\n]{1,80}); it runs there\.$/;
+const OLD_FIXED: Record<'whatsapp' | 'inbox', { name: string[]; face: string[]; job: string[] }> = {
+  whatsapp: { name: ['Personal Assistant'], face: ['g:smile'], job: [OLD_WA_JOB] },
+  inbox: { name: ['Inbox manager'], face: ['g:smile', 'g:inbox:blue'], job: [OLD_INBOX_JOB] },
+};
+/** An English text and what every UI language made of it. */
+const inEveryLanguage = (texts: string[]) => new Set(texts.flatMap((t) => [t, ...Object.values(UI_DICTS).flatMap((d) => (d[t] ? [d[t]] : []))]));
+
+/** Fixed Bots (the Personal Assistant, the Inbox manager) saved before #8470 kept a copy of the default name, face and
+ *  description in task.bot, so the description said "in WhatsApp" for good after Telegram was linked. Those copies go
+ *  once, written at once; what the person changed stays, and the Bot shows today's default (fixedBotOf in bots.ts).
+ *  Remove after 2027-06-30. */
+export function migrateFixedBotDefaults(): number {
+  const old = Object.fromEntries(Object.entries(OLD_FIXED).map(([ch, o]) => [ch, { name: inEveryLanguage(o.name), face: new Set(o.face), job: inEveryLanguage(o.job) }]));
+  return migrateTasks((t) => {
+    const was = t.channel ? old[t.channel] : undefined;
+    if (!was || !t.bot) return false;
+    const bot: Record<string, unknown> = t.bot;
+    let changed = false;
+    for (const k of ['name', 'face', 'job'] as const) {
+      const v = bot[k];
+      if (typeof v !== 'string' || !(was[k].has(v) || (k === 'job' && t.channel === 'whatsapp' && OLD_WA_JOB_SHAPE.test(v)))) continue;
+      delete bot[k];
+      changed = true;
+    }
+    return changed;
+  });
 }

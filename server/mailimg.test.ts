@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { EventEmitter } from 'node:events';
 import os from 'node:os';
-import { blocked, checkPath, fetchable, fetchImage, imageLinks, imagePath, proxyLoad, serveMailImage } from './mailimg.ts';
+import { checkPath, fetchable, fetchImage, imageLinks, imagePath, proxyLoad, serveMailImage } from './mailimg.ts';
+import { blockedAddress } from './netaddr.ts';
 import { proxyCss } from '../web/mailview.ts';
 
 test('imageLinks: every remote image of a mail, as the DOM reads it, signed for that person only', () => {
@@ -65,14 +66,14 @@ test('fetchable / blocked: only public http(s) addresses on usual ports', () => 
   for (const bad of ['http://127.0.0.1/a', 'http://10.1.2.3/', 'http://100.64.0.1/', 'http://169.254.169.254/latest/meta-data', 'http://[::1]/', 'http://[::ffff:7f00:1]/', 'http://[fd00::1]/', 'http://localhost/', 'http://box.example.internal/', 'http://printer.local/', 'file:///etc/passwd', 'ftp://example.com/', 'https://user:pw@example.com/', 'https://example.com:22/', 'javascript:alert(1)']) {
     assert.equal(fetchable(bad), null, bad);
   }
-  assert.ok(blocked('64:ff9b::7f00:1'));
-  assert.ok(blocked('2002:7f00:1::1'));
-  assert.ok(blocked('192.168.1.1'));
-  assert.ok(!blocked('1.1.1.1')); // private-scan: allow a well-known public resolver as the public example
-  for (const ip of ['203.0.113.10', '198.18.0.1', '192.0.0.8', 'fec0::1', '::ffff:1.1.1.1', '2001:0:4136::1', '100::1']) assert.ok(blocked(ip), ip); // private-scan: allow mapped public example
+  assert.ok(blockedAddress('64:ff9b::7f00:1'));
+  assert.ok(blockedAddress('2002:7f00:1::1'));
+  assert.ok(blockedAddress('192.168.1.1'));
+  assert.ok(!blockedAddress('1.1.1.1')); // private-scan: allow a well-known public resolver as the public example
+  for (const ip of ['203.0.113.10', '198.18.0.1', '192.0.0.8', 'fec0::1', '::ffff:1.1.1.1', '2001:0:4136::1', '100::1']) assert.ok(blockedAddress(ip), ip); // private-scan: allow mapped public example
   // This machine's own addresses, public ones too.
-  for (const list of Object.values(os.networkInterfaces())) for (const i of list ?? []) assert.ok(blocked(i.address.replace(/%.*$/, '')), i.address);
-  assert.ok(!blocked('2606:2800:220:1:248:1893:25c8:1946'));
+  for (const list of Object.values(os.networkInterfaces())) for (const i of list ?? []) assert.ok(blockedAddress(i.address.replace(/%.*$/, '')), i.address);
+  assert.ok(!blockedAddress('2606:2800:220:1:248:1893:25c8:1946'));
 });
 
 test('fetchImage refuses internal addresses before any connection', async () => {

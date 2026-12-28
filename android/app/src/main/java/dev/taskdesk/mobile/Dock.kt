@@ -38,7 +38,7 @@ object Cards {
         for (e in events.asReversed()) {
             if (e.hidden != null) continue
             if (movesOn(e)) return null
-            if (e.kind == "done") return if (e.chosen == null && e.chosenMany.isNullOrEmpty() && e.closed == null) e else null
+            if (e.kind == "done") return if (e.chosen == null && e.chosenMany.isNullOrEmpty() && e.closed == null && e.deciding != true) e else null
         }
         return null
     }
@@ -306,22 +306,9 @@ object Cards {
     }
 
     /** Text without Markdown marks, line by line: `_` only as emphasis, `#`/`>` only where they start a heading or a
-     *  quote, so `parse_date`, "#4512" and "a > b" keep theirs (web/headline.ts `noMarks`, as `foldLineText`). */
+     *  quote, so `parse_date`, "#4512" and "a > b" keep theirs (web/headline.ts `noMarks`, as `firstLine`). */
     fun noMarks(text: String): String =
         text.lineSequence().joinToString("\n") { unmark(it.replace(LINE_MARK, "")) }
-
-    /** What the folded line of the open card says (web/dock.ts `foldLineText`). */
-    fun foldLineText(card: ChatEvent): String {
-        // `_` only as emphasis, `#`/`>` only where they start a heading or a quote: `parse_date`, "#4512" and "a > b" stay.
-        fun first(t: String?) = t.orEmpty().lineSequence().map { unmark(it.replace(LINE_MARK, "")).trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-        return when {
-            card.kind == "done" -> "Done · " + first(card.summary)
-            card.kind == "stack" -> "Decisions · " + first(card.title)
-            card.proposal?.kind == "risky-login" || card.proposal?.kind == "hard-site" || card.proposal?.kind == "site-blocked" -> "Dreamshift warns · " + first(card.question)
-            card.proposal != null -> "Dreamshift suggests · " + first(card.question)
-            else -> first(card.question)
-        }
-    }
 
     /** The person's answer to a folded card: the picked options (or none) and their note. */
     data class FoldAnswer(val picked: List<Int>, val note: String)
@@ -335,8 +322,10 @@ object Cards {
     private val FOLD_WARNS = setOf("risky-login", "hard-site", "site-blocked")
     private val SPACES = Regex("\\s+")
 
+    /** The first line with text, without Markdown marks (web/dock.ts `firstLine`). */
+    private fun first(t: String?) = t.orEmpty().lineSequence().map { unmark(it.replace(LINE_MARK, "")).trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+
     fun foldLine(card: ChatEvent, answer: FoldAnswer? = null): FoldLine {
-        fun first(t: String?) = t.orEmpty().lineSequence().map { unmark(it.replace(LINE_MARK, "")).trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
         fun withNote(labels: List<String>, note: String?) = listOf(labels.joinToString(" · "), note.orEmpty().trim().replace(SPACES, " ")).filter { it.isNotEmpty() }.joinToString(" · ")
         if (card.kind == "done") {
             val steps = card.nextSteps.orEmpty()
@@ -374,35 +363,29 @@ object Cards {
 
     private val CODE = Regex("`[^`\n]*`")
 
-    /** Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`).
-     *  Inline code keeps every sign it holds, only its backticks go: `__init__.py` stays
-     *  "__init__.py". */
-    private fun unmark(raw: String): String {
+    /** Without `*`/`_` emphasis, a list's mark (`*`, `-`, `+`), lone backticks, and a link as its text (web/headline.ts `noMarks`, the
+     *  cases of web/headline.cases.json). A `*` without its pair (`*.tmp`) stays, and inline code keeps every sign it
+     *  holds, only its backticks go: `__init__.py` stays "__init__.py". */
+    internal fun unmark(raw: String): String {
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
-        val text = raw.replace(LINK_OR_CODE, "$1$2")
-        val out = StringBuilder()
-        var at = 0
-        for (m in CODE.findAll(text)) {
-            out.append(text.substring(at, m.range.first).replace(EMPHASIS, "$1$3").replace(MARKS, ""))
-            out.append(m.value, 1, m.value.length - 1)
-            at = m.range.last + 1
-        }
-        out.append(text.substring(at).replace(EMPHASIS, "$1$3").replace(MARKS, ""))
-        return out.toString()
+        // Code spans stand in as \u0000<n>\u0000 while the pairs go, so a pair around code ("**`npm test`**") goes too.
+        val code = mutableListOf<String>()
+        val held = raw.replace(LIST_STAR, "").replace(LINK_OR_CODE, "$1$2")
+            .replace(CODE) { m -> code.add(m.value.substring(1, m.value.length - 1)); "\u0000${code.size - 1}\u0000" }
+        return STARS.fold(unpair(held, EMPHASIS)) { s, re -> unpair(s, re) }.replace("`", "")
+            .replace(HELD) { m -> code.getOrNull(m.groupValues[1].toInt()) ?: m.value }
+    }
+
+    private tailrec fun unpair(s: String, re: Regex): String {
+        val t = s.replace(re, "$1$3")
+        return if (t == s) s else unpair(t, re)
     }
 
     private val LINK_OR_CODE = Regex("""(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)""")
     private val EMPHASIS = Regex("""(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])""")
-    private val MARKS = Regex("[*`]")
-    private val LIST_MARK = Regex("""^\s*(?:>\s*|(?:#{1,6}|[-*+])(?:\s+|$)|-{3,}\s*$)*(?:\d{1,9}[.)]\s+)?""")
+    /** `*`/`**`/`***` pairs, inside a word too, longest first (web/headline.ts STARS). */
+    private val STARS = listOf(3, 2, 1).map { n -> Regex("""(^|[^*])(\*{$n})(?=[^\s*])(.+?)(?<=[^\s*])\*{$n}""") }
+    private val HELD = Regex("\u0000(\\d+)\u0000")
+    private val LIST_STAR = Regex("""(?m)^[ \t]*[*+-][ \t]+""")
     private val LINE_MARK = Regex("""^\s*(?:>\s*|#{1,6}(?:\s+|$))*""")
-
-    /** The first sentence of a done card's summary: what an older done card folds to. */
-    fun firstSentence(text: String): String {
-        // `_`/`__` only as emphasis: an underscore inside a name (`parse_date`) stays (web/headline.ts `noMarks`).
-        // A list, heading or quote mark ("- ", "1. ") is not the first sentence; "#4512" keeps its sign (web/headline.ts).
-        val t = text.lineSequence().map { unmark(it.replace(LIST_MARK, "")).trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-        val m = Regex("""^(.+?[.!?])(\s|$)""").find(t)
-        return m?.groupValues?.get(1) ?: t
-    }
 }

@@ -55,7 +55,7 @@ export function readOut(person: string | null): OutData {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<OutData>;
     data = { ...(raw.undoSeconds !== undefined ? { undoSeconds: undoSecondsOf(raw.undoSeconds) } : {}), items: Array.isArray(raw.items) ? raw.items : [], followups: Array.isArray(raw.followups) ? raw.followups : [] };
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(fileOf(person), e);
+    setAside(fileOf(person), e);
   }
   cache.set(k, data);
   return data;
@@ -89,7 +89,6 @@ export function setUndoSeconds(person: string | null, v: unknown): UndoSeconds {
   return data.undoSeconds;
 }
 
-// clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
 const str = (v: unknown, max: number) => (typeof v === 'string' ? clip(v, max) : undefined);
 /** The person's send, only its known fields (exactly as typed: no trimming, Undo puts it back as it was). */
 function cleanBody(kind: 'reply' | 'compose', b: Record<string, unknown>): OutBody {

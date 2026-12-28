@@ -3,7 +3,7 @@
 
 import { asciiFold } from '../kit/lib/letters.mjs';
 import type { Issue, IssueFields } from './api.ts';
-import { clip } from './imagerefs.ts';
+import { clip, clipDots } from '../shared/text/clip.ts';
 import { matches as searchMatches } from './search.ts';
 import { BUCKETS, bucketOf, byDue, cleanGroupName, DAY_TIME, hasTime, type Bucket } from './todos.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
@@ -35,8 +35,11 @@ export function duplicateLabel(labels: { name: string }[], name: string, before?
   return labels.some((l) => l !== before && l.name.toLowerCase() === key);
 }
 
+/** A group's key as a person may type it: 1 to 6 capital letters or digits, a letter first (TD, WEB2). */
+export const isGroupKey = (k: string) => /^[A-Z][A-Z0-9]{0,5}$/.test(k);
+
 /** A short key for a group's issues: initials of several words ("Side project" → SP), else the first letters
- *  ("Dreamshift" → TAS), made unique against `taken` with a digit. ø, ł, ß and the like are spelled out ("Łódź" → LOD). */
+ *  ("Dreamshift" → DRE), made unique against `taken` with a digit. ø, ł, ß and the like are spelled out ("Łódź" → LOD). */
 export function groupKeyFor(name: string, taken: string[]): string {
   const words = asciiFold(name).replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
   let base = words.length > 1 ? words.map((w) => w[0]).join('').slice(0, 4) : (words[0] ?? 'G').slice(0, 3);
@@ -184,6 +187,19 @@ export function addFieldsFor(target: AddTarget, me: string): { status: IssueStat
 export function addBodyFor(title: string, target: AddTarget, me: string, filter: string) {
   const { startAgent: _, ...fields } = addFieldsFor(target, me);
   return { title, tidy: true, ...(filter !== 'all' && filter !== 'none' ? { group: filter } : {}), ...fields };
+}
+
+/** An add field (the quick add, a column's or section's +) sends its text and is cleared only once the save went through:
+ *  a failed save keeps the typed title (its error shows), so nothing typed is lost. True when it was saved. The phone
+ *  apps' new to-do page does the same (`addThenClose`). */
+export async function addThenClear(save: () => Promise<unknown>, clear: () => void): Promise<boolean> {
+  try {
+    await save();
+  } catch {
+    return false;
+  }
+  clear();
+  return true;
 }
 
 /** The order inside a lane: urgent first by priority (none last), then the manual order (smaller first), newest first. */
@@ -472,7 +488,7 @@ const plain: Tr = (k, v) => (v ? k.replace(/\{(\w+)\}/g, (m, x: string) => (x in
 
 /** What a change did, for the toast: "Moved “Buy milk” to Done". */
 export function issueChangeText(i: Issue, f: IssueFields, tr: Tr = plain): string {
-  const q = `“${i.text.length > 40 ? `${clip(i.text, 39)}…` : i.text}”`;
+  const q = `“${clipDots(i.text, 40)}”`;
   if (f.status !== undefined && f.status !== i.status) return tr('Moved {q} to {status}', { q, status: tr(STATUS_NAMES[f.status]) });
   if (f.assignee !== undefined && f.assignee !== i.assignee) return tr('Changed who does {q}', { q });
   if (f.title !== undefined) return tr('Renamed {q}', { q });

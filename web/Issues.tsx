@@ -30,13 +30,13 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { ISSUE_STATUSES, LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addBodyFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, duplicateLabel, existingGroup, groupingsFor, groupIssues, groupOpenCount, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, mineGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { ISSUE_STATUSES, LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addBodyFor, addThenClear, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, duplicateLabel, existingGroup, groupingsFor, groupIssues, groupOpenCount, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, mineGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
-import { chatWentOn, quiet, record, undoable } from "./undo.ts";
+import { record, undoable, undoNewChat } from "./undo.ts";
 import { clip } from "./imagerefs.ts";
 import { serverText, t, useT } from "./i18n.ts";
-import { isTyping, inField, inOverlay, ownEsc } from "./typing.ts";
+import { isTyping, inField, inOverlay, ownEsc, escUsed } from "./typing.ts";
 import "./css/todos-simple.css";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
@@ -108,7 +108,7 @@ export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) 
 
 /** "+ tag" in a to-do's details: type to filter the tags, ↑ ↓ and Enter or a click pick one; a new name makes the tag.
  *  Our own list (no browser datalist), each tag with its colour. */
-function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (v: string) => void; tags: { name: string; color: string }[]; onPick: (t: string) => void }) {
+function TagPick({ value, onChange, tags, taken = [], onPick }: { value: string; onChange: (v: string) => void; tags: { name: string; color: string }[]; taken?: string[]; onPick: (t: string) => void }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -116,7 +116,7 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
   const cancelled = useRef(false);
   const q = fold(value.trim());
   const shown = tags.filter((t) => hasFolded(t.name, q)).slice(0, 12);
-  const fresh = q && !tags.some((t) => fold(t.name) === q) ? value.trim() : null;
+  const fresh = q && !tags.some((t) => fold(t.name) === q) && !taken.some((t) => fold(t) === q) ? value.trim() : null;
   const rows: { name: string; color?: string; fresh?: boolean }[] = [...shown, ...(fresh ? [{ name: fresh, fresh: true }] : [])];
   const pick = (n: string) => {
     onPick(n);
@@ -153,7 +153,7 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
               if (e.key === "ArrowDown") (e.preventDefault(), setHi((h) => Math.min(rows.length - 1, h + 1)));
               else if (e.key === "ArrowUp") (e.preventDefault(), setHi((h) => Math.max(0, h - 1)));
               else if (e.key === "Enter") (e.preventDefault(), rows[hi] ? pick(rows[hi].name) : value.trim() && pick(value.trim()));
-              else if (e.key === "Escape") { e.stopPropagation(); cancelled.current = true; onChange(""); (e.target as HTMLInputElement).blur(); }
+              else if (e.key === "Escape") { escUsed(e); cancelled.current = true; onChange(""); (e.target as HTMLInputElement).blur(); }
             }}
           />
         </span>
@@ -215,6 +215,7 @@ type Props = {
   tasksLoaded?: boolean;
   multi: boolean;
   onOpenTask: (t: Task) => void;
+  removeChat: (id: string, call: () => Promise<void>) => Promise<void>;
   flash: (m: string, o?: { undo?: boolean }) => void;
   onBack: () => void;
   /** Beside a task (web/side.ts, the split version): always the list, the page keys only after a click into it. */
@@ -226,7 +227,7 @@ type Props = {
 /** The groups made with + since the app was opened: Mine shows them while they are still empty. */
 let madeGroups: string[] = [];
 
-export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash, onBack, side = false, onBeside }: Props) {
+export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, removeChat, flash, onBack, side = false, onBeside }: Props) {
   const tr = useT();
   const [data, setData] = useState<IssueList | null>(null);
   // Advanced's layout (this device): the list by default, the board when picked (V, Display).
@@ -443,9 +444,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         tr("Handed “{text}” to an agent", { text: clip(i.text, 40) }),
         () => api.todoTask({ id: i.id }),
         async (t) => {
-          if (chatWentOn(await api.events(t.id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
-          await quiet(() => api.action(t.id, "stop")).catch(() => {});
-          await quiet(() => api.action(t.id, "delete"));
+          await undoNewChat(t.id, api, removeChat);
           reloadTodos();
         },
       )
@@ -456,7 +455,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         .catch((e: Error) => flash(e.message))
         .finally(() => setHanding(null));
     },
-    [handing, flash, load, onOpenTask, tr, waiting, edit, blocking],
+    [handing, flash, load, onOpenTask, removeChat, tr, waiting, edit, blocking],
   );
   /** The agent's task of a to-do while it still runs (not archived). */
   const liveAgent = (i: Issue) => {
@@ -571,34 +570,42 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
   const byId = useCallback((id: string | null) => (id ? data?.issues.find((x) => x.id === id) : undefined), [data]);
   const current = byId(open);
 
-  const add = (raw: string, asked: "backlog" | "me") => {
+  // Both adds answer with their save, which fails after its error shows: the field clears only once it went through
+  // (`addThenClear`).
+  const add = (raw: string, asked: "backlog" | "me"): Promise<unknown> => {
     const how = quickAddHow(team ? who : "all", asked, simple);
     const title = raw.trim();
-    if (!title) return;
+    if (!title) return Promise.resolve();
     const g = group !== "all" && group !== "none" ? group : undefined;
     const fields: IssueFields & { title: string } = { title, tidy: true, ...(g ? { group: g } : {}), assignee: how === "me" ? me : null, status: how === "me" ? "todo" : "backlog" };
-    undoable(tr("Added “{text}”", { text: clip(title, 40) }), () => api.addIssue(fields), (i) => api.deleteIssue(i.id).then(reloadTodos)).then(
+    return undoable(tr("Added “{text}”", { text: clip(title, 40) }), () => api.addIssue(fields), (i) => api.deleteIssue(i.id).then(reloadTodos)).then(
       (i) => {
         setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
         setSel(i.id);
         flash(simple ? tr("Added “{text}”", { text: clip(title, 40) }) : how === "me" ? tr("Added to your to-dos. We sort and tag it for you.") : tr("Added to the inbox. We sort and tag it for you."), { undo: true });
       },
-      (e: Error) => flash(e.message),
+      (e: Error) => {
+        flash(e.message);
+        throw e;
+      },
     );
   };
 
   /** Add directly into a specific board column or list section (from its top-right + button). */
-  const addAt = (raw: string, target: AddTarget, label: string) => {
+  const addAt = (raw: string, target: AddTarget, label: string): Promise<unknown> => {
     const title = raw.trim();
-    if (!title) return;
+    if (!title) return Promise.resolve();
     const fields = addBodyFor(title, target, me, group);
-    undoable(tr("Added “{text}”", { text: clip(title, 40) }), () => api.addIssue(fields), (i) => api.deleteIssue(i.id).then(reloadTodos)).then(
+    return undoable(tr("Added “{text}”", { text: clip(title, 40) }), () => api.addIssue(fields), (i) => api.deleteIssue(i.id).then(reloadTodos)).then(
       (i) => {
         setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
         setSel(i.id);
         flash(tr("Added to {list}. We sort and tag it for you.", { list: label }), { undo: true });
       },
-      (e: Error) => flash(e.message),
+      (e: Error) => {
+        flash(e.message);
+        throw e;
+      },
     );
   };
 
@@ -1313,7 +1320,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
             </DropdownMenuTrigger>
             <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => setStyle(simple ? "advanced" : "simple")}>{simple ? tr("Advanced to-dos: board, status, priority") : tr("Simple checklist")}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => { setGroupsOpen(false); setTagsOpen(true); }}>{tr("Manage tags")}</DropdownMenuItem>
+            {!simple && <DropdownMenuItem onSelect={() => { setGroupsOpen(false); setTagsOpen(true); }}>{tr("Manage tags")}</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => { setTagsOpen(false); setGroupsOpen(true); }}>{tr("Groups…")}</DropdownMenuItem>
             {/* Import to-dos lives in Settings › To-dos (web/TodoSettings.tsx); the menu opens it there. */}
             <DropdownMenuItem onSelect={() => void (location.hash = "#/settings/todo-import")}>{tr("Import to-dos…")}</DropdownMenuItem>
@@ -1511,7 +1518,7 @@ function NewGroup({ groups, onDone, onError, multi }: { groups: IssueGroup[]; on
           save();
         }
         if (e.key === "Escape") {
-          e.stopPropagation();
+          escUsed(e);
           setOn(false);
           setName("");
         }
@@ -1520,13 +1527,16 @@ function NewGroup({ groups, onDone, onError, multi }: { groups: IssueGroup[]; on
   );
 }
 
-function QuickAdd({ inputRef, onAdd, onClose, groupName, simple }: { inputRef: React.RefObject<HTMLInputElement | null>; onAdd: (t: string, how: "backlog" | "me") => void; onClose: () => void; groupName?: string; simple: boolean }) {
+function QuickAdd({ inputRef, onAdd, onClose, groupName, simple }: { inputRef: React.RefObject<HTMLInputElement | null>; onAdd: (t: string, how: "backlog" | "me") => Promise<unknown>; onClose: () => void; groupName?: string; simple: boolean }) {
   const tr = useT();
   const [v, setV] = useState("");
-  const go = (how: "backlog" | "me") => {
-    if (!v.trim()) return;
-    onAdd(v, how);
-    setV("");
+  const [busy, setBusy] = useState(false);
+  // The text stays until the add went through: a failed one keeps it (its error shows).
+  const go = async (how: "backlog" | "me") => {
+    if (!v.trim() || busy) return;
+    setBusy(true);
+    await addThenClear(() => onAdd(v, how), () => setV(""));
+    setBusy(false);
   };
   return (
     // Leaving the row empty closes it; with text it stays, so nothing typed is lost.
@@ -1536,6 +1546,8 @@ function QuickAdd({ inputRef, onAdd, onClose, groupName, simple }: { inputRef: R
         bare
         ref={inputRef}
         value={v}
+        // Read-only while it saves: keys typed then would be cleared with the saved title.
+        readOnly={busy}
         onChange={(e) => setV(e.target.value)}
         placeholder={simple ? (groupName ? tr("New to-do in {group}…", { group: groupName }) : tr("New to-do…")) : groupName ? tr("New to-do in {group}… we sort and tag it for you", { group: groupName }) : tr("New to-do… we sort and tag it for you")}
         aria-label={tr("New to-do")}
@@ -1543,23 +1555,23 @@ function QuickAdd({ inputRef, onAdd, onClose, groupName, simple }: { inputRef: R
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            go(simple || e.shiftKey ? "me" : "backlog");
+            void go(simple || e.shiftKey ? "me" : "backlog");
           }
         }}
       />
       {v.trim() ? (
         simple ? (
           <span className="is-add-acts">
-            <Button variant="primary" size="sm" kbd="↵" onClick={() => go("me")} tip={tr("Add · ↵")}>
+            <Button variant="primary" size="sm" kbd="↵" busy={busy} onClick={() => go("me")} tip={tr("Add · ↵")}>
               {tr("Add")}
             </Button>
           </span>
         ) : (
           <span className="is-add-acts">
-            <Button size="sm" kbd="↵" onClick={() => go("backlog")} tip={tr("To Todo · ↵")}>
+            <Button size="sm" kbd="↵" busy={busy} onClick={() => go("backlog")} tip={tr("To Todo · ↵")}>
               {tr("Todo")}
             </Button>
-            <Button variant="primary" size="sm" kbd="⇧↵" onClick={() => go("me")} tip={tr("I do it · ⇧↵")}>
+            <Button variant="primary" size="sm" kbd="⇧↵" busy={busy} onClick={() => go("me")} tip={tr("I do it · ⇧↵")}>
               {tr("I do it")}
             </Button>
           </span>
@@ -1586,18 +1598,21 @@ function InlineAdd({
   submitLabel: string;
   agent?: boolean;
   group?: IssueGroup;
-  onAdd: (title: string) => void;
+  onAdd: (title: string) => Promise<unknown>;
   onClose: () => void;
 }) {
   const tr = useT();
   const [v, setV] = useState("");
+  const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const submit = () => {
+  // Like the quick add: cleared (or closed) only once the add went through; a failed one keeps the text.
+  const submit = async () => {
     const t = v.trim();
-    if (!t) return;
-    onAdd(t);
-    setV("");
-    if (agent) onClose();
+    if (!t || busy) return;
+    setBusy(true);
+    const saved = await addThenClear(() => onAdd(t), () => setV(""));
+    setBusy(false);
+    if (saved && agent) onClose();
     else inputRef.current?.focus();
   };
   return (
@@ -1614,6 +1629,7 @@ function InlineAdd({
           ref={inputRef}
           autoFocus
           value={v}
+          readOnly={busy}
           placeholder={placeholder}
           aria-label={placeholder}
           onChange={(e) => setV(e.target.value)}
@@ -1623,17 +1639,16 @@ function InlineAdd({
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              submit();
+              void submit();
             }
             if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
+              escUsed(e);
               onClose();
             }
           }}
         />
         <span className="is-inline-add-acts">
-          <Button variant="primary" size="sm" icon={agent ? <I.play /> : undefined} disabled={!v.trim()} onMouseDown={(e) => e.preventDefault()} onClick={submit}>
+          <Button variant="primary" size="sm" icon={agent ? <I.play /> : undefined} disabled={!v.trim()} busy={busy} onMouseDown={(e) => e.preventDefault()} onClick={submit}>
             {submitLabel}
           </Button>
           <IconButton size="sm" label={tr("Cancel")} tip={tr("Cancel · esc")} onMouseDown={(e) => e.preventDefault()} onClick={onClose}>
@@ -1795,7 +1810,7 @@ function Detail({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") (e.preventDefault(), (e.target as HTMLInputElement).blur());
                   if (e.key === "Escape") {
-                    e.stopPropagation();
+                    escUsed(e);
                     setNewGroup(false);
                   }
                 }}
@@ -1826,10 +1841,11 @@ function Detail({
             <TagPick
               value={label}
               onChange={setLabel}
-              tags={data.labels.filter((l) => !i.labels.includes(l.name))}
+              tags={data.labels.filter((l) => !i.labels.some((x) => x.toLowerCase() === l.name.toLowerCase()))}
+              taken={i.labels}
               onPick={(l) => {
                 setLabel("");
-                if (l && !i.labels.includes(l)) void onEdit({ labels: [...i.labels, l] });
+                if (l && !i.labels.some((x) => x.toLowerCase() === l.toLowerCase())) void onEdit({ labels: [...i.labels, l] });
               }}
             />
           </Prop>}
@@ -1925,19 +1941,13 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
     for (const k of Object.keys(f) as (keyof typeof f)[]) (back as Record<string, unknown>)[k] = g[k];
     return undoable(f.name !== undefined && f.name !== g.name ? tr("Renamed the group “{name}”", { name: g.name }) : tr("Changed the group “{name}”", { name: g.name }), () => api.editIssueGroup(g.id, f), () => api.editIssueGroup(g.id, back).then(reloadTodos)).then(onReload, (e: Error) => flash(e.message));
   };
-  // Removing a group: its to-dos stay, without a group. Undo makes it again (a new id) and puts them back in it.
-  const removeGroup = (g: IssueGroup) => {
-    const members = data.issues.filter((i) => i.group === g.id).map((i) => i.id);
-    return undoable(
+  // Removing a group: its to-dos stay, without a group. Undo puts it back on the server (same id, its to-dos in it).
+  const removeGroup = (g: IssueGroup) =>
+    undoable(
       tr("Removed the group “{name}”", { name: g.name }),
       () => api.deleteIssueGroup(g.id),
-      async () => {
-        const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: g.shared, key: g.key });
-        await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
-        reloadTodos();
-      },
+      () => api.restoreIssueGroup(g.id).then(reloadTodos),
     ).then(() => (onReload(), flash(tr("Removed the group “{name}”", { name: g.name }), { undo: true })), (e: Error) => flash(e.message));
-  };
   return (
     <div className="is-groups" role="region" aria-label={tr("Groups")}>
       <header>

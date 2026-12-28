@@ -13,10 +13,11 @@ import { RowMenu, type Item } from './RowMenu.tsx';
 import { Notice, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
-import { inOverlay } from "./typing.ts";
+import { inOverlay, escUsed } from "./typing.ts";
 import { serverText, t, uiLocale, useT } from './i18n.ts';
 
-const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
+/** A memory size in GB with one decimal, in the app's language ("7,5" in German). */
+const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toLocaleString(uiLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 
 export const AUTO = 'auto';
 
@@ -76,7 +77,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
         else if (e.key === 'Enter' && places[active]) onPick(places[active].id);
         else if (/^[1-9]$/.test(e.key) && places[Number(e.key) - 1]) onPick(places[Number(e.key) - 1].id);
         else if (e.key === 'Escape') {
-          e.stopPropagation();
+          escUsed(e);
           onClose();
         } else return;
         e.preventDefault();
@@ -230,8 +231,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
           // Keys inside an open menu of a row (a portal, but React passes its keys up here) are the menu's own.
           if (inOverlay(e.nativeEvent)) return;
           if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
+            escUsed(e);
             if (adding) setAdding(false);
             else onClose();
             return;

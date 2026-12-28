@@ -7,7 +7,7 @@ import type { SlackView, SlackViewMessage } from "../kit/lib/slackview.mjs";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { Lightbox } from "./Lightbox.tsx";
-import { fileSize } from "./mailview.ts";
+import { sizeText } from "./sizetext.ts";
 import { emojiChar, onlyEmoji, parseMrkdwn, placeOf, type Block, type Inline } from "./slackview.ts";
 import { IconButton } from "./ui.tsx";
 import { Toggle } from "./components/ui/toggle.tsx";
@@ -245,7 +245,7 @@ export function SlackMessage(props: { m: SlackViewMessage; view: SlackView; emoj
                 ) : (
                   <a key={f.id} className="ib-file" href={f.url} target="_blank" rel="noreferrer noopener" title={tr("Open in Slack")}>
                     <I.clip /> {f.name}
-                    <span className="muted">{[f.type, f.size ? fileSize(f.size) : ""].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
+                    <span className="muted">{[f.type, f.size ? sizeText(f.size) : ""].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
                   </a>
                 ),
               )}

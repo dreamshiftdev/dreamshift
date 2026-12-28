@@ -2,8 +2,8 @@
 // Reiner, Stefanie & Me" in the head, links instead of raw `<mailto:…>`, and the sign-off's tail (signature, quoted
 // mail, footers) folded behind "···". Pure and tested (mailview.test.ts); the HTML side is in MailBody.tsx.
 import { norm } from "./inboxsearch.ts";
-import { humanSize } from "./sidepane.ts";
 import { firstNameOf } from "./snippets.ts";
+import { urlChar, urlEnd } from "./urlfind.ts";
 
 export type Addr = { name: string; email: string };
 
@@ -102,6 +102,11 @@ export const isSignoff = (line: string) => {
   return l.length <= 40 && (SIGNOFF.test(l) || signoffWithName(l));
 };
 
+// The full stop of every script (".", "!", "?", "。", "؟", "।", "։") and the trailing "…" (no Sentence_Terminal, but
+// "Ich melde mich…" ends a sentence too): one rule for a word's end and the line's end.
+const STOP = String.raw`\p{Sentence_Terminal}…`;
+const ENDS_SENTENCE = new RegExp(`[${STOP}]$`, "u");
+const LOWER_WORD = new RegExp(String.raw`^\p{Ll}[\p{Ll}'’-]+[,;:${STOP}]*$`, "u");
 /** Whether the line below a sign-off goes on with the message ("Could you send it by Friday?") and starts no signature:
  *  a name, title or company has hardly any lower-case words ("Jane Doe, Head of Sales"). "iPhone", "e:" and addresses
  *  are no words here, and a "> " line is a quote. */
@@ -109,9 +114,9 @@ export const isProse = (line: string) => {
   const l = line.trim();
   if (l.startsWith(">")) return false;
   // Scripts without letter case can't match the lowercase word check below.
-  if (/\p{Lo}/u.test(l) && /\p{Sentence_Terminal}$/u.test(l)) return true;
-  const lower = l.split(/\s+/).filter((w) => /^\p{Ll}[\p{Ll}'’-]+[,.;:!?]*$/u.test(w)).length;
-  return lower >= 3 || (lower > 0 && /[.?!]$/.test(l));
+  if (/\p{Lo}/u.test(l) && ENDS_SENTENCE.test(l)) return true;
+  const lower = l.split(/\s+/).filter((w) => LOWER_WORD.test(w)).length;
+  return lower >= 3 || (lower > 0 && ENDS_SENTENCE.test(l));
 };
 
 /** A plain-text mail as Superhuman shows it: the body up to the sign-off (or the "-- " signature line), the rest
@@ -143,11 +148,9 @@ export type Seg = { text: string; href?: string };
 
 // A web address in plain text. Brackets count after the host and in pairs ("…/wiki/Mercury_(planet)"), so the ")" of
 // "(see https://example.com/x)" and the "(" of "https://example.com(new)" stay text, like the punctuation after it,
-// also that of Chinese, Japanese, Amharic, Arabic, Urdu (its full stop, U+06D4) and Hindi (the danda, U+0964).
+// also that of every other script (urlChar in web/urlfind.ts); the ASCII signs after it are cut by urlEnd.
 const PAIR = String.raw`\((?:[^\s<>()]|\([^\s<>()]*\))*\)`;
-const URL_BREAK = String.raw`\s<>()，。；：！？、【】（）「」『』《》〈〉“”‘’\u1361-\u1368\u060c\u061b\u061f\u06d4\u0964\u0965`;
-const URL_END = String.raw`[^${URL_BREAK}.,;:!?'"]`;
-const WEB_URL = String.raw`https?:\/\/(?:[^${URL_BREAK}/?#]+[/?#](?:[^${URL_BREAK}]|${PAIR})*(?:${URL_END}|${PAIR})|[^${URL_BREAK}]+${URL_END})`;
+const WEB_URL = String.raw`https?:\/\/${urlChar("<>()/?#")}+(?:[/?#](?:${urlChar("<>()")}|${PAIR})*)?`;
 
 // A letter, digit, _ or - of a mail address: Latin letters with their accents (jürgen@x, also as u + U+0308). Other
 // scripts stay out: Chinese or Hindi text may stand right before an address without a space.
@@ -164,11 +167,18 @@ export function linkify(text: string): Seg[] {
     // It starts where its letters start, which also keeps a very long word fast.
     const re = new RegExp(`(${WEB_URL})|((?<![${MAIL_CHAR}.+])[${MAIL_CHAR}.+]+(?:'[${MAIL_CHAR}.+]+)*@[${MAIL_CHAR}]+(?:\\.[${MAIL_CHAR}]+)+)`, "giu");
     let last = 0;
-    for (const m of t.matchAll(re)) {
-      const i = m.index ?? 0;
+    for (let m = re.exec(t); m; m = re.exec(t)) {
+      const i = m.index;
+      // The signs after a web address (urlEnd) stay text, and the search goes on right after it, so an address in
+      // what it left ("https://example.com'jo@example.com") is still found.
+      const url = m[1] ? urlEnd(m[1]) : "";
+      if (m[1] && !/^https?:\/\/./i.test(url)) {
+        re.lastIndex = i + 1;
+        continue;
+      }
       if (i > last) out.push({ text: t.slice(last, i) });
-      out.push(m[1] ? { text: m[1], href: m[1] } : { text: m[2], href: `mailto:${m[2]}` });
-      last = i + m[0].length;
+      out.push(m[1] ? { text: url, href: url } : { text: m[2], href: `mailto:${m[2]}` });
+      last = re.lastIndex = i + (m[1] ? url.length : m[0].length);
     }
     if (last < t.length) out.push({ text: t.slice(last) });
   };
@@ -202,11 +212,6 @@ export function linkify(text: string): Seg[] {
   }
   plain(src.slice(last));
   return out;
-}
-
-/** "1.2 MB" for an attachment's size, the side pane's rule: a size just under 1 MB reads "1.0 MB", not "1024 KB". */
-export function fileSize(n: number): string {
-  return n ? humanSize(n) : "";
 }
 
 /** Mail whose HTML sets its own colours (newsletters, layouts) shows on a white sheet in dark mode, like Gmail; plain

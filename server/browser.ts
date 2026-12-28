@@ -24,13 +24,13 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CdpCaller, CdpMux, PipeTransport, SocketTransport, webUrl, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, siteOf, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
-import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
-import type { Ctx } from './ctx.ts';
+import { adminOnServer, isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
+import { byAgent, type Ctx } from './ctx.ts';
 import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { pinBox, pinValue } from '../web/pin.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
-import { numberLike } from '../web/omnibox.ts';
+import { addressOf, foreignScheme, searchUrl } from '../web/omnibox.ts';
 import { keepTabs, maxTabs, openerTask, savedWhole, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { getTask, onChange, openSignInCards } from './store.ts';
 import { openApprovalTaskIds } from './taskapprovals.ts';
@@ -43,7 +43,7 @@ import { Pacer, pacedMethod } from './careful.ts';
 import { noteRouteChoice, seedHomeIp } from './homeip.ts';
 import { hardSiteHint } from './hardsites.ts';
 import { blockOfTitle, endTrials, siteBlocked } from './siteblock.ts';
-import { type Download, SEND_MAX, watchDownloads } from './browserdownloads.ts';
+import { type Download, SEND_MAX, downloadsRoot, watchDownloads } from './browserdownloads.ts';
 import { freezeIdleMs, TabFreezer } from './tabfreeze.ts';
 import { PasskeyRelay } from './passkeyrelay.ts';
 import { UaPersona } from './uapersona.ts';
@@ -832,6 +832,9 @@ const STILL_MAX = 2560;
 /** After a sharp capture Chrome repaints (two frames); they are held back this long and dropped if nothing changed. */
 const STILL_SETTLE_MS = 700;
 
+/** A screencast start Chrome refused (the tab was moving to another process) is tried again this soon. */
+const CAST_RETRY_MS = 250;
+
 /** The longest one live-view step may hold the others back. */
 const QUEUE_STEP_MS = 8_000;
 /** Input goes to a page that answers in milliseconds; one that does not is dropped, not waited for. */
@@ -1004,20 +1007,14 @@ export function uaOverride(major: number, mobile: boolean, os: 'mac' | 'linux' =
       : { userAgent: desktopUA(major, 'linux'), platform: 'Linux x86_64', userAgentMetadata: { brands, fullVersion: `${major}.0.0.0`, platform: 'Linux', platformVersion: '', architecture: 'x86', model: '', mobile: false } };
 }
 
-/** What the address bar may open: http(s) only (no javascript:, file:, chrome:; webUrl in cdpmux.ts, the rule agents' CDP calls get too). "stripe.com" → https://stripe.com. */
+/** What the server browser opens for an address (the bar, a new tab, a login check): the address bars' rule
+ *  (`addressOf` in web/omnibox.ts: "stripe.com" → https://stripe.com, localhost and IPs http), then the safety check
+ *  webUrl (cdpmux.ts, the rule agents' CDP calls get too: http(s) or about:blank only). null: words or anything else. */
 export function navUrl(input: string): string | null {
   const s = input.trim();
-  if (!s) return null;
-  if (s === 'about:blank' || /^https?:\/\//i.test(s)) return webUrl(s);
-  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z0-9.-]+:\d+/i.test(s)) return null;
-  if (/\s/.test(s) || !/^[^/]+\.[^/]+|^(localhost|\[::1\])(:\d+)?(\/|$|\?|#)/i.test(s)) return null;
-  // A number or a version ("3.14", "1.2.3") is words: the URL parser would read it as an IPv4 address.
-  if (numberLike(s)) return null;
-  try {
-    return new URL(`${/^localhost|^127\.|^\[::1\]/i.test(s) ? 'http' : 'https'}://${s}`).href;
-  } catch {
-    return null;
-  }
+  if (s === 'about:blank') return s;
+  const address = addressOf(s);
+  return address ? webUrl(address) : null;
 }
 
 export class LiveView {
@@ -1033,6 +1030,8 @@ export class LiveView {
   private viewers = new Set<Viewer>();
   private lastFrame: Frame | null = null;
   private casting = false;
+  /** A screencast start Chrome refused, tried again soon (startCast). */
+  private castRetry: NodeJS.Timeout | null = null;
   private manualPause = false;
   /** The task whose agent the person took the tab from (Take over); its agent hears when they hand it back. */
   private takenFrom: string | null = null;
@@ -1419,12 +1418,7 @@ export class LiveView {
     // A new pixel ratio stops Chrome's screencast frames: start it again at the new size.
     if (metrics !== this.metricsKey) {
       this.metricsKey = metrics;
-      if (this.casting && this.session === s) {
-        await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
-        this.casting = false;
-        this.lastFrame = null;
-        void this.startCast().catch(() => {});
-      }
+      if (this.casting) void this.restartCast(s, true);
     }
     const mobile = !!f?.mobile;
     if (mobile === (this.uaMobile ?? false) && this.uaMobile !== null) return false;
@@ -1438,12 +1432,36 @@ export class LiveView {
     return true;
   }
 
+  /**
+   * Stop Chrome's screencast and start it again (a new picture size or pixel ratio): the one place that restarts it.
+   * fresh: the last picture is of the old layout. Started again only while someone watches (a parked view stays off).
+   */
+  private async restartCast(s: string | null, fresh = false) {
+    if (!this.cdp || !s || this.session !== s) return;
+    if (this.casting) await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
+    this.casting = false;
+    if (fresh) this.lastFrame = null;
+    if (this.session === s && this.watching()) await this.startCast();
+  }
+
   private async startCast() {
     if (!this.cdp || !this.session) return;
     if (!this.casting) {
+      const s = this.session;
       const max = this.castMax();
       this.castSize = max;
-      await this.cdp.call('Page.startScreencast', { format: 'jpeg', quality: FRAME_QUALITY, maxWidth: max, maxHeight: max, everyNthFrame: 1 }, this.session, 6_000);
+      try {
+        await this.cdp.call('Page.startScreencast', { format: 'jpeg', quality: FRAME_QUALITY, maxWidth: max, maxHeight: max, everyNthFrame: 1 }, s, 6_000);
+      } catch {
+        // Chrome refuses a start while the tab moves to another process for a new address ("Not attached to an active
+        // page"). Nothing else starts it again (size and layout messages restart only a view that casts): try again
+        // shortly while someone watches, one try pending at a time (for the tab shown then: a switch starts anew).
+        this.castRetry ??= setTimeout(() => {
+          this.castRetry = null;
+          void this.queue(async () => (!this.casting && this.watching() ? this.startCast() : undefined)).catch(() => {});
+        }, CAST_RETRY_MS).unref();
+        return;
+      }
       this.casting = true;
     }
     // The screencast sends frames only when the page changes: a new viewer of a still page would see nothing.
@@ -2333,14 +2351,13 @@ export class LiveView {
         return this.cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: m.key, code, windowsVirtualKeyCode: vk, modifiers: 2 }, s);
       }
       case 'nav': {
-        // Like Chrome: an address opens, anything else is a Google search.
+        // Every address bar's rule (web/omnibox.ts addressOrSearch, searching DuckDuckGo here): what the list under the
+        // bar shows as an address opens (navUrl), anything else is searched, a foreign scheme (file://, chrome://) is
+        // refused; about:blank opens.
         const raw = typeof m.url === 'string' ? m.url.trim() : '';
-        const direct = navUrl(raw);
-        // Another scheme (javascript:, file:, chrome:) stays refused; only plain words become a search.
-        if (!direct && /^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[a-z0-9.-]+:\d+/i.test(raw)) throw new Error('Type a web address (https://…).');
-        // DuckDuckGo: Google answers searches from a server address with a captcha (seen on a server).
-        const url = direct ?? (raw ? `https://duckduckgo.com/?q=${encodeURIComponent(raw)}` : null);
-        if (!url) return;
+        if (!raw) return;
+        const url = navUrl(raw) ?? (foreignScheme(raw) ? null : webUrl(searchUrl(raw, 'duckduckgo')));
+        if (!url) throw new Error('Type a web address (https://…).');
         if (!s) return;
         if (this.target) claimTab(this.profile, this.target, typeof m.task === 'string' ? m.task : null);
         return this.untilDialog(this.cdp.call('Page.navigate', { url }, s));
@@ -2418,10 +2435,8 @@ export class LiveView {
         // A new zoom or screen size: the sharp picture follows at the new size.
         if (this.lastFrame) this.scheduleStill();
         const want = this.castMax();
-        if (!s || !this.casting || Math.abs(want - this.castSize) < this.castSize * 0.15) return;
-        await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
-        this.casting = false;
-        return this.startCast();
+        if (!this.casting || Math.abs(want - this.castSize) < this.castSize * 0.15) return;
+        return this.restartCast(s);
       }
       case 'viewport': {
         // "Fit": lay the page out for this screen (the phone's size and pixel ratio, so the picture is sharp).
@@ -2439,12 +2454,7 @@ export class LiveView {
         }
         // The keyboard came up or went (the phone's area changed): the field being typed into stays in sight.
         if (s && v.fit) await this.cdp.call('Runtime.evaluate', { expression: `(() => { const r = ${FOCUS_JS}; if (r.editable) { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; e && e.scrollIntoView && e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } })()` }, s, 1_000).catch(() => {});
-        if (s && this.casting) {
-          await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
-          this.casting = false;
-        }
-        this.lastFrame = null;
-        return this.startCast();
+        return this.restartCast(s, true);
       }
       case 'rtc-start': {
         // The viewer can play video: a peer connection from the tab's capture to it (offer and candidates follow).
@@ -3058,7 +3068,7 @@ export async function startBrowsers() {
         .then(({ cdp }) =>
           watchDownloads({
             cdp,
-            dir: path.join(BROWSER_DIR, 'downloads', name),
+            dir: path.join(downloadsRoot(), name),
             taskOf: (id) => tabTask(name, id).task ?? callingTask.get(name) ?? undefined,
             onChange: (list, busyFrames) => {
               downloading.set(name, busyFrames);
@@ -3613,7 +3623,7 @@ async function wipeNow(name: string, reason: WipeReason) {
 
 /** The list (GET /api/browser/sensitive). Always on for every profile. */
 export function sensitiveStatus(ctx: Ctx | undefined) {
-  return { sites: loadSensitive().sites, canEditSites: !isMultiplayer() || !!listPeople().find((x) => x.id === ctx?.person)?.admin };
+  return { sites: loadSensitive().sites, canEditSites: adminOnServer(ctx?.person) };
 }
 
 /** Changes the list (admins only in multiplayer). */
@@ -3621,7 +3631,7 @@ export function setSensitive(ctx: Ctx | undefined, change: { sites?: unknown }) 
   if (!sensitiveStatus(ctx).canEditSites) throw new Error('Only an admin can change the list of sensitive sites.');
   if (!Array.isArray(change.sites)) throw new Error('sites: a list of sites, e.g. ["stripe.com"].');
   // An agent may add sites, never take one off: the wipe protects production sign-ins from the agents themselves.
-  if (ctx && (ctx.actor.kind === 'agent' || ctx.via) && droppedSites(loadSensitive().sites, change.sites.map(String)).length) throw new Error('Only a person can take a site off the list of sensitive sites.');
+  if (ctx && byAgent(ctx) && droppedSites(loadSensitive().sites, change.sites.map(String)).length) throw new Error('Only a person can take a site off the list of sensitive sites.');
   saveSensitive({ sites: change.sites.map(String) });
   return sensitiveStatus(ctx);
 }

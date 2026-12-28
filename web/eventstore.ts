@@ -119,8 +119,28 @@ export function liveEvent(taskId: string, ev: ChatEvent, rev?: string, patch?: b
     const sync = syncs.get(taskId);
     if (sync) sync.live.push({ ev, rev, patch, added: !list.some((e) => e.id === ev.id) });
     updateChat(taskId, (list) => list && withLoadedEvent(list, ev, partStart(taskId), patch));
+    if ((lists.get(taskId)?.length ?? 0) > list.length) checkCap();
   }
   noteLive(versions, taskId, rev, !!list, loading);
+}
+
+// The memory cap (chattail.ts CHAT_CAP): App cuts the chats looked at longest ago back to their end (App.tsx trimRef).
+// It runs after each load, and here when a live event takes all loaded chats past the cap: a window left open for days
+// kept every live event of every chat it had loaded, as long as no chat loaded.
+let overCap: { cap: number; trim: () => void } | null = null;
+/** Calls `trim` when a live event takes all loaded chats past `cap` events; returns the way to stop. */
+export function onOverCap(cap: number, trim: () => void): () => void {
+  const mine = { cap, trim };
+  overCap = mine;
+  return () => {
+    if (overCap === mine) overCap = null;
+  };
+}
+function checkCap() {
+  if (!overCap) return;
+  let size = 0;
+  for (const l of lists.values()) size += l.length;
+  if (size > overCap.cap) overCap.trim();
 }
 
 /** `withLiveEvent` for a chat loaded only from `start` on: a change of an older event it does not have (an old card

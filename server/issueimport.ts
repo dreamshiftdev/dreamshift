@@ -12,7 +12,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { linearKeyFor } from './linear.ts';
-import { importIssues, importedCount, openImported, type ImportedIssue } from './issues.ts';
+import { importIssues, importUpdates, importedCount, openImported, personByRef, type ImportedIssue } from './issues.ts';
 import { DATA_DIR } from './store.ts';
 import { getPerson, isMultiplayer, listPeople, type Person } from './people.ts';
 import { githubLogin, githubLoginNow } from './github.ts';
@@ -24,6 +24,7 @@ import { personZone } from './cronzone.ts';
 import { wallOf } from '../web/wallclock.ts';
 import { clip } from '../web/imagerefs.ts';
 import { csvSeparator } from './csvsep.ts';
+import { plainInput } from '../web/textin.ts';
 
 export type ImportResult = { added: number; updated: number; skipped: number; groups: string[] };
 
@@ -73,7 +74,6 @@ export function statusOf(state: { name: string; type: string }): IssueStatus {
 export function fromLinear(n: LinearNode, personOf: (email: string) => string | null): ImportedIssue {
   const labelColors: Record<string, string> = {};
   const labels = n.labels.nodes.map((l) => {
-    // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
     const name = clip(l.parent?.name ? `${l.parent.name}: ${l.name}` : l.name, 30);
     if (l.color) labelColors[name] = l.color;
     return name;
@@ -207,7 +207,7 @@ export function priorityFromLabels(labels: string[]): number {
 /** One GitHub issue of `repo` ("owner/name") as ours. */
 export function fromGithub(repo: string, g: GithubIssue, personOf: (login: string) => string | null): ImportedIssue {
   const name = repo.split('/')[1] ?? repo;
-  // clip, not slice (the color is keyed by the same cut name): no label name ends in half an emoji.
+  // The color is keyed by the same cut name.
   const labels = g.labels.map((l) => clip(l.name, 30));
   const labelColors = Object.fromEntries(g.labels.filter((l) => l.color).map((l) => [clip(l.name, 30), l.color!]));
   const assignee = g.assignees.map(personOf).find((p) => p) ?? null;
@@ -367,7 +367,7 @@ const HEADERS: Record<CsvField, string[]> = {
   notes: ['description', 'notes', 'card description', 'task content', 'content', 'body', 'details'],
   created: ['created', 'created at', 'created date', 'date created', 'created on'],
   group: ['project', 'team', 'board name', 'board', 'project name', 'projects', 'space'],
-  completed: ['completed at', 'completed', 'done', 'closed', 'resolved', 'date done', 'archived'],
+  completed: ['completed at', 'completed', 'done', 'closed', 'resolved', 'date done', 'due complete', 'archived'],
   url: ['url', 'link', 'card url', 'task url', 'issue url'],
 };
 
@@ -408,34 +408,48 @@ export function csvColumns(header: string[]): Partial<Record<CsvField, number[]>
   return out;
 }
 
-/** Status words of the common tools → ours. */
+/** A status or priority cell as the tables below write it: lower case, straight apostrophe, `_` and `-` as spaces. */
+// Full-width letters and digits from a Chinese or Japanese spreadsheet read as ASCII (web/textin.ts).
+const cellKey = (s: string) => plainInput(s).trim().toLowerCase().replace(/[’‘]/g, "'").replace(/[\s_-]+/g, ' ');
+
+/** The standard statuses Jira, Linear, Asana, ClickUp, Trello, Notion and GitHub Projects export → ours. A team's own
+ *  status names are not guessed: anything else is To do. */
+const STATUSES: Record<string, IssueStatus> = {
+  'to do': 'todo', todo: 'todo', open: 'todo', new: 'todo', reopened: 'todo', ready: 'todo', planned: 'todo', 'not started': 'todo', unstarted: 'todo', 'selected for development': 'todo',
+  'in progress': 'progress', doing: 'progress', started: 'progress', active: 'progress', 'in development': 'progress', blocked: 'progress',
+  'in review': 'review', review: 'review', 'code review': 'review', 'in qa': 'review', qa: 'review', testing: 'review',
+  done: 'done', closed: 'done', complete: 'done', completed: 'done', resolved: 'done', finished: 'done', shipped: 'done', released: 'done',
+  canceled: 'canceled', cancelled: 'canceled', "won't do": 'canceled', "won't fix": 'canceled', declined: 'canceled', rejected: 'canceled', duplicate: 'canceled', obsolete: 'canceled', 'not planned': 'canceled',
+  backlog: 'backlog', icebox: 'backlog', triage: 'backlog', someday: 'backlog', unscheduled: 'backlog',
+};
+
+/** A status cell → ours (STATUSES; To do for anything else, also "Not done"). */
 export function csvStatus(s: string): IssueStatus {
-  const v = s.trim().toLowerCase();
-  if (!v) return 'todo';
-  // "Won’t Do" with a curly apostrophe, as a spreadsheet or an export may write it, is the same status.
-  if (/cancel|won['’]?t|wont|declined|rejected|duplicate|obsolete|not planned/.test(v)) return 'canceled';
-  // "Not done", "Not completed": the word that follows says what is missing, so the task is still open.
-  if (/^not\b/.test(v)) return 'todo';
-  // "To be done", "Almost done" and "(Noch) nicht erledigt" all describe unfinished work.
-  if (/(?<!\b(?:to be|almost|nearly|mostly|partly|partially|nicht)\s+)\b(done|closed|complete|completed|resolved|finished|shipped|released|erledigt)\b/.test(v)) return 'done';
-  if (/review|qa\b|testing|to check|verify/.test(v)) return 'review';
-  // Jira's "Selected for Development", "Ready", "Not started", "Unstarted": not begun yet.
-  if (/^(to ?do|open|new|selected|ready|planned|next|not started|unstarted)\b/.test(v)) return 'todo';
-  if (/progress|doing|(?<!never\s+)started|(?<!in|non|non[- ])active|in dev|development|working|(?<!un)blocked/.test(v)) return 'progress';
-  if (/backlog|icebox|triage|someday|idea|later|unscheduled/.test(v)) return 'backlog';
-  return 'todo';
+  const v = cellKey(s);
+  return Object.hasOwn(STATUSES, v) ? STATUSES[v] : 'todo';
 }
 
-/** Priority words or numbers → 0 none, 1 urgent … 4 low (Linear's scale). */
+/** A ticked box in a checkbox column: Yes (Notion), TRUE (Excel, Google Sheets), checked (Airtable), 1 (against 0). */
+const TICKS = new Set(['yes', 'true', 'checked', '1']);
+
+/** A completion cell (Completed At, Resolved, Done): done when it is a date, reads as done in STATUSES or is a tick.
+ *  Anything else stays open: Jira's "Unresolved", a "-", "No", an unticked box. */
+function csvDone(s: string): boolean {
+  const v = s.trim();
+  return !!v && (TICKS.has(cellKey(v)) || csvStatus(v) === 'done' || csvDate(v) !== null || csvDate(v, true) !== null);
+}
+
+/** The standard priorities of the same tools → 1 urgent … 4 low (Linear's scale); 0 none for anything else. */
+const PRIORITIES: Record<string, number> = {
+  '1': 1, urgent: 1, highest: 1, critical: 1, blocker: 1, p0: 1,
+  '2': 2, high: 2, major: 2, p1: 2,
+  '3': 3, medium: 3, normal: 3, p2: 3,
+  '4': 4, low: 4, lowest: 4, minor: 4, trivial: 4, p3: 4, p4: 4,
+};
+
 export function csvPriority(s: string): number {
-  // Ignore negated words but keep any other priority in the cell, e.g. "P3 - Not urgent".
-  const v = s.trim().toLowerCase().replace(/\b(?:not[\s-]+|non[\s-]*)(?:urgent|highest|critical|blocker)\b/g, '');
-  if (/^[1-4]$/.test(v)) return Number(v);
-  if (/urgent|highest|critical|blocker|\bp0\b/.test(v)) return 1;
-  if (/high|\bp1\b|major/.test(v)) return 2;
-  if (/medium|normal|\bp2\b/.test(v)) return 3;
-  if (/low|minor|trivial|\bp3\b|\bp4\b/.test(v)) return 4;
-  return 0;
+  const v = cellKey(s);
+  return Object.hasOwn(PRIORITIES, v) ? PRIORITIES[v] : 0;
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -456,7 +470,7 @@ const NUMERIC_DATE = /^(\d{1,2})([/-])(\d{1,2})\2(\d{2,4})/;
 export function dayFirstDates(cells: string[]): boolean {
   let dayFirst = false;
   for (const cell of cells) {
-    const match = NUMERIC_DATE.exec(cell.trim());
+    const match = NUMERIC_DATE.exec(plainInput(cell).trim());
     if (!match) continue;
     const [first, second, year] = [match[1], match[3], match[4]].map(Number);
     // Only a real date can decide the order. A valid US date still wins in a mixed column.
@@ -472,56 +486,58 @@ function dayInZone(ms: number, tz?: string | null): string | null {
   return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
 }
 
-/** A date in the exports' forms as YYYY-MM-DD: ISO, Jira's 16/Dec/26, US 12/16/2026 or 12-16-2026 (16/12/2026 with
- *  `dayFirst`, see dayFirstDates), German 16.12.2026, "Dec 16, 2026", "Dec 16" in the current year,
- *  and Unix time in milliseconds or seconds (ClickUp's Due Date and Date Created; the text is in its "… Text" columns),
- *  as the day it is in `tz` (the person's zone, personZone; the service's own without one). */
-export function csvDate(s: string, dayFirst = false, tz?: string | null): string | null {
-  const v = s.trim();
-  if (/^\d{10}(?:\d{3})?$/.test(v)) {
-    // ClickUp keeps a day without a time at 4:00 where the person set it: in UTC that is still the day before for
-    // anyone more than 4 hours east, so a server reads the day in the person's zone (#4696).
-    return dayInZone(v.length === 10 ? +v * 1000 : +v, tz);
-  }
-  const iso = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s*(Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?)$/i.exec(v);
-  if (iso) {
-    // Date.parse can roll an impossible date such as February 30 into March.
-    if (!ymd(+iso[1], +iso[2], +iso[3])) return null;
-    const zone = /^[+-]/.test(iso[5]) ? iso[5].replace(/^([+-]\d{2})$/, '$1:00') : 'Z';
-    return dayInZone(Date.parse(`${v.slice(0, 10)}T${iso[4]}${zone}`), tz);
-  }
+// The US zone names a text time stamp may end with (RFC 2822), as minutes east of UTC.
+const US_ZONES: Record<string, number> = { est: -300, edt: -240, cst: -360, cdt: -300, mst: -420, mdt: -360, pst: -480, pdt: -420 };
+// A time, then its zone: Z, UTC or GMT (with an offset or not), an offset (±hh, ±hhmm, ±hh:mm) or a US zone name, in
+// brackets too as Notion writes it ("(GMT+5:30)", "(EST)"), and a name in brackets after an offset ("-0500 (EST)").
+const ZONED = /^(.*?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:\s*([ap]m))?)\s*\(?(?:(z)|(?:utc|gmt)(?:([+-])(\d{1,2})(?::?(\d{2}))?)?|([+-])(\d{2})(?::?(\d{2}))?|([ecmp][sd]t))\)?(?:\s*\([a-z]{3,4}\))?$/i;
+
+/** The day a date cell names, as written (no zone): ISO, Jira's 16/Dec/26, US 12/16/2026 or 12-16-2026 (16/12/2026 with
+ *  `dayFirst`), German 16.12.2026, or text with a year ("Dec 16, 2026", "Wed, 16 Dec 2026"). */
+function writtenDay(v: string, dayFirst: boolean): string | null {
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
   if (m) return ymd(+m[1], +m[2], +m[3]);
   m = /^(\d{1,2})\/([A-Za-z]{3})[a-z]*\/(\d{2,4})/.exec(v);
   if (m && MONTHS.includes(m[2].toLowerCase())) return ymd(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1]);
   m = NUMERIC_DATE.exec(v);
-  if (m) {
-    const day = dayFirst ? ymd(+m[4], +m[3], +m[1]) : ymd(+m[4], +m[1], +m[3]);
-    // "12/16/2026 23:30:00 UTC": a time with a zone is read like the same ISO timestamp, as the day in `tz` (#7698).
-    const zoned = /^\s+(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?))$/i.exec(v.slice(m[0].length));
-    return day && zoned ? csvDate(`${day} ${zoned[1].replace(/^(\d):/, '0$1:')}`, false, tz) : day;
-  }
+  if (m) return dayFirst ? ymd(+m[4], +m[3], +m[1]) : ymd(+m[4], +m[1], +m[3]);
   m = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/.exec(v);
   if (m) return ymd(+m[3], +m[2], +m[1]);
-  // Notion writes the zone in brackets: "December 16, 2026 11:30 PM (GMT+5:30)". Date.parse skips what is in brackets,
-  // so the time was read in the service's zone; behind an offset ("-0500 (EST)") the brackets only name it and stay.
-  const text = v.replace(/(\d:\d{2}(?::\d{2})?(?:\s*[ap]m)?\s*)\(((?:utc|gmt)(?:[+-]\d{1,2}(?::\d{2})?)?|[ecmp][sd]t)\)$/i, '$1$2');
-  let t = Date.parse(text);
-  // Date.parse puts a day without a year ("Dec 16", "16 Dec") in 2001. A spreadsheet reads it in the current year;
-  // so do we, the year as it is in `tz`. The only number left without the time and zone is then the day.
-  const numbers = v.replace(/\d{1,2}:\d{2}(?::\d{2})?|[+-]\d{2}:?\d{2}\b/g, ' ').match(/\d+/g) ?? [];
-  if (!Number.isNaN(t) && numbers.length === 1 && numbers[0].length <= 2) {
-    t = Date.parse(`${v} ${dayInZone(Date.now(), tz)?.slice(0, 4)}`);
+  // Text needs its year: "Dec 16" alone names no date.
+  if (!/[a-z]/i.test(v) || !/\b\d{4}\b/.test(v)) return null;
+  const t = Date.parse(v);
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t);
+  return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+/** A date cell as YYYY-MM-DD. The written day (`writtenDay`), except that a time with a zone ("2026-12-16T23:30:00Z",
+ *  "Dec 16, 2026 11:30 PM EST") and a Unix time in ms or s (ClickUp's Due Date and Date Created) give the day that
+ *  instant is in `tz` (the person's zone, personZone; the service's own without one). Null for anything else. */
+export function csvDate(s: string, dayFirst = false, tz?: string | null): string | null {
+  // "２０２６－１２－１６" from a Chinese or Japanese spreadsheet reads like its ASCII form (web/textin.ts).
+  const v = plainInput(s).trim();
+  if (/^\d{10}(?:\d{3})?$/.test(v)) {
+    // ClickUp keeps a day without a time at 4:00 where the person set it: in UTC that is still the day before for
+    // anyone more than 4 hours east, so a server reads the day in the person's zone (#4696).
+    return dayInZone(v.length === 10 ? +v * 1000 : +v, tz);
   }
-  if (!Number.isNaN(t) && /[a-z]/i.test(v)) {
-    // Text timestamps that carry a time and zone (RFC 2822, "Dec 16, 2026 11:30 PM UTC") read as the day in `tz`;
-    // date-only text ("Dec 16, 2026") keeps its written day.
-    const zoned = /\d:\d/.test(v) && /(?:[+-]\d{2}:?\d{2}\b|\b(?:utc|gmt|z|[ecmp][sd]t)\b)/i.test(v);
-    if (zoned) return dayInZone(t, tz);
-    const d = new Date(t);
-    return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  const z = ZONED.exec(v);
+  const day = writtenDay(z ? z[1] : v, dayFirst);
+  if (!day || !z) return day;
+  const [, , hh, mm, ss, ampm, utc, gmtSign, gmtH, gmtM, sign, offH, offM, us] = z;
+  let east = 0;
+  if (us) east = US_ZONES[us.toLowerCase()];
+  else if (!utc && (gmtSign || sign)) {
+    const h = Number(gmtH ?? offH);
+    const m = Number(gmtM ?? offM ?? 0);
+    if (h > 14 || m > 59) return null;
+    east = ((gmtSign ?? sign) === '-' ? -1 : 1) * (h * 60 + m);
   }
-  return null;
+  const hour = ampm ? (Number(hh) % 12) + (/p/i.test(ampm) ? 12 : 0) : Number(hh);
+  if (hour > 23 || Number(mm) > 59) return null;
+  const [y, mo, d] = day.split('-').map(Number);
+  return dayInZone(Date.UTC(y, mo - 1, d, hour, Number(mm), Number(ss ?? 0)) - east * 60_000, tz);
 }
 
 const KEY_LIKE = /^([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})$/;
@@ -531,8 +547,8 @@ function personByCell(): (cell: string) => string | null {
   if (!isMultiplayer()) return (c) => (c.trim() ? 'me' : null);
   const people = listPeople();
   return (cell) => {
-    for (const part of cell.split(/[,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
-      const p = people.find((x) => x.git.email.toLowerCase() === part || x.name.toLowerCase() === part || x.id === part);
+    for (const part of cell.split(/[,;]/).map((x) => x.trim()).filter(Boolean)) {
+      const p = personByRef(people, part);
       if (p) return p.id;
     }
     return null;
@@ -576,10 +592,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
       if (group) break;
     }
     const groupName = clip(group, 60) || fileGroup;
-    const completed = (col.completed ?? []).some((i) => {
-      const v = (r[i] ?? '').trim();
-      return !!v && !/^(false|no|n|off|unchecked|0)$/i.test(v);
-    });
+    const completed = (col.completed ?? []).some((i) => csvDone(r[i] ?? ''));
     let status = csvStatus(cell(r, 'status'));
     if (completed && status !== 'canceled') status = 'done';
     const email = col.assignee?.[1];
@@ -617,7 +630,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
   return { items, columns };
 }
 
-export type CsvPreview = { columns: Partial<Record<CsvField, string>>; rows: number; open: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
+export type CsvPreview = { columns: Partial<Record<CsvField, string>>; rows: number; open: number; /** to-dos here already whose status the file changes */ updates: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
 
 /** What a CSV file would bring, without importing (the dialog shows it first). */
 export function previewCsv(text: string, name: string, person: string | null = null): CsvPreview {
@@ -627,6 +640,7 @@ export function previewCsv(text: string, name: string, person: string | null = n
     columns,
     rows: items.length,
     open: open.length,
+    updates: importUpdates(person, items),
     groups: [...new Set(open.map((x) => x.group.name))],
     sample: open.slice(0, 5).map((x) => ({ key: x.key, text: x.text, status: x.status, priority: x.priority, labels: x.labels, ...(x.due ? { due: x.due } : {}), assigned: !!x.assignee })),
   };

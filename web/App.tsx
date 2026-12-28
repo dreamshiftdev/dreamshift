@@ -28,9 +28,9 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
-import { clip, keepMessage, takeBackSent } from "./imagerefs.ts";
+import { clip, keepMessage, messageBody, takeBackSent } from "./imagerefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
-import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, loadedVersion, olderOf, setChat as storeChat, setOlder, startSync, updateChat, versionOf } from "./eventstore.ts";
+import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, loadedVersion, olderOf, onOverCap, setChat as storeChat, setOlder, startSync, updateChat, versionOf } from "./eventstore.ts";
 import { chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
 import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
@@ -56,7 +56,7 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
-import { type Draft, type PendingStart, interruptedStart, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
+import { type Draft, type PendingStart, interruptedStart, notStarted, startDraft, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
@@ -69,7 +69,7 @@ import { agoText } from "./ago.ts";
 import { ServerSecurity } from "./ServerSecurity.tsx";
 import { StartAtSignIn } from "./StartAtSignIn.tsx";
 import { splitIssueKey } from "./issuekey.ts";
-import { cronText, nextRunText, Panel, schedTitle } from "./Panel.tsx";
+import { cronText, nextRunText, Panel } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { APP_LINK, LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openExternal, openLinkAs, previewable, safeHref, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
@@ -115,8 +115,6 @@ import { AccountRow } from "./AccountRow.tsx";
 import { LANGUAGES, getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
 import { setThemePref, themeOf, useThemePref } from "./theme.ts";
 
-// ⌘K's language commands, each written in the language it switches to (i18n-ignore: each language names itself).
-const SWITCH_TO: Record<Lang, string> = { en: "Switch to English", de: "Auf Deutsch umstellen", es: "Cambiar a español", fr: "Passer en français" };
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, useApprovalPrompts, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
@@ -171,7 +169,7 @@ import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./sk
 import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover, NewFolderButton } from "./BotFolders.tsx";
-import { builderPrompt } from "./botdir.ts";
+import { builderPrompt, fixedBotDefault } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { LIST_PAGES, chatOnScreen, parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
@@ -181,7 +179,8 @@ import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfileP
 import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream, replaceStreams } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
-import { chatWentOn, history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
+import { history as undoHistory, isMuted, quote, record, recordCant, undoLast, undoNewChat } from "./undo.ts";
+import { startChatWithUndo } from "./undoapi.ts";
 import { drawerShown, readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, canStop, KeptUnsent, patches, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { setTasks, useSharedList, useTaskList } from "./taskstore.ts";
@@ -236,11 +235,12 @@ const srvBeforeOf = (): ServerBefore | undefined => {
   }
 };
 import { dockOf, withNote } from "./dock.ts";
+import { todoCardOf } from "../shared/items/chatitem.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, sharedChatsNotice, updateBadge, updateLabel, updateNowLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerLabel, computerName } from "./device.ts";
-import { isTyping, inOverlay } from "./typing.ts";
+import { isTyping, inOverlay, escUsed } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { calmState, lastRestart, noteRestart } from "./restartnotice.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
@@ -371,6 +371,12 @@ const store = {
 };
 
 /** Settings › Messenger apps: each messenger's own mark on a small white tile (web/public/channels, as the Inbox), Email a mail icon. */
+/** Whether a chat matches the search box's text: its title and text (taskMatches), or a pull request it names (prs.ts). */
+const searchHit = (t: Task, query: string, pr: ReturnType<typeof prQuery>) => taskMatches(t, query, serverText(t.title)) || (!!pr && hasPr(t.prs, pr));
+
+/** "1 needs you", "2 need you": the count of things that wait for the person (connectors, keys). */
+const needYou = (n: number) => tr(n === 1 ? "{n} needs you" : "{n} need you", { n });
+
 function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | "email" }) {
   return (
     <span className="ib-ch logo chat-logo" aria-hidden>
@@ -381,6 +387,21 @@ function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | 
 
 /** The project of Dreamshift's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
 const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
+
+/** Fallback Bot profile for Dreamshift's fixed Bots when GET /api/bots does not list them (e.g. an old assistant chat after /new). */
+function fixedBotFallback(t: Pick<Task, "channel" | "createdAt">): BotStats["bot"] {
+  const def = fixedBotDefault(t.channel ?? "");
+  return {
+    name: tr(def.name),
+    face: def.face,
+    job: tr(def.job),
+    budget: 0,
+    level: 1 as const,
+    dir: "",
+    since: t.createdAt,
+    spends: [],
+  };
+}
 
 declare global {
   interface Window {
@@ -393,7 +414,7 @@ export function App() {
   // task draws again (the memoized sidebar rows, the open chat).
   const serverTasks = useTaskList();
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
-  const { tasks: tasksAll, mutate, add: addNow, pending: pendingTasks } = useOptimisticTasks(serverTasks);
+  const { tasks: tasksAll, mutate, add: addNow, pending: pendingTasks, removeChat, deletingIds, fullLoaded } = useOptimisticTasks(serverTasks);
   const pendingTasksRef = useRef(pendingTasks);
   pendingTasksRef.current = pendingTasks;
   // The newest mutate for undo steps that run long after the click (undo.ts).
@@ -405,19 +426,22 @@ export function App() {
   // Side chats (web/sidechats.ts) are tabs of their main task: its row stands for them.
   // GET /api/bots: every Bot's stats, Dreamshift's fixed Bots (the assistant, the Inbox manager) with `channel`.
   const [bots, setBots] = useState<BotStats[]>([]);
+  // The UI language (web/i18n.ts): English or German, each person's own.
+  const [lang] = useLang();
   // Dreamshift's fixed Bots have a row only while they work or need the person, like every Bot (web/view.ts
-  // fixedBotListed), with the name and face Bots shows; their chats are hidden tasks otherwise.
+  // fixedBotListed), with the name and face Bots shows; their chats are hidden tasks otherwise. An old assistant
+  // chat after /new is no longer in GET /api/bots, so it falls back to the assistant's default name and face.
   const tasks = useSharedList(useMemo(() => {
     const fixed = new Map(bots.filter((b) => b.channel).map((b) => [b.id, b]));
     const now = Date.now();
     return forLists(
       tasksAll.flatMap((t) => {
         if (!t.channel || (t.channel === "inbox" && t.listed)) return [t];
-        const b = fixed.get(t.id);
-        return b && t.status !== "archived" && fixedBotListed(t, now) ? [{ ...t, bot: { ...b.bot, company: "Personal" } }] : []; // i18n-ignore: a project id
+        const b = fixed.get(t.id)?.bot ?? (t.channel === "whatsapp" ? { ...fixedBotFallback(t), ...(t.bot ?? {}) } : undefined);
+        return b && t.status !== "archived" && fixedBotListed(t, now) ? [{ ...t, bot: { ...b, company: "Personal" } }] : []; // i18n-ignore: a project id
       }),
     );
-  }, [tasksAll, bots]));
+  }, [tasksAll, bots, lang]));
   const countSides = useMemo(() => sideChatCounts(tasksAll), [tasksAll]);
   const allById = useMemo(() => new Map(tasksAll.map((t) => [t.id, t])), [tasksAll]);
   // An Inbox row's mark (InboxList `markOf`): the session's own row mark once the person wrote to it (`listed`), the same
@@ -643,6 +667,8 @@ export function App() {
       partialRef.current.add(id);
     }
   };
+  // Live events take the loaded chats past the cap too, also while no chat loads (eventstore.ts onOverCap).
+  useEffect(() => onOverCap(CHAT_CAP, () => trimRef.current()), []);
   // The agents' streamed text lives in web/streamstore.ts: only the open chat's stream bubble draws it.
   const [info, setInfo] = useState<Record<string, GitInfo>>({});
   const [creating, setCreating] = useState(false);
@@ -833,8 +859,6 @@ export function App() {
   const [brandRevealed, setBrandRevealed] = useState<boolean | null>(null);
   const [brandOverride, setBrandOverride] = useState<BrandOverride | null>(() => parseBrandOverride(window.location.search));
   const [setupForced, setSetupForced] = useState(false);
-  // The UI language (web/i18n.ts): English or German, each person's own.
-  const [lang] = useLang();
   const themeChoice = useThemePref();
   const changeLanguage = useCallback((next: Lang) => {
     const was = getLang();
@@ -1246,9 +1270,9 @@ export function App() {
   const tourRef = useRef(false);
   const limitSeen = useRef<Set<string> | null>(null);
   const [term, setTerm] = useState<TermSpec | null>(null);
-  const reopenAccounts = useRef(false);
-  /** The full-screen Settings page a terminal was started from (GitHub's sign-in): it comes back when the terminal
-   *  ends, one shot (see `startTermFromSettings`). Beside the chat the page never closes, so nothing is remembered. */
+  /** The Settings page a terminal was started from (GitHub's sign-in on a full-screen page, a key or sign-in of the
+   *  account dialog or the Models page): it comes back when the terminal ends, one shot (`endTermFromSettings`).
+   *  Beside the chat the page never closes, so nothing is remembered. */
   const reopenSettings = useRef<SettingsId | null>(null);
   const [taskModel, setTaskModel] = useState(false);
   const [placesOpen, setPlacesOpen] = useState(false);
@@ -1363,10 +1387,8 @@ export function App() {
   const [sysHiddenDay, setSysHiddenDay] = useState<string>(() => {
     try { return localStorage.getItem(SYS_HIDE_KEY) ?? ""; } catch { return ""; }
   });
-  const [sysDay, setSysDay] = useState(() => localDay());
   const hideSysNotice = useCallback(() => {
     const day = localDay();
-    setSysDay(day);
     setSysHiddenDay(day);
     try { localStorage.setItem(SYS_HIDE_KEY, day); } catch {}
   }, []);
@@ -1379,14 +1401,8 @@ export function App() {
     window.addEventListener("storage", on);
     return () => window.removeEventListener("storage", on);
   }, []);
-  useEffect(() => {
-    if (sysHiddenDay !== sysDay) return;
-    const now = new Date();
-    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
-    const t = setTimeout(() => setSysDay(localDay()), Math.max(1000, nextMidnight - now.getTime() + 50));
-    return () => clearTimeout(t);
-  }, [sysHiddenDay, sysDay]);
-  const sysWarnHidden = !!sys && !sys.saveError && sysHiddenDay === sysDay;
+  // Read on every render: the 30 s clock (now) draws again, so the warnings come back within half a minute of midnight.
+  const sysWarnHidden = !!sys && !sys.saveError && sysHiddenDay === localDay();
   // Other hosts (places over SSH, and the person's paired Mac while it is connected): their CPU, memory and disk
   // under this machine's line. Checked every minute.
   const [hosts, setHosts] = useState<Place[]>([]);
@@ -2070,8 +2086,7 @@ export function App() {
   const [fixing, setFixing] = useState(false);
   const fixSystem = useCallback(() => {
     setFixing(true);
-    api
-      .fixSystem()
+    startChatWithUndo(tr("Started an agent to free up this computer"), () => api.fixSystem(), api, removeChat)
       .then((t) => {
         setCreating(false);
         setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
@@ -2080,7 +2095,7 @@ export function App() {
       })
       .catch((e) => flash((e as Error).message))
       .finally(() => setFixing(false));
-  }, [flash]);
+  }, [flash, removeChat]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
     ({ task: t, text, create, voice, project, projectId, folder, files, repeat }: NewTask) => {
@@ -2090,7 +2105,8 @@ export function App() {
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      starting.current.set(t.id, { project, folder, files, repeat });
+      const place = t.incognito ? undefined : t.place ?? 'mac';
+      starting.current.set(t.id, { project, folder, place, files, repeat });
       const reopen = () => {
         setSelected((s) => (s === t.id ? null : s));
         setCreating(true);
@@ -2099,7 +2115,7 @@ export function App() {
       // With its uploaded files (#2970): the text's "[image #n]" keeps its file.
       const bringBack = async (error?: string, pickedFolder?: string, id?: string) => {
         const back = text ? await (files?.settled ?? Promise.resolve([])).catch(() => []) : [];
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), ...(repeat ? { repeat } : {}), error, ...(id ? { id } : {}) }]);
+        if (text) setWaiting((list) => [...list, startDraft(text, { project, place, repeat }, { folder: pickedFolder, files: back, error, id })]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         reopen();
       };
@@ -2108,11 +2124,10 @@ export function App() {
       record(tr("Started the new chat {title}", { title: quote(t.title || text) }), async () => {
         await made.catch(() => {});
         if (!tasksRef.current.some((x) => x.id === t.id)) throw new Error(tr("The chat is gone already."));
-        if (chatWentOn(storedChat(t.id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
-        await api.action(t.id, "stop").catch(() => {});
-        await api.action(t.id, "delete");
-        setTasks((l) => l.filter((x) => x.id !== t.id));
-        setSelected((s) => (s === t.id ? null : s));
+        await undoNewChat(t.id, api, (id, call) => removeChat(id, async () => {
+          await call();
+          setSelected((s) => (s === id ? null : s));
+        }));
         if (text.trim()) await bringBack();
       });
       made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
@@ -2140,7 +2155,7 @@ export function App() {
         .finally(() => starting.current.delete(t.id));
       return made;
     },
-    [sendNow, addNow, forgetUnsent, flash],
+    [sendNow, addNow, forgetUnsent, flash, removeChat],
   );
   // Fork: the new task (chat up to the message, the message in its reply box) shows and opens at once.
   const forkTask = useCallback(
@@ -2175,11 +2190,11 @@ export function App() {
       let made: Promise<unknown> = Promise.resolve();
       record(tr("Forked {title}", { title: quote(from.title) }), async () => {
         await made.catch(() => {});
-        const cur = storedChat(id);
-        if (cur !== copied && chatWentOn(cur)) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
-        await api.action(id, "delete");
-        setTasks((l) => l.filter((x) => x.id !== id));
-        setSelected((s) => (s === id ? from.id : s));
+        if (!tasksRef.current.some((x) => x.id === id)) throw new Error(tr("The chat is gone already."));
+        await undoNewChat(id, api, (id, call) => removeChat(id, async () => {
+          await call();
+          setSelected((s) => (s === id ? from.id : s));
+        }));
       });
       made = addNow(t, async () => {
         await api.fork(from.id, evId, id);
@@ -2191,7 +2206,7 @@ export function App() {
         flash(e.message);
       });
     },
-    [events, flash, addNow, loadEvents],
+    [events, flash, addNow, loadEvents, removeChat],
   );
   // Export as Markdown (M, the ⋯ menu, ⌘K): the server renders the chat (GET /api/tasks/:id/export.md), as for the phone apps.
   const exportMarkdown = useCallback(
@@ -3150,8 +3165,7 @@ export function App() {
     const match = (t: Task) =>
       !searching ||
       foundInArchive(t, query, archiveFound) ||
-      taskMatches(t, query, serverText(t.title)) ||
-      (!!pr && hasPr(t.prs, pr));
+      searchHit(t, query, pr);
     // Newest in its list on top; a task keeps its place while it stays in a list (viewAt, server store.ts).
     const sort = (a: Task, b: Task) => (b.viewAt ?? b.updatedAt) - (a.viewAt ?? a.updatedAt);
     const out: Record<View, Task[]> = {
@@ -3219,18 +3233,8 @@ export function App() {
   const botTask = useMemo(() => {
     if (!task) return null;
     if (!isFixedBot) return task;
-    const baseBot = fixedBotStats?.bot ?? {
-      name: task.channel === "whatsapp" ? tr("Personal Assistant") : tr("Inbox manager"),
-      face: "g:smile",
-      job: task.channel === "whatsapp"
-        ? tr("Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.")
-        : tr("Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know."),
-      budget: 0,
-      level: 1 as const,
-      dir: "",
-      since: task.createdAt,
-      spends: [],
-    };
+    // The server's (GET /api/bots); until it answers, the same default (task.bot holds only what the person changed).
+    const baseBot = fixedBotStats?.bot ?? fixedBotFallback(task);
     return { ...task, bot: { ...baseBot, ...(task.bot ?? {}) } };
   }, [task, isFixedBot, fixedBotStats, tr]);
   const botId = botTask?.bot ? botTask.id : null;
@@ -3396,18 +3400,20 @@ export function App() {
   // The open task in full (the list leaves out its session details: slash commands, connectors, subagents), and a
   // task the list does not have (a link to an archived one) loaded on its own. Once per task and page load.
   // Wait while a newly started task is still being created on the server (no 404 before POST /api/tasks finishes).
-  const fullLoaded = useRef(new Set<string>());
   useEffect(() => {
-    if (!loaded || !selected || inboxThread || fullLoaded.current.has(selected) || pendingTasks.has(selected)) return;
+    if (!loaded || !selected || inboxThread || fullLoaded.current.has(selected) || pendingTasks.has(selected) || deletingIds.has(selected)) return;
     const have = tasksAll.find((t) => t.id === selected);
     if (!have && starting.current.has(selected)) return;
     if (have && "commands" in have) return;
-    fullLoaded.current.add(selected);
+    const load = Symbol();
+    fullLoaded.current.set(selected, load);
     api
       .task(selected)
-      .then((t) => setTasks((live) => mergeSome(live, [t])))
+      .then((t) => {
+        if (fullLoaded.current.get(selected) === load) setTasks((live) => mergeSome(live, [t]));
+      })
       .catch(() => {});
-  }, [loaded, selected, inboxThread, tasksAll, pendingTasks]);
+  }, [loaded, selected, inboxThread, tasksAll, pendingTasks, deletingIds, fullLoaded]);
   // A task opens on the chat that was open in it last (like Conductor's tabs).
   const lastChat = useRef<Record<string, string>>({});
   if (task && mainTask) lastChat.current[mainTask.id] = task.id;
@@ -3586,11 +3592,7 @@ export function App() {
     });
     // Z: the new Bot's task stops and goes (like a new task's, startTask).
     if (!hasChat(t.id)) storeChat(t.id, []);
-    record(tr("Hired a Bot"), async () => {
-      if (chatWentOn(storedChat(t.id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
-      await api.action(t.id, "stop").catch(() => {});
-      await api.action(t.id, "delete");
-    });
+    record(tr("Hired a Bot"), () => undoNewChat(t.id, api, removeChat));
     setCreating(false);
     go({ page: "home" }, true);
     setSideMode("bots");
@@ -3620,8 +3622,7 @@ export function App() {
     };
     const have = setupList?.setupTask ? tasks.find((x) => x.id === setupList.setupTask) : undefined;
     if (have && have.status !== "archived") return show(have.id);
-    api
-      .setupAgent()
+    startChatWithUndo(tr("Opened the setup chat"), () => api.setupAgent(), api, removeChat)
       .then((t) => {
         window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
         show(t.id);
@@ -3637,8 +3638,7 @@ export function App() {
   };
   // The apps box's Install (and ⌘K): a setup chat for the Mac app alone; its agent installs and opens the app.
   const installMacApp = () => {
-    api
-      .setupAgent(["desktop"])
+    startChatWithUndo(tr("Opened the setup chat"), () => api.setupAgent(["desktop"]), api, removeChat)
       .then((t) => {
         window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
         setTab(viewFor(t, isMultiplayer() ? myId() : null, Date.now()));
@@ -3727,7 +3727,7 @@ export function App() {
     const every = [...byTab.input, ...byTab.working, ...byTab.workflows, ...byTab.reminders];
     const q = query.trim();
     const pr = q ? prQuery(q.toLowerCase()) : null;
-    const pinPool = q ? tasks.filter((t) => taskMatches(t, query, serverText(t.title)) || (!!pr && hasPr(t.prs, pr))) : tasks;
+    const pinPool = q ? tasks.filter((t) => searchHit(t, query, pr)) : tasks;
     // A handover offered to me waits on top of every list, above the pins (web/takeover.ts).
     const base = withOffers(withPins(rows, pinPool, tab === "archived", pinWho()), every, tab === "archived", myId());
     // A search shows only its matches: the open task does not keep a row there.
@@ -3846,6 +3846,7 @@ export function App() {
   // Right-hand columns of the rows line up even when some project groups are collapsed.
   const anyTimerRow = visibleRows.some((t) => !!(t.busy && t.turnStartedAt && !t.placeWait));
   const selectedStarting = !!selected && starting.current.has(selected);
+  const selectedDeleting = !!selected && deletingIds.has(selected);
 
   useEffect(() => {
     if (!loaded) return; // keep the saved selection until the tasks are there
@@ -3854,12 +3855,12 @@ export function App() {
       lastIndex.current = i;
       return;
     }
-    // Keep the selection through start recovery, and leave the restored composer without a selected chat.
-    if (selectedStarting || (creating && !selected)) return;
+    // Let start recovery and deletion settle before choosing a fallback row.
+    if (selectedStarting || selectedDeleting || (creating && !selected)) return;
     if (selected && tasksAll.some((t) => t.id === selected)) return;
     const next = visibleRows[Math.min(lastIndex.current, visibleRows.length - 1)];
     setSelected(next?.id ?? null);
-  }, [visibleRows, selected, rowSel, tasksAll, loaded, selectedStarting, creating]);
+  }, [visibleRows, selected, rowSel, tasksAll, loaded, selectedStarting, selectedDeleting, creating]);
 
   // Keep the selected row in view: after a reload (it may be far down the list) and when j/k or the arrow keys
   // move the selection past the visible part of the list (in the main list or an open bottom drawer).
@@ -3906,7 +3907,15 @@ export function App() {
 
   // In a browser (server mode, or the web UI on the Mac): a system notification when a task newly needs the person
   // and the tab is in the background. The Mac app does not use it.
-  const [notifyOn, setNotifyOn] = useState(() => canNotify() === "on");
+  // The browser says nothing when the person allows or blocks the site in its settings: read again on focus and after
+  // each ask, here only (Settings › Notifications shows this state).
+  const [notifyState, setNotifyState] = useState(canNotify);
+  const readNotify = useCallback(() => setNotifyState(canNotify()), []);
+  useEffect(() => {
+    window.addEventListener("focus", readNotify);
+    return () => window.removeEventListener("focus", readNotify);
+  }, [readNotify]);
+  const notifyOn = notifyState === "on";
   // This browser's Web Push subscription (Settings › Notifications shows its kinds only while there is one).
   const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
   // The task that needs the person, opened from outside (the window came to the front for it, or a click on its
@@ -4060,10 +4069,11 @@ export function App() {
     [task, flash, denied],
   );
   /** The page a terminal was started from comes back when it ends (or never started). One shot, and never over a
-   *  Settings the person opened meanwhile (their page wins, like `reopenAccounts`). */
+   *  Settings the person opened meanwhile (their page wins). The account dialog shows the new status of its models. */
   const endTermFromSettings = useCallback(() => {
     const back = reopenSettings.current;
     reopenSettings.current = null;
+    if (back === "accounts") void refreshModels();
     const onSettings = routeRef.current.page === "settings";
     if (reopenPageForTerm(back, onSettings)) setSettings(back);
   }, [setSettings]);
@@ -4087,7 +4097,7 @@ export function App() {
   );
   /** A sign-in terminal started from a full-screen Settings page: the page would cover the sheet that prints the
    *  one-time code (and keep Tab inside itself), so it closes at once and comes back when the terminal ends, like the
-   *  account dialog (`reopenAccounts`). Beside the chat the sheet shows in the chat column: the page
+   *  account dialog. Beside the chat the sheet shows in the chat column: the page
    *  stays (`closePageForTerm`). `besideSettings` is read when the sign-in is clicked (declared further down). */
   const startTermFromSettings = (label: string, call: () => Promise<{ terminalId: string }>) => {
     reopenSettings.current = closePageForTerm(settings, besideSettings);
@@ -4149,9 +4159,8 @@ export function App() {
     // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
       if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The chat is gone."));
-      const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen }, () =>
-        api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen, resume: before.busy, ...(jobs ? { jobs } : {}) }),
-      );
+      const fields = { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen };
+      const p = mutateRef.current(before.id, fields, () => api.restore(before.id, { ...fields, resume: before.busy, ...(jobs ? { jobs } : {}) }));
       const now = tasksRef.current.find((x) => x.id === before.id);
       if (reminder && now && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
       const back = { ...before, remindAt: before.remindAt ?? undefined } as unknown as Task;
@@ -4195,11 +4204,11 @@ export function App() {
   const recordSent = useCallback(
     (taskId: string, text: string, what: string) =>
       record(what, async () => {
-        const ev = [...(storedChat(taskId) ?? [])].reverse().find((e) => e.kind === "user" && (e as { queued?: boolean }).queued && e.text.trim() === text.trim());
+        const ev = [...(storedChat(taskId) ?? [])].reverse().find((e): e is Extract<ChatEvent, { kind: "user" }> => e.kind === "user" && !!(e as { queued?: boolean }).queued && messageBody(e.text).trim() === text.trim());
         if (!ev) throw new Error(tr("The agent already read it."));
         await patchNowRef.current(taskId, ev.id, { hidden: "cancelled" }, () => api.cancelQueued(taskId, ev.id));
-        takeBackSent(taskId, text);
-        window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text, message: true } }));
+        takeBackSent(taskId, ev.text);
+        window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: ev.text, message: true } }));
       }),
     [],
   );
@@ -4537,18 +4546,17 @@ export function App() {
       if (denied(t, "delete")) return;
       try {
         // The row goes at once (the agent stops first, which can take a moment); a refusal brings it back.
-        await mutate(t.id, patches.delete(), async () => {
+        await removeChat(t.id, async () => {
           await api.action(t.id, "stop").catch(() => {});
           await api.action(t.id, "delete");
+          setSelected((s) => (s === t.id ? null : s));
         });
-        setTasks((l) => l.filter((x) => x.id !== t.id));
-        setSelected((s) => (s === t.id ? null : s));
         flash(tr("Deleted"));
       } catch (e) {
         flash((e as Error).message);
       }
     },
-    [denied, flash, mutate],
+    [denied, flash, removeChat],
   );
   // N: a new side chat in the open task (web/sidechats.ts). It opens empty, with the reply box ready.
   const newSideChat = useCallback(async () => {
@@ -4958,8 +4966,7 @@ export function App() {
         e.stopImmediatePropagation();
         setPanelFull((f) => !f);
       } else if (e.key === "Escape" && panelFull && !document.querySelector("dialog[open], .modal, .palette")) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        escUsed(e);
         setPanelFull(false);
       }
     };
@@ -5926,7 +5933,7 @@ export function App() {
         label: tr("Connectors…"),
         group: "Dreamshift",
         keys: "⇧ M",
-        hint: accessNeeds.connectors ? tr(accessNeeds.connectors === 1 ? "{n} needs you" : "{n} need you", { n: accessNeeds.connectors }) : mp ? undefined : tr("Per folder"),
+        hint: accessNeeds.connectors ? needYou(accessNeeds.connectors) : mp ? undefined : tr("Per folder"),
         run: () => setConnectors(true),
       },
       {
@@ -6326,10 +6333,10 @@ export function App() {
         label: tr("Browser notifications: on"),
         group: "Dreamshift",
         hint: tr("When a chat needs you"),
-        when: !inElectron && !notifyOn && canNotify() === "ask",
+        when: !inElectron && notifyState === "ask",
         run: () =>
           void Notification.requestPermission().then((p) => {
-            setNotifyOn(p === "granted");
+            readNotify();
             flash(p === "granted" ? tr("Notifications on: you hear from Dreamshift when a chat needs you.") : tr("Notifications are blocked in this browser's site settings."));
           }),
       },
@@ -6562,11 +6569,10 @@ export function App() {
         when: !!task && !phone,
         run: toggleSettingsBeside,
       },
-      // One command per other language, each named in its own language.
+      // One command per other language, each written in the language it switches to (switchTo, shared/i18n/languages.json).
       ...LANGUAGES.filter((l) => l.code !== lang).map((l) => ({
         id: l.code === "de" ? "language" : `language-${l.code}`,
-        // i18n-ignore: each language names itself
-        label: SWITCH_TO[l.code],
+        label: l.switchTo,
         group: "Dreamshift",
         run: () => changeLanguage(l.code),
       })),
@@ -6823,14 +6829,19 @@ export function App() {
     changeLanguage,
     stepsMode,
   ]);
+  /** A command from the palette or the Mac app's menu closes what is open over the chat first (New chat, the model
+   *  accounts, the link picker, Remind me later…): it belongs to the chat on screen, which the command may change. */
+  const closeOverlays = () => {
+    setCreating(false);
+    setAccounts(false);
+    setLinkPicker(false);
+    setRemind(false);
+  };
   const runCmd = useCallback(
     (id: string) => {
       const c = commands.find((x) => x.id === id);
       if (!c) return;
-      setCreating(false);
-      setAccounts(false);
-      setLinkPicker(false);
-      setRemind(false);
+      closeOverlays();
       c.run();
     },
     [commands],
@@ -6957,13 +6968,15 @@ export function App() {
       else if (id === "settings") (setPalette(false), toggleSettingsFull());
       else {
         setPalette(false);
-        // Go › Working: without a Working tab ⌘K has no such command; open Active, as G W does (`switchTab`).
-        runCmd(id === "tab-working" && !workingTab ? "tab-input" : id);
+        // Go › a list: through switchTab like G W and ⌘1–5 (without a Working tab, Working opens Active).
+        const tab = TABS.find((t) => id === `tab-${t.id}`);
+        if (tab) (closeOverlays(), switchTabRef.current(tab.id));
+        else runCmd(id);
       }
     };
     window.addEventListener("taskdesk:cmd", on);
     return () => window.removeEventListener("taskdesk:cmd", on);
-  }, [runCmd, workingTab]);
+  }, [runCmd]);
 
   // ⇧U loads a waiting new version. Capture phase: the docked browser's picture and an open (unfocused) reply box take
   // letters for themselves, but this key must work wherever the banner shows, except in a real text field.
@@ -7115,25 +7128,31 @@ export function App() {
       }
       if (e.key === "Escape") {
         if (browserOpen && !browserDockMode) return; // the full-screen browser handles its own Escape
+        // An Escape that closed something here is used up: without preventDefault Safari also leaves full screen.
+        if (escapeCloses()) escUsed(e);
+        return;
+      }
+      function escapeCloses(): boolean {
         if (creating) setCreating(false);
         else if (settings && !keyAway()) {
           // A dialog over Settings (add a provider, a key) closes first; the embedded dialogs handle their own Esc.
-          if (!document.querySelector(".scrim")) setSettings(null);
+          if (document.querySelector(".scrim")) return false;
+          setSettings(null);
         }
         else if (providers && !keyAway()) setProviders(false);
         else if (accounts && !keyAway()) setAccounts(false);
         else if (connectors && !keyAway()) setConnectors(false);
-        else if ((loginsOpen || macOpen || pairOpen) && !keyAway()) return; // Logins, MacDialog and PairPhone handle their own Escape
+        else if ((loginsOpen || macOpen || pairOpen) && !keyAway()) return false; // Logins, MacDialog and PairPhone handle their own Escape
         else if (placesOpen) setPlacesOpen(false);
         else if (LIST_PAGES.has(routeRef.current.page) && !document.querySelector(".scrim")) closePage(routeRef.current.page);
         else if (taskModel) setTaskModel(false);
         // The side chat in the side panel has the input (chatowner.ts): Esc acts on its own reply box.
         else if (sideOwns() && sideComposingRef.current && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
-          return;
+          return true;
         else if (sideOwns() && sideComposingRef.current)
           setSideComposing(false);
         else if (composingNow() && !sideOwns() && !document.activeElement?.closest(".term") && !window.dispatchEvent(new Event(DROP_QUOTE, { cancelable: true })))
-          return; // the reply box's quote went; the box stays open (quote.ts)
+          return true; // the reply box's quote went; the box stays open (quote.ts)
         else if (composingNow() && !sideOwns() && !document.activeElement?.closest(".term"))
           setComposing(false);
         else if (isTyping() && !document.activeElement?.closest(".term"))
@@ -7141,7 +7160,8 @@ export function App() {
         // An inbox conversation opened as a task (task list, Next task): Esc goes back to the Inbox, like its Inbox button
         // says. InboxThreadPane leaves Esc to this chain then, so the reply box, a quote and dialogs close first.
         else if (taskThread && !inboxThread && !document.querySelector(".scrim")) go({ page: "inbox" }, true);
-        return;
+        else return false;
+        return true;
       }
       // Z undoes in Settings too (a switch, a pick there), as long as no dialog is open over it.
       if (e.key.toLowerCase() === "z" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && settings && !e.defaultPrevented && !isTyping() && !document.querySelector(".scrim")) {
@@ -7408,13 +7428,13 @@ export function App() {
           onClose={() => setSettings(null)}
           onTerminal={(id, label) => {
             // Key or sign-in in the terminal; when it ends, the dialog comes back with the new status.
-            reopenAccounts.current = true;
+            reopenSettings.current = "accounts";
             leaveForTask();
             setTerm({ id, label, autoClose: true });
           }}
           onStartTerminal={(label, call) => {
             // The dialog closes at once; the terminal shows "Starting…" until the service has it.
-            reopenAccounts.current = true;
+            reopenSettings.current = "accounts";
             leaveForTask();
             void startTerm(label, call, true);
           }}
@@ -7434,6 +7454,7 @@ export function App() {
       .connectPrompt(e.id, failed)
       .then(({ prompt }) => api.create({ prompt, cwd: "~", model: "" }))
       .then((t) => {
+        record(tr("Started a chat to connect {name}", { name: e.title }), () => undoNewChat(t.id, api, removeChat));
         leaveForTask();
         setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
         setTab("working");
@@ -7488,10 +7509,10 @@ export function App() {
       memory: {},
       // Listed also while the assistant is off: its switch sits on top of the page (a module goes with its domain).
       chats: chatApps.length ? { state: chatsWarn ? "Needs you" : chatsLinked ? tr("{n} linked", { n: chatsLinked }) : undefined, warn: chatsWarn } : assistantOn ? {} : { state: tr("Off") },
-      connectors: mp ? { id: "logins", keys: "⇧M", state: accessNeeds.connectors ? tr(accessNeeds.connectors === 1 ? "{n} needs you" : "{n} need you", { n: accessNeeds.connectors }) : undefined, warn: accessNeeds.connectors > 0 } : { keys: "⇧M" },
+      connectors: mp ? { id: "logins", keys: "⇧M", state: accessNeeds.connectors ? needYou(accessNeeds.connectors) : undefined, warn: accessNeeds.connectors > 0 } : { keys: "⇧M" },
       // Website logins and the keys programs use are one section on every app: Keys is a page inside Passwords and
       // keys (the spec's `parent`), opened from the row under its switch. A key that needs you shows on the section's row.
-      passwords: { keys: "G P", ...pwEntry, ...(accessNeeds.secrets ? { state: tr(accessNeeds.secrets === 1 ? "{n} needs you" : "{n} need you", { n: accessNeeds.secrets }), warn: true } : {}) },
+      passwords: { keys: "G P", ...pwEntry, ...(accessNeeds.secrets ? { state: needYou(accessNeeds.secrets), warn: true } : {}) },
       secrets: { keys: "G K" },
       // The browser agents use: on a server its live view, network exits and sites signed out after each task; on a computer the Dreamshift Chrome profile.
       browser: has("browser", caps) ? { keys: server ? undefined : "⇧B" } : false,
@@ -7540,14 +7561,14 @@ export function App() {
   const closeSettings = () => setSettings(null);
   // A provider's sign-in from the Models page: the terminal takes the window, and when it ends the page comes back.
   const modelsSignIn = (label: string, call: () => Promise<{ terminalId: string }>) => {
-    reopenAccounts.current = true;
+    reopenSettings.current = "accounts";
     leaveForTask();
     void startTerm(label, call, true);
   };
   // Pages inside a section open from a row under its title (never tabs over the title): Load in Environments, Keys
   // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
   const loadRow = <SubpageRow label={tr("Load")} status={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")} keys="G L" onOpen={() => setSettings("load")} />;
-  const keysRow = <SubpageRow label={tr("Keys##api keys")} status={accessNeeds.secrets ? tr(accessNeeds.secrets === 1 ? "{n} needs you" : "{n} need you", { n: accessNeeds.secrets }) : tr("Keys for programs and connectors")} warn={accessNeeds.secrets > 0} keys="G K" onOpen={() => setSettings("secrets")} />;
+  const keysRow = <SubpageRow label={tr("Keys##api keys")} status={accessNeeds.secrets ? needYou(accessNeeds.secrets) : tr("Keys for programs and connectors")} warn={accessNeeds.secrets > 0} keys="G K" onOpen={() => setSettings("secrets")} />;
   // A module's switch (web/features.ts) sits on top of its own domain: Inbox in App › Advanced, Developer tools in App,
   // Personal assistant in Messenger apps, Passwords in Passwords and keys, Computer use in Your computer.
   const featureSwitch = (id: Feature) => {
@@ -7589,7 +7610,7 @@ export function App() {
     const lastUpdate = su?.updatedAt ? agoText(su.updatedAt, Date.now()) : null;
     const autoLine = selfUpdates ? (lastUpdate ? tr("Updates itself · last update {t}", { t: lastUpdate }) : tr("Updates itself")) : undefined;
     const waitLine = waiting
-      ? (su!.working ? tr(su!.working === 1 ? "{n} chat working: it updates when they are done" : "{n} chats working: it updates when they are done", { n: su!.working }) : tr("It updates when no chat works")) + (su!.waitUntil ? tr(", by {time} at the latest", { time: clockAt(su!.waitUntil) }) : "")
+      ? (su!.working ? tr(su!.working === 1 ? "{n} chat working: it updates when it is done" : "{n} chats working: it updates when they are done", { n: su!.working }) : tr("It updates when no chat works")) + (su!.waitUntil ? tr(", by {time} at the latest", { time: approvalClock(su!.waitUntil) }) : "")
       : undefined;
     const status = waitLine ?? (su?.state === "failed" && su.message ? su.message : line?.warn && badge?.text === line.text.split(/[;:]/)[0] ? line.text.slice((badge?.text.length ?? 0) + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine);
     const tip = [
@@ -7730,7 +7751,7 @@ export function App() {
           <>
             <SetTitle title={tr("Notifications")} />
             <SetGroup>
-              {!inElectron && <BrowserNotify onChange={setNotifyOn} />}
+              {!inElectron && <BrowserNotify state={notifyState} onRead={readNotify} />}
               {!inElectron && notifyOn && <WebPushRow onEndpoint={setPushEndpoint} />}
               {inElectron && <SetSwitch label={tr("Bring Dreamshift to the front when a chat needs you")} on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label={tr("Sound when a chat needs you")} on={soundOn} onChange={toggleSound} />
@@ -7777,7 +7798,7 @@ export function App() {
             <SetTitle title={tr("App")} />
             <SetGroup>
               <SetRow label={tr("Language")}>
-                <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }, { value: "es", label: "Español" }, { value: "fr", label: "Français" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
+                <Segmented as="span" label={tr("Language")} value={lang} options={LANGUAGES.map((l) => ({ value: l.code, label: l.native }))} onChange={(v) => changeLanguage(v as Lang)} />
               </SetRow>
               <SetRow label={tr("Appearance")} tip={tr("Light, dark, or the look of your system; this device")}>
                 <Segmented as="span" label={tr("Appearance")} value={themeChoice} options={[{ value: "system", label: tr("System") }, { value: "light", label: tr("Light") }, { value: "dark", label: tr("Dark") }]} onChange={(v) => setThemePref(themeOf(v))} />
@@ -8172,7 +8193,7 @@ export function App() {
       setPhoneChat(true);
     },
     onTick: (t: Task, i: number, done = true) => {
-      const card = [...(eventsOf(t.id) ?? [])].reverse().find((e) => e.kind === "done");
+      const card = todoCardOf(eventsOf(t.id) ?? []);
       const todos = card?.kind === "done" ? card.todos?.map((x, j) => (j === i ? { ...x, done } : x)) : undefined;
       const call = () => api.todo(t.id, i, done);
       return card && todos ? patchNow(t.id, card.id, { todos }, call) : call();
@@ -8245,7 +8266,7 @@ export function App() {
       void api.explain(sideChat!.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
     },
     onTodo: (i: number, done: boolean) => {
-      const card = [...(events[sideChat!.id] ?? [])].reverse().find((e) => e.kind === "done");
+      const card = todoCardOf(events[sideChat!.id] ?? []);
       const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
       const call = () => api.todo(sideChat!.id, i, done);
       void (card && todos ? patchNow(sideChat!.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));
@@ -8327,7 +8348,7 @@ export function App() {
       markOf={inboxMark}
     />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
-    <IssuesPage tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
+    <IssuesPage tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} removeChat={removeChat} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
       remember(t, "Brought back {title}");
@@ -8395,8 +8416,8 @@ export function App() {
       void api.explain(task!.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
     },
     onTodo: (i: number, done: boolean) => {
-      // The tick shows at once on the last done card (the one the service changes); the call runs behind.
-      const card = [...(events[task!.id] ?? [])].reverse().find((e) => e.kind === "done");
+      // The tick shows at once on the card the service changes (`todoCardOf`); the call runs behind.
+      const card = todoCardOf(events[task!.id] ?? []);
       const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
       const call = () => api.todo(task!.id, i, done);
       void (card && todos ? patchNow(task!.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));
@@ -9553,13 +9574,8 @@ export function App() {
             spec={term}
             onClose={() => {
               setTerm(null);
-              if (reopenAccounts.current) {
-                reopenAccounts.current = false;
-                void refreshModels();
-                setAccounts(true);
-              }
-              // A sign-in started from a full-screen Settings page: the page comes back (manual Close, and the
-              // auto-close after a successful exit).
+              // A key or sign-in started from Settings: its page comes back (manual Close, and the auto-close after a
+              // successful exit).
               endTermFromSettings();
             }}
           />
@@ -9721,7 +9737,7 @@ export function App() {
 
       {sideSplit && (
         <SidePane count={sideCount} onPage={showTodos} onClose={() => setSide(false)} onShare={setSideShare}>
-          <IssuesPage side tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => setSide(false)} />
+          <IssuesPage side tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} removeChat={removeChat} flash={flash} onBack={() => setSide(false)} />
         </SidePane>
       )}
       {addingProvider && <ProviderWizard onClose={() => (setAddingProvider(false), void refreshModels())} />}
@@ -9941,7 +9957,7 @@ export function App() {
       )}
       {/* Last in the window: the dividers' no-drag strips must come after the headers' window-drag areas, or the
           desktop app (Windows above all) gives their top part to moving the window instead of the drag (#1822). */}
-      <Dividers />
+      <Dividers onSideClick={chromeOn.toggleSide} />
     </div>
     </TaskActions.Provider>
   );
@@ -10039,7 +10055,6 @@ function HostLine({ host }: { host: Place }) {
  *  a red notice says which, with a button that starts an agent to free it up (⌘K → "Let an agent free up this Mac"). */
 /** Settings › Updates and system on a server: how this server updates itself, and an admin's switches for it. */
 /** A time within the next minutes, as 14:32. */
-const clockAt = (ms: number) => new Date(ms).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" });
 
 /** The update channel: Stable, Beta or Edge, the chosen one explained under the label, each in its tooltip. */
 function ChannelPicker({ value, sub, onPick }: { value?: UpdateChannel; /** what follows it, under the label */ sub?: string; onPick: (c: UpdateChannel) => void }) {

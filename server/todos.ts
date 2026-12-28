@@ -8,8 +8,8 @@ import { getEvents, listTasks, patchEvent, type ChatEvent, type Task } from './s
 import { isMultiplayer, listPeople } from './people.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { dueFires, pastFires, remindLabel, type Fire } from '../web/todos.ts';
-import { clip } from '../web/imagerefs.ts';
-import { addGroup as addIssueGroup, addIssue, allGroups, allIssues, findIssue, issueZone, listIssues, meOf, myTodos, remindsWhom, removeGroup as removeIssueGroup, removeIssue, resetIssuesCache, saveFired, updateGroup as updateIssueGroup, updateIssue, type Group, type Issue } from './issues.ts';
+import { addGroup as addIssueGroup, addIssue, allGroups, allIssues, findIssue, issueZone, listIssues, meOf, myTodos, remindsWhom, removeGroup as removeIssueGroup, removeIssue, resetIssuesCache, saveFired, text, updateGroup as updateIssueGroup, updateIssue, type Actor, type Group, type Issue } from './issues.ts';
+import { todoCardOf } from '../shared/items/chatitem.ts';
 
 // The to-dos are issues now (server/issues.ts): "my to-dos" are the issues a person does themselves. These calls keep
 // the to-do API (/api/todos, the phone apps, the agents' `api` calls) as it was.
@@ -50,14 +50,14 @@ export function addGroup(person: string | null, name: unknown): Group {
   return addIssueGroup(person, { name, shared: false });
 }
 
-export function updateGroup(person: string | null, id: string, body: Record<string, unknown>): Group {
-  return updateIssueGroup(person, id, body);
+export function updateGroup(actor: Actor, id: string, body: Record<string, unknown>): Group {
+  return updateIssueGroup(actor, id, body);
 }
 
 /** Removes a group; its issues stay, without a group (also the card to-dos that had it). */
-export function removeGroup(person: string | null, id: string) {
-  removeIssueGroup(person, id);
-  for (const task of tasksOf(person)) {
+export function removeGroup(actor: Actor, id: string) {
+  removeIssueGroup(actor, id);
+  for (const task of tasksOf(actor.person)) {
     const card = doneCard(task.id);
     if (card?.todos?.some((t) => t.group === id)) patchEvent(task.id, card.id, { todos: card.todos.map((t) => (t.group === id ? { ...t, group: undefined } : t)) });
   }
@@ -72,8 +72,6 @@ function cardGroup(person: string | null, v: unknown, names: boolean): { id: str
   if (g) return { id: g.id };
   return { error: names ? `No group "${String(v)}". Groups: ${groups.map((x) => x.name).join(', ') || 'none yet'}.` : `No group "${String(v)}".` };
 }
-
-const text = (v: unknown, max: number) => (typeof v === 'string' ? clip(v.replace(/\r/g, '').trim(), max) : '');
 
 /** The fields a card to-do can get (text, group, due, remind). */
 function fieldsOf(person: string | null, body: Record<string, unknown>, names: boolean): { error?: string; set: { text?: string; group?: string | null; due?: string | null; remind?: number[] } } {
@@ -101,7 +99,7 @@ function rearm<T extends { due?: string | null; remind?: number[]; fired?: strin
 // ---------- card to-dos ----------
 
 type Done = Extract<ChatEvent, { kind: 'done' }>;
-const doneCard = (taskId: string): Done | undefined => getEvents(taskId).findLast((e): e is Done => e.kind === 'done' && !(e as { hidden?: boolean }).hidden);
+const doneCard = (taskId: string): Done | undefined => todoCardOf(getEvents(taskId));
 const tasksOf = (person: string | null): Task[] => listTasks().filter((t) => person === null || t.owner === person);
 
 /** The fields of a done card's to-do that the editors change (due, remind, group, text); used by the `todo` action. */

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { asciiFold } from '../kit/lib/letters.mjs';
 import { readTextSafe } from './safefile.ts';
 import { clip } from '../web/imagerefs.ts';
+import { plainLines } from '../web/headline.ts';
 import { firstJsonObject } from './modeljson.ts';
 import { execFile } from 'node:child_process';
 
@@ -44,7 +45,6 @@ export function aboutFolder(dir: string): string | undefined {
   const read = (f: string) => readTextSafe(path.join(real, f), { roots: [real], uid, maxBytes: ABOUT_MAX });
   try {
     const d = JSON.parse(read('package.json') ?? '').description;
-    // clip, not slice: the project's one-line description never ends in half an emoji.
     if (typeof d === 'string' && d.trim()) return clip(d.trim(), 160);
   } catch {
     // no package.json
@@ -54,8 +54,11 @@ export function aboutFolder(dir: string): string | undefined {
     if (text === null) continue;
     const line = text
       .split('\n')
-      .map((l) => l.replace(/[#>*`_[\]]/g, '').trim())
-      .find((l) => l.length > 20 && !/^(!|<|http|\$)/.test(l) && !NOISE.test(l));
+      .map((l) => l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, ''))
+      .filter((l) => !/^(!|<|http|\$)/.test(l))
+      // The line as it reads (web/headline.ts): "*.tmp" and "my_tool" keep their signs, emphasis and code marks go.
+      .map((l) => plainLines(l)[0] ?? '')
+      .find((l) => l.length > 20 && !NOISE.test(l));
     if (line) return clip(line, 160);
   }
   return undefined;
@@ -102,7 +105,7 @@ export function homeRelative(p: string, home: string): string {
   return abs.startsWith(`${h}${path.sep}`) ? `~/${abs.slice(h.length + 1)}` : abs;
 }
 
-function isExistingDir(p: string): boolean {
+export function isExistingDir(p: string): boolean {
   try {
     return fs.statSync(p).isDirectory();
   } catch {
@@ -110,19 +113,48 @@ function isExistingDir(p: string): boolean {
   }
 }
 
-/** Existing directories inside `home` explicitly named in `prompt` (absolute or `~/…`), in mention order without duplicates.
- *  Paths outside `home`, non-existent paths, files, and `home` itself are ignored. */
+/** Existing directories inside `home` explicitly named in `prompt` (absolute or `~/…`), in mention order without
+ *  duplicates. Paths outside `home`, non-existent paths, files, and `home` itself are ignored. A path may contain
+ *  spaces: quoted paths are taken whole, and an unquoted path reaches as far as an existing folder inside `home`
+ *  (trailing prose is dropped word by word). */
 export function promptFolders(prompt: string, home: string, isDir: (p: string) => boolean = isExistingDir): string[] {
   const h = path.resolve(home);
+  const clean = (raw: string) => raw.trim().replace(/[.,;:!?]+$/, '').trim().replace(/\/+$/, '');
+  const inside = (raw: string): string | null => {
+    if (!raw) return null;
+    const abs = path.resolve(raw.startsWith('~/') ? path.join(h, raw.slice(2)) : raw);
+    return abs !== h && abs.startsWith(`${h}${path.sep}`) && isDir(abs) ? abs : null;
+  };
+  const found: { at: number; abs: string }[] = [];
+  // Quoted paths: "~/My Project", '/home/p/My Project', `~/…`.
+  const quoted = /(["'`])(~\/[^"'`\r\n]+|\/[^"'`\r\n]+)\1/g;
+  const taken: [number, number][] = [];
+  for (const match of prompt.matchAll(quoted)) {
+    taken.push([match.index!, match.index! + match[0].length]);
+    const abs = inside(clean(match[2]));
+    if (abs) found.push({ at: match.index!, abs });
+  }
+  // Unquoted paths: spaces belong to the path only as far as an existing folder reaches; the words after it are prose.
+  const starts = /(?:^|[\s"'`(=:])(?=~\/|\/)/g;
+  for (const match of prompt.matchAll(starts)) {
+    const at = match.index! + match[0].length;
+    if (taken.some(([from, to]) => at >= from && at < to)) continue;
+    let end = at;
+    while (end < prompt.length && end - at < 1024 && !/[\r\n<>|;,()\[\]"'`]/.test(prompt[end])) end++;
+    let raw = clean(prompt.slice(at, end));
+    let abs = inside(raw);
+    while (!abs && raw) {
+      const space = raw.lastIndexOf(' ');
+      if (space <= 0) break;
+      raw = clean(raw.slice(0, space));
+      abs = inside(raw);
+    }
+    if (abs) found.push({ at, abs });
+  }
   const seen = new Set<string>();
   const out: string[] = [];
-  const re = /(?:^|[\s"'`(=:])(~\/[^\s"'`<>|;,)(\][]+|\/[^\s"'`<>|;,)(\][]+)/g;
-  for (const match of prompt.matchAll(re)) {
-    const raw = match[1].replace(/[.,;:!?]+$/, '').replace(/\/+$/, '');
-    if (!raw) continue;
-    const abs = path.resolve(raw.startsWith('~/') ? path.join(h, raw.slice(2)) : raw);
-    if (abs === h || !abs.startsWith(`${h}${path.sep}`)) continue;
-    if (seen.has(abs) || !isDir(abs)) continue;
+  for (const { abs } of found.sort((a, b) => a.at - b.at)) {
+    if (seen.has(abs)) continue;
     seen.add(abs);
     out.push(abs);
   }

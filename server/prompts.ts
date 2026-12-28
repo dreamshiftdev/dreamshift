@@ -19,7 +19,7 @@ export function browserNetNote(n: string, env: NodeJS.ProcessEnv = process.env):
   const name = env.TASKDESK_BROWSER_PROXY_NAME?.trim() || 'a VPN exit';
   const exits = Object.keys(browserExits(env));
   const others = exits.filter((x) => x !== 'careful');
-  let out = ` The server browser goes out through ${name}; a site that needs another country gets its own exit${others.length ? ` (exits now: ${others.join(', ')}; \`api\` POST /api/browser/routes {site, exit})` : ''}; a missing country is set up by ${n} or an admin (ask on a card).`;
+  let out = ` The server browser goes out through ${name}; a site that needs another country goes through another exit${others.length ? ` (exits now: ${others.join(', ')})` : ''}: ${n} or an admin moves it there or sets up a missing country (ask on a card).`;
   if (exits.includes('careful')) {
     const sites = carefulSites(env);
     out += ` Careful mode (residential IP, paced like a person) is for sites with hard bot checks; now: ${sites.length ? sites.join(', ') : 'none'}. When a site shows Cloudflare or a similar check, move it there at once (\`api\` POST /api/browser/routes {site, exit: "careful"}, applies without a restart), reload its tab and tell ${n}. On careful sites: one tab, no reload loops, no long page runs, no data pulls through evaluate_script or fetch.`;
@@ -364,8 +364,11 @@ export function sideChatNote(main: { id: string; title: string }, conversation: 
 /** A finished blocker of a to-do (issues.ts `doneBlockers`). */
 export type DoneBlocker = { key: string; text: string; task?: string; summary?: string };
 
-export function todoTaskPrompt(n: string, todo: { text: string; notes?: string; due?: string; key?: string; after?: DoneBlocker[] }, tick: { path: string; body: string }, from?: { id: string; title: string }, note?: string): string {
+export function todoTaskPrompt(n: string, todo: { text: string; url?: string; notes?: string; due?: string; key?: string; after?: DoneBlocker[] }, tick: { path: string; body: string }, from?: { id: string; title: string }, note?: string): string {
   const lines = [`${n} handed you this to-do from their list: do it yourself, as far as an agent can.`, '', todo.key ? `To-do ${todo.key}: ${todo.text}` : `To-do: ${todo.text}`];
+  // An imported to-do's link (issueimport.ts `ext.url`), above the notes: long notes never push it out of the part of the
+  // message that picks where the chat runs (`choosePlace`).
+  if (todo.url) lines.push(`Link: ${todo.url}`);
   if (todo.notes) lines.push(`Notes: ${todo.notes}`);
   if (todo.due) lines.push(`Due: ${todo.due}`);
   if (todo.after?.length) {

@@ -15,6 +15,24 @@ object NewTaskRules {
         return if (i < 0) null else waiting[i] to waiting.filterIndexed { j, _ -> j != i }
     }
 
+    /** New task closed without Start after it took this waiting draft: what waits again (iPhone WaitingDraft.back,
+     *  #3123), with the text, files, folder and computer the box holds then, its error and project kept. A cleared box
+     *  drops it. */
+    fun back(took: Store.Shared, text: String, files: List<android.net.Uri>, folder: String?, place: String?): Store.Shared? {
+        val t = text.trim()
+        return if (t.isEmpty() && files.isEmpty()) null else took.copy(text = t, uris = files, folder = folder, place = place)
+    }
+
+    /** Where a New chat runs: the draft's place, else the last chat's, while it is in the list; while the list is not
+     *  loaded (or empty) the draft's own; else the default place, else the first. null: none (the server's default).
+     *  One rule on every app: web/draftplace.cases.json (web/newdraft.ts draftPlace, iPhone DraftPlace.pick). */
+    fun place(picked: String?, last: String?, places: List<Pair<String, Boolean>>): String? {
+        if (places.isEmpty()) return picked
+        val want = picked ?: last
+        if (want != null && places.any { it.first == want }) return want
+        return (places.firstOrNull { it.second } ?: places.first()).first
+    }
+
     private val IMAGE_REF = Regex("""\[image[ \u00A0]#\d+]""", RegexOption.IGNORE_CASE)
     private val SPACES = Regex("""[ \t]+""")
 

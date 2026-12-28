@@ -203,6 +203,18 @@ test('+ in a section or column sends all its target sets, the group too', () => 
   assert.deepEqual(addBodyFor('Call', { kind: 'lane', lane: 'backlog' }, 'me', 'all'), { ...mine, status: 'backlog', assignee: null });
 });
 
+test('an add field keeps the typed title when the save fails and clears only after it went through', async () => {
+  const { addThenClear } = await import('./issues.ts');
+  let field = 'Call the bank';
+  const clear = () => (field = '');
+  assert.equal(await addThenClear(() => Promise.reject(new Error('503 Service Unavailable')), clear), false);
+  assert.equal(field, 'Call the bank', 'a failed add loses nothing');
+  let saved = false;
+  const save = () => new Promise<void>((r) => setTimeout(() => ((saved = true), r()), 1));
+  assert.equal(await addThenClear(save, () => (assert.ok(saved, 'cleared only after the save'), clear())), true);
+  assert.equal(field, '');
+});
+
 test('done ones go last in a group, last done first', async () => {
   const { doneLast, orderSorter: os } = await import('./issues.ts');
   const xs = [
@@ -297,4 +309,21 @@ test('waits for: the shared cases (web/issues.cases.json `blockers`, also run by
 test('S cycles a to-do through all six statuses, including Won\'t do, and wraps back to Backlog', async () => {
   const { ISSUE_STATUSES, nextStatus } = await import('./issues.ts');
   assert.deepEqual(ISSUE_STATUSES.map(nextStatus), ['todo', 'progress', 'review', 'done', 'canceled', 'backlog']);
+});
+
+test('a group key and label and group names: the shared cases (web/issues.cases.json, also run by the phone apps)', async () => {
+  const { cleanLabel, groupKeyFor, isGroupKey } = await import('./issues.ts');
+  const { cleanGroupName, GROUP_COLORS, nextColor } = await import('./todos.ts');
+  const { readFileSync } = await import('node:fs');
+  const c = JSON.parse(readFileSync(new URL('./issues.cases.json', import.meta.url), 'utf8')) as {
+    groupKeys: { cases: { name: string; taken: string[]; key: string }[] };
+    cleanNames: { cases: { kind: 'label' | 'group'; text: string; name: string | null }[] };
+    groupKeyChecks: { keys: Record<string, boolean> };
+    nextColors: { colors: string[]; cases: { used: string[]; color: string }[] };
+  };
+  for (const k of c.groupKeys.cases) assert.equal(groupKeyFor(k.name, k.taken), k.key, k.name);
+  for (const n of c.cleanNames.cases) assert.equal((n.kind === 'label' ? cleanLabel : cleanGroupName)(n.text), n.name, JSON.stringify(n.text));
+  for (const [k, valid] of Object.entries(c.groupKeyChecks.keys)) assert.equal(isGroupKey(k), valid, k);
+  assert.deepEqual(GROUP_COLORS, c.nextColors.colors);
+  for (const x of c.nextColors.cases) assert.equal(nextColor(x.used), x.color, String(x.used.length));
 });

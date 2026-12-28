@@ -18,11 +18,16 @@ struct NewTaskView: View {
     /// "auto": Dreamshift picks the folder from the task, or makes a new one. The default for every new task.
     @State private var cwd = "auto"
     @State private var place = ""
+    /// The person's own pick ("Runs on", or the draft's): Back keeps only this, never the place worked out from the last
+    /// chat or the default (DraftPlace; web NewSession saves its `place` state the same way).
+    @State private var pickedPlace: String? = nil
     /// Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
     @State private var incognito = false
     /// Repeat on a schedule (web/repeat.ts).
     @State private var repeatSchedule: RepeatSchedule
     @State private var pickingRepeat = false
+    /// Start came before the words of a chat that repeats were there (RepeatSchedule.needsWords): it says so until they are.
+    @State private var refused = false
     @State private var showFolderRef = false
     @State private var folderRefFromAt = false
 
@@ -122,8 +127,13 @@ struct NewTaskView: View {
                                 }
                             }
                             .animation(.easeOut(duration: 0.18), value: voice.phase)
-                            DictationJobStatus(box: DictationJobs.newTask)
+                            DictationJobStatus(box: DictationJobs.newTask, sends: !repeatSchedule.needsWords)
+                            if refused && speaking && repeatSchedule.needsWords {
+                                Text(tr("A chat that repeats needs written words: wait for the dictated text, or turn Repeat off."))
+                                    .font(.footnote).foregroundStyle(Palette.danger)
+                            }
                         }
+                        .onChange(of: speaking) { _, on in if !on { refused = false } }
                     }
                     if !files.isEmpty {
                         AttachmentChips(files: files)
@@ -213,7 +223,7 @@ struct NewTaskView: View {
                     }
                 }
                 // Developer off (Optional features): no folder, model or place here, like the web's New task; the task
-                // starts on the Automatic folder, the default model and the default place (`create`).
+                // starts on the Automatic folder, the default model and the place New chat opened on (`create`).
                 if !incognito && store.developer {
                 Section {
                     NavigationLink {
@@ -242,7 +252,7 @@ struct NewTaskView: View {
                 if !incognito && store.developer { Section { modelField } }
                 if store.places.count > 1 && !incognito && store.developer {
                     Section {
-                        Picker(tr("Runs on"), selection: $place) {
+                        Picker(tr("Runs on"), selection: Binding(get: { place }, set: { place = $0; pickedPlace = $0 })) {
                             ForEach(store.places) { p in PlaceRowLabel(place: p).tag(p.id) }
                         }
                         .pickerStyle(.navigationLink)
@@ -314,7 +324,10 @@ struct NewTaskView: View {
             .onDisappear {
                 DictationJobs.shared.hide(DictationJobs.newTask)
                 VoiceRecorder.shared.hide(DictationJobs.newTask)
-                if let w = took?.back(text: prompt, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
+                // With the box's uploaded files (as Undo of a new chat gave them back), the folder and the person's own
+                // pick of the place: they wait with the words.
+                if let w = took?.back(words: prompt, files: files, folder: incognito ? nil : cwd, place: incognito ? nil : pickedPlace,
+                                      newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
                     store.waitingDrafts.insert(w, at: 0)
                 }
                 took = nil
@@ -326,10 +339,12 @@ struct NewTaskView: View {
                         prompt = d
                         store.newTaskDraft = nil
                     } else if let w = WaitingDraft.take(&store.waitingDrafts, project: project?.id) {
-                        prompt = w.text
+                        prompt = w.open(into: files, api: store.api)
                         kept = (w.id, w.text)
                         draftProject = w.projectId
                         if pickedProjectId == nil { pickedProjectId = w.projectId }
+                        if let f = w.folder { cwd = f }
+                        if let pl = w.place { place = pl; pickedPlace = pl }
                         error = w.error
                         took = w
                     }
@@ -368,7 +383,9 @@ struct NewTaskView: View {
                     folders = try await api.folders()
                 } catch { self.error = error.localizedDescription }
                 await store.loadPlaces()
-                if place.isEmpty { place = store.places.first { $0.default }?.id ?? store.places.first?.id ?? "" }
+                // The draft's place, else the last chat's, else the default (DraftPlace, web/draftplace.cases.json).
+                place = DraftPlace.pick(pickedPlace, last: UserDefaults.standard.string(forKey: DraftPlace.lastKey),
+                                        places: store.places.map { ($0.id, $0.default) }) ?? ""
             }
         }
     }
@@ -418,11 +435,17 @@ struct NewTaskView: View {
         }
     }
 
+    /// A recording runs or its text is still being written down.
+    private var speaking: Bool { voice.phase != .idle || dictationJobs.working(DictationJobs.newTask) }
+
     /// Start: with dictated text still being written down (or a recording running), the task starts at once and its
-    /// text follows when it is ready (VoiceOutbox with `asText`); else as typed.
+    /// text follows when it is ready (VoiceOutbox with `asText`); else as typed. A chat that repeats waits for the text:
+    /// it says so, and a recording that runs is written down (the web's `submit`).
     private func start() {
-        if voice.phase != .idle || dictationJobs.working(DictationJobs.newTask) { return sendDictated() }
-        create()
+        guard speaking else { return create() }
+        guard repeatSchedule.needsWords else { return sendDictated() }
+        refused = true
+        if voice.phase != .idle { stopToBox() }
     }
 
     /// ↑ in the recording bar (or Start while "Transcribing…"): the task starts now with the typed text, and the
@@ -482,9 +505,12 @@ struct NewTaskView: View {
         let id = kept.flatMap { $0.text == text ? $0.id : nil } ?? String(format: "%08x", UInt32.random(in: .min ... .max))
         // Developer off: what the hidden rows would say by default (the web's NewSession: `developer ? cwdPicked : AUTO_FOLDER`).
         let dev = store.developer
-        // The place stays the default one (`place` starts there; its row shows only with Developer).
+        // The place is the one New chat opened on (DraftPlace: the draft's, the last chat's or the default; its row shows
+        // only with Developer), as on the web.
         let cwd = dev ? self.cwd : "auto", place = self.place, incognito = self.incognito
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
+        // The next New chat opens on this place (web: `last-place`); incognito leaves no trace.
+        if !incognito && !place.isEmpty { UserDefaults.standard.set(place, forKey: DraftPlace.lastKey) }
         let files = self.files
         let pick = incognito || !dev ? nil : model, picks = incognito || !dev ? [:] : traits
         let projectId = incognito ? nil : activeProject?.id
@@ -519,6 +545,14 @@ struct NewTaskView: View {
                 let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
                                        provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId, repeatCron: repeatCron, tz: tz)
                 store.finishStarting(id, task: created)
+                // Undo (the web's Z): the chat goes, its text and files come back into New chat (a fresh id: this one
+                // is deleted). `full` carries the uploaded files; New chat takes them back out (AttachmentDraft.restore).
+                let st = store
+                st.newChatMade(tr("Started the new chat {title}", ["title": NewChatUndo.quote(created.title.isEmpty ? text : created.title)]), id) {
+                    guard !full.isEmpty else { return }
+                    st.waitingDrafts.insert(WaitingDraft(text: full, id: String(format: "%08x", UInt32.random(in: .min ... .max)), projectId: projectId), at: 0)
+                    st.reopenNewChat += 1
+                }
                 if projectId != nil { store.projectsDue() }
                 _ = await store.refresh()
             } catch {
@@ -530,7 +564,8 @@ struct NewTaskView: View {
                 }
                 store.drop(id)
                 let why = tr("The chat did not start: {message}", ["message": error.localizedDescription])
-                store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why))
+                store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why,
+                                                        folder: incognito ? nil : cwd, place: incognito || place.isEmpty ? nil : place))
                 store.failure = why
             }
         }
@@ -692,7 +727,7 @@ struct SettingsView: View {
                 HStack {
                     Label(tr(e.key), systemImage: e.icon)
                     Spacer()
-                    if store.brokenLogins > 0 { Badge(store.brokenLogins == 1 ? tr("1 needs you") : tr("{n} need you", ["n": store.brokenLogins]), tone: .bad, size: .sm) }
+                    if store.brokenLogins > 0 { Badge(plural("1 needs you", "{n} need you", store.brokenLogins), tone: .bad, size: .sm) }
                 }
             }
         case "connector-github":
@@ -703,7 +738,7 @@ struct SettingsView: View {
                 HStack {
                     Label(tr(e.key), systemImage: e.icon)
                     Spacer()
-                    if keysNeed > 0 { Badge(keysNeed == 1 ? tr("1 needs you") : tr("{n} need you", ["n": keysNeed]), tone: .bad, size: .sm) }
+                    if keysNeed > 0 { Badge(plural("1 needs you", "{n} need you", keysNeed), tone: .bad, size: .sm) }
                 }
             }
         case "mac":
@@ -1127,10 +1162,8 @@ struct AppView: View {
         Form {
             Section {
                 Picker(tr(A.language), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
-                    Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
-                    Text("Deutsch").tag(Lang.de) // i18n-ignore
-                    Text("Español").tag(Lang.es) // i18n-ignore
-                    Text("Français").tag(Lang.fr) // i18n-ignore
+                    // Each language by its own name (shared/i18n/languages.json).
+                    ForEach(Lang.allCases, id: \.self) { l in Text(l.native).tag(l) }
                 }
                 Picker(tr(A.appearance), selection: Binding<AppTheme>(get: { AppTheme(rawValue: appThemeRaw) ?? .system }, set: { appThemeRaw = $0.rawValue })) {
                     Text(tr("System")).tag(AppTheme.system)

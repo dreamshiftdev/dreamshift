@@ -188,20 +188,8 @@ enum UsageReport {
         !people(s).isEmpty && (s.perDay ?? []).contains { $0.tokensByPerson != nil }
     }
 
-    /// Tokens short, like the web's compact numbers: 950, 1.2K, 12K, 3.4M, 1.2B (one decimal below 10 of a unit).
-    static func tokens(_ n: Double) -> String {
-        let units: [(Double, String)] = [(1e3, "K"), (1e6, "M"), (1e9, "B")]
-        guard n >= 999.5 else { return String(Int(n.rounded())) }
-        var i = units.lastIndex { n >= $0.0 } ?? 0
-        // 999,960 is "1M", not "1000K".
-        if i < units.count - 1, (n / units[i].0).rounded() >= 1000 { i += 1 }
-        let v = n / units[i].0
-        let one = (v * 10).rounded() / 10
-        if one < 10 && one != one.rounded() {
-            return String(format: "%.1f", one).replacingOccurrences(of: ".", with: L10n.shared.locale.decimalSeparator ?? ".") + units[i].1
-        }
-        return String(Int(v.rounded())) + units[i].1
-    }
+    /// Tokens short, the one rule of every count (ShortCount): 950, 1.2k, 12k, 3.4M, 1.2B.
+    static func tokens(_ n: Double) -> String { ShortCount.text(n) }
 
     /// The biggest day of any one person: one scale for everyone, so rows compare by eye.
     static func tokenMax(_ s: UsageSummary) -> Double {
@@ -238,7 +226,7 @@ enum UsageReport {
         return p.date(from: d).map { f.string(from: $0) } ?? d
     }
 
-    /// One cell read out (the web's tip): "Mon 14 Dec · Alice: 12K tokens · $3.20 at API prices", or "…: nothing".
+    /// One cell read out (the web's tip): "Mon 14 Dec · Alice: 12k tokens · $3.20 at API prices", or "…: nothing".
     static func cellText(_ d: UsageSummary.Day, _ p: UsageSummary.Share, listPrice: Bool = true) -> String {
         let n = d.tokensByPerson?[p.id] ?? 0
         return n > 0

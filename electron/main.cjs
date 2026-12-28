@@ -22,6 +22,7 @@ const os = require('node:os');
 const path = require('node:path');
 const chromeSession = require('./chrome-session.cjs');
 const connect = require('./connect.cjs');
+const thisMachine = require('./thismachine.cjs');
 const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
 const lifecycle = require('./lifecycle.cjs');
@@ -142,7 +143,7 @@ const BUNDLE = process.env.TASKDESK_LOCAL_SERVICE === '0' ? null : localService.
 // No server set (the address is this computer's): the app starts its own service and shows it. The Mac runs it also
 // while the app shows a server: it carries the server's link to this Mac (server/macagent.ts).
 // A port below 1024 is no service of ours (a person cannot bind it; the checks use 127.0.0.1:9 for "no server").
-const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && connect.isLocal(URL) && localService.portOf(URL) >= 1024;
+const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && thisMachine.isLoopbackUrl(URL) && localService.portOf(URL) >= 1024;
 // The saved servers (servers.cjs, File › Server): "This computer" is one of them wherever the app carries its own
 // service (Mac, Linux), so one can always go back to it. The first start with the list brings the server of before
 // into it (server.migrate), so nobody loses theirs.
@@ -540,7 +541,7 @@ const stopLoopbackWait = () => {
   loopbackPending.clear();
 };
 ipcMain.handle('loopback-oauth:start', async (e, raw, rawPort, rawPath) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const provider = String(raw || '');
   const spec = Object.hasOwn(LOOPBACK_PROVIDERS, provider) ? LOOPBACK_PROVIDERS[provider] : null;
   if (!spec) return null;
@@ -602,21 +603,21 @@ ipcMain.handle('loopback-oauth:start', async (e, raw, rawPort, rawPath) => {
   return { redirect: w.redirect };
 });
 ipcMain.handle('loopback-oauth:expect', (e, authorizeUrl) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const state = oauthListen.stateOf(authorizeUrl);
   if (!loopbackWait || !state) return false;
   loopbackWait.expect(state);
   return true;
 });
 ipcMain.handle('loopback-oauth:reply', (e, reqId, result) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const fn = loopbackPending.get(String(reqId || ''));
   if (!fn) return false;
   fn({ ok: result?.ok === true, error: typeof result?.error === 'string' ? result.error : '' });
   return true;
 });
 ipcMain.handle('loopback-oauth:cancel', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   stopLoopbackWait();
 });
 // The drag helper next to System Settings (allowpanel.cjs, native/allowpanel.swift, built into the app as
@@ -2097,7 +2098,7 @@ const item = (en, id, accelerator, local = false) => {
   const own = platform.personalKey(accelerator, ownKeys);
   if (own !== accelerator) {
     const spec = platform.keysToSpec(own);
-    if (local || !spec) return { label: own ? `${label} (${platform.keyLabel(spec ?? own)})` : label, click: () => cmd(id) };
+    if (local || !spec || !platform.isMenuAccel(spec)) return { label: own ? `${label} (${platform.keyLabel(spec ?? own)})` : label, click: () => cmd(id) };
     return { label, accelerator: platform.accel(spec), click: () => cmd(id) };
   }
   return local ? { label: `${label} (${platform.keyLabel(accelerator)})`, click: () => cmd(id) } : { label, accelerator: platform.accel(accelerator), click: () => cmd(id) };
@@ -2234,8 +2235,9 @@ function deviceOf(where) {
   });
   return device;
 }
-// Cua Driver for the agents' computer use on this PC (cuadriver.cjs): on Windows installed after the person's yes to
-// computer use and kept current, found on Linux when the person installed it. Quiet; its steps go to the app's log.
+// Cua Driver for the agents' computer use on this PC (cuadriver.cjs): on Windows and Linux installed after the person's
+// yes to computer use and kept current (Linux: one the person installed themselves is used instead and left alone).
+// Quiet; its steps go to the app's log.
 let cua = null;
 // The Mac app from the download (it carries the service, BUNDLE) keeps Cua Driver too, with or without a server: the
 // Mac's own tasks and the server's `cua_mac` both use it. It installs a missing one only after the person's yes to
@@ -2810,7 +2812,9 @@ async function signedOutByServer(id = null) {
 /**
  * Forget a saved server after the person's yes (servers.ts removeServer rule: the current one hands over to the next,
  * the last one leaves the start page). A server on the Dreamshift network: this computer's node leaves that network and
- * its folder goes (best effort). This computer's own entry stays (the app carries that service).
+ * its folder goes (best effort). What its page stored in the app goes too (drafts, an unsent mail, layout, as the phones'
+ * per-server state), so the same address added again starts empty. This computer's own entry stays (the app carries
+ * that service).
  */
 async function removeSavedServer(id, { signOut = false, removed = false } = {}) {
   const saved = server.savedServers(SERVER_FILE, serversOpts());
@@ -2846,6 +2850,14 @@ async function removeSavedServer(id, { signOut = false, removed = false } = {}) 
     try {
       mesh.removeDir(state);
     } catch {}
+  }
+  if (r.origin) {
+    // The open page writes unsent messages back into its drafts as it leaves (pagehide): it goes before the clear.
+    if (s.current) await win?.loadURL('about:blank').catch(() => {});
+    // Cookies stay: they belong to the host, not the port, and every server on the Dreamshift network is at 127.0.0.1.
+    await session.defaultSession
+      .clearStorageData({ origin: r.origin, storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'filesystem'] })
+      .catch((err) => console.log('[servers] page storage not cleared:', err?.message || err));
   }
   if (r.switched) {
     leaving = true;

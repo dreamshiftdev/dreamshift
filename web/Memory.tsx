@@ -5,7 +5,7 @@ import { keyAway } from "./surface.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { isTyping } from "./typing.ts";
+import { isTyping, escUsed } from "./typing.ts";
 import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
 import { uiLocale, useT } from "./i18n.ts";
@@ -13,6 +13,7 @@ import { Empty, Segmented, Select, Badge, Button, Skeleton, SkeletonRows, Search
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
+import { sizeText } from "./sizetext.ts";
 
 const MODES: [MemoryMode, string, string][] = [
   ["taskdesk", "Dreamshift memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
@@ -27,7 +28,6 @@ const TYPE_TIP: Record<MemoryType, string> = {
   reference: "Where something is: a URL, a dashboard, a ticket", // i18n-ignore: translated where shown
 };
 const upFirst = (t: string) => t.charAt(0).toLocaleUpperCase() + t.slice(1);
-const kb = (b: number) => (b < 1024 ? `${b} B` : `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`);
 
 /** The notes that match the search words (all words, in name, description or type) and the type filter, newest first. */
 export function filterNotes(notes: MemoryNoteMeta[], q: string, type: TypeFilter = "all"): MemoryNoteMeta[] {
@@ -183,7 +183,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       )}
       <SetGroup
         title={q || type !== "all" ? tr("Notes · {n} of {total}", { n: shown.length, total: state.notes.length }) : tr("Notes")}
-        tip={`${l.notes} · ${kb(l.bytes)} · ${tr("index {size}", { size: kb(l.indexBytes) })} · ${state.dir}`}
+        tip={`${l.notes} · ${sizeText(l.bytes)} · ${tr("index {size}", { size: sizeText(l.indexBytes) })} · ${state.dir}`}
         actions={<SearchField size="sm" ref={searchRef} className="mem-search-input" placeholder={tr("Search notes")} value={q} onChange={setQ} shortcut="/" />}
       >
         {state.notes.length > NOTES_PAGE && (
@@ -362,8 +362,7 @@ function NoteEditor({ note, onCancel, onSaved }: { note?: MemoryNote; onCancel: 
       e.preventDefault();
       save();
     } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
+      escUsed(e);
       onCancel();
     }
   };

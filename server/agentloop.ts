@@ -17,7 +17,8 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
-import { clip } from '../web/imagerefs.ts';
+import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
+import { endProcess } from './capout.ts';
 import { readSafe } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
 
@@ -105,7 +106,6 @@ export class LoopHttpError extends Error {
   /** How long the API asked to wait (its Retry-After header), if it said. */
   retryAfterMs?: number;
   constructor(status: number, body: string, retryAfter?: number) {
-    // clip, not slice: a body cut at 500 never ends in half a surrogate pair.
     super(`HTTP ${status}: ${clip(body, 500)}`);
     this.status = status;
     this.body = body;
@@ -184,9 +184,8 @@ type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null;
 /** For the request body: a string cut through an emoji (a long command output or file line cut to size) ends in half
  *  of a surrogate pair, which JSON.stringify writes as a lone `\ud83c`. That is not valid JSON for every API (the
  *  Anthropic API refuses the request: "no low surrogate in string"), and the saved session would send it every turn.
- *  The half becomes U+FFFD. */
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.replace(LONE_SURROGATE, '\uFFFD') : v);
+ *  The half becomes U+FFFD (as toWire does for the apps). */
+const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.toWellFormed() : v);
 
 /** One streamed chat completion. Network errors (also a stream that drops mid-answer) and 5xx are tried again (3 times); in-stream API errors, invalid JSON and aborts throw at once. */
 export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch' | 'extraBody' | 'ollamaContext'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
@@ -570,7 +569,7 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
   },
 ];
 
-const cut = (s: string, max = OUT_MAX) => (s.length <= max ? s : `${s.slice(0, max / 2)}\n… [${s.length - max} characters cut] …\n${s.slice(-max / 2)}`);
+const cut = (s: string, max = OUT_MAX) => (s.length <= max ? s : `${clip(s, max / 2)}\n… [${s.length - max} characters cut] …\n${clipEnd(s, max / 2)}`);
 
 /** Leave room for the omission note and any error prefix so delivery to the model never cuts the command a second time. */
 function commandText(out: string, dropped: number, tail = ''): string {
@@ -580,22 +579,13 @@ function commandText(out: string, dropped: number, tail = ''): string {
   const note = (count: number) => `\n… [${count} characters cut] …\n`;
   const keep = Math.min(text.length, budget - note(dropped + text.length).length);
   const split = Math.ceil(keep / 2);
-  return text.slice(0, split) + note(dropped + text.length - keep) + text.slice(text.length - (keep - split)) + tail;
+  return clip(text, split) + note(dropped + text.length - keep) + clipEnd(text, keep - split) + tail;
 }
 const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
 
 /** After the command's own process exits, output still in the pipes is read this long. A child it started in the
  *  background (`server &`, a daemon) may hold the pipes open for ever: the command counts as done anyway. */
 export const DRAIN_MS = 200;
-
-/** Kills a child spawned `detached` with everything in its process group (a child of it holds its pipes too). */
-export function killGroup(child: ChildProcess): void {
-  try {
-    if (child.pid) process.kill(-child.pid, 'SIGKILL');
-  } catch {
-    child.kill('SIGKILL');
-  }
-}
 
 /** Lets go of a finished command's output: a background child that still writes no longer reaches it (its writes are
  *  read and dropped: no SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting. */
@@ -629,7 +619,8 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
     };
     child.stdout.setEncoding('utf8').on('data', add);
     child.stderr.setEncoding('utf8').on('data', add);
-    const kill = () => killGroup(child);
+    // With everything in its process group: a child of it holds its pipes too.
+    const kill = () => void endProcess(child, { group: true, graceMs: 0 });
     const timer = setTimeout(() => ((timedOut = true), kill()), o.timeoutMs);
     o.signal?.addEventListener('abort', kill, { once: true });
     let drain: NodeJS.Timeout | null = null;
@@ -742,8 +733,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const shown: string[] = [];
       let size = 0;
       for (const l of lines.slice(from - 1, from - 1 + n)) {
-        // clip, not slice: a very long line never reaches the model with half an emoji at the cut.
-        const row = `${String(from + shown.length).padStart(6)}\t${l.length > 2000 ? `${clip(l, 2000)}…` : l}`;
+        const row = `${String(from + shown.length).padStart(6)}\t${clipDots(l, 2000)}`;
         size += row.length + 1;
         if (size > READ_MAX) break;
         shown.push(row);
@@ -794,14 +784,28 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       return { text: list.length ? list.map((f) => path.resolve(base, f)).join('\n') + (found.length > 500 ? `\n[${found.length - 500} more]` : '') : 'No files found.' };
     }
     case 'Grep': {
+      const openable = (dir: string) => {
+        try {
+          fs.opendirSync(dir).closeSync();
+          return true;
+        } catch {
+          return false;
+        }
+      };
       const where = a.path ? abs(a.path) : o.cwd;
       hasRg ??= (await runCommand('rg', ['--version'], { cwd: o.cwd, timeoutMs: 5000 })).code === 0;
       const args = hasRg
-        ? ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', '--glob', '!.git', '--glob', '!node_modules', '-e', str(a.pattern), where]
-        : ['-rnE', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
+        ? ['-n', '--no-heading', '--no-messages', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', '--glob', '!.git', '--glob', '!node_modules', '-e', str(a.pattern), where]
+        : ['-rnEs', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
       const r = await runCommand(hasRg ? 'rg' : 'grep', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
       if (r.timedOut || r.code === null) return { text: commandText(r.out, r.dropped, `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`), isError: true };
       if (r.code === 1 && !r.out.trim()) return { text: 'No matches.' };
+      // A folder on the way that cannot be read (a database's data folder): --no-messages / -s leave out its message, the
+      // exit code is still 2, and the rest was searched. In a readable folder that is the result (every hit starts with the
+      // folder's path, nothing printed is no match); a bad pattern still prints its error, which does not.
+      if (r.code === 2 && openable(where) && (!r.out.trim() || r.out.startsWith(path.join(where, '/')))) {
+        return { text: commandText(r.out, r.dropped) || 'No matches.' };
+      }
       return { text: commandText(r.out, r.dropped) || 'No matches.', isError: r.code > 1 };
     }
   }
@@ -832,15 +836,16 @@ function asText(messages: Msg[], max: number): string {
     return `[${m.role === 'user' ? 'person' : m.role}] ${m.content}`;
   });
   let text = parts.join('\n\n');
-  if (text.length > max) text = `[… earlier part cut …]\n${text.slice(-max)}`;
+  if (text.length > max) text = `[… earlier part cut …]\n${clipEnd(text, max)}`;
   return text;
 }
 
 /**
  * Replaces the older part of the session with a summary. The current turn (from its last person message on) stays,
- * unless it alone is the bulk: then everything is summarized and the agent is told to go on. Returns the sizes.
+ * unless it alone is the bulk: then everything is summarized and the agent is told to go on (unless compacted by hand,
+ * where the next message is the person's). Returns the sizes.
  */
-export async function compactSession(o: LoopOptions, s: Session, instructions = ''): Promise<{ before: number; after: number; summary: string } | null> {
+export async function compactSession(o: LoopOptions, s: Session, instructions = '', manual = false): Promise<{ before: number; after: number; summary: string } | null> {
   if (s.messages.length < 2) return null;
   // The sizes the chat shows: the whole context, the system prompt (and tools, roughly) included.
   const fixed = Math.ceil(o.system.length / 4) + 2000;
@@ -867,8 +872,9 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   // content filter) never replaces the conversation: the older messages would be gone for good. It counts like an
   // empty one (#3252).
   if (!summary || ans.finish === 'length' || ans.finish === 'content_filter') return null;
-  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${keepTail ? '' : '\n\nGo on with the task from where the summary ends.'}` };
-  s.messages = keepTail ? [note, { role: 'assistant', content: 'Understood.' }, ...tail] : [note];
+  const resume = !keepTail && !manual;
+  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${resume ? '\n\nGo on with the task from where the summary ends.' : ''}` };
+  s.messages = resume ? [note] : [note, { role: 'assistant', content: 'Understood.' }, ...tail];
   delete s.counted; // it counted the messages the summary replaced
   const after = estimate(s.messages) + fixed;
   o.onCompact?.(before, after, summary);
@@ -905,7 +911,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   const save = () => saveSession(o.sessionFile, s);
   const compactMatch = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
   if (compactMatch) {
-    await compactSession(o, s, compactMatch[1] ?? '');
+    await compactSession(o, s, compactMatch[1] ?? '', true);
     save();
     return { lastText: '', steps: 0, stopped: 'end', sessionId: s.id };
   }

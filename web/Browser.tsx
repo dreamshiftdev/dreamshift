@@ -11,7 +11,7 @@ import type { Picked as PagePick } from './picker.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { browserTabsReady, tabForUrl } from './tabpick.ts';
 import { altGrText } from './keys.ts';
-import { isTyping } from './typing.ts';
+import { isTyping, escUsed } from './typing.ts';
 import { recordCant } from './undo.ts';
 import { Count, Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -22,6 +22,8 @@ import { Omnibox } from './Omnibox.tsx';
 import { PageDialogBox } from './PageDialog.tsx';
 import type { PageDialog } from './pagedialog.ts';
 import type { HistEntry } from './omnibox.ts';
+import { clipEnd } from "../shared/text/clip.ts";
+import { sizeText } from './sizetext.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -178,7 +180,7 @@ export function ServerBrowser({
     setAgentCur((prev) => {
       const sx = typeof a.x === 'number' ? r.left - sr.left + (a.x / page.current.w) * r.width : prev?.sx ?? sr.width / 2;
       const sy = typeof a.y === 'number' ? r.top - sr.top + (a.y / page.current.h) * r.height : prev?.sy ?? sr.height / 2;
-      return { ...a, text: a.kind === 'text' ? (prev?.kind === 'text' && prev.text ? (prev.text + (a.text ?? '')).slice(-30).replace(/^[\uDC00-\uDFFF]/, '') : a.text) : undefined, sx, sy, n: (prev?.n ?? 0) + (a.kind === 'press' ? 1 : 0) };
+      return { ...a, text: a.kind === 'text' ? (prev?.kind === 'text' && prev.text ? clipEnd(prev.text + (a.text ?? ''), 30) : a.text) : undefined, sx, sy, n: (prev?.n ?? 0) + (a.kind === 'press' ? 1 : 0) };
     });
     if (agentTimer.current) clearTimeout(agentTimer.current);
     agentTimer.current = setTimeout(() => setAgentCur(null), 4000);
@@ -601,12 +603,12 @@ export function ServerBrowser({
       // Full screen: the app ignores its own shortcuts while the browser is open. Docked: the app keeps its keys,
       // and Escape closes the pane only when the focus is in it.
       if (e.key === 'Escape' && stepViewRef.current) {
-        e.preventDefault();
+        escUsed(e);
         setStepView(null);
         return;
       }
       if (e.key === 'Escape' && dlOpenRef.current) {
-        e.preventDefault();
+        escUsed(e);
         setDlOpen(false);
         return;
       }
@@ -619,7 +621,7 @@ export function ServerBrowser({
           return;
         }
         if (e.key === 'Escape' && t !== addr.current && (!docked || (!!t && !!pane.current?.contains(t)))) {
-          e.preventDefault();
+          escUsed(e);
           onClose();
         }
         return;
@@ -843,8 +845,7 @@ export function ServerBrowser({
         send({ t: 'pick', what: 'off' });
         setPicking(false);
       } else if (e.key === 'Escape' && pickingRef.current) {
-        e.preventDefault();
-        e.stopPropagation();
+        escUsed(e);
         togglePickRef.current(false);
       } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && inPane && notesRef.current.length && !(e.target as HTMLElement).closest('.bp-pickbox')) {
         e.preventDefault();
@@ -863,7 +864,7 @@ export function ServerBrowser({
   const sendDownload = async (d: Download) => {
     if (!taskId || !d.path) return;
     setDlSent((cur) => new Set(cur).add(d.id));
-    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${bytes(d.received)}).`, 'continue').then(
+    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${sizeText(d.received)}).`, 'continue').then(
       () => void recordCant(t('Sent {name} to the agent', { name: d.name }), t('The agent already has it.')),
       (e: Error) => setError(e.message),
     );
@@ -1210,7 +1211,7 @@ export function ServerBrowser({
               <div key={d.id} className="bp-dl" role="listitem">
                 <span className="bp-dl-name" title={d.url}>
                   <strong>{d.name}</strong>
-                  <span>{d.state === 'progress' ? `${tr('Downloading…')} ${pct(d)}` : d.state === 'canceled' ? tr('Canceled') : `${bytes(d.received)} · ${agoText(d.at, Date.now(), { seconds: true })}`}</span>
+                  <span>{d.state === 'progress' ? `${tr('Downloading…')} ${pct(d)}` : d.state === 'canceled' ? tr('Canceled') : `${sizeText(d.received)} · ${agoText(d.at, Date.now(), { seconds: true })}`}</span>
                 </span>
                 {d.state === 'done' && (
                   <>
@@ -1359,10 +1360,7 @@ type Pin = { id: number; task: string; url: string; selector: string; note: stri
 type Download = { id: string; name: string; url: string; task?: string; at: number; state: 'progress' | 'done' | 'canceled'; received: number; total: number; path?: string };
 /** "1 cookie" or "{n} cookies" (Send login to server: a site, its cookie names, the button). */
 const cookiesText = (n: number) => (n === 1 ? t('1 cookie') : t('{n} cookies', { n }));
-const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : bytes(d.received));
-function bytes(n: number): string {
-  return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
+const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : sizeText(d.received));
 /** A file from the server browser, saved on this device. */
 function saveFile(name: string, data: string) {
   const bin = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -1452,8 +1450,7 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
         onChange={(e) => setNote(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
+            escUsed(e);
             onCancel();
           } else if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
@@ -1545,7 +1542,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
         tabIndex={-1}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
-            e.stopPropagation();
+            escUsed(e);
             onClose();
           }
         }}

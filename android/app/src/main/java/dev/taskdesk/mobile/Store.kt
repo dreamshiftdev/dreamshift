@@ -62,9 +62,9 @@ class Store(app: Application) : AndroidViewModel(app) {
     val tasks = MutableStateFlow(if (Pairing.load(app) != null) cache.tasks() else emptyList())
     /** The ETag of the list the server last sent (server/tasklist.ts): the 4-second poll sends it and mostly gets a 304.
      *  At a start the saved one (ChatCache.listEtag, `resumeList`), so the first load is a 304 or a delta, not the whole list. */
-    private var listEtag: String? = null
+    @Volatile private var listEtag: String? = null
     /** The list as the server last sent it (the one `listEtag` names): the next poll asks only for what changed since. */
-    private var listed: List<TaskItem>? = null
+    @Volatile private var listed: List<TaskItem>? = null
     /** When the list on screen was last current (ms, this phone's clock; null: no list yet): every read that worked, a
      *  304 too; at a start the saved list's time. The list's status says the time of an old one (ListStatus `STALE`). */
     val listAt = MutableStateFlow(if (Pairing.load(app) != null) cache.listAt() else null)
@@ -81,10 +81,40 @@ class Store(app: Application) : AndroidViewModel(app) {
     val events = MutableStateFlow<List<ChatEvent>>(emptyList())
     /** The open chat has been read from the server at least once (#1417). */
     val chatLoaded = MutableStateFlow(false)
-    /** How many events of the open chat are before its loaded page (0: the whole chat is here; ChatPage). */
+    /** How many events of the open chat are before its loaded pages (0: the whole chat is here; ChatPage). */
     val chatOlder = MutableStateFlow(0)
-    /** The open chat loads whole (the person scrolled to the top of its page or searches it), until another opens. */
-    private var chatWhole: String? = null
+    // The open chat in pages (ChatPaging, like the iPhone's ChatModel): the poll asks only for the chat's end, older
+    // pages go in front as the person scrolls up, and a changed end page joins onto them. Every poll used to load the
+    // whole chat once the person had scrolled to the top (a Bot's 10k rows: 27 MB decoded at every change).
+    /** Older pages are loaded in front of the polled page. */
+    private var chatEarlier = false
+    /** The `before` of the next older page: where the oldest loaded page's run starts. */
+    private var chatEarlierFrom: String? = null
+    /** An older page (or the whole chat for Find) is on its way: one at a time. */
+    private var chatEarlierLoading = false
+    /** The ids the last polled page carried along before its run (ChatPaging.carried). */
+    private var chatCarried: Set<String> = emptySet()
+    /** The server's events the chat shows (the polled page joined onto the older pages), before this phone's own stack
+     *  picks and closes: pages join onto this, not onto what is shown. */
+    private var chatServer: List<ChatEvent> = emptyList()
+    /** The last polled end page, how many events are before it and where its run starts: the older pages go again
+     *  (dropEarlierChat) back to exactly this. */
+    private var lastPage: List<ChatEvent> = emptyList()
+    private var lastPageOlder = 0
+    private var lastPageFrom: String? = null
+    /** Which chat and fold mode the pages above are of ("<id>|<folded>"): another one starts again from its page. */
+    private var chatPagingKey: String? = null
+    private fun resetPaging() {
+        chatEarlier = false
+        chatEarlierFrom = null
+        chatEarlierLoading = false
+        chatCarried = emptySet()
+        chatServer = emptyList()
+        lastPage = emptyList()
+        lastPageOlder = 0
+        lastPageFrom = null
+        chatPagingKey = null
+    }
     /** The open chat's first load failed with nothing cached: shown in place of placeholders with Try again (#1417). */
     val chatLoadError = MutableStateFlow<String?>(null)
     private var chatLoggedError: String? = null
@@ -207,6 +237,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (pairing.value != p) return@launch
                 includeTask(t)
                 open(t.id)
+                newChatMade(tr("Started an agent to free up this computer"), t.id)
             } catch (e: Throwable) {
                 toast.value = Toast(e.message ?: tr("Could not start fix"))
             } finally {
@@ -218,6 +249,18 @@ class Store(app: Application) : AndroidViewModel(app) {
     val segment: StateFlow<Segment> = _segment
 
     private var poller: Job? = null
+    /** The push stream (LiveStream.kt): while it is connected the server says when the list or a chat changed, and the
+     *  4-second poll loads the list only every LIST_FALLBACK_MS and the open chat every CHAT_FALLBACK_MS. */
+    private val stream = LiveStream(viewModelScope)
+    /** When the last whole load (the list with the to-dos, issues and Bots) and the last load of the open chat ran. */
+    private var fullAt = 0L
+    private var chatPolledAt = 0L
+    /** List loads on their way: a change of the stream goes onto the list only while none is (LiveStream.takesChange). */
+    private var listLoads = 0
+    /** The loads the stream asks for (`pushRefresh`): one at a time, and once more after it when more came meanwhile. */
+    private var pushLoad: Job? = null
+    private var pushAgainList = false
+    private var pushAgainChat = false
     /** Decision stacks closed on this phone while `stack-close` is in flight: keyed by (taskId, stackId) to reason. */
     private var closedStacks = mapOf<Pair<String, String>, String>()
     private fun closedFor(taskId: String): Map<String, String> =
@@ -235,7 +278,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Counts the chat's local changes: a load that started before one must not bring its ETag back. */
     private var localGen = 0
     /** A change to the open chat the server does not have yet (a copy from the cache, a pick, a close, a new task's
-     *  first message): the next load asks without an ETag, so it brings the whole chat. */
+     *  first message): the next load asks without an ETag, so it brings the chat's end page again, not a 304. */
     private fun localEvents(list: List<ChatEvent>) {
         events.value = list
         chatEtag = null
@@ -410,8 +453,9 @@ class Store(app: Application) : AndroidViewModel(app) {
     ) {
         val groupBy get() = if (board) boardGrouping else listGrouping
     }
-    /** `why` and `projectId`: a new task that did not start (`waitingDrafts`), with its error and project. */
-    data class Shared(val text: String, val uris: List<Uri>, val why: String? = null, val projectId: String? = null)
+    /** `why`, `projectId`, `folder` and `place`: a new task that did not start (`waitingDrafts`), with its error, project,
+     *  folder and place, as the web's draft keeps them (web/newdraft.ts). */
+    data class Shared(val text: String, val uris: List<Uri>, val why: String? = null, val projectId: String? = null, val folder: String? = null, val place: String? = null)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
     data class BugAsk(val task: String?, val offer: String?, val at: Long = System.currentTimeMillis())
     /** `shot`: the JPEG taken before the sheet opened; `summary`: the offered report's error. */
@@ -723,6 +767,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             TextOutbox.reload(ctx)
             chatReadAt.clear()
             keptChats.clear()
+            // The agent texts streamed from the old server (or person).
+            AgentText.resetAll()
             vault.switched()
             // The node of another network stops when the next one starts (MeshNode.ensure); without one it stops here.
             if (stopMesh && old?.mesh != null && next?.mesh == null) viewModelScope.launch { MeshNode.stop() }
@@ -741,6 +787,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         resetList()
         listAt.value = if (next != null) cache.listAt() else null
         if (next != null) resumeList(next)
+        // The push stream reads the new server (and none for the demo or no server).
+        if (poller?.isActive == true) stream.restart(next) else stream.stop()
         resetHeadsUp()
         loaded.value = false
         if (next != null) {
@@ -751,7 +799,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** A project page or notification loaded this task separately. Keep it across list loads like an archive page. */
     private fun includeTask(t: TaskItem) {
-        tasks.value = TaskListMerge.some(tasks.value, listOf(t))
+        tasks.value = TaskListMerge.some(tasks.value, listOf(readMarks[t.id]?.applyTo(t) ?: t))
         if (t.status == "archived") archiveStarted = true
     }
 
@@ -765,7 +813,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         chatLoadGen++
         chatLoaded.value = false
         chatOlder.value = 0
-        chatWhole = null
+        resetPaging()
         chatLoadError.value = null
         chatLoggedError = null
         // A task this phone is still starting is not on the server yet: its "seen" would be a 404 (#1106); it is
@@ -773,6 +821,13 @@ class Store(app: Application) : AndroidViewModel(app) {
         id?.takeIf { it !in starting }?.let { i -> tasks.value.firstOrNull { it.id == i }?.let { markSeen(it, false) } }
         if (id != null && headsUp.value?.id == id) headsUp.value = null
         localEvents(id?.let { applyingStackLocal(it, cache.events(it)) }.orEmpty())
+        if (id != null) {
+            // The agent's text as it writes (the push stream's `?task=`, AgentText): an end that comes after the load
+            // with the message checks the chat's events at once.
+            val live = AgentText.of(id)
+            live.onEnd = { viewModelScope.launch { if (openTask.value == id) live.settle(events.value) } }
+            stream.watch(id, pairing.value)
+        }
         refresh()
     }
 
@@ -806,6 +861,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun saveEventsOffMain(p: Pairing, id: String, ev: List<ChatEvent>) {
+        // The open chat's own load keeps it: the prefetch need not ask for it again until the task changes.
+        tasks.value.firstOrNull { it.id == id }?.let { prefetchLoadedAt[id] = it.updatedAt }
         val last = savedEvents
         if (last != null && last.first == id && last.second == ev) return
         val seq = ++eventsSaveSeq
@@ -815,12 +872,156 @@ class Store(app: Application) : AndroidViewModel(app) {
         savedEvents = id to ev
     }
 
-    /** The part of the open chat before its loaded page (ChatPage), once the person wants it: scrolled to the top, Find. */
-    fun loadWholeChat() {
+    /** The chats loaded ahead (ChatPrefetch): `updatedAt` of each task when its chat was last loaded, when the prefetch
+     *  last asked for it and the ETag of what it got. Only on the main thread. */
+    private val prefetchLoadedAt = HashMap<String, Double>()
+    private val prefetchAskedAt = HashMap<String, Long>()
+    private val prefetchEtags = HashMap<String, String>()
+    private var prefetching: Job? = null
+    /** Counts the resets (another server, Disconnect): a run of the server before stops and writes nothing. */
+    private var prefetchRound = 0
+
+    private fun resetPrefetch() {
+        prefetchRound++
+        prefetching?.cancel(); prefetching = null
+        prefetchLoadedAt.clear(); prefetchAskedAt.clear(); prefetchEtags.clear()
+    }
+
+    /**
+     * Loads the chats of the newest tasks in the background after the list changed, one after the other, so opening
+     * them needs no wait (iPhone `ChatCache.prefetch`). Which ones: `ChatPrefetch.pick` (not a task at work, whose chat
+     * the open chat's poll loads, each chat at most every minute, only when its `updatedAt` changed since it was last
+     * loaded, at most 12 per run). Each with its ETag (a 304 downloads and decodes nothing) and only the chat's end
+     * (`ChatPage.SIZE`, as the open chat asks), decoded and encoded off the main thread; one run at a time. Not in the
+     * demo: it answers at once anyway, and reading a chat's events there plays that chat's moments (Demo.askToPay).
+     */
+    private fun prefetch(p: Pairing, list: List<TaskItem>) {
+        if (p.isDemo || prefetching?.isActive == true) return
+        val todo = ChatPrefetch.pick(list, prefetchLoadedAt, prefetchAskedAt, System.currentTimeMillis(), openTask.value)
+        if (todo.isEmpty()) return
+        val round = prefetchRound
+        val folded = wantFolded()
+        prefetching = viewModelScope.launch {
+            val api = Api(p)
+            for (t in todo) {
+                // A server switch or Disconnect ends it: nothing of the server before is written again.
+                if (round != prefetchRound || pairing.value != p) return@launch
+                if (t.id == openTask.value) continue
+                prefetchAskedAt[t.id] = System.currentTimeMillis()
+                // A chat the app does not have asks without an ETag.
+                val have = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.hasEvents(t.id) }
+                // Offline or refused: stop, the next list change tries again.
+                val got = runCatching { api.events(t.id, folded, prefetchEtags[t.id].takeIf { have }, ChatPage.SIZE) }.getOrNull() ?: return@launch
+                if (round != prefetchRound || pairing.value != p) return@launch
+                got.etag?.let { prefetchEtags[t.id] = it }
+                val ev = got.events
+                // The open chat writes its own copy.
+                if (ev != null && t.id != openTask.value) {
+                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { cache.encodeEvents(ev) }
+                    if (round != prefetchRound || pairing.value != p) return@launch
+                    if (t.id != openTask.value) cache.saveEventsText(t.id, text)
+                }
+                prefetchLoadedAt[t.id] = t.updatedAt
+            }
+        }
+    }
+
+    /** A polled end page of the open chat (`key`: "<id>|<folded>"): what the chat shows of the server's events. With
+     *  older pages loaded the page joins onto them (ChatPaging.join); when it cannot (a gap, a carried card finished)
+     *  the older pages go and the chat starts again from the page alone. */
+    private fun takePage(key: String, page: List<ChatEvent>, older: Int, from: String?): List<ChatEvent> {
+        // Another chat or fold mode: its pages start again (an older page still on its way is for the one before).
+        if (chatPagingKey != key) {
+            resetPaging()
+            chatPagingKey = key
+        }
+        val carriedBefore = chatCarried
+        lastPage = page
+        lastPageOlder = older
+        lastPageFrom = from
+        chatCarried = ChatPaging.carried(page, from).mapTo(HashSet()) { it.id }
+        val joined = if (chatEarlier) ChatPaging.join(chatServer, page, from, carriedBefore) else null
+        if (joined != null) chatServer = joined
+        else {
+            chatEarlier = false
+            chatServer = page
+            chatOlder.value = older
+            chatEarlierFrom = from
+        }
+        return chatServer
+    }
+
+    /** The open chat's next older page, as the person scrolls up to the top of what is loaded (ChatScreen): one page
+     *  (ChatPage.SIZE events before the oldest run loaded) goes in front. One at a time; the polls go on asking only
+     *  for the chat's end. */
+    fun loadEarlierChat() {
+        val p = pairing.value ?: return
         val id = openTask.value ?: return
-        if (chatOlder.value == 0 || chatWhole == id) return
-        chatWhole = id
-        refresh()
+        if (chatOlder.value == 0 || chatEarlierLoading) return
+        val before = chatEarlierFrom ?: return
+        val gen = chatLoadGen
+        val key = chatPagingKey ?: return
+        val folded = wantFolded()
+        chatEarlierLoading = true
+        viewModelScope.launch {
+            try {
+                val got = runCatching { Api(p).events(id, folded, etag = null, limit = ChatPage.SIZE, before = before) }.getOrNull()
+                val page = got?.events ?: return@launch
+                if (pairing.value != p || gen != chatLoadGen || openTask.value != id || chatPagingKey != key) return@launch
+                // The older pages went again meanwhile (a poll could not join), or the run moved past where this page
+                // was asked: it no longer fits in front of what is shown.
+                if (chatServer.none { it.id == before }) return@launch
+                // A server from before older pages answers its end page again (it ignores `before`): no older pages
+                // come from it (as on the iPhone).
+                if (page.any { it.id == before }) { chatOlder.value = 0; return@launch }
+                chatServer = ChatPaging.prepend(chatServer, before, page)
+                chatEarlier = true
+                chatOlder.value = got.older
+                chatEarlierFrom = got.from
+                events.value = applyingStackLocal(id, chatServer)
+            } finally {
+                if (gen == chatLoadGen && chatPagingKey == key) chatEarlierLoading = false
+            }
+        }
+    }
+
+    /** Find in chat: the whole open chat loads once (no `limit`), so every message can be found. The polls go on asking
+     *  only for the chat's end and join onto it. */
+    fun loadAllEarlierChat() {
+        val p = pairing.value ?: return
+        val id = openTask.value ?: return
+        if (chatOlder.value == 0 || chatEarlierLoading) return
+        val gen = chatLoadGen
+        val key = chatPagingKey ?: return
+        val folded = wantFolded()
+        chatEarlierLoading = true
+        viewModelScope.launch {
+            try {
+                val whole = runCatching { Api(p).events(id, folded, etag = null, limit = null).events }.getOrNull() ?: return@launch
+                if (pairing.value != p || gen != chatLoadGen || openTask.value != id || chatPagingKey != key) return@launch
+                chatServer = whole
+                chatEarlier = true
+                chatOlder.value = 0
+                chatEarlierFrom = null
+                // The next poll joins onto the whole chat as onto older pages: what the last page carried must still be carried.
+                chatCarried = ChatPaging.carried(lastPage, lastPageFrom).mapTo(HashSet()) { it.id }
+                events.value = applyingStackLocal(id, chatServer)
+            } finally {
+                if (gen == chatLoadGen && chatPagingKey == key) chatEarlierLoading = false
+            }
+        }
+    }
+
+    /** The person is back at the chat's end (ChatScreen, Find closed): the older pages go again, back to the last
+     *  polled page, so memory and the work at each change stay one page. */
+    fun dropEarlierChat() {
+        val id = openTask.value ?: return
+        if (!chatEarlier || chatEarlierLoading || chatPagingKey?.startsWith("$id|") != true) return
+        chatEarlier = false
+        chatServer = lastPage
+        chatOlder.value = lastPageOlder
+        chatEarlierFrom = lastPageFrom
+        events.value = applyingStackLocal(id, lastPage)
     }
 
     /** Try again after a chat's first load failed (#1417): clears the error so placeholders show while it loads. */
@@ -828,6 +1029,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (openTask.value == null) return
         chatLoadGen++
         chatEtag = null
+        resetPaging()
         chatLoadError.value = null
         chatLoggedError = null
         refresh()
@@ -838,6 +1040,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         // The demo answers /api/vault itself (its card payment asks for an approval).
         vault.start()
         if (poller?.isActive == true) return
+        openedAt = android.os.SystemClock.elapsedRealtime().takeIf { pairing.value?.isDemo == false }
         // Back in front: every saved server that is reachable gets the push registration again (Push dedupes).
         Push.register(ctx)
         reportedTimeZone = null
@@ -847,12 +1050,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         // refused as view only, until a list load that waited and failed says the server is really away.
         offline.value = false
         updating.value = true
+        // The push stream (on its own thread; its events come back here on the main thread).
+        stream.onList = { c -> viewModelScope.launch { streamList(c) } }
+        stream.onTask = { id -> viewModelScope.launch { if (id == null || id == openTask.value) pushRefresh(list = false, chat = true) } }
+        stream.listEtag = { listEtag.takeIf { listed != null } }
+        stream.start(pairing.value, front = true)
         poller = viewModelScope.launch {
             // The phone changed networks (MeshNode.changed): load the list and the open chat at once and a few times
             // more while the new path forms, so "offline" goes away within a second or two of the network.
             launch {
                 MeshNode.changed.collect {
                     backAt = System.currentTimeMillis()
+                    // The stream's connection may be on the old network: a new one at once.
+                    stream.restart(pairing.value)
                     for (wait in longArrayOf(300, 1_000, 1_500, 2_000, 3_000)) {
                         delay(wait)
                         refreshNow()
@@ -861,13 +1071,67 @@ class Store(app: Application) : AndroidViewModel(app) {
                 }
             }
             while (isActive) {
-                refreshNow()
+                // A stream that waited out a pause (an older server, replaced by another phone) starts again.
+                stream.start(pairing.value)
+                // While the stream is connected it says when the list or the chat changed: the poll only catches what
+                // it might have missed, and brings the to-dos, issues and Bots, which the stream's loads leave out.
+                val (list, chat) = LiveStream.pollPlan(stream.connected, System.currentTimeMillis(), fullAt, chatPolledAt)
+                if (list || chat) refreshNow(loadList = list, loadChat = chat, extras = list)
                 delay(4_000)
             }
         }
     }
 
-    fun stop() { poller?.cancel(); poller = null; vault.stop() }
+    fun stop() { poller?.cancel(); poller = null; stream.stop(); pushLoad?.cancel(); pushLoad = null; vault.stop(); openedAt = null }
+
+    /** A load the push stream asks for (only the list, or only the open chat; never the to-dos, issues and Bots): one at
+     *  a time, and one more after it when another came meanwhile, so the newest change always shows. */
+    private fun pushRefresh(list: Boolean, chat: Boolean) {
+        if (pushLoad?.isActive == true) {
+            pushAgainList = pushAgainList || list
+            pushAgainChat = pushAgainChat || chat
+            return
+        }
+        pushLoad = viewModelScope.launch {
+            var l = list
+            var c = chat
+            while (l || c) {
+                refreshNow(loadList = l, loadChat = c, extras = false)
+                l = pushAgainList; c = pushAgainChat
+                pushAgainList = false; pushAgainChat = false
+            }
+        }
+    }
+
+    /** The push stream's `tasks`: a change that starts from the list the app has goes onto it at once, without a
+     *  request (ListChange, server/mobilestream.ts). Anything else (no change inline, another list, a list load on its
+     *  way) loads the list as before. iPhone `Store.streamList`. */
+    private suspend fun streamList(c: ListChange?) {
+        val p = pairing.value ?: return
+        val have = listed
+        if (c == null || have == null || !LiveStream.takesChange(c, listEtag, listLoads > 0)) { pushRefresh(list = true, chat = false); return }
+        val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { TaskListMerge.applying(c.delta, have) }
+        // A load or another change came meanwhile: this one no longer starts from the list the app has.
+        if (pairing.value != p || listed !== have || listLoads > 0) { pushRefresh(list = true, chat = false); return }
+        val at = System.currentTimeMillis()
+        takeList(p, got, c.etag, at)
+        error.value = null; readError = null
+        offline.value = false
+        listAt.value = at
+        listCame()
+        loaded.value = true
+    }
+
+    /** When the app last came to the front, until the first current list after it ([listCame]); null: none waits. */
+    @Volatile private var openedAt: Long? = null
+
+    /** A list load came through: the first one after an opening is how long the opening took to show a current list
+     *  (PerfOpen, the bug report's Performance lines). */
+    private fun listCame() {
+        val at = openedAt ?: return
+        openedAt = null
+        PerfStore.record(listMs = android.os.SystemClock.elapsedRealtime() - at)
+    }
 
     fun refresh() { viewModelScope.launch { refreshNow() } }
 
@@ -895,7 +1159,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         reportedTimeZone = report
         timeZoneReport = viewModelScope.launch {
             val failure = runCatching { api.setTimeZone(id) }.exceptionOrNull()
-            // Older servers do not have the route. Retry only other errors.
+            // Older servers do not have the route (404). Retry only other errors. Remove after 2027-06-30 (iOS Store.swift too).
             if (failure != null && (failure as? ApiException)?.code != 404 && reportedTimeZone == report) reportedTimeZone = null
         }
     }
@@ -923,44 +1187,63 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun refreshNow() {
+    /** The list as the server sent it, with the ETag that names it (a 200 of a list load, or a change of the push stream). */
+    private suspend fun takeList(p: Pairing, got: List<TaskItem>, etag: String?, answeredAt: Long) {
+        // The ETag and the list it names, together and only from a 200: a 304 that comes after a newer answer
+        // (loads overlap here) must not pair an old ETag with the newer list, or a later delta misses a task.
+        listEtag = etag
+        listed = got
+        // Once the server lists a task this phone started, it is no longer starting.
+        got.forEach { starting.remove(it.id) }
+        // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
+        val list = TaskListMerge.loaded(if (archiveStarted) tasks.value.filter { it.id !in starting } else emptyList(), got)
+        tasks.value = ReadMark.onTop(withStarting(list), readMarks, answeredAt)
+        val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
+        headsUpKeys = hu.keys
+        headsUp.value = hu.show
+        prefetch(p, got)
+        // The ETag goes with the saved list only when that list is exactly the server's (no archive pages in it).
+        saveTasksOffMain(p, list, etag.takeIf { !archiveStarted && !p.isDemo })
+    }
+
+    /** One load: the list (`loadList`), the open chat (`loadChat`) and the to-dos, issues, Bots, projects and the rest
+     *  (`extras`). The poll loads all of it, while the push stream is connected less often (LiveStream.pollPlan); the
+     *  stream's own loads only the list or only the chat (`pushRefresh`). */
+    private suspend fun refreshNow(loadList: Boolean = true, loadChat: Boolean = true, extras: Boolean = true) {
         val p = pairing.value ?: return
         val gen = chatLoadGen
         val api = Api(p)
         try {
             loadViewer(p, api)
-            val (got, etag) = api.tasks(listEtag, since = listed)
             // When Dreamshift answered (not when this read started: it waits up to its budget for the connection).
-            val answeredAt = System.currentTimeMillis()
-            // Another server became current meanwhile: this answer is not for it.
-            if (pairing.value != p) return
-            reportTimeZone(p, api)
-            if (got != null) {
-                // The ETag and the list it names, together and only from a 200: a 304 that comes after a newer answer
-                // (loads overlap here) must not pair an old ETag with the newer list, or a later delta misses a task.
-                listEtag = etag
-                listed = got
-                // Once the server lists a task this phone started, it is no longer starting.
-                got.forEach { starting.remove(it.id) }
-                // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
-                val list = TaskListMerge.loaded(if (archiveStarted) tasks.value.filter { it.id !in starting } else emptyList(), got)
-                tasks.value = withStarting(list)
-                val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
-                headsUpKeys = hu.keys
-                headsUp.value = hu.show
-                // The ETag goes with the saved list only when that list is exactly the server's (no archive pages in it).
-                saveTasksOffMain(p, list, etag.takeIf { !archiveStarted && !p.isDemo })
-            } else if (!p.isDemo && System.currentTimeMillis() - touchedAt > 30_000) {
-                // A 304: the saved list is still current. Marked at most every 30 s (each mark touches the file).
-                cache.touchList()
-                touchedAt = System.currentTimeMillis()
+            var answeredAt = System.currentTimeMillis()
+            if (loadList) {
+                listLoads++
+                val (got, etag) = try { api.tasks(listEtag, since = listed) } finally { listLoads-- }
+                answeredAt = System.currentTimeMillis()
+                // Another server became current meanwhile: this answer is not for it.
+                if (pairing.value != p) return
+                reportTimeZone(p, api)
+                if (got != null) {
+                    takeList(p, got, etag, answeredAt)
+                } else {
+                    // A 304 brings no list, but a read mark that ran out leaves the list on screen all the same.
+                    unmark(readMarks.filterValues { answeredAt - it.at >= ReadMark.KEEP_MS }.keys)
+                    // The saved list is still current. Marked at most every 30 s (each mark touches the file).
+                    if (!p.isDemo && System.currentTimeMillis() - touchedAt > 30_000) {
+                        cache.touchList()
+                        touchedAt = System.currentTimeMillis()
+                    }
+                }
+                listAt.value = System.currentTimeMillis()
+                listCame()
+                loaded.value = true
             }
-            listAt.value = System.currentTimeMillis()
-            loaded.value = true
             val list = tasks.value
             // The open chat's news is seen: mark it read with every load, not only when it opened (#1106).
-            openTask.value?.let { id -> list.firstOrNull { it.id == id }?.takeIf { Unread.seeOpen(it, viewer.person ?: "", id in starting) }?.let { markSeen(it, false) } }
-            openTask.value?.takeIf { NewTaskRules.canRead(it, starting.keys) }?.let { id ->
+            if (loadChat) openTask.value?.let { id -> list.firstOrNull { it.id == id }?.takeIf { Unread.seeOpen(it, viewer.person ?: "", id in starting) }?.let { markSeen(it, false) } }
+            if (loadChat) chatPolledAt = System.currentTimeMillis()
+            if (loadChat) openTask.value?.takeIf { NewTaskRules.canRead(it, starting.keys) }?.let { id ->
                 // A notification can outlive the task's place on the active list. Ask for that one task
                 // before loading its chat, so an archived task still has a title and working controls.
                 if (list.none { it.id == id }) {
@@ -979,14 +1262,14 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // A task this phone just started may not be on the server yet: its 404 waits for the next poll (#1106).
                 val wantFolded = wantFolded()
                 // The ETag only once the chat shows the server's events in this fold mode (a cached copy has none).
-                val whole = chatWhole == id
-                val etagKey = "$id|$wantFolded|$whole"
+                val etagKey = "$id|$wantFolded"
                 val sentEtag = chatEtag?.takeIf { it.first == etagKey && chatLoaded.value }?.second
                 val startedLocal = localGen
                 val chatAt = System.currentTimeMillis()
-                val got = try { api.events(id, wantFolded, sentEtag, if (whole) null else ChatPage.SIZE) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
+                // Always only the chat's end, also with older pages loaded: a changed page joins onto them (takePage).
+                val got = try { api.events(id, wantFolded, sentEtag, ChatPage.SIZE) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
                 // 304: the chat did not change; nothing to decode or set (chatLoaded is already true with an ETag).
-                val ev = got?.first
+                val ev = got?.events
                 if (got != null && pairing.value == p) {
                     // Kept messages whose copy the chat shows leave the outbox, before they could go again (resendKept).
                     (ev ?: events.value.takeIf { gen == chatLoadGen && openTask.value == id && chatLoaded.value })?.let { TextOutbox.settle(id, it); chatReadAt[id] = chatAt }
@@ -1001,15 +1284,17 @@ class Store(app: Application) : AndroidViewModel(app) {
                                 pendingPicks = if (pruned.isEmpty()) pendingPicks - key else pendingPicks + (key to pruned)
                             }
                         }
-                        events.value = applyingStackLocal(id, ev)
-                        chatOlder.value = got?.third ?: 0
-                        chatEtag = got?.second?.takeIf { startedLocal == localGen }?.let { etagKey to it }
+                        events.value = applyingStackLocal(id, takePage(etagKey, ev, got?.older ?: 0, got?.from))
+                        chatEtag = got?.etag?.takeIf { startedLocal == localGen }?.let { etagKey to it }
                         chatLoaded.value = true
                         chatLoadError.value = null
                         chatLoggedError = null
                         saveEventsOffMain(p, id, ev)
                     }
                 }
+                // The agent's text on its way goes once the chat shows its message (or this load began after its end);
+                // in the same pass as the events, so the message takes the bubble's place without a flash.
+                if (got != null && pairing.value == p && gen == chatLoadGen && openTask.value == id) AgentText.of(id).settle(events.value, chatAt)
             }
             // The reads worked: an error line an earlier read left goes (it stayed until the app restarted, #1106).
             error.value = NewTaskRules.afterGoodRead(error.value, readError)
@@ -1022,6 +1307,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             offline.value = false
             resendKept(p, api, wantFolded())
+            if (!extras) return
             if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
             // The Issues tab: checked once, then read with every poll while it is open.
             if (!issuesChecked || tab.value == Tab.ISSUES) readIssues(api)
@@ -1045,6 +1331,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 botsAt = now
                 runCatching { bots.value = api.bots() }
             }
+            if (loadList && pairing.value == p) fullAt = System.currentTimeMillis()
         } catch (e: ApiException) {
             if (e.removed || pairing.value != p) return
             // Code 0: no answer at all (Api.sendRaw); else the Dreamshift answered with an error.
@@ -1059,7 +1346,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             loaded.value = true
             failChatLoad(gen, e)
         } finally {
-            updating.value = false
+            // Only a list load ends "updating" (a chat-only load of the stream may come first).
+            if (loadList) updating.value = false
         }
     }
 
@@ -1220,7 +1508,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             .distinct().filter { (chatReadAt[it] ?: -1L) < backAt }
         for (taskId in unread) {
             val at = System.currentTimeMillis()
-            val ev = try { api.events(taskId, folded, etag = null).first } catch (e: Exception) {
+            val ev = try { api.events(taskId, folded, etag = null).events } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 // The task is gone: no copy can come, so its messages go once and come back refused (TextOutbox.chatGone).
                 // A voice message of a new task still on its way is not gone (its task is not there yet).
@@ -1260,8 +1548,17 @@ class Store(app: Application) : AndroidViewModel(app) {
         return UploadRetry.run(name) { api.upload(bytes, name) }.path
     }
 
-    /** Dictation: the recording as text for the reply box. */
-    fun dictate(wav: ByteArray, done: (String) -> Unit) {
+    /** Dictation: the recording as text for a card's field, "" when it could not be written down (the error line says why). */
+    fun dictate(wav: ByteArray, done: (String) -> Unit) = transcribe(wav, null, done)
+
+    /** Dictation into a box (a task's reply box, or RecordOwner.NEW_TASK): a recording whose text could not be written
+     *  down stays in `failedDictations` with Try again (#3122). */
+    fun dictateInto(box: String, wav: ByteArray, done: (String) -> Unit) = transcribe(wav, box, done)
+
+    /** Dictations whose text could not be written down, per box: the error above the box has Try again and ×. */
+    val failedDictations = FailedDictations()
+
+    private fun transcribe(wav: ByteArray, box: String?, done: (String) -> Unit) {
         val p = pairing.value ?: return
         viewModelScope.launch {
             try {
@@ -1269,7 +1566,12 @@ class Store(app: Application) : AndroidViewModel(app) {
                 val raw = api.dictate(wav)
                 // Then Dreamshift's AI clean-up, like the iPhone's Dictation.swift; the raw text wins when it fails.
                 done(if (raw.isBlank()) raw else runCatching { api.cleanup(raw) }.getOrNull()?.ifBlank { null } ?: raw)
-            } catch (e: Exception) { error.value = e.message }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (box == null) error.value = e.message
+                else failedDictations.fail(box, e.message?.ifBlank { null } ?: tr("The transcription failed."), wav)
+                done("")
+            }
         }
     }
 
@@ -1474,7 +1776,10 @@ class Store(app: Application) : AndroidViewModel(app) {
         toast.value = Toast(tr("Saved"), undo = { todoCall { it.editTodoGroup(g.id, g.name, g.color) } })
     }
 
-    fun deleteTodoGroup(id: String) = todoCall { it.deleteTodoGroup(id) }
+    fun deleteTodoGroup(g: dev.taskdesk.mobile.api.TodoGroup) = todoCall { api ->
+        api.deleteTodoGroup(g.id)
+        toast.value = Toast(tr("Removed the group “{name}”", "name" to g.name), undo = { todoCall { it.restoreIssueGroup(g.id) } })
+    }
 
     /** The to-do being handed to an agent right now (its row's key or its issue's id; one at a time). */
     val handingTodo = MutableStateFlow<String?>(null)
@@ -1487,7 +1792,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             e.taskId != null && e.index != null -> mapOf("task" to e.taskId, "index" to e.index)
             else -> return
         }
-        handTodo(e.key, todo, note)
+        handTodo(e.key, todo, note, e.text)
     }
 
     /** "Let an agent do it" for a to-do of the To-dos tab (an issue): the to-do stays the person's, a new task does it. */
@@ -1498,10 +1803,10 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (all != null && IssueRules.blockState(i, IssueRules.byId(all)) == IssueRules.BlockState.WAITING) {
             return editIssue(i, mapOf("agentWhenReady" to (i.agentWhenReady != true)))
         }
-        handTodo(i.id, mapOf("id" to i.id), note)
+        handTodo(i.id, mapOf("id" to i.id), note, i.text)
     }
 
-    private fun handTodo(key: String, todo: Map<String, Any?>, note: String?) {
+    private fun handTodo(key: String, todo: Map<String, Any?>, note: String?, text: String) {
         val p = pairing.value ?: return
         if (offline.value || handingTodo.value != null) return
         handingTodo.value = key
@@ -1513,6 +1818,9 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (issues.value != null) readIssues(api)
                 setTab(Tab.TASKS)
                 open(t.id)
+                newChatMade(tr("Handed “{text}” to an agent", "text" to NewChatUndo.clip(text, 40)), t.id) {
+                    viewModelScope.launch { runCatching { todos.value = api.todos() }; if (issues.value != null) readIssues(api) }
+                }
             } catch (ex: Exception) {
                 toast.value = Toast(ex.message ?: tr("The agent did not start"))
             } finally {
@@ -1659,18 +1967,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A new to-do (the + button). */
-    fun addIssue(body: Map<String, Any?>) {
-        val p = pairing.value ?: return
-        if (offline.value) return
+    /** A new to-do (the + button); `done` gets null once it is added, else why not (the new to-do page shows it and stays open). */
+    fun addIssue(body: Map<String, Any?>, done: (String?) -> Unit) {
+        val p = pairing.value ?: return done(tr("Not added"))
+        if (offline.value) return done(tr("Not added"))
         viewModelScope.launch {
             val api = Api(p)
             try {
                 val i = api.addIssue(body)
+                done(null)
                 readIssues(api)
                 issueUndo(api, if (body["tidy"] == true) tr("{key} added: an agent files and labels it", "key" to i.key) else tr("{key} added", "key" to i.key)) { api.deleteIssue(i.id) }
             } catch (e: Exception) {
-                toast.value = Toast(e.message ?: tr("Not added"))
+                done(e.message ?: tr("Not added"))
             }
         }
     }
@@ -1748,6 +2057,48 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         runCatching { bots.value = Api(p).bots(); botsAt = System.currentTimeMillis() }
     }
+
+    /** A chat just made (New chat, a fork, a hired Bot, a to-do handed to an agent, Fix it, a connector's agent chat):
+     *  the toast says so, with Undo (NewChatUndo.kt, the web's undoNewChat). `back`: what Undo gives back once the chat
+     *  is gone (New chat's text, the chat a fork came from). */
+    fun newChatMade(what: String, id: String, back: () -> Unit = {}) {
+        toast.value = Toast(what, undo = { undoNewChat(what, id, back) })
+    }
+
+    /** Deletes the chat while it has no work in it yet (NewChatUndo.wentOn on the service's copy); else keeps it and
+     *  says why. */
+    fun undoNewChat(what: String, id: String, back: () -> Unit = {}) {
+        val p = pairing.value ?: return
+        viewModelScope.launch {
+            val api = Api(p)
+            val why = try {
+                if (NewChatUndo.wentOn(api.events(id))) tr("The chat has work in it now. Delete it from its menu.")
+                else {
+                    runCatching { api.action(id, "stop") }
+                    api.action(id, "delete")
+                    null
+                }
+            } catch (e: ApiException) {
+                if (e.code == 404) tr("The chat is gone already.") else e.message.orEmpty()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.message.orEmpty()
+            }
+            if (p != pairing.value) return@launch
+            if (why != null) { toast.value = Toast(tr("Can't undo: {what}. {why}", "what" to what, "why" to why)); return@launch }
+            tasks.value = tasks.value.filter { it.id != id }
+            Drafts.set(getApplication(), id, "")
+            Drafts.setQuote(getApplication(), id, null)
+            if (openTask.value == id) open(null)
+            back()
+            refreshNow()
+        }
+    }
+
+    /** New chat opens again (MainActivity): Undo of a new chat gave its text back (`waitingDrafts`). A one-time event,
+     *  taken once: an activity made again (dark mode, another language) does not open New chat a second time. */
+    val newChatAgain = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
     private fun decided(id: String, text: String, undo: (() -> Unit)? = null, leave: Boolean = false) {
         val next = nextNeedsYou(id)
@@ -2057,7 +2408,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The body for preview and Send; the screenshot is uploaded once. */
     private suspend fun bugBody(api: Api, sheet: BugSheet, form: BugReports.Form): Map<String, Any?> {
         if (form.screenshot && sheet.shot != null && shotPath == null) shotPath = api.upload(sheet.shot, "screenshot.jpg").path
-        return BugReports.body(form, clientInfo(), ErrorLog.lines(), sheet.task, if (sheet.shot != null) shotPath else null, sheet.offer)
+        return BugReports.body(form, clientInfo(), ErrorLog.lines(), sheet.task, if (sheet.shot != null) shotPath else null, sheet.offer, PerfStore.lines())
     }
 
     /** "See what is sent": the report exactly as it would leave, pretty JSON. */
@@ -2124,7 +2475,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val api = Api(p)
-                val next = api.bugToGithub(BugReports.githubBody(form, clientInfo(), ErrorLog.lines(), sheet.task, sheet.offer))
+                val next = api.bugToGithub(BugReports.githubBody(form, clientInfo(), ErrorLog.lines(), sheet.task, sheet.offer, PerfStore.lines()))
                 closeBugReport()
                 toast.value = Toast(BugReports.GITHUB_TOAST)
                 if (next != null) openNew(next)
@@ -2204,6 +2555,15 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             created?.let { includeTask(it) }
             if (openTask.value == id) open(chat.newTaskId)
+            // Undo of a fork (the web's Z): the fork goes and the chat it came from opens again.
+            if (eventId != null) {
+                val from = tasks.value.firstOrNull { it.id == id }?.title
+                newChatMade(tr("Forked {title}", "title" to NewChatUndo.quote(from)), chat.newTaskId) { if (openTask.value == null) open(id) }
+            } else {
+                // Undo of a side chat (the web's Z): it is archived and the chat it came from opens again.
+                val side = chat.newTaskId
+                toast.value = Toast(tr("Opened a side chat"), undo = { action(side, "archive") { if (openTask.value == side) open(id) } })
+            }
         }
     }
 
@@ -2222,7 +2582,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun archiveSide(side: TaskItem) {
         action(side.id, "archive") {
             if (openTask.value == side.id) open(side.sideOf)
-            toast.value = Toast(tr("Archived"), undo = { action(side.id, "unarchive") })
+            toast.value = Toast(tr("Archived"), undo = { undoArchive(side) })
         }
     }
 
@@ -2230,7 +2590,21 @@ class Store(app: Application) : AndroidViewModel(app) {
         tasks.value.find { it.id == id && it.sideOf != null }?.let { return archiveSide(it) }
         val t = tasks.value.firstOrNull { it.id == id }
         val note = if (t?.isStandingBot == true) tr("Back in Bots") else if (t?.hasWorkflow == true) tr("Back in Scheduled") else tr("Archived")
-        action(id, "archive") { decided(id, note, undo = { action(id, "unarchive") }, leave = true) }
+        action(id, "archive") { decided(id, note, undo = t?.let { { undoArchive(it) } }, leave = true) }
+    }
+
+    /** Undo of Archive (and of Back to Bots): `t` is the chat from before it. The service's `restore` puts back its
+     *  state, its reminder with the follow-up, and a turn that was running goes on, the same call as the web's Undo. */
+    private fun undoArchive(t: TaskItem) {
+        // Working between turns: the archive's stop ended that, so it comes back Stopped, with Resume, as on the web.
+        val stopped = t.status == "working" && !t.busy
+        action(t.id, "restore", mapOf(
+            "status" to (if (stopped) "input" else t.status),
+            "pending" to (if (stopped) "stopped" else t.pending),
+            "remindAt" to t.remindAt,
+            "remindThen" to t.remindThen?.let { mapOf("reply" to it.reply, "askId" to it.askId) },
+            "resume" to t.busy,
+        ))
     }
 
     fun unarchive(id: String) = action(id, "unarchive") { toast.value = Toast(tr("Back in Active")) }
@@ -2288,7 +2662,7 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  that did not start comes back into it. */
     fun loadNewTask(project: String? = null) {
         val p = pairing.value ?: return
-        if (shared.value == null) NewTaskRules.take(waitingDrafts.value, project) { it.projectId }?.let { (d, rest) -> waitingDrafts.value = rest; shared.value = d }
+        if (shared.value == null) NewTaskRules.take(waitingDrafts.value, project) { it.projectId }?.let { (d, rest) -> waitingDrafts.value = rest; shared.value = d; took = d }
         loadModels()
         newTaskLoading.value = true
         viewModelScope.launch {
@@ -2304,6 +2678,20 @@ class Store(app: Application) : AndroidViewModel(app) {
     val notStarted = MutableStateFlow<NotStarted?>(null)
     /** New tasks that did not start: each New task that opens empty takes the first back (`loadNewTask`). */
     val waitingDrafts = MutableStateFlow<List<Shared>>(emptyList())
+    /** The waiting draft the open New task took (`loadNewTask`): it waits again when New task closes without Start. */
+    private var took: Shared? = null
+
+    /** The place of the last chat started here (NewTaskRules.place's `last`). */
+    fun lastPlace(): String? = prefs.getString(LAST_PLACE, null)
+    /** New task closed without Start (Back): the waiting draft it took waits again, first in the list, with the text and
+     *  files the box holds now (iPhone WaitingDraft.back, #3123). A cleared box drops it. The same text keeps its task id
+     *  through `keptIds` (#984). The folder and computer picked then stay with it. */
+    fun closeNewTask(text: String, files: List<Uri>, folder: String?, place: String?) {
+        val t = took
+        if (t != null && shared.value === t) NewTaskRules.back(t, text, files, folder, place)?.let { waitingDrafts.value = listOf(it) + waitingDrafts.value }
+        took = null
+        shared.value = null
+    }
     /** Tasks shown before Dreamshift has them (New task opens at once): they stay in the list until it answers. */
     private val starting = mutableMapOf<String, TaskItem>()
     /** When this phone started each of its new tasks (ms): a 404 for one of them is "not there yet" for a while
@@ -2401,9 +2789,11 @@ class Store(app: Application) : AndroidViewModel(app) {
         system.value = null; systemAt = 0
         systemHiddenDay.value = prefs.getString(sysHideKey(pairing.value), "") ?: ""
         chatLoadGen++; chatLoaded.value = false; chatLoadError.value = null; chatLoggedError = null
-        starting.clear(); startedAt.clear(); keptIds.clear()
+        starting.clear(); startedAt.clear(); keptIds.clear(); readMarks.clear()
         listEtag = null
         listed = null
+        fullAt = 0L; chatPolledAt = 0L
+        resetPrefetch()
         archiveCursor = null
         archiveStarted = false
         archiveMore.value = true
@@ -2432,7 +2822,11 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         if ((prompt.isBlank() && voice == null && files.isEmpty()) || (cwd.isBlank() && !incognito)) return
         val project = projectId?.takeIf { !incognito }
-        if (voice != null) { newVoiceTask(prompt, cwd, place, provider, model, files, voice, project, done); return }
+        // The next New chat opens on this place (web `last-place`); incognito leaves no trace.
+        if (!incognito && !place.isNullOrBlank()) prefs.edit().putString(LAST_PLACE, place).apply()
+        // Started: a start that fails adds its own draft to `waitingDrafts`, the one New task took does not come back.
+        took = null
+        if (voice != null) { newVoiceTask(prompt, files, voice, VoiceOutbox.NewTask(cwd, place, provider, model, project, incognito, traits), done); return }
         val text = prompt.trim()
         // The same text as a task that did not start keeps its id (and so its Idempotency-Key): if that one did start
         // and only its answer was lost, the server answers with it instead of starting a second task (#984).
@@ -2450,8 +2844,14 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val api = Api(p)
                 val paths = files.map { upload(api, it) }
-                api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito, traits = traits, projectId = project, repeatCron = if (incognito) null else repeatCron, tz = if (incognito || repeatCron.isNullOrBlank()) null else tz)
+                val made = api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito, traits = traits, projectId = project, repeatCron = if (incognito) null else repeatCron, tz = if (incognito || repeatCron.isNullOrBlank()) null else tz)
                 starting.remove(id)
+                // Undo (the web's Z): the chat goes, its text and files come back into New chat.
+                newChatMade(tr("Started the new chat {title}", "title" to NewChatUndo.quote(made.title.ifBlank { text })), id) {
+                    if (text.isEmpty() && files.isEmpty()) return@newChatMade
+                    waitingDrafts.value = listOf(Shared(prompt, files, null, project)) + waitingDrafts.value
+                    newChatAgain.trySend(Unit)
+                }
                 refreshNow()
             } catch (e: Exception) {
                 // The answer may be what got lost: when the server knows the id, the task did start.
@@ -2461,7 +2861,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (openTask.value == id) open(null)
                 if (files.isEmpty()) keptIds[text] = id
                 val why = tr("The chat did not start: {error}", "error" to (e.message ?: tr("no answer.")))
-                waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project)
+                waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project, cwd.takeIf { !incognito }, place.takeIf { !incognito })
                 notStarted.value = NotStarted(why)
             }
         }
@@ -2506,7 +2906,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             hidden.value = hidden.value - id
             if (!ok) return@launch
             when (name) {
-                "archive" -> toast.value = Toast(if (t.isStandingBot) tr("Back in Bots") else if (t.hasWorkflow) tr("Back in Scheduled") else tr("Archived"), undo = { action(id, "unarchive") })
+                "archive" -> toast.value = Toast(if (t.isStandingBot) tr("Back in Bots") else if (t.hasWorkflow) tr("Back in Scheduled") else tr("Archived"), undo = { undoArchive(t) })
                 "remind" -> toast.value = Toast(tr("Reminder set · back {when}", "when" to RemindTimes.text(until)), undo = { action(id, "unremind") })
             }
         }
@@ -2539,8 +2939,16 @@ class Store(app: Application) : AndroidViewModel(app) {
         act(t.id, "pin", mapOf("on" to on)) { ok -> if (ok) toast.value = Toast(if (on) tr("Pinned") else tr("Unpinned")) else refresh() }
     }
 
-    /** The news time each task was last marked read for (markSeen). */
-    private val seenSent = java.util.concurrent.ConcurrentHashMap<String, Double>()
+    /** Read marks on top of the server's list until it shows them, or for 15 s (ReadMark, markSeen). */
+    private val readMarks = java.util.concurrent.ConcurrentHashMap<String, ReadMark>()
+
+    /** Marks that went: their tasks show the server's copy again (from the list the Store last got). */
+    private fun unmark(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        readMarks.keys.removeAll(ids)
+        val server = listed?.associateBy { it.id } ?: return
+        tasks.value = tasks.value.map { t -> if (t.id in ids) server[t.id] ?: t else t }
+    }
 
     /** Mark a task read (looked at) or unread for me (POST /api/tasks/<id>/seen {unread}); the title turns bold or plain at once. */
     /** A card's tickbox (Report to Dreamshift on a blocked-site card): the person's own tap, sent at once. */
@@ -2551,14 +2959,15 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun markSeen(t: TaskItem, unread: Boolean) {
         val who = viewer.person ?: ""
         if (Unread.isUnread(t, who) == unread) return
-        // The open chat is marked read with every list load: once per news time, so a server that does not keep the mark
-        // (an older one, the demo before) cannot start a loop of list load, mark read, list load.
-        val news = (t.viewAt ?: t.updatedAt)
-        if (!unread && seenSent[t.id] == news) return
-        if (unread) seenSent.remove(t.id) else seenSent[t.id] = news
-        val seen = (t.seen ?: emptyMap()) + (who to if (unread) -1.0 else System.currentTimeMillis().toDouble())
-        tasks.value = tasks.value.map { if (it.id == t.id) it.copy(seen = seen) else it }
-        act(t.id, "seen", mapOf("unread" to unread)) { ok -> if (!ok) { seenSent.remove(t.id); refresh() } }
+        // The mark stays on the row until the server's list shows it (ReadMark): a list load in between does not turn the
+        // row bold again, and the open chat (marked read with every list load) is not marked again while it holds, so a
+        // server that does not keep the mark (an older one) gets it at most once per hold, not in a loop.
+        val mark = ReadMark.of(t, who, unread, System.currentTimeMillis())
+        readMarks[t.id] = mark
+        tasks.value = tasks.value.map { if (it.id == t.id) mark.applyTo(it) else it }
+        // A failed call takes the mark back to the server's copy (no list load here: the open chat would be marked again
+        // at once; the next poll does that).
+        act(t.id, "seen", mapOf("unread" to unread)) { ok -> if (!ok && readMarks[t.id] == mark) unmark(setOf(t.id)) }
     }
 
     /** One call of the chat (compact, place, send-now, cancel-queued, unremind, …); `done` says whether it went through. */
@@ -2584,7 +2993,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         projectsAt = 0
     }
 
-    private fun newVoiceTask(prompt: String, cwd: String, place: String?, provider: String?, model: String?, files: List<Uri>, voice: ByteArray, projectId: String?, done: () -> Unit) {
+    private fun newVoiceTask(prompt: String, files: List<Uri>, voice: ByteArray, newTask: VoiceOutbox.NewTask, done: () -> Unit) {
         val p = pairing.value ?: return
         val id = "%08x".format(kotlin.random.Random.nextInt())
         startedAt[id] = System.currentTimeMillis()
@@ -2593,15 +3002,16 @@ class Store(app: Application) : AndroidViewModel(app) {
             val paths = try { val api = Api(p); files.map { upload(api, it) } } catch (e: Exception) {
                 error.value = e.message; sending.value = false; return@launch
             }
-            VoiceOutbox.send(ctx, id, voice, Attachments.compose(prompt, paths), null, VoiceOutbox.NewTask(cwd, place, provider, model, projectId)) { err ->
+            VoiceOutbox.send(ctx, id, voice, Attachments.compose(prompt, paths), null, newTask) { err ->
                 sending.value = false
-                if (err == null) { inProject(id, projectId); shared.value = null; done(); openNew(id) }
+                if (err == null) { inProject(id, newTask.projectId); shared.value = null; done(); openNew(id) }
                 else error.value = tr("The chat did not start: {error} Your recording is kept in New chat.", "error" to err)
             }
         }
     }
 
     companion object {
+        private const val LAST_PLACE = "lastPlace"
         /** The phone listener's limit for one upload (server/mobile.ts UPLOAD_LIMIT). */
         const val MAX_UPLOAD = 50 * 1024 * 1024
         private val PRETTY = kotlinx.serialization.json.Json { prettyPrint = true }

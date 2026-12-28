@@ -34,12 +34,7 @@ export function notifyNew(input: Task[], open?: (id: string) => void): Task[] {
   if (!fresh.length || canNotify() !== 'on' || !document.hidden) return fresh;
   const t = fresh[0];
   const more = fresh.length > 1 ? tr(' (+{n} more)', { n: fresh.length - 1 }) : '';
-  const n = new Notification(`${t.title}${more}`, { body: tr('Needs you: {why}', { why: tr(WHY[t.pending ?? ''] ?? 'needs you') }), tag: `taskdesk-${t.id}` });
-  n.onclick = () => {
-    window.focus();
-    open?.(t.id);
-    n.close();
-  };
+  showChat(`${t.title}${more}`, { body: tr('Needs you: {why}', { why: tr(WHY[t.pending ?? ''] ?? 'needs you') }), tag: `taskdesk-${t.id}` }, t.id, open);
   return fresh;
 }
 
@@ -48,11 +43,16 @@ export function notifyNew(input: Task[], open?: (id: string) => void): Task[] {
  *  that task (`open`). */
 export function notifyTeammate(text: string, taskId: string, open?: (id: string) => void): boolean {
   if (canNotify() !== 'on' || !document.hidden) return false;
-  const n = new Notification(text, { tag: `taskdesk-mate-${taskId}` });
+  showChat(text, { tag: `taskdesk-mate-${taskId}` }, taskId, open);
+  return true;
+}
+
+/** A system notification about a chat: a click brings the tab forward and opens it (`open`). */
+export function showChat(title: string, opts: NotificationOptions, taskId: string, open?: (id: string) => void) {
+  const n = new Notification(title, opts);
   n.onclick = () => {
     window.focus();
     open?.(taskId);
     n.close();
   };
-  return true;
 }

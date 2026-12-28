@@ -9,8 +9,9 @@ package dev.taskdesk.mobile
 object CardParts {
     data class LinkLine(val url: String, val label: String)
 
-    private const val URL = "https?://(?:[^\\s<>`()\\[\\]]|\\([^\\s<>`()\\[\\]]*\\)){1,1999}(?:\\([^\\s<>`()\\[\\]]*\\)|[^\\s<>`()\\[\\].,;:!?'\"])"
-    private val BARE = Regex("^($URL)$")
+    // A bare link ends where every link finder ends it (UrlFind, web/urlfind.ts): only a link when nothing is cut off.
+    private val URL_IN = UrlFind.char("""<>`()\[\]""")
+    private val BARE = Regex("""^(https?://(?:$URL_IN|\($URL_IN*\)){1,2000})$""")
     private val ANGLE = Regex("^<(https?://[^\\s<>`]{1,2000})>$")
     private val MDLINK = Regex("^\\[([^\\]\\n`]{1,160})\\]\\((https?://(?:[^\\s<>`()]|\\([^\\s<>`()]*\\)){1,2000})\\)$")
     private val ALERT = Regex("^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\][ \\t]*(?:\\n|$)", RegexOption.IGNORE_CASE)
@@ -18,7 +19,8 @@ object CardParts {
     /** The link row of one line's markdown (only one link, nothing else), or null. */
     fun linkLine(src: String): LinkLine? {
         val s = src.trim()
-        (BARE.find(s) ?: ANGLE.find(s))?.let { return LinkLine(it.groupValues[1], "") }
+        BARE.find(s)?.groupValues?.get(1)?.let { if (UrlFind.end(it) == it) return LinkLine(it, "") }
+        ANGLE.find(s)?.let { return LinkLine(it.groupValues[1], "") }
         MDLINK.find(s)?.let { m ->
             val label = m.groupValues[1].trim()
             return LinkLine(m.groupValues[2], if (label == m.groupValues[2]) "" else label)
