@@ -39,7 +39,7 @@ import { cleanEnv } from './env.ts';
 import { connectorsFromClaude, sameAsScan } from '../kit/lib/wincomputer.mjs';
 import { builtinRuns } from '../kit/lib/manifest.mjs';
 import type { ComputerPlatform } from '../web/device.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type PartId = 'claude' | 'connectors' | 'memory' | 'claudeMd' | 'git' | 'github' | 'passwords';
 /** The order the list shows. */

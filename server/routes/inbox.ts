@@ -65,7 +65,7 @@ import { createTask, getTask, listTasks, onChange, updateTask, type Task } from 
 import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
 import { agendaFor } from '../inboxcalendar.ts';
 import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 
 // ---- Sessions: a conversation's own chat (only when the person opens one); everything else is the Inbox manager's ----
 

@@ -7,7 +7,7 @@
 import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
 import { matches } from './search.ts';
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { cleanLabel, groupKeyFor, isGroupKey } from './issues.ts';
 import { cleanGroupName, nextColor } from './todos.ts';
 import { PRACTICE_BOT_ID } from './demolink.ts';

@@ -6,7 +6,7 @@
 // runs in (asPerson); outside any person's scope it is the server's own settings.json. The name is the person's name
 // from people.json.
 import { sidebarOf } from '../web/sidesort.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import type { Sidebar } from '../web/api.ts';
 import { AGENT_TODOS, agentTodosOf, doneWindowOf, todoStyleOf, type AgentTodos, type DoneWindow, type TodoStyle } from '../web/issues.ts';
 export { AGENT_TODOS, agentTodosOf, type AgentTodos };

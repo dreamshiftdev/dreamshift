@@ -3,7 +3,7 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, forgetKept, isViewOnly, keptRequest, sendKey, VIEW_ONLY, type ChatEvent, type KeptRequest, type Task, type VoiceMeta } from "./api.ts";
 import { chatOf, useChats } from "./eventstore.ts";
-import { clip } from "./imagerefs.ts";
+import { clip } from "../shared/text/clip.ts";
 import { afterPrevious } from "./sendorder.ts";
 import { setTasks } from "./taskstore.ts";
 import { isMultiplayer, myId } from "./team.ts";

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { caps, isServer } from './mode.ts';
 import { getSettings } from './settings.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { textWindow } from '../web/textwindow.ts';
 import { listProviders, readKeyFor } from './providers.ts';
 import { isMultiplayer } from './people.ts';

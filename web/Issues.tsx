@@ -35,7 +35,7 @@ import { ISSUE_STATUSES, LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable, undoNewChat } from "./undo.ts";
-import { clip } from "./imagerefs.ts";
+import { clip } from "../shared/text/clip.ts";
 import { serverText, t, useT } from "./i18n.ts";
 import { isTyping, inField, inOverlay, ownEsc, escUsed } from "./typing.ts";
 import "./css/todos-simple.css";

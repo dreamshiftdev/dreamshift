@@ -22,7 +22,7 @@ import { type WorkInfo, cachedWorkInfo, hasWorkInfo, oneLine, pairKey, workInfo 
 import { gitOf, type GitPlace } from './gitplace.ts';
 import { readTextSafe } from './safefile.ts';
 import { fenced } from './projectcontext.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { fold } from '../kit/lib/fold.mjs';
 
 export const overlapOn = () => !/^(off|0|false|no)$/i.test(process.env.TASKDESK_OVERLAP ?? '');

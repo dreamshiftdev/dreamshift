@@ -17,7 +17,7 @@ import { closeAsk, openAsks } from '../runner.ts';
 import { waitsForComputer } from '../macchannel.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { getSettings, saveSettings, userName } from '../settings.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import { githubReportOf, startGithubReport } from './tasks.ts';
 import { githubLogin } from '../github.ts';
 import { getPerson } from '../people.ts';

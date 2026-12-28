@@ -30,7 +30,7 @@ import { defaultProvider } from './modelready.ts';
 import { openModel } from './openmodels.ts';
 import { aiLimitState, budgetState, fixedBotOf, spentThisMonth, stuckReason, type BotStats } from './bots.ts';
 import { fixedBotDefault } from '../web/botdir.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const MANAGER_NAME = fixedBotDefault('inbox').name;
 

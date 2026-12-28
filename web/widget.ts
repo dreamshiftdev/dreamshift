@@ -8,7 +8,7 @@
 // the chat in a fixed shape (16:9, or `aspect` / `<meta name="taskdesk-embed-aspect" content="4:3">`) and scrolls inside.
 
 import { pinBox, pinValue } from './pin.ts';
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { asciiFold } from '../kit/lib/letters.mjs';
 
 export const WIDGET_MAX_H = 640;

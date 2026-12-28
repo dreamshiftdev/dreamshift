@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const SOUND_MAX = 1_000_000;
 export type Sound = { id: string; name: string; type: string; sha256?: string; by?: string; at: number };

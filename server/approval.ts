@@ -15,7 +15,7 @@
 // taps it.
 import { isThisMachine } from '../kit/lib/localaddr.mjs';
 import type { ChatEvent } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type Approval = {
   /** The approval page (https), opened in-app on the person's device. */

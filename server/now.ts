@@ -4,7 +4,7 @@
 import type { ChatEvent } from './store.ts';
 import { applyPlan, isPlanTool, planOf, type PlanItem } from '../web/plan.ts';
 import { nowItem, type LabelPart } from '../web/toolitem.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { todoCardOf } from '../shared/items/chatitem.ts';
 
 export { applyPlan, isPlanTool, planOf, type PlanItem };

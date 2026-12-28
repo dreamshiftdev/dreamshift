@@ -73,7 +73,7 @@ import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef } from '../voice.ts';
 import { claudeCodeReply } from '../movedsignin.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import { linkedLabels } from '../channels.ts';
 import { todoCardOf, withItems } from '../../shared/items/chatitem.ts';
 import { forkedFromNote } from '../../shared/items/noteitem.ts';

@@ -5,7 +5,7 @@ import type { ChatEvent, Option, Task } from './store.ts';
 import type { StackCard } from './stack.ts';
 import type { ToolCall } from './toolcalls.ts';
 import { EDIT_TOOLS } from './gitplace.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { scrubSecrets } from './secretmask.ts';
 import { botOf } from './bots.ts';
 

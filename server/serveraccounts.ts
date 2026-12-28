@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setAside } from './setaside.ts';
 import { homeData } from './datahome.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type ServerAccount = { label: string; id: string; email: string; org: string; plan: string; token: string };
 /** What survives a restart (no tokens): the active account, limits until their reset, rejected tokens (account id to SHA-256 hash of the rejected token). */

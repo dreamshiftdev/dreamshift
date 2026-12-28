@@ -7,7 +7,7 @@
 // Multiplayer (server mode with people.json): the accounts are in a registry with owners (serveraccounts.ts), their
 // tokens in the token store (tokenstore.ts); loginFor(person, task) picks one per turn. See the end of this file.
 import { getSettings, saveSettings } from './settings.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { recordAuthEvent, recordSignIn } from './authevents.ts';
 import { actingPerson, can } from './authz.ts';
 import fs from 'node:fs';
