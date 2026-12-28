@@ -2557,7 +2557,10 @@ class Store(app: Application) : AndroidViewModel(app) {
             } else {
                 // Undo of a side chat (the web's Z): it is archived and the chat it came from opens again.
                 val side = chat.newTaskId
-                toast.value = Toast(tr("Opened a side chat"), undo = { action(side, "archive") { if (openTask.value == side) open(id) } })
+                toast.value = undoToast(tr("Opened a side chat")) { api ->
+                    api.action(side, "archive")
+                    if (openTask.value == side) open(id)
+                }
             }
         }
     }
@@ -2619,9 +2622,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Priority on for `minutes` (null: until turned off), or off (POST /api/tasks/<id>/priority). */
     fun setPriority(id: String, on: Boolean, minutes: Int? = null) {
         // Undo (the web's Z) puts back the priority before, with the time it had left (Priority.back).
-        val was = tasks.value.firstOrNull { it.id == id }?.priority
-        // Off while it is off already changes nothing: no call, no Undo (the web's setPriority).
-        if (!on && !Priority.isOn(was, System.currentTimeMillis().toDouble())) { toast.value = Toast(Priority.toast(false, null)); return }
+        val known = tasks.value.firstOrNull { it.id == id }
+        val was = known?.priority
+        // Off while it is off already changes nothing: no call, no Undo (the web's setPriority). Only for a chat the list
+        // has: one it does not have may well be on.
+        if (!on && known != null && !Priority.isOn(was, System.currentTimeMillis().toDouble())) { toast.value = Toast(Priority.toast(false, null)); return }
         action(id, "priority", priorityBody(on, minutes)) {
             toast.value = undoToast(Priority.toast(on, minutes)) { api ->
                 val b = Priority.back(was, System.currentTimeMillis().toDouble())

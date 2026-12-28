@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { chatWentOn, makeHistory, quiet, quote, record, recordCant, history, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
+import { chatWentOn, makeHistory, quiet, quote, record, recordCant, history, sameValue, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
 import { FORKED_FROM, forkedFromNote } from "../shared/items/noteitem.ts";
 import { clip } from "./imagerefs.ts";
 
@@ -118,4 +118,15 @@ test("undoNewChat: Z on a new chat deletes it without new steps, and refuses onc
   assert.equal(history.size(), 0, "no Stopped the agent or Deleted a chat step");
   await assert.rejects(undoNewChat("t2", calls([{ kind: "user" }, { kind: "assistant" }]), removeChat), /has work in it now/);
   assert.deepEqual(done, ["remove t1", "stop t1", "delete t1"]);
+});
+
+test("undo: a setting picked with the value it has already records no step (sameValue)", () => {
+  const cap = { fiveHour: 80, sevenDay: null };
+  assert.equal(sameValue(cap, { fiveHour: 80, sevenDay: null }), true);
+  assert.equal(sameValue({ fiveHour: 80 }, { fiveHour: 80, sevenDay: null }), true, "a cap never set equals one that is off");
+  assert.equal(sameValue(cap, { fiveHour: 90, sevenDay: null }), false);
+  // A care switch compares only the field it sends.
+  assert.equal(sameValue({ repair: true }, { repair: true }), true);
+  assert.equal(sameValue({ nightly: false }, { nightly: true }), false);
+  assert.equal(sameValue(null, { nightly: true }), false, "nothing known yet: send it");
 });

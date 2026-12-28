@@ -157,6 +157,12 @@ async function runStep(h: History, step: UndoStep | undefined): Promise<UndoOutc
   return { ok: true, text: tr("Undone: {what}", { what: step.what }), ...(step.topic ? { topic: step.topic } : {}) };
 }
 
+/** A setting picked with the value it has already (each field the change sends is the same now): no call, no step.
+ *  Missing values count as null, so a cap that is off equals one that was never set. */
+export function sameValue(now: Record<string, unknown> | null | undefined, next: Record<string, unknown>): boolean {
+  return !!now && Object.entries(next).every(([k, v]) => (now[k] ?? null) === (v ?? null));
+}
+
 /** A short quote of a title for the toast: “Fix the login page”. */
 export function quote(s: string | undefined | null, max = 40): string {
   const t = (s ?? "").replace(/\s+/g, " ").trim();

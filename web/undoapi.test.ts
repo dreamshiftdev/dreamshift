@@ -73,14 +73,28 @@ test("withUndo: Z unpins a chat and brings a forgotten memory note back; a new n
   await merged.updateComputer("m1");
   assert.equal(history.size(), 1);
   assert.match((await undoLast()).text, /^Can't undo: Changed a memory note\./);
-  // An update that does something says so only once its answer is in: a Z before it has nothing to say yet.
-  let answer: (r: { state: string }) => void = () => {};
-  const update = withUndo({ ...raw, updateComputer: (_m: string) => new Promise<{ state: string }>((r) => (answer = r)) });
-  const call = update.updateComputer("m1");
-  assert.equal(history.size(), 0);
-  answer({ state: "updating" });
-  await call;
-  assert.match((await undoLast()).text, /^Can't undo: Updated Dreamshift on a computer\./);
+  // An update's step is there at the click and waits for the answer: a Z before it says so and takes nothing else
+  // back; the answer `latest` takes the step away, `started` keeps it.
+  let pinned = 0;
+  const update = (state: string) => {
+    let answer: () => void = () => {};
+    const u = withUndo({ ...raw, setPinned: async (_id: string, _on: boolean) => void pinned++, updateComputer: (_m: string) => new Promise<{ state: string }>((r) => (answer = () => r({ state }))) });
+    return { u, answer: () => answer() };
+  };
+  for (const state of ["latest", "started"]) {
+    const { u, answer } = update(state);
+    await u.setPinned("t1", true);
+    const call = u.updateComputer("m1");
+    assert.match((await undoLast()).text, /It has not finished yet/);
+    assert.equal(history.size(), 2);
+    answer();
+    await call;
+    assert.equal(history.size(), state === "latest" ? 1 : 2);
+    if (state === "started") assert.match((await undoLast()).text, /^Can't undo: Updated Dreamshift on a computer\./);
+    assert.equal((await undoLast()).ok, true);
+    assert.equal(pinned, 2);
+    pinned = 0;
+  }
 });
 
 test("undoTopic: a page's own Undo runs that step, not the newest, and leaves no step for it", async () => {

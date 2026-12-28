@@ -4385,7 +4385,10 @@ private extension TaskChat {
                 if eventId != nil {
                     store.newChatMade(tr("Forked {title}", ["title": UndoText.quote(store.task(from)?.title)]), made) { if st.shownChat == made { open(from) } }
                 } else {
-                    store.show(tr("Opened a side chat"), undo: { Task { if await st.run(made, "archive"), current == st.pairing, st.shownChat == made { open(from) } } }, reopen: nil)
+                    store.undoable(tr("Opened a side chat")) {
+                        try await st.perform(made, "archive")
+                        if current == st.pairing, st.shownChat == made { open(from) }
+                    }
                 }
             } catch { self.error = error.localizedDescription }
         }

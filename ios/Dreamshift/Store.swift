@@ -347,7 +347,8 @@ final class Store: ObservableObject {
         show(what, undo: { [weak self] in
             Task {
                 do { try await back() } catch is CancellationError {
-                    // Nothing to undo against (no server, or the view went away): the next load shows the truth.
+                    // Nothing to undo against (no server, or the chat went): say so, never nothing.
+                    self?.show(tr("Can't undo: {what}. {why}", ["what": what, "why": tr("The chat is gone already.")]), undo: nil, reopen: nil, icon: "exclamationmark.circle")
                 } catch {
                     self?.show(tr("Can't undo: {what}. {why}", ["what": what, "why": error.localizedDescription]), undo: nil, reopen: nil, icon: "exclamationmark.circle")
                 }
@@ -364,10 +365,12 @@ final class Store: ObservableObject {
     /// Priority on (`minutes`: 0 = until turned off) or off (nil), from the list's and the open chat's menus. Undo puts
     /// back the priority before, with the time it had left (TaskItem.priorityBack, the web's priorityBack).
     func setPriority(_ id: String, _ minutes: Int?) async {
-        let was = tasks.first { $0.id == id }.flatMap { $0.isPriority ? $0.priority : nil }
+        let known = tasks.first { $0.id == id }
+        let was = known.flatMap { $0.isPriority ? $0.priority : nil }
         let icon = minutes == nil ? "bolt.slash" : "bolt.fill"
-        // Off while it is off already changes nothing: no call, no Undo (the web's setPriority).
-        if minutes == nil && was == nil { return show(tr("Priority off"), undo: nil, reopen: nil, icon: icon) }
+        // Off while it is off already changes nothing: no call, no Undo (the web's setPriority). Only for a chat the list
+        // has: one it does not have may well be on.
+        if minutes == nil && known != nil && was == nil { return show(tr("Priority off"), undo: nil, reopen: nil, icon: icon) }
         guard await run(id, "priority", body: Self.priorityBody(minutes)) else { return }
         undoable(minutes == nil ? tr("Priority off") : tr("Priority on"), icon: icon) { [weak self] in
             let b = TaskItem.priorityBack(was, now: Date().timeIntervalSince1970 * 1000)
