@@ -338,7 +338,7 @@ function leaves(args: Record<string, unknown>, schema: Schema | undefined): Fiel
     const obj = n.value && typeof n.value === 'object' ? (n.value as Record<string, unknown>) : null;
     let owner = n.owner;
     if (owner) {
-      const t = Array.isArray(n.value) ? -1 : tierOf(n.key);
+      const t = tierOf(n.key);
       if (t >= 0 && (owner.tier < 0 || t < owner.tier)) owner.tier = t;
     } else if (!(obj && !Array.isArray(obj) && n.depth < 2 && Object.keys(obj).length)) {
       owner = { path: n.path, value: n.value, tier: tierOf(n.key), declared, described };

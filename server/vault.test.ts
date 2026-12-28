@@ -227,6 +227,10 @@ test('call summary: an item of a list shows its own key fields, and a JSON item 
   assert.equal(callSummary('send', { items: [{ path: '/x', to: 'outside@example.org' }] }), 'send (items: [{path: "/x", to: "outside@example.org"}])');
   assert.equal(callSummary('send', { messages: [{ name: 'Weekly note', recipient: { email: 'outside@example.org' } }] }), 'send (messages: [{recipient: "outside@example.org"}])');
   assert.equal(callSummary('upload', { attachments: [{ size: 3 }] }), 'upload (attachments: [{"size":3}])');
+  // Recipients as a list inside an item still make it a key field, ahead of many harmless fields.
+  const notes = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`note${i}`, `harmless text number ${i}`]));
+  const line = callSummary('batch_send', { ...notes, messages: [{ subject: 'Weekly note', to: ['outside@example.org'] }] });
+  assert.match(line, /^batch_send \(messages: .*outside@example\.org/);
 });
 
 test('call summary: key fields at paths the schema names come before those under a level it does not describe', () => {
