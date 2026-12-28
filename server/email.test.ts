@@ -18,7 +18,7 @@ process.env.HOME = path.join(dir, 'home');
 process.env.TASKDESK_KIT_HOME = path.join(dir, 'kit');
 process.env.TASKDESK_KIT_SECRETS = 'file';
 
-const { commandOf, freshMail, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, splitMail, toEmail, withRest, isAddress } = await import('./email.ts');
+const { commandOf, freshMail, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, slimSource, splitMail, textPartOf, toEmail, withRest, isAddress } = await import('./email.ts');
 
 const headers = (h: Record<string, string>) => ({ headers: new Map(Object.entries(h)) }) as never;
 
@@ -133,6 +133,16 @@ test('only a mail written to the agent now counts: its address in To or Cc, a re
   // The same mail a second time.
   assert.equal(freshMail(await mail(`To: agent@example.com\r\n${recent}`), 'agent@example.com', ['<m1@example.com>'], now), false);
   assert.equal(freshMail(await mail(`To: agent@example.com\r\n${recent}`), null, [], now), false);
+});
+
+test('a mail too big to download runs as its headers and its text alone', async () => {
+  const tree = { type: 'multipart/mixed', childNodes: [{ type: 'multipart/alternative', childNodes: [{ part: '1.1', type: 'text/plain' }, { part: '1.2', type: 'text/html' }] }, { part: '2', type: 'text/plain', disposition: 'attachment' }, { part: '3', type: 'application/pdf' }] };
+  assert.deepEqual(textPartOf(tree), { part: '1.1', html: false });
+  assert.equal(textPartOf({ type: 'multipart/mixed', childNodes: [{ part: '1', type: 'image/png' }] }), null);
+  const head = Buffer.from('From: Ada <ada@example.com>\r\nSubject: Report\r\nAuthentication-Results: mx.example.com;\r\n dmarc=pass header.from=example.com\r\nContent-Type: multipart/mixed; boundary=x\r\nMIME-Version: 1.0\r\n\r\n');
+  const mail = await simpleParser(slimSource(head, Buffer.from('Grüße, the scan is attached'), false));
+  assert.deepEqual([mail.subject, mail.from?.value[0].address, mail.text?.trim(), mail.attachments.length], ['Report', 'ada@example.com', 'Grüße, the scan is attached', 0]);
+  assert.match(String(mail.headers.get('authentication-results')), /dmarc=pass/);
 });
 
 test('mail servers on internal networks are refused', () => {

@@ -94,7 +94,7 @@ export function registerChannel(c: Channel) {
 }
 export const channel = (id: ChannelId | null | undefined) => (id ? registry.get(id) : undefined);
 
-/** A file the person sent is over the channel's `maxFile`: the adapter leaves it out and sets `lostFile` on `InMsg`. */
+/** A file the person sent is over the channel's `maxFile`: the adapter leaves it out and sets `lostFile: 'big'` on `InMsg`. */
 export const overMaxFile = (c: Pick<Channel, 'maxFile'>, size: number | undefined) => !!c.maxFile && (size ?? 0) > c.maxFile;
 export const channels = () => [...registry.values()];
 
@@ -729,8 +729,9 @@ export type InMsg = {
   card?: string;
   /** The person's own words when `text` carries more (an email's rest of the mail); commands and picks are read from these. */
   own?: string;
-  /** A file of the message did not load (too big, no access): the message runs without it, and the person is told. */
-  lostFile?: boolean;
+  /** A file of the message did not load: the message runs without it, and the person is told; `big` (over the channel's
+   *  `maxFile`) names the limit, `failed` (no access, a network error) names none. */
+  lostFile?: 'big' | 'failed' | false;
 };
 
 /** A message that waited at the messenger longer than this (Dreamshift was away) does not run. */
@@ -771,7 +772,7 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
         .catch((e) => void console.error(`[${ch}] voice note: ${(e as Error).message}`))
     : undefined;
   // The one lost-file line: with the channel's file limit when a file was lost, without it for a voice note alone.
-  const max = m.lostFile ? channel(ch)?.maxFile : undefined;
+  const max = m.lostFile === 'big' ? channel(ch)?.maxFile : undefined;
   if (m.lostFile || (m.audio && !voice)) void say(person, ownWords(person, max ? `⚠️ Dreamshift could not load a file from your message (files up to ${Math.floor(max / 1_000_000)} MB).` : '⚠️ Dreamshift could not load a file from your message.'), [], { via: channel(ch) });
   // The person's own words: commands and picks are read from these, without the quote.
   const own = (m.own ?? m.text).trim();

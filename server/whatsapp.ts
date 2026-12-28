@@ -25,7 +25,7 @@ import QRCode from 'qrcode';
 import { byAgent, type Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
-import { chatTaskId, inbound, inOrder, MISSED_MAX, newChat as newChatCore, outgoingMd, ownWords, registerChannel, runsLate, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
+import { chatTaskId, inbound, inOrder, MISSED_MAX, newChat as newChatCore, outgoingMd, overMaxFile, ownWords, registerChannel, runsLate, saveFile, say, startChannels, toChatText, type Channel, type InMsg } from './channels.ts';
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
@@ -658,13 +658,15 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
   let audio: Buffer | undefined;
   const files: string[] = [];
   const media = msg.audioMessage ?? msg.imageMessage ?? msg.videoMessage ?? msg.documentMessage ?? msg.stickerMessage;
-  // A file that does not download never takes the message and its caption with it.
-  let lost = false;
+  // A file that does not download (or is over maxFile, left on WhatsApp's servers) never takes the message and its
+  // caption with it.
+  let lost: InMsg['lostFile'] = overMaxFile(whatsappChannel, Number((media as { fileLength?: unknown } | undefined)?.fileLength ?? 0)) ? 'big' : false;
   const buf =
     media &&
+    !lost &&
     ((await B.downloadMediaMessage({ ...m, message: msg } as WAMessage, 'buffer', {}, { logger: quiet as never, reuploadRequest: sock.updateMediaMessage }).catch((e) => {
       console.error(`[whatsapp] ${keyOf(person)}: ${(e as Error).message}`);
-      lost = true;
+      lost = 'failed';
     })) as Buffer | undefined);
   if (media && buf) {
     if (msg.audioMessage) audio = buf;
@@ -708,6 +710,8 @@ export const whatsappChannel: Channel = {
   linked: (person) => linked(readConfig(person).line ?? person),
   format: toWhatsApp,
   maxLen: 3500,
+  // Documents up to 100 MB, like the other messengers (WhatsApp itself sends up to 2 GB; a download is held in memory).
+  maxFile: 100_000_000,
   mediaTypes: MEDIA_TYPES,
   async send(person, msg) {
     const t = target(person);

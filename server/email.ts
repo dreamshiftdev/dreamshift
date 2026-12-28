@@ -16,13 +16,13 @@ import { internalAddress } from './netaddr.ts';
 import { ORIGINAL_MESSAGE, outlookHeadAt, quoteHeadAt, sentFromAt, WHEN } from '../kit/lib/quotehead.mjs';
 import { clip } from '../web/imagerefs.ts';
 import { isSignoff } from '../web/mailview.ts';
-import { ImapFlow } from 'imapflow';
+import { ImapFlow, type MessageStructureObject } from 'imapflow';
 import { simpleParser, type ParsedMail } from 'mailparser';
 import nodemailer from 'nodemailer';
 import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel } from './channels.ts';
+import { botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
 
 type Server = { host: string; port: number; secure: boolean };
 /**
@@ -516,7 +516,43 @@ async function waitUp(person: string | null) {
 
 // ---------- the watch ----------
 
-const MAX_MAIL = 30_000_000;
+/** A mail bigger than this is not downloaded whole: its text runs alone and the person is told (`slimMail`). A mail with
+ *  one file at the channel's maxFile fits (base64 makes a file about 4/3 its size). */
+const MAX_MAIL = 40_000_000;
+
+/** The text of a mail's structure (IMAP BODYSTRUCTURE): its plain text, else its HTML, never an attachment. */
+export function textPartOf(node: MessageStructureObject | undefined): { part: string; html: boolean } | null {
+  const all: MessageStructureObject[] = [];
+  const walk = (n: MessageStructureObject | undefined) => {
+    if (!n) return;
+    if (n.childNodes?.length) n.childNodes.forEach(walk);
+    else if (n.disposition !== 'attachment' && /^text\/(plain|html)$/i.test(n.type)) all.push(n);
+  };
+  walk(node);
+  const pick = all.find((n) => /plain/i.test(n.type)) ?? all[0];
+  return pick ? { part: pick.part ?? '1', html: !/plain/i.test(pick.type) } : null;
+}
+
+/** A mail of its own headers and only its text (already decoded to UTF-8), for one too big to download whole: the
+ *  sender check, the thread and the commands work as for any mail. Pure. */
+export function slimSource(headers: Buffer, text: Buffer, html: boolean): Buffer {
+  const head = headers
+    .toString('latin1')
+    .replace(/\r?\n[ \t]+/g, ' ')
+    .split(/\r?\n/)
+    .filter((l) => l && !/^(content-[\w-]+|mime-version)\s*:/i.test(l));
+  return Buffer.concat([Buffer.from(`${head.join('\r\n')}\r\nMIME-Version: 1.0\r\nContent-Type: text/${html ? 'html' : 'plain'}; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n`, 'latin1'), text]);
+}
+
+async function slimMail(client: ImapFlow, uid: number): Promise<Buffer | null> {
+  const m = await client.fetchOne(String(uid), { headers: true, bodyStructure: true }, { uid: true });
+  if (!m || !m.headers) return null;
+  const t = textPartOf(m.bodyStructure);
+  const d = t ? await client.download(String(uid), t.part, { uid: true, maxBytes: 1_000_000 }) : null;
+  const chunks: Buffer[] = [];
+  if (d && 'content' in d && d.content) for await (const c of d.content) chunks.push(Buffer.from(c));
+  return slimSource(m.headers, Buffer.concat(chunks), !!t?.html);
+}
 
 /** Codes of a refused sign-in that is not about the password (RFC 5530): the same password can work again later. */
 const TEMPORARY = ['UNAVAILABLE', 'INUSE', 'LIMIT', 'SERVERBUG'];
@@ -594,9 +630,11 @@ async function fetchNew(person: string | null, client: ImapFlow) {
     if ((m.size ?? 0) > MAX_MAIL) big.add(m.uid);
   }
   for (const uid of uids.sort((a, b) => a - b)) {
-    // Too big: skipped before it is downloaded.
+    // Too big to download whole: its headers and text run, without its files, and the person is told.
     if (big.has(uid)) {
+      const slim = await slimMail(client, uid).catch((e) => void console.error(`[email] ${keyOf(person)}: a big mail: ${(e as Error).message}`));
       files.write(person, { lastUid: uid });
+      if (slim) await onMail(person, await simpleParser(slim), true).catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
       continue;
     }
     const msg = await client.fetchOne(String(uid), { source: true, size: true }, { uid: true });
@@ -626,7 +664,7 @@ function allowed(person: string | null, mail: ParsedMail, from: string, text: st
   return 'no';
 }
 
-async function onMail(person: string | null, mail: ParsedMail) {
+async function onMail(person: string | null, mail: ParsedMail, tooBig = false) {
   const key = keyOf(person);
   // Exactly one sender: a mail with two From addresses (or two From lines) is not answered.
   const froms = mail.headerLines.filter((l) => l.key === 'from').length;
@@ -660,12 +698,13 @@ async function onMail(person: string | null, mail: ParsedMail) {
   const text = command ?? withRest(said, parts.rest);
   const got: string[] = [];
   let audio: Buffer | undefined;
-  // A file over the limit (maxFile) is left out; the mail's text still runs, and the person is told.
-  let lost = false;
+  // A file over the limit (maxFile), or all of a mail too big to download, is left out; the text still runs, and the
+  // person is told.
+  let lost: InMsg['lostFile'] = tooBig ? 'big' : false;
   for (const a of mail.attachments ?? []) {
     if (a.related) continue;
     if (overMaxFile(emailChannel, a.size)) {
-      lost = true;
+      lost = 'big';
       continue;
     }
     if (!audio && /^audio\//.test(a.contentType)) audio = a.content;
@@ -690,7 +729,7 @@ export const emailChannel: Channel = {
   maxLen: 60_000,
   mediaMax: ATTACHMENT_MAX,
   commands: '"new" (as the whole mail) starts a fresh chat, "stop" stops what I am doing, "help" shows this',
-  // Attachments up to 25 MB each (a whole mail up to MAX_MAIL).
+  // Attachments up to 25 MB each; a bigger mail runs as its text alone (MAX_MAIL, slimMail).
   maxFile: 25_000_000,
   async send(person, msg) {
     const sec = files.secret(person);

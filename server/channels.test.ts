@@ -29,6 +29,7 @@ ch.registerChannel({
   linked: () => true,
   format: (md) => md,
   maxLen: 4000,
+  maxFile: 25_000_000,
   buttons: true,
   async send(_p, msg) {
     if (refuse) throw new Error(refuse);
@@ -385,10 +386,12 @@ test('toChatText: an autolink keeps its address, a type in angle brackets stays,
 });
 
 // Last in the file: what the delivered caption starts in the chat reaches no other test's count.
-test('a voice note that does not convert is a lost file: its caption and quote still arrive, the line names no size', async () => {
+test('a voice note that does not convert is a lost file: its caption and quote still arrive, the line names no size; a file over maxFile names it', async () => {
   sent.length = 0;
   await ch.inbound(null, 'email', { text: 'See the clip', quoted: 'Send me the notes', audio: Buffer.from('not audio') });
   await until('the caption in the chat', () => store.getEvents(task.id).some((e) => e.kind === 'user' && e.text.includes('See the clip')));
   await until('the lost-file line', () => sent.some((m) => m.parts.join('\n') === '⚠️ Dreamshift could not load a file from your message.'));
+  await ch.inbound(null, 'email', { text: 'The scan', lostFile: 'big' });
+  await until('the line with the limit', () => sent.some((m) => m.parts.join('\n') === '⚠️ Dreamshift could not load a file from your message (files up to 25 MB).'));
   await settle();
 });
