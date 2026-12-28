@@ -260,6 +260,30 @@ const upToLast = (s, end, re, to) => {
 /** The Inbox keeps MAX_TEXT characters of a mail; HTML past the first 2 MB is never read (a cap on the work, too). */
 const MAX_HTML_READ = 2_000_000
 
+/** The target of a link tag, as written in the HTML, when it is a web or mail address (http, https, mailto); else null
+ *  (javascript:, data:, cid:, relative links). Attributes are read in order, so an "href=" inside another one's value
+ *  is not the target. Tabs and line breaks inside it go (a browser drops them too), spaces stay. */
+function linkTarget(tag) {
+  for (const [, name, ...v] of tag.slice(2).matchAll(/([^\t\n\f\r />=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/g)) {
+    if (name.toLowerCase() !== 'href') continue
+    const raw = (v[0] ?? v[1] ?? v[2] ?? '').trim().replace(/[\t\n\r]+/g, '')
+    return /^(?:https?:\/\/|mailto:)/i.test(decodeEntities(raw)) ? raw : null
+  }
+  return null
+}
+
+/** What a link adds after its text: " (url)", a mail link only its address. Nothing when the text already shows the
+ *  address or there is no visible text (an image, a tracking pixel). */
+function linkShown(href, label) {
+  const to = /^mailto:/i.test(href) ? href.replace(/^mailto:/i, '').replace(/\?.*/, '') : href
+  const plain = decodeEntities(to).replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/$/, '').toLowerCase()
+  const text = tidyText(label).toLowerCase()
+  if (!text || !plain) return ''
+  // Shown means the address itself, not a longer one that starts with it ("x.co" is not shown by "x.com").
+  for (let i = text.indexOf(plain); i >= 0; i = text.indexOf(plain, i + 1)) if (!/[\w./-]/.test(text[i + plain.length] ?? '')) return ''
+  return ` (${to})`
+}
+
 function htmlToText(h) {
   // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
   const noComments = upToLast(dropBlocks(String(h).slice(0, MAX_HTML_READ), blockAt), '-->', /<!--[\s\S]*?-->/g, '')
@@ -269,11 +293,26 @@ function htmlToText(h) {
     .replace(/<\/t[dh]>/gi, ' ')
   // An opening paragraph or list item breaks a line after inline text, but adds no blank line after another block.
   let end = 0, hasText = false
+  // The open link: its target as written (decoded once with the rest) and the text it shows so far.
+  let href = null, label = ''
   return decodeEntities(upToLast(t, '>', /<[^>]+>/g, (tag, start) => {
     const between = t.slice(end, start)
     end = start + tag.length
+    if (href !== null) label += between
     if (between.includes('\n')) hasText = false
     if (between.slice(between.lastIndexOf('\n') + 1).trim()) hasText = true
+    if (/^<a[\t\n\f\r >]/i.test(tag)) {
+      // A link opened inside another closes that one first, as a browser does.
+      const before = href === null ? '' : linkShown(href, decodeEntities(label)).replace(/.$/, '$& ')
+      href = linkTarget(tag)
+      label = ''
+      return before
+    }
+    if (/^<\/a[\t\n\f\r >]/i.test(tag) && href !== null) {
+      const shown = linkShown(href, decodeEntities(label))
+      href = null
+      return shown
+    }
     if (!hasText || !/^<(?:p|div|li)(?:[\t\n\f\r >])/i.test(tag)) return ''
     hasText = false
     return '\n'

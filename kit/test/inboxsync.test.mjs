@@ -1642,3 +1642,11 @@ test('threadReplies: a long thread gives its first message and the newest replie
   const got = await s.threadReplies(fetcher, 'xoxp-1', 'C1', root.ts, 50)
   assert.deepEqual([got.length, got[0].text, got[1].text, got.at(-1).text], [50, 'root', 'reply 402', 'reply 450'])
 })
+
+test('HTML mail keeps web and mail link targets in its text, for forwards and agents alike (#7962)', () => {
+  const html = '<p><a href="https://example.com/c?a=1&amp;b=2">Confirm your booking</a>, <a href="https://example.com/help">example.com/help</a>, <a href="mailto:team@example.com">Write us</a>, <a href="javascript:alert(1)">bad</a></p>'
+  const payload = { mimeType: 'text/html', body: { data: enc(html) } }
+  const text = 'Confirm your booking (https://example.com/c?a=1&b=2), example.com/help, Write us (team@example.com), bad'
+  assert.equal(s.bodyOf(payload), text)
+  assert.ok(s.forwardBlock({ payload }).endsWith('\n\n' + text))
+})
