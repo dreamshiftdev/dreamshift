@@ -131,10 +131,8 @@ export function cardOf(q: CallQuestion, form: FormField[]): CardParts {
   const options = (f: FormField) => f.choices!.map((c) => ({ label: c.label }));
   const fields = typed.length ? { fields: typed.map(fieldOf) } : {};
   if (!first) return { question: typed.length ? `${from} needs something from you` : plain, context, options: typed.length ? [] : [{ label: 'Allow' }, { label: DECLINE }], ...fields, links: [] };
-  const yesNo = first.choices!.length === 2 && /^(no|cancel|decline|deny|reject|abort)\b/i.test(first.choices![1].label);
   return {
-    // The title of a single yes or no only repeats the asker's message.
-    question: yesNo && form.length === 1 ? plain : `${from}: ${first.title}`,
+    question: `${from}: ${first.title}`,
     context,
     options: options(first),
     ...(first.many ? { multi: true } : {}),

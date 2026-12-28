@@ -79,7 +79,7 @@ test('the call waits on a card under Needs you; the pick goes to the call, not t
   store.updateTask(t.id, { status: 'working', busy: true });
   const answer = askInCall(t.id, erase, wait());
   const card = openCard(t.id)!;
-  assert.equal(card.question, 'Go on with `delete-many` in MongoDB?');
+  assert.equal(card.question, 'MongoDB: Would you like to confirm?');
   assert.match(card.context!, /You are about to delete documents[\s\S]*"expired": true/, "the connector's words and the call itself");
   assert.deepEqual(card.options.map((o) => o.label), ['Yes, I confirm', 'No, I do not confirm']);
   assert.equal(card.proposal, undefined, 'an ordinary question card');
@@ -278,4 +278,15 @@ test('a call that is cancelled stops waiting for its answer', async () => {
   assert.equal(signal!.aborted, false);
   dropEngineServers('c');
   await until('the end of the wait', () => signal!.aborted);
+});
+
+test('the note reaches a Claude Code agent also after a failed call: a connector that gives up fails its call', async () => {
+  const { sessionHooks } = await import('./runner.ts');
+  const { tell } = await import('./overlap.ts');
+  const t = newTask();
+  for (const event of ['PostToolUse', 'PostToolUseFailure'] as const) {
+    tell(t.id, 'nobody answered');
+    const hook = sessionHooks(store.getTask(t.id)!, true, false)?.[event]?.[0].hooks[0];
+    assert.deepEqual(await hook?.({} as never, undefined, {} as never), { hookSpecificOutput: { hookEventName: event, additionalContext: 'nobody answered' } });
+  }
 });

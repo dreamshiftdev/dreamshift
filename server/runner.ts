@@ -1630,8 +1630,9 @@ export function sessionHooks(task: Task, fresh: boolean, here: boolean): Options
   return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps, PostToolUse: overlapHooks(task.id, 'PostToolUse'), PostToolUseFailure: overlapHooks(task.id, 'PostToolUseFailure') } : {}), ...(pre.length ? { PreToolUse: pre } : {}) };
 }
 
-/** A note waiting for a working agent (overlap.ts `tell`) after its next tool call. A subagent's tool call (`agent_id`)
- *  leaves it for the main agent. */
+/** A note waiting for a working agent (overlap.ts `tell`) after its next tool call, also a failed one: a connector that
+ *  stops waiting for the person's answer fails its call, and the note says that nobody answered. A subagent's tool call
+ *  (`agent_id`) leaves it for the main agent. */
 function overlapHooks(taskId: string, hookEventName: 'PostToolUse' | 'PostToolUseFailure'): NonNullable<Options['hooks']>['PostToolUse'] {
   return [{ hooks: [async (input) => {
     if ((input as { agent_id?: string }).agent_id) return {};

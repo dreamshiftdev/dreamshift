@@ -67,7 +67,8 @@ export function calloutOf(text: string): { kind: Callout; rest: string } | null 
 }
 
 /** The message a card's form sends (ask_user `fields`): one "label: value" line per field; a value of several lines
- *  goes below its label, indented. Empty fields say so, so the agent knows they were left out on purpose. */
+ *  goes below its label, indented. Empty fields say so, so the agent knows they were left out on purpose.
+ *  `readFieldsReply` reads this text back for a connector's question: a change here changes that too. */
 export function fieldsReply(fields: { label: string }[], values: string[]): string {
   return fields
     .map((f, i) => {

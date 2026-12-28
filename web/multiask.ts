@@ -33,9 +33,10 @@ export function pageAnswer(page: AskPage, s: PageState): string {
   return parts.join("; ");
 }
 
-/** The one message to the agent: each question with its answer. */
 const strip = (q: string) => q.replace(/\s+/g, " ").trim();
 
+/** The one message to the agent: each question with its answer. `readAnswerText` reads this text back for a connector's
+ *  question: a change here changes that too. */
 export function answerText(pages: AskPage[], states: PageState[]): string {
   return pages.map((p, i) => `${i + 1}. ${strip(p.question)}\n→ ${pageAnswer(p, states[i] ?? emptyPage())}`).join("\n\n");
 }
