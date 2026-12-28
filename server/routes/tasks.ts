@@ -1384,7 +1384,15 @@ export function register(router: Router) {
         // A work item the list would refuse (no Bot, a bad field) is refused now too.
         const work = action === 'work' ? (task.bot ? applyWork(task.work ?? [], body) : { error: 'Only a Bot has a work list.' }) : null;
         if (work && 'error' in work) return json(res, 400, { error: work.error });
-        return json(res, 200, holdRequest(ctx, task, action!, body));
+        // A next step picked by index: what the route would refuse now (`pickedDoneOf`) is refused now, and the held
+        // pick names its card (`doneId`), so the owner's OK never starts a step of a card that came after it.
+        let held = body;
+        if (action === 'next') {
+          const picked = pickedDoneOf(getEvents(task.id));
+          if (picked && 'refused' in picked) return pickRefused(res, picked.refused, 'No such next step.');
+          held = { ...body, doneId: picked?.card.id ?? null };
+        }
+        return json(res, 200, holdRequest(ctx, task, action!, held));
       }
       // Incognito (incognito.ts): the task stays in its box. No other place, no terminal or command in a folder of
       // the server, no fork (the session lives in the box).
@@ -1616,6 +1624,9 @@ export function register(router: Router) {
           const picked = pickedDoneOf(getEvents(task.id));
           if (picked && 'refused' in picked) return pickRefused(res, picked.refused, 'No such next step.');
           const done = picked?.card;
+          // A pick that names its card (`doneId`, a teammate's held pick) goes to that card only: once a newer one came,
+          // the step at that index is not the one that was picked.
+          if ('doneId' in body && body.doneId !== (done?.id ?? null)) return json(res, 409, { error: 'This next step was picked on an older card: pick again.' });
           // The note picked along. From another task's agent it is labelled as that agent's note (like `reply`), never
           // the person's own words; and a note that starts with a command runs only for who may run one (commandRefused).
           const by = byOf(ctx, task.id);
@@ -1961,6 +1972,8 @@ export function register(router: Router) {
           const picked = body.step !== undefined ? pickedDoneOf(getEvents(task.id)) : undefined;
           if (picked && 'refused' in picked) return pickRefused(res, picked.refused, 'No such reminder on the done card.');
           const card = picked?.card;
+          // The same guards as a remind step through `next`: none once a step of the card was chosen.
+          if (card && (card.chosen !== undefined || nextInFlight.has(card.id))) return json(res, 409, { error: 'A next step of this card was already chosen.' });
           if (card?.reminded?.includes(Number(body.step))) return json(res, 200, { ok: true, already: true });
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });

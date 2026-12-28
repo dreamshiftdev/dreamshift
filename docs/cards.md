@@ -239,8 +239,11 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
   `shared/items/chatitem.ts`; the `next` and `remind` actions, a teammate's held pick, the web's pick shown at once),
   never an older card's: while the newest one is still deciding the pick gets 409 ("The orchestrator still decides
   on this card."), once it was turned back 400, and the card before it is not touched. No app shows the older card
-  open in that window (`openDoneAt`), so its step N is one the person was never offered. The pick carries no card id:
-  the index is checked against the newest card only.
+  open in that window (`openDoneAt`), so its step N is one the person was never offered. The apps' picks carry no card
+  id: the index is checked against the newest card only. A teammate's pick in a shared chat is refused the same way
+  instead of waiting for the owner's OK, and the held pick names its card (`doneId`): if a newer card came before the
+  owner allows it, the replay gets 409. A reminder step has the same guards as the other steps (409 once a step of the
+  card was chosen).
 
 - Only one question card is open (see "One open card"): no tabs. Old data with several open questions shows the
   newest, then the next after an answer.

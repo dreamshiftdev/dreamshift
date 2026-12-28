@@ -111,14 +111,26 @@ test("a teammate's card answer, next step and Resume are held too; Stop is not",
   assert.equal((await post('bob', t.id, 'stop', {})).status, 200, 'Stop stays open to everyone');
 });
 
-test("a teammate's held next step names no step while the newest done card was turned back, not an older card's", async () => {
+test("a teammate's next step is refused, not held, while the newest done card is deciding or turned back", async () => {
   const t = newTask();
   store.addEvent(t.id, { kind: 'done', summary: 'Done.', links: [], nextSteps: [{ label: 'Deploy', kind: 'here' }] });
-  store.addEvent(t.id, { kind: 'done', summary: 'Not yet.', links: [], nextSteps: [{ label: 'Merge', kind: 'here' }], closed: 'Not done yet.', turnedBack: true });
+  const b = store.addEvent(t.id, { kind: 'done', summary: 'Not yet.', links: [], nextSteps: [{ label: 'Merge', kind: 'here' }], deciding: true });
+  assert.equal((await post('bob', t.id, 'next', { index: 0 })).status, 409);
+  store.patchEvent(t.id, b.id, { deciding: false, turnedBack: true, closed: 'Not done yet.' });
+  assert.equal((await post('bob', t.id, 'next', { index: 0 })).status, 400);
+  assert.equal(heldCards(t.id).length, 0, 'nothing waits for the owner');
+});
+
+test("a held next step goes to the card it was picked on: once a newer card came, Allow refuses it", async () => {
+  const t = newTask();
+  store.addEvent(t.id, { kind: 'done', summary: 'Done.', links: [], nextSteps: [{ label: 'Deploy', kind: 'here', reply: 'Deploy it' }] });
   await post('bob', t.id, 'next', { index: 0 });
-  const held = heldCards(t.id).at(-1)?.context ?? '';
-  assert.match(held, /Next step: one of the next steps/);
-  assert.doesNotMatch(held, /Deploy|Merge/);
+  const [card] = heldCards(t.id);
+  const b = store.addEvent(t.id, { kind: 'done', summary: 'Done again.', links: [], nextSteps: [{ label: 'Merge', kind: 'here', reply: 'Merge it' }] });
+  const r = await post('ann', t.id, 'reply', { text: 'teammate-allow', askId: card.id });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.equal((store.getEvents(t.id).find((e) => e.id === b.id) as { chosen?: number }).chosen, undefined, 'the newer card has no step chosen');
+  assert.equal(sent(t.id, 'Merge it').length + sent(t.id, 'Deploy it').length, 0, 'nothing reached the agent');
 });
 
 test('the owner, their own agent and a Bot\'s team are not held; an admin is', async () => {
