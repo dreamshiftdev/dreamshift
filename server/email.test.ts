@@ -486,7 +486,8 @@ test('a mail is read whole only once its headers pass: a big one from a sender o
     assert.equal(await readMail(null, mail('eve@example.org', big), parse), null);
     assert.ok(parsed < 1000, `${parsed}`);
     assert.equal((await readMail(null, mail('eve@example.org', `<p>${code}</p>`), parse))?.from?.value[0]?.address, 'eve@example.org');
-    assert.equal((await readMail(null, mail('eve@example.org', big, code), parse))?.subject, code);
+    // Over the cap for a code in the text, cheap to read: the gate goes by size alone.
+    assert.equal((await readMail(null, mail('eve@example.org', `<p>${'w'.repeat(300_000)}</p>`, code), parse))?.subject, code);
     dropCodes(null, 'email');
     // A sender on the list: read whole, as before.
     assert.equal((await readMail(null, mail('ada@example.com', '<p>Yes, go ahead.</p>'), parse))?.text?.trim(), 'Yes, go ahead.');
