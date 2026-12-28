@@ -73,7 +73,7 @@ object VoiceOutbox {
         val triedAt: Long = 0,
         /** When it last became "Not sent" (this phone's clock): on that connection it does not go again by itself. */
         val failedAt: Long = 0,
-        /** A message of mine pressed after it went through (OutboxRules.overtaken, #7396): it waits for Retry. */
+        /** A message of mine pressed after it went through (OutboxRules.overtakenBy, #7396): it waits for Retry. */
         val overtaken: Boolean = false,
     ) {
         /** As the order rule reads it: on its way, sent, or "Not sent". */
@@ -229,7 +229,7 @@ object VoiceOutbox {
     private fun change(id: String, f: (Item) -> Item) = update { l -> l.map { if (it.id == id) f(it) else it } }
 
     /** A message of mine in `taskId` pressed at `pressed` went through: the "Not sent" voice messages pressed before it
-     *  wait for Retry now (OutboxRules.overtaken). */
+     *  wait for Retry now (OutboxRules.overtakenBy). */
     fun wentThrough(taskId: String, pressed: Long) = update { l ->
         l.map { if (it.taskId == taskId && it.newTask == null && !it.overtaken && OutboxRules.overtakenBy(it.mine, pressed)) it.copy(overtaken = true) else it }
     }

@@ -161,7 +161,7 @@ final class MessageOutbox: ObservableObject {
         var refused: String?
         /// The screenshots' sample: never sent, never saved.
         var demo: Bool?
-        /// A message of mine pressed after it went through (`OutboxRules.overtaken`, #7396): it no longer goes out by
+        /// A message of mine pressed after it went through (`OutboxRules.overtakenBy`, #7396): it no longer goes out by
         /// itself and waits for Retry, also after an app restart. Retry clears it.
         var overtaken: Bool?
 
@@ -277,7 +277,7 @@ final class MessageOutbox: ObservableObject {
     }
 
     /// A message of mine in `taskId` pressed at `pressed` went through: the "Not sent" ones pressed before it wait for
-    /// Retry now (`OutboxRules.overtaken`).
+    /// Retry now (`OutboxRules.overtakenBy`).
     func wentThrough(taskId: String, pressed: Double) {
         guard items.contains(where: { Self.overtook($0, taskId: taskId, pressed: pressed) }) else { return }
         for i in items.indices where Self.overtook(items[i], taskId: taskId, pressed: pressed) { items[i].overtaken = true }

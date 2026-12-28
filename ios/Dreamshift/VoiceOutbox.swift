@@ -61,7 +61,7 @@ final class VoiceOutbox: ObservableObject {
         /// connection waits for the next one (`MessageOutbox.triedSince`).
         var failedAt: Double?
         var autoAt: Double?
-        /// A message of mine pressed after it went through (`OutboxRules.overtaken`, #7396): it waits for Retry.
+        /// A message of mine pressed after it went through (`OutboxRules.overtakenBy`, #7396): it waits for Retry.
         var overtaken: Bool?
         /// The item starts a task (New task): how.
         var newTask: NewTask?
@@ -169,7 +169,7 @@ final class VoiceOutbox: ObservableObject {
     }
 
     /// A message of mine in `taskId` pressed at `pressed` went through: the "Not sent" voice replies pressed before it
-    /// wait for Retry now (`OutboxRules.overtaken`).
+    /// wait for Retry now (`OutboxRules.overtakenBy`).
     func wentThrough(taskId: String, pressed: Double) {
         let hit: (Item) -> Bool = { $0.taskId == taskId && $0.newTask == nil && $0.overtaken != true && OutboxRules.overtakenBy($0.mine, went: pressed) }
         guard items.contains(where: hit) else { return }

@@ -48,7 +48,7 @@ object TextOutbox {
         val failedAt: Long = 0,
         /** The saved server it was written for (SavedServers): it only ever goes there. */
         val server: String? = null,
-        /** A message of mine pressed after it went through (OutboxRules.overtaken, #7396): it no longer goes out by
+        /** A message of mine pressed after it went through (OutboxRules.overtakenBy, #7396): it no longer goes out by
          *  itself and waits for Retry, also after an app restart. Retry clears it. */
         val overtaken: Boolean = false,
     ) {
@@ -118,7 +118,7 @@ object TextOutbox {
     fun onItsWay(): Boolean = items.value.any { !it.failed }
 
     /** A message of mine in `taskId` pressed at `pressed` went through: the "Not sent" ones pressed before it wait for
-     *  Retry now (OutboxRules.overtaken). Pure part `overtook`, tested through the shared cases. */
+     *  Retry now (OutboxRules.overtakenBy). Pure part `overtook`, tested through the shared cases. */
     fun wentThrough(taskId: String, pressed: Long) = update { overtook(it, taskId, pressed) }
 
     fun overtook(list: List<Item>, taskId: String, pressed: Long): List<Item> =
