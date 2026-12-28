@@ -99,6 +99,17 @@ class PreviewsTest {
         assertEquals("/srv/work/site/index.html", f.previews!![0].path)
     }
 
+    /** A server before `localBrowserPages` sends only `previews`: they are the task's local browser pages. */
+    @Test
+    fun olderServersPreviewsAreTheLocalBrowserPages() {
+        val old = json.decodeFromString(TaskItem.serializer(), """{"id":"t1","previews":[{"url":"/preview/a/x.html","label":"X","at":5}]}""")
+        assertNull(old.localBrowserPages)
+        assertEquals(listOf(TaskItem.PreviewRef("/preview/a/x.html", "X", 5.0)), old.effectiveLocalBrowserPages)
+        val both = json.decodeFromString(TaskItem.serializer(), """{"id":"t2","localBrowserPages":[{"url":"/local-browser/a/y.html","label":"Y","at":6}],"previews":[{"url":"/preview/a/x.html","label":"X","at":5}]}""")
+        assertEquals(listOf("/local-browser/a/y.html"), both.effectiveLocalBrowserPages.map { it.url })
+        assertTrue(json.decodeFromString(TaskItem.serializer(), """{"id":"t3"}""").effectiveLocalBrowserPages.isEmpty())
+    }
+
     // #1413: the agent's newest page waits until it is opened on this phone; pages from before the app tracked it do not.
     @Test
     fun unseenIsTheNewestPageUntilOpened() {

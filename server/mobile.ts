@@ -76,7 +76,7 @@ const phoneTasksFor = (ctx: Ctx) => [...shownTasks(), ...listTasks().filter((t) 
 function listedTask(t: Task, compact: boolean, now = Date.now()) {
   const s = compact ? phoneTask(t, now) : slimTask(t);
   const preview = previewOf(t);
-  // The apps up to 0.5.0 read these pages as `previews` and open only /preview/ addresses. Goes after 2027-06-30.
+  // The apps up to 0.5.0 read these pages as `previews` and open only /preview/ addresses. COMPAT-UNTIL 2027-07-01: phone apps up to 0.5.0
   const previews = s.localBrowserPages?.map((p) => ({ ...p, url: p.url.replace(/^\/local-browser\//, LEGACY_PREVIEW_PREFIX) }));
   return { ...s, ...(preview ? { preview } : {}), ...(previews ? { previews } : {}) };
 }
@@ -311,7 +311,7 @@ const fromLoopback = (req: http.IncomingMessage): boolean => isThisMachine(req.s
  *  (`cmd`) and the start of its output (`result`); `running` while it has no result yet; `quiet` for the plan's
  *  bookkeeping and tool loading, which no app shows as a step. The phone apps show the step list from Task.plan; the
  *  step list's tools still keep their input (small) as `args` for older phone apps, which build the steps themselves
- *  (web/plan.ts; until 2027-06-30, then `args` goes). */
+ *  (web/plan.ts; then `args` goes). COMPAT-UNTIL 2027-07-01: older phone apps that build steps from args */
 export function slimEvents(list: ChatEvent[], opts: WithItemsOptions = {}, whole = false) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
   const visible = list.filter((e) => !(e as { hidden?: boolean }).hidden);
@@ -517,9 +517,11 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'usage' && parts.length === 3 && parts[2] === 'plan') return method === 'POST';
   // The models of every provider (ids and labels only): the model picker of a new task and of a task.
   if (parts[1] === 'models' && parts.length === 2) return method === 'GET';
-  // The limit row of a task (pending 'limit'): put an account first ("Switch account") and, for a login Claude
-  // rejected, start the automatic re-login (relogin.ts). The routes check who may use or manage the account.
+  // The limit row of a task (pending 'limit'): put an account first ("Switch account"). The routes check who may use
+  // or manage the account.
   if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'switch') return method === 'POST';
+  // Older phone builds started the automatic re-login here; it now answers with the way to Settings › AI providers.
+  // COMPAT-UNTIL 2027-07-02: phone builds before the Claude sign-in form
   if (parts[1] === 'accounts' && parts.length === 4 && parts[3] === 'relogin') return method === 'POST' && parts[2] !== 'add';
   // Settings › AI providers, a Claude account's menu as on the web (ModelsPage.tsx): Check again, Usage cap, Sharing,
   // Remove, and the person's own order (Move up / Move down). The routes check who may (its owner or an admin; sharing
@@ -873,7 +875,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       return json(res, 404, { error: 'Not found' });
     }
     // No new account on the phone (vault.ts PHONE_ACCOUNTS_UNTIL): Google and Microsoft sign in on the server, in
-    // Settings › Connectors. An older app that still offers "Add" gets the way there.
+    // Settings › Connectors. An older app that still offers "Add" gets the way there. COMPAT-UNTIL 2027-07-02: apps that still offer Add account
     if (parts.length === 3 && parts[2] === 'accounts') return json(res, 410, { error: 'Google and Microsoft accounts are added in Settings › Connectors now: their sign-in stays on the server, and "Asks you" still asks here first.' });
     if (parts.length === 4 && parts[2] === 'accounts' && parts[3] === 'remove') {
       // A kit connector at "Asks you" is not the phone's to remove: its level is set in Settings › Connectors.

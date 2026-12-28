@@ -108,6 +108,7 @@ enum PreviewTap: Equatable {
 
     static func of(_ raw: String, previews: [TaskPreview]) -> PreviewTap {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
         // A link to one of the task's own pages (`/local-browser/<token>/…` or legacy `/preview/<token>/…`).
         if s.hasPrefix("/local-browser/") || s.hasPrefix("/preview/") { return previews.first { $0.url == s }.map { .open($0) } ?? .other }
         guard let path = serverPath(s) else { return .other }

@@ -180,6 +180,7 @@ enum PreviewListeners {
 enum PreviewTarget: Equatable {
     /// A page on the web, loaded as it is.
     case web(URL)
+    /// The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
     /// A task's file: `/local-browser/<token>/…` (or legacy `/preview/…`) with its query and fragment.
     case files(String)
     /// A share's page: `page` is a path with query and fragment, starting with `/`.

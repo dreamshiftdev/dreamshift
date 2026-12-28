@@ -91,7 +91,7 @@ export async function runMigrations(): Promise<MigrationResult> {
 type OldUndoFields = { endedJobs?: Undo['jobs'] | null; endedRemindThen?: Undo['remind'] | null; archivedSideReminder?: Undo['sideReminder'] };
 
 /** Tasks written before the Undo record: their three separate fields (`endedJobs`, `endedRemindThen`,
- *  `archivedSideReminder`) move into `undo` once, written at once. Remove after 2027-06-30. */
+ *  `archivedSideReminder`) move into `undo` once, written at once. COMPAT-UNTIL 2027-07-01: undo fields saved by older versions */
 export function migrateUndoFields(): number {
   return migrateTasks((task) => {
     const t = task as Task & OldUndoFields;

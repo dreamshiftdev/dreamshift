@@ -1658,7 +1658,7 @@ export function register(router: Router) {
           // One step (`index`) or several at once (`indices`, the phones and the web's multi-pick): one way for both. The
           // "here" ones go to this task as one message; each "new" one starts its own task. This task stays where it is.
           // Only `remind` is its own path (it does not end the card). The answer keeps its two shapes: `newTaskId` for
-          // one step, `newTaskIds` for several (older clients read either).
+          // one step, `newTaskIds` for several (older clients read either). COMPAT-UNTIL 2027-07-02: older clients reading one shape
           if (!many) {
             const index = indices[0];
             const step = done.nextSteps![index];

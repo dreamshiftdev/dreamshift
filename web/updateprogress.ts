@@ -164,6 +164,7 @@ export function parseMacProgress(text: string | null, since = 0): UpdateFeed | n
 type ServerFacts = { state?: string; message?: string; pending?: boolean; running?: string; checkedAt?: number; updatedAt?: number; working?: number; waitUntil?: number };
 /** The server's own state when the admin asked (the answer of POST /api/server-update): its times are the server's clock. */
 export type ServerBefore = Pick<ServerFacts, 'running' | 'checkedAt' | 'updatedAt'>;
+// COMPAT-UNTIL 2027-07-09: older servers without times or commit in the update answer
 /** Undefined when the answer has none of them (an older server): then the ask's own time applies (`serverFeed`). */
 export const serverBefore = (s: ServerFacts | null | undefined): ServerBefore | undefined =>
   s && (s.running || s.checkedAt || s.updatedAt) ? { running: s.running, checkedAt: s.checkedAt, updatedAt: s.updatedAt } : undefined;

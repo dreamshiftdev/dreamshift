@@ -12,6 +12,7 @@ import { firstJsonObject } from './modeljson.ts';
 /** The provider and model id of "Automatic" on the wire (settings `use`, New task, POST /api/tasks). */
 export const AUTO_PROVIDER = 'auto';
 export const AUTO_MODEL = 'auto';
+// COMPAT-UNTIL 2027-07-02: older clients that send model auto without a provider
 /** Automatic: the provider `auto`, or the model `auto` without another provider (older clients, Claude). An agent's own
  *  model called `auto` (Kiro, Cursor) is that agent's model, never Automatic. */
 export const isAuto = (v: { provider?: unknown; model?: unknown } | null | undefined) =>

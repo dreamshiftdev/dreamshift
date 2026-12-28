@@ -96,6 +96,7 @@ extension ListDelta {
 struct ArchivePage: Decodable {
     var tasks: [TaskItem]
     var next: String?
+    /// COMPAT-UNTIL 2027-07-09: older servers without the archive total
     /// How many tasks the archive holds (newer servers; the Archived tile's count).
     var total: Int?
 }
@@ -147,6 +148,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var turnStartedAt: Double?
     var pending: String? // ask | done | reply | stopped | error | limit
     var updatedAt: Double
+    // COMPAT-UNTIL 2027-07-09: older servers without viewAt (then updatedAt)
     var viewAt: Double? // when it came into its current list (server store.ts); nil on old servers, then updatedAt
     var archivedAt: Double? // when it was archived (old archived tasks: nil, then updatedAt)
     var createdAt: Double?
@@ -190,8 +192,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var rank: Int?
     /// Pinned tasks, each person's own (web/pins.ts): person id → when they pinned it ("" in single-user mode).
     var pins: [String: Double]?
-    /// The older one-for-all pin, read as the owner's (Pins.at). Remove after 2027-03-31.
+    /// The older one-for-all pin, read as the owner's (Pins.at). COMPAT-UNTIL 2027-04-01: older servers with the one-for-all pin
     var pinned: Double?
+    /// COMPAT-UNTIL 2027-07-09: older servers without per-person seen
     /// When each person last looked at the task (web/unread.ts): -1 marks it unread. Nil on old servers.
     var seen: [String: Double]?
 
@@ -226,6 +229,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var systemFix: Bool?
     /// The pages an agent opened in the local browser (`ui` open_local_browser), newest first (LocalBrowser.swift).
     var localBrowserPages: [TaskPreview]?
+    /// COMPAT-UNTIL 2027-07-09: servers before localBrowserPages (legacy previews key)
     /// Legacy key from servers before `localBrowserPages`; kept so older servers still decode.
     var previews: [TaskPreview]?
     /// All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`.
@@ -360,6 +364,7 @@ struct TodoGroup: Codable, Hashable, Identifiable { var id: String; var name: St
 struct OwnTodo: Codable, Hashable, Identifiable {
     var id: String; var text: String; var notes: String?; var group: String?; var due: String?; var remind: [Int]?
     var done: Bool?; var doneAt: Double?; var taskId: String?; var agentTask: String?; var at: Double
+    /// COMPAT-UNTIL 2027-07-09: older servers without to-do priority
     /// 0 none, 1 urgent … 4 low (the issue's; older servers leave it out).
     var priority: Int? = nil
 }
@@ -413,6 +418,7 @@ struct PersonalSettings: Decodable, Equatable {
     var fullContext: Bool
     /// A path in the person's home (`~/…`), nil: none (their projects folder).
     var defaultFolder: String?
+    /// COMPAT-UNTIL 2027-07-09: older servers without routeMode and fallback
     /// Settings › AI providers: how Automatic picks (economy, balanced, quality) and the order of the subscriptions
     /// (`by`: order or room). Optional: a server before them does not send them.
     var routeMode: String?
@@ -422,6 +428,7 @@ struct PersonalSettings: Decodable, Equatable {
     var useMac: String?
     var macTasks: Int?
     var captchaOnComputer: Bool?
+    /// COMPAT-UNTIL 2027-07-09: older servers without memory and the feature switches
     /// Settings › Memory and the side products' switches (FeatureSwitch, each on its domain's page): how agents remember
     /// (taskdesk, native, off), the person's own feature switches (a missing one is automatic), and what turns
     /// Developer tools and the Inbox on by themselves. Optional: a server before them does not send them.
@@ -431,9 +438,11 @@ struct PersonalSettings: Decodable, Equatable {
     var inboxUsed: Bool?
     /// Cua Driver is already there for agents (server/routes/settings.ts `cuaUsed`): Computer use shows on by itself.
     var cuaUsed: Bool?
+    /// COMPAT-UNTIL 2027-07-09: older servers without the clipboard switch
     /// Settings › App › Agents may use the clipboard (clipboard_set, server/clipboard.ts): read here, changed through
     /// `setClipboard`. nil: a server before it, the switch stays hidden.
     var clipboard: Bool?
+    /// COMPAT-UNTIL 2027-07-09: older servers without the to-do settings (todoStyle, doneWindow, agentTodos)
     /// Settings › To-dos › To-do style: "simple" (a plain checklist, the default) or "advanced" (board, status, priority;
     /// web/issues.ts todoStyleOf). nil: a server before it, the To-dos tab stays simple and the row hidden.
     var todoStyle: String?
@@ -452,6 +461,7 @@ struct DictationPrefs: Decodable, Equatable {
         var languages: [String]
         var words: [SpeechWord]
         var snippets: [SpeechSnippet]
+        /// COMPAT-UNTIL 2027-07-09: older servers without the speech engine fields
         /// Where speech becomes text (auto, local, apple, cloud, off) and with what; the Advanced switches. Optional: a
         /// server before them does not send them.
         var engine: String?
@@ -886,6 +896,7 @@ struct MeshDevice: Decodable, Identifiable, Hashable {
     var lastSeen: String?
     /// The place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.swift).
     var place: String?
+    /// COMPAT-UNTIL 2027-07-09: older servers without the device kind (nil: a computer)
     /// "phone", "computer" or "server" (newer servers; nil: a computer). Settings › Environments groups by it (EnvMap.swift).
     var kind: String? = nil
     /// The device that asked (`GET /api/mesh?self=<the phone's own network address>`): this phone.
@@ -1098,15 +1109,20 @@ struct Me: Codable, Equatable {
     var name: String?
     var admin: Bool?
     var multiplayer: Bool
+    // COMPAT-UNTIL 2027-07-09: older servers without addsAccounts (shared server only)
     var addsAccounts: Bool? // the app adds Claude accounts and provider keys here (a single computer or a shared server); nil from an older server: shared server only
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
     var workingChip: Bool // the person's "Working as its own chip" in the task list
+    // COMPAT-UNTIL 2027-07-09: older servers without chatSteps (fold)
     var chatSteps: String? // "Steps in the chat" in effect: fold, all or hide (web/turnfold.ts); nil from an older server: fold
     var chatStepsSet: String? // the person's own choice; nil: the default (Hide steps while Developer tools are off)
+    // COMPAT-UNTIL 2027-07-09: older servers without the voice switch (on)
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
+    // COMPAT-UNTIL 2027-07-09: older servers without the person's UI language
     var language: String? // the person's UI language, "en" or "de" (web/i18n.ts, I18n.swift); nil from an older server
     var namesInAppLanguage: Bool? // new tasks are named in the app's language (the web's Settings › Sessions › New tasks); nil: the server does not send it yet, the switch stays hidden
     var brandRevealed: Bool? // v0.6.0 rebrand reveal completion (BrandReveal.swift)
+    // COMPAT-UNTIL 2027-07-09: servers before caps
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
     var hub: String? // this server's own name ("Janik's server", server/servername.ts): the saved server's name in the switcher; nil off a server or from an older one
     var meshSwitch: MeshSwitchFacts? // admins: the server's automatic switch to the Dreamshift network (server/meshswitch.ts, ServerInfo.meshNotice)
@@ -1123,6 +1139,7 @@ struct Me: Codable, Equatable {
     }
 }
 
+/// COMPAT-UNTIL 2027-07-09: older servers without a caps field (show as before)
 /// What the server has set up (server/caps.ts). A missing field means an older server: show as before.
 struct MeCaps: Codable, Equatable {
     var vault: Bool? // protected connectors are configured (TASKDESK_VAULT_*_CLIENT_ID)
@@ -1345,6 +1362,7 @@ struct Pairing: Equatable {
     static var oldCodeText: String {
         tr("This is an old Tailscale code. Dreamshift now connects through the Dreamshift network: make a phone code in Settings › Environments › Add › Add phone on a device that is in already.")
     }
+    /// COMPAT-UNTIL 2027-07-09: older servers' taskdesk://pair Tailscale links
     /// A `taskdesk://pair?…` link of older servers (a pairing over Tailscale): no longer accepted (`oldCodeText`).
     /// `dreamshift://` is the same link (DeepLink).
     static func isOldCode(_ url: URL) -> Bool {
@@ -1961,6 +1979,7 @@ struct API {
         FoldSpans.record(rows)
         return ChatPoll(events: rows.map { $0.event.filledFromItem() }, etag: etag, older: a.older ?? 0, from: a.from, version: a.version)
     }
+    /// COMPAT-UNTIL 2027-07-09: servers before chat pages (a plain list)
     /// A page (`{events, older, from}`) or the whole chat as a plain list (no `limit`, or a server from before pages).
     static func chatPage(_ data: Data) throws -> (events: [ChatEvent], older: Int, from: String?, version: String?) {
         // Each row with its fold times (ChatDelta.Row, kept in FoldSpans for the poll's deltas).
@@ -1978,6 +1997,7 @@ struct API {
     func foldEvents(_ id: String, fold: String) async throws -> [ChatEvent] {
         try JSONDecoder().decode([ChatEvent].self, from: await send(Self.foldPath(id, fold: fold))).map { $0.filledFromItem() }
     }
+    /// COMPAT-UNTIL 2027-07-09: older servers without /api/projects (404)
     /// The person's projects and which chat is in which (Projects.swift). Older servers answer 404: then nil.
     func projects() async throws -> ProjectsInfo? {
         do { return try JSONDecoder().decode(ProjectsInfo.self, from: await send("/api/projects", timeout: 6)) }

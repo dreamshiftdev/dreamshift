@@ -21,6 +21,7 @@ export function resetTodosCache() {
   resetIssuesCache();
 }
 
+// COMPAT-UNTIL 2027-07-02: older phone apps that read card to-dos from openTodos (cards left out by default)
 /** `cards`: also the done cards' to-dos (they are issues now). Left out by default, since older phone apps read them
  *  from their task's `openTodos` and would show them twice. */
 export function listTodos(person: string | null, o: { cards?: boolean } = {}): { todos: Issue[]; groups: Group[] } {

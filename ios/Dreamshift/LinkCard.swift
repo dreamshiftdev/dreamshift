@@ -18,6 +18,7 @@ struct LinkCard: Equatable {
     var kind: Kind
     var title: Words
     var sub: Words
+    /// The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
     /// What Open opens: a web page, or the task's local browser page of a visual (`/local-browser/…` or legacy `/preview/…`); nil: nothing to open yet.
     var url: String?
 

@@ -101,6 +101,7 @@ const IN_OLD_PACKAGE = /(?<=^|['"@])\/opt\/Taskdesk\/resources\/service(?=\/(?:r
  * app in that time gets them moved once. A later change removes repairMounts, IN_MOUNT and IN_OLD_PACKAGE; linkService
  * stays. Someone who first starts a very old build after that has broken hooks until the next `taskdesk apply`.
  */
+// COMPAT-UNTIL 2027-04-01: paths older builds wrote into the service settings
 const REPAIR_UNTIL = '2027-03-31';
 const repairWanted = (now = new Date()) => now.getTime() <= Date.parse(`${REPAIR_UNTIL}T23:59:59Z`);
 

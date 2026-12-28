@@ -420,6 +420,7 @@ function LiveTextRow() {
 
 /** Settings › Voice › Microphone: this device's microphones in your order; voice input uses the first
  *  one that is connected (web/mics.ts; the desktop app's dictation gets the same order). */
+// COMPAT-UNTIL 2027-07-09: older servers without cleanupChoices labels
 /** A clean-up model's name: the server's display name, else (older servers) the id. */
 const modelName = (m: string, labels?: Record<string, string>) => labels?.[m] || (/^(sonnet|haiku|opus)$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m);
 

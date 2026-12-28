@@ -555,6 +555,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
   }
   const wa = b.wa;
   if (b.channel === "whatsapp" && wa) {
+    // COMPAT-UNTIL 2027-07-09: older servers without wa.via
     // Older servers send no `via`: the chat was WhatsApp only then.
     const via = wa.via ?? (wa.linked ? ["WhatsApp"] : []);
     const next = wa.routines.filter((r) => r.nextRunAt).sort((x, y) => x.nextRunAt! - y.nextRunAt!)[0];

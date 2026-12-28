@@ -91,8 +91,9 @@ as_user() { sudo -u "$USER_NAME" -H env PATH="$HOME_DIR/.local/bin:/usr/local/bi
 have() { command -v "$1" >/dev/null 2>&1; }
 systemd_up() { [ "${SKIP_SYSTEMD:-0}" != 1 ] && [ -d /run/systemd/system ]; }
 # compat:mesh-engine (scripts/install-server-skip.test.mjs runs this block)
+# COMPAT-UNTIL 2027-04-01: the old env name SKIP_TAILSCALE in people's install commands
 # SKIP_MESH_ENGINE=1 leaves out the tailscale package (the Dreamshift network node's engine). Its old name SKIP_TAILSCALE=1
-# keeps working until 2027-03-31 (TAS-298); after that date it no longer counts: then delete it here and in the test.
+# keeps working until the date above (TAS-298); after that date it no longer counts: then delete it here and in the test.
 mesh_engine_skipped() {
   [ "${SKIP_MESH_ENGINE:-0}" = 1 ] && return 0
   [ "${SKIP_TAILSCALE:-0}" = 1 ] && [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270331 ] && return 0
@@ -543,6 +544,7 @@ if { [ ! -e "$CMD_BIN/dreamshift" ] && [ ! -L "$CMD_BIN/dreamshift" ]; } || our_
 else
   warn "$CMD_BIN/dreamshift is not Dreamshift's: left as it is (run $KIT_DIR/bin/dreamshift)"
 fi
+# COMPAT-UNTIL 2027-07-01: the old command name taskdesk in people's scripts and shells (the date switch below)
 if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ]; then
   ln -sfn "$KIT_DIR/bin/taskdesk" "$CMD_BIN/taskdesk"
 elif our_cmd_link taskdesk; then

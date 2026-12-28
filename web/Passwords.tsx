@@ -67,6 +67,7 @@ function howOf(m: Manager, tr: (k: string) => string, tn: ReturnType<typeof useT
 
 /** "Step by step" under the Connect form: the manager's guide from the server (server/pwguides.ts; the same on the
  *  iPhone, ConnectGuideView, and Android, ConnectGuide): what you need, the steps in their order, what goes wrong.
+ *  COMPAT-UNTIL 2027-07-09: older servers without connectGuides
  *  Closed at first, so the form stays short; nothing while the server sends none (an older server). */
 function ConnectSteps({ guide }: { guide?: PwConnectGuide }) {
   const tr = useT();

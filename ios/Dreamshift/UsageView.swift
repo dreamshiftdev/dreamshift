@@ -325,6 +325,7 @@ struct AIModelsView: View {
     @State private var adding = false
     /// GET /api/providers' other parts: the default model (`use`), the subscriptions and their order.
     @State private var use: ModelRows.Pick?
+    /// COMPAT-UNTIL 2027-07-09: older servers without ProvidersPage.inUse
     /// The one account new tasks take (ProvidersPage.inUse); `hasInUse` false on an older server.
     @State private var inUse: ProvidersPage.InUse?
     @State private var hasInUse = false

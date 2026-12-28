@@ -322,6 +322,24 @@ test('the own WhatsApp number is refused as the linked one', async () => {
   }
 });
 
+test('while linking, the status has the code as text and, for older apps, as a QR image', async () => {
+  const fake = fakeBaileys('15550199');
+  wa.setBaileysForTest(fake.mock as never);
+  try {
+    const linking = wa.link('ivy');
+    await until('the socket listens', () => fake.handlers['connection.update']);
+    fake.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    const st = await wa.status('ivy');
+    assert.equal(st.state, 'linking');
+    assert.equal(st.qrText, 'qr-data');
+    assert.match(st.qr ?? '', /^data:image\/png;base64,[A-Za-z0-9+/=]{100,}$/);
+  } finally {
+    await wa.unlink('ivy');
+    wa.setBaileysForTest(null);
+  }
+});
+
 test('messages that waited while Dreamshift was away run in order before a live one; older than 24 hours: one line says so', async () => {
   wa.setAllow({ person: 'hana', actor: { kind: 'person', person: 'hana' } }, ['+1 555 0100']);
   const fake = fakeBaileys('15550188');

@@ -118,7 +118,7 @@ export type Task = {
    *  (web/pins.ts). */
   pins?: Record<string, number> | null;
   /** The first, one-for-all pin (before `pins`): read as the owner's pin (`pinnedAt` in web/pins.ts) until the next pin
-   *  action moves it into `pins`. Remove after 2027-03-31. */
+   *  action moves it into `pins`. COMPAT-UNTIL 2027-04-01: the one-for-all pin saved by older versions */
   pinned?: number | null;
   /** Unread per person (`seen` action, web/unread.ts): person id ('' in single-user mode) → when they last looked at
    *  the task, or -1 when they marked it unread. The row shows its title in bold while the task has news (viewAt)

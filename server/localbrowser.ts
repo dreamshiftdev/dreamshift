@@ -40,6 +40,8 @@ import { WIDGET_CSP, widgetDoc, type WidgetTheme } from '../web/widget.ts';
 import { acceptLanguages, csvText } from '../web/csvtext.ts';
 
 export const LOCAL_BROWSER_PREFIX = '/local-browser/';
+// The old /preview/ address keeps serving: older versions saved it in chats (saved data, no end date; the `previews`
+// copy for phone apps up to 0.5.0 in mobile.ts has one).
 export const LEGACY_PREVIEW_PREFIX = '/preview/';
 export const isLocalBrowserPath = (p: string) => p.startsWith(LOCAL_BROWSER_PREFIX) || p.startsWith(LEGACY_PREVIEW_PREFIX);
 const FILE = () => path.join(DATA_DIR, 'local-browser.json');
@@ -539,7 +541,8 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   }
   const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
   // The document viewers' own files (pdf.js, docx-preview), under the local browser's token so every client loads them its own way.
-  // _taskdesk: the segment before the rename, still served until 2027-06-30 (a viewer opened before an update loads its files there).
+  // _taskdesk: the segment before the rename, still served (a viewer opened before an update loads its files there).
+  // COMPAT-UNTIL 2027-07-01: viewers opened before the rename load from _taskdesk/
   const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_(?:dreamshift|taskdesk)\/(.+)$/.exec(url.pathname);
   if (lib) {
     const root = load().find((x) => x.token === lib[1]);

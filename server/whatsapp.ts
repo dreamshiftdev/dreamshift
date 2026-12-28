@@ -336,6 +336,7 @@ export async function status(person: string | null): Promise<WaStatus> {
     // `qrText`: what the code holds, so the web app draws it itself (web/QrCode.tsx: sharp, full screen); `qr` stays for
     // older apps. Error correction L and the standard quiet zone of 4 modules: fewer, bigger modules, it is on a screen.
     out.qrText = c.qr;
+    // COMPAT-UNTIL 2027-07-02: older apps that show the qr image, not qrText
     out.qr = await QRCode.toDataURL(c.qr, { errorCorrectionLevel: 'L', margin: 4, width: 360 });
     // A file too, so an agent can show it on a card (media under <data>/uploads is servable).
     const dir = path.join(uploadsDir(person), 'whatsapp');

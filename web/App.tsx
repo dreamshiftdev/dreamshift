@@ -1618,6 +1618,7 @@ export function App() {
     type Live = { task: string; el: Field | null; start: number; sep: string; text: string; pending: { phase: string; text: string } | null; off: boolean };
     // The newest dictation, and each one by its recording id: a dictation that still finishes (clean-up) while the next
     // one already records puts its text at its own place, never into the newer one's (that left both texts behind).
+    // COMPAT-UNTIL 2027-07-06: desktop apps whose dictation events carry no recording id
     // Events without an id (an older desktop app) go to the newest.
     let live: Live | null = null;
     const byId = new Map<string, Live>();
@@ -2059,6 +2060,7 @@ export function App() {
     const su = srvUpdateRef.current;
     if (!run && su?.installed) return startServerUpdate();
     if (!run) return flash(tr("Dreamshift is up to date here"));
+    // COMPAT-UNTIL 2027-07-06: desktop apps without onUpdateProgress
     // The desktop app reports its steps itself; an older app without them only answers once.
     const reports = !!desktopUpdater()?.onUpdateProgress;
     setUpdStarted(Date.now());
@@ -7587,6 +7589,7 @@ export function App() {
   // Several people have one connector page (as on the phone): ⇧M opens it. Sections merged into another
   // one open that one.
   // Old ids: Updates and system and Optional features were split by domain (#/settings/general opens the list).
+  // COMPAT-UNTIL 2027-07-01: old section ids in links of older servers, notifications and saved pages (phones: SettingsTree.moved)
   const MOVED: Partial<Record<SettingsId, SettingsId>> = { reports: "care", general: "behavior", features: "app", network: "places", ...(mp ? { connectors: "logins" as const } : {}) };
   const settingsWant = settings ? (MOVED[settings] ?? settings) : settings;
   const settingsId = settingsWant && settingsSections.some((s) => s.id === settingsWant) ? settingsWant : "behavior";

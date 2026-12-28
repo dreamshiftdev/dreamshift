@@ -30,6 +30,7 @@ export function claudeOfConfig(text: string | null, cli: boolean): ClaudeThere {
   return { cli, signedIn: cli && signedIn, email: cli && signedIn ? email : null };
 }
 
+// COMPAT-UNTIL 2027-07-06: computers whose app sends no Claude Code state
 /** What a computer sent (hello, stats), checked; null when it sent nothing usable (an older app). Pure. */
 export function claudeThereOf(v: unknown): ClaudeThere | null {
   if (!v || typeof v !== 'object') return null;

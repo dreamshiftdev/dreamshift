@@ -176,7 +176,7 @@ function create(o = {}) {
     }
   }
 
-  /** Each locale in parallel with `score`; null when the helper has no `score` yet (an older build). */
+  /** Each locale in parallel with `score`; null when the helper has no `score` yet (an older build). COMPAT-UNTIL 2027-07-06: helpers without `score` */
   async function detectAndTranscribe(bin, wav, options) {
     const ready = [];
     for (const l of options) ready.push(await prepare(bin, l).catch(() => null));
@@ -275,7 +275,7 @@ function create(o = {}) {
 
     void exited.then((code) => {
       if (stopped || streamOk || code === 0) return;
-      // Older helper binary without `stream`: fall back to periodic `transcribe`.
+      // Older helper binary without `stream`: fall back to periodic `transcribe`. COMPAT-UNTIL 2027-07-06: helpers without `stream`
       fallbackTimer = setInterval(runFallback, o.liveFallbackMs || LIVE_FALLBACK_MS);
       fallbackTimer.unref?.();
       runFallback();

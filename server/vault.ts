@@ -95,7 +95,7 @@ export type ProviderConfig = {
   signIn: Record<Mode, string>;
   /** Scopes of an approval's access token, per mode (the phone narrows the token where the provider can). */
   access: Record<Mode, string>;
-  /** Old apps (before connectors): mail only. */
+  /** Old apps (before connectors): mail only. COMPAT-UNTIL 2027-07-01: phone apps before connectors (phone-held accounts) */
   signInScope: string;
   accessScope: { read: string };
   authorizeExtra: Record<string, string>;
@@ -116,6 +116,7 @@ function savedClient(provider: ProviderId): string {
  * it to the server's own connector at "Asks you" (`movedToServer`). Then remove: `providers`, SCOPES' phone use,
  * `savedClient`, the phones' minting (ApproveActions.connector, vault/Approve.kt), kit/lib/protected.mjs.
  */
+// COMPAT-UNTIL 2027-07-01: phone-held accounts added in older phone apps (kit/lib/protected.mjs PHONE_ACCOUNTS_UNTIL too)
 export const PHONE_ACCOUNTS_UNTIL = '2027-06-30';
 
 /** The providers the phones mint a phone-held account's access with, until PHONE_ACCOUNTS_UNTIL (env var, a client

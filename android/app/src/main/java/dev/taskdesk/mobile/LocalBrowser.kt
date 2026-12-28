@@ -286,6 +286,7 @@ object PreviewTap {
 
     fun of(raw: String, previews: List<dev.taskdesk.mobile.api.TaskItem.PreviewRef>): Result {
         val s = raw.trim()
+        // The old /preview/ addresses, which older versions saved in chats, open too (saved data: read with no end date).
         // A link to one of the task's own pages (`/local-browser/<token>/…` or legacy `/preview/<token>/…`).
         if (s.startsWith("/local-browser/") || s.startsWith("/preview/")) return previews.firstOrNull { it.url == s }?.let { Result.Open(it) } ?: Result.Other
         val path = serverPath(s) ?: return Result.Other

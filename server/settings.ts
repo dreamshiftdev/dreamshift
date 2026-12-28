@@ -127,7 +127,7 @@ export function keybindingsOf(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   for (const [saved, keys] of Object.entries(v as Record<string, unknown>).slice(0, 400)) {
-    // Preview became Local browser (#3658): a key saved under the old id moves along. Goes after 2027-06-30.
+    // Preview became Local browser (#3658): a key saved under the old id moves along. COMPAT-UNTIL 2027-07-01: settings saved under the Preview id
     const id = saved.replace(/^task\.preview(?=$|-)/, 'task.local-browser');
     if (id !== saved && Object.hasOwn(v, id)) continue;
     if (/^[a-z][a-z0-9-]*\.[a-z0-9-]+$/.test(id) && id.length <= 60 && typeof keys === 'string' && keys.length <= 40) out[id] = keys;

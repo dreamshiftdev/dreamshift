@@ -449,7 +449,7 @@ final class Store: ObservableObject {
         Task {
             defer { reportingTimeZone = false }
             do { try await api.setTimeZone(id) }
-            catch APIError.http(404, _) { /* Older servers do not have the route. Remove after 2027-06-30 (Android Store.kt too). */ }
+            catch APIError.http(404, _) { /* Older servers do not have the route. COMPAT-UNTIL 2027-07-01: older servers without the route (Android Store.kt too). */ }
             catch { if reportedTimeZone?.pairing == p && reportedTimeZone?.id == id { reportedTimeZone = nil } }
         }
     }

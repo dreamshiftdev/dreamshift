@@ -630,6 +630,7 @@ struct ServerSecuritySections: View {
             let next = try await api.serverSecurity()
             security = next
             failed = nil
+            // COMPAT-UNTIL 2027-07-09: servers before Server Security (no `guard`)
             // A server from before Server Security answers without `guard`: nothing to show.
             hidden = next.guardInfo == nil
         } catch let APIError.http(code, _) where code == 403 || code == 404 {

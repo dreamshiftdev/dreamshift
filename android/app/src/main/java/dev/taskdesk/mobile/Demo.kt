@@ -393,7 +393,6 @@ object Demo {
             url == "/api/settings/language" -> { s.me["language"] = I18n.langOf(b["language"] as? String).code; return encode(mapOf("language" to s.me["language"])) }
             // Accounts and connectors: the switch and a key change work here; a sign-in page needs a real Dreamshift.
             url == "/api/accounts/switch" -> { s.active = if (b["account"] == "a2") "a2" else "a1"; return OK }
-            url.startsWith("/api/accounts/") && url.endsWith("/relogin") -> return OK
             url == "/api/logins/login" -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Signing in again needs a real Dreamshift, not the demo."))
             // Connect from the catalog: a key or a value it needs comes back as missing (the form marks it), else it is
             // connected at once (no sign-in page in the demo).

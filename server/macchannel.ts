@@ -1573,6 +1573,7 @@ export async function passkeyOnMac(person: string | null, req: RelayRequest, tim
  * app on Windows and Linux writes what the server sends, and only one that says "chrome-extra" writes more than the
  * three files of the extension before 1.0 (an older one would leave the extension without its shared.js and pages).
  */
+// COMPAT-UNTIL 2027-07-06: desktop apps on Windows/Linux that do not say chrome-extra
 export function chromeExtraOk(platform: ComputerPlatform | undefined, caps: string[]): boolean {
   return (platform ?? 'mac') === 'mac' || caps.includes('chrome-extra');
 }

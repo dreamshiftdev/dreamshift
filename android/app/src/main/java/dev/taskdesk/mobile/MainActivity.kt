@@ -514,6 +514,7 @@ class MainActivity : ComponentActivity() {
                         savePicture = { b -> Api(pairing!!).setProfilePicture(b) },
                         loadSpeech = { Api(pairing!!).speech() },
                         saveSpeech = { b -> Api(pairing!!).saveSpeech(b) },
+                        // COMPAT-UNTIL 2027-07-09: servers before POST /api/speech/test
                         // The web's test (POST /api/speech/test); a server before it: the same path as the mic in the
                         // reply box, speech to text, then Dreamshift's clean-up, timed here.
                         testDictation = { wav ->

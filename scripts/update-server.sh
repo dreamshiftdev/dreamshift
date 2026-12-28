@@ -137,6 +137,7 @@ on_exit() {
 }
 trap on_exit EXIT
 
+# COMPAT-UNTIL 2027-07-09: servers from before the Dreamshift network (mesh_auto)
 # A server from before its Dreamshift network (it used Tailscale, gone since TAS-298) switches over by itself after a
 # run that ended well: scripts/server/mesh-auto.sh decides whether it is due (once, then after a new version or a day,
 # at once with Update now) and notes the result for the app's admins. It never fails the update.
@@ -159,6 +160,7 @@ take() {  # take <name>: prints the word and removes the request
 NOW=0
 if [ "$AUTO" = 1 ] && [ -d "$REQ" ]; then
   [ "$(take now)" = now ] && NOW=1
+  # COMPAT-UNTIL 2027-07-09: services from before the rename that ask for trunk
   # trunk: the old name of edge (a service from before the rename may still ask for it); the file gets the new word.
   case "$(take channel)" in
     stable) printf 'stable\n' >"$CHANNEL_FILE"; echo "Channel set to stable (asked in the app)." ;;
@@ -199,7 +201,7 @@ fi
 
 # The repository moved from github.com/linedesk/taskdesk (before that linedesk/taskdesk-oss) to github.com/taskdeskdev/taskdesk (07.12.2026),
 # then to github.com/dreamshiftdev/dreamshift (18.12.2026, the rename to Dreamshift). GitHub forwards
-# the old address; this points the deploy checkout at the new one. Remove after 2027-06-30.
+# the old address; this points the deploy checkout at the new one. COMPAT-UNTIL 2027-07-01: checkouts cloned from the old repository addresses
 case "$(git_root remote get-url origin 2>/dev/null)" in
   https://github.com/linedesk/taskdesk | https://github.com/linedesk/taskdesk.git | https://github.com/linedesk/taskdesk-oss | https://github.com/linedesk/taskdesk-oss.git | https://github.com/taskdeskdev/taskdesk | https://github.com/taskdeskdev/taskdesk.git) git_root remote set-url origin https://github.com/dreamshiftdev/dreamshift.git ;;
   git@github.com:linedesk/taskdesk.git | git@github.com:linedesk/taskdesk-oss.git | git@github.com:taskdeskdev/taskdesk.git) git_root remote set-url origin git@github.com:dreamshiftdev/dreamshift.git ;;
@@ -305,6 +307,7 @@ if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "$RETR
 fi
 if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FORCE:-0}" != 1 ]; then
   if [ "$AUTO" = 0 ] && [ ! -f /etc/systemd/system/taskdesk-update.timer ] && [ -d /run/systemd/system ]; then
+    # COMPAT-UNTIL 2027-07-09: servers from before automatic updates
     # A server from before automatic updates: install once more, which sets them up (later updates go through the app).
     echo "Up to date ($BEFORE), but automatic updates are not set up yet: installing once to set them up."
     "$ROOT/scripts/install-server.sh"

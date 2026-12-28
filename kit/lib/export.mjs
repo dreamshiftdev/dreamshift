@@ -252,6 +252,7 @@ export const REMOTE = {
   // The kit of the server's Dreamshift (/opt/taskdesk/kit, updated with every Dreamshift deploy), `dreamshift` on the PATH.
   // dreamshift, and its old name taskdesk until CLI_COMPAT_UNTIL (cliname.mjs; the kit's start removes it after that).
   // A server from before the rename has only bin/taskdesk: it still gets that one.
+  // COMPAT-UNTIL 2027-07-09: servers from before the rename with only bin/taskdesk
   kit: 'K=/opt/taskdesk/kit; [ -x "$K/bin/taskdesk" ] || [ -x "$K/bin/dreamshift" ] || { echo "  ✗ no Dreamshift in $K: install Dreamshift on the server first (scripts/install-server.sh)"; exit 1; }; mkdir -p ~/.local/bin; [ ! -x "$K/bin/dreamshift" ] || ln -sfn "$K/bin/dreamshift" ~/.local/bin/dreamshift; ln -sfn "$K/bin/taskdesk" ~/.local/bin/taskdesk; echo "  ✓ dreamshift = the server\'s Dreamshift ($K, updated with every Dreamshift deploy; taskdesk still works)"',
   uv: 'if command -v uvx >/dev/null; then echo "  ✓ uv $(uv --version | cut -d" " -f2)"; else curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null 2>&1 && echo "  ✓ uv installed in ~/.local/bin"; fi',
   // Into the user's own ~/.config/taskdesk (700): the kit's normal layout there (docs/server.md › Several people).

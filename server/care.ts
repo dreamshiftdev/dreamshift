@@ -19,7 +19,7 @@ import { clip } from '../shared/text/clip.ts';
 import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type CareReports = 'issue' | 'off';
-// Accept issue+pr from older clients through at least June 2027, as issue-only.
+// Accept issue+pr from older clients, as issue-only. COMPAT-UNTIL 2027-07-01: older clients that send issue+pr
 export const CARE_REPORTS = ['issue', 'issue+pr', 'off'] as const;
 /** The upstream report setting; anything unknown is the default, `issue`. */
 export const careReportsOf = (v: unknown): CareReports => (v === 'off' ? v : 'issue');

@@ -354,8 +354,9 @@ export function dropChangeSecrets(g: LoginGrant): boolean {
   return true;
 }
 /** Several computers per person since 12.2026: the one computer (`mac`, each vault's `sealedMac`) of files from before is
- *  read into the lists once (a key or box already there is not added again). Old field names are read until this day;
- *  then this goes (rename rule, CLAUDE.md). */
+ *  read into the lists once (a key or box already there is not added again). Old field names are read before this day,
+ *  so last on the day before; then this goes (rename rule, CLAUDE.md). */
+// COMPAT-UNTIL 2027-07-01: password boxes and keys saved before several computers (read before COMPUTERS_COMPAT_UNTIL)
 export const COMPUTERS_COMPAT_UNTIL = Date.parse('2027-06-30T00:00:00Z');
 export function migrateComputers(c: PersonCfg, now = Date.now()): boolean {
   let changed = false;
@@ -1344,6 +1345,7 @@ function resealedOf(body: unknown): Sealed | undefined {
   }
 }
 
+// COMPAT-UNTIL 2027-07-02: apps from before the device minted (UPDATE_TO_MINT)
 /** Why an answer without a mint is refused (an app from before the device minted). */
 export const UPDATE_TO_MINT = 'Update the Dreamshift app on this device to approve this connector: the device now refreshes its sign-in itself and hands over only a short-lived access token. The request stays open for a device that can.';
 
@@ -2265,6 +2267,7 @@ export function phoneView(person: string) {
     fills: freeFillsOf(person),
     grants: loginGrantsOf(person).map((g) => ({
       ...g,
+      // COMPAT-UNTIL 2027-07-02: iPhone builds before login_change (no vaults for a change)
       // A change opens no vault token on the phone (it signs the change): iPhone builds before login_change opened a
       // token for every vault listed here and failed on a free vault with "not set up for this iPhone".
       ...(g.kind === 'change' ? { vaults: [] } : {}),

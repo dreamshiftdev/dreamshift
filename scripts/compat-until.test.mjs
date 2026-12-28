@@ -1,0 +1,56 @@
+// scripts/compat-until.mjs: a marker with a valid date and a reason passes until the day after its date, then fails;
+// a marker within 30 days only warns (in GitHub Actions also as an annotation); a malformed, misspelt or reasonless one,
+// or one whose first red day is a release day, fails, in every comment style.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { annotation, parse, problems } from './compat-until.mjs';
+
+const ok = { date: '2027-07-02', why: 'older apps' }; // a Friday
+
+test('reads the marker in every comment style, also several on one line', () => {
+  for (const line of [
+    '  // COMPAT-UNTIL 2027-07-02: older apps',
+    '    /// COMPAT-UNTIL 2027-07-02: older apps',
+    ' * COMPAT-UNTIL 2027-07-02: older apps */',
+    '# COMPAT-UNTIL 2027-07-02: older apps',
+    'x = 1 // COMPAT-UNTIL 2027-07-02: older apps',
+    '{/* COMPAT-UNTIL 2027-07-02: older apps */}',
+  ]) assert.deepEqual(parse(line), [ok], line);
+  assert.deepEqual(parse('// COMPAT-UNTIL 2027-07-02: older apps. COMPAT-UNTIL 2027-07-06: older desktop apps'), [ok, { date: '2027-07-06', why: 'older desktop apps' }]);
+  assert.deepEqual(parse('// no marker here'), []);
+});
+
+test('a marker without a valid date or a reason, red first on a release day or misspelt is an error', () => {
+  const error = (line) => parse(line).map((p) => p.error).join();
+  assert.match(error('// COMPAT-UNTIL soon: older apps'), /YYYY-MM-DD/);
+  assert.match(error('// COMPAT-UNTIL 2027-02-30: older apps'), /no date/);
+  assert.match(error('// COMPAT-UNTIL 2027-07-02:'), /no reason/);
+  assert.match(error('// COMPAT-UNTIL 2027-07-02 older apps'), /YYYY-MM-DD/);
+  assert.match(error('// COMPAT-UNTIL2027-07-02: older apps'), /YYYY-MM-DD/, 'no space before the date');
+  // The check turns red the day after: a Wednesday turns red on Thursday, a Sunday on Monday (the release days).
+  assert.match(error('// COMPAT-UNTIL 2027-03-31: older apps'), /Wednesday: the check would turn red on Thursday, a release day/);
+  assert.match(error('// COMPAT-UNTIL 2027-07-04: older apps'), /Sunday: the check would turn red on Monday, a release day/);
+  for (const day of ['2027-04-01', '2027-07-05']) assert.deepEqual(parse(`// COMPAT-UNTIL ${day}: older apps`), [{ date: day, why: 'older apps' }], `${day} (Thu, Mon) is fine`);
+  for (const typo of ['// COMPAT_UNTIL 2027-07-02: older apps', '# compat-until 2027-07-02: older apps', ' * Compat Until 2027-07-02: older apps', '// COMPAT_UNTIL2027-07-02: older apps'])
+    assert.match(error(typo), /misspelt: write COMPAT-UNTIL/, typo);
+  // Names of runtime constants are no marker, in code or in a comment, nor is prose about one.
+  for (const line of ["export const COMPAT_UNTIL = '2027-06-30'", '// until COMPAT_UNTIL; after that', '// until CLI_COMPAT_UNTIL (2027-06-30)', '// see COMPAT_UNTIL: 2027-06-30'])
+    assert.deepEqual(parse(line), [], line);
+});
+
+test('fails the day after the date, warns in the 30 days before, refuses a date more than two years ahead', () => {
+  const hits = ['server/a.ts:3:  // COMPAT-UNTIL 2027-07-02: older apps', 'web/b.ts:9:// COMPAT-UNTIL 2027-7-2: older servers'];
+  const bad = 'web/b.ts:9: COMPAT-UNTIL needs "COMPAT-UNTIL YYYY-MM-DD: why"';
+  assert.deepEqual(problems(hits, '2027-05-01'), { errors: [bad], warnings: [] });
+  assert.deepEqual(problems(hits, '2027-06-02'), { errors: [bad], warnings: ['server/a.ts:3: 2027-07-02 (older apps)'] });
+  assert.deepEqual(problems(hits, '2027-07-02'), { errors: [bad], warnings: ['server/a.ts:3: 2027-07-02 (older apps)'] }, 'the date itself still passes');
+  const due = problems(hits, '2027-07-03').errors;
+  assert.equal(due.length, 2);
+  assert.match(due[0], /^server\/a\.ts:3: compat path due since 2027-07-03 \(older apps\)/);
+  assert.deepEqual(problems(['x.ts:1:// COMPAT-UNTIL 2028-12-26: far'], '2026-12-28').errors, []);
+  assert.match(problems(['x.ts:1:// COMPAT-UNTIL 2029-01-02: too far'], '2026-12-28').errors.join(), /more than 2 years ahead/);
+});
+
+test('a warning becomes a GitHub annotation on its line', () => {
+  assert.equal(annotation('server/a.ts:3: 2027-07-02 (older apps)'), '::warning file=server/a.ts,line=3,title=Compat path due soon::Due 2027-07-02 (older apps). Remove it before the date.');
+});

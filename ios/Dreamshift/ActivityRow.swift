@@ -17,6 +17,7 @@ enum Activities {
         return t(key, e.whoVars ?? [:])
     }
 
+    /// COMPAT-UNTIL 2027-07-09: older servers that send no activity icon
     /// The icon of each act (web/activityitem.ts ACT_ICONS), for an older server that sends no `icon`.
     static let actIcons: [String: String] = [
         "page": "globe", "widget": "visual", "split": "split", "kept": "kept", "merge": "merge", "closed": "closed", "account": "account",

@@ -377,6 +377,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
         <RowMenu label={tr("Your Chrome")} items={menuItems} />
         {busy && connected && <Shimmer className="small">{tr("Working…")}</Shimmer>}
       </div>
+      {/* COMPAT-UNTIL 2027-07-06: Chrome extensions from the old Web Store listing (legacyExtension) */}
       {connected && st?.legacyExtension && (
         <div className="mrow-note">
           {tr("Dreamshift for Chrome moved to a new Chrome Web Store listing. This one gets no more updates: install the new one, then connect it and remove the old one in chrome://extensions.")}{" "}
@@ -799,6 +800,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
   }, [onClose]);
 
   const real = mac?.side === "server" ? mac : null;
+  // COMPAT-UNTIL 2027-07-09: older servers that send only `paired` and `pending` (one row)
   // Several Macs can be paired; an older server sends only `paired` (one row).
   const rows = real ? (real.macs ?? (real.paired ? [{ ...real.paired, primary: true, online: real.online, host: real.host, since: real.since }] : [])).filter((m) => over.unpaired !== "*" && m.id !== over.unpaired) : [];
   const waiting = real ? (real.pendingList ?? (real.pending ? [real.pending] : [])).filter((p) => p.id !== over.pendingGone) : [];

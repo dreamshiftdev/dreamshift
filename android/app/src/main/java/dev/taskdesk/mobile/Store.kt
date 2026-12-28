@@ -997,6 +997,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // The older pages went again meanwhile (a poll could not join), or the run moved past where this page
                 // was asked: it no longer fits in front of what is shown.
                 if (chatServer.none { it.id == before }) return@launch
+                // COMPAT-UNTIL 2027-07-09: servers before older pages (they ignore `before`)
                 // A server from before older pages answers its end page again (it ignores `before`): no older pages
                 // come from it (as on the iPhone).
                 if (page.any { it.id == before }) { chatOlder.value = 0; return@launch }
@@ -1186,7 +1187,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         reportedTimeZone = report
         timeZoneReport = viewModelScope.launch {
             val failure = runCatching { api.setTimeZone(id) }.exceptionOrNull()
-            // Older servers do not have the route (404). Retry only other errors. Remove after 2027-06-30 (iOS Store.swift too).
+            // Older servers do not have the route (404). Retry only other errors. COMPAT-UNTIL 2027-07-01: servers without the route (iOS Store.swift too)
             if (failure != null && (failure as? ApiException)?.code != 404 && reportedTimeZone == report) reportedTimeZone = null
         }
     }
@@ -1707,6 +1708,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Their names and logos for the picker's tabs.
             if (providers.value.isEmpty()) runCatching { providers.value = Api(p).providers() }
         }
+        // COMPAT-UNTIL 2027-07-09: older servers without the favourites route
         // An older server has no favourites route: the picker works without them.
         viewModelScope.launch { runCatching { favorites.value = Api(p).favorites() } }
     }

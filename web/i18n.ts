@@ -42,6 +42,7 @@ function tellDesktop(lang: Lang) {
     const app = typeof window !== 'undefined' ? (window as Window & { dreamshiftApp?: { setLanguage?: (l: string) => void } }).dreamshiftApp : undefined;
     app?.setLanguage?.(lang);
   } catch {
+    // COMPAT-UNTIL 2027-07-06: desktop apps without setLanguage
     // an older desktop app without the call
   }
 }

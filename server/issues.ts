@@ -1178,6 +1178,7 @@ function pushToCard(i: Issue) {
 
 /** "My to-dos": what the person does themselves, open or done. `cards`: also the done cards' to-dos (older phone apps
  *  read those from their task's `openTodos`, so by default they are left out here and show only once). */
+// COMPAT-UNTIL 2027-07-02: older phone apps that read card to-dos from openTodos
 export function myTodos(person: string | null, o: { cards?: boolean } = {}): Issue[] {
   const me = meOf(person);
   return listIssues(person).issues.filter((i) => i.assignee === me && i.status !== 'canceled' && (o.cards || !i.card));

@@ -42,6 +42,7 @@ object ChatPage {
     /** The list without the archive (`Api.tasks`, `Api.LIST_PATH`), a case of web/chatwire.cases.json. */
     fun listPath(delta: Boolean): String = Api.LIST_PATH + if (delta) "&delta=1" else ""
 
+    // COMPAT-UNTIL 2027-07-09: servers before chat pages (a plain list)
     /** A page (`{events, older, from}`) or the whole chat as a plain list (no `limit`, or a server from before pages). */
     fun decode(text: String): Decoded =
         if (text.firstOrNull() == '{') json.decodeFromString(Page.serializer(), text).let { Decoded(it.events.map(ItemFields::fill), it.older, it.from, it.version) }

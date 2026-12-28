@@ -115,6 +115,14 @@ test('providers: sign-in scopes per mode, personal Microsoft accounts on the con
   assert.deepEqual(v.providers({ TASKDESK_CLOUD_CLIENTS: 'off' }), []);
 });
 
+test('providers: phone apps before connectors still get their mail-only scopes', () => {
+  const [ms, g] = v.providers({ TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'abc', TASKDESK_VAULT_GOOGLE_CLIENT_ID: '123-abc.apps.googleusercontent.com' });
+  assert.equal(g.signInScope, 'openid email https://www.googleapis.com/auth/gmail.readonly');
+  assert.deepEqual(g.accessScope, { read: 'https://www.googleapis.com/auth/gmail.readonly' });
+  assert.equal(ms.signInScope, `openid email offline_access ${ms.accessScope.read}`);
+  assert.match(ms.accessScope.read, /Mail\.Read$/);
+});
+
 test("providers: the Cloud's Google client from the operator's file, the server's own wins, off turns it off", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gclient-'));
   const file = path.join(dir, 'google.json');

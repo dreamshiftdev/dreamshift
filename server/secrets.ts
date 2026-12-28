@@ -26,8 +26,9 @@ import { checkFor, headersFor, unreachable, verdict } from '../kit/lib/secretche
 // This process is the service: it reads its vaults itself; the kit's functions it imports must never call it back.
 setLocalOnly(true);
 
-/** The older stores are read (never written) until this date; then the fallback and the old files go (a later
- *  release removes them, per the rename rule in CLAUDE.md). */
+/** The older stores are read (never written) before this day, so last on the day before; from this day on the
+ *  fallback is off and a later release removes it and the old files (rename rule, CLAUDE.md). */
+// COMPAT-UNTIL 2027-07-01: secret stores older installs wrote under the old names (read only, off from OLD_STORES_UNTIL)
 export const OLD_STORES_UNTIL = '2027-06-30';
 export const oldStoresRead = (now = Date.now()) => now < Date.parse(`${OLD_STORES_UNTIL}T00:00:00Z`);
 

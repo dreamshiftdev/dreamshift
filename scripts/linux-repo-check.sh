@@ -63,7 +63,8 @@ in_() { docker exec "$1" bash -c "set -euo pipefail; $2"; }
 
 # What every check asks of an installed package: the version, and the repository files it carries, as in deploy/linux.
 # The package is dreamshift (taskdesk until 0.6.2, scripts/desktop-linux.mjs PACKAGE); its old launcher name stays a
-# link until 2027-03-31 (electron/linux.cjs OLD_NAMES_UNTIL), and no file of the old /opt/Taskdesk is left behind.
+# link (electron/linux.cjs OLD_NAMES_UNTIL), and no file of the old /opt/Taskdesk is left behind.
+# COMPAT-UNTIL 2027-04-01: the old launcher taskdesk-desktop (electron/linux.cjs OLD_NAMES_UNTIL)
 OLD_NAMES=0; [ "$(date -u +%Y%m%d)" -le 20270331 ] && OLD_NAMES=1
 deb_ok() { # <container> <version>
   in_ "$1" "

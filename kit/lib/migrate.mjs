@@ -35,6 +35,7 @@ const MAC = process.platform === 'darwin'
  *  then); a later start with the Keychain moves them only while something of the old layout is left (needsMigration). */
 const KEYCHAIN = MAC && process.env.TASKDESK_KIT_SECRETS !== 'file'
 /** The old names keep working until this day (a few releases); then `ensureCompat` takes them away again. */
+// COMPAT-UNTIL 2027-07-01: the old claude-kit names (config link, command shim) for people's own scripts
 export const COMPAT_UNTIL = '2027-06-30'
 const SHIM_MARK = 'taskdesk-compat-shim'
 

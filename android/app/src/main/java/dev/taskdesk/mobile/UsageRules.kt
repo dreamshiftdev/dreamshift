@@ -25,17 +25,24 @@ object UsageRules {
      *  rows, the totals and everything split by what was paid show as loading instead of numbers without them. */
     fun waiting(s: UsageSummary, actual: Boolean): Set<String> = when {
         !actual -> emptySet()
+        s.plansLoading != null -> s.plansLoading.toSet()
         // Older servers only flag the whole lookup. Mask costs, but add no speculative provider rows.
-        s.plansPending && s.plansLoading.isEmpty() -> VENDOR_ROW.keys
-        else -> s.plansLoading.toSet()
+        // COMPAT-UNTIL 2027-07-09: servers before plansLoading flag only the whole lookup: every vendor waits
+        s.plansPending -> VENDOR_ROW.keys
+        else -> emptySet()
     }
+
+    /** Plans are still being read: some vendor is in plansLoading (web `plansPending`; cases in web/usageplans.cases.json). */
+    fun plansPending(s: UsageSummary): Boolean =
+        // COMPAT-UNTIL 2027-07-09: servers before plansLoading flag only the whole lookup (plansPending)
+        s.plansLoading?.isNotEmpty() ?: s.plansPending
 
     /** A provider row whose cost is not known yet. */
     fun loading(pv: UsageSummary.Provider, waiting: Set<String>): Boolean = VENDOR_OF[pv.kind]?.let { it in waiting } ?: false
 
     /** The vendors still being read that have no row yet: a loading row each (kind, label), in the vendors' order. */
     fun loadingRows(s: UsageSummary, waiting: Set<String>): List<Pair<String, String>> =
-        listOf("claude", "openai", "google").filter { v -> v in s.plansLoading && v in waiting && s.providers.none { VENDOR_OF[it.kind] == v } }.mapNotNull { VENDOR_ROW[it] }
+        listOf("claude", "openai", "google").filter { v -> v in s.plansLoading.orEmpty() && v in waiting && s.providers.none { VENDOR_OF[it.kind] == v } }.mapNotNull { VENDOR_ROW[it] }
     /** How many tasks show before "Show more". */
     const val TASKS_FIRST = 5
 

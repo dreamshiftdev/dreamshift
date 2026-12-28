@@ -188,7 +188,6 @@ export const UNDO_TABLE: Record<string, Entry> = {
   providerAccountOrder: { what: () => t("Changed the account order"), why: () => t("Change it again in Models.") },
   providerAccountSharing: { what: () => t("Changed who may use an account"), why: () => t("Change it again on the account.") },
   accountSharing: { what: () => t("Changed who may use an account"), why: () => t("Change it again on the account.") },
-  accountRelogin: { what: () => t("Started a new sign-in for an account"), why: SECRET },
   usagePlan: { what: () => t("Set an account's plan"), why: () => t("Pick the plan again on the Usage page.") },
   // Shared sounds (Settings › Notifications › Sound when a chat needs you, sound.ts): everyone here hears them.
   addSound: { what: () => t("Added a sound"), why: () => t("Remove it in Settings › Notifications.") },

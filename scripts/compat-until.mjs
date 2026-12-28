@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+// Every compat path has an end date. Code that only exists for another version of Dreamshift (an app newer or older
+// than its server, a desktop app or kit older than the service, a renamed path or env name that keeps working) carries
+// one comment marker, the same in TypeScript, JavaScript, Swift, Kotlin and shell:
+//
+//   // COMPAT-UNTIL 2027-07-02: phone apps before the sign-in form (POST /api/accounts/:id/relogin)
+//
+// The date is the last day the path may still be needed: from the day after, it may go, and the check turns red. A
+// runtime constant that switches the path off (`now < X_UNTIL`) may end earlier; the marker is then on or after the
+// constant's last day, never before it. The text after the colon says which older side it serves. This
+// check finds every marker in the tracked files (git grep; Markdown describes the rule, *.bundle.js are generated
+// copies) and
+// - fails once a date has passed (the day after it), or when a marker has no valid date, no reason, a date on a
+//   Sunday or Wednesday (its first red day would be a Monday or Thursday, the release days), a date more than two years
+//   ahead, or is misspelt (COMPAT_UNTIL, compat-until in a comment, no space before the date);
+// - warns, without failing, for every marker due within the next 30 days, so its path goes in a normal pull request
+//   and not in the one that happens to run on the day after (in GitHub Actions also as a ::warning annotation).
+// On a failure: remove the path (and its marker), or, when the older side is really still out there, move the date and
+// say why in the pull request.
+//
+//   node scripts/compat-until.mjs [--today YYYY-MM-DD]      (runs in `pnpm typecheck`)
+//
+// Exit 0 when every marker is valid and not past (warnings included), 1 when one is not.
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const TAG = 'COMPAT-UNTIL';
+/** Days ahead a marker is announced; the furthest a date may be. */
+export const WARN_DAYS = 30;
+export const MAX_YEARS = 2;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SELF = ['scripts/compat-until.mjs', 'scripts/compat-until.test.mjs'];
+/** The tag and its misspellings (COMPAT_UNTIL, compat-until, Compat Until), never part of a longer name; a date right
+ *  after it (COMPAT-UNTIL2027-07-02) is found too, as a marker without its space. */
+const ANY = /(?<![\w-])compat[-_ ]?until(?![a-z_-])/gi;
+const COMMENT = /(\/\/|\/\*|^\s*\*|#|<!--)/;
+/** A date on these days would turn red on a release day (Monday, Thursday). */
+const BEFORE_RELEASE = { 0: ['Sunday', 'Monday'], 3: ['Wednesday', 'Thursday'] };
+
+/** The day `n` days after `day` (YYYY-MM-DD). */
+const plusDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+/** One marker's text from the tag on: its date and reason, or what is wrong with it. */
+function parseOne(text) {
+  const m = /^COMPAT-UNTIL (\d{4})-(\d{2})-(\d{2}): *(.*)$/.exec(text.replace(/\s*(\*\/|-->).*$/, ''));
+  if (!m) return { error: `needs "${TAG} YYYY-MM-DD: why"` };
+  const [, y, mo, d, why] = m;
+  const date = new Date(Date.UTC(+y, +mo - 1, +d));
+  if (date.getUTCFullYear() !== +y || date.getUTCMonth() !== +mo - 1 || date.getUTCDate() !== +d) return { error: `${y}-${mo}-${d} is no date` };
+  if (!why.trim()) return { error: 'says no reason after the date' };
+  const before = BEFORE_RELEASE[date.getUTCDay()];
+  if (before) return { error: `${y}-${mo}-${d} is a ${before[0]}: the check would turn red on ${before[1]}, a release day; pick another day` };
+  return { date: `${y}-${mo}-${d}`, why: why.trim() };
+}
+
+/** Every marker on one line (a line may hold several), each its date and reason or what is wrong with it. [] when the
+ *  line has none. A misspelt tag counts only in a comment and right before a date, so a constant named COMPAT_UNTIL is
+ *  none, nor is prose about one ("see COMPAT_UNTIL: 2027-06-30"). */
+export function parse(line) {
+  const misspelt = (m) => m[0] !== TAG && /^\s*\d/.test(line.slice(m.index + m[0].length)) && COMMENT.test(line.slice(0, m.index));
+  const at = [...line.matchAll(ANY)].filter((m) => m[0] === TAG || misspelt(m));
+  return at.map((m, i) => m[0] === TAG
+    ? parseOne(line.slice(m.index, at[i + 1]?.index).replace(/[\s;,.]+$/, ''))
+    : { error: `"${m[0]}" is misspelt: write ${TAG}` });
+}
+
+/** The errors and warnings of git grep's `file:line:text` hits on `today` (YYYY-MM-DD), one line each. */
+export function problems(hits, today) {
+  const errors = [];
+  const warnings = [];
+  const soon = plusDays(today, WARN_DAYS);
+  const latest = `${+today.slice(0, 4) + MAX_YEARS}${today.slice(4)}`;
+  for (const hit of hits) {
+    const m = /^(.+?):(\d+):(.*)$/.exec(hit);
+    if (!m) continue;
+    for (const p of parse(m[3])) {
+      const where = `${m[1]}:${m[2]}`;
+      if (p.error) errors.push(`${where}: ${TAG} ${p.error}`);
+      else if (p.date < today) errors.push(`${where}: compat path due since ${plusDays(p.date, 1)} (${p.why}). Remove it, or move the date with a reason in the PR.`);
+      else if (p.date > latest) errors.push(`${where}: ${TAG} ${p.date} is more than ${MAX_YEARS} years ahead (${p.why}). Pick the day the older side is really gone.`);
+      else if (p.date <= soon) warnings.push(`${where}: ${p.date} (${p.why})`);
+    }
+  }
+  return { errors, warnings };
+}
+
+/** A warning line (`file:line: text`) as a GitHub Actions annotation on that line. */
+export function annotation(warning) {
+  const [, file, line, text] = /^(.+?):(\d+): (.*)$/.exec(warning) ?? [, '', '', warning];
+  const esc = (v) => v.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  return file ? `::warning file=${esc(file).replace(/[:,]/g, (c) => (c === ':' ? '%3A' : '%2C'))},line=${line},title=Compat path due soon::${esc(`Due ${text}. Remove it before the date.`)}` : `::warning::${esc(text)}`;
+}
+
+/** The marker lines (and misspelt ones) of the tracked files under `root`, as `file:line:text`. */
+export function markers(root = ROOT) {
+  const r = spawnSync('git', ['grep', '-nIiE', '--no-color', 'compat[-_ ]?until', '--', '.', ':!*.md', ':!*.bundle.js', ...SELF.map((f) => `:!${f}`)], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status === 1) return [];
+  if (r.status !== 0) throw new Error(`git grep: ${(r.stderr || '').trim()}`);
+  return r.stdout.split('\n').filter(Boolean);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const i = process.argv.indexOf('--today');
+  const today = i > 0 ? process.argv[i + 1] : new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today ?? '')) {
+    console.error('usage: compat-until.mjs [--today YYYY-MM-DD]');
+    process.exit(2);
+  }
+  const { errors, warnings } = problems(markers(), today);
+  if (warnings.length) console.error(`Compat paths due within ${WARN_DAYS} days (remove them before the date):\n${warnings.map((w) => `  ${w}`).join('\n')}`);
+  if (process.env.GITHUB_ACTIONS) for (const w of warnings) console.log(annotation(w));
+  for (const line of errors) console.error(line);
+  if (errors.length) process.exit(1);
+}

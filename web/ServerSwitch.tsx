@@ -176,6 +176,7 @@ export function useServers(name: string): Servers {
   const current = view.current;
   const signOut = useMemo(() => {
     if (!app || !current || current === "local") return null;
+    // COMPAT-UNTIL 2027-07-06: desktop apps before signOut (they only remove the server)
     // An app from before Sign out of its own: Remove of the current server does the same, under its own question.
     return () => void (app.signOut ? app.signOut() : app.removeServer?.(current))?.then(reload, () => {});
   }, [app, current, reload]);

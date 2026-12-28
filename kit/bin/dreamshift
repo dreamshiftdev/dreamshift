@@ -440,6 +440,7 @@ async function main() {
     case 'use-server': {
       const [target] = positional()
       if (!target) throw new Error('taskdesk use-server <ssh host|http://host:port>')
+      // COMPAT-UNTIL 2027-04-01: older scripts that pass use-server --port
       // --port (the gateway's port over Tailscale) no longer does anything: the desktop app's proxy finds the person's
       // gateway. Older scripts may still pass it: it is accepted and ignored until 2027-03-31, then remove it here and in
       // kit/test/cli-use-server-port.test.mjs (TAS-298).

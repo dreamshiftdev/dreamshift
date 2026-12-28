@@ -367,7 +367,8 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
       return json(res, 200, { ok: true, resumed: resumeOnServerAccount() });
     }
     if (parts[2] && parts[3] === 'relogin') {
-      // Sign the account in again by itself (relogin.ts), now: the same run Dreamshift starts when Claude rejects a login.
+      // Older phone builds only (reloginNow answers with the way to Settings › AI providers).
+      // COMPAT-UNTIL 2027-07-02: phone builds before the Claude sign-in form
       return json(res, 200, { ok: true, taskId: reloginNow(ctx, parts[2]) });
     }
     if (parts[2] && parts[3] === 'delete') {

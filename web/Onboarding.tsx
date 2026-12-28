@@ -167,6 +167,7 @@ export function Onboarding({
   const admin = setup?.caps?.admin !== false;
 
   // The tour's state on the server (server/onboarding.ts, first start only): an outside agent can do or skip a step
+  // COMPAT-UNTIL 2027-07-09: servers before the tour state (GET/POST /api/onboarding)
   // there (POST /api/onboarding), and the open tour follows it. `remote` false: an older server without it.
   const remote = useRef<boolean | null>(null);
   const last = useRef<OnboardingState | null>(null);
