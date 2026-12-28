@@ -1,0 +1,17 @@
+{
+  "about": "An issue key at the start or end of a task title (web/issuekey.ts): the list shows it as a badge, not in the title. The web (issuekey.test.ts), the iPhone (IssueKeyTests) and Android (IssueKeyTest) run every case; a case without \"key\" keeps the title as it is.",
+  "cases": [
+    { "in": "LIN-39: rebase, merge and deploy", "title": "rebase, merge and deploy", "key": "LIN-39" },
+    { "in": "[ENG-7] Fix login", "title": "Fix login", "key": "ENG-7" },
+    { "in": "LIN-4 – new onboarding", "title": "new onboarding", "key": "LIN-4" },
+    { "in": "LIN-531 call tests without caller history", "title": "call tests without caller history", "key": "LIN-531" },
+    { "in": "Fix login (LIN-12)", "title": "Fix login", "key": "LIN-12" },
+    { "in": "Fix login [LIN-12]", "title": "Fix login", "key": "LIN-12" },
+    { "in": "Fix login (LIN-12]", "title": "Fix login (LIN-12]" },
+    { "in": "Fix login [LIN-12)", "title": "Fix login [LIN-12)" },
+    { "in": "Look at LIN-3 and LIN-4", "title": "Look at LIN-3 and LIN-4" },
+    { "in": "LIN-39", "title": "LIN-39" },
+    { "in": "(LIN-39)", "title": "(LIN-39)" },
+    { "in": "lin-39: lower case", "title": "lin-39: lower case" }
+  ]
+}

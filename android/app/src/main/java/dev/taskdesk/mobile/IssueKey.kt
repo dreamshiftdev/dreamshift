@@ -2,8 +2,8 @@ package dev.taskdesk.mobile
 
 /**
  * A Linear (or similar) issue key at the start or end of a task title ("LIN-39: rebase …", "Fix login (LIN-12)"): the
- * task list shows the title without it. Same rules as web/issuekey.ts and the iPhone's IssueKey.swift. Pure, tested
- * (IssueKeyTest).
+ * task list shows the title without it. Same rules as web/issuekey.ts and the iPhone's IssueKey.swift; IssueKeyTest runs
+ * every case of web/issuekey.cases.json.
  */
 object IssueKey {
     private const val KEY = "[A-Z][A-Z0-9]{1,6}-\\d{1,6}"

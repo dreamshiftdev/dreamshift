@@ -239,6 +239,8 @@ targets:
         buildPhase: resources
       - path: ../web/localaddr.cases.json  # whether a host is this device (ThisMachine.swift), the same cases as kit/test/localaddr.test.mjs
         buildPhase: resources
+      - path: ../web/issuekey.cases.json  # an issue key in a task title (IssueKey.swift), the same cases as web/issuekey.test.ts
+        buildPhase: resources
       - path: ../web/csvtext.cases.json  # the to-do import's file text (CsvText.swift), the same cases as web/csvtext.test.ts
         buildPhase: resources
       - path: ../web/textin.cases.json  # typed text as the app reads it (TextIn.swift), the same cases as web/textin.test.ts
