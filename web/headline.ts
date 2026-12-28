@@ -1,5 +1,5 @@
-// Markdown marks out of a line of text, for one-line previews: a folded card's title (dock.ts) and the hover peek
-// (Peek.tsx). Pure; the cases of headline.cases.json, which the iPhone and Android run too.
+// Markdown marks out of a text, for previews: a folded card's title (dock.ts), the priority pop-up (Peek.tsx) and a
+// push (server/push.ts). Pure; the cases of headline.cases.json, which the iPhone and Android run too.
 
 // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
 const LINK_OR_CODE = /(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
@@ -39,4 +39,31 @@ export function plainLines(md: string): string[] {
     .split("\n")
     .map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, "")).trim())
     .filter(Boolean);
+}
+
+/** The cells of a table line ("| a | b |" or "a | b"); null for a line that is none. */
+const cells = (line: string | undefined): string[] | null =>
+  line?.includes("|") ? line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|")) : null;
+
+/** A whole Markdown text for a preview, plain, one line per line with text. A table reads as its rows, "First cell:
+ *  second, third"; its head goes when rows follow (the column names say nothing in a preview). */
+export function plainText(md: string): string {
+  const lines = md.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const head = cells(lines[i]);
+    const rule = cells(lines[i + 1]);
+    if (!head || rule?.length !== head.length || !rule.every((c) => /^:?-+:?$/.test(c))) {
+      out.push(lines[i]);
+      continue;
+    }
+    const rows: string[][] = [];
+    for (i += 2; cells(lines[i]); i++) rows.push(cells(lines[i])!);
+    i--;
+    for (const row of rows.length ? rows : [head]) {
+      const [first, ...rest] = row.filter(Boolean);
+      if (first) out.push(rest.length ? `${first}: ${rest.join(", ")}` : first);
+    }
+  }
+  return plainLines(out.join("\n")).join("\n");
 }

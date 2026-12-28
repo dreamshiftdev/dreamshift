@@ -15,7 +15,7 @@
 import { openCards, stackWaits } from './stack.ts';
 import { viewOf, type View, needsPerson, offeredTo, quietAway, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
-import { noMarks } from '../web/headline.ts';
+import { plainText } from '../web/headline.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { getSettings } from './settings.ts';
 import fs from 'node:fs';
@@ -313,10 +313,10 @@ const WHY: Record<string, string> = {
   reply: 'Waits for your reply',
 };
 
-/** Text without Markdown marks: `_` only as emphasis, so `user_id` keeps it (`noMarks`, as the open card's folded line),
- *  and `#`/`>` only where they start a heading or a quote, so "#4512" and "a > b" keep theirs. A done or error text goes
- *  through it before its prefix, while its heading still starts the line. */
-const plain = (t: string) => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, ''))).join(' ');
+/** Text without Markdown marks (`plainText`, as the priority pop-up): `_` only as emphasis, so `user_id` keeps it, `#`/`>`
+ *  only where they start a heading or a quote, so "#4512" and "a > b" keep theirs, and a table as its rows. A done or
+ *  error text goes through it before its prefix, while its heading still starts the line. */
+const plain = (t: string) => plainText(t).replace(/\n/g, ' ');
 
 /** The text of a notification: the open question or the done summary, else why the task waits. */
 export function message(task: Task, events = getEvents(task.id)): { title: string; body: string } {

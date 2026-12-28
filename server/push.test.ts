@@ -60,6 +60,8 @@ test('message: names, numbers and arrows keep their _, # and >; only Markdown ma
   assert.equal(ask.body, 'Rename user_id in MAX_RETRIES, as #4512 says (a > b)?');
   const done = message({ ...task, pending: 'done' } as never, [{ id: 'd', at: 1, kind: 'done', summary: '## _Shipped_ the `parse_date` fix\n> **Sign in** again' }] as never);
   assert.equal(done.body, 'Done: Shipped the parse_date fix Sign in again');
+  const table = message({ ...task, pending: 'done' } as never, [{ id: 'd', at: 1, kind: 'done', summary: 'All **done**.\n\n| | Now |\n|---|---|\n| Missing PDF | Fixed |' }] as never);
+  assert.equal(table.body, 'Done: All done. Missing PDF: Fixed');
 });
 
 test('devices: one entry per token, each person gets only theirs', () => {

@@ -2213,7 +2213,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .peek-head { display: flex; gap: 8px; align-items: center; font-size: var(--fs-xs); color: var(--ink-faint); }
 .peek-head b { color: var(--ink); font-size: var(--fs-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .peek-n { margin-left: auto; }
-.peek-body { margin: 4px 0 10px; font-size: var(--fs-base); font-weight: 500; line-height: 21px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.peek-body { margin: 4px 0 10px; white-space: pre-line; font-size: var(--fs-base); font-weight: 500; line-height: 21px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .peek-acts { display: flex; gap: 6px; align-items: center; }
 .peek-acts input { flex: 1; min-width: 0; height: var(--control-h-sm); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .peek-acts input:focus { border-color: var(--prio); }
