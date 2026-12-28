@@ -71,7 +71,7 @@ test('groups: keys, shared with the team or private, a move changes the key and 
 
   const i = issues.addIssue(ann, { title: 'Ship the board', group: 'Taskdesk', labels: ['feature', ' Feature ', ''], priority: 2 });
   assert.equal(i.key, 'TAS-1');
-  assert.deepEqual(i.labels, ['feature', 'Feature']);
+  assert.deepEqual(i.labels, ['feature']);
   assert.equal(i.assignee, 'ann', 'a new one is the maker\'s by default');
   assert.equal(i.status, 'todo');
   assert.ok(issues.findIssue('bob', 'tas-1'), 'Bob finds it by key, any case');
@@ -718,4 +718,19 @@ test('personByRef: a person by id, else by name or git email, any case, spaces a
   assert.equal(issues.personByRef(people, 'Ann@Example.com')?.id, 'ann');
   assert.equal(issues.personByRef(people, 'carl'), undefined);
   assert.equal(issues.personByRef(people, ''), undefined);
+});
+
+test('labels: tagging in another case reuses canonical casing, avoids duplicates and stays listed (#8607)', () => {
+  const first = issues.addIssue(ann, { title: 'First case check', labels: ['CaseBug'] });
+  assert.deepEqual(first.labels, ['CaseBug']);
+
+  const second = issues.addIssue(ann, { title: 'Second case check', labels: ['casebug'] });
+  assert.deepEqual(second.labels, ['CaseBug']);
+
+  const updated = issues.updateIssue(ann, first.id, { labels: ['CaseBug', 'casebug'] });
+  assert.deepEqual(updated.labels, ['CaseBug']);
+
+  issues.removeIssue('ann', first.id);
+  assert.ok(issues.listIssues('ann').labels.some((l) => l.name === 'CaseBug'));
+  issues.removeIssue('ann', second.id);
 });

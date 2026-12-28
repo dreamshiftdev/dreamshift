@@ -108,7 +108,7 @@ export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) 
 
 /** "+ tag" in a to-do's details: type to filter the tags, ↑ ↓ and Enter or a click pick one; a new name makes the tag.
  *  Our own list (no browser datalist), each tag with its colour. */
-function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (v: string) => void; tags: { name: string; color: string }[]; onPick: (t: string) => void }) {
+function TagPick({ value, onChange, tags, taken = [], onPick }: { value: string; onChange: (v: string) => void; tags: { name: string; color: string }[]; taken?: string[]; onPick: (t: string) => void }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -116,7 +116,7 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
   const cancelled = useRef(false);
   const q = fold(value.trim());
   const shown = tags.filter((t) => hasFolded(t.name, q)).slice(0, 12);
-  const fresh = q && !tags.some((t) => fold(t.name) === q) ? value.trim() : null;
+  const fresh = q && !tags.some((t) => fold(t.name) === q) && !taken.some((t) => fold(t) === q) ? value.trim() : null;
   const rows: { name: string; color?: string; fresh?: boolean }[] = [...shown, ...(fresh ? [{ name: fresh, fresh: true }] : [])];
   const pick = (n: string) => {
     onPick(n);
@@ -1823,10 +1823,11 @@ function Detail({
             <TagPick
               value={label}
               onChange={setLabel}
-              tags={data.labels.filter((l) => !i.labels.includes(l.name))}
+              tags={data.labels.filter((l) => !i.labels.some((x) => x.toLowerCase() === l.name.toLowerCase()))}
+              taken={i.labels}
               onPick={(l) => {
                 setLabel("");
-                if (l && !i.labels.includes(l)) void onEdit({ labels: [...i.labels, l] });
+                if (l && !i.labels.some((x) => x.toLowerCase() === l.toLowerCase())) void onEdit({ labels: [...i.labels, l] });
               }}
             />
           </Prop>}
