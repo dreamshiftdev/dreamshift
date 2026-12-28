@@ -937,7 +937,7 @@ export function startChannels() {
     // may answer it or say the work is not done) and open it with the update that ends `deciding`. Every other update
     // (a card answered, closed, a to-do ticked, a question on it) never sends it again, also after a restart, when the
     // list of sent events is empty.
-    if (m.patch && !(m.fields?.deciding === false && (m.event.kind === 'ask' ? openAsk([m.event])?.id === m.event.id : m.event.kind === 'done' && !m.event.closed && m.event.chosen === undefined))) return;
+    if (m.patch && !(m.fields?.deciding === false && (m.event.kind === 'ask' ? openAsk([m.event])?.id === m.event.id : m.event.kind === 'done' && openDoneAt([m.event]) === 0))) return;
     const task = getTask(m.taskId);
     if (!isChatTask(task)) return;
     // An event goes out once (a second emit of the same event, e.g. from a resumed turn).

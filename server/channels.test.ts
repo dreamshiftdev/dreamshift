@@ -221,6 +221,7 @@ test('an open card goes out once: a later update (a ticked to-do, a question on 
   store.patchEvent(task.id, ask.id, { qa: [{ q: 'Why?', a: 'Because.' }] });
   await settle();
   assert.equal(sent.length, once);
+  // Close both, so the next tests start without an open card.
   store.patchEvent(task.id, ask.id, { answered: 'A' });
   store.patchEvent(task.id, done.id, { chosen: 0 });
 });

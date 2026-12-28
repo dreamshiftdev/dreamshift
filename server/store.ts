@@ -256,7 +256,8 @@ export type Task = {
   approval?: string | null;
   /** When the decision stack's waiting picks go to the agent (stackflow.ts): kept across a restart. */
   stackDue?: number | null;
-  /** The open to-dos of the newest done card (`i`: its index on the card), kept by addEvent/patchEvent (syncTodos).
+  /** The open to-dos of the done card whose to-dos count (`todoCardOf`; `i`: its index on the card), kept by
+   *  addEvent/patchEvent (syncTodos).
    *  They stay after Archive. They are issues of the person too (issues.ts `syncCardTodos`, the To-dos page); older
    *  phone apps read them from here. */
   openTodos?: OpenTodo[];
@@ -1450,10 +1451,10 @@ export function eventsSince(taskId: string, since: string): { events: ChatEvent[
 
 /** Back to Bots leaves the Bot idle, not archived, so its open done card must close itself: the newest done card that no
  *  step was picked on gets `closed`. Returns whether a card was open (a second click then has nothing to do). */
-export function closeOpenDone(taskId: string, why: string, extra: { turnedBack?: true } = {}): boolean {
+export function closeOpenDone(taskId: string, why: string): boolean {
   const done = [...getEvents(taskId)].reverse().find((e) => e.kind === 'done' && !e.hidden);
   if (!done || done.kind !== 'done' || done.closed || done.chosen !== undefined || done.chosenMany?.length) return false;
-  patchEvent(taskId, done.id, { closed: why, ...extra });
+  patchEvent(taskId, done.id, { closed: why });
   return true;
 }
 

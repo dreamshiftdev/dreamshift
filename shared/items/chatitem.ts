@@ -466,6 +466,18 @@ export function openDoneAt(list: readonly ItemEvent[]): number {
   return -1;
 }
 
+/** The done card whose to-dos count: the newest one that stands. One the orchestrator still decides on (`deciding`) or
+ *  turned back (`turnedBack`, "Not done yet") has none; the card before it keeps them. A card closed otherwise (Back to
+ *  Bots) keeps its to-dos. One rule for Task.openTodos (server/now.ts), the card to-dos' issues (server/issues.ts), a
+ *  tick or edit by index (the `todo` action, server/todos.ts) and the web's ticks shown at once (web/App.tsx). */
+export function todoCardOf<E extends { kind: unknown }>(list: readonly E[]): Extract<E, { kind: 'done' }> | undefined {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const ev = list[i] as unknown as ItemEvent;
+    if (ev.kind === 'done' && !ev.hidden && ev.deciding !== true && ev.turnedBack !== true) return list[i] as Extract<E, { kind: 'done' }>;
+  }
+  return undefined;
+}
+
 /** Refine `requestStatus` on every `Request` item using the full event list and task state (matching web/dock.ts). */
 function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archived: boolean) {
   let lastClose = -1;

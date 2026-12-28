@@ -17,6 +17,7 @@ import { getPerson, isMultiplayer, listPeople, type Person } from './people.ts';
 import { getSettings } from './settings.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { cleanDue, cleanGroupName, nextColor, pastFires, type Zone } from '../web/todos.ts';
+import { todoCardOf } from '../shared/items/chatitem.ts';
 import { blockState, byIdOf, cleanLabel, groupKeyFor, isGroupKey, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -956,10 +957,8 @@ export function watchTasks() {
 
 type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
 const newestDone = (taskId: string): DoneEv | undefined => getEvents(taskId).findLast((e): e is DoneEv => e.kind === 'done' && !(e as { hidden?: boolean }).hidden);
-/** The done card whose to-dos are issues: the newest one that stands. One the orchestrator still decides on
- *  (`deciding`) or turned back (`turnedBack`, "Not done yet") lists none; the card before it keeps its issues. A card
- *  closed otherwise (Back to Bots) keeps its to-dos. */
-const todoCard = (taskId: string): DoneEv | undefined => getEvents(taskId).findLast((e): e is DoneEv => e.kind === 'done' && !(e as { hidden?: boolean }).hidden && !e.deciding && !e.turnedBack);
+/** The done card whose to-dos are issues (`todoCardOf`, the one rule of every card to-do). */
+const todoCard = (taskId: string): DoneEv | undefined => todoCardOf(getEvents(taskId));
 const cardText = (v: string) => text(v, 500).replace(/\n+/g, ' ');
 
 /** The issue of a done card's to-do (its task's newest card, `index` on it), if there is one. */

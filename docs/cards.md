@@ -220,8 +220,9 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
 3. else the open done card: the newest `done` event that no person message (other than a question only, mode `wait`, or
    an Explain) came after, whose next step was not chosen, that is not `closed` and not `deciding` (`report_done` puts
    its card up with `deciding` while the orchestrator decides whether the work is done, like `ask_user`; a "not done
-   yet" closes it before the flag clears and marks it `turnedBack`, so it never opens and its to-dos never become
-   issues; Back to Bots closes it too but keeps its to-dos). One rule on every client: `openDoneAt` in
+   yet" closes it before the flag clears and marks it `turnedBack`, so it never opens and its to-dos never count:
+   not on the to-do list, no issues, the card before it keeps its own (`todoCardOf` in `shared/items/chatitem.ts`, the
+   one rule of every card to-do); Back to Bots closes it too but keeps its to-dos). One rule on every client: `openDoneAt` in
    `shared/items/chatitem.ts`, iOS `DockRules.openDone`, Android `Cards.openDoneOf`; all three run
    `web/opendone.cases.json`;
 4. else nothing (no card is open).

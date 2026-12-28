@@ -36,7 +36,7 @@ import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, sudoCardError } from './asks.ts';
 import { watchPreview } from './previewwatch.ts';
-import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, closeOpenDone, getEvents, getTask, isPersonMessage, listTasks, patchEvent, updateTask } from './store.ts';
+import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, getEvents, getTask, isPersonMessage, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './cardwatch.ts';
@@ -741,8 +741,9 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         try {
           more = await orchestrate(taskId, 'done');
         } finally {
-          // "Not done yet" closes the card before it leaves deciding, so it never shows as open in between.
-          if (more) closeOpenDone(taskId, 'Not done yet.', { turnedBack: true });
+          // "Not done yet" closes this card before it leaves deciding, so it never shows as open in between; it keeps no
+          // to-dos (`todoCardOf`), also when Back to Bots closed it meanwhile.
+          if (more) patchEvent(taskId, ev.id, { closed: 'Not done yet.', turnedBack: true });
           patchEvent(taskId, ev.id, { deciding: false });
         }
         if (more) return text(`Not done yet. The orchestrator says:\n${more}\nContinue the work.`);

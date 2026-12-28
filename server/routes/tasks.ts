@@ -76,7 +76,7 @@ import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef }
 import { claudeCodeReply } from '../movedsignin.ts';
 import { clip } from '../../web/imagerefs.ts';
 import { linkedLabels } from '../channels.ts';
-import { foldEventsForWire, itemOptsOf, withItems } from '../../shared/items/chatitem.ts';
+import { foldEventsForWire, itemOptsOf, todoCardOf, withItems } from '../../shared/items/chatitem.ts';
 import { forkedFromNote } from '../../shared/items/noteitem.ts';
 import { foldedPage, foldSteps } from '../foldedchat.ts';
 
@@ -1006,7 +1006,7 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
   // A done card's to-do is an issue too (issues.ts `syncCardTodos`): the issue goes to the agent, its card follows.
   const issue = issueOfCard(from.id, index);
   if (issue && getTodo(ctx.person, issue.id)) return todoSource(ctx, { id: issue.id });
-  const done = [...getEvents(from.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
+  const done = todoCardOf(getEvents(from.id));
   const td = done?.todos?.[index];
   if (!done || !td) return { error: 'No such to-do.' };
   if (td.done) return { error: 'This to-do is already done.' };
@@ -1699,8 +1699,9 @@ export function register(router: Router) {
         if (action === 'todo') {
           // The person turned off agent edits of their to-dos (settings.ts `agentTodos`).
           if (byAgent(ctx) && getSettings(task.owner ?? null).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
-          // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
-          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
+          // Ticks or unticks a to-do of the done card whose to-dos count (`todoCardOf`). The card offers Archive only
+          // when none is open.
+          const done = todoCardOf(getEvents(task.id));
           const index = Number(body.index);
           if (!done?.todos?.[index]) return json(res, 400, { error: 'No such to-do.' });
           // Edits from the to-do list (due, remind, group, text): only the fields given; `done` only when given.

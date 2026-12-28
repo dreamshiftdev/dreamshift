@@ -33,6 +33,7 @@ const rules = await import('../web/issues.ts');
 const issues = await import('./issues.ts');
 const todos = await import('./todos.ts');
 const store = await import('./store.ts');
+const { openTodosOf } = await import('./now.ts');
 const { fromLinear, statusOf } = await import('./issueimport.ts');
 
 const ann = { person: 'ann' };
@@ -410,9 +411,13 @@ test("a done card the orchestrator still decides on or turned back lists no to-d
   const next = store.addEvent(task.id, { kind: 'done', summary: 'Second', links: [], deciding: true, todos: [{ text: 'Order the sign' }] } as never);
   assert.equal(issues.findIssue('ann', lease.id)!.status, 'todo', 'the deciding card closes nothing');
   assert.equal(issues.listIssues('ann').issues.some((i) => i.text === 'Order the sign'), false);
+  // The to-do list (Task.openTodos) shows the same card's to-dos as its issues, by the same index.
+  const listed = () => openTodosOf(store.getEvents(task.id)).map((t) => t.text);
+  assert.deepEqual(listed(), ['Sign the lease']);
   store.patchEvent(task.id, next.id, { closed: 'Not done yet.', turnedBack: true, deciding: false } as never);
   assert.equal(issues.listIssues('ann').issues.some((i) => i.text === 'Order the sign'), false, 'a turned-back card makes none');
   assert.equal(issues.issueOfCard(task.id, 0)?.id, lease.id);
+  assert.deepEqual(listed(), ['Sign the lease']);
 });
 
 test("Back to Bots closes the done card but keeps its to-dos", () => {
