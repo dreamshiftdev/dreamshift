@@ -12,12 +12,48 @@ adb install -r "$apk"
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+# A slow emulator's launcher or system UI can stop answering for a moment; its "… isn't responding" dialog then covers the
+# app in every screenshot and hides it from uiautomator. No such dialogs on this run (dump_ui still answers one that shows).
+adb shell settings put global hide_error_dialogs 1
 
 shot() { adb shell screencap -p "/sdcard/$1.png"; adb pull "/sdcard/$1.png" "$out/$1.png" >/dev/null; }
 
-dump_ui() {
+read_ui() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null &&
     adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
+}
+
+# The screen as uiautomator sees it. Any "… isn't responding" dialog of another app (Pixel Launcher, System UI) is answered
+# with Wait first, so every wait below sees the app again instead of the dialog.
+dump_ui() {
+  read_ui || return 1
+  for _ in 1 2 3; do
+    grep -Fq "t responding" "$out/ui.xml" || return 0
+    if at=$(text_center Wait 2>/dev/null); then
+      # shellcheck disable=SC2086
+      adb shell input tap $at
+    else
+      adb shell input keyevent KEYCODE_ENTER
+    fi
+    sleep 1
+    read_ui || return 1
+  done
+}
+
+text_center() {
+  python3 - "$out/ui.xml" "$1" <<'PYTEXT'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.get("text", "") == sys.argv[2]:
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+        print((left + right) // 2, (top + bottom) // 2)
+        break
+else:
+    sys.exit(1)
+PYTEXT
 }
 
 start_map() {
