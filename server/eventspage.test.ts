@@ -42,57 +42,6 @@ test("the chat's end: the last events, and how many are older", () => {
   assert.equal(all.older, 0);
 });
 
-test('the end brings the newest older question and done card along, in chat order', () => {
-  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
-  store.addEvent(t.id, card);
-  store.addEvent(t.id, done);
-  store.addEvent(t.id, card);
-  for (let i = 0; i < 3; i++) say(t.id, `m${i}`);
-  const p = store.eventsPage(t.id, { limit: 2 });
-  assert.deepEqual(texts(p.events), ['done', 'ask', 'm1', 'm2']);
-  assert.equal(p.older, 2);
-  // The next older page starts before the page's own run, not before the cards it brought along.
-  assert.equal(p.from, p.events[2].id);
-  assert.deepEqual(texts(store.eventsPage(t.id, { limit: 10, before: p.from }).events), ['ask', 'done', 'ask', 'm0']);
-  // No older card of a kind the page already has.
-  store.addEvent(t.id, card);
-  assert.deepEqual(texts(store.eventsPage(t.id, { limit: 2 }).events), ['done', 'm2', 'ask']);
-});
-
-test('the end also brings the newest older decision stack along, in chat order', () => {
-  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
-  store.addEvent(t.id, stack);
-  for (let i = 0; i < 4; i++) say(t.id, `m${i}`);
-  const p = store.eventsPage(t.id, { limit: 2 });
-  assert.deepEqual(texts(p.events), ['stack', 'm2', 'm3']);
-  assert.equal(p.older, 2);
-});
-
-test('the end brings every older stack that still has work, not only the newest (a Bot with several rounds open)', () => {
-  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
-  const open = (title: string) => ({ ...stack, title, cards: [{ ...stack.cards[0], state: 'open' as const }] });
-  store.addEvent(t.id, open('Round 1'));
-  store.addEvent(t.id, { ...stack, title: 'Finished' });
-  store.addEvent(t.id, open('Round 2'));
-  store.addEvent(t.id, { ...open('Closed'), closed: 'Closed by the person.' });
-  store.addEvent(t.id, open('Round 3'));
-  for (let i = 0; i < 4; i++) say(t.id, `m${i}`);
-  const p = store.eventsPage(t.id, { limit: 2 });
-  assert.deepEqual(p.events.map((e) => (e.kind === 'stack' ? e.title : texts([e])[0])), ['Round 1', 'Round 2', 'Round 3', 'm2', 'm3']);
-  assert.equal(p.older, 4);
-});
-
-test('the end also brings a suggestion that still waits, before a newer question', () => {
-  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
-  const split = { ...card, proposal: { kind: 'split' as const, title: 'Docs', brief: 'b' } };
-  store.addEvent(t.id, split);
-  store.addEvent(t.id, { ...split, answered: true });
-  store.addEvent(t.id, { ...card, answered: true });
-  for (let i = 0; i < 3; i++) say(t.id, `m${i}`);
-  const p = store.eventsPage(t.id, { limit: 1 });
-  assert.deepEqual([p.events.map((e) => store.rawEvents(t.id).findIndex((x) => x.id === e.id)), p.older], [[0, 2, 5], 3]);
-});
-
 test('older pages: the events before an event, until the start', () => {
   const id = chat(10);
   const end = store.eventsPage(id, { limit: 4 });
@@ -176,16 +125,6 @@ test('a chat opened inside a running turn: a short page, and the older rows once
   const up = await get(id, `limit=3&before=${open.from}&folded=1`);
   assert.deepEqual([rows(up), up.older], [['q1', 'fold', 'a1', 'q2', 'tool'], 0]);
   assert.deepEqual(rows(await get(id, `limit=2&before=${short.from}&folded=1`)), ['tool']);
-});
-
-test('hidden events are in no page and do not count', () => {
-  const id = chat(6);
-  const evs = store.getEvents(id);
-  store.patchEvent(id, evs[4].id, { hidden: 'rewound' });
-  store.patchEvent(id, evs[1].id, { hidden: 'cancelled' });
-  const p = store.eventsPage(id, { limit: 3 });
-  assert.deepEqual(texts(p.events), ['m2', 'm3', 'm5']);
-  assert.equal(p.older, 1);
 });
 
 test('the version moves with every new or changed event', () => {

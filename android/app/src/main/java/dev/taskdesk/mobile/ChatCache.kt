@@ -104,15 +104,14 @@ object ChatEnd {
         val taken = HashSet<Int>()
         fun above(all: Boolean, want: (ChatEvent) -> Boolean) {
             for (j in i downTo 0) {
-                if (list[j].hidden != null || j in taken || !want(list[j])) continue
-                taken.add(j)
-                at.add(j)
+                if (list[j].hidden != null || !want(list[j])) continue
+                if (taken.add(j)) at.add(j)
                 if (!all) return
             }
         }
         for (kind in listOf("ask", "done", "stack")) if (at.none { list[it].kind == kind }) above(false) { it.kind == kind }
         above(true) { it.kind == "stack" && it.closed == null && it.cards.orEmpty().any(Stacks::unfinished) }
-        above(false) { it.kind == "ask" && it.proposal != null && it.answered != true && it.closed == null && it.deciding != true }
+        above(false) { it.proposal != null && Cards.askIsOpen(it) }
         var older = run - at.size
         for (j in i downTo 0) if (list[j].hidden == null) older++
         return End(at.sorted(), start, older)

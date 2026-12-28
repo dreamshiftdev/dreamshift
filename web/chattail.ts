@@ -51,9 +51,11 @@ export function chatEnd(list: readonly EndEvent[], keep: number, o: { end?: numb
     const taken = new Set<number>();
     const above = (want: (e: EndEvent) => boolean, all: boolean) => {
       for (let j = i; j >= 0; j--) {
-        if (list[j].hidden || taken.has(j) || !want(list[j])) continue;
-        taken.add(j);
-        at.push(j);
+        if (list[j].hidden || !want(list[j])) continue;
+        if (!taken.has(j)) {
+          taken.add(j);
+          at.push(j);
+        }
         if (!all) return;
       }
     };
