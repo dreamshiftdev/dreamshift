@@ -8,6 +8,7 @@
 // Gmail's other operators (after:, label:, …) are left to Gmail's own search of the whole mailbox.
 import type { InboxMessage, InboxThread } from "./inbox-rules.ts";
 import { fold, foldMap, hitParts } from "./search.ts";
+import { clip } from "../shared/text/clip.ts";
 
 export type InboxSearch = {
   /** Plain words and phrases, normalized (norm). */
@@ -200,7 +201,10 @@ export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], wid
       const space = text.lastIndexOf(" ", at) + 1;
       start = at >= space + width ? at : space;
     }
-    return (start > 0 ? "…" : "") + text.slice(start, start + width);
+    // A cut between the two halves of a surrogate pair would show a broken emoji; step past a low surrogate and
+    // cut the end with clip, like every other text cut.
+    if (start > 0 && /[\uDC00-\uDFFF]/.test(text[start] ?? "")) start++;
+    return (start > 0 ? "…" : "") + clip(text.slice(start), width);
   }
   return null;
 }
