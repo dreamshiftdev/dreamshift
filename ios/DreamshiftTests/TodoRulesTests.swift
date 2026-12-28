@@ -16,9 +16,9 @@ final class TodoRulesTests: XCTestCase {
         for id in ["UTC", "Europe/Berlin", "America/New_York", "Australia/Sydney"] {
             let zone = try XCTUnwrap(TimeZone(identifier: id))
             NSTimeZone.default = zone
-            // The rule and DateText read the zone from here: make sure they really see this one.
-            XCTAssertEqual(Calendar.current.timeZone.identifier, id)
-            XCTAssertEqual(TimeZone.current.identifier, id)
+            // The rule and DateText read the zone from Calendar.current: make sure it really is this one
+            // ("UTC" reads back as "GMT"; TimeZone.current does not follow NSTimeZone.default in tests).
+            XCTAssertEqual(Calendar.current.timeZone.identifier, zone.identifier)
             for c in file.cases {
                 let name = "\(id): \(c.name)"
                 let now = try XCTUnwrap(TodoRules.date(c.now), name)
