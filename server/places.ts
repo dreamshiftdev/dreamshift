@@ -14,7 +14,7 @@ import { Readable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
-import { slug as folderSlug } from './folderpick.ts';
+import { folderSlug } from './folderpick.ts';
 import { placeGhToken } from './accounts.ts';
 import { hubName, isServer } from './mode.ts';
 import { currentPerson, personDir } from './settings.ts';
@@ -118,7 +118,7 @@ export const isRemote = (p: Place) => !!p.ssh;
 /** A new place's id from its name: the folder slug (lowercase letters, digits and dashes; "Büro" → "buro"), cut to 30.
  *  A name with none of those (Cyrillic, Greek, Japanese, …) gets "place-" and a short hash of the name: two such
  *  places get two ids, the same name the same one (so it still counts as taken). */
-const slug = (s: string) => folderSlug(s).slice(0, 30).replace(/-+$/, '') || `place-${createHash('sha1').update(s).digest('hex').slice(0, 8)}`;
+const placeSlug = (s: string) => folderSlug(s).slice(0, 30).replace(/-+$/, '') || `place-${createHash('sha1').update(s).digest('hex').slice(0, 8)}`;
 
 export function savePlace(input: { id?: string; name: string; ssh: string; home?: string; claude?: string }): Place {
   const name = clip(input.name.trim(), 40);
@@ -126,7 +126,7 @@ export function savePlace(input: { id?: string; name: string; ssh: string; home?
   if (!name || !ssh || /\s/.test(ssh) || ssh.startsWith('-')) throw new Error('A place needs a name and an SSH host (an alias from ~/.ssh/config or user@host).');
   const file = placesFile();
   const list = readFile(file);
-  const id = input.id && input.id !== 'mac' && input.id !== 'my-mac' ? input.id : slug(name);
+  const id = input.id && input.id !== 'mac' && input.id !== 'my-mac' ? input.id : placeSlug(name);
   if (!input.id && (id === 'mac' || id === 'my-mac' || list.some((x) => x.id === id))) throw new Error(`A place with the name "${name}" is already there. Pick another name.`);
   const home = input.home?.trim() || '';
   if (list.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) throw new Error(`A place with the name "${name}" is already there. Pick another name.`);

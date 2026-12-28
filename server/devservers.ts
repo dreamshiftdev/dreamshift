@@ -17,6 +17,7 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { isServer } from './mode.ts';
 import { cleanEnv } from './env.ts';
 import { devLogs, runAs, stopRunAs, tmpKeyForTask, unitActive, wrapperHasDev } from './runas.ts';
+import { signalGroup } from './capout.ts';
 import { getPlace, isMacPlace, isRemote } from './places.ts';
 import { previewCommand, previewStopCommand } from './prompts.ts';
 import { meshConfig } from './mesh.ts';
@@ -294,23 +295,13 @@ async function running(e: DevEntry): Promise<boolean> {
   return e.pid ? pidAlive(e.pid) : unitActive(e.unit);
 }
 
-/** Signals a dev server's whole process group (0 only asks); false when nothing of it is left. */
-const signalGroup = (pid: number, sig: NodeJS.Signals | 0) => {
-  try {
-    process.kill(-pid, sig);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 async function stopEntry(e: DevEntry) {
   if (e.pid) {
     // The group, not its first process: a wrapper (npm, a script) can be gone while the server it started still
     // holds the port. After SIGKILL a moment too, so a restart finds the port free.
     for (const [sig, tries] of [['SIGTERM', 50], ['SIGKILL', 10]] as const) {
-      if (!signalGroup(e.pid, sig)) break;
-      for (let i = 0; i < tries && signalGroup(e.pid, 0); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!signalGroup({ pid: e.pid }, sig)) break;
+      for (let i = 0; i < tries && signalGroup({ pid: e.pid }, 0); i++) await new Promise((r) => setTimeout(r, 100));
     }
   } else {
     await stopRunAs(e.unit).catch((err) => console.log(`[devservers] stop ${e.unit}: ${(err as Error).message}`));

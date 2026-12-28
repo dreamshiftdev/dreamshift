@@ -40,7 +40,7 @@ test('slug: accented letters lose the mark and keep the letter (#1157)', () => {
   assert.equal(slug('José Müller'), 'jose-muller')
 })
 
-test('slug: ß becomes ss, like the server\'s slug (server/folderpick.ts)', () => {
+test('slug: ß becomes ss, like the server\'s folderSlug (server/folderpick.ts)', () => {
   assert.equal(slug('Größe Über Ärger'), 'grosse-uber-arger')
   assert.equal(slug('STRASSE ẞ'), 'strasse-ss')
 })

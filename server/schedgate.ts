@@ -11,6 +11,7 @@ import type { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import type { Readable } from 'node:stream';
+import { signalGroup } from './capout.ts';
 import { cleanEnv } from './env.ts';
 import { runAs, type RunAsPerson } from './runas.ts';
 import { clipEnd } from '../shared/text/clip.ts';
@@ -70,13 +71,8 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     void gateResult(proc, timeout, () => {
       // Without the wrapper the command runs in a process group of its own: end all of it (a stalled `curl | jq`
       // would keep the pipes open otherwise). The wrapper's own kill ends its whole unit.
-      if (!owner && proc.pid) {
-        try {
-          process.kill(-proc.pid, 'SIGKILL');
-        } catch {
-          proc.kill('SIGKILL');
-        }
-      } else proc.kill('SIGKILL');
+      if (owner) proc.kill('SIGKILL');
+      else signalGroup(proc, 'SIGKILL');
     }).then(resolve);
   });
 }

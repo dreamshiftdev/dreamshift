@@ -39,6 +39,7 @@ import { hostSocket } from './browserhost.ts';
 import { RealInput } from './realinput.ts';
 import { applyWebRtcPolicy, browserExits, browserNetworkArgs, browserTimeZone, carefulSites, loadSiteRoutes, localProxyPort, proxyConfig, saveSiteRoute, setLocalProxyPort, siteOfUrl } from './browsernet.ts';
 import { SiteProxy } from './browserproxy.ts';
+import { endProcess } from './capout.ts';
 import { Pacer, pacedMethod } from './careful.ts';
 import { noteRouteChoice, seedHomeIp } from './homeip.ts';
 import { hardSiteHint } from './hardsites.ts';
@@ -445,24 +446,7 @@ export class ServerBrowser {
         clearTimeout(t);
       } catch {}
     }
-    if (proc.exitCode !== null || proc.signalCode !== null) return;
-    await new Promise<void>((r) => {
-      const t = setTimeout(() => {
-        try {
-          proc.kill('SIGKILL');
-        } catch {}
-        r();
-      }, 5_000);
-      proc.once('exit', () => {
-        clearTimeout(t);
-        r();
-      });
-      try {
-        proc.kill('SIGTERM');
-      } catch {
-        r();
-      }
-    });
+    await endProcess(proc, { graceMs: 5_000 });
   }
 
   /** Chrome again with fresh flags (a new route): it stops and starts again; its tabs come back (browsertabs.ts). */

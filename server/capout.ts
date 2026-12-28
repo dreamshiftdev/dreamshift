@@ -9,16 +9,21 @@ import { StringDecoder } from 'node:string_decoder';
 type Ending = { pid?: number; exitCode: number | null; signalCode: NodeJS.Signals | null; kill: (signal?: NodeJS.Signals) => boolean; once: (event: 'exit', f: () => void) => unknown; off: (event: 'exit', f: () => void) => unknown };
 
 /** Sends `signal` to the process group of a child spawned `detached` (a child of it holds its pipes too), else, where
- *  there is none (Windows, a group already gone), to the child alone. Never throws. */
-export function signalGroup(child: Pick<Ending, 'pid' | 'kill'>, signal: NodeJS.Signals): void {
+ *  there is none (Windows, a group already gone), to the child alone. A bare saved pid (`{ pid }`, a dev server Dreamshift
+ *  started before a restart) gets the group only, never the pid alone, which may be another program's by now. Signal 0
+ *  only asks whether the group is still there. True when something got the signal; never throws. The one way to signal
+ *  a process group. */
+export function signalGroup(child: { pid?: number; kill?: (signal?: NodeJS.Signals) => boolean }, signal: NodeJS.Signals | 0): boolean {
   try {
     if (!child.pid) throw new Error('no group');
     process.kill(-child.pid, signal);
+    return true;
   } catch {
+    if (!child.kill || signal === 0) return false;
     try {
-      child.kill(signal);
+      return child.kill(signal);
     } catch {
-      // gone
+      return false; // gone
     }
   }
 }

@@ -30,7 +30,7 @@ const UNSPACED_END = new RegExp(`[${UNSPACED_SCRIPTS}]$`, "u");
 const UNSPACED_OR_SIGN_END = new RegExp(`(?:[${UNSPACED_SCRIPTS}]|(?![\\x00-\\x7f])\\p{P})$`, "u");
 
 /** `said` put into `text` at the cursor, with a space on each side where the text around it needs one. */
-export function insertAt(text: string, at: number, said: string): { text: string; caret: number } {
+export function insertDictated(text: string, at: number, said: string): { text: string; caret: number } {
   const s = said.trim();
   if (!s) return { text, caret: at };
   const i = Math.max(0, Math.min(at, text.length));
