@@ -111,6 +111,61 @@ function stripTitles(part: string): string {
   }
 }
 
+/** Role and department words are no person either: "hr@", "jobs@", "billing@" and their common equivalents in the
+ *  languages the name rules already know. The whole first word of the address is checked, so "harry@" and
+ *  "maria.lima@" stay. */
+const ROLE_WORDS = new Set(
+  [
+    // English
+    "info hello hi mail email office team support contact sales admin administration hr jobs job careers career " +
+      "recruiting recruitment hiring talent billing invoices invoice payments payment accounts account finance financial " +
+      "payroll press media legal privacy security abuse webmaster postmaster mailer bounce bounces help helpdesk " +
+      "service services orders order shop news events newsletter newsletters notification notifications marketing growth " +
+      "partners partnership partnerships customer customers client clients care personal purchasing procurement vendor " +
+      "vendors supplier suppliers investor investors compliance operations ops reception bookings booking reservations " +
+      "reservation complaints feedback returns shipping delivery wholesale retail advertising ads affiliates affiliate " +
+      "membership members donations donate volunteers volunteer admissions registrar students student parents alumni " +
+      "faculty staff employees employee benefits compensation training research lab labs safety quality facilities " +
+      "maintenance inquiries enquiry enquiries general corporate business human humanresources it dev developers " +
+      "developer engineering product design success community communications comms editorial content social frontdesk " +
+      "reviews review dispatch warehouse sponsorship sponsors grants scholarships education learning",
+    // German
+    "kontakt vertrieb einkauf buchhaltung rechnung rechnungen karriere karrieren bewerbung bewerbungen presse medien " +
+      "werbung recht rechtsabteilung datenschutz sicherheit kundenservice kunden kundendienst bestellung bestellungen " +
+      "versand lieferung retouren verwaltung geschaeftsfuehrung geschaeftsleitung empfang veranstaltungen neuigkeiten " +
+      "mitteilungen mitteilung entwicklung technik logistik ausbildung praktikum spenden oeffentlichkeitsarbeit mahnung " +
+      "mahnungen poststelle hausmeister",
+    // Spanish
+    "contacto ventas compras facturacion factura facturas contabilidad administracion atencion soporte ayuda prensa " +
+      "medios publicidad juridico privacidad seguridad recursos humanos rrhh personal empleo empleos trabajo carreras " +
+      "reclutamiento seleccion pedidos envios entregas devoluciones noticias eventos boletines comunicaciones recepcion " +
+      "secretaria direccion gerencia clientes proveedores inversores suscripciones reservas denuncias sugerencias",
+    // French
+    "contact ventes achats facturation comptabilite aide medias publicite juridique legal confidentialite securite " +
+      "ressources humaines rh personnel emploi emplois carriere carrieres recrutement embauche commandes livraisons " +
+      "retours actualites nouvelles evenements newsletters communications accueil secretariat direction gerance clients " +
+      "fournisseurs investisseurs inscriptions reclamations suggestions abonnements",
+    // Portuguese
+    "contato faturamento fatura faturas contabilidade administracao atendimento imprensa midia midias publicidade " +
+      "juridico privacidade seguranca recursos humanos rh pessoal emprego empregos trabalho carreiras recrutamento " +
+      "selecao pedidos entregas devolucoes noticias eventos comunicacoes recepcao secretaria direcao gerencia clientes " +
+      "fornecedores investidores inscricoes reservas reclamacoes sugestoes assinaturas",
+    // Italian
+    "contatto vendite acquisti fatturazione fattura fatture contabilita amministrazione supporto aiuto stampa media " +
+      "pubblicita legale giuridico privacy sicurezza risorse umane personale lavoro lavori carriere reclutamento " +
+      "assunzioni ordini consegne resi notizie eventi comunicazioni reception segreteria direzione gerencia clienti " +
+      "fornitori investitori iscrizioni prenotazioni reclami suggerimenti abbonamenti",
+    // Dutch
+    "verkoop inkoop facturatie facturen boekhouding administratie hulp pers advertenties juridisch beveiliging " +
+      "personeelszaken personeel vacatures werving bestellingen leveringen retouren nieuws evenementen nieuwsbrieven " +
+      "communicatie receptie directie klanten leveranciers beleggers inschrijvingen reserveringen klachten suggesties " +
+      "abonnementen",
+  ]
+    .join(" ")
+    .split(/\s+/)
+    .map((w) => w.toLowerCase()),
+);
+
 /** The first name of a person from how a mail names them: "Jane Doe <jane@example.com>", "Doe, Jane", "jane.doe@…". */
 export function firstNameOf(who: string): string {
   const a = parseAddrs(who)[0];
@@ -131,7 +186,7 @@ export function firstNameOf(who: string): string {
     if (/^(?:do[-_.]?not[-_.]?reply|no[-_.]?reply)(?:[._+-]|$)/i.test(local)) return "";
     const w = local.split(/[._+-]/)[0] ?? "";
     // A role or department address is no person either: "hr@", "jobs@", "billing@" and the like.
-    if (!/^\p{L}{2,}$/u.test(w) || /^(info|hello|hi|mail|office|team|support|contact|sales|admin|no-?reply|kontakt|hr|jobs|careers|recruiting|hiring|talent|billing|invoices|payments?|press|media|legal|privacy|security|abuse|webmaster|postmaster|help|helpdesk|service|services|orders|shop|news|events|newsletters?|notifications?|marketing|growth|partners|partnerships|customers?|care)$/i.test(w) || w === local && /\d/.test(local)) return "";
+    if (!/^\p{L}{2,}$/u.test(w) || ROLE_WORDS.has(w.toLowerCase()) || w === local && /\d/.test(local)) return "";
     first = w;
   }
   return first.charAt(0).toLocaleUpperCase() + first.slice(1);

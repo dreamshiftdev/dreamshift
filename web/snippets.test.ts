@@ -20,12 +20,18 @@ test("firstNameOf / fullNameOf: from how a mail names a person", () => {
 
 test("firstNameOf: a role or department address is no first name", () => {
   // "Hi {first_name}," to a role address must not read "Hi Hr,".
-  for (const a of ["hr@example.com", "jobs@example.com", "careers@example.com", "billing@example.com", "invoices@example.com", "marketing@example.com", "press@example.com", "security@example.com", "help@example.com", "notifications@example.com", "no.reply@example.com"]) {
+  for (const a of [
+    "hr@example.com", "jobs@example.com", "careers@example.com", "billing@example.com", "invoices@example.com",
+    "accounts@example.com", "finance@example.com", "legal@example.com", "personal@example.com", "marketing@example.com",
+    "press@example.com", "security@example.com", "help@example.com", "notifications@example.com", "no.reply@example.com",
+    "mailer-daemon@example.com", "vertrieb@example.com", "facturation@example.com", "rrhh@example.com", "rh@example.com",
+  ]) {
     assert.equal(firstNameOf(a), "", a);
     assert.equal(fullNameOf(a), "", a);
   }
   // The check is the whole first word of the address: real names that start like a role word stay.
   assert.equal(firstNameOf("harry@example.com"), "Harry");
+  assert.equal(firstNameOf("rhys@example.com"), "Rhys");
   assert.equal(firstNameOf("maria.lima@example.com"), "Maria");
   assert.equal(firstNameOf("Mark Jobs <mark@example.com>"), "Mark");
 });
@@ -221,5 +227,5 @@ test("snippet fields may use names inherited by ordinary JavaScript objects", ()
 test("snippet names preserve an escaped quote and comma in a recipient's display name", () => {
   const to = String.raw`"Lima, Ana \"A" <ana@example.com>, bo@example.com`;
   const { first_name, name } = varsFor(to, "");
-  assert.deepEqual({ first_name, name }, { first_name: "Ana", name: 'Ana "A Lima' });
+  assert.deepEqual({ first_name, name }, { first_name: "Ana", name: 'Ana \"A Lima' });
 });
