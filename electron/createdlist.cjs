@@ -8,7 +8,6 @@
 'use strict';
 
 const fs = require('node:fs');
-const { writeFileAtomic } = require('./writeatomic.cjs');
 
 const FIELDS = ['provider', 'id', 'name', 'consoleUrl', 'at', 'ip', 'scriptId', 'scriptDropped'];
 
@@ -34,7 +33,9 @@ function createdList(file) {
   }
   function write(list) {
     if (!list.length) return void fs.rmSync(file, { force: true });
-    writeFileAtomic(file, `${JSON.stringify(list, null, 2)}\n`, { mode: 0o600 });
+    // Loaded here, not at the top: the phone apps run this file without it and keep
+    // their data in memory (scripts/phonesetup-bundle.mjs).
+    require('./writeatomic.cjs').writeFileAtomic(file, `${JSON.stringify(list, null, 2)}\n`, { mode: 0o600 });
   }
   return {
     read,
