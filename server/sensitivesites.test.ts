@@ -18,10 +18,10 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const { sensitiveStatus, setSensitive } = await import('./browser.ts');
-const { setAdmin } = await import('./people.ts');
+const { reloadPeople, setAdmin } = await import('./people.ts');
 const ctx = (p: string | null) => ({ person: p, actor: p ? { kind: 'person' as const, person: p } : { kind: 'system' as const } });
 
-test('a shared server: only an admin of that moment may change the sensitive sites', () => {
+test('only an admin of that moment may change the sensitive sites; on a server for one person that person', () => {
   assert.equal(sensitiveStatus(ctx('ann')).canEditSites, true);
   assert.equal(sensitiveStatus(ctx('bob')).canEditSites, false);
   assert.equal(sensitiveStatus(ctx(null)).canEditSites, false, 'nobody signed in');
@@ -30,4 +30,8 @@ test('a shared server: only an admin of that moment may change the sensitive sit
   assert.deepEqual(setSensitive(ctx('ann'), { sites: ['example.com'] }).sites, ['example.com']);
   assert.ok(setAdmin('ann', false));
   assert.equal(sensitiveStatus(ctx('ann')).canEditSites, false, 'an admin made a member');
+  // A server for one person (no people.json): that person may, as before.
+  fs.rmSync(path.join(data, 'people.json'));
+  reloadPeople();
+  assert.equal(sensitiveStatus(ctx(null)).canEditSites, true, 'a server for one person');
 });
