@@ -108,38 +108,18 @@ object CardParts {
         return out
     }
 
-    /** In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address (it ends at
-     *  punctuation outside ASCII, `urlChar` of web/urlfind.ts), an escaped sign (web/cardparts.ts `QUOTE_PARTS`). The
-     *  spaces around an address are the web's `\s` (Java's leaves out the no-break and other Unicode spaces); a link's
-     *  address and title are split by ASCII spaces only, as in CommonMark. Last: what looks like a link but is none (a
-     *  space in the address, an open title) is kept as written. */
-    private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?://[^\s\p{Z}\uFEFF<>`]+)>|((?:https?://|www\.)(?:(?![\s\p{Z}\uFEFF<>`])(?:[!-~]|\P{P}))+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))""")
+    /** In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address in any case
+     *  (each of `UrlFind.char`: it ends at punctuation outside ASCII and at a direction mark), an escaped sign
+     *  (web/cardparts.ts `QUOTE_PARTS`). A link's address and title are split by ASCII spaces only, as in CommonMark.
+     *  Last: what looks like a link but is none (a space in the address, an open title) is kept as written. */
+    private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<((?i:https?)://${UrlFind.char("<>`")}+)>|((?i:https?://|www\.)${UrlFind.char("<>`")}+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))""")
     /** A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~. */
     private val FENCE = Regex("""^([ \t]*)(?:(`{3,})(?![^\n]*`)|(~{3,}))""")
     /** A list's mark and the spaces or tabs after it (a no-break space is text). */
     private val LIST_MARK = Regex("""^([ \t]*)(?:[*+-]|(\d{1,9}[.)]))[ \t]+""")
     private val HELD = Regex("\u0001(\\d+)\u0001")
-    private val HOST_APOSTROPHE = Regex("""^([a-z][A-Za-z0-9_+.-]*://[^/?#']*)'.*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-
-    /** A bare address in Markdown without the signs after it that are not part of it (web/urlfind.ts `urlEnd`, its
-     *  Markdown form): `.,;:!?`, a quote, `*`, a backtick, `_`, `~`, a `)` or `]` without its opening one, and an
-     *  apostrophe right after the host with all after it. */
-    fun linkEnd(address: String): String {
-        var url = address.replace(HOST_APOSTROPHE, "$1")
-        while (url.isNotEmpty()) {
-            val last = url.last()
-            url = when {
-                last in ".,;:!?'\"*`_~" -> url.dropLast(1)
-                last == ')' && url.count { it == '(' } < url.count { it == ')' } -> url.dropLast(1)
-                last == ']' && url.count { it == '[' } < url.count { it == ']' } -> url.dropLast(1)
-                else -> return url
-            }
-        }
-        return url
-    }
-
     /** What Copy on a card's quote (a text to send) writes, from its Markdown: each line as it reads (`Cards.noMarks`),
-     *  every link as its whole address (a bare one ends as in the chat, `linkEnd`), a list item with its mark and indent
+     *  every link as its whole address (a bare one ends as in the chat, `UrlFind.end`), a list item with its mark and indent
      *  and a code block's lines as written (web/cardparts.ts `quoteCopy`, the "quoteCopy" cases of
      *  web/cardparts.cases.json). An address or an escaped sign waits as \u0001<n>\u0001 while the marks go. */
     fun quoteCopy(md: String): String {
@@ -163,7 +143,7 @@ object CardParts {
             fun hold(s: String): String { held.add(s); return "\u0001${held.size - 1}\u0001" }
             val marked = QUOTE_PARTS.replace(rest) { m ->
                 val g = m.groups
-                g[1]?.value ?: g[7]?.let { hold(m.value) } ?: g[6]?.value?.let { hold(it) } ?: g[5]?.value?.let { bare -> linkEnd(bare).let { hold(it) + bare.substring(it.length) } }
+                g[1]?.value ?: g[7]?.let { hold(m.value) } ?: g[6]?.value?.let { hold(it) } ?: g[5]?.value?.let { bare -> UrlFind.end(bare, md = true).let { hold(it) + bare.substring(it.length) } }
                     ?: hold(g[2]?.value ?: g[3]?.value ?: g[4]?.value.orEmpty())
             }
             val text = HELD.replace(Cards.noMarks(marked).trim()) { held.getOrNull(it.groupValues[1].toInt()) ?: it.value }

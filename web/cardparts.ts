@@ -37,13 +37,14 @@ export function linkLine(src: string): LinkLine | null {
 }
 
 /** In a line of a quote: a code span (kept as is); a link's address, `[label](url "title")` (an image too, the address
- *  also in `<…>`), `<url>` or a bare `https://…`/`www.…` address (`urlChar`: it ends at punctuation outside ASCII); a
+ *  also in `<…>`), `<url>` or a bare `https://…`/`www.…` address in any case, as marked links them (`urlChar`: it ends
+ *  at punctuation outside ASCII and at a direction mark); a
  *  sign escaped with `\\`. */
 // \x60 is the backtick. A link's address and title are split by ASCII spaces only, as in CommonMark (a no-break
 // space is part of the address). Last: what looks like a link but is none in Markdown (a space in the address, an open
 // title) is kept as written, so its address never turns into its label.
 const QUOTE_PARTS = new RegExp(
-  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?:\/\/[^\s<>\x60]+)>|((?:https?:\/\/|www\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\((?:[^()\n]|\([^()\n]*\))*\))`,
+  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?:\/\/${urlChar('<>\\x60')}+)>|((?:[hH][tT][tT][pP][sS]?:\/\/|[wW][wW][wW]\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\((?:[^()\n]|\([^()\n]*\))*\))`,
   'gu',
 );
 // A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~.

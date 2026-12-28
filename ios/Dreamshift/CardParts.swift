@@ -133,34 +133,19 @@ enum CardParts {
         return out
     }
 
-    /// In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address (it ends at
-    /// punctuation outside ASCII, `urlChar` of web/urlfind.ts), an escaped sign (web/cardparts.ts `QUOTE_PARTS`). The
-    /// spaces around an address are the web's `\s` (ICU's leaves out the vertical tab and U+FEFF); a link's address and
-    /// title are split by ASCII spaces only, as in CommonMark. Last: what looks like a link but is none (a space in the
-    /// address, an open title) is kept as written.
-    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x{00}-\x{20}]|\([^()\x{00}-\x{20}]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<(https?://[^\s\x{0B}\x{FEFF}<>`]+)>|((?:https?://|www\.)(?:(?![\s\x{0B}\x{FEFF}<>`])(?:[!-~]|\P{P}))+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))"#)
+    /// In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address in any case
+    /// (each of `UrlFind.char`: it ends at punctuation outside ASCII and at a direction mark), an escaped sign
+    /// (web/cardparts.ts `QUOTE_PARTS`). A link's address and title are split by ASCII spaces only, as in CommonMark.
+    /// Last: what looks like a link but is none (a space in the address, an open title) is kept as written.
+    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x{00}-\x{20}]|\([^()\x{00}-\x{20}]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<((?i:https?)://"# + UrlFind.char("<>`") + #"+)>|((?i:https?://|www\.)"# + UrlFind.char("<>`") + #"+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))"#)
     /// A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~.
     private static let fence = try! NSRegularExpression(pattern: #"^([ \t]*)(?:(`{3,})(?![^\n]*`)|(~{3,}))"#)
     /// A list's mark and the spaces or tabs after it (a no-break space is text).
     private static let listMark = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[*+-]|(\d{1,9}[.)]))[ \t]+"#)
     private static let held = try! NSRegularExpression(pattern: #"\x{1}(\d+)\x{1}"#)
 
-    /// A bare address in Markdown without the signs after it that are not part of it (web/urlfind.ts `urlEnd`, its
-    /// Markdown form): `.,;:!?`, a quote, `*`, a backtick, `_`, `~`, a `)` or `]` without its opening one, and an
-    /// apostrophe right after the host with all after it.
-    static func linkEnd(_ address: String) -> String {
-        var url = address.replacingOccurrences(of: #"(?is)^([a-z][A-Za-z0-9_+.-]*://[^/?#']*)'.*$"#, with: "$1", options: .regularExpression)
-        while let last = url.last {
-            if ".,;:!?'\"*`_~".contains(last) { url.removeLast() }
-            else if last == ")", url.filter({ $0 == "(" }).count < url.filter({ $0 == ")" }).count { url.removeLast() }
-            else if last == "]", url.filter({ $0 == "[" }).count < url.filter({ $0 == "]" }).count { url.removeLast() }
-            else { break }
-        }
-        return url
-    }
-
     /// What Copy on a card's quote (a text to send) writes, from its Markdown: each line as it reads (`unmarkedLine`),
-    /// every link as its whole address (a bare one ends as in the chat, `linkEnd`), a list item with its mark and indent
+    /// every link as its whole address (a bare one ends as in the chat, `UrlFind.end`), a list item with its mark and indent
     /// and a code block's lines as written (web/cardparts.ts `quoteCopy`, the "quoteCopy" cases of
     /// web/cardparts.cases.json). An address or an escaped sign waits as U+0001<n>U+0001 while the marks go.
     static func quoteCopy(_ md: String) -> String {
@@ -195,7 +180,7 @@ enum CardParts {
                 if let code = group(m, 1, rs) { text += code }
                 else if group(m, 7, rs) != nil { text += hold(rs.substring(with: m.range)) }
                 else if let sign = group(m, 6, rs) { text += hold(sign) }
-                else if let bare = group(m, 5, rs) { let url = linkEnd(bare); text += hold(url) + String(bare.dropFirst(url.count)) }
+                else if let bare = group(m, 5, rs) { let url = UrlFind.end(bare, md: true); text += hold(url) + String(bare.dropFirst(url.count)) }
                 else { text += hold(group(m, 2, rs) ?? group(m, 3, rs) ?? group(m, 4, rs) ?? "") }
                 at = m.range.location + m.range.length
             }
