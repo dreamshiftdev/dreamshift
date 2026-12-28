@@ -13,7 +13,7 @@ import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
 import { cardTodoEdited, doneBlockers, issueForTask, issueOfCard, issuesMerged, remindsWhom, setWaitHooks, startedByAgent } from '../issues.ts';
-import { sideChatNote, todoTaskPrompt, type DoneBlocker } from '../prompts.ts';
+import { sideChatNote, todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
@@ -982,7 +982,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   return { status: 200, body: { ok: true, newTaskId: next.id } };
 }
 
-type TodoSource = { todo: { text: string; notes?: string; due?: string; key?: string; after?: DoneBlocker[] }; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
+type TodoSource = { todo: Parameters<typeof todoTaskPrompt>[1]; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
 
 /** The to-do a new task does (`todo` on `POST /api/tasks`): an own one (`{ id }`) or one of a done card
  *  (`{ task, index }`, the task's newest done card). `link` marks it with the task that does it. */
@@ -994,7 +994,7 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
     if (own.done || own.status === 'canceled') return { error: 'This issue is closed already.' };
     const from = own.taskId ? getTask(own.taskId) : undefined;
     return {
-      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined, key: own.key, after: doneBlockers(own, (id) => { const t = getTask(id); return !!t && can(ctx, t, 'read'); }) },
+      todo: { text: own.text, url: own.ext?.url, notes: own.notes, due: own.due ?? undefined, key: own.key, after: doneBlockers(own, (id) => { const t = getTask(id); return !!t && can(ctx, t, 'read'); }) },
       tick: { path: `/api/issues/${own.key}`, body: '{"status": "done"}' },
       from: from && can(ctx, from, 'read') ? from : undefined,
       link: (taskId) => startedByAgent(ctx.person, own.id, taskId),
