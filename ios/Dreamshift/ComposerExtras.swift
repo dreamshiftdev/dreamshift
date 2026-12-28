@@ -252,7 +252,7 @@ enum FolderRefRules {
         return "@\(trimmed)/"
     }
 
-    private static let home = try! NSRegularExpression(pattern: #"^/(?:Users/(?!Shared(?:/|$))[^/\s]+|home/[^/\s]+|root)(?=/|$)"#)
+    private static let home = try! NSRegularExpression(pattern: #"^/(?:Users/(?!Shared(?![^/]))[^/\s]+|home/[^/\s]+|root)(?![^/])"#)
 
     /// A home folder as ~ (macOS /Users/<name> but not /Users/Shared, Linux /home/<name> and /root): the rule of
     /// `tildify` in shared/items/toolitem.ts; ComposerExtrasTests runs shared/items/tildify.cases.json.

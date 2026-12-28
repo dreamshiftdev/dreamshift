@@ -123,7 +123,7 @@ const one = (s: string) => s.replace(/\s+/g, ' ').trim();
 /** A home folder as ~ in a path a person reads (macOS /Users/<name> but not /Users/Shared, Linux /home/<name> and
  *  /root). The one rule for every shown path; its cases are in shared/items/tildify.cases.json, run here
  *  (tildify.test.ts), on the iPhone (FolderRefRules.homePath) and on Android (FolderRefs.homePath). */
-export const tildify = (p: string) => p.replace(/^\/(?:Users\/(?!Shared(?:\/|$))[^/\s]+|home\/[^/\s]+|root)(?=\/|$)/, '~');
+export const tildify = (p: string) => p.replace(/^\/(?:Users\/(?!Shared(?![^/]))[^/\s]+|home\/[^/\s]+|root)(?![^/])/, '~');
 
 /** The last part of a path ("web/Chat.tsx" → "Chat.tsx"; a folder keeps its name). */
 export function baseName(p: string): string {

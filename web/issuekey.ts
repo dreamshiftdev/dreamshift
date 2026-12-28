@@ -2,8 +2,8 @@
 // the sidebar shows it as a badge next to the folder, not in the title text. Its cases are in web/issuekey.cases.json, run
 // here (issuekey.test.ts), on the iPhone (IssueKey.swift) and on Android (IssueKey.kt); change the three together.
 
-const LEAD = /^\s*(?:\[([A-Z][A-Z0-9]{1,6}-\d{1,6})\]\s*[:–—-]?|([A-Z][A-Z0-9]{1,6}-\d{1,6})\s*[:–—-]?)\s+(?=\S)/;
-const TRAIL = /\s*(?:\(([A-Z][A-Z0-9]{1,6}-\d{1,6})\)|\[([A-Z][A-Z0-9]{1,6}-\d{1,6})\])\s*$/;
+const LEAD = /^\s*(?:\[([A-Z][A-Z0-9]{1,6}-[0-9]{1,6})\]\s*[:–—-]?|([A-Z][A-Z0-9]{1,6}-[0-9]{1,6})\s*[:–—-]?)\s+(?=\S)/;
+const TRAIL = /\s*(?:\(([A-Z][A-Z0-9]{1,6}-[0-9]{1,6})\)|\[([A-Z][A-Z0-9]{1,6}-[0-9]{1,6})\])\s*$/;
 
 export function splitIssueKey(title: string): { title: string; key?: string } {
   const lead = LEAD.exec(title);

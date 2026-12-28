@@ -6,9 +6,10 @@ package dev.taskdesk.mobile
  * every case of web/issuekey.cases.json.
  */
 object IssueKey {
-    private const val KEY = "[A-Z][A-Z0-9]{1,6}-\\d{1,6}"
-    private val LEAD = Regex("^\\s*(?:\\[($KEY)]\\s*[:–—-]?|($KEY)\\s*[:–—-]?)\\s+(?=\\S)")
-    private val TRAIL = Regex("\\s*(?:\\(($KEY)\\)|\\[($KEY)])\\s*$")
+    private const val KEY = "[A-Z][A-Z0-9]{1,6}-[0-9]{1,6}"
+    // (?U): `\s` and `\S` know every Unicode space (a no-break space too), as JS and the iPhone do.
+    private val LEAD = Regex("(?U)^\\s*(?:\\[($KEY)]\\s*[:–—-]?|($KEY)\\s*[:–—-]?)\\s+(?=\\S)")
+    private val TRAIL = Regex("(?U)\\s*(?:\\(($KEY)\\)|\\[($KEY)])\\s*$")
 
     data class Split(val title: String, val key: String? = null)
 

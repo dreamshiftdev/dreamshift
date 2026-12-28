@@ -4,7 +4,7 @@ import Foundation
 /// the task list shows it as a badge next to the folder, not in the title. Same rules as web/issuekey.ts; IssueKeyTests
 /// runs every case of web/issuekey.cases.json.
 enum IssueKey {
-    private static let key = "[A-Z][A-Z0-9]{1,6}-\\d{1,6}"
+    private static let key = "[A-Z][A-Z0-9]{1,6}-[0-9]{1,6}"  // ASCII digits, as on the web (ICU's \d is every digit)
     private static let lead = try! NSRegularExpression(pattern: "^\\s*(?:\\[(\(key))\\]\\s*[:–—-]?|(\(key))\\s*[:–—-]?)\\s+(?=\\S)")
     private static let trail = try! NSRegularExpression(pattern: "\\s*(?:\\((\(key))\\)|\\[(\(key))\\])\\s*$")
 

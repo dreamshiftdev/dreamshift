@@ -16,6 +16,10 @@
     { "in": "/srv/app", "out": "/srv/app" },
     { "in": "/usr/home/alex/a", "out": "/usr/home/alex/a" },
     { "in": "~/Source/app", "out": "~/Source/app" },
-    { "in": "web/components", "out": "web/components" }
+    { "in": "web/components", "out": "web/components" },
+    {"in": "/Users/a b/x", "out": "/Users/a b/x"},
+    {"in": "/Users/a\u00a0b/x", "out": "/Users/a\u00a0b/x"},
+    {"in": "/root\n", "out": "/root\n"},
+    {"in": "/home/alex\n", "out": "/home/alex\n"}
   ]
 }

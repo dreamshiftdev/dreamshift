@@ -12,6 +12,9 @@
     { "in": "Look at LIN-3 and LIN-4", "title": "Look at LIN-3 and LIN-4" },
     { "in": "LIN-39", "title": "LIN-39" },
     { "in": "(LIN-39)", "title": "(LIN-39)" },
-    { "in": "lin-39: lower case", "title": "lin-39: lower case" }
+    { "in": "lin-39: lower case", "title": "lin-39: lower case" },
+    {"in": "LIN-4\u00a0new onboarding", "title": "new onboarding", "key": "LIN-4"},
+    {"in": "Fix login\u00a0(LIN-12)", "title": "Fix login", "key": "LIN-12"},
+    {"in": "LIN-\u0663\u0669: other digits", "title": "LIN-\u0663\u0669: other digits"}
   ]
 }
