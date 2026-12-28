@@ -12,7 +12,7 @@
 import { ariaKeys } from "./keys.ts";
 import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { agoText } from "./ago.ts";
+import { stampText } from "./dayyear.ts";
 import { api, nowText, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { draftToSave, fieldDraft, followSaved } from "./fielddraft.ts";
 import { fold, hasFolded } from "./find.ts";
@@ -1922,7 +1922,7 @@ function Detail({
           <ol className="is-activity" aria-label={tr("Activity")}>
             {[...i.activity].reverse().map((a, k) => (
               <li key={k}>
-                <b>{nameOf(a.by)}</b> {serverText(a.text)} <span>{agoText(a.at, Date.now(), { date: true })}</span>
+                <b>{nameOf(a.by)}</b> {serverText(a.text)} <span>{stampText(a.at, Date.now(), langLocale())}</span>
               </li>
             ))}
           </ol>
