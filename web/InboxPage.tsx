@@ -57,7 +57,7 @@ import { useConfirm } from "./ConfirmDialog.tsx";
 import { inboxLoaded } from "./inbox.ts";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
-import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
+import { getLang, langLocale, t as tMod, useT, useTN, whenAt, plural } from "./i18n.ts";
 import { RemindDialog } from "./dialogs.tsx";
 import { HtmlMail, TextMail } from "./MailBody.tsx";
 import { LabelPicker, type MailLabel } from "./MailLabels.tsx";
@@ -2101,7 +2101,7 @@ export function InboxThreadPane(props: {
               </button>
             ) : (
               <button key={`more-${f.ids[0]}`} type="button" className="ib-item ib-more" onClick={() => setUnfold(true)}>
-                <span>{dm ? (f.ids.length > 1 ? tr("↑ Show {n} earlier messages", { n: f.ids.length }) : tr("↑ Show {n} earlier message", { n: f.ids.length })) : tr("{n} more messages", { n: f.ids.length })}</span>
+                <span>{dm ? plural("↑ Show {n} earlier message", "↑ Show {n} earlier messages", f.ids.length) : tr("{n} more messages", { n: f.ids.length })}</span>
               </button>
             ),
           )}

@@ -24,7 +24,7 @@ import { ariaKeys } from "./keys.ts";
 import { keyAway, Embedded, Surface } from "./surface.tsx";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { isTyping, inOverlay, escUsed } from "./typing.ts";
-import { serverText, useT, useTN } from "./i18n.ts";
+import { serverText, useT, useTN, plural } from "./i18n.ts";
 import { Badge, Button, Card, CloseX, Dot, IconButton, Kbd, Notice, Skeleton, SkeletonRows } from "./ui.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogOverlay, DialogPortal, DialogTitle } from "./components/ui/dialog.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -431,7 +431,7 @@ function StateBadge({ d }: { d: EnvDevice }) {
     return (
       <Badge tone="ok">
         <Dot tone="ok" size="sm" pulse />
-        {d.tasks === 1 ? tr("Working · 1 chat") : tr("Working · {n} chats", { n: d.tasks })}
+        {plural("Working · 1 chat", "Working · {n} chats", d.tasks)}
       </Badge>
     );
   if (d.state === "online") return <Badge>{tr("Online")}</Badge>;
@@ -802,10 +802,10 @@ function EnvMap({ devices, sel, onSel, onFull, full = false }: { devices: EnvDev
               const d = byId.get(id);
               if (!d) return null;
               const name = d.me ? tr("This device") : d.name;
-              const working = d.tasks === 1 ? tr("Working · 1 chat") : tr("Working · {n} chats", { n: d.tasks });
+              const working = plural("Working · 1 chat", "Working · {n} chats", d.tasks);
               const sub = d.me ? (d.netName ?? (d.name !== name ? d.name : "")) : d.state === "working" ? working : d.state === "online" ? tr("Online") : tr("Offline");
               const visibleSub = !wide && !d.me && d.state === "working"
-                ? (d.tasks === 1 ? tr("1 chat") : tr("{n} chats", { n: d.tasks }))
+                ? plural("1 chat", "{n} chats", d.tasks)
                 : sub;
               return (
                 <Card

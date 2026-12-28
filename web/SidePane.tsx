@@ -8,7 +8,7 @@ import { Input } from "./components/ui/input.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { baseName, crumbs, isMarkdown, joinPath, splitDiff, statusWord, viewText, withLineEnds, type FileDiff } from "./sidepane.ts";
 import { Button, CloseX, IconButton, Segmented, Shimmer } from "./ui.tsx";
 import { ChangesSkeleton, FileCodeSkeleton } from "./skeletons.tsx";
@@ -120,7 +120,7 @@ export function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path:
     <div className="sp-changes">
       <div className="sp-bar">
         <span>
-          {data.files.length === 1 ? tr("{n} file changed", { n: 1 }) : tr("{n} files changed", { n: data.files.length })}
+          {plural("{n} file changed", "{n} files changed", data.files.length)}
         </span>
         <span className="diff-add">+{adds}</span>
         <span className="diff-del">−{dels}</span>

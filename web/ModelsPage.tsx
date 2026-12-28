@@ -35,7 +35,7 @@ import { amAdmin, moveInOrder, myId, personName, sortByRank } from './team.ts';
 import { CloseButton, Embedded, keyAway, Surface } from './surface.tsx';
 import { inOverlay, escUsed } from './typing.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
-import { t, uiLocale, useT } from './i18n.ts';
+import { t, uiLocale, useT, plural } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerRank, providerWins } from './vendors.ts';
 import { Badge, Button, Dialog, Kbd, Notice, Segmented, Shimmer } from "./ui.tsx";
 import { ImportSessions } from './ImportSessions.tsx';
@@ -494,7 +494,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       providersChanged();
     });
     api.useForNew(agent, account)
-      .then((r) => (onSaved(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${r.resumed > 1 ? tr('{n} waiting chats go on.', { n: r.resumed }) : tr('{n} waiting chat goes on.', { n: r.resumed })}` : ''}`), load(), providersChanged()))
+      .then((r) => (onSaved(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${plural('{n} waiting chat goes on.', '{n} waiting chats go on.', r.resumed)}` : ''}`), load(), providersChanged()))
       .catch((e) => (fail(e), providersChanged()));
   };
   const useClaudeAccount = (a: TeamAccount) => {
@@ -550,7 +550,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setCachedUse(p);
     api
       .use(p.provider, p.model)
-      .then((r) => (void refreshModels(), onSaved(`${tr('New chats run on {model}.', { model: modelName(models, providers, p) })}${r.resumed ? ` ${r.resumed > 1 ? tr('{n} waiting chats go on.', { n: r.resumed }) : tr('{n} waiting chat goes on.', { n: r.resumed })}` : ''}`)))
+      .then((r) => (void refreshModels(), onSaved(`${tr('New chats run on {model}.', { model: modelName(models, providers, p) })}${r.resumed ? ` ${plural('{n} waiting chat goes on.', '{n} waiting chats go on.', r.resumed)}` : ''}`)))
       .catch((e) => (void refreshModels(), fail(e)));
   };
   const saveKey = (p: ProviderStatus) => {

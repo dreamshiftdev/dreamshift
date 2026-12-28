@@ -15,7 +15,7 @@ import { clientOs, computerLabel, computerName } from "./device.ts";
 import { approvalWays, approvalKey } from "./approvalways.ts";
 import { inOverlay, isTyping, escUsed } from './typing.ts';
 import { Badge, Dot, Notice, Segmented, Select, SetRowsSkeleton, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
-import { getLang, t, useT, useTN } from './i18n.ts';
+import { getLang, t, useT, useTN, plural } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -340,7 +340,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
 
   const connected = !!st?.connected;
   const reading = st === null && !failed;
-  const tabLabel = st?.tabCount != null ? tr(st.tabCount === 1 ? "{n} tab" : "{n} tabs", { n: st.tabCount }) : "";
+  const tabLabel = st?.tabCount != null ? plural("{n} tab", "{n} tabs", st.tabCount) : "";
   const claimLabel = st?.claims.length ? tr("{n} in use", { n: st.claims.length }) : "";
   const badgeText = connected ? [tr("Connected"), tabLabel, claimLabel].filter(Boolean).join(" · ") : tr("Not connected");
   const tip = connected
@@ -1053,8 +1053,10 @@ export const closingText = (r: { moving: number; working: number }, cw: string) 
   r.moving === 0
     ? t("No chat runs on your {cw}: close it whenever you like.", { cw: t(cw) })
     : !r.working
-      ? t(r.moving === 1 ? "Moving 1 chat to this server." : "Moving {n} chats to this server.", { n: r.moving })
-      : t(r.working === 1 ? (r.moving === 1 ? "Moving 1 chat to this server: the working one finishes its step, pushes and goes on here (up to a minute)." : "Moving {n} chats to this server: the working one finishes its step, pushes and goes on here (up to a minute).") : "Moving {n} chats to this server: the {w} working ones finish their step, pushes and goes on here (up to a minute).", { n: r.moving, w: r.working });
+      ? plural("Moving 1 chat to this server.", "Moving {n} chats to this server.", r.moving)
+      : r.working === 1
+        ? plural("Moving 1 chat to this server: the working one finishes its step, pushes and goes on here (up to a minute).", "Moving {n} chats to this server: the working one finishes its step, pushes and goes on here (up to a minute).", r.moving)
+        : t("Moving {n} chats to this server: the {w} working ones finish their step, pushes and goes on here (up to a minute).", { n: r.moving, w: r.working });
 
 /** "I'm closing my computer" (server/closing.ts): every task there moves to this server. C. */
 function ClosingRow({ cw }: { cw: string }) {

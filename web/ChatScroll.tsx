@@ -12,7 +12,7 @@ import { reportError } from "./errors.ts";
 
 /** ⌘K "Go to the newest message" sends this; the open chat goes to its bottom. */
 export const TO_NEWEST = "taskdesk:to-newest";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { Button, IconButton } from "./ui.tsx";
 import { I } from "./icons.tsx";
 
@@ -275,7 +275,7 @@ export function NewMessagesPill({ count, onClick }: { count: number; onClick: ()
   return (
     <div className="chat-new-pill-wrap">
       <Button variant="primary" size="sm" className="chat-new-pill" icon={<I.chevronDown />} tip={tr("Go to the newest message · ⌘↓")} aria-keyshortcuts={isMacLike() ? "Meta+ArrowDown" : "Control+ArrowDown"} onClick={onClick}>
-        {count === 1 ? tr("1 new message") : tr("{n} new messages", { n: count })}
+        {plural("1 new message", "{n} new messages", count)}
       </Button>
     </div>
   );

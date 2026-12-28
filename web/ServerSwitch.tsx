@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Button, Dialog } from "./ui.tsx";
 import { CloseButton } from "./surface.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { STORE_KEY, browserView, forget, mergeStores, normalizeAddress, readStore, serverSwitchIndex, switchHref, takeHandover, handoverTrust, withHere, type ServerItem, type ServerList, type StoredServer } from "./serverswitch.ts";
 import { serverKey } from "./servers.ts";
@@ -270,7 +270,7 @@ export function serverCommands(servers: Servers, t: (k: string, v?: Record<strin
       .filter(({ s }) => !s.current)
       .map(({ s, i }) => ({
         id: `server:${s.id}`,
-        label: s.needs ? t(s.needs === 1 ? "Switch to {server} ({n} needs you)" : "Switch to {server} ({n} need you)", { server: s.name, n: s.needs }) : t("Switch to {server}", { server: s.name }),
+        label: s.needs ? plural("Switch to {server} ({n} needs you)", "Switch to {server} ({n} need you)", s.needs, { server: s.name }) : t("Switch to {server}", { server: s.name }),
         group: "Servers",
         keys: serverKeyLabel(i + 1) || undefined,
         hint: s.host && s.host !== s.name ? s.host : undefined,

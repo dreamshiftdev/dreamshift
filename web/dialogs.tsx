@@ -30,7 +30,7 @@ import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
 import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
-import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
+import { serverText, uiLocale, t, useT, whenAt, plural } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
 import { inOverlay, escUsed } from './typing.ts';
 import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
@@ -401,7 +401,7 @@ export function AccountSwitch({
     onClose();
     (first ? first() : Promise.resolve())
       .then(() => api.useForNew(agent, account))
-      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}` : ''}`)))
+      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}` : ''}`)))
       .catch((e) => (load(), void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
   const pickAccount = (a: Account) => {
@@ -538,7 +538,7 @@ export function AccountSwitch({
     onClose();
     api
       .use(p.id, model)
-      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}`)))
+      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}`)))
       .catch((e) => (void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
 

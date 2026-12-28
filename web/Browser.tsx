@@ -17,7 +17,7 @@ import { Count, Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.t
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
-import { t, uiLocale, useT } from './i18n.ts';
+import { t, uiLocale, useT, plural } from './i18n.ts';
 import { Omnibox } from './Omnibox.tsx';
 import { PageDialogBox } from './PageDialog.tsx';
 import type { PageDialog } from './pagedialog.ts';
@@ -1292,7 +1292,7 @@ export function ServerBrowser({
           {pagePins.length > 0 && !picking && !picked && (
             <div className="bp-pinbar">
               <span className="bp-pinbar-head">
-                {tr(pagePins.length === 1 ? '{n} pin on this page' : '{n} pins on this page', { n: pagePins.length })}
+                {plural('{n} pin on this page', '{n} pins on this page', pagePins.length)}
               </span>
               <span className="bp-pinlist">
                 {pagePins.map((p) => (
@@ -1314,7 +1314,7 @@ export function ServerBrowser({
           {notes.length > 0 && !picked && (
             <div className="bp-notes">
               <span>
-                {tr(notes.length === 1 ? '{n} note for the agent' : '{n} notes for the agent', { n: notes.length })}
+                {plural('{n} note for the agent', '{n} notes for the agent', notes.length)}
               </span>
               <Button size="sm" onClick={() => setNotes([])}>
                 {tr('Clear')}
@@ -1359,7 +1359,7 @@ function LockIcon({ open }: { open: boolean }) {
 type Pin = { id: number; task: string; url: string; selector: string; note: string; n: number };
 type Download = { id: string; name: string; url: string; task?: string; at: number; state: 'progress' | 'done' | 'canceled'; received: number; total: number; path?: string };
 /** "1 cookie" or "{n} cookies" (Send login to server: a site, its cookie names, the button). */
-const cookiesText = (n: number) => (n === 1 ? t('1 cookie') : t('{n} cookies', { n }));
+const cookiesText = (n: number) => plural('1 cookie', '{n} cookies', n);
 const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : sizeText(d.received));
 /** A file from the server browser, saved on this device. */
 function saveFile(name: string, data: string) {
