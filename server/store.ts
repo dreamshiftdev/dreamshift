@@ -796,8 +796,9 @@ export type Undo = {
   remind?: NonNullable<Task['remindThen']> & { at: number };
   /** The reminder put away with this side chat when its main chat was archived. Gone once it leaves Archive. */
   sideReminder?: { at: number; then?: Task['remindThen'] };
-  /** Put away with another chat while at work or Stopped (`wasAtWork`): it comes back Stopped, with Resume, by whatever
-   *  way it leaves Archive (`comeBack`). Gone once it leaves Archive. */
+  /** Put away with another chat while at work or Stopped (`wasAtWork`): it comes back Stopped, with Resume, when that
+   *  other chat brings it back (`comeBack`: its main chat leaving Archive, its Inbox conversation back from Done). Gone
+   *  once it leaves Archive, also by a way of its own. */
   stopped?: true;
   /** The chat a reminder with follow-up work was split off into (`splitReminder`) and this chat's activity row that
    *  says so: Undo (`restore`, the phones' `unremind`) deletes that chat while the row is still the last one here and
