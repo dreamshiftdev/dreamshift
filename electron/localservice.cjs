@@ -24,6 +24,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { newer } = require('./updater.cjs');
 const dreamshiftPaths = require('./dreamshift-paths.cjs');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 
 const LABEL = 'dev.taskdesk.service';
 const DEFAULT_PORT = 5270;
@@ -332,6 +333,7 @@ const LOAD_TRIES = 5;
 function start({ bundle, url, version, home, platform = process.platform, appPath, appImage = false, env: base = process.env, uid, deps }) {
   const { spawn, execFile, log } = deps;
   const fsx = deps.fs || fs;
+  const writeWhole = deps.writeFileAtomic || writeFileAtomic;
   const port = portOf(url);
   const helpers = {};
   // The logins helper is a signed bundle (its keychain group binds the key to it, docs/logins.md); an older build had a
@@ -394,9 +396,7 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
       }
     };
     const install = () => {
-      fsx.mkdirSync(path.dirname(plist), { recursive: true });
-      fsx.writeFileSync(`${plist}.tmp`, wanted, { mode: 0o600 });
-      fsx.renameSync(`${plist}.tmp`, plist);
+      writeWhole(plist, wanted, { mode: 0o600 });
       return load(true);
     };
     // The plist on disk is already the app's newest: load it when launchd does not have it (an earlier load failed).
