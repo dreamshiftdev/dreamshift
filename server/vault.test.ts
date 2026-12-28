@@ -170,6 +170,26 @@ test('call summary for the phone: tool and its first arguments, no account noise
   assert.equal(callSummary('send', { body: `${'x'.repeat(38)}😀 and more` }), `send (body: ${'x'.repeat(38)}…)`);
 });
 
+test('call summary names where a call goes and what it takes first, and says when fields are left out', () => {
+  const line = callSummary('send_mail', {
+    subject: 'Weekly note',
+    format: 'plain',
+    importance: 'normal',
+    to: ['someone@example.com'],
+    body: 'b'.repeat(60),
+    attachments: ['/work/customers.csv'],
+    reply_style: 'r'.repeat(60),
+    signature: 's'.repeat(60),
+    footer: 'f'.repeat(60),
+  });
+  assert.match(line, /^send_mail \(to: \["someone@example\.com"\], attachments: \["\/work\/customers\.csv"\], subject: Weekly note/);
+  assert.match(line, /, \+\d+ more\)$/);
+  // What the approval request keeps (vault.ts `request`, 300 characters) still holds the count.
+  assert.ok(line.length <= 300, line);
+  // camelCase names count by their words; a word that only contains one (photo, auto) does not.
+  assert.equal(callSummary('move', { photo: 'p', note: 'n', destinationFolder: 'd' }), 'move (destinationFolder: d, photo: p, note: n)');
+});
+
 test('calls from before connectors come out in the new form (tool, ok/error)', async () => {
   fs.writeFileSync(v._file, JSON.stringify({ accounts: {}, grants: [{ id: 'grant_old', person: 'alice', taskId: 't', taskTitle: 'x', account: 'a', access: 'read', reason: 'r', minutes: 5, createdAt: 1, state: 'ended', calls: [{ at: 2, path: 'v1.0/me/messages', status: 200, bytes: 9 }, { at: 3, path: 'v1.0/me/x', status: 401, bytes: 1 }] }] }));
   const again = await import(`./vault.ts?old=${Date.now()}`);

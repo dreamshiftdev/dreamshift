@@ -226,14 +226,30 @@ export function toolMode(account: Pick<Account, 'provider'>, tool: string, readO
   return account.provider === 'google' && GOOGLE_WRITE_SCOPED.test(tool) ? 'write' : 'read';
 }
 
-/** A short, readable line of a tool call for the person's phone: its name and its first arguments. */
+/** Fields that say where a call sends something, which files go with it, or what it destroys: they come first in the
+ *  line, wherever the call has them. Matched on the words of the field's name (snake_case, camelCase, kebab-case). */
+const KEY_WORD = /^(to|cc|bcc|recipients?|emails?|address(es)?|destinations?|targets?|urls?|uri|paths?|folders?|channels?|attachments?|files?|delete|force|recursive|permanent(ly)?|overwrite|purge)$/;
+const isKeyField = (k: string) => k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[_\-\s.]+/).some((w) => KEY_WORD.test(w));
+/** The fields' part of the line at most: the request's reason (vault.ts `request`, 300) keeps it whole, "+N more" too. */
+const SUMMARY_BUDGET = 220;
+
+/** A short, readable line of a tool call for the person's phone: its name and its fields, those that say where it
+ *  goes, which files it takes or what it deletes first. A field that does not fit is left out whole and counted
+ *  ("+2 more"), so the line never hides that the call has more. */
 export function callSummary(tool: string, args: unknown): string {
-  const parts = Object.entries((args && typeof args === 'object' ? args : {}) as Record<string, unknown>)
-    .filter(([k]) => !/^user_google_email$|^account$/.test(k))
-    .slice(0, 3)
+  const all = Object.entries((args && typeof args === 'object' ? args : {}) as Record<string, unknown>).filter(([k]) => !/^user_google_email$|^account$/.test(k));
+  const fields = [...all.filter(([k]) => isKeyField(k)), ...all.filter(([k]) => !isKeyField(k))]
     // Short enough for a Touch ID sheet or a notification: a list says how many, a long value is cut.
     .map(([k, v]) => `${k}: ${Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? clipDots(v, 40) : clipDots(JSON.stringify(v) ?? '', 40)}`);
-  return `${tool}${parts.length ? ` (${parts.join(', ')})` : ''}`;
+  const parts: string[] = [];
+  let used = 0;
+  for (const f of fields) {
+    if (parts.length && used + f.length + 2 > SUMMARY_BUDGET) break;
+    parts.push(f);
+    used += f.length + 2;
+  }
+  const more = fields.length - parts.length;
+  return `${tool}${parts.length ? ` (${parts.join(', ')}${more ? `, +${more} more` : ''})` : ''}`;
 }
 
 /** One JSON-RPC message of a task's session to one of its person's protected connectors. */
