@@ -48,11 +48,12 @@ test('priorityBack: every case of web/priority.cases.json (the phones run the sa
   for (const c of file.cases) assert.deepEqual(priorityBack(c.before, file.now), c.back, c.name);
 });
 
-test('the pop-up keeps the chat being answered when a newer one comes', () => {
-  const key = (t: { id: string }) => t.id;
-  const a = { id: 'a' }, b = { id: 'b' };
-  assert.equal(peekTop([b, a], key, null), b, 'nothing typed: the newest');
-  assert.equal(peekTop([b, a], key, 'a'), a, 'typing in a: a stays');
-  assert.equal(peekTop([b], key, 'a'), b, 'a is answered: the next one');
-  assert.equal(peekTop([], key, 'a'), null);
+test('peekTop: every pop-up case of web/priority.cases.json (the phones run the same)', () => {
+  const file = JSON.parse(readFileSync(new URL('./priority.cases.json', import.meta.url), 'utf8'));
+  assert.ok(file.popup.length >= 5);
+  for (const c of file.popup) {
+    const shows = peekTop<string>(c.waiting, (id) => id, c.answering);
+    assert.equal(shows, c.shows, c.name);
+    assert.deepEqual(c.waiting.slice(0, Math.max(0, c.waiting.indexOf(shows))), c.left, c.name);
+  }
 });

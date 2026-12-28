@@ -11,6 +11,7 @@ import org.junit.Test
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
@@ -118,18 +119,22 @@ class PriorityTest {
         }
     }
 
-    @Test fun `the banner keeps the chat being answered when a newer one comes`() {
-        val on = TaskItem.PriorityMark(1.0, null)
-        val a = task("a", on, at = now - 1_000)
-        val b = task("b", on, at = now)
-        val seen = setOf(Priority.key(a))
-        assertEquals("b", Priority.headsUp(listOf(a, b), seen, a, null, emptySet(), now).show?.id)
-        val held = Priority.headsUp(listOf(a, b), seen, a, null, emptySet(), now, typing = true)
-        assertEquals("a", held.show?.id)
-        // The newer one is not lost: it shows once the first is answered, or nothing is typed any more.
-        assertEquals("b", Priority.headsUp(listOf(b), held.keys, null, null, emptySet(), now).show?.id)
-        assertEquals("b", Priority.headsUp(listOf(a, b), held.keys, held.show, null, emptySet(), now).show?.id)
-        // The answered chat is gone: typing holds nothing back.
-        assertEquals("b", Priority.headsUp(listOf(b), seen, a, null, emptySet(), now, typing = true).show?.id)
+    /** The banner while a quick answer is typed: every pop-up case of web/priority.cases.json, as the web and the iPhone. */
+    @Test fun `the banner keeps the chat being answered`() {
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("priority.cases.json")!!.readText()).jsonObject
+        val cases = file["popup"]!!.jsonArray
+        assertTrue(cases.size >= 5)
+        for (c in cases.map { it.jsonObject }) {
+            val name = c["name"]!!.jsonPrimitive.content
+            fun ids(k: String) = c[k]!!.jsonArray.map { it.jsonPrimitive.content }
+            // A later letter is a newer chat.
+            fun chat(id: String) = task(id, TaskItem.PriorityMark(1.0, null), at = now + id[0].code)
+            val waiting = ids("waiting").map(::chat)
+            val answering = c["answering"]!!.jsonPrimitive.contentOrNull?.let(::chat)
+            val got = Priority.headsUp(waiting, ids("seen").map { Priority.key(chat(it)) }.toSet(), answering, null, emptySet(), now, typing = answering != null)
+            assertEquals(name, c["shows"]!!.jsonPrimitive.contentOrNull, got.show?.id)
+            // What is not in `keys` shows at a later read.
+            assertEquals(name, ids("left"), waiting.filter { Priority.key(it) !in got.keys }.map { it.id })
+        }
     }
 }
