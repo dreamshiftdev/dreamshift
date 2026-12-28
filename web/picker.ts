@@ -5,8 +5,9 @@ import { clipDots } from '../shared/text/clip.ts';
 //
 // `pickInPage` runs inside the previewed page (the desktop app's <webview> runs it with executeJavaScript; Dreamshift's
 // own file previews load it through their bridge script, previewbridge.ts). It must stay self-contained: no imports,
-// no helpers outside its body, only DOM APIs that a strict Content-Security-Policy allows (no innerHTML, no inline
-// <style>: the overlay is styled through CSSOM and constructed style sheets).
+// no helpers outside its body (its text cuts are local copies, not the shared clipDots import), only DOM APIs that a
+// strict Content-Security-Policy allows (no innerHTML, no inline <style>: the overlay is styled through CSSOM and
+// constructed style sheets).
 //
 // The rest is pure and tested (picker.test.ts): the block in the message, and reading it back for the chat.
 
@@ -231,9 +232,19 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     return out.join(' > ');
   };
 
+  // Self-contained copies of shared/text/clip.ts: pickInPage is serialized with toString() and runs in the page,
+  // where module imports do not exist.
+  const cut = (s: string, max: number) => {
+    if (s.length <= max) return s;
+    if (max <= 0) return '';
+    const c = s.charCodeAt(max - 1);
+    return s.slice(0, c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
+  };
+  const cutDots = (s: string, max: number) => (s.length <= max ? s : `${cut(s, max - 1).trimEnd()}…`);
+
   const textOf = (el: Element) => {
     const t = ((el as HTMLElement).innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
-    return clipDots(t, 300);
+    return cutDots(t, 300);
   };
 
   const htmlOf = (el: Element) => {
@@ -243,7 +254,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     const open = full.slice(0, full.indexOf('>') + 1);
     const n = el.children.length;
     const tagName = el.tagName.toLowerCase();
-    return `${open.length > 600 ? `${open.slice(0, 600)}…>` : open}…${n ? ` ${n} child element${n === 1 ? '' : 's'}` : ''} …</${tagName}>`;
+    return `${open.length > 600 ? `${cut(open, 600)}…>` : open}…${n ? ` ${n} child element${n === 1 ? '' : 's'}` : ''} …</${tagName}>`;
   };
 
   const STYLE_KEYS = [
@@ -263,7 +274,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       if (k === 'font-family') v = v.split(',')[0].replace(/["']/g, '').trim();
       if (k === 'opacity' && v === '1') continue;
       if (k === 'z-index' && v === 'auto') continue;
-      v = clipDots(v, 120);
+      v = cutDots(v, 120);
       out[k] = v;
     }
     return out;
