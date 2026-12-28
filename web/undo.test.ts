@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatWentOn, makeHistory, quiet, quote, record, recordCant, history, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
-import { FORKED_FROM } from "../shared/items/noteitem.ts";
+import { FORKED_FROM, forkedFromNote } from "../shared/items/noteitem.ts";
 
 test("undo: Z takes steps back newest first, many in a row", async () => {
   const h = makeHistory();
@@ -92,6 +92,8 @@ test("chatWentOn: false for a new or freshly forked chat, true after an answer o
     { kind: "assistant" },
     { kind: "status", labelKey: FORKED_FROM },
   ];
+  // A fork of a chat with no title, before a message with no text: the server still sets the key (forkedFromNote).
+  assert.equal(chatWentOn([{ kind: "user" }, { kind: "assistant" }, forkedFromNote("", "")]), false);
   assert.equal(chatWentOn(copied), false);
   assert.equal(chatWentOn([...copied, { kind: "user" }]), true);
   assert.equal(chatWentOn([...copied, { kind: "user" }, { kind: "assistant" }]), true);
