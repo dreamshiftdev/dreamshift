@@ -18,9 +18,14 @@
 // On a failure: remove the path (and its marker), or, when the older side is really still out there, move the date and
 // say why in the pull request.
 //
-//   node scripts/compat-until.mjs [--today YYYY-MM-DD]      (runs in `pnpm typecheck`)
+//   node scripts/compat-until.mjs [--today YYYY-MM-DD] [--warn]
 //
-// Exit 0 when every marker is valid and not past (warnings included), 1 when one is not.
+// CI runs it in a step of its own (ci.yml, "Compat paths within their end date"): exit 0 when every marker is valid and
+// not past (warnings included), 1 when one is not. `pnpm typecheck` runs it with --warn: there every problem is only a
+// warning and the exit is 0, so a date that passes never turns a typecheck red, locally or in unrelated work. On a
+// release/* branch "today" is the commit day where the branch left master (`git log -1 --format=%cs` of
+// `git merge-base HEAD origin/master`; without origin/master its newest commit's day): its code is that day's, so a
+// hotfix cherry-picked onto it after a date does not turn it red.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,15 +105,41 @@ export function markers(root = ROOT) {
   return r.stdout.split('\n').filter(Boolean);
 }
 
+/** The day the check counts as today: the UTC day of `now`, or on a release/* `branch` its commit day (`commitDay`). */
+export function todayFor({ branch = '', commitDay = '', now = new Date() } = {}) {
+  if (branch.startsWith('release/') && /^\d{4}-\d{2}-\d{2}$/.test(commitDay)) return commitDay;
+  return now.toISOString().slice(0, 10);
+}
+
+/** The branch checked out under `root` (GitHub Actions: the pushed branch), '' when none. */
+function branchOf(root = ROOT) {
+  if (process.env.GITHUB_ACTIONS && process.env.GITHUB_REF_TYPE === 'branch' && process.env.GITHUB_REF_NAME) return process.env.GITHUB_REF_NAME;
+  return spawnSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).stdout?.trim() ?? '';
+}
+
+/** The commit day (YYYY-MM-DD) where the branch under `root` left master, else of its newest commit; '' when git
+ *  cannot say. */
+function commitDayOf(root = ROOT) {
+  const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }).stdout?.trim() ?? '';
+  const base = git('merge-base', 'HEAD', 'origin/master');
+  return git('log', '-1', '--format=%cs', ...(base ? [base] : []));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const i = process.argv.indexOf('--today');
-  const today = i > 0 ? process.argv[i + 1] : new Date().toISOString().slice(0, 10);
+  const warnOnly = process.argv.includes('--warn');
+  const branch = branchOf();
+  const today = i > 0 ? process.argv[i + 1] : todayFor({ branch, commitDay: branch.startsWith('release/') ? commitDayOf() : '' });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today ?? '')) {
-    console.error('usage: compat-until.mjs [--today YYYY-MM-DD]');
+    console.error('usage: compat-until.mjs [--today YYYY-MM-DD] [--warn]');
     process.exit(2);
   }
   const { errors, warnings } = problems(markers(), today);
   if (warnings.length) console.error(`Compat paths due within ${WARN_DAYS} days (remove them before the date):\n${warnings.map((w) => `  ${w}`).join('\n')}`);
+  if (warnOnly) {
+    if (errors.length) console.error(`Compat paths to fix (only a warning here; CI's compat step fails on them):\n${errors.map((e) => `  ${e}`).join('\n')}`);
+    process.exit(0);
+  }
   if (process.env.GITHUB_ACTIONS) for (const w of warnings) console.log(annotation(w));
   for (const line of errors) console.error(line);
   if (errors.length) process.exit(1);

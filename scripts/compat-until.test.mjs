@@ -3,7 +3,9 @@
 // or one whose first red day is a release day, fails, in every comment style.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { annotation, parse, problems } from './compat-until.mjs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { annotation, parse, problems, todayFor } from './compat-until.mjs';
 
 const ok = { date: '2027-07-02', why: 'older apps' }; // a Friday
 
@@ -53,4 +55,23 @@ test('fails the day after the date, warns in the 30 days before, refuses a date 
 
 test('a warning becomes a GitHub annotation on its line', () => {
   assert.equal(annotation('server/a.ts:3: 2027-07-02 (older apps)'), '::warning file=server/a.ts,line=3,title=Compat path due soon::Due 2027-07-02 (older apps). Remove it before the date.');
+});
+
+test('today: the UTC day, on a release branch the day it left master', () => {
+  const now = new Date('2027-07-20T23:30:00Z');
+  assert.equal(todayFor({ now }), '2027-07-20');
+  assert.equal(todayFor({ branch: 'master', commitDay: '2027-06-01', now }), '2027-07-20');
+  assert.equal(todayFor({ branch: 'release/0.6', commitDay: '2027-06-01', now }), '2027-06-01');
+  assert.equal(todayFor({ branch: 'release/0.6', commitDay: '', now }), '2027-07-20', 'no commit day: the real day');
+});
+
+test('--warn (pnpm typecheck) never fails on a passed date; without it the check fails', () => {
+  const script = fileURLToPath(new URL('./compat-until.mjs', import.meta.url));
+  const env = { ...process.env, GITHUB_ACTIONS: '' };
+  const warn = spawnSync(process.execPath, [script, '--today', '2099-01-01', '--warn'], { encoding: 'utf8', env });
+  assert.equal(warn.status, 0, warn.stderr);
+  assert.match(warn.stderr, /only a warning here/);
+  const strict = spawnSync(process.execPath, [script, '--today', '2099-01-01'], { encoding: 'utf8', env });
+  assert.equal(strict.status, 1);
+  assert.match(strict.stderr, /compat path due since/);
 });

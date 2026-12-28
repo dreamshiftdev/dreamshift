@@ -228,6 +228,11 @@ jobs:
           node scripts/tokens.mjs --check
           node scripts/design-lint.mjs ${BASE:+--base "$BASE"}
       - run: pnpm typecheck
+      - name: Compat paths within their end date
+        # The compat markers (scripts/compat-until.mjs): this step fails once a date has passed; `pnpm typecheck` only
+        # warns, so a passed date shows here by name and never as a type error. On release/* "today" is the day the
+        # branch left master.
+        run: node scripts/compat-until.mjs
       - name: Shell scripts
         # Every tracked *.sh, plus the shell scripts without the extension (a sh/bash shebang: deploy/taskdesk-as,
         # .githooks/pre-commit, …), so a new script is checked without editing this list. android/gradlew is generated.
