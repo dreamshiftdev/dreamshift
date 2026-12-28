@@ -114,6 +114,8 @@ function readUnpairOf(keyB64, mac, text, signatureB64) {
   }
 }
 
+// server/onepass.ts slugOf, the same rule: a vault's slug is stored and seals its token, so it keeps leaving the
+// letters NFKD does not split (ø, ł, ß) out instead of spelling them like an account name (kit/lib/letters.mjs).
 const slugOf = (name) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
 
 // ---------- the request, checked (the same as server/loginsmac.ts readAsk / askText / readShare) ----------
