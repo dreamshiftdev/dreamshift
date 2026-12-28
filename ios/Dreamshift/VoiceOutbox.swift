@@ -48,6 +48,8 @@ final class VoiceOutbox: ObservableObject {
         let seconds: Double
         let at: Double
         let person: String?
+        /// The newest server event when Send was pressed. Older saved replies have no boundary.
+        var after: Double? = nil
         /// Set once the upload went through (the reply or the create can then be tried again without a new upload).
         var voiceId: String?
         /// Dreamshift has the message; the item only waits for the chat to show it.
@@ -90,6 +92,10 @@ final class VoiceOutbox: ObservableObject {
         var event: ChatEvent {
             ChatEvent(id: VoiceOutbox.prefix + id, at: at, kind: "user", text: typed, by: "person", mode: "continue", person: person,
                       voice: ChatEvent.VoiceInfo(id: voiceId ?? "", seconds: seconds, state: "pending", asText: asText))
+        }
+
+        func reachesBack(from: Double?) -> Bool {
+            OutboxRules.reachesBack(after: after ?? -1, from: from)
         }
 
         /// As the order rule reads it (#7396): on its way, sent, or "Not sent".
@@ -139,10 +145,10 @@ final class VoiceOutbox: ObservableObject {
     /// finally failed (the caller puts back what it took away, e.g. an answered card).
     /// `asText`: dictated text, sent before it was ready (DictationJobs.take): with Dreamshift transcribing, Dreamshift waits
     /// for the text; with Apple's speech to text on this phone, the phone makes it first. `voiceId`: already uploaded.
-    func send(taskId: String, file: URL, typed: String, askId: String? = nil, newTask: Item.NewTask? = nil, store: Store,
+    func send(taskId: String, file: URL, typed: String, askId: String? = nil, newTask: Item.NewTask? = nil, store: Store, after: Double? = nil,
               asText: Bool = false, heard: String = "", voiceId: String? = nil, onFail: (@MainActor (String) -> Void)? = nil) {
         var item = Item(id: UUID().uuidString, taskId: taskId, file: file.lastPathComponent, typed: typed, askId: askId,
-                        seconds: Self.seconds(of: file), at: Date().timeIntervalSince1970 * 1000, person: store.me?.person, newTask: newTask)
+                        seconds: Self.seconds(of: file), at: Date().timeIntervalSince1970 * 1000, person: store.me?.person, after: after, newTask: newTask)
         if asText {
             item.asText = true
             item.onDevice = SpeechToText.onDevice
@@ -189,14 +195,14 @@ final class VoiceOutbox: ObservableObject {
     /// The task's chat was loaded (MessageOutbox.loaded): its voice replies that failed for want of an answer go out
     /// again by themselves under the outbox rule (`OutboxRules.resendNow`), once per connection. New tasks wait for the
     /// person (New chat keeps the recording). Their settle stays by voice id (`settle`).
-    func resendDue(taskId: String, now: Double, online: Bool, backAt: Double?, loadedAt: Double?, store: Store) {
+    func resendDue(taskId: String, now: Double, online: Bool, backAt: Double?, loadedAt: Double?, from: Double?, store: Store) {
         guard let backAt, let sid = store.api?.pairing.id else { return }
         let loadedSince = (loadedAt ?? -1) >= backAt
         // Never one that a later message of mine went past or is on its way ahead of (`OutboxRules.newerWent`, #7396).
         let all = items.filter { $0.taskId == taskId && $0.newTask == nil }.map(\.mine) + MessageOutbox.shared.items(for: taskId).map(\.mine)
         let due = items.filter { it in
             !OutboxRules.newerWent(it.mine, all) && it.taskId == taskId && it.newTask == nil && it.failed != nil && it.noAnswer == true && (it.sid == nil || it.sid == sid)
-                && OutboxRules.resendNow(at: it.at, state: .failed, OutboxRules.Ctx(
+                && it.reachesBack(from: from) && OutboxRules.resendNow(at: it.at, state: .failed, OutboxRules.Ctx(
                     now: now, online: online, loadedSince: loadedSince,
                     triedSince: MessageOutbox.triedSince(it.autoAt, it.failedAt, backAt: backAt)))
         }

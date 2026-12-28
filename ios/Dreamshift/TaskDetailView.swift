@@ -2869,8 +2869,9 @@ struct TaskChat: View {
         let answers = [askId, dockDone?.id].compactMap { $0 }
         repliedCards.formUnion(answers)
         // Several recordings (rare): the typed text goes with the first, each its own message in order.
+        let after = events.map(\.at).max() ?? -1
         for (i, r) in recs.enumerated() {
-            voiceOutbox.send(taskId: taskId, file: r.file, typed: i == 0 ? text : "", askId: i == 0 ? askId : nil, store: store,
+            voiceOutbox.send(taskId: taskId, file: r.file, typed: i == 0 ? text : "", askId: i == 0 ? askId : nil, store: store, after: after,
                              asText: true, heard: r.heard, voiceId: r.voiceId) { message in
                 repliedCards.subtract(answers)
                 self.error = tr("Not sent: {error}", ["error": message])
