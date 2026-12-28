@@ -2,12 +2,12 @@
 // The local change stays on top of the service's list until the service shows it (or after 15 s, or when the call fails).
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, forgetKept, isViewOnly, keptRequest, sendKey, VIEW_ONLY, type ChatEvent, type KeptRequest, type Task, type VoiceMeta } from "./api.ts";
-import { chatOf, useChats } from "./eventstore.ts";
+import { chatOf, loadedFrom, useChats } from "./eventstore.ts";
 import { clip } from "./imagerefs.ts";
 import { afterPrevious } from "./sendorder.ts";
 import { isMultiplayer, myId } from "./team.ts";
 import { isLost, settle, type PendingMsg, type SendState } from "./unsent.ts";
-import { AUTO_RESEND_MS, newerWent, overtakenBy, resendNow, stillKept, type OrderMsg } from "./outbox.ts";
+import { AUTO_RESEND_MS, newerWent, overtakenBy, reachesBack, resendNow, stillKept, type OrderMsg } from "./outbox.ts";
 
 export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "remindThen" | "busy" | "title" | "workflow" | "archivedAt" | "bot">> & { deleted?: true };
 type Local = { patch: TaskPatch; at: number; seq: number };
@@ -249,8 +249,9 @@ export class KeptUnsent extends Error {
 
 const empty = (l: LocalChat) => !l.msgs.length && !Object.keys(l.patches).length;
 
-/** A chat with my changes on top: changed cards and my messages not in the service's copy yet. */
-export function withLocal(evs: ChatEvent[], l: { msgs: PendingMsg[]; patches: Record<string, Pick<LocalPatch, "patch" | "at">> }): ChatEvent[] {
+/** A chat with my changes on top: changed cards and my messages not in the service's copy yet. `from`: where its loaded
+ *  part starts (eventstore.ts `loadedFrom`): a message sent before that does not go by itself. */
+export function withLocal(evs: ChatEvent[], l: { msgs: PendingMsg[]; patches: Record<string, Pick<LocalPatch, "patch" | "at">> }, from: number | null = null): ChatEvent[] {
   const patched = Object.keys(l.patches).length
     ? evs.map((e) => {
         const p = l.patches[e.id];
@@ -258,7 +259,7 @@ export function withLocal(evs: ChatEvent[], l: { msgs: PendingMsg[]; patches: Re
       })
     : evs;
   return l.msgs.length
-    ? [...patched, ...l.msgs.map((m) => ({ ...m.ev, sendState: m.state, ...(m.state !== "failed" ? {} : "overtaken" in m && m.overtaken ? { overtaken: true as const } : "firstAt" in m && Date.now() - (m.firstAt as number) <= AUTO_RESEND_MS ? { resendsLater: true as const } : {}) }))]
+    ? [...patched, ...l.msgs.map((m) => ({ ...m.ev, sendState: m.state, ...(m.state !== "failed" ? {} : "overtaken" in m && m.overtaken ? { overtaken: true as const } : "firstAt" in m && Date.now() - (m.firstAt as number) <= AUTO_RESEND_MS && reachesBack(m.after ?? -1, from) ? { resendsLater: true as const } : {}) }))]
     : patched;
 }
 
@@ -388,7 +389,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
     const out = { ...server };
     for (const [id, l] of Object.entries(local)) {
       const evs = server[id];
-      if (evs) out[id] = withLocal(evs, l);
+      if (evs) out[id] = withLocal(evs, l, loadedFrom(id));
     }
     return out;
   }, [server, local]);
@@ -396,7 +397,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
   const eventsOf = useCallback((taskId: string): ChatEvent[] | undefined => {
     const evs = chatOf(taskId);
     const l = localRef.current[taskId];
-    return evs && l ? withLocal(evs, l) : evs;
+    return evs && l ? withLocal(evs, l, loadedFrom(taskId)) : evs;
   }, []);
 
   /** Show a change to one event now, run the call in the background; a failed call takes it back and throws. */
@@ -514,7 +515,8 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
   );
 
   // The outbox sends a "Not sent" message again by itself once the connection is back and its chat was loaded since
-  // (a copy that did arrive has settled it by then): outbox.ts `resendNow`, the rule of every app.
+  // (a copy that did arrive has settled it by then): outbox.ts `resendNow`, the rule of every app. `server`: an older
+  // page the person loads can reach back to it.
   useEffect(() => {
     if (!onlineSince || isViewOnly()) return;
     const now = Date.now();
@@ -532,11 +534,21 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       // A copy in the chat settles a message here too, not only in `tidy` (whose update may not have landed yet).
       const kept = failed.filter((m) => m.after !== undefined);
       const left = new Set(stillKept(kept.map((m) => ({ text: m.ev.text, person: m.ev.person ?? null, after: m.after! })), chatOf(taskId) ?? []).map((i) => kept[i]));
-      for (const m of failed) {
-        if (m.after !== undefined && !left.has(m)) continue;
-        // `m.at` is when it became "Not sent": one that failed on this very connection waits for the next one.
-        if (newerWent(orderMsg(m), l.msgs.map(orderMsg))) continue;
-        if (!resendNow({ at: m.firstAt, state: m.state }, { now, online: true, loadedSince, triedSince: Math.max(tried.current.get(m.key) ?? 0, m.at) >= onlineSince })) continue;
+      const due = failed.filter(
+        (m) =>
+          (m.after === undefined || left.has(m)) &&
+          !newerWent(orderMsg(m), l.msgs.map(orderMsg)) &&
+          // `m.at` is when it became "Not sent": one that failed on this very connection waits for the next one.
+          resendNow({ at: m.firstAt, state: m.state }, { now, online: true, loadedSince, triedSince: Math.max(tried.current.get(m.key) ?? 0, m.at) >= onlineSince }),
+      );
+      const seen = (m: LocalMsg) => reachesBack(m.after ?? -1, loadedFrom(taskId));
+      // Loaded only from its short end (loaded ahead, cut back by the memory cap), after the message: a page of it first.
+      if (!due.every(seen) && loadChat && (asked.current.get(taskId) ?? 0) < onlineSince) {
+        asked.current.set(taskId, now);
+        loadChat(taskId);
+        continue;
+      }
+      for (const m of due.filter(seen)) {
         tried.current.set(m.key, now);
         setState(taskId, m.ev.id, "sending");
         void attempt(taskId, m.ev.id, m.call, m.key, true).catch((e) => {
@@ -545,7 +557,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
         });
       }
     }
-  }, [local, synced, onlineSince, loadChat, attempt, keep]);
+  }, [local, server, synced, onlineSince, loadChat, attempt, keep]);
 
   /** Take a "Not sent" message out of the chat (Edit: its text goes back into the reply box). Returns its text. */
   const discard = useCallback((taskId: string, id: string): string | null => {

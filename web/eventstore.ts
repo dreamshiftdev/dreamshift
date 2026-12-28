@@ -91,6 +91,10 @@ export function partStart(taskId: string): number | undefined {
   return lists.get(taskId)?.find((e) => e.id === from)?.at;
 }
 
+/** The time the loaded run of a chat starts at, null when the whole chat is loaded (outbox.ts `reachesBack`). A chat
+ *  loaded in part whose start is not known reaches back to nothing. */
+export const loadedFrom = (taskId: string): number | null => (olders.has(taskId) ? (partStart(taskId) ?? Infinity) : null);
+
 /** A live event (the WebSocket): new at the end, changed in place, hidden (rewound, cancelled) out. Only for a loaded
  *  chat: a chat not loaded gets it with its load. A turn the service folded goes with its first step, and a change
  *  (`patch`) of a step inside it needs no row. Pure apart from the list it returns. */

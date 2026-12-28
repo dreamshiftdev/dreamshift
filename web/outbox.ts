@@ -10,6 +10,8 @@
 //   back, the chat was loaded after that (so a copy that did arrive settles it first, and it is never sent twice),
 //   no try of it ran on this connection (a send that failed on it, or an automatic one, waits for the next reconnect:
 //   no loop),
+//   the loaded part of the chat reaches back to when it was sent (a copy further up would not show: it waits for the
+//   person's Retry),
 //   no message I pressed Send on later in this chat went through or is on its way (the agent would read the older one
 //   last: it waits for the person's Retry),
 //   and it is at most a day old (an older one waits for the person's Retry). It goes with its own Idempotency-Key.
@@ -60,6 +62,13 @@ export function stillKept(msgs: OutboxMsg[], events: OutboxEvent[]): number[] {
     else left.push(i);
   });
   return left;
+}
+
+/** Whether the loaded part of a chat reaches back to when a message was sent (`after`, OutboxMsg): only then does a
+ *  missing copy mean that it did not arrive. `from`: the time of the first event of the loaded run (an older open card
+ *  the page brings along does not count); null: the whole chat is loaded. */
+export function reachesBack(after: number, from: number | null): boolean {
+  return from === null || from <= after;
 }
 
 export type ResendState = "sending" | "failed" | "sent";
