@@ -165,7 +165,7 @@ import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './appr
 import { resolveClaude } from './claudebin.ts';
 import { Wakeups, limitWaitUntil, stateFile, triesOf, withTries, withWake, withoutWakes, type Due, type Ladder, type Wake, type WakeReason } from './wakeups.ts';
 import { heavyEngineEnv, heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
-import { startNoteFor, takeNotes, topicNoteFor } from './overlap.ts';
+import { startNoteFor, takeNoteList, takeNotes, topicNoteFor } from './overlap.ts';
 
 /** Where a task goes after a turn that answered the person's question (stateBefore). */
 type AnswerState = ReturnType<typeof stateBefore>;
@@ -2323,8 +2323,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const answers = (fromPerson || (by === 'system' && !!askId)) && !redelivered && !explain && !command;
   const note = answers ? markAnswered(task.id, askId, who, by === 'person' ? ownText(task.id, evIds, text) : null, evIds[0]) : '';
   // Notes Dreamshift kept for this turn (overlap.ts `tell`: what the agent did not take at a step of its last turn).
-  const kept = command ? [] : getTask(task.id)?.notes ?? [];
-  if (kept.length) updateTask(task.id, { notes: [] });
+  const kept = command ? [] : takeNoteList(task.id);
   // A system message (a scheduled run, a reminder) answers no card: the agent hears which card still waits.
   const open = !command && (answers || (by === 'system' && !text.includes(STILL_OPEN))) ? stillOpen(task.id) : '';
   const keptText = kept.map((n) => `\n\n${n}`).join('');

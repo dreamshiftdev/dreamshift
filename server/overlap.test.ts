@@ -448,3 +448,17 @@ test('read_chat and tell_chat reach every chat of the same person, named or not;
   assert.deepEqual(o.reachableFrom(me.id), []);
   delete process.env.TASKDESK_OVERLAP;
 });
+
+test('takeNoteList: a turn\'s start takes the list once, takeNotes the same notes joined', () => {
+  archiveAll();
+  o.resetOverlap();
+  const a = chat('Next turn', 'ann');
+  o.tell(a.id, 'first');
+  o.tell(a.id, 'second');
+  assert.deepEqual(o.takeNoteList(a.id), ['first', 'second']);
+  assert.deepEqual(o.takeNoteList(a.id), [], 'taken once');
+  assert.deepEqual(store.getTask(a.id)?.notes, []);
+  o.tell(a.id, 'third');
+  o.tell(a.id, 'fourth');
+  assert.equal(o.takeNotes(a.id), 'third\n\nfourth');
+});

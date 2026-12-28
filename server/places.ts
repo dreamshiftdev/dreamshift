@@ -13,6 +13,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { DATA_DIR } from './store.ts';
+import { TELEMETRY_OFF } from './env.ts';
 import { setAside } from './setaside.ts';
 import { slug as folderSlug } from './folderpick.ts';
 import { placeGhToken } from './accounts.ts';
@@ -246,9 +247,15 @@ export async function prepareFolder(p: Place, localCwd: string, log: (text: stri
 }
 
 // Environment of a Claude Code process on the place: only what the SDK and Dreamshift set, never the Mac's own
-// environment (paths, keys). The Claude and GitHub logins of this Mac come through stdin (see remoteSpawner). The
-// telemetry switches (env.ts TELEMETRY_OFF) go along, so Claude Code there sends no usage data either.
-const FORWARD = /^(CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|CLAUDE_CODE_AUTO_COMPACT_WINDOW|CLAUDE_CODE_ENABLE_TODO_TOOLS|CLAUDE_CODE_SDK_READS_SESSION_STATE|CLAUDE_CODE_MAX_OUTPUT_TOKENS|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_BOT_LEVEL|TZ|DISABLE_TELEMETRY|DISABLE_ERROR_REPORTING|DISABLE_FEEDBACK_COMMAND|DO_NOT_TRACK)$/;
+// environment (paths, keys). The Claude and GitHub logins of this Mac come through stdin (see remoteSpawner). Every
+// telemetry switch goes along, read from the one list (env.ts TELEMETRY_OFF), so Claude Code there sends no usage
+// data either and a new switch reaches SSH places too.
+export const FORWARD: ReadonlySet<string> = new Set([
+  'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING', 'CLAUDE_AGENT_SDK_VERSION', 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE',
+  'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_ENABLE_TODO_TOOLS', 'CLAUDE_CODE_SDK_READS_SESSION_STATE', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
+  'MAX_THINKING_TOKENS', 'TASKDESK_SESSION', 'TASKDESK_BOT_LEVEL', 'TZ',
+  ...Object.keys(TELEMETRY_OFF),
+]);
 
 /** Claude Code on the place reads this config folder: a copy of this Mac's ~/.claude (syncMirror), so it works the same. */
 export const MIRROR = '.taskdesk-mirror/claude';
@@ -274,7 +281,7 @@ const inNewSession = (cmd: string) =>
 export function remoteSpawner(p: Place, cwd: string, secrets: PlaceSecrets, onStderr?: (d: string) => void) {
   return (o: SpawnOptions): SpawnedProcess => {
     const env = Object.entries(o.env)
-      .filter(([k, v]) => v != null && FORWARD.test(k))
+      .filter(([k, v]) => v != null && FORWARD.has(k))
       .map(([k, v]) => `${k}=${sq(String(v))}`)
       .join(' ');
     const bin = p.claude ? sq(p.claude) : '"$HOME/.local/bin/claude"';

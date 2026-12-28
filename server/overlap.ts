@@ -389,13 +389,17 @@ export function tell(taskId: string, text: string) {
   if (t) updateTask(taskId, { notes: [...(t.notes ?? []), text] });
 }
 
-/** The notes waiting for a working agent (its PostToolUse hook), taken. What it does not take goes with its next turn. */
-export function takeNotes(taskId: string): string {
+/** The notes waiting for an agent, taken once: the one reader of `Task.notes` (a turn's start takes the list, the
+ *  PostToolUse hook and the MCP path the joined text, takeNotes). */
+export function takeNoteList(taskId: string): string[] {
   const n = getTask(taskId)?.notes;
-  if (!n?.length) return '';
+  if (!n?.length) return [];
   updateTask(taskId, { notes: [] });
-  return n.join('\n\n');
+  return n;
 }
+
+/** The notes waiting for a working agent (its PostToolUse hook), taken. What it does not take goes with its next turn. */
+export const takeNotes = (taskId: string): string => takeNoteList(taskId).join('\n\n');
 
 // ---- What was told and which peers were named (data/overlap.json) ----
 
