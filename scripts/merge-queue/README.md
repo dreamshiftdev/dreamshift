@@ -27,7 +27,7 @@ merging (rules without the queue rule).
 ## What the bot does (every 30 s)
 
 - **Order**: `queue:hotfix` first, then by the time the label was added.
-- **Checks that decide**: the required checks, `CI passed` (ci.yml's aggregate of the type check, tests, build, server mode and secret scan) and `Private data scan`. All must be there and green on the PR's head commit. Everything else (iOS, Android, the design audit, the desktop builds, mesh, native, Mac Cua Driver) never blocks. A pull request runs only the tests its change can affect (`scripts/affected-tests.mjs`, from the import graph, in both the default and server-mode jobs); the merge queue runs every test on the combined state. `CI passed` (ci.yml) collects every blocking job of ci.yml in one check, so a new blocking job needs no branch protection edit.
+- **Checks that decide**: the required checks, `CI passed` (ci.yml's aggregate of the type check, tests, build, server mode and secret scan) and `Private data scan`. All must be there and green on the PR's head commit. Everything else (iOS, Android, the design audit, the desktop builds, mesh, native, Mac Cua Driver) never blocks. A pull request runs only the tests its change can affect (`scripts/affected-tests.mjs`, from the import graph, in both the default and server-mode jobs; a fork's pull request skips the server-mode tests and the chat e2e); the merge queue runs every test on the combined state. `CI passed` (ci.yml) collects every blocking job of ci.yml in one check, so a new blocking job needs no branch protection edit.
 - **Merge as is when it is safe**: checks green and GitHub sees no conflict. When the PR is behind `master`, it is merged without an update as long as `master` changed none of the files it changes (`CHANGELOG.md` excepted: each PR adds its own lines there). It is a squash merge with `--match-head-commit`, so a push in between is never merged unseen. At most 5 merges per pass, within the remaining capacity for unchecked commits.
 - **Update first when files overlap**: the bot merges `master` into the branch in its own clone and pushes (a normal push, so CI runs again), and a later pass merges it. A conflict only in `CHANGELOG.md` is resolved by keeping both sides.
 - **Refused by the branch rules**: when GitHub refuses the merge by its base branch policy (a long-behind branch can miss a check that became required), the queue merges `master` into the branch once per commit for fresh checks.
@@ -49,11 +49,14 @@ core checks of PRs waiting, so the design audit runs every 3 hours instead (and 
 change), and by hand when someone needs it.
 The Android build (`android.yml`) works the same way: every 2 hours, skipped when the app and what it shares with
 the server did not change since the last run that passed.
-TestFlight (`testflight.yml`) and Android releases (`android-release.yml`) check master once an hour and build
-the newest change when needed. Both can also be started by hand and serialize uploads without replacing waiting
-requests. The TestFlight decision also retries when GitHub drops a run that never got a macOS runner
-(`scripts/testflight-decide.sh`). The iOS simulator workflow (`ios.yml`) checks master hourly and skips hours
-without changes to app inputs.
+The desktop app (`desktop-release.yml`), TestFlight (`testflight.yml`) and the iOS simulator workflow with every
+screenshot (`ios.yml`) build the newest `master` once a night and skip a night without changes. Each has a start time
+every hour from 00 to 06 UTC, because GitHub starts scheduled runs late and drops most of them: the first that starts
+does the night's build (`scripts/ran-tonight.sh`). The Mac app's update check (`mac-update.yml`, 05:17) and the CodeQL
+scan (`codeql.yml`, 04:41) run once a day. Run any of them by hand when a change cannot wait for the night.
+Android releases (`android-release.yml`) check master once an hour. TestFlight and Android releases can also be
+started by hand and serialize uploads without replacing waiting requests. The TestFlight decision also retries the next
+night when GitHub drops a run that never got a macOS runner (`scripts/testflight-decide.sh`).
 
 On a branch, a manual iOS or Android build checks for a newer manual request as soon as its runner starts. If one
 is already queued for the same branch and build scope, the older job returns the runner before checkout and
