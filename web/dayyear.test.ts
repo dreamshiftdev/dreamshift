@@ -44,3 +44,12 @@ test("the web's English writes as the phones do (en-GB), not the system's en-US"
   assert.equal(dayMonth(new Date(2026, 11, 24, 12).getTime(), now), '24 Dec');
   assert.equal(stampText(new Date(2026, 10, 27, 9).getTime(), now, langLocale('en')), '27 Nov 09:00');
 });
+
+test('a stamp counts calendar days of the zone across a clock change', () => {
+  // Berlin leaves summer time in the night to 25 Oct 2026: that day has 25 hours, still one day.
+  const noon24 = Date.UTC(2026, 9, 24, 10); // 12:00 in Berlin (CEST)
+  assert.equal(stampText(Date.UTC(2026, 9, 31, 8), noon24, 'en-GB', 'Europe/Berlin'), '31 Oct 09:00');
+  assert.equal(stampText(Date.UTC(2026, 9, 30, 8), noon24, 'en-GB', 'Europe/Berlin'), 'Fri 09:00');
+  // West of UTC the evening is already the next day in UTC: the zone's own day counts.
+  assert.equal(stampText(Date.UTC(2026, 11, 19, 3), Date.UTC(2026, 11, 18, 20), 'en-GB', 'America/Los_Angeles'), '19:00');
+});

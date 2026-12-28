@@ -31,10 +31,18 @@ export function clockText(at: number, timeZone?: string): string {
   return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(at);
 }
 
-/** The calendar day of `at` in `timeZone` (local time when none), as a day number for counting days between two. */
+/** The year, month and day of `at` in `timeZone` (local time when none), read from the formatter's parts, so no
+ *  locale's punctuation or digits matter. */
+function calendarDay(at: number, timeZone?: string): { year: number; month: number; day: number } {
+  const p = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone }).formatToParts(at);
+  const v = (k: Intl.DateTimeFormatPartTypes) => Number(p.find((x) => x.type === k)?.value);
+  return { year: v('year'), month: v('month'), day: v('day') };
+}
+
+/** The calendar day of `at` in `timeZone`, as a day number for counting days between two. */
 function dayNumber(at: number, timeZone?: string): number {
-  const p = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(at);
-  return Math.round(Date.parse(`${p}T00:00:00Z`) / 86_400_000);
+  const { year, month, day } = calendarDay(at, timeZone);
+  return Date.UTC(year, month - 1, day) / 86_400_000;
 }
 
 /** "09:30" today, "Tue 09:30" within six days before or after, else the day and time ("24 Dec 09:30", "3 Jan 2027
@@ -45,6 +53,5 @@ export function stampText(at: number, now: number, locale?: Locale, timeZone?: s
   const time = clockText(at, timeZone);
   if (days === 0) return time;
   if (days < 7) return `${weekdayText(at, locale, timeZone)} ${time}`;
-  const year = (x: number) => new Intl.DateTimeFormat('en-CA', { year: 'numeric', timeZone }).format(x);
-  return `${dayText(at, year(at) !== year(now), locale, timeZone)} ${time}`;
+  return `${dayText(at, calendarDay(at, timeZone).year !== calendarDay(now, timeZone).year, locale, timeZone)} ${time}`;
 }
