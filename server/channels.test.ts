@@ -290,7 +290,7 @@ test('a command sent as a reply to a message still works', async () => {
 });
 
 test('a mail that answers "2" with "Sent from my iPhone" below picks the second choice', async () => {
-  store.addEvent(task.id, { kind: 'ask', question: 'Book the big room for Friday?', options: [{ label: 'Yes' }, { label: 'No' }] } as never);
+  store.addEvent(task.id, { kind: 'ask', question: 'Book the big room for Friday?', options: [{ label: 'Yes' }, { label: 'No' }], links: [], commands: [] } as never);
   await ch.inbound(null, 'email', { text: withRest('2', 'Sent from my iPhone'), own: '2' });
   const user = () => store.getEvents(task.id).findLast((e): e is Extract<typeof e, { kind: 'user' }> => e.kind === 'user' && /^(No|\[#\d+\] 2)/.test(e.text));
   await until('the answer to the card', user);
