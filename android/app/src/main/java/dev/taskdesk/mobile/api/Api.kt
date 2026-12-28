@@ -330,11 +330,22 @@ class Api(private val pairing: Pairing) {
         val text = sendRaw(ChatPage.path(id, folded, limit, before), "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return ChatPageResult(null, seen["etag"] ?: etag, 0, null)
         val page = withContext(Dispatchers.Default) { ChatPerf.decode { ChatPage.decode(text) } }
-        return ChatPageResult(page.events, seen["etag"], page.older, page.from)
+        return ChatPageResult(page.events, seen["etag"], page.older, page.from, page.version)
     }
     /** A read of the chat: its events (null for a 304), the ETag of what the server has, how many events are before
-     *  them (0: the whole chat) and where the page's own run starts (ChatPage; events before it were carried along). */
-    data class ChatPageResult(val events: List<ChatEvent>?, val etag: String?, val older: Int, val from: String?)
+     *  them (0: the whole chat) and where the page's own run starts (ChatPage; events before it were carried along);
+     *  `version` the chat's version (server eventsVersion), what the next poll sends as `since`. */
+    data class ChatPageResult(val events: List<ChatEvent>?, val etag: String?, val older: Int, val from: String?, val version: String? = null)
+    /** The open chat's poll (Store.refresh): the chat's end like `events`, and with `since` (the version of the chat the
+     *  app has) only what changed after it (server eventsroute.ts). A server that does not know `since`, or cannot answer
+     *  from that version (it restarted, more changed than a page), answers the page: the app starts again from it.
+     *  Null for a 304. */
+    suspend fun chatPoll(id: String, folded: Boolean, etag: String?, limit: Int, since: String?): Pair<ChatPage.Poll?, String?> {
+        val seen = mutableMapOf<String, String>()
+        val text = sendRaw(ChatPage.path(id, folded, limit, since = since), "GET", null, ifNoneMatch = etag, seen = seen)
+        if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
+        return withContext(Dispatchers.Default) { ChatPerf.decode { ChatPage.decodePoll(text) } } to seen["etag"]
+    }
     /** The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold). */
     suspend fun foldEvents(id: String, fold: String): List<ChatEvent> {
         val text = send("/api/tasks/$id/events?fold=" + enc(fold) + "&" + ItemFields.SHAPE)

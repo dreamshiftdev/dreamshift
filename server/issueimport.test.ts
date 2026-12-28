@@ -473,6 +473,11 @@ test('CSV import: ClickUp writes Assignees and Tags as [a,b]: the brackets are n
   assert.deepEqual(rows(), [[['bug', 'urgent'], 'me', 'todo'], [[], null, 'backlog'], [['docs'], 'me', 'todo']]);
 });
 
+test('CSV import: Trello writes a label with its colour, "Bug (red)": the colour is not part of the name', () => {
+  const { items } = fromCsv(parseCsv('Card ID,Card Name,Labels,List Name\nc1,Fix the login,"Bug (red), Later (yellow_dark), Docs (internal)",To Do\n'), 'board.csv');
+  assert.deepEqual(items[0].labels, ['Bug', 'Later', 'Docs (internal)']);
+});
+
 test('GitHub: the repository picker lists every page, not only the first 100', async () => {
   // A stand-in for gh on the PATH the service gives it (cleanEnv: ~/.local/bin first): it says what it was asked.
   const bin = path.join(dir, '.local', 'bin');

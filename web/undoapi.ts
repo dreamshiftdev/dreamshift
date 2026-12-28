@@ -22,6 +22,13 @@ type Entry = {
   skip?: (args: unknown[]) => boolean;
   /** The inverse from the call's arguments and answer; null: this call cannot be taken back (then `why`). */
   inverse?: (api: Calls, args: unknown[], result: unknown) => (() => unknown) | null;
+  /** The answer says nothing changed: the step goes again. Until the answer, the step waits (Z: "It has not finished
+   *  yet"), so a Z never says something could not be undone that did not happen. */
+  none?: (result: unknown) => boolean;
+  /** What was done, once the answer says it (it replaces `what`). */
+  done?: (args: unknown[], result: unknown) => string;
+  /** The step's topic (UndoStep.topic). */
+  topic?: (args: unknown[]) => string;
 };
 
 const MESSAGE = () => t("The agent already has it.");
@@ -88,6 +95,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
     inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),
   },
+  // I: each person's own pin (web/pins.ts); the list follows the service's answer.
+  setPinned: {
+    what: (a) => (a[1] ? t("Pinned a chat") : t("Unpinned a chat")),
+    inverse: (api, a) => () => api.setPinned(...([a[0], !a[1]] as never[])),
+  },
+  clear: { what: () => t("Cleared the conversation"), why: () => t("The next message starts a new session; the chat itself stays.") },
+  // Send now on a decision stack (Stack.tsx): the picks go to the agent at once.
+  stackFlush: { what: () => t("Sent the picked decisions now"), why: MESSAGE },
   // Settings › Voice: the choices record at the click (VoiceSettings.tsx); a model's use too.
   speechModel: {
     what: (a) => (a[1] === "download" ? t("Downloaded a speech model") : a[1] === "delete" ? t("Deleted a speech model") : t("Stopped a model download")),
@@ -169,13 +184,18 @@ export const UNDO_TABLE: Record<string, Entry> = {
   claudeFromComputerCancel: { what: () => t("Cancelled the Claude key on your computer"), why: () => t("Start it again on the AI account screen.") },
   signInOnComputer: { what: () => t("Opened a sign-in page on your computer"), why: () => t("Close the page there; nothing was signed in yet.") },
   accountRemove: { what: () => t("Removed a Claude account"), why: () => t("Add it again with ⇧A.") },
+  removeAccount: { what: () => t("Removed a Claude account"), why: () => t("Add it again with ⇧A.") },
   providerAccountOrder: { what: () => t("Changed the account order"), why: () => t("Change it again in Models.") },
   providerAccountSharing: { what: () => t("Changed who may use an account"), why: () => t("Change it again on the account.") },
   accountSharing: { what: () => t("Changed who may use an account"), why: () => t("Change it again on the account.") },
   accountRelogin: { what: () => t("Started a new sign-in for an account"), why: SECRET },
   usagePlan: { what: () => t("Set an account's plan"), why: () => t("Pick the plan again on the Usage page.") },
+  // Shared sounds (Settings › Notifications › Sound when a chat needs you, sound.ts): everyone here hears them.
+  addSound: { what: () => t("Added a sound"), why: () => t("Remove it in Settings › Notifications.") },
+  removeSound: { what: () => t("Removed a sound for everyone"), why: () => t("Add the file again in Settings › Notifications.") },
   // Server
   setServerUpdate: { what: () => t("Changed server updates"), why: () => t("An update cannot be taken back; change the setting again.") },
+  serverSecuritySettings: { what: () => t("Changed the server security settings"), why: SECURITY },
   // Team changes server access or issues a one-time credential.
   setPersonAdmin: { what: () => t("Changed a person's role"), why: SECURITY },
   removePerson: { what: () => t("Removed a person from the server"), why: SECURITY },
@@ -204,6 +224,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   },
   passwordRestoreItem: { what: () => t("Restored a password"), inverse: (api, a) => () => api.passwordDeleteItem(...([a[0], a[1], true] as never[])) },
   passwordMove: { what: () => t("Moved a password"), why: () => t("Move it back in Passwords.") },
+  passwordMoveMany: { what: () => t("Moved passwords"), why: () => t("Move them back in Passwords.") },
   passwordImport: { what: () => t("Imported passwords"), why: () => t("Delete them in Passwords.") },
   passwordCopy: { what: () => t("Copied a vault"), why: () => t("Delete the copy in Passwords.") },
   passwordStopSync: { what: () => t("Stopped a vault's sync"), why: () => t("Copy it in again to sync.") },
@@ -221,6 +242,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[0] ? t("Turned Keep awake on") : t("Turned Keep awake off")),
     inverse: (api, a) => () => api.macAwake(...([!a[0], a[1]] as never[])),
   },
+  // `latest`: nothing to update, so no step.
+  updateComputer: { what: () => t("Updated Dreamshift on a computer"), why: () => t("An update cannot be taken back."), none: (r) => (r as { state?: string } | undefined)?.state === "latest" },
+  // Settings › Import from your computer: what came in is in its place already (passwords, keys, connectors, chats).
+  importComputerRun: { what: () => t("Imported from your computer"), why: () => t("Remove what you do not want where it landed.") },
   macClosing: { what: () => t("Moved chats off your computer"), why: () => t("They go on on the server; move one back with ⇧P.") },
   macGuard: { what: () => t("Changed the Mac guard"), why: SECURITY },
   macGuardForget: { what: () => t("Forgot the phone"), why: SECURITY },
@@ -250,6 +275,9 @@ export const UNDO_TABLE: Record<string, Entry> = {
     },
   },
   kitLogin: { what: () => t("Signed in a connector"), why: SECRET },
+  connectConnector: { what: () => t("Added a connector"), why: () => t("Remove it in Connectors.") },
+  // The pasted address of a finished OAuth sign-in (Connectors.tsx): the connector's token is on the server.
+  oauthCallback: { what: () => t("Signed in a connector"), why: SECRET },
   install: { what: () => t("Installed what Dreamshift needs"), why: () => t("Installed programs stay on this computer: agents need them.") },
   setKey: { what: () => t("Saved a key"), why: SECRET },
   deleteKey: { what: () => t("Deleted a key"), why: SECRET },
@@ -327,6 +355,28 @@ export const UNDO_TABLE: Record<string, Entry> = {
   importLinear: { what: () => t("Imported from Linear"), why: () => t("Delete the to-dos you do not want.") },
   importGithub: { what: () => t("Imported from GitHub"), why: () => t("Delete the to-dos you do not want.") },
   importCsv: { what: () => t("Imported a CSV file"), why: () => t("Delete the to-dos you do not want.") },
+  // Settings › Memory: a forgotten note is in the trash, so forget and restore take each other back; a new note goes
+  // again; an edit has no old text here.
+  // Topics `memory:…`: the page reloads after their Z, and its own "Forgot … Undo" runs the forget step (undoTopic).
+  forgetMemoryNote: { what: () => t("Forgot a memory note"), topic: (a) => `memory:forget:${a[0]}`, inverse: (api, a) => () => api.restoreMemoryNote(...([a[0]] as never[])) },
+  restoreMemoryNote: { what: () => t("Restored a memory note"), topic: (a) => `memory:restore:${a[0]}`, inverse: (api, a) => () => api.forgetMemoryNote(...([a[0]] as never[])) },
+  saveMemoryNote: {
+    // A note without a name may still go into one that is there (`created: false`): the answer says which.
+    what: () => t("Saved a memory note"),
+    done: (_a, r) => ((r as { created?: boolean } | undefined)?.created ? t("Added a memory note") : t("Changed a memory note")),
+    topic: () => "memory:save",
+    why: () => t("Edit it again in Settings › Memory."),
+    inverse: (api, _a, r) => {
+      const res = r as { name?: string; created?: boolean } | undefined;
+      return res?.created && res.name ? () => api.forgetMemoryNote(...([res.name] as never[])) : null;
+    },
+  },
+  importMemory: { what: () => t("Imported memory notes"), why: () => t("Forget the notes you do not want in Settings › Memory.") },
+  // A project's text files (ProjectPage.tsx): the page shows the service's list of its last change.
+  changeProjectFiles: {
+    what: (a) => ((a[1] as { remove?: string })?.remove ? t("Removed a project file") : t("Added a project file")),
+    why: (a) => ((a[1] as { remove?: string })?.remove ? t("Add the file again on the project's page.") : t("Remove it on the project's page.")),
+  },
 };
 
 /** Change calls whose place of the click records the step itself (with a real inverse where there is one): the
@@ -350,6 +400,18 @@ export const AT_CLICK = [
   "setKeybinding", "changeKeybindings", "resetKeybindings",
   // Settings › Environments (Environments.tsx): renaming a device records its undo step at the click.
   "meshRename", "macRename",
+  // App.tsx: "Show working chats separately" records its switch back; restore is the Undo of archive and reminders itself.
+  "setWorkingChip", "restore",
+  // App.tsx: priority (⇧X) goes back to the priority before, with the time it had left.
+  "setPriority",
+  // Settings › Maintenance (App.tsx changeCare, pickLocal): a care switch and this computer's update channel go back.
+  "setCare", "setUpdateChannel",
+  // A Claude account's usage cap (ModelsPage.tsx saveCap), like providerCap: its undo puts the cap before back.
+  "accountCap",
+  // A vault's new name (PasswordVaults.tsx RenameVault): its undo gives it the old name again.
+  "passwordRename",
+  // Which notifications this browser gets (Settings.tsx): its undo puts the kinds before back.
+  "webPushKinds",
 ];
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */
@@ -393,6 +455,26 @@ export const NO_STEP = [
   "previewGoalTracking",
   // One-time v0.6.0 Dreamshift rebrand reveal acknowledgement (web/BrandReveal.tsx): not undone by ⌘Z.
   "setBrandRevealed",
+  // A vault login's current one-time code (PasswordVaults.tsx): only reads it.
+  "passwordCode",
+  // Settings › Notifications › Send a test: one test notification, nothing saved.
+  "webPushTest",
+  // Settings › Import from your computer: the scan only reads what the computer has (importComputerRun has the step).
+  "importComputerScan",
+  // The setup wizard tells the service which steps it shows (Onboarding.tsx, no click of the person's).
+  "onboardingSteps",
+  // The phone gets a notification whose tap opens linking (BindSwitch.tsx); nothing is saved.
+  "passwordSwitchPhone",
+  // Dictated text cleaned up for the reply box (voicetext.ts); the box's own edit history has it.
+  "cleanupDictated",
+  // A recording or a file for the reply box (voicetext.ts, Attach.tsx, Browser.tsx): the message that carries it has the step.
+  "voice", "upload",
+  // Settings › Voice › Test: transcribes a test recording; nothing is saved.
+  "speechTest",
+  // The outbox sends a kept request again (optimistic.ts): its step came with the first try.
+  "resend",
+  // Opens the GitHub sign-in terminal; the sign-in is the person's own step there (Sign out: Settings › Connectors › GitHub).
+  "githubLogin",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */
@@ -407,16 +489,19 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
       const why = (typeof e.why === "function" ? e.why(args) : e.why) || t("This cannot be taken back.");
       let inv: (() => unknown) | null = null;
       let done = false;
+      const topic = e.topic?.(args);
       const step: UndoStep | null = e.inverse
         ? record(what, () => {
             if (!done) throw new Error(t("It has not finished yet."));
             if (!inv) throw new Error(why);
             return inv();
-          })
-        : recordCant(what, why);
+          }, topic)
+        : recordCant(what, why, topic);
       const run = (fn as (...a: unknown[]) => Promise<unknown>)(...args).then(
         (r) => {
           done = true;
+          if (step && e.none?.(r)) history.drop(step);
+          if (step && e.done) step.what = e.done(args, r);
           if (e.inverse) inv = e.inverse(raw as unknown as Calls, args, r);
           return r;
         },
@@ -425,8 +510,9 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
           throw err;
         },
       );
-      // A Z before the answer must not take the step off for good (#2366): it stays for the Z after it.
-      return e.inverse ? pendingWhile(step, run) : run;
+      // A Z before the answer must not take the step off for good (#2366): it stays for the Z after it. So does a step
+      // the answer may still take away (`none`): until then Z says "It has not finished yet".
+      return e.inverse || e.none ? pendingWhile(step, run) : run;
     };
   }
   return out as T;

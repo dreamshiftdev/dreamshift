@@ -25,6 +25,7 @@ import { computerLabel } from "./device.ts";
 import { needsSwitch } from "./bindswitch.ts";
 import { BIND_SWITCH_CLOSED, openBindSwitch } from "./BindSwitch.tsx";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
+import { quote, undoable } from "./undo.ts";
 
 /** "1 older version kept" in the singular, as the phones' "1 earlier version kept in Dreamshift.". */
 const olderVersions = (tr: ReturnType<typeof useT>, n: number) => (n === 1 ? tr("1 older version kept") : tr("{n} older versions kept", { n }));
@@ -447,8 +448,10 @@ function RenameVault({ vault, onDone }: { vault: { slug: string; name: string };
   const save = () => {
     const n = name.trim();
     if (!n || n === vault.name) return onDone();
-    api
-      .passwordRename(vault.slug, n)
+    // Z gives the vault its old name again; the vaults' page reloads on SITE_LOGINS_EVENT.
+    undoable(tr("Renamed {old} to {title}", { old: quote(vault.name), title: quote(n) }), () => api.passwordRename(vault.slug, n), () =>
+      api.passwordRename(vault.slug, vault.name).then(() => window.dispatchEvent(new Event(SITE_LOGINS_EVENT))),
+    )
       .then((r) => onDone(tr("{old} is now {name}.", { old: vault.name, name: r.vault.name })))
       .catch((e) => setError((e as Error).message));
   };

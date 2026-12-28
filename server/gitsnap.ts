@@ -46,6 +46,13 @@ const ignoredThen = (commit: string) => [
   `git diff --no-renames --name-only -z --diff-filter=D "$cur" ${commit} -- "\${sub:-.}" > "$tmp/files" &&`,
   `(cd "$ign" && { GIT_DIR="$gd" GIT_WORK_TREE="$ign" git check-ignore --no-index -z --stdin || [ "$?" = 1 ]; }) < "$tmp/files" > "$tmp/ignored" &&`,
   `GIT_INDEX_FILE="$idx" git update-index -z --force-remove --stdin < "$tmp/ignored" &&`,
+  // A folder that was a git checkout of its own is in the snapshot as a commit id only, without its files. If its .git
+  // is gone since, they look newly created: it stays as it is, so none of them is listed or deleted.
+  `git diff-tree -r -z --diff-filter=A "$cur" ${commit} -- "\${sub:-.}" > "$tmp/nested" &&`,
+  `while IFS= read -r -d '' m && IFS= read -r -d '' f; do`,
+  `  set -- $m`,
+  `  if [ "$2" = 160000 ] && [ -d "$f" ]; then GIT_INDEX_FILE="$idx" git update-index --add --replace --cacheinfo "$2,$4,$f" || { echo "${MARK} failed nested"; exit 0; }; fi`,
+  `done < "$tmp/nested" &&`,
   `cur=$(GIT_INDEX_FILE="$idx" git write-tree) || { echo "${MARK} failed ignore"; exit 0; }`,
 ];
 

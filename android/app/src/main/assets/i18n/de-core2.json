@@ -614,5 +614,14 @@
  "Can't undo: {what}. {why}": "Nicht rückgängig zu machen: {what}. {why}",
  "The chat has work in it now. Delete it from its menu.": "In diesem Chat steckt schon Arbeit. Lösche ihn über sein Menü.",
  "The chat is gone already.": "Der Chat ist schon weg.",
- "Opened a side chat": "Nebenchat geöffnet"
+ "Opened a side chat": "Nebenchat geöffnet",
+ "Turned off reports to the Dreamshift team": "Berichte an das Dreamshift-Team ausgeschaltet",
+ "Turned on reports to the Dreamshift team": "Berichte an das Dreamshift-Team eingeschaltet",
+ "{name} on": "{name}: an",
+ "{name} off": "{name}: aus",
+ "Changed the usage cap of {name}": "Nutzungsgrenze von {name} geändert",
+ "Renamed {old} to {title}": "{old} in {title} umbenannt",
+ "Forgot a memory note": "Gedächtnisnotiz vergessen",
+ "Restored a memory note": "Gedächtnisnotiz wiederhergestellt",
+ "Added a memory note": "Gedächtnisnotiz hinzugefügt"
 }

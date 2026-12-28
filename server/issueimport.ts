@@ -563,6 +563,10 @@ export const listCell = (cell: string): string => {
   return c.startsWith('[') && c.endsWith(']') ? c.slice(1, -1) : c;
 };
 
+// Trello writes a label's colour behind its name: "Bug (red)", "Later (yellow_dark)". Only its own colours go, so
+// "Docs (internal)" stays.
+const TRELLO_COLOR = / \((?:green|yellow|orange|red|purple|blue|sky|lime|pink|black)(?:_(?:light|dark))?\)$/;
+
 /** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
  *  person's time zone, for Unix times (csvDate). */
 export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell(), tz?: string | null): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
@@ -598,7 +602,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const email = col.assignee?.[1];
     const assignee = personOf(listCell(cell(r, 'assignee'))) ?? (email === undefined ? null : personOf(listCell(r[email] ?? '')));
     if (status === 'todo' && !assignee) status = 'backlog';
-    const labels = [...new Set((col.labels ?? []).flatMap((i) => listCell(r[i] ?? '').split(/[,;|]/).map((l) => clip(l.trim(), 30)).filter(Boolean)))];
+    const labels = [...new Set((col.labels ?? []).flatMap((i) => listCell(r[i] ?? '').split(/[,;|]/).map((l) => clip(l.trim().replace(TRELLO_COLOR, ''), 30)).filter(Boolean)))];
     const due = csvDate(cell(r, 'due'), dueDayFirst, tz);
     const created = csvDate(cell(r, 'created'), createdDayFirst, tz);
     const notes = cell(r, 'notes');

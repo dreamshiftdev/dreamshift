@@ -6,7 +6,6 @@ import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
-import { tailParam } from '../../web/chattail.ts';
 import { forkedTitle } from '../../web/tasksync.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
@@ -18,7 +17,7 @@ import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
 import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
@@ -36,7 +35,7 @@ import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
 import { SKIP, waiting } from '../stack.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, wasAtWork, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { addEvent, copyEvents, createTask, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, wasAtWork, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { phonePanel } from '../phonepanel.ts';
@@ -76,9 +75,9 @@ import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef }
 import { claudeCodeReply } from '../movedsignin.ts';
 import { clip } from '../../web/imagerefs.ts';
 import { linkedLabels } from '../channels.ts';
-import { foldEventsForWire, itemOptsOf, todoCardOf, withItems } from '../../shared/items/chatitem.ts';
+import { todoCardOf, withItems } from '../../shared/items/chatitem.ts';
 import { forkedFromNote } from '../../shared/items/noteitem.ts';
-import { foldedPage, foldSteps } from '../foldedchat.ts';
+import { answerEvents } from '../eventsroute.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00", in the time zone of the app that set it (`tz`), else
@@ -1395,40 +1394,10 @@ export function register(router: Router) {
           return json(res, 200, { input: ev.input });
         }
         if (parts.length !== 4) return json(res, 404, { error: 'Not found' });
-        // `?since=<version>`: only what changed after that version (a reconnect, web/chatload.ts). `?limit=N`
-        // (`tail` is its older name) with `before=<event id>`: a page, the chat's end without `before` (loading a chat
-        // ahead, older pages as the person scrolls up). `?v=1`: the whole chat with its version. None: the whole chat
-        // as a plain list (older apps). The ETag is the chat's version: an unchanged chat answers 304 before anything
-        // is built.
-        const q = url.searchParams;
-        const since = q.get('since');
-        const opts = itemOptsOf(task);
-        // Every event goes out with its typed `item` (shared/items/chatitem.ts) next to its older fields; the stored
-        // events stay as they are.
-        if (since) {
-          const r = eventsSince(task.id, since);
-          return json(res, 200, 'events' in r ? { ...r, events: withItems(r.events, opts) } : r);
-        }
-        const fold = q.get('fold');
-        const folded = q.get('folded') === '1';
-        const limit = tailParam(q.get('limit') ?? q.get('tail'));
-        const before = q.get('before')?.replace(/^fold-/, ''); // a fold's id (foldEventsForWire) is its first event's
-        const stateTag = `${task.busy ? 1 : 0}.${task.status}`;
-        const tag = `ev.${eventsVersion(task.id)}.${task.owner ?? ''}.${stateTag}.${limit ?? ''}.${before ?? ''}.${q.get('v') ?? ''}.${folded ? 'f' : ''}.${fold ?? ''}`;
-        if (fold) return jsonVersioned(req, res, tag, () => foldSteps(task, fold));
-        if (limit) return jsonVersioned(req, res, tag, () => {
-          if (folded) return foldedPage(task, { limit, before });
-          const page = eventsPage(task.id, { limit, before });
-          return { ...page, events: withItems(page.events, opts) };
-        });
-        if (q.get('v')) return jsonVersioned(req, res, tag, () => {
-          const items = withItems(getEvents(task.id), opts);
-          return { events: folded ? foldEventsForWire(items, opts) : items, older: 0, version: eventsVersion(task.id) };
-        });
-        return jsonVersioned(req, res, tag, () => {
-          const items = withItems(getEvents(task.id), opts);
-          return folded ? foldEventsForWire(items, opts) : items;
-        });
+        // One handler for the web and the phone listener (eventsroute.ts: pages, `since`, the fold, the version as
+        // ETag). Every event goes out with its typed `item` (shared/items/chatitem.ts) next to its older fields; the
+        // stored events stay as they are.
+        return answerEvents(req, res, task, url.searchParams, { shape: withItems, tag: 'ev' });
       }
       // The chat as a Markdown file (web/exportmd.ts): what the chat shows, for the web, the desktop app and the phone apps alike.
       if (method === 'GET' && action === 'export.md' && parts.length === 4) {

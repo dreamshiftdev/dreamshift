@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { answeredMessage, avatarHue, channelLogo, firstMessages, focusDm, foldThread, initials, isSlackDm, mailReplyFields, previewText, readable, type ShownMessage } from "./inbox-rules.ts";
 
 test("channelLogo: brand logos, mail by connector or address", () => {
@@ -84,25 +85,13 @@ test("previewText: one line, Slack's emoji names as emoji, never half a name at 
   assert.equal(previewText("ab :tada: cd", emoji, 6), "ab 🎉 ");
 });
 
-test("readable: mail text without entities, invisible filler or blank runs", () => {
-  assert.equal(readable("Hallo &#x1F44B;, &zwnj;&zwnj; es gibt &amp; mehr"), "Hallo 👋, es gibt & mehr");
-  assert.equal(readable("  Hi \n \u00a0\u200c\u00a0\u200c\n\n\n\n   Ende  "), "Hi\n\nEnde");
-  assert.equal(readable("&bogus; stays"), "&bogus; stays");
-  // Emoji sequences and Persian words keep their joiners; a lone surrogate reference stays as written.
-  assert.equal(readable("👨&zwj;👩 family"), "👨\u200d👩 family");
-  assert.equal(readable("می‌خواهم"), "می‌خواهم");
-  assert.equal(readable("a &#xD800; b"), "a &#xD800; b");
-  assert.equal(
-    readable("&constructor; &toString; &valueOf; &hasOwnProperty; &isPrototypeOf; &__proto__;"),
-    "&constructor; &toString; &valueOf; &hasOwnProperty; &isPrototypeOf; &__proto__;",
-  );
-  assert.equal(
-    readable("A&NBSP;&AMP;&NBSP;&LT;B&GT;&NBSP;&QUOT;C&QUOT;&NBSP;&APOS;D&APOS;&ZWNJ;&ZWJ;&SHY;&Amp;"),
-    "A & <B> \"C\" 'D'&Amp;",
-    "all caps reads as the name; a name in mixed case is no HTML name and stays (kit/lib/mailtext.mjs)",
-  );
-  // Every HTML name, as the sync decodes new mail: mail stored before shows arrows and Greek letters too.
-  assert.equal(readable("View your order &rarr; &Delta;&delta;"), "View your order → Δδ");
+test("readable and previewText: every case of mailtext.cases.json (the iPhone's MailTextTests and Android's MailTextTest run them too)", () => {
+  const { cases } = JSON.parse(readFileSync(new URL("./mailtext.cases.json", import.meta.url), "utf8")) as { cases: { name: string; text: string; readable: string; preview?: string }[] };
+  assert.ok(cases.length >= 20);
+  for (const c of cases) {
+    assert.equal(readable(c.text), c.readable, c.name);
+    if (c.preview !== undefined) assert.equal(previewText(c.text), c.preview, c.name);
+  }
 });
 
 test("foldThread: the newest and the unanswered messages open, older ones one line, a long run folded", () => {

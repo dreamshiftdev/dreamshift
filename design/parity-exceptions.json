@@ -36,7 +36,7 @@
       "web"
     ],
     "why": "The computer has a keyboard command palette. Each command must still be reachable on the phones.",
-    "reviewWhen": "The phones gain a command menu or keyboard shortcuts.",
+    "reviewWhen": "The phones gain a command menu (a palette or a searchable list of commands).",
     "watch": [
       "setPalette",
       "CommandPalette",
@@ -45,7 +45,7 @@
       "Key.MetaLeft"
     ],
     "decision": "Main interface review 2026-12-16, exc-palette / search.palette",
-    "review": "2026-12-19 (done card in the decision look): the iPhone done card adds hardware-keyboard shortcuts for buttons that are on screen on every app; the phones still have no command palette."
+    "review": "2026-12-28 (phone audit): the iPhone's hardware-keyboard shortcuts (.keyboardShortcut, the done card, the Inbox tab and others) only press buttons that are on screen on every app; neither phone has a command menu, so the palette stays on the computer."
   },
   "interface.chat.share": {
     "on": [
@@ -195,7 +195,7 @@
       "PairPhone"
     ],
     "decision": "TAS-298 Tailscale removal 2026-12-17: ⇧I Phone app QR dialog stays computer-only for the Taskdesk network phone join code; phones add another phone in Settings › Environments › Taskdesk network",
-    "review": "2026-12-28 (#8457): only the Escape handling in web/App.tsx and web/Environments.tsx changed (escUsed); GET /api/mobile/pair and the ⇧I QR dialog are unchanged, and phones still add another phone in Settings › Environments › Add › Add phone."
+    "review": "2026-12-28 (phone audit): the reason still holds with today's names: ⇧I is a computer shortcut for the Dreamshift network's phone code, and the phones add another phone in Settings › Environments › Add › Add phone (the Taskdesk network section is gone). GET /api/mobile/pair and the ⇧I dialog are unchanged."
   },
   "settings.places.disconnect-web": {
     "on": [

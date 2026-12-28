@@ -2599,14 +2599,8 @@ struct TaskChat: View {
     private func setPriority(_ minutes: Int?) {
         let id = taskId
         let st = store
-        var body: [String: Any] = ["on": minutes != nil]
-        if let minutes, minutes > 0 { body["minutes"] = minutes }
         Haptics.selection()
-        Task {
-            if await st.run(id, "priority", body: body) {
-                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
-            }
-        }
+        Task { await st.setPriority(id, minutes) }
     }
 
     /// Moves the task to another place; picking the current one does nothing.
@@ -4389,9 +4383,12 @@ private extension TaskChat {
                 // came from opens again only while the new one is still on screen (the person may be in another by now).
                 let from = taskId, open = openTask, made = result.newTaskId, st = store
                 if eventId != nil {
-                    store.newChatMade(tr("Forked {title}", ["title": NewChatUndo.quote(store.task(from)?.title)]), made) { if st.shownChat == made { open(from) } }
+                    store.newChatMade(tr("Forked {title}", ["title": UndoText.quote(store.task(from)?.title)]), made) { if st.shownChat == made { open(from) } }
                 } else {
-                    store.show(tr("Opened a side chat"), undo: { Task { if await st.run(made, "archive"), current == st.pairing, st.shownChat == made { open(from) } } }, reopen: nil)
+                    store.undoable(tr("Opened a side chat"), gone: tr("The chat is gone already.")) {
+                        try await st.perform(made, "archive")
+                        if current == st.pairing, st.shownChat == made { open(from) }
+                    }
                 }
             } catch { self.error = error.localizedDescription }
         }

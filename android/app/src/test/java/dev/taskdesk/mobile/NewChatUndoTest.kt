@@ -38,7 +38,7 @@ class NewChatUndoTest {
         }
         for (c in file["clip"]!!.jsonArray.map { it.jsonObject }) {
             val max = c["max"]!!.jsonPrimitive.content.toInt()
-            assertEquals(c["name"]!!.jsonPrimitive.content, c["out"]!!.jsonPrimitive.content, NewChatUndo.clip(c["text"]!!.jsonPrimitive.content, max))
+            assertEquals(c["name"]!!.jsonPrimitive.content, c["out"]!!.jsonPrimitive.content, UndoText.clip(c["text"]!!.jsonPrimitive.content, max))
         }
     }
 

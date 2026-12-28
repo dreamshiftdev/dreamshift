@@ -99,10 +99,10 @@ import { roomOf } from '../web/suborder.ts';
  * time (ms) among the full windows, capped at `now + maxMs` (or `now + min(60_000, maxMs)` when no reset time is
  * reported). Returns null when the provider still has room or usage is unknown.
  */
-export function exhaustedUntil(windows: { pct: number; resetsAt?: number | null }[] | null | undefined, now = Date.now(), maxMs = 3 * 60_000): number | null {
+export function exhaustedUntil(windows: { pct: number; resetsAt?: number | null; oneModel?: boolean }[] | null | undefined, now = Date.now(), maxMs = 3 * 60_000): number | null {
   if (roomOf(windows, now) !== 0) return null;
   const resets = (windows ?? [])
-    .filter((w) => typeof w.pct === 'number' && w.pct >= 100 && typeof w.resetsAt === 'number' && w.resetsAt > now)
+    .filter((w) => !w.oneModel && typeof w.pct === 'number' && w.pct >= 100 && typeof w.resetsAt === 'number' && w.resetsAt > now)
     .map((w) => w.resetsAt as number);
   if (!resets.length) return now + Math.min(60_000, maxMs);
   return Math.min(Math.min(...resets), now + maxMs);

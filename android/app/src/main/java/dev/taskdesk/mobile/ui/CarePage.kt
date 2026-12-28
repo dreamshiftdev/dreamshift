@@ -123,8 +123,27 @@ fun CarePage(
 
     fun change(body: Map<String, Any?>, done: String) = scope.launch {
         val s = set ?: return@launch
+        // Undo (the web's Z, App.tsx changeCare) puts the setting back as it was; the value it has already changes nothing.
+        val was = care
+        val back: Map<String, Any?>? = was?.let { c ->
+            when {
+                "nightly" in body -> mapOf("nightly" to c.nightly.on)
+                "repair" in body -> mapOf("repair" to c.settings.repair)
+                else -> mapOf("reports" to c.settings.reports)
+            }
+        }
+        if (back != null && back == body) return@launch
         busy = true
-        runCatching { s(body) }.onSuccess { care = it; note = Note(true, done) }.onFailure { note = Note(false, it.message ?: tr("Did not work")) }
+        runCatching { s(body) }.onSuccess {
+            care = it
+            note = Note(true, done)
+            if (back != null) {
+                val on = (body["nightly"] ?: body["repair"]) as? Boolean
+                val what = if (on == null) tr(if (body["reports"] == "off") "Turned off reports to the Dreamshift team" else "Turned on reports to the Dreamshift team")
+                    else tr(if (on) "{name} on" else "{name} off", "name" to tr(if ("nightly" in body) t.NIGHTLY else t.REPAIR))
+                dev.taskdesk.mobile.SettingsUndo.record(what) { care = s(back) }
+            }
+        }.onFailure { note = Note(false, it.message ?: tr("Did not work")) }
         busy = false
     }
 

@@ -11,7 +11,7 @@ import { useCodexSignIn } from './CodexSignIn.tsx';
 // provider opens the wizard (ProviderWizard.tsx), Claude among the others.
 import { I } from './icons.tsx';
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { record } from './undo.ts';
+import { record, samePick, undoable } from './undo.ts';
 import { ROUTE_MODE_INFO } from './modelpicker.ts';
 import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type SessionSource, type SwitchMode, type TeamAccount, type Use } from './api.ts';
 import { Skeleton } from './components/ui/skeleton.tsx';
@@ -608,8 +608,11 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
   const saveCap = (a: TeamAccount, cap: { fiveHour: number | null; sevenDay: number | null }) => {
     setCapFor(null);
-    api
-      .accountCap(a.id, cap)
+    // Like saveProviderCap: Z puts the cap before back.
+    const before = { fiveHour: a.cap?.fiveHour ?? null, sevenDay: a.cap?.sevenDay ?? null };
+    // The cap it has already: nothing to save, no step.
+    if (samePick(before, cap)) return;
+    undoable(tr('Changed the usage cap of {name}', { name: a.name }), () => api.accountCap(a.id, cap), () => api.accountCap(a.id, before).then(() => load()))
       .then((r) => {
         load();
         onSaved(r.cap ? tr('{name}: chats stop using it at {cap}', { name: a.name, cap: capText(r.cap) }) : tr('{name}: no usage cap', { name: a.name }));
@@ -622,8 +625,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setCapFor(null);
     const name = accountLabel(a);
     const before = { fiveHour: a.cap?.fiveHour ?? null, sevenDay: a.cap?.sevenDay ?? null };
-    record(tr('Changed the usage cap of {name}', { name }), () => api.providerCap(a.id, before).then(() => providersChanged()));
-    api.providerCap(a.id, cap).then((r) => {
+    if (samePick(before, cap)) return;
+    undoable(tr('Changed the usage cap of {name}', { name }), () => api.providerCap(a.id, cap), () => api.providerCap(a.id, before).then(() => providersChanged())).then((r) => {
       providersChanged();
       onSaved(r.cap ? tr('{name}: chats stop using it at {cap}', { name, cap: capText(r.cap) }) : tr('{name}: no usage cap', { name }));
     }, fail);

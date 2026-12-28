@@ -16,7 +16,7 @@ import { shellBlocks } from './phoneterminal.ts';
 import { isPlanTool } from '../web/plan.ts';
 import { THINK_PHONE_MAX } from './thinking.ts';
 import { isThinking, QUIET_TOOLS, toolArgs, toolItem } from '../web/toolitem.ts';
-import { DATA_DIR, eventsPage, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
+import { DATA_DIR, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
 import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, PHONE_RECENT_ARCHIVE, phoneTask, slimTask, withoutArchive } from './tasklist.ts';
 import { can, isAdmin } from './authz.ts';
@@ -31,7 +31,7 @@ import { isServer } from './mode.ts';
 import { RESTART_HEADER, restartHeader } from './serverupdate.ts';
 import { meshConfig } from './mesh.ts';
 import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
-import { failed, json, jsonCached, jsonListBy, jsonVersioned, listDelta, readBody, requestUrl } from './routes/router.ts';
+import { failed, json, jsonCached, jsonListBy, listDelta, readBody, requestUrl } from './routes/router.ts';
 import { isThisMachine } from '../kit/lib/localaddr.mjs';
 import { toWire } from './publictask.ts';
 import { closeStreamsFor, openStream, recheckStreams } from './mobilestream.ts';
@@ -57,12 +57,11 @@ import { approveSms, denySms, smsView } from './smscode.ts';
 import { approveOnPhone, forgetOnMac } from './itemsonmac.ts';
 import { computerPlatform, macGuardShown, macHasCap, macStatus, resolveMac } from './macchannel.ts';
 import { approveMacGrant, denyMacGrant, endMacGrant, macGrantsOf, pairBegin, pairMac, unpairMac, unpairQueued } from './macguard.ts';
-import { foldEventsForWire, itemOptsOf, withItems, type WithItemsOptions } from '../shared/items/chatitem.ts';
+import { withItems, type WithItemsOptions } from '../shared/items/chatitem.ts';
 import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
-import { foldedPage, foldSteps } from './foldedchat.ts';
 import { ITEM_PARAM, ITEM_SHAPE, itemOnlyEvents } from './phoneitems.ts';
-import { tailParam } from '../web/chattail.ts';
 import { clipDots } from '../shared/text/clip.ts';
+import { answerEvents } from './eventsroute.ts';
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: Ctx) => unknown;
 type ApiHandler = (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => unknown;
@@ -989,38 +988,20 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
           const task = getTask(parts[2]);
           // Same rule as the web's events route: the WhatsApp chat is its owner's alone (authz.ts `can`).
           if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such chat' });
-          const opts = itemOptsOf(task);
-          const fold = url.searchParams.get('fold');
-          const folded = url.searchParams.get('folded') === '1';
-          // `?limit=N`: the chat's end ({events, older, from, version}; store.ts eventsPage brings the open cards and
-          // every unfinished decision stack along), the whole chat only once the person scrolls to its top. A Bot's
-          // chat of 37k events was 20 MB for the phone to download and decode at every change, the server ~2.3 s.
-          const limit = tailParam(url.searchParams.get('limit'));
-          // `&before=<event id>` (with `limit`): the page before that event, as the person scrolls up. The phones once
-          // loaded the whole chat at the top of the page and kept loading it whole at every change (27 MB for a Bot).
-          const before = limit ? url.searchParams.get('before')?.replace(/^fold-/, '') || undefined : undefined;
+          // The web's handler (eventsroute.ts) in the phone's shape (slimEvents): `?limit=N` the chat's end
+          // ({events, older, from, version}; store.ts eventsPage brings the open cards and every unfinished decision
+          // stack along), `&before=<event id>` the page before that event as the person scrolls up, `&since=<version>`
+          // only what changed (the poll; an older server ignores it and answers the page). A Bot's chat of 37k events
+          // was 20 MB for the phone to download and decode at every change, its page ~0.2 MB gzipped at every change.
+          // gzipped with an ETag of the chat's version: an unchanged chat answers 304 before anything is built.
           // `&item=1`: the app reads the item, so each event goes once, as its item plus what the item does not carry
           // (phoneitems.ts); an app without it gets the older shape (the event's fields with the item next to them).
+          // Every build since iPhone 2579 / Android 574 sends it; the older shape goes with issue #8671.
+          // COMPAT-UNTIL 2027-07-05: phone builds before item=1 (iPhone below 2579, Android below 574)
           const item = url.searchParams.get(ITEM_PARAM) === ITEM_SHAPE;
-          const shape = item ? (l: ChatEvent[], o: WithItemsOptions) => slimEvents(l, o, true) : slimEvents;
-          const out = <E extends object>(list: E[]) => (item ? itemOnlyEvents(list) : list);
-          const stateTag = `${task.busy ? 1 : 0}.${task.status}`;
-          const tag = `mev.${eventsVersion(task.id)}.${task.owner ?? ''}.${stateTag}.${folded ? 'f' : ''}.${fold ?? ''}.${limit ?? ''}.${before ?? ''}.${item ? ITEM_SHAPE : ''}`;
-          // gzipped with an ETag of the chat's version: the open chat polls every 2.5 s and mostly gets a 304, which
-          // costs nothing (the body is built only when the chat changed).
-          if (fold) return void jsonVersioned(req, res, tag, () => out(foldSteps(task, fold, shape)));
-          if (limit) return void jsonVersioned(req, res, tag, () => {
-            if (folded) {
-              const page = foldedPage(task, { limit, before }, shape);
-              return { ...page, events: out(page.events as object[]) };
-            }
-            const page = eventsPage(task.id, { limit, before });
-            return { ...page, events: out(shape(page.events, opts)) };
-          });
-          return void jsonVersioned(req, res, tag, () => {
-            const slim = shape(getEvents(task.id), opts);
-            return out(folded ? foldEventsForWire(slim, opts) : slim);
-          });
+          if (!item) return void answerEvents(req, res, task, url.searchParams, { shape: slimEvents, tag: 'mev' });
+          const shape = (l: ChatEvent[], o: WithItemsOptions) => slimEvents(l, o, true);
+          return void answerEvents(req, res, task, url.searchParams, { shape, tag: `mev${ITEM_SHAPE}`, out: itemOnlyEvents });
         }
         // The push stream (mobilestream.ts): Server-Sent Events that say when the list or a chat changed, so the app
         // loads them then instead of polling; only about tasks this person may read.
