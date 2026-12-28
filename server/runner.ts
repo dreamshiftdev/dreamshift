@@ -1202,6 +1202,14 @@ function unqueue(taskId: string, evIds: Iterable<string>, fields: Record<string,
  *  session is open for its prompt, the own loop saved it in its session. Only from here its rows lose "Queued", a drain
  *  no longer keeps it for the next service (park, takeLeft) and a crash no longer hands it over again (Task.unsent,
  *  notRead). */
+/** Messages a turn took into its message before its engine has it (Send now at the start, a reused process's next
+ *  turn): they wait in Task.unsent through a crash, as the turn's own message does (engineGot clears it). */
+function holdUnsent(taskId: string, run: Run, msgs: Pushed[]) {
+  const ids = msgs.filter((p) => !p.note).flatMap((p) => p.evIds);
+  if (run.got || !ids.length) return;
+  updateTask(taskId, { unsent: [...new Set([...(getTask(taskId)?.unsent ?? []), ...ids])] });
+}
+
 function engineGot(taskId: string, run: Run, evIds: string[]) {
   run.got = true;
   unqueue(taskId, evIds);
@@ -2514,7 +2522,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   if (planTool && !command && !isChat(task) && !task.incognito) message = `[Dreamshift: ${stepListNote(task.id, planTool)}]\n\n${message}`;
   // Until its engine has it (engineGot), the turn's own message waits through a crash too (notRead).
   const unsent = (run.first?.keep ?? []).filter((p) => !p.note).flatMap((p) => p.evIds);
-  if (unsent.length) updateTask(task.id, { unsent });
+  if (unsent.length || getTask(task.id)?.unsent) updateTask(task.id, { unsent: unsent.length ? unsent : null });
+  // The waiting messages it took are in its message now: no Edit or Delete on them any more (Task.unsent keeps them).
+  if (taken.length) unqueue(task.id, taken.flatMap((p) => p.evIds));
 
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
@@ -2827,6 +2837,9 @@ async function prepareReuseTurn(latest: Task, run: Run, provider: Provider): Pro
   const queued = run.inbox.late.splice(0);
   const evIds = queued.flatMap((p) => p.evIds);
   for (const p of queued) markTaken(latest.id, p);
+  // A new turn of its own: until its engine has these, a Stop or drain keeps them and a crash hands them over.
+  run.got = false;
+  holdUnsent(latest.id, run, queued);
   let text = queued.map((p) => p.text).join('\n\n');
   run.first = { text, evIds, keep: queued };
   // What the turn before says about its own first message: not true of this one yet.
@@ -2886,7 +2899,8 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
     // Only this turn's own entry: a newer turn of the task (started while this one ended) keeps its own.
     if (running.get(task.id) === run) {
       running.delete(task.id);
-      if (getTask(task.id)?.unsent) updateTask(task.id, { unsent: null });
+      // Before the engine had it, Task.unsent keeps the message until settleTurn puts it in Task.unread (keepUnread).
+      if (run.got && getTask(task.id)?.unsent) updateTask(task.id, { unsent: null });
     }
     run.stopCount = stopCount.get(task.id) ?? 0;
     clearTimeout(run.idleTimer);
@@ -2967,7 +2981,9 @@ const unreadTurn = (outcome: TurnOutcome) => !outcome.aborted && !!outcome.error
 function keepUnread(taskId: string, msgs: Pushed[]) {
   const add = stillShown(taskId, msgs).map(({ text, evIds }) => ({ text, evIds }));
   for (const m of add) for (const id of m.evIds) patchEvent(taskId, id, { queued: true, sendingNow: false });
-  if (add.length) updateTask(taskId, { unread: [...(getTask(taskId)?.unread ?? []), ...add] });
+  const kept = new Set(msgs.flatMap((m) => m.evIds));
+  const unsent = (getTask(taskId)?.unsent ?? []).filter((id) => !kept.has(id));
+  if (add.length || unsent.length !== (getTask(taskId)?.unsent ?? []).length) updateTask(taskId, { ...(add.length ? { unread: [...(getTask(taskId)?.unread ?? []), ...add] } : {}), unsent: unsent.length ? unsent : null });
 }
 
 /** The turn's first message, by its parts, when no engine read it: it waits in Task.unread for the next turn of any
@@ -4000,9 +4016,9 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         if (!as) recordRawEvent('codex', e);
         // Let go (the service stops): nothing more is handled here, the next service goes on from `lines`.
         if (run.detaching) await new Promise<never>(() => {});
-        // Its first event: the CLI runs the turn with the message (an app-server that fails before goes to exec below,
-        // the message still waiting in Task.unsent).
-        if (!seen) engineGot(task.id, run, evIds);
+        // The engine has the message: exec at its first event, the app-server once `turn/start` took it (one that fails
+        // before goes to exec below, the message still waiting in Task.unsent). Not after a Stop: takeLeft kept it.
+        if (!run.got && !run.abort.signal.aborted && (!as || as.started)) engineGot(task.id, run, evIds);
         seen = true;
         lines++;
         if (as) {
@@ -5519,6 +5535,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
         if (!latest) return res;
         if (flavor === AGY && !run.parked) observeAntigravityTurn(task.owner, res?.usage?.totalTokens, task.id, activeModel);
         const next = await prepareReuseTurn(latest, run, provider);
+        // Its session is open: the prompt below gives it the next turn's message.
+        engineGot(task.id, run, next.evIds);
         currentMessage = next.text;
         // Clear old steerer before looping to the next prompt on the same session.
         if (steerer) {
@@ -7933,6 +7951,7 @@ function openingReplies(taskId: string, run: Run, message: string, evIds: string
   }
   if (!now.length) return { message, evIds };
   for (const p of now) markTaken(taskId, p);
+  holdUnsent(taskId, run, now);
   run.waited = [...(run.waited ?? []), ...now];
   const suffix = '\n\n' + now.map((p) => p.text).join('\n\n');
   evIds = [...evIds, ...now.flatMap((p) => p.evIds)];
@@ -8502,6 +8521,8 @@ export function recover() {
       if (failOverAllowed(t)) armFailover(t.id, macFailoverIn(macAwayFor(t.owner ?? null)));
     }
   for (const t of listTasks()) {
+    // Between turns no message is on its way to an engine: an old Task.unsent would hand a read one over again.
+    if (t.unsent && !t.busy && !waitingForRetry(t)) updateTask(t.id, { unsent: null });
     if (voiced.has(t.id) && !t.busy) continue;
     // Its crash retry waits for its time: the wake-up armed above goes on with it, as without the restart.
     if (retryWaits(t)) continue;
