@@ -11,10 +11,12 @@
 // Tokens stay in this process (a cached Google access token in ~/.cache/taskdesk/inbox-sync, mode 600); nothing logs them.
 import fs from 'node:fs'
 import path from 'node:path'
+import { decodeEntities, tidyText } from './mailtext.mjs'
 import { ORIGINAL_MESSAGE, outlookHeadAt, quoteHeadAt, sentFromAt } from './quotehead.mjs'
 import { getSecret } from './secrets.mjs'
 import { emailOf, googleAccount, tokenFile } from './signin.mjs'
 import { CACHE_DIR, CONFIG_DIR, fill, readJson, writeJson } from './util.mjs'
+import { clip as cutText } from './clip.mjs'
 
 const CACHE = path.join(CACHE_DIR, 'inbox-sync')
 const DAY = 86_400_000
@@ -22,6 +24,8 @@ export const FIRST_DAYS = 3
 export const MAX_THREADS = 25
 /** A Slack DM reads the sub-thread replies of at most this many of its newest messages. */
 export const DM_THREADS = 3
+/** The sync keeps a thread's first message and its newest replies, this many in all. */
+const SYNC_THREAD_MAX = 50
 const OVERLAP_S = 300
 const MAX_TEXT = 6000
 
@@ -49,14 +53,6 @@ async function getJson(fetcher, url, token, init = {}) {
 
 /** Plain text for the Inbox: entities decoded, at most MAX_TEXT characters. */
 const clip = s => cutText(String(s ?? '').replace(/\r/g, '').trim(), MAX_TEXT)
-
-/** `s` cut to `n` UTF-16 units, never between the two halves of an emoji: the half is invalid UTF-8 and the mail shows
- *  a broken character (web/imagerefs.ts `clip` is the same rule on the app's side). */
-const cutText = (s, n) => {
-  if (s.length <= n) return s
-  const c = s.charCodeAt(n - 1)
-  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
-}
 
 // ---- Gmail ----
 
@@ -147,43 +143,8 @@ export function parseAddress(v) {
   return { name: s, email: s.toLowerCase() }
 }
 
-// The names of U+00A0 to U+00FF (HTML's Latin-1 set) in their order: the letters of Spanish, Portuguese, French, …
-const LATIN1 = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'
-// The rest of HTML 4's names (arrows, spaces, maths signs, Greek, Š and Ÿ), and the check mark receipts use.
-const SYMBOLS =
-  'Scaron Š scaron š Yuml Ÿ fnof ƒ circ ˆ tilde ˜ Alpha Α Beta Β Gamma Γ Delta Δ Epsilon Ε Zeta Ζ Eta Η Theta Θ Iota Ι Kappa Κ Lambda Λ Mu Μ Nu Ν Xi Ξ Omicron Ο Pi Π Rho Ρ Sigma Σ Tau Τ Upsilon Υ Phi Φ Chi Χ Psi Ψ Omega Ω alpha α beta β gamma γ delta δ epsilon ε zeta ζ eta η theta θ iota ι kappa κ lambda λ mu μ nu ν xi ξ omicron ο pi π rho ρ sigmaf ς sigma σ tau τ upsilon υ phi φ chi χ psi ψ omega ω thetasym ϑ upsih ϒ piv ϖ dagger † Dagger ‡ permil ‰ prime ′ Prime ″ lsaquo ‹ rsaquo › oline ‾ frasl ⁄ image ℑ weierp ℘ real ℜ alefsym ℵ larr ← uarr ↑ rarr → darr ↓ harr ↔ crarr ↵ lArr ⇐ uArr ⇑ rArr ⇒ dArr ⇓ hArr ⇔ forall ∀ part ∂ exist ∃ empty ∅ nabla ∇ isin ∈ notin ∉ ni ∋ prod ∏ sum ∑ minus − lowast ∗ radic √ prop ∝ infin ∞ ang ∠ and ∧ or ∨ cap ∩ cup ∪ int ∫ there4 ∴ sim ∼ cong ≅ asymp ≈ ne ≠ equiv ≡ le ≤ ge ≥ sub ⊂ sup ⊃ nsub ⊄ sube ⊆ supe ⊇ oplus ⊕ otimes ⊗ perp ⊥ sdot ⋅ lceil ⌈ rceil ⌉ lfloor ⌊ rfloor ⌋ lang ⟨ rang ⟩ loz ◊ spades ♠ clubs ♣ hearts ♥ diams ♦ check ✓'
-const NAMED = {
-  ...Object.fromEntries(LATIN1.split(' ').map((n, i) => [n, String.fromCharCode(0xa0 + i)])),
-  ...Object.fromEntries([...SYMBOLS.matchAll(/(\w+) (\S)/g)].map(m => [m[1], m[2]])),
-  nbsp: ' ', ensp: ' ', emsp: ' ', thinsp: ' ', lrm: '\u200e', rlm: '\u200f', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '\u200c', zwj: '\u200d', shy: '', ndash: '–', mdash: '—', hellip: '…', bdquo: '„', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', sbquo: '‚', euro: '€', trade: '™', bull: '•', OElig: 'Œ', oelig: 'œ',
-}
-/** Character references (named, decimal, hex) to their characters; an unknown name stays as it is. Names are
- * case-sensitive (&Eacute; is É, &eacute; is é); only an all-caps name (&AMP;, &LT;) reads as its lowercase one. */
-export function decodeEntities(t) {
-  return String(t).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+\d*);/gi, (m, e) => {
-    if (e[0] === '#') {
-      const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))
-      return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m
-    }
-    const lower = e.toLowerCase()
-    return Object.hasOwn(NAMED, e) ? NAMED[e] : e === e.toUpperCase() && Object.hasOwn(NAMED, lower) ? NAMED[lower] : m
-  })
-}
-
-/** Mail text as a person reads it: no invisible filler (preheader padding), no runs of blank lines,
- * no indentation left from the HTML layout. A ZWNJ/ZWJ between two real characters is part of the text
- * (emoji sequences, Persian words); between spaces, filler or the edges it is only padding, so it goes. */
-export function tidyText(t) {
-  const real = c => c !== undefined && !/\s/.test(c) && !/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/.test(c)
-  return String(t)
-    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, (m, off, s) => ((m === '\u200c' || m === '\u200d') && real(s[off - 1]) && real(s[off + 1]) ? m : ''))
-    .replace(/[\u00a0\t ]+/g, ' ')
-    .split(/\r?\n/)
-    .map(l => l.trim())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-}
+// Mail text (character references, tidy lines): kit/lib/mailtext.mjs, shared with the app (web/inbox-rules.ts).
+export { decodeEntities, tidyText }
 
 // Mail text comes from anyone who can write to the person, and on this computer it is read inside the service: every
 // step here takes time in step with the mail's size. A regex like <x[\s\S]*?<\/x> searches the whole rest of the text
@@ -755,6 +716,24 @@ export async function slackCall(fetcher, token, method, params = {}) {
   return j
 }
 
+/** Slack hands a thread over oldest first: at most this many pages of 200 are read to get to the newest replies. */
+const THREAD_PAGES = 20
+
+/** A Slack thread's messages, oldest first: its first message and the newest replies, `max` in all. Every page Slack
+ *  sends can start with the first message again. The view and the sync read every thread through this. */
+export async function threadReplies(fetcher, token, channel, ts, max) {
+  const out = []
+  let cursor
+  let pages = 0
+  do {
+    const r = await slackCall(fetcher, token, 'conversations.replies', { channel, ts, limit: 200, cursor })
+    for (const m of r.messages ?? []) if (m.ts !== ts || !out.length) out.push(m)
+    if (out.length > max) out.splice(1, out.length - max)
+    cursor = r.response_metadata?.next_cursor || undefined
+  } while (cursor && ++pages < THREAD_PAGES)
+  return out
+}
+
 const SLACK_MENTION = /<@([A-Z0-9]+)(\|[^<>]*)?>/g
 
 /** Slack's markup as plain text: mentions, user groups and channels by name, dates by their fallback text, links as "label (url)", email links as the address, entities decoded. */
@@ -900,15 +879,12 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
  *  sub-thread replies of its newest messages (Slack's history leaves them out), so an answer given in a thread shows
  *  under its message and the DM counts as answered. */
 async function slackMessages(fetcher, token, cv) {
-  const r = cv.thread
-    ? await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: cv.thread, limit: 50 })
-    : await slackCall(fetcher, token, 'conversations.history', { channel: cv.channel.id, limit: 20 })
-  const msgs = (r.messages ?? []).filter(m => m.ts && (m.text || m.files || m.attachments?.length))
-  if (!cv.thread)
-    for (const root of msgs.filter(m => Number(m.reply_count) > 0).sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, DM_THREADS)) {
-      const rr = await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: root.ts, limit: 50 })
-      for (const m of rr.messages ?? []) if (m.ts && m.ts !== root.ts && (m.text || m.files || m.attachments?.length) && !msgs.some(x => x.ts === m.ts)) msgs.push(m)
-    }
+  const shown = m => m.ts && (m.text || m.files || m.attachments?.length)
+  if (cv.thread) return (await threadReplies(fetcher, token, cv.channel.id, cv.thread, SYNC_THREAD_MAX)).filter(shown)
+  const r = await slackCall(fetcher, token, 'conversations.history', { channel: cv.channel.id, limit: 20 })
+  const msgs = (r.messages ?? []).filter(shown)
+  for (const root of msgs.filter(m => Number(m.reply_count) > 0).sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, DM_THREADS))
+    for (const m of await threadReplies(fetcher, token, cv.channel.id, root.ts, SYNC_THREAD_MAX)) if (m.ts && m.ts !== root.ts && shown(m) && !msgs.some(x => x.ts === m.ts)) msgs.push(m)
   return msgs
 }
 

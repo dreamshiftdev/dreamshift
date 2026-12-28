@@ -39,7 +39,8 @@ import { channelStates } from './channels.ts';
 import { vaultsOf } from '../sitelogins.ts';
 import { accountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
-import { NAME_RULE, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
+import { getSettings, saveSettings, userName } from '../settings.ts';
+import { saveOwnName } from './settings.ts';
 import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured, forgetGhToken } from '../accounts.ts';
@@ -198,7 +199,7 @@ const setupStarts = new Map<string, Promise<unknown>>();
 
 /** Starts the "Set up Dreamshift" task with the open, not skipped items (or only `want`); the open one while it works.
  *  One start at a time per person: a second click waits for the first and gets its task. */
-function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task } | { error: string }> {
+function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task; reused?: true } | { error: string }> {
   const key = ctx.person ?? '';
   const start = (setupStarts.get(key) ?? Promise.resolve()).then(() => startSetupNow(ctx, want));
   const over = start.catch(() => {}).then(() => {
@@ -208,9 +209,10 @@ function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task 
   return start;
 }
 
-async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: Task } | { error: string }> {
+async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: Task; reused?: true } | { error: string }> {
   const open = setupTaskOf(ctx.person);
-  if (open && open.status === 'working') return { task: open };
+  // `reused`: no new chat, so Undo in the app has nothing to take back (web/undoapi.ts setupAgent).
+  if (open && open.status === 'working') return { task: open, reused: true };
   const items = itemsFor(platform);
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   const left = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
@@ -229,7 +231,7 @@ async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: T
   // The brief lists the most used services once: wait briefly for their popularity (never by stars alone).
   if (todo.some((i) => i.id === 'connectors')) await picksReady(8_000);
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want, language: getSettings(ctx.person ?? null).language }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want, language: getSettings(ctx.person ?? null).language, shared: isMultiplayer() }),
     cwd: homeOf(ctx), provider, model, place: 'mac',
     title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Dreamshift',
     ...origin(ctx),
@@ -255,7 +257,7 @@ export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string
   const name = ctxPerson(ctx)?.name ?? userName();
   if (todo.some((i) => i.id === 'connectors')) await picksReady(8_000);
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name, language: getSettings(ctx.person ?? null).language }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, language: getSettings(ctx.person ?? null).language, shared: isMultiplayer() }),
     cwd: homeOf(ctx), provider: use.provider, model, place: 'mac',
     title: o.title,
     ...origin(ctx),
@@ -304,14 +306,10 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (action !== 'done' || value === undefined) return value;
       const name = typeof value === 'string' ? clip(value.trim(), 40) : '';
       if (!name) throw new Refused('value: the first name, a non-empty string.', 400);
-      // On a shared server a name is how people see each other: only the person gives their own, never an agent (it may
-      // mark the step done without a value). A single computer has one person: an outside agent may set it there.
-      if (isMultiplayer() && (byAgent(ctx))) throw new Refused('Only the person gives their name: mark the step done without a value, or ask them.', 403);
-      // As POST /api/settings: each person's own name (on a shared server in people.json), shown at once everywhere.
-      if (isMultiplayer() ? !!ctxPerson(ctx) : isAdmin(ctx)) {
-        if (!setOwnName(name, ctx.person)) throw new Refused(NAME_RULE, 400);
-        broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
-      }
+      // The same rule and save as POST /api/settings {name} (saveOwnName): on a shared server only the person, never an
+      // agent (it marks the step done without a value instead); on a computer of one person its agent too.
+      const r = saveOwnName(name, ctx);
+      if (r.status !== 200) throw new Refused((r.body as { error: string }).error, r.status);
       return name;
     }
     case 'use': {
@@ -541,7 +539,7 @@ export function register(router: Router) {
       if (parts.length === 3 && parts[2] === 'agent' && method === 'POST') {
         const body = await readBody(req);
         const r = await startSetupAgent(ctx, Array.isArray(body.ids) ? body.ids.map(String) : null);
-        return 'error' in r ? json(res, 400, { error: r.error }) : json(res, 200, r.task);
+        return 'error' in r ? json(res, 400, { error: r.error }) : json(res, 200, r.reused ? { ...r.task, reused: true } : r.task);
       }
       if (parts.length === 3 && method === 'POST') {
         const id = parts[2];

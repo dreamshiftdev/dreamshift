@@ -88,7 +88,7 @@ import kotlinx.coroutines.withContext
 // (server/issueimport.ts). ios/Dreamshift/TodoSettings.swift is the iPhone's.
 
 /** The colours a group can take (web/todos.ts GROUP_COLORS). */
-private val GROUP_COLORS = listOf("#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d")
+private val GROUP_COLORS = IssueRules.GROUP_COLORS
 
 private fun colorOf(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Gray)
 
@@ -579,7 +579,7 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
                 runCatching {
                     val size = ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
                     if (size > 8L * 1024 * 1024) null
-                    else ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= 8 * 1024 * 1024 }?.let(CsvText::decode) // Excel on Windows saves Windows-1252
+                    else ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= 8 * 1024 * 1024 }?.let { CsvText.decode(it) } // Excel on Windows saves Windows-1252 (or its region's code page)
                 }.getOrNull()
             }
             if (text == null) { onNote(Note(false, tr("The file is larger than 8 MB."))); return@launch }
@@ -623,8 +623,8 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
         }
     }
     Go(
-        if (busy) tr("Importing…") else plural("Import {n} to-do", "Import {n} to-dos", pv.open),
-        pv.open > 0 && !busy && !offline,
+        if (busy) tr("Importing…") else if (pv.open == 0 && pv.updates > 0) tr("Import") else plural("Import {n} to-do", "Import {n} to-dos", pv.open),
+        (pv.open > 0 || pv.updates > 0) && !busy && !offline,
     ) {
         busy = true
         scope.launch {

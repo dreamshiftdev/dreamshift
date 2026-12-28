@@ -7,7 +7,8 @@ import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
 import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { splitForRestore } from "./restore.ts";
-import { clip, dropRef, goneRefs, keepMessage, refParts, splitAttachments, stripRefs } from "./imagerefs.ts";
+import { dropRef, goneRefs, keepMessage, messageBody, refParts, splitAttachments, stripRefs } from "./imagerefs.ts";
+import { clipDots } from "../shared/text/clip.ts";
 import { DictationState, HoldBar, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
@@ -81,8 +82,8 @@ import { QUICK_EMOJI, reactionChips, toggleReaction, type Reaction } from "./rea
 import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from "./i18n.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
-import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
-import { cardTarget, clearCardTarget, registerDraft, useCardTarget } from "./cardtarget.ts";
+import { commandText, isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
+import { cardTarget, clearCardTarget, holdsMessage, registerDraft, useCardTarget } from "./cardtarget.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, isQuotable, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
@@ -102,6 +103,7 @@ import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
 import { QuestionThread } from "./CardQA.tsx";
 import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
+import { escUsed } from "./typing.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -1464,10 +1466,9 @@ export const canRewind = (task: Task, e: ChatEvent): e is UserEv =>
   (!!e.uuid || (!!task.provider && task.provider !== "claude") || (!!e.codexPosition?.turnId && e.codexPosition.threadId === task.sessionId));
 
 /** The text of a person's message without the attachment list or the picked elements. */
-const bodyOf = (text: string) => splitPicks(splitAttachments(text).body).body;
 const short = (text: string, n = 70) => {
-  const one = (bodyOf(text) || text).replace(/\s+/g, " ").trim();
-  return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+  const one = (messageBody(text) || text).replace(/\s+/g, " ").trim();
+  return clipDots(one, n);
 };
 
 const CHOICES = [
@@ -1536,7 +1537,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     e.stopPropagation();
     if (e.key === "Escape") {
-      e.preventDefault();
+      escUsed(e);
       if (picked && !start) setPicked(null);
       else onClose();
       return;
@@ -2586,8 +2587,9 @@ export const Chat = memo(function Chat(props: {
     const take = takeWorking(task.id);
     if (take) return sendDictated(take);
     if (!canSend) return;
-    // A card's target (cardtarget.ts): the text goes to the card, not as a message. A refusal keeps it in the box.
-    if (target && draft.trim()) {
+    // A card's target (cardtarget.ts): the text goes to the card, not as a message. A refusal keeps it in the box. The
+    // person's own message that waited in the box before a form came in is no field's value: it goes as a message.
+    if (target && draft.trim() && !holdsMessage(task.id)) {
       const text = draft.trim();
       setDraft("");
       // A card may point the box somewhere new while it takes the text (a form moves on to its next field): keep that one.
@@ -2605,7 +2607,8 @@ export const Chat = memo(function Chat(props: {
     // A command for the agent's Claude Code runs only between turns and answers no card.
     const command = isAgentCommand(draft.trim(), task.commands);
     if (command && task.busy) return flashNote(tr("The agent is working: send the command when it is done"));
-    const typed = withQuote(draft.trim(), quote);
+    // A command typed with a Chinese or Japanese keyboard ("／ｃｏｍｐａｃｔ") goes with its name in ASCII, as Claude Code reads it.
+    const typed = withQuote(command ? commandText(draft.trim()) : draft.trim(), quote);
     // Sending keeps the reply box open and focused, so the next message can follow at once; esc leaves it. A reply that
     // decides a waiting task closes it instead (App's `decided`), so → (Next task) and the other keys work at once.
     keepComposing();
@@ -2971,7 +2974,7 @@ export const Chat = memo(function Chat(props: {
             <IconButton size="sm" className="msg-act" onClick={() => stable.editQueued(ev)} tip={tr("Edit: back into the reply box, out of the queue")} label={tr("Edit")}>
               <I.pencil />
             </IconButton>
-            {splitQuote(bodyOf(ev.text)).body.trim() && <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />}
+            {splitQuote(messageBody(ev.text)).body.trim() && <CopyBtn text={splitQuote(messageBody(ev.text)).body.trim()} />}
             <IconButton size="sm" className="msg-act" onClick={() => stable.cancelQueued(ev.id)} tip={tr("Delete: take this message back before the agent reads it")} label={tr("Delete")}>
               <I.close />
             </IconButton>
@@ -3049,7 +3052,7 @@ export const Chat = memo(function Chat(props: {
               <I.reply />
             </IconButton>
           )}
-          {splitQuote(bodyOf(ev.text)).body.trim() && <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />}
+          {splitQuote(messageBody(ev.text)).body.trim() && <CopyBtn text={splitQuote(messageBody(ev.text)).body.trim()} />}
           {live && canRewind(task, ev) && (
             <IconButton size="sm" className="msg-act" onClick={() => setRewindAt(ev.id)} tip={tr("Rewind to before this message (⇧R)")} label={tr("Rewind")}>
               <I.rewind />
@@ -3228,7 +3231,7 @@ export const Chat = memo(function Chat(props: {
                   actions.rename(task, e.currentTarget.value);
                   setRenaming(false);
                 }
-                if (e.key === "Escape") setRenaming(false);
+                if (e.key === "Escape") (escUsed(e), setRenaming(false));
               }}
             />
           ) : (
@@ -3567,7 +3570,12 @@ export const Chat = memo(function Chat(props: {
               setDraft(e.target.value);
               // "@" at the start of a word opens the folder picker (folderrefs.ts).
               const ne = e.nativeEvent as InputEvent;
-              const at = ne.inputType === "insertText" && ne.data === "@" ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+              const at = ne.inputType === "insertText" ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+              if (at >= 0) setFolderPick({ from: at, to: at + 1 });
+            }}
+            onCompositionEnd={(e) => {
+              // An "＠" a Chinese or Japanese keyboard just committed (textin.ts).
+              const at = atTrigger(e.currentTarget.value, e.currentTarget.selectionStart);
               if (at >= 0) setFolderPick({ from: at, to: at + 1 });
             }}
             onKeyDown={(e) => {
@@ -3580,8 +3588,7 @@ export const Chat = memo(function Chat(props: {
               if (slashItems && !e.altKey && !e.metaKey && !e.ctrlKey) {
                 const n = slashItems.length;
                 if (e.key === "Escape") {
-                  e.preventDefault();
-                  e.stopPropagation();
+                  escUsed(e);
                   setSlashOff(draft);
                   return;
                 }
@@ -3796,8 +3803,7 @@ export function stepText(s: { description?: string; kind: string; reply?: string
   if (s.description?.trim()) return s.description.trim();
   const text = (s.kind === 'new' ? s.prompt : s.reply)?.trim() ?? '';
   if (!text || text === s.label) return '';
-  // clip, not slice: the line under a step never ends in half an emoji.
-  return text.length > 220 ? `${clip(text, 217).trimEnd()}…` : text;
+  return clipDots(text, 220);
 }
 
 /** The agent's streamed text while it writes: the only part of the app that draws on each delta (streamstore.ts). It

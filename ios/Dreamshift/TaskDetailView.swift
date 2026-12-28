@@ -1723,7 +1723,7 @@ struct TaskChat: View {
         if let a = focusedAsk { return a.question ?? tr("Needs you") }
         if let st = d.dockStack { return tr("Decisions") + " · " + (st.title ?? "") + " · " + tr("{n} wait", ["n": Stacks.counts(st.cards ?? []).waiting]) }
         if let p = dockProposal { return tr("Dreamshift suggests") + " · " + (p.question ?? "") }
-        if let d = dockDone { return tr("Done") + " · " + (d.summary ?? "").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
+        if let d = dockDone { return tr("Done") + " · " + CardFold.firstLine(d.summary ?? "") }
         return tr("Needs you")
     }
 
@@ -1759,14 +1759,15 @@ struct TaskChat: View {
                         answer: { text in if send(text, askId: a.id, note: nil) { decided(tr("Sent")) } },
                         skip: { note in if send("(skipped)", askId: a.id, note: note) { decided(tr("Sent")) } },
                         target: model.cardTarget?.card,
-                        setTarget: { t in withAnimation(.snappy) { model.cardTarget = t }; focused = true },
+                        setTarget: { t in withAnimation(.snappy) { model.cardTarget = t.carried(from: model.cardTarget, box: draft) }; focused = true },
                         clearTarget: { card in
                             guard card == nil || model.cardTarget?.card == card else { return }
                             withAnimation(.snappy) { model.cardTarget = nil }
                         },
                         draft: { draft },
                         targetField: model.cardTarget?.field,
-                        pointTarget: { t in withAnimation(.snappy) { model.cardTarget = t } },
+                        fieldText: { model.cardTarget?.fieldText(draft) },
+                        pointTarget: { t in withAnimation(.snappy) { model.cardTarget = t.carried(from: model.cardTarget, box: draft) } },
                         setDraft: { text in draft = text },
                         pickText: { text, note in HardwareKeyboard.shared.tapped("option"); if send(text, askId: a.id, note: note) { decided(tr("Sent")) } },
                         typing: focused, api: store.api, micShown: store.me?.micShown != false)
@@ -1875,8 +1876,8 @@ struct TaskChat: View {
         if let t = model.cardTarget, t.card == card {
             let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             if let f = t.field, all.indices.contains(f) {
-                if !text.isEmpty { all[f] = text; CardDrafts.save(a.id, "fields", all) }
-                draft = ""
+                // The person's own message that waited in the box before the form came in stays there.
+                if let v = t.fieldText(draft) { all[f] = v; CardDrafts.save(a.id, "fields", all); draft = "" }
             } else if !text.isEmpty {
                 note = text
             }
@@ -2893,7 +2894,8 @@ struct TaskChat: View {
         }
         // A card's target (CardTarget): the text goes to the card, not as a message. A refusal puts it back in the box;
         // `.message` (a done card with no step ticked) sends it below as a plain message (web Chat.tsx send()).
-        if let target = model.cardTarget {
+        // The person's own message that waited in the box before a form came in is no field's value: it goes as a message.
+        if let target = model.cardTarget, !target.holdsMessage(draft) {
             let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty {
                 let box = draft
@@ -3943,7 +3945,7 @@ extension View {
         init(_ t: String = "", rev: Int = 0) {
             empty = t.isEmpty
             blank = t.allSatisfy(\.isWhitespace)
-            command = t.hasPrefix("/") ? (t.contains(where: \.isWhitespace) ? "" : t) : nil
+            command = TextIn.slashDraft(t) != nil ? (t.contains(where: \.isWhitespace) ? "" : t) : nil
             self.rev = rev
         }
     }
@@ -4370,7 +4372,7 @@ private extension TaskChat {
         }
     }
 
-    var slash: Bool { editable && quote == nil && files.isEmpty && draft.hasPrefix("/") }
+    var slash: Bool { editable && quote == nil && files.isEmpty && TextIn.slashDraft(draft) != nil }
 
     func loadCommands() async -> [ChatHistory.Command]? {
         if let commands { return commands }
@@ -4385,7 +4387,7 @@ private extension TaskChat {
     func runCommandAction(_ name: String, _ body: [String: Any] = [:]) async {
         let previous = draft
         if await store.run(taskId, name, body: body) {
-            if previous.hasPrefix("/"), draft == previous { draft = "" }
+            if TextIn.slashDraft(previous) != nil, draft == previous { draft = "" }
             await load()
         }
     }
@@ -4439,7 +4441,7 @@ private struct HistorySearch: View {
     @State private var query = ""
     var body: some View {
         NavigationStack {
-            let found = SearchMatch.filter(tasks, query) { [$0.rowTitle, $0.cwd] }
+            let found = SearchMatch.terms(query).isEmpty ? tasks : tasks.filter { SearchMatch.chatHit([$0.rowTitle, $0.cwd], prs: $0.prs, query) }
             List {
                 ForEach(found) { task in
                     Button { dismiss(); open(task.id) } label: { Text(task.rowTitle, highlighting: query) }
@@ -4510,6 +4512,7 @@ private struct LinearIssuesSheet: View {
 
 extension String {
     private static let codeSpanRe = try! NSRegularExpression(pattern: #"`[^`\n]*`"#)
+    private static let heldRe = try! NSRegularExpression(pattern: #"\x{0}(\d+)\x{0}"#)
 
     /// One line without its heading or quote marks at the start and without Markdown marks (`noMarks`), trimmed: what a
     /// folded card's title (`CardFold.firstLine`) and its one-line question (`FoldedCard.plainLine`) are made of.
@@ -4517,26 +4520,43 @@ extension String {
         replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`, the cases of
-    /// web/headline.cases.json): an underscore inside a name (`parse_date`) stays, and inline code keeps every sign it
-    /// holds, only its backticks go (`__init__.py`, `**kwargs`).
+    /// Without `*`/`_` emphasis, a list's mark (`*`, `-`, `+`), lone backticks, and a link as its text (web/headline.ts `noMarks`, the
+    /// cases of web/headline.cases.json): an underscore inside a name (`parse_date`) and a `*` without its pair
+    /// (`*.tmp`) stay, and inline code keeps every sign it holds, only its backticks go (`__init__.py`, `**kwargs`).
     var noMarks: String {
-        func strip(_ s: String) -> String {
-            s.replacingOccurrences(of: #"(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])"#, with: "$1$3", options: .regularExpression)
-                .replacingOccurrences(of: #"[*`]"#, with: "", options: .regularExpression)
+        func unpair(_ s: String, _ re: String) -> String {
+            let t = s.replacingOccurrences(of: re, with: "$1$3", options: .regularExpression)
+            return t == s ? s : unpair(t, re)
         }
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
-        let text = replacingOccurrences(of: #"(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)"#, with: "$1$2", options: .regularExpression)
+        let text = replacingOccurrences(of: #"(?m)^[ \t]*[*+-][ \t]+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)"#, with: "$1$2", options: .regularExpression)
+        // Code spans stand in as \0<n>\0 while the pairs go, so a pair around code ("**`npm test`**") goes too.
         let ns = text as NSString
-        var out = ""
+        var code: [String] = []
+        var held = ""
         var at = 0
         for m in Self.codeSpanRe.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            out += strip(ns.substring(with: NSRange(location: at, length: m.range.location - at)))
-            out += ns.substring(with: NSRange(location: m.range.location + 1, length: m.range.length - 2))
+            held += ns.substring(with: NSRange(location: at, length: m.range.location - at))
+            held += "\u{0}\(code.count)\u{0}"
+            code.append(ns.substring(with: NSRange(location: m.range.location + 1, length: m.range.length - 2)))
             at = m.range.location + m.range.length
         }
-        out += strip(ns.substring(from: at))
-        return out
+        held += ns.substring(from: at)
+        var plain = unpair(held, #"(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])"#)
+        // `*`/`**`/`***` pairs, inside a word too, longest first (web/headline.ts STARS).
+        for n in [3, 2, 1] { plain = unpair(plain, #"(^|[^*])(\*{"# + "\(n)" + #"})(?=[^\s*])(.+?)(?<=[^\s*])\*{"# + "\(n)" + "}") }
+        plain = plain.replacingOccurrences(of: "`", with: "")
+        let p = plain as NSString
+        var out = ""
+        at = 0
+        for m in Self.heldRe.matches(in: plain, range: NSRange(location: 0, length: p.length)) {
+            out += p.substring(with: NSRange(location: at, length: m.range.location - at))
+            let i = Int(p.substring(with: m.range(at: 1))) ?? -1
+            out += code.indices.contains(i) ? code[i] : p.substring(with: m.range)
+            at = m.range.location + m.range.length
+        }
+        return out + p.substring(from: at)
     }
 }
 

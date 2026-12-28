@@ -3,26 +3,27 @@ import { goalRun } from './botgoal.ts';
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
 import { resumeStackFlushes, setStackNames, setStackSender, stackWaitsIn } from './stackflow.ts';
 import { parseDecision, type Decision } from './decision.ts';
-import { SESSION_FILE_CAP, capOutput, endProcess } from './capout.ts';
+import { SESSION_FILE_CAP, capOutput, endProcess, runCapped } from './capout.ts';
 import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, cleanTitle, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { closeOpenBugOffers, notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
 import { isRetroJob, nightSignals, nightWork, nightlyOffHere, retroKit } from './retro.ts';
 import { openModel } from './openmodels.ts';
-import { activity, type By as ActBy } from './activity.ts';
+import { activity, backToBotsRow, type By as ActBy } from './activity.ts';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
+import { tokenId } from './claudelogin.ts';
 import { fileURLToPath } from 'node:url';
 import { can, capsOf, foreignSession, unsupported, type Engine } from './engines.ts';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { loadLedgerRows, loadRows, observeAntigravityTurn, observeUsage, recordCodexUsage, type UsageKind } from './usagelog.ts';
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
-import { aiLimitText, backToBots, botChatNote, botTitle, botNote, budgetLine, familyOf, monthStart, paidSpentOf, spentOf, standingBot, statsOf, subscriptionPctOf, weekStart } from './bots.ts';
+import { aiLimitText, backToBots, botChatNote, botOf, botTitle, botNote, budgetLine, familyOf, monthStart, paidSpentOf, spentOf, standingBot, statsOf, subscriptionPctOf, weekStart } from './bots.ts';
 import { nonBotScheduleNote } from './straycron.ts';
 import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, STEP_LIST_NOTE, stepListReminder, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
@@ -30,11 +31,13 @@ import { isThinking, toolItem } from '../web/toolitem.ts';
 import { engineStatus, exitCodeOf } from '../shared/items/chatitem.ts';
 import { jobNameFromPrompt } from '../shared/items/originsummary.ts';
 import { isOwnFlagNotice } from '../shared/items/hiddenrows.ts';
+import { NOTE_LINES, noteLine } from '../shared/items/noteitem.ts';
 import type { ItemStatus, Origin } from '../shared/contracts/chatitem.gen.ts';
 import { runningThought, thinkingEvent } from './thinking.ts';
-import { codexOneShotText } from './codexjudge.ts';
+import { codexOneShotText } from './codexoneshot.ts';
 import { AppServerMapper, AppServerUnavailable, appServerThread, codexTransport, serverRequestAnswer, type CodexTurnEvent } from './codexturn.ts';
 import { stepSubOf } from '../web/stepsub.ts';
+import { stripAnsi } from '../web/ansi.ts';
 import { codexChangeStats, diffStats, toolStats } from './editstats.ts';
 export { toolStats };
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
@@ -46,8 +49,7 @@ import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
 import { afterRun, doneBackToWorkflows, FAIL_PAUSE, gateDecision, gateFailure, gateResult, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
-import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
-import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
+import { commandText, isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { movesOn } from '../web/dock.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { isPagedAnswer } from '../web/multiask.ts';
@@ -78,7 +80,7 @@ import { changeStatsScript, parseRestore, parseSnapshot, restoreScript, snapshot
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import type { CardQRef } from './store.ts';
 import { fillFromChat } from './cardqaflow.ts';
-import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
+import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
 import { checkWatches, COMMAND_TIMEOUT_MS, seenConnectors, WATCH_POLL_MS, type ConnectorSeen, type WatchDeps } from './cardwatch.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, restoreMcpToken } from './authz.ts';
 import { openMcpForward } from './mcpforward.ts';
@@ -113,7 +115,7 @@ import { levelHooks, loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
 import { kitDir } from './kitcmd.ts';
 import { cachedClaudeSubPct, limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
-import { MAC, MIRROR, sendUploads, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshGate, sshRun, syncMemory, syncMirror } from './places.ts';
+import { MAC, MIRROR, sendUploads, sendUploadsTo, uploadsUnder, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshGate, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
@@ -156,8 +158,7 @@ import {
   hasOpenCard,
   updateTask,
 } from './store.ts';
-import { uploadMayGo } from './routes/media.ts';
-import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
+import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
 import { Wakeups, limitWaitUntil, stateFile, triesOf, withTries, withWake, withoutWakes, type Due, type Ladder, type Wake, type WakeReason } from './wakeups.ts';
@@ -1392,6 +1393,8 @@ type Run = {
   lostTimer?: NodeJS.Timeout;
   /** Server mode: the Claude account this session runs on (its usage limits count for that account). */
   account?: string | null;
+  /** Which token of that account it runs with (a hash, `tokenId`): a refusal of an older token renews nothing. */
+  tokenId?: string | null;
   /** Multiplayer: the systemd unit the session runs in (stop goes through the run-as wrapper). */
   unit?: string;
   /** Multiplayer: why the run-as wrapper refused to start the session (its "taskdesk-as: …" line), and when its
@@ -1719,8 +1722,9 @@ export function sessionOn(p: Provider, model: string, owner: Pick<Person, 'id'> 
   return owner ? ownerSession(p, model, owner.id) : null;
 }
 
-/** A turn whose task names a provider that no longer exists (removed in Settings): matched in settleTurn (#1369). */
-export const REMOVED_PROVIDER = /The provider "[^"]*" of this (?:task|chat) was removed\./;
+/** A turn that ended on providerOf's error: its task names a provider that no longer exists (removed in Settings).
+ *  The line of the note table (NOTE_LINES), so the chat's banner check and this one read the same sentence. */
+export const removedProvider = (error: string) => noteLine({ kind: 'error', text: error })?.key === NOTE_LINES.providerRemoved;
 
 /** A provider that is gone never falls back to Claude quietly. */
 function providerOf(task: Task): Provider {
@@ -1813,7 +1817,7 @@ function botPeers(t: Task): string[] {
   const co = (b.company ?? '').trim().toLowerCase();
   return listTasks()
     .filter((o) => o.id !== t.id && o.bot && o.bot.unit?.toLowerCase() === unit && (o.bot.company ?? '').trim().toLowerCase() === co && (o.status !== 'archived' || !!o.workflow?.jobs?.length))
-    .map((o) => botTitle(o.bot!))
+    .map((o) => botTitle(botOf(o)!))
     .sort();
 }
 
@@ -1960,7 +1964,8 @@ function agentWords(task: Task, agentText: string, by: UserBy, from: string | nu
   const isCommand = !incog && !teammate && by === 'person' && explain === undefined && isAgentCommand(agentText, task.commands);
   const command = isCommand && runsNow;
   if (isCommand && !command) agentText = `[Dreamshift: ${from ? personName(from) : ownerName(task)} sent this slash command while you worked. It runs only as a message of its own between turns, so it did not run; they can send it again when you are done.]\n${agentText}`;
-  if (incog || command) return { text: agentText, command };
+  if (command) return { text: commandText(agentText), command };
+  if (incog) return { text: agentText, command };
   const words = teammate ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Dreamshift.]\n${agentText}` : agentText;
   return { text: words + (explain ?? ''), command };
 }
@@ -2955,10 +2960,11 @@ function firstUnread(run: Run, started: boolean): Pushed[] {
 function takeLeft(run: Run): Pushed[] {
   // Claude Code's first message is in the inbox until it is read, or until a drain moves it whole to the task's queue.
   const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read;
+  // Before the engine started no session has the first message (firstUnread, as in park); a Stop drops its own note.
   const first = run.loopMessage
     ? firstUnread(run, true)
-    : !run.engineAt && run.first
-      ? (run.first.keep ?? [run.first]).filter((p) => !p.note)
+    : !run.engineAt
+      ? firstUnread(run, false).filter((p) => !p.note)
       : unreadFirst
         ? (run.waited ?? [])
         : [];
@@ -3065,7 +3071,8 @@ function serviceSession(sessionId: string): boolean {
 
 /**
  * Files dropped into a message, where the session can read them: on the person's Mac (a task that runs there), on an
- * SSH place (`sendUploads`), else multiplayer: in the owner's home (shareUploads), else they stay where they are.
+ * SSH place (`sendUploads`), else multiplayer: in the owner's home (shareUploads), else they stay where they are. The
+ * files are the same on every way (places.ts uploadsIn).
  */
 function uploadsForSession(task: Task, place: Place, owner: Person | null, message: string, incognito: boolean, writers: readonly (string | null | undefined)[]): Promise<string> {
   const all = [task.owner, ...writers];
@@ -3075,45 +3082,27 @@ function uploadsForSession(task: Task, place: Place, owner: Person | null, messa
 }
 
 /**
- * Multiplayer: files dropped into a message live in the service's uploads folder (voice recordings in its voice
- * folder, server-browser downloads in its browser folder), which the owner's user cannot read. Copies each one the
- * message names into the owner's ~/tmp/taskdesk-uploads (through the wrapper, as them) and points the message there.
- * A file that cannot be copied keeps its path (the agent then says it cannot read it).
+ * Multiplayer: files dropped into a message live in the service's folders (uploads, voice recordings, server-browser
+ * downloads), which the owner's user cannot read. sendUploadsTo copies each one into the owner's ~/tmp/taskdesk-uploads
+ * through the wrapper, as them (incognito: into the chat's box, under a name that says nothing).
  */
-async function shareUploads(owner: Person, cwd: string, taskId: string, message: string, incognito: boolean, writers: readonly (string | null | undefined)[]): Promise<string> {
-  const root = path.join(DATA_DIR, 'uploads') + path.sep;
-  const isFile = (p: string) => { const real = path.resolve(p); return real.startsWith(root) && !!fs.statSync(real, { throwIfNoEntry: false })?.isFile() && uploadMayGo(real, writers); };
-  // Files the server browser downloaded (the downloads chip's "Send to agent"): one folder per profile, the person's
-  // id in multiplayer, so only a download of the owner's or a writer's own profile goes.
-  const dlRoot = path.join(BROWSER_DIR, 'downloads') + path.sep;
-  const dlReal = fs.existsSync(dlRoot) ? fs.realpathSync(dlRoot) + path.sep : dlRoot;
-  const isDownload = (p: string) => {
-    const real = fs.realpathSync(p);
-    const profile = downloadProfile(real, dlReal);
-    return !!profile && writers.includes(profile) && fs.statSync(real).isFile();
-  };
-  let out = message;
-  for (const from of [...uploadPaths(message, root, isFile), ...uploadPaths(message, dlRoot, isDownload), ...taskVoiceFiles(message, taskId)]) {
-    const real = path.resolve(from);
-    const name = uploadCopyName(real);
-    // runAs throws on a bad person or folder: then the file keeps its path, as for a failed copy.
+function shareUploads(owner: Person, cwd: string, taskId: string, message: string, incognito: boolean, writers: readonly (string | null | undefined)[]): Promise<string> {
+  return sendUploadsTo(`as ${owner.linuxUser}`, taskId, message, writers, async () => (incognito ? INCOGNITO_UPLOADS : uploadsUnder(personHome(owner))), async (script, from, to) => {
     const ok = await new Promise<boolean>((resolve) => {
       const unit = `td-up-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
-      // Incognito: into the task's box (the wrapper writes it as the box's user), under a name that says nothing.
+      // runAs throws on a bad person or folder: then the file keeps its path, as for a failed copy.
       const child = incognito
-        ? runAs(owner, 'incognito-put', [name], { cwd: INCOGNITO_HOME, unit, box: boxFor(taskId) })
-        : runAs(owner, 'pty', ['-c', 'umask 077; mkdir -p "$HOME/tmp/taskdesk-uploads" && cat > "$HOME/tmp/taskdesk-uploads/$1"', 'taskdesk-upload', name], { cwd, unit });
+        ? runAs(owner, 'incognito-put', [path.posix.basename(to)], { cwd: INCOGNITO_HOME, unit, box: boxFor(taskId) })
+        : runAs(owner, 'pty', ['-c', script], { cwd, unit });
       child.stdout?.resume();
       child.stderr?.resume();
       child.once('error', () => resolve(false));
       child.once('exit', (code) => resolve(code === 0));
       child.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
-      fs.createReadStream(real).on('error', () => child.stdin?.end()).pipe(child.stdin!);
+      fs.createReadStream(from).on('error', () => child.stdin?.end()).pipe(child.stdin!);
     }).catch(() => false);
-    if (ok) out = out.split(from).join(incognito ? `${INCOGNITO_UPLOADS}/${name}` : path.join(personHome(owner), 'tmp', 'taskdesk-uploads', name));
-    else console.error(`[${taskId}] could not copy an upload to ${owner.linuxUser}`);
-  }
-  return out;
+    if (!ok) throw new Error('the copy failed');
+  });
 }
 
 
@@ -3221,6 +3210,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // running session's account (nothing starts, so no login goes out).
   const login: { env: Record<string, string>; account: string | null; plain?: Record<string, string> } = attach ? { env: {}, account: run.account ?? null } : provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
   run.account = login.account;
+  if (!attach) run.tokenId = tokenId(login.env.CLAUDE_CODE_OAUTH_TOKEN);
   if (owner && !attach) updateTask(task.id, { account: login.account });
   // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
   // TASKDESK_TASK: everything the session starts carries it, so Dreamshift can end what the task leaves behind (cleanup.ts).
@@ -3710,9 +3700,7 @@ export function codexExitText(exit: string): string {
 function codexExitDetails(exit: string) {
   const m = /^Codex Exec exited with code (\d+):/.exec(exit);
   if (!m) return null;
-  const stderr = exit
-    .slice(m[0].length)
-    .replace(/\x1b\[[0-9;]*m/g, '')
+  const stderr = stripAnsi(exit.slice(m[0].length))
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l && !CODEX_NOISE.test(l))
@@ -4207,10 +4195,8 @@ async function compactCodex(task: Task, run: Run, provider: Provider, instructio
   const child = await codexAppServer(task, provider, 'compact', brokered?.selected ?? selected);
   const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal, brokered?.auth);
   if (run.abort.signal.aborted) return;
-  if (!result) {
-    run.outcome.error = 'Codex could not compact this conversation.';
-    return;
-  }
+  // No result: the turn's end says the compaction failed (settleTurn).
+  if (!result) return;
   const before = current.reportedContext?.provider === provider.id ? current.reportedContext.used : 0;
   const after = result.usage?.used;
   updateTask(task.id, { reportedContext: result.usage ? { provider: provider.id, ...result.usage } : undefined });
@@ -4597,7 +4583,6 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     run.outcome.lastText = r.lastText;
     if (r.stopped === 'aborted' || run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else if (r.stopped === 'max_steps') addEvent(task.id, { kind: 'status', text: `Stopped after ${r.steps} model calls in one turn.` });
-    else if (run.compactOnly && !run.compact) run.outcome.error = `${provider.name} could not compact this conversation.`;
   } catch (e) {
     if (run.abort.signal.aborted) {
       run.outcome.aborted = !run.sendNow;
@@ -4750,7 +4735,6 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
       upsert({
         kind: 'tool',
         name: 'Bash',
-        // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
         summary: clip(item.command.split('\n')[0], 160),
         input: JSON.stringify({ command: item.command }, null, 2).slice(0, 4000),
         // The kept tail never starts on the second half of an emoji (as in engines/codex/items.ts).
@@ -5209,10 +5193,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       run.outcome.aborted = !run.sendNow;
       return;
     }
-    if (!summary) {
-      run.outcome.error = `${provider.name} returned no summary while compacting.`;
-      return;
-    }
+    // No summary: the turn's end says the compaction failed (settleTurn).
+    if (!summary) return;
     const after = Math.ceil(summary.length / 4);
     const row = addEvent(task.id, { kind: 'compact', before, after, trigger: 'manual', summary });
     run.compact = { before, after, manual: true, summary, row: row.id };
@@ -6100,7 +6082,10 @@ export function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvent
     else if (outcome.textRow) patchEvent(taskId, outcome.textRow, { phase: 'final_answer' });
     // Why, from the result's own fields; a turn that went on after an API error and ended well failed nowhere.
     if (m.subtype !== 'success' || m.is_error) outcome.failure = claudeResultFailure(m, outcome.error ?? '') ?? outcome.failure;
-    else delete outcome.failure;
+    else {
+      outcome.error = null;
+      delete outcome.failure;
+    }
     outcome.textRow = undefined;
   }
 }
@@ -6132,29 +6117,10 @@ async function readSessionFile(task: Task, script: string, label: string): Promi
     }
     // Never a sync call here: the code snapshot before a turn and a rewind (gitsnap.ts) run git over the whole checkout,
     // seconds in a big one, and the service would stand still meanwhile (no other task streams, the app gets no answer).
-    return await new Promise<string>((resolve) => {
-      // A process group of its own, so a timeout ends the git it started too, not only bash (as `runGate` in schedgate.ts).
-      const child = spawn('bash', ['-c', script], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
-      const out = capOutput(child, [child.stdout], SESSION_FILE_CAP);
-      // Too long gives nothing, also when a command the script started still holds its output open.
-      const timer = setTimeout(() => {
-        try {
-          process.kill(-child.pid!, 'SIGKILL');
-        } catch {
-          child.kill('SIGKILL');
-        }
-        resolve('');
-      }, 15_000);
-      child.once('error', () => {
-        clearTimeout(timer);
-        resolve('');
-      });
-      // On 'close' all its output is in. A run that failed or printed past the cap gives nothing.
-      child.once('close', (code) => {
-        clearTimeout(timer);
-        resolve(code === 0 && !out.over ? out.text : '');
-      });
-    });
+    // runCapped ends the whole process group on timeout, so the git the script started goes too. A run that failed,
+    // timed out or printed past the cap gives nothing.
+    const run = await runCapped('bash', ['-c', script], { timeoutMs: 15_000, cap: SESSION_FILE_CAP });
+    return run.code === 0 && !run.over && !run.timedOut ? run.out : '';
   } catch {
     return '';
   }
@@ -6291,6 +6257,11 @@ async function settleTurn(taskId: string, run: Run) {
     const ms = resetsIn(note);
     outcome.limit = { text: note.replace(/^⚠\s*/, '').slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
   }
+  // A turn that was only the person's /compact and wrote no compaction (Claude Code's "not enough messages", an empty
+  // summary, an engine that ignored it): one error for every engine, so it never ends as if it had worked.
+  if (run.compactOnly && !run.compact && !outcome.error && !outcome.aborted && !outcome.limit && !sentNow) {
+    outcome.error = `${getProvider(task.provider).name} could not compact this conversation.`;
+  }
   // Messages that came after the session closed (or that it never read) start the next turn. Not after an error:
   // a session that fails before it reads anything (Claude Code missing, the run-as wrapper refusing) would start
   // again and again.
@@ -6348,7 +6319,8 @@ async function settleTurn(taskId: string, run: Run) {
   // billing, …), not because of the task. The account is skipped from now on and the task goes on with the owner's next
   // account at once; without one it waits like at a usage limit.
   const problem = onServerClaude && isMultiplayer() && run.account && !outcome.limit && outcome.error ? accountProblem([outcome.lastText, outcome.error]) : null;
-  const hit = problem && run.account ? accountProblemHit(run.account, problem, task.owner ?? null) : null;
+  const hit = problem && run.account ? await accountProblemHit(run.account, problem, task.owner ?? null, run.tokenId) : null;
+  if (hit && turnSuperseded(taskId, run)) return; // stopped or a newer turn started while the renewal ran
   let accountHandled = false;
   if (hit) {
     if (hit.next) {
@@ -6372,7 +6344,7 @@ async function settleTurn(taskId: string, run: Run) {
   // "the login expired" (loginfail.ts).
   const failure = !accountHandled && loginFailed ? loginFailure(onServerClaude, claudeConfigured(task.owner ?? null)) : null;
   if (failure) {
-    if (failure.login && onServerClaude) serverTokenRejected(run.account ?? null, task.owner ?? null);
+    if (failure.login && onServerClaude) serverTokenRejected(run.account ?? null, task.owner ?? null, run.tokenId);
     outcome.limit = { text: failure.text, resetsAt: null };
   }
   // Another machine's setup says nothing about the server's account or quota, and moving could leave unpushed work.
@@ -6541,7 +6513,7 @@ async function settleTurn(taskId: string, run: Run) {
   // The task's provider was removed in Settings (providerOf): a setup state, not a Dreamshift bug (#1369). Plain
   // hint like a task without a model; the task waits (no error state, no retry, no report offer) until the person
   // picks another model, unless a close replacement exists (replaceRemoved).
-  if (outcome.error && REMOVED_PROVIDER.test(outcome.error)) {
+  if (outcome.error && removedProvider(outcome.error)) {
     setTries(taskId, 'crash', null);
     if (await replaceRemoved(taskId)) {
       if (turnSuperseded(taskId, run)) return;
@@ -6722,7 +6694,8 @@ async function settleTurn(taskId: string, run: Run) {
       const bot = standingBot(getTask(taskId) ?? {});
       if (bot) closeOpenDone(taskId, 'Back to Bots');
       updateTask(taskId, bot ? backToBots() : { status: 'archived', pending: null, remindAt: null });
-      activity(taskId, 'archive', bot ? 'Back to Bots' : 'Back to Scheduled: nothing left to decide');
+      if (bot) backToBotsRow(taskId);
+      else activity(taskId, 'archive', 'Back to Scheduled: nothing left to decide');
       return;
     }
     updateTask(taskId, { status: 'input', pending: outcome.done && !paused ? 'done' : 'ask' });
@@ -8158,6 +8131,8 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
 /** The turn's state a detach keeps in `Task.relay.run`, for the reattach after the restart. */
 type RunSnap = {
   mode: Mode;
+  /** Run.tokenId: after the restart a refusal of an older token still renews nothing. */
+  tokenId?: string | null;
   lastUuid: string | null | undefined;
   firstUuid?: string | null;
   tools: string[];
@@ -8192,6 +8167,7 @@ export function snapshotRun(taskId: string, run: Run): RunSnap {
     live: [...run.live],
     idle: run.idle,
     account: run.account ?? null,
+    tokenId: run.tokenId ?? null,
     outcome: { ...run.outcome, shellCalls: run.outcome.shellCalls && [...run.outcome.shellCalls] },
     toolEvents: [...(run.toolEvents ?? new Map<string, string>())],
     unread: [...run.inbox.unread],
@@ -8222,6 +8198,7 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     idle: s.idle,
     session: new SessionState(),
     account: s.account,
+    tokenId: s.tokenId ?? null,
     lastUuid: s.lastUuid,
     firstUuid: s.firstUuid ?? null,
     tools: new Set(s.tools),
@@ -9401,9 +9378,9 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     if (t.bot && current) {
       const run = goalRun(current, t.id);
       updateTask(t.id, { bot: { ...t.bot, ...metricFields(goals.map(g => g === current ? run.goal : g)) } });
-      prompt = botNote({ id: t.id, title: t.title, bot: { ...t.bot, job: 'Check the approved goal described below.' } }, ownerName(t), connectors, botNames(t), botPeers(t)) + run.prompt;
+      prompt = botNote({ id: t.id, title: t.title, bot: { ...botOf(t)!, job: 'Check the approved goal described below.' } }, ownerName(t), connectors, botNames(t), botPeers(t)) + run.prompt;
     } else {
-      prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
+      prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: botOf(t, linkedLabels(t.owner ?? null))! }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
     }
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: job.id } });

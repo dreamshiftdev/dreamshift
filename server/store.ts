@@ -379,6 +379,7 @@ export type { SiteBlockedProposal } from './siteblock.ts';
 import type { SiteBlockedProposal } from './siteblock.ts';
 import { homeData } from './datahome.ts';
 import { writeAtomic } from './writeatomic.ts';
+import { urlChar, urlEnd } from '../web/urlfind.ts';
 
 /** The cards of hardsites.ts: a sign-in that waits (risky-login) or a hint (hard-site). */
 export type HardSiteProposal =
@@ -424,7 +425,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | ({ kind: 'compact'; summary?: string; before: number; after?: number; trigger: 'manual' | 'auto' } & StepNoteFields)
   /** Something done to the task without a chat message (activity.ts): a quiet one-line row. `ref`: the other task it
    *  names (a split, a merge, the task whose agent did it); `who`: who did it, when it was not the task's own agent. */
-  | ({ kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'local-browser' | 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1' } & Partial<ActivityItem>)
+  | ({ kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'local-browser' | 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1'; /** the row of Back to Bots (activity.ts backToBotsRow) */ backToBots?: true } & Partial<ActivityItem>)
   | ({ kind: 'error'; text: string } & NoteFields)
   /** The printed result of a slash command Dreamshift answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
   | { kind: 'slash'; name: string; text: string }
@@ -1285,18 +1286,19 @@ function syncPrs(taskId: string, text: string) {
 
 /** The events whose links the task's agent produced: its text, its tools' input and output, its done card. */
 const AGENT_KINDS = new Set<ChatEvent['kind']>(['assistant', 'tool', 'done']);
-const LINK = /https:\/\/[^\s"'`<>()[\]{}\\|^]+/gi;
+const LINK = new RegExp(String.raw`https:\/\/${urlChar(String.raw`"'\x60<>()[\]{}\\|^`)}+`, 'giu');
 const LINKS_MAX = 1000;
 /** Per task, the https links its agent produced (linksIn): incoming webhooks send a delivery that names one into that
  *  task (taskForLinks in webhooks.ts). Memory only: built from the events on the first ask, kept in step after that. */
 const produced = new Map<string, Set<string>>();
 
-/** The https links in a text, each once: lower case, without the #fragment, trailing punctuation or slash. */
+/** The https links in a text, each once: lower case, without the #fragment, the signs after it (urlEnd in
+ *  web/urlfind.ts, as every link finder) or a trailing slash. */
 export function linksIn(text: string): string[] {
   if (!text.includes('https://')) return [];
   const out = new Set<string>();
   for (const m of text.matchAll(LINK)) {
-    const u = m[0].replace(/#.*$/, '').replace(/[.,;:!?*_'"]+$/, '').replace(/\/+$/, '').toLowerCase();
+    const u = urlEnd(m[0].replace(/#.*$/, ''), true).replace(/\/+$/, '').toLowerCase();
     if (u.length > 12) out.add(u);
   }
   return [...out];
@@ -1653,57 +1655,25 @@ function recoveryFromRows(rows: readonly ChatEvent[], checkCards: boolean, owner
   return { undecided, pendingVoice };
 }
 
-/** Top-level numeric `"at"` of a complete JSONL event line (0 for patch, truncated, or malformed lines).
- *  Order-independent (notes, steps, and activities put extra fields before `id`/`at`), ignores strings and nested objects. */
-function topLevelAt(line: string): number {
-  if (!line.startsWith('{') || !line.endsWith('}')) return 0;
-  let i = 1;
-  const n = line.length;
-  let depth = 1;
-  let expectKey = true;
-  while (i < n) {
-    const c = line.charCodeAt(i);
-    if (c === 32 || c === 9 || c === 13) { i++; continue; }
-    if (c === 34) {
-      const start = i + 1;
-      i++;
-      while (i < n) {
-        const ch = line.charCodeAt(i);
-        if (ch === 92) { i += 2; continue; }
-        if (ch === 34) break;
-        i++;
-      }
-      if (i >= n) return 0;
-      const isAtKey = depth === 1 && expectKey && i - start === 2 && line.charCodeAt(start) === 97 && line.charCodeAt(start + 1) === 116;
-      i++;
-      if (isAtKey) {
-        while (i < n && (line.charCodeAt(i) === 32 || line.charCodeAt(i) === 9)) i++;
-        if (line.charCodeAt(i) !== 58) continue;
-        expectKey = false;
-        i++;
-        while (i < n && (line.charCodeAt(i) === 32 || line.charCodeAt(i) === 9)) i++;
-        const numStart = i;
-        while (i < n && line.charCodeAt(i) >= 48 && line.charCodeAt(i) <= 57) i++;
-        const after = line.charCodeAt(i);
-        if (i > numStart && (after === 44 || after === 125 || after === 32 || after === 9 || after === 13)) {
-          return Number(line.slice(numStart, i));
-        }
-      }
-      continue;
+/** The `at` of the file's last complete event line (events are appended in order): read from the end, past a patch
+ *  or a line a crash cut off. 0 when none. */
+function lastLineAt(text: string): number {
+  for (let end = text.length; end > 0; ) {
+    const nl = text.lastIndexOf('\n', end - 1);
+    const line = text.slice(nl + 1, end);
+    end = nl < 0 ? 0 : nl;
+    try {
+      const rec = JSON.parse(line) as { at?: unknown; patch?: unknown };
+      if (rec.patch === undefined && typeof rec.at === 'number') return rec.at;
+    } catch {
+      // a line cut off by a crash, or the empty one after the last newline
     }
-    if (c === 123 || c === 91) { depth++; expectKey = c === 123; }
-    else if (c === 125 || c === 93) { depth--; expectKey = false; }
-    else if (depth === 1 && c === 58) expectKey = false;
-    else if (depth === 1 && c === 44) expectKey = true;
-    i++;
   }
   return 0;
 }
 
 function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>, newest: { at: number }) {
   if (!line) return;
-  const at = topLevelAt(line);
-  if (at > newest.at) newest.at = at;
   if (!line.includes('"ask"') && !line.includes('"stack"') && !line.includes('"voice"') && !line.includes('"patch"')) return;
   let rec: Record<string, unknown>;
   try {
@@ -1735,7 +1705,7 @@ function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, newe
     storedEvents(taskId, text);
   } else if (!events.has(taskId)) {
     askIndex.set(taskId, asks);
-    lastAt.set(taskId, Math.max(lastAt.get(taskId) ?? 0, newest.at));
+    lastAt.set(taskId, Math.max(lastAt.get(taskId) ?? 0, newest.at, lastLineAt(text)));
   }
   syncAsking(taskId);
   const res = recoveryFromRows(rows, checkCards, owner);

@@ -13,10 +13,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast, eventsLoaded, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
-import { isMultiplayer, listPeople } from './people.ts';
+import { isMultiplayer, listPeople, type Person } from './people.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { cleanDue, cleanGroupName, nextColor, pastFires, type Zone } from '../web/todos.ts';
-import { blockState, byIdOf, cleanLabel, groupKeyFor, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
+import { blockState, byIdOf, cleanLabel, groupKeyFor, isGroupKey, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
 import { clip } from '../web/imagerefs.ts';
 
 export type { IssueStatus } from '../web/issues.ts';
@@ -219,7 +219,7 @@ function nextKey(f: File, groupId: string | null | undefined): string {
 
 function addGroupTo(f: File, owner: string, name: string, o: { color?: string; shared?: boolean; key?: string; id?: string } = {}): Group {
   const taken = f.groups.map((g) => g.key);
-  const key = o.key && /^[A-Z][A-Z0-9]{0,5}$/.test(o.key) && !taken.includes(o.key) ? o.key : groupKeyFor(name, taken);
+  const key = o.key && isGroupKey(o.key) && !taken.includes(o.key) ? o.key : groupKeyFor(name, taken);
   const g: Group = { id: o.id ?? randomUUID().slice(0, 8), name, color: o.color && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color.toLowerCase() : nextColor(f.groups.map((x) => x.color)), key, owner, shared: o.shared ?? true };
   f.groups.push(g);
   return g;
@@ -298,7 +298,14 @@ export const issuesOfTask = (taskId: string) => load().issues.filter((i) => i.ag
 
 // ---------- writing ----------
 
-const text = (v: unknown, max: number) => (typeof v === 'string' ? clip(v.replace(/\r/g, '').trim(), max) : '');
+/** A text field from a request: no carriage returns, trimmed, at most `max` characters; '' for anything else. */
+export const text = (v: unknown, max: number) => (typeof v === 'string' ? clip(v.replace(/\r/g, '').trim(), max) : '');
+
+/** The person a reference names: their id, else their name or git email (any case, spaces at either end ignored). */
+export function personByRef(people: Person[], ref: string): Person | undefined {
+  const r = ref.trim().toLowerCase();
+  return people.find((x) => x.id === ref || x.id === r) ?? people.find((x) => x.name.trim().toLowerCase() === r || (!!r && x.git.email.toLowerCase() === r));
+}
 const isTaskId = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{8}$/.test(v);
 
 /** The fields an issue can get from a request; only the ones given. `title` is the same as `text`. `was`: the issue it changes. */
@@ -337,7 +344,7 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>, was?: Issu
     else if (a === 'me' || a === 'self') set.assignee = me;
     else {
       const people = isMultiplayer() ? listPeople() : [];
-      const p = people.find((x) => x.id === a) ?? people.find((x) => x.name.toLowerCase() === String(a).trim().toLowerCase());
+      const p = personByRef(people, String(a));
       if (!p) return { error: `No person "${String(a)}". Use "me", "agent", null${people.length ? ` or one of ${people.map((x) => x.id).join(', ')}` : ''}.`, set };
       set.assignee = p.id;
     }
@@ -462,8 +469,7 @@ export function agentTodoRefusal(me: string, before: Pick<Issue, 'assignee'> | u
     const raw = todoOwnerOf(assignee, me);
     if (!raw) return null;
     const people = isMultiplayer() ? listPeople() : [];
-    const p = people.find((x) => x.id === raw) ?? people.find((x) => x.name.trim().toLowerCase() === raw.trim().toLowerCase());
-    return p?.id ?? raw;
+    return personByRef(people, raw)?.id ?? raw;
   };
   const was = before ? ownerOf(before.assignee) : null;
   if (was) owners.add(was);
@@ -632,7 +638,7 @@ export function updateGroup(person: string | null, id: string, body: Record<stri
   if (typeof body.key === 'string') {
     const k = body.key.trim().toUpperCase();
     if (k !== g.key) {
-      if (!/^[A-Z][A-Z0-9]{0,5}$/.test(k)) throw new Error('A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).');
+      if (!isGroupKey(k)) throw new Error('A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).');
       if (f.groups.some((x) => x.id !== g.id && x.key === k) || f.issues.some((x) => x.group !== g.id && (x.key.startsWith(`${k}-`) || x.aliases?.some((a) => a.startsWith(`${k}-`))))) throw new Error(`The key ${k} is taken.`);
       // The group's issues get the new key; their old keys still find them.
       for (const i of f.issues.filter((x) => x.group === g.id)) {
@@ -1171,6 +1177,17 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
   }
   save(f);
   return { added, updated, skipped, groups: [...groups] };
+}
+
+/** How many of these outside issues are here already and would get another status by `importIssues`. */
+export function importUpdates(person: string | null, list: ImportedIssue[]): number {
+  const me = meOf(person);
+  const f = load();
+  const outside = new Map(list.map((x) => [extKey(x.ext), x.status]));
+  return f.issues.filter((i) => {
+    const status = outside.get(extKey(i.ext));
+    return status !== undefined && sees(f, me, i) && followsOutside(i.ext?.state, status, i.status);
+  }).length;
 }
 
 /** The outside ids of a source's issues this person sees that are still open here (a run again asks for their state). */

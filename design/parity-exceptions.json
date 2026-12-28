@@ -80,7 +80,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-21 (several accounts for every connector): Rename on connector rows and one rule for a second account on web, iPhone and Android alike; unlinked grants and the shared approval of sealed credentials are unchanged."
+    "review": "2026-12-28 (sealed sign-ins, one refresh per sign-in): the claim of a sealed connector sign-in now waits for another approval of the same sign-in and brings its current boxes, on the desktop app, iPhone and Android alike; the phones keep a held sign-in by the server's hold list; unlinked grants and which devices approve sealed credentials are unchanged."
   },
   "interface.approval.sms": {
     "on": [
@@ -195,7 +195,7 @@
       "PairPhone"
     ],
     "decision": "TAS-298 Tailscale removal 2026-12-17: ⇧I Phone app QR dialog stays computer-only for the Taskdesk network phone join code; phones add another phone in Settings › Environments › Taskdesk network",
-    "review": "2026-12-19 (#5144): only the iPhone project folder and target rename; GET /api/mobile/pair still only returns the network phone join code for the computer's QR dialog, and phones add another phone in Settings › Environments › Add › Add phone."
+    "review": "2026-12-28 (#8457): only the Escape handling in web/App.tsx and web/Environments.tsx changed (escUsed); GET /api/mobile/pair and the ⇧I QR dialog are unchanged, and phones still add another phone in Settings › Environments › Add › Add phone."
   },
   "settings.places.disconnect-web": {
     "on": [
@@ -257,7 +257,7 @@
       "Load it now"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-23 (shared chats notice): the watch hit is only web/App.tsx's import from serverinfo.ts; Update Now and Restart to update are unchanged on the desktop app and the web page, the phone apps still update through their store."
+    "review": "2026-12-28 (Linux AppImage download timeouts): only adds idle and overall download timeouts in electron/updater.cjs so stalled Linux AppImage downloads abort and clear busy; Update Now and Restart to update are unchanged on the desktop app and the web page, and the phone apps still update through their store."
   },
   "settings.notifications.system-sound": {
     "on": [

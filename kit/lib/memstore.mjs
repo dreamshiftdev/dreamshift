@@ -12,7 +12,9 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fold, foldMap } from './fold.mjs'
 import { slug, writeFileAtomic } from './util.mjs'
+import { clip as clipText } from './clip.mjs'
 
 export const INDEX = 'MEMORY.md'
 export const TYPES = ['user', 'feedback', 'project', 'reference']
@@ -194,8 +196,8 @@ export function secretIn(text) {
 // ---------- similarity ----------
 
 const STOP = new Set('the a an and or of to in on for with is are be it this that as at by from not no use when what how into only'.split(' '))
-const foldSearchText = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-const words = (s, min = 3) => new Set(foldSearchText(String(s ?? '')).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= min && !STOP.has(w)))
+// Folded like every search (fold.mjs): case, accents, ß, ø, full-width forms.
+const words = (s, min = 3) => new Set(fold(String(s ?? '')).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= min && !STOP.has(w)))
 /** Word overlap of two texts, 0..1 (Jaccard). */
 export function similarity(a, b) {
   const A = words(a)
@@ -567,22 +569,16 @@ const fits = (n, project, home = os.homedir()) => {
   return want === p || want.startsWith(`${p}/`)
 }
 
+/** About 220 characters of the note around the first word of the search that it contains (folded, so "café" finds
+ *  "Café"), with "…" where it was cut. */
 const excerpt = (body, q) => {
   const flat = body.replace(/\s+/g, ' ')
-  // Search uses NFKD and folds accents. Keep a map back to the original UTF-16 offsets so an accented match late in
-  // the note produces an excerpt around the match while displaying the original text.
-  const folded = foldSearchText(flat)
-  const offsets = []
-  for (let pos = 0; pos < flat.length;) {
-    const char = String.fromCodePoint(flat.codePointAt(pos))
-    const part = foldSearchText(char)
-    for (let j = 0; j < part.length; j++) offsets.push(pos)
-    pos += char.length
-  }
-  const match = q.map((w) => folded.indexOf(w)).filter((x) => x >= 0).sort((a, b) => a - b)[0]
-  const i = match === undefined ? 0 : offsets[match]
-  const from = Math.max(0, i - 60)
-  return `${from ? '…' : ''}${flat.slice(from, from + 220)}${from + 220 < flat.length ? '…' : ''}`
+  const m = foldMap(flat)
+  const match = q.map((w) => m.text.indexOf(w)).filter((x) => x >= 0).sort((a, b) => a - b)[0]
+  // 60 folded units before the match, at the start of an original character.
+  const from = match === undefined ? 0 : m.from[Math.max(0, match - 60)]
+  const shown = clipText(flat.slice(from), 220)
+  return `${from ? '…' : ''}${shown}${from + shown.length < flat.length ? '…' : ''}`
 }
 
 export const indexLine = (n) => {
@@ -745,8 +741,6 @@ const clip = (body) => {
   }
   return `${body.slice(0, end).trimEnd()}\n\n(shortened)`
 }
-/** `s` cut to `n` UTF-16 units (what `save` counts for a description), never between the two halves of an emoji. */
-const cutText = (s, n) => (s.length <= n ? s : s.slice(0, /[\uD800-\uDBFF]/.test(s[n - 1]) ? n - 1 : n))
 const sectionOf = (text, heading) => {
   const m = new RegExp(`^## ${heading}\\s*$([\\s\\S]*?)(?=^#{1,2} |(?![\\s\\S]))`, 'mi').exec(text)
   return m ? m[1].trim() : ''
@@ -878,7 +872,7 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         fs.mkdirSync(trash, { recursive: true })
         fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
       }
-      const description = cutText(oneLine(it.description), LIMITS.description)
+      const description = clipText(oneLine(it.description), LIMITS.description)
       writeAtomic(dest, renderNote({ name: it.name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(it.name)
@@ -939,8 +933,9 @@ export function projectPath(encoded, home = os.homedir()) {
 }
 /** A folder under the home as ~/…; others as they are. */
 const homeRelative = (p, home) => (p === home || p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p)
-// Characters, not UTF-16 units (as indexLine's own 150): a cut never leaves half an emoji.
-const firstLine = (body) => [...oneLine(body.split('\n').find((l) => l.trim()) ?? '').replace(/^[#>*-]+\s*/, '')].slice(0, 150).join('')
+// Characters, not UTF-16 units (as indexLine's own 150): a cut never leaves half an emoji. Heading, quote and list
+// marks go only at the start, so "*.tmp cleanup" keeps its star (the kit has no web/headline.ts).
+const firstLine = (body) => [...oneLine(body.split('\n').find((l) => l.trim()) ?? '').replace(/^(?:[#>]+\s*|[*+-]\s+)+/, '')].slice(0, 150).join('')
 
 /**
  * Claude Code outside Dreamshift (a terminal on this computer) uses the store too: ~/.claude/settings.json's
