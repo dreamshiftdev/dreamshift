@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dateText, dayText, otherYear, stampText, weekdayText } from './dayyear.ts';
+import { calendarDays, dateText, dayText, otherYear, stampText, weekdayText } from './dayyear.ts';
 import { dayMonth } from './ago.ts';
 import { langLocale, type Lang } from './i18n.ts';
 
@@ -52,4 +52,27 @@ test('a stamp counts calendar days of the zone across a clock change', () => {
   assert.equal(stampText(Date.UTC(2026, 9, 30, 8), noon24, 'en-GB', 'Europe/Berlin'), 'Fri 09:00');
   // West of UTC the evening is already the next day in UTC: the zone's own day counts.
   assert.equal(stampText(Date.UTC(2026, 11, 19, 3), Date.UTC(2026, 11, 18, 20), 'en-GB', 'America/Los_Angeles'), '19:00');
+});
+
+test('calendarDays counts local calendar days, also over a day the clocks change', () => {
+  const at = (y: number, m: number, d: number, h: number) => new Date(y, m, d, h).getTime();
+  assert.equal(calendarDays(at(2026, 11, 28, 0), at(2026, 11, 28, 23)), 0);
+  assert.equal(calendarDays(at(2026, 11, 28, 23), at(2026, 11, 29, 1)), 1);
+  assert.equal(calendarDays(at(2026, 11, 29, 1), at(2026, 11, 28, 23)), -1);
+  assert.equal(calendarDays(at(2026, 11, 31, 12), at(2027, 0, 1, 12)), 1);
+  const saved = process.env.TZ;
+  try {
+    // The 23-hour and the 25-hour day, in Europe and in the US.
+    process.env.TZ = 'Europe/Berlin';
+    assert.equal(calendarDays(Date.parse('2026-03-28T23:30:00+01:00'), Date.parse('2026-03-30T00:30:00+02:00')), 2);
+    assert.equal(calendarDays(Date.parse('2026-10-25T00:30:00+02:00'), Date.parse('2026-10-25T23:30:00+01:00')), 0);
+    assert.equal(calendarDays(Date.parse('2026-10-25T00:30:00+02:00'), Date.parse('2026-10-26T00:10:00+01:00')), 1);
+    process.env.TZ = 'America/New_York';
+    assert.equal(calendarDays(Date.parse('2026-03-07T23:30:00-05:00'), Date.parse('2026-03-09T00:30:00-04:00')), 2);
+    assert.equal(calendarDays(Date.parse('2026-11-01T00:30:00-04:00'), Date.parse('2026-11-01T23:30:00-05:00')), 0);
+    assert.equal(calendarDays(Date.parse('2026-11-01T00:30:00-04:00'), Date.parse('2026-11-02T00:10:00-05:00')), 1);
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
 });

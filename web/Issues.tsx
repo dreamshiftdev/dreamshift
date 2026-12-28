@@ -67,7 +67,6 @@ import { PriorityIcon } from "./PriorityIcon.tsx";
 import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, TODO_KEYS, keysReach, blockState, byIdOf, nextStatus, waitsFor, type Blocking } from "./issues.ts";
 import { BlockedBy, WaitChip } from "./IssueBlockers.tsx";
 
-const DAY = 86_400_000;
 /** The service says the person's settings changed (web/App.tsx sends it). */
 const SETTINGS_EVENT = "taskdesk:settings";
 
