@@ -45,7 +45,7 @@
       "Key.MetaLeft"
     ],
     "decision": "Main interface review 2026-12-16, exc-palette / search.palette",
-    "review": "2026-12-19 (done card in the decision look): the iPhone done card adds hardware-keyboard shortcuts for buttons that are on screen on every app; the phones still have no command palette."
+    "review": "2026-12-28 (Turkish): only adds the Turkish words of the desktop app's menu and texts; no command palette or keyboard shortcut changed on any client."
   },
   "interface.chat.share": {
     "on": [
@@ -80,7 +80,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-28 (#7735, connector name stores): the kit's rename moves and its remove drops what it keeps by a connector's name (gateway login, signins.json, kept tool list, ms365 folder), and the remove route drops a failed sign-in; which devices approve sealed credentials or sign unlinked grants is unchanged on every client."
+    "review": "2026-12-28 (Turkish): only adds the Turkish words of the approval texts; which devices approve sealed credentials or sign unlinked grants is unchanged on every client."
   },
   "interface.approval.sms": {
     "on": [
@@ -257,7 +257,7 @@
       "Load it now"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-28 (Linux AppImage download timeouts): only adds idle and overall download timeouts in electron/updater.cjs so stalled Linux AppImage downloads abort and clear busy; Update Now and Restart to update are unchanged on the desktop app and the web page, and the phone apps still update through their store."
+    "review": "2026-12-28 (Turkish): only adds the Turkish words of the update texts; Update Now and Restart to update are unchanged on the desktop app and the web page, and the phone apps still update through their store."
   },
   "settings.notifications.system-sound": {
     "on": [

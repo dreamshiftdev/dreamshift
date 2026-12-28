@@ -1,0 +1,7 @@
+/* The permission prompts in Turkish: the English is INFOPLIST_KEY_* in ios/project.yml (web/i18n-phone.test.ts keeps them in step). */
+"NSLocalNetworkUsageDescription" = "Uygulama, Dreamshift ağı üzerinden Dreamshift sunucunuza bağlanır.";
+"NSFaceIDUsageDescription" = "Bir ajanın isteğini onayladığınızda Face ID, korunan bir hesabın veya web sitesi girişinin kilidini açar.";
+"NSCameraUsageDescription" = "Dreamshift'teki eşleştirme QR kodunu tarayın ve bir sohbete ekleyeceğiniz fotoğraflar çekin.";
+"NSMicrophoneUsageDescription" = "Dikte, sesinizi kaydeder ve bu cihazda veya Dreamshift'te metne dönüştürür.";
+"NSSpeechRecognitionUsageDescription" = "Dikte, siz konuşurken sözlerinizi canlı olarak gösterir ve bitmiş metni bu cihazda oluşturabilir.";
+"NSPhotoLibraryAddUsageDescription" = "Bir sohbetteki resimleri ve videoları Fotoğraflar'a kaydedin.";

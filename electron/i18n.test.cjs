@@ -158,9 +158,18 @@ test('French keeps every placeholder and covers every key the app uses', () => {
   assert.equal(i18n.tr('fr', 'Settings…'), 'Paramètres…');
 });
 
+test('Turkish keeps every placeholder and covers every key the app uses', () => {
+  const marks = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
+  for (const [en, tr] of Object.entries(i18n.TR)) assert.equal(marks(tr), marks(en), en);
+  const missing = keysUsed().filter((u) => !(u.key in i18n.TR)).map((u) => `${u.file}: ${u.key}`);
+  assert.deepEqual([...new Set(missing)], []);
+  assert.equal(i18n.langOf('tr'), 'tr');
+  assert.equal(i18n.tr('tr', 'Settings…'), 'Ayarlar…');
+});
+
 test('the Hostinger cleanup note names the setup script as Hostinger lists it, in every language', () => {
   // cloudcreate.cjs names the post-install script "Dreamshift setup <request>"; a translation with another name sends
   // the person looking for a script (holding a setup token) that is not there.
   const key = 'Its setup script “Dreamshift setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.';
-  for (const lang of ['de', 'es', 'fr']) assert.match(i18n.tr(lang, key), /Dreamshift setup/, lang);
+  for (const lang of ['de', 'es', 'fr', 'tr']) assert.match(i18n.tr(lang, key), /Dreamshift setup/, lang);
 });

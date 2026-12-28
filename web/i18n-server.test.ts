@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { DE_SERVER } from './i18n/de/server.ts';
 import { ES_SERVER } from './i18n/es/server.ts';
 import { FR_SERVER } from './i18n/fr/server.ts';
-import { serverTextIn, templateOf } from './i18n/server.ts';
+import { TR_SERVER } from './i18n/tr/server.ts';
+import { possessive, serverTextIn, templateOf } from './i18n/server.ts';
 
 const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
 
-test('every server text has German, Spanish and French that keep their placeholders', () => {
+test('every server text has German, Spanish, French and Turkish that keep their placeholders', () => {
   for (const [en, de] of Object.entries(DE_SERVER)) {
     assert.ok(de.trim(), en);
     assert.equal(marks(de), marks(en), en);
@@ -17,6 +18,9 @@ test('every server text has German, Spanish and French that keep their placehold
     const fr = FR_SERVER[en];
     assert.ok(fr && fr.trim(), `missing French server text: ${en}`);
     assert.equal(marks(fr), marks(en), `French placeholder mismatch: ${en}`);
+    const tr = TR_SERVER[en];
+    assert.ok(tr && tr.trim(), `missing Turkish server text: ${en}`);
+    assert.equal(marks(tr), marks(en), `Turkish placeholder mismatch: ${en}`);
   }
 });
 
@@ -130,4 +134,22 @@ test('French: server texts translate and unknown text stays English', () => {
   assert.equal(serverTextIn('fr', 'Archived'), 'Archivé');
   assert.equal(serverTextIn('fr', 'Moved to server-1'), 'Déplacé vers server-1');
   assert.equal(serverTextIn('fr', 'Something an agent wrote'), 'Something an agent wrote');
+});
+
+test('Turkish: the owner takes the suffix of the name\'s last vowel, the device its own', () => {
+  assert.equal(serverTextIn('tr', "Alex's server"), "Alex'in sunucusu");
+  assert.equal(serverTextIn('tr', "Ada's server"), "Ada'nın sunucusu");
+  assert.equal(possessive('Umut', 'tr'), "Umut'un");
+  assert.equal(possessive('Özgü', 'tr'), "Özgü'nün");
+  assert.equal(possessive('Işık', 'tr'), "Işık'ın");
+  assert.equal(possessive('ALİ', 'tr'), "ALİ'nin");
+  assert.equal(possessive('Henry', 'tr'), "Henry'nin");
+  assert.equal(possessive('Koray', 'tr'), "Koray'ın");
+  assert.equal(possessive('René', 'tr'), "René'nin");
+  assert.equal(possessive('张', 'tr'), "张'in");
+  assert.equal(serverTextIn('tr', "Bea's Windows PC (2)"), "Bea's Windows PC (2)"); // no server text by itself
+  assert.ok(serverTextIn('tr', "Moved to Bea's Windows PC (2)").includes("Bea'nın Windows bilgisayarı (2)"));
+  assert.ok(serverTextIn('tr', "Moved to Alex's MacBook Pro").includes("Alex'in MacBook Pro'su"));
+  assert.ok(serverTextIn('tr', "Moved to Alex's iPhone 17").includes("Alex'in iPhone 17"));
+  assert.equal(serverTextIn('tr', 'Something an agent wrote'), 'Something an agent wrote');
 });

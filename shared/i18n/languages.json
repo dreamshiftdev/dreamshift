@@ -4,6 +4,7 @@
     { "code": "en", "name": "English", "native": "English", "switchTo": "Switch to English", "locale": "en-GB", "script": "latin", "fallback": null },
     { "code": "de", "name": "German", "native": "Deutsch", "switchTo": "Auf Deutsch umstellen", "locale": "de-DE", "script": "latin", "fallback": "en" },
     { "code": "es", "name": "Spanish", "native": "Español", "switchTo": "Cambiar a español", "locale": "es-ES", "script": "latin", "fallback": "en" },
-    { "code": "fr", "name": "French", "native": "Français", "switchTo": "Passer en français", "locale": "fr-FR", "script": "latin", "fallback": "en" }
+    { "code": "fr", "name": "French", "native": "Français", "switchTo": "Passer en français", "locale": "fr-FR", "script": "latin", "fallback": "en" },
+    { "code": "tr", "name": "Turkish", "native": "Türkçe", "switchTo": "Türkçeye geç", "locale": "tr-TR", "script": "latin", "fallback": "en" }
   ]
 }

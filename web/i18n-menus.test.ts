@@ -1,12 +1,13 @@
 // A text that sends people to the desktop app's own menu ("File › Server › Add Server…") names it in the words that
 // menu shows in their language (electron/i18n.cjs), on the web, in the phone apps and in the desktop app's own pages
-// alike: a German, Spanish or French desktop app has no menu called "File".
+// alike: a German, Spanish, French or Turkish desktop app has no menu called "File".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { DE } from './i18n/de.ts';
 import { ES } from './i18n/es.ts';
 import { FR } from './i18n/fr.ts';
+import { TR } from './i18n/tr.ts';
 // @ts-ignore: plain .mjs script
 import { dictOf } from '../scripts/i18n-phone-scan.mjs';
 
@@ -61,8 +62,9 @@ const SOURCES: { where: string; lang: string; dict: Record<string, string> }[] =
   { where: 'web', lang: 'de', dict: DE },
   { where: 'web', lang: 'es', dict: ES },
   { where: 'web', lang: 'fr', dict: FR },
-  ...['ios', 'android'].flatMap((app) => ['de', 'es', 'fr'].map((lang) => ({ where: app, lang, dict: dictOf(app, lang) as Record<string, string> }))),
-  ...['de', 'es', 'fr'].map((lang) => ({ where: 'desktop', lang, dict: desktop.DICTS[lang] })),
+  { where: 'web', lang: 'tr', dict: TR },
+  ...['ios', 'android'].flatMap((app) => ['de', 'es', 'fr', 'tr'].map((lang) => ({ where: app, lang, dict: dictOf(app, lang) as Record<string, string> }))),
+  ...['de', 'es', 'fr', 'tr'].map((lang) => ({ where: 'desktop', lang, dict: desktop.DICTS[lang] })),
 ];
 
 test('a text that names the desktop menu uses the words that menu shows, in every language and app', () => {

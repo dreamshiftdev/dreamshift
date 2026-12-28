@@ -28,7 +28,7 @@ export type PageDialogText = {
   field: string | null;
 };
 
-/** Every key `pageDialogText` gives (each has German, Spanish and French: pagedialog.test.ts). */
+/** Every key `pageDialogText` gives (each has German, Spanish, French and Turkish: pagedialog.test.ts). */
 export const PAGE_DIALOG_KEYS = ['Leave this page?', 'Changes you made may not be saved.', 'Leave', 'Stay', '{site} says', 'This page says', 'OK', 'Cancel']; // i18n-ignore: translated by the caller
 
 export function pageDialogText(d: PageDialog): PageDialogText {

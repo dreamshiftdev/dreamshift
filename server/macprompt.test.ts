@@ -24,6 +24,11 @@ test('a card, a key and a change', () => {
   assert.equal(cardLine({ sites: ['bahn.de'], amount: '€89.90', card: 'Visa', taskTitle: '', source: '' }, 'fr').title, 'Dreamshift\u00a0: payer €89.90 sur bahn.de\u202f?');
   assert.equal(secretLine({ sites: ['google-work'], taskTitle: '', minutes: 0, source: '' }, 'fr').title, 'Dreamshift\u00a0: autoriser un agent à utiliser google-work\u202f?');
   assert.equal(changeLine({ lines: [], taskTitle: '' }, 'fr').title, 'Dreamshift\u00a0: modifier votre 1Password\u202f?');
+  assert.equal(loginLine({ sites: ['salesforce.com'], items: [], taskTitle: '', minutes: 0, source: '' }, 'tr').title, 'Dreamshift: salesforce.com sitesine giriş yapılsın mı?');
+  assert.deepEqual(cardLine({ sites: ['bahn.de'], amount: '€89.90', card: 'Visa', taskTitle: '', source: '' }, 'tr'), { title: 'Dreamshift: bahn.de sitesinde €89.90 ödensin mi?', info: 'Tek ödeme, ödeme düğmesine ajan basar\nVisa' });
+  assert.equal(cardLine({ sites: ['bahn.de'], card: 'Visa', taskTitle: '', source: '' }, 'tr').title, 'Dreamshift: bahn.de sitesinde ödeme yapılsın mı?');
+  assert.equal(secretLine({ sites: ['google-work'], taskTitle: '', minutes: 0, source: '' }, 'tr').title, 'Dreamshift: bir ajan google-work kullansın mı?');
+  assert.equal(changeLine({ lines: [], taskTitle: '' }, 'tr').title, "Dreamshift: 1Password'ünüz değiştirilsin mi?");
 });
 
 test('the site rule and the source line match the phones (ApprovalFaceTests, ApprovalFaceTest)', () => {

@@ -1,0 +1,22 @@
+{
+  "Previous chat": "Önceki sohbet",
+  "Write a reply": "Yanıt yaz",
+  "Pick an option, next step or command": "Bir seçenek, sonraki adım veya komut seç",
+  "Archive / unarchive": "Arşivle / arşivden çıkar",
+  "Remind me later…": "Sonra hatırlat…",
+  "Undo archive or reminder": "Arşivlemeyi veya hatırlatıcıyı geri al",
+  "Keybindings": "Klavye kısayolları",
+  "Shortcut hints": "Kısayol ipuçları",
+  "Next time: {key} {say}": "Bir dahaki sefere: {key} {say}",
+  "to archive": "arşivlemek için",
+  "for Later": "Sonra için",
+  "for a new chat": "yeni sohbet için",
+  "to pick it": "seçmek için",
+  "to undo": "geri almak için",
+  "Search keys": "Tuşlarda ara",
+  "Reset all": "Tümünü sıfırla",
+  "No key": "Tuş yok",
+  "Change the key": "Tuşu değiştir",
+  "{keys} is used by {names}.": "{keys} zaten kullanılıyor: {names}.",
+  "Use it here": "Burada kullan"
+}

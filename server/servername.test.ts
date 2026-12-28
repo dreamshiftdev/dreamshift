@@ -18,7 +18,7 @@ function probe(env: Record<string, string>, files: Record<string, unknown> = {})
   const code = `
 const n = await import('./servername.ts');
 const p = await import('./places.ts');
-console.log(JSON.stringify({ en: n.serverLabel('en'), de: n.serverLabel('de'), place: p.MAC.name, spread: { ...p.MAC }.name, list: p.listPlaces()[0].name }));
+console.log(JSON.stringify({ en: n.serverLabel('en'), de: n.serverLabel('de'), tr: n.serverLabel('tr'), place: p.MAC.name, spread: { ...p.MAC }.name, list: p.listPlaces()[0].name }));
 `;
   const r = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', code], {
     cwd: here,
@@ -42,9 +42,9 @@ const person = (id: string, name: string, admin: boolean, port: number) => ({
   allowAgentWake: 'notify',
 });
 
-test('a server is named after the name given in the welcome tour, in English and German, everywhere it is read', () => {
+test('a server is named after the name given in the welcome tour, in English, German and Turkish, everywhere it is read', () => {
   const r = probe({ TASKDESK_MODE: 'server' }, { 'settings.json': { name: 'Alex', onboardedAt: 1 } });
-  assert.deepEqual(r, { en: "Alex's server", de: "Alex' Server", place: "Alex's server", spread: "Alex's server", list: "Alex's server" });
+  assert.deepEqual(r, { en: "Alex's server", de: "Alex' Server", tr: "Alex'in sunucusu", place: "Alex's server", spread: "Alex's server", list: "Alex's server" });
 });
 
 test('an existing server with the old automatic host name gets the new name: nothing is stored, it is read each time', () => {
@@ -59,6 +59,7 @@ test('a login or service name is no name: "Your server"', () => {
     const r = probe({ TASKDESK_MODE: 'server' }, { 'settings.json': { name } });
     assert.equal(r.en, 'Your server', name);
     assert.equal(r.de, 'Dein Server', name);
+    assert.equal(r.tr, 'Sunucunuz', name);
   }
 });
 

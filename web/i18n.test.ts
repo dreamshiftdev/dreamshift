@@ -6,6 +6,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DE, DE_CORE } from './i18n/de.ts';
 import { FR, FR_CORE } from './i18n/fr.ts';
+import { TR, TR_CORE } from './i18n/tr.ts';
 import { PARTS } from './i18n/de/index.ts';
 import { langOf, serverText, translate } from './i18n.ts';
 // @ts-ignore: plain .mjs script
@@ -68,10 +69,11 @@ test('a key that starts with a Markdown ## heading keeps its headings', () => {
   assert.equal(translate('en', 'Intro\n## Archive'), 'Intro\n## Archive');
 });
 
-test('langOf: only en, de, es and fr', () => {
+test('langOf: only en, de, es, fr and tr', () => {
   assert.equal(langOf('de'), 'de');
   assert.equal(langOf('es'), 'es');
   assert.equal(langOf('fr'), 'fr');
+  assert.equal(langOf('tr'), 'tr');
   assert.equal(langOf('ja'), 'en');
   assert.equal(langOf(undefined), 'en');
 });
@@ -106,17 +108,40 @@ test('translate: French text, English fallback, placeholders filled', () => {
   assert.equal(translate('fr', 'Not in the list'), 'Not in the list');
 });
 
+test('Turkish keeps every placeholder of its English key, and no other keys than German', () => {
+  const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
+  for (const [en, tr] of Object.entries(TR)) {
+    assert.equal(marks(tr), marks(en), en);
+    assert.ok(Object.hasOwn(DE, en), en);
+  }
+  assert.deepEqual(Object.keys(DE_CORE).filter((k) => !Object.hasOwn(TR_CORE, k)), []);
+});
+
+// A suffix follows the sound of the word before it ("Ada'nın", "Alex'in"), which a placeholder does not say.
+test('Turkish puts no suffix right after a placeholder', () => {
+  assert.deepEqual(Object.entries(TR).filter(([, tr]) => /\}(['’]\p{L}|\p{L}{2,})/u.test(tr)).map(([en]) => en), []);
+});
+
+test('translate: Turkish text, English fallback, placeholders filled', () => {
+  assert.equal(translate('tr', 'Settings'), 'Ayarlar');
+  assert.equal(translate('tr', 'Archive'), 'Arşiv');
+  assert.equal(translate('tr', 'Archive##verb'), 'Arşivle');
+  assert.equal(translate('tr', 'Next run {when}', { when: 'yarın' }), TR['Next run {when}'].replace('{when}', 'yarın'));
+  assert.equal(translate('tr', 'Not in the list'), 'Not in the list');
+});
+
 test('every UI text in web/ goes through t() (node scripts/i18n-scan.mjs lists the rest)', () => {
   const hits = scanWeb() as { file: string; line: number; text: string }[];
   assert.deepEqual(hits.map((h) => `${h.file}:${h.line} ${h.text}`), []);
 });
 
-test('every key passed to t() has German and French', () => {
+test('every key passed to t() has German, French and Turkish', () => {
   const missingDe = (keysUsed() as { file: string; key: string }[]).filter((k) => !(k.key in DE)).map((k) => `${k.file}: ${k.key}`);
   assert.deepEqual(missingDe, []);
   const missingFr = (keysUsed() as { file: string; key: string }[]).filter((k) => !(k.key in FR)).map((k) => `${k.file}: ${k.key}`);
   assert.deepEqual(missingFr, []);
   assert.deepEqual(Object.keys(DE).filter((k) => !(k in FR)), []);
+  assert.deepEqual(Object.keys(DE).filter((k) => !(k in TR)), []);
 });
 
 test('a key picked with ?:, || or ?? counts with each of its texts, so each needs German too', () => {
