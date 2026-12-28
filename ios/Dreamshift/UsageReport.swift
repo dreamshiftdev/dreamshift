@@ -213,17 +213,14 @@ enum UsageReport {
         return personPalette[Int(h % UInt32(personPalette.count))]
     }
 
-    /// "Mon 14 Dec" in the app's language (a cell's read-out).
+    /// "Mon 14 Dec" in the app's language (a cell's read-out), DateText's weekday and day as Android's UsageRules.dayName.
     static func dayName(_ d: String) -> String {
-        let f = DateFormatter()
-        f.locale = L10n.shared.locale
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.setLocalizedDateFormatFromTemplate("EEEdMMM")
+        let utc = TimeZone(identifier: "UTC")!
         let p = DateFormatter()
         p.dateFormat = "yyyy-MM-dd"
         p.timeZone = TimeZone(identifier: "UTC")
         p.locale = Locale(identifier: "en_US_POSIX")
-        return p.date(from: d).map { f.string(from: $0) } ?? d
+        return p.date(from: d).map { "\(DateText.weekday($0, zone: utc)) \(DateText.day($0, zone: utc))" } ?? d
     }
 
     /// One cell read out (the web's tip): "Mon 14 Dec · Alice: 12k tokens · $3.20 at API prices", or "…: nothing".

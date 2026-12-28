@@ -76,7 +76,7 @@ struct ActivityRow: View {
     private var expandable: Bool { !details && summaryKey == nil && (overflows || open) }
 
     private var time: String {
-        Calendar.current.isDateInToday(event.date) ? DateText.time(event.date) : "\(DateText.day(event.date)), \(DateText.time(event.date))"
+        Calendar.current.isDateInToday(event.date) ? DateText.time(event.date) : "\(DateText.day(event.date, year: Calendar.current.component(.year, from: event.date) != Calendar.current.component(.year, from: Date()))), \(DateText.time(event.date))"
     }
 
     private var line: AttributedString {

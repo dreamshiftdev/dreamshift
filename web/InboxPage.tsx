@@ -21,6 +21,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { ago, Md } from "./md.tsx";
 import { dayMonth } from "./ago.ts";
+import { weekdayText } from "./dayyear.ts";
 import {
   answeredMessage,
   avatarHue,
@@ -164,7 +165,7 @@ const time = (ts: number, now: number) => {
   const d = new Date(ts);
   const n = new Date(now);
   if (d.toDateString() === n.toDateString()) return d.toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" });
-  if (now - ts < 6 * 86400e3) return d.toLocaleDateString(loc(), { weekday: "short" });
+  if (now - ts < 6 * 86400e3) return weekdayText(ts, loc());
   // A mail from another year names its year: last December's "20 Dec" would read as this December's.
   return dayMonth(ts, now, loc());
 };

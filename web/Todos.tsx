@@ -8,7 +8,7 @@
 import { DatePick, TimePick } from "./DatePick.tsx";
 import { inOverlay, ownEsc, escUsed } from "./typing.ts";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useT } from "./i18n.ts";
+import { langLocale, useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -193,7 +193,7 @@ export const YourTodos = memo(function YourTodos({ tasks, all, onOpen, onTick, o
   const row = (r: Row) => {
     const g = groupOf(r.group);
     const agent = agentOf(r);
-    const due = r.due ? dueLabel(r.due, now, tr) : null;
+    const due = r.due ? dueLabel(r.due, now, tr, langLocale()) : null;
     const from = fromOf(r);
     return (
       <div className={`todo-row${r.done ? " done" : ""}`} key={r.key}>
@@ -499,7 +499,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
     ["Next Monday", () => dayOf(nextMonday())],
     ["In a week", () => dayOf(plusDays(7))],
   ];
-  const preview = due ? dueLabel(due, Date.now(), tr) : null;
+  const preview = due ? dueLabel(due, Date.now(), tr, langLocale()) : null;
 
   return (
     <Surface className="todo-dialog" onClose={onClose}>

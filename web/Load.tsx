@@ -10,13 +10,14 @@ import { Badge, Card, Segmented } from "./ui.tsx";
 import { LoadSkeleton } from "./skeletons.tsx";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, useT } from "./i18n.ts";
+import { dayText } from "./dayyear.ts";
 
 const DAYS = [1, 7, 30];
 const loc = () => (getLang() === "en" ? "en" : langLocale());
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 
 /** The time label under the chart: hours for one day, dates for more. */
-const tick = (at: number, days: number) => new Date(at).toLocaleString(loc(), days <= 1 ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
+const tick = (at: number, days: number) => (days <= 1 ? new Date(at).toLocaleString(loc(), { hour: "2-digit", minute: "2-digit" }) : dayText(at, false, loc()));
 
 function Chart({ h }: { h: LoadHistory }) {
   const tr = useT();

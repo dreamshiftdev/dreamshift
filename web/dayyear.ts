@@ -1,11 +1,49 @@
-// "A day in another year names its year" (#4467, #4984, #5130): one rule for every date a person reads, so "5 Jan" seen
-// on 3 Jan 2027 never reads as two days ago, and a yearly job's next run never reads as a past day. No dependencies, so
-// the server's copy of the reminder texts (when.ts) can use it too. Tested in dayyear.test.ts.
+// Every day and date a person reads, one rule for the web and the phone apps (DateText.swift, DateText.kt): the day
+// and month ("24 Dec", German "24. Dez."), the short weekday, the clock time, and the stamp for a time that may lie
+// weeks back or ahead. "A day in another year names its year" (#4467, #4984, #5130), so "5 Jan" seen on 3 Jan 2027
+// never reads as two days ago, and a yearly job's next run never reads as a past day. No dependencies, so the
+// server's copy of the reminder texts (when.ts) can use it too. The cases in datetext.cases.json hold the three apps
+// to it (dayyear.test.ts, DateTextTests.swift, DateTextTest.kt).
+
+type Locale = string | string[] | undefined;
 
 /** Whether `at` falls in another calendar year than `now` (local time). */
 export const otherYear = (at: number, now: number): boolean => new Date(at).getFullYear() !== new Date(now).getFullYear();
 
 /** `at` written with `opts`, and with its year when that is not `now`'s ("Fri, 17 Dec 2027"; "Fri, 17 Dec" this year). */
-export function dateText(at: number, now: number, opts: Intl.DateTimeFormatOptions, locale?: string | string[]): string {
+export function dateText(at: number, now: number, opts: Intl.DateTimeFormatOptions, locale?: Locale): string {
   return new Intl.DateTimeFormat(locale, otherYear(at, now) ? { ...opts, year: 'numeric' } : opts).format(at);
+}
+
+/** The day and month ("24 Dec", "24. Dez.", "24 déc.", "24 dic"), with the year when `year`. */
+export function dayText(at: number, year = false, locale?: Locale, timeZone?: string): string {
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}), timeZone }).format(at);
+}
+
+/** The short weekday ("Thu", "Do", "jeu.", "jue"). */
+export function weekdayText(at: number, locale?: Locale, timeZone?: string): string {
+  return new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone }).format(at);
+}
+
+/** The time on the 24-hour clock ("09:30"), as the phone apps write it in every language. */
+export function clockText(at: number, timeZone?: string): string {
+  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(at);
+}
+
+/** The calendar day of `at` in `timeZone` (local time when none), as a day number for counting days between two. */
+function dayNumber(at: number, timeZone?: string): number {
+  const p = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(at);
+  return Math.round(Date.parse(`${p}T00:00:00Z`) / 86_400_000);
+}
+
+/** "09:30" today, "Tue 09:30" within six days before or after, else the day and time ("24 Dec 09:30", "3 Jan 2027
+ *  09:30" in another year). For a time that may be weeks away (a Bot's next run, a first check), where "Tue 09:30"
+ *  would read as this week's. `timeZone`: the days and time of that zone (a Bot's own), else this computer's. */
+export function stampText(at: number, now: number, locale?: Locale, timeZone?: string): string {
+  const days = Math.abs(dayNumber(at, timeZone) - dayNumber(now, timeZone));
+  const time = clockText(at, timeZone);
+  if (days === 0) return time;
+  if (days < 7) return `${weekdayText(at, locale, timeZone)} ${time}`;
+  const year = (x: number) => new Intl.DateTimeFormat('en-CA', { year: 'numeric', timeZone }).format(x);
+  return `${dayText(at, year(at) !== year(now), locale, timeZone)} ${time}`;
 }

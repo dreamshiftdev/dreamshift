@@ -385,7 +385,7 @@ struct WhatsAppView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(tr("Code for {name}", ["name": store.people[made.person]?.name ?? made.person])).font(.subheadline)
                         Text(made.code).font(.title3.monospaced().weight(.semibold)).textSelection(.enabled)
-                        Text(tr("Valid until {when}", ["when": made.until.formatted(date: .abbreviated, time: .shortened)])).font(.caption).foregroundStyle(.secondary)
+                        Text(tr("Valid until {when}", ["when": DateText.stamp(made.until)])).font(.caption).foregroundStyle(.secondary)
                         Text(st.number.map { tr("They send it from their WhatsApp to {number}.", ["number": "+" + $0]) } ?? tr("They send it from their WhatsApp to this number.")).font(.caption).foregroundStyle(.secondary)
                     }
                 }

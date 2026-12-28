@@ -635,7 +635,7 @@ struct PwCopyInSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(v.name) ← \(free.first { $0.slug == v.from?.vault }?.name ?? v.from?.vault ?? "")").font(.subheadline) // i18n-ignore
                         if let e = v.from?.error { Text(e).font(.caption).foregroundStyle(.red) } else if let at = v.from?.at {
-                            Text(tr("last copied {when}", ["when": Date(timeIntervalSince1970: at / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(L10n.shared.locale))])).font(.caption).foregroundStyle(.secondary)
+                            Text(tr("last copied {when}", ["when": DateText.stamp(Date(timeIntervalSince1970: at / 1000))])).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     Spacer()

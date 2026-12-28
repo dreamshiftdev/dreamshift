@@ -1169,12 +1169,10 @@ struct BotTrackingPreview: Decodable {
     let firstCheck: Double
     let timeZone: String
 
+    /// The first check in the Bot's own zone, as DateText.stamp writes a time that may be days away ("Tue 09:00 ·
+    /// Europe/Berlin"), the same as the web's and Android's.
     var firstCheckText: String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        formatter.timeZone = TimeZone(identifier: timeZone)
-        return formatter.string(from: Date(timeIntervalSince1970: firstCheck / 1000)) + " · " + timeZone
+        DateText.stamp(Date(timeIntervalSince1970: firstCheck / 1000), zone: TimeZone(identifier: timeZone) ?? .current) + " · " + timeZone
     }
 }
 

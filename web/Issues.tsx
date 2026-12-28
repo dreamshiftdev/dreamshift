@@ -36,7 +36,7 @@ import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./to
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable, undoNewChat } from "./undo.ts";
 import { clip } from "../shared/text/clip.ts";
-import { serverText, t, useT } from "./i18n.ts";
+import { langLocale, serverText, t, useT } from "./i18n.ts";
 import { isTyping, inField, inOverlay, ownEsc, escUsed } from "./typing.ts";
 import "./css/todos-simple.css";
 
@@ -206,7 +206,7 @@ const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.
 export function Due({ due, done }: { due?: string; done?: boolean }) {
   const tr = useT();
   if (!due) return null;
-  const l = dueLabel(due, Date.now(), tr);
+  const l = dueLabel(due, Date.now(), tr, langLocale());
   return <span className={`is-due ${done ? "" : l.tone}`}>{l.text}</span>;
 }
 

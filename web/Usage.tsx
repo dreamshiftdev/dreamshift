@@ -15,6 +15,7 @@ import { t, uiLocale, useT } from "./i18n.ts";
 import { loc, money } from "./aicost.ts";
 import { decimalSep, shortCount } from "../kit/lib/count.mjs";
 import { agoText } from "./ago.ts";
+import { dayText, weekdayText } from "./dayyear.ts";
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const ago = (at: number) => agoText(at, Date.now());
@@ -28,8 +29,8 @@ const shiftMonth = (m: string, by: number) => {
 const monthName = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString(loc(), { month: "long", year: "numeric", timeZone: "UTC" });
 /** Tokens short, the one rule of every count (kit/lib/count.mjs): 950, 12k, 3.4M, 1.2B. */
 const tokens = (n: number) => shortCount(n, { sep: decimalSep(loc()) });
-const weekDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(loc(), { weekday: "short", timeZone: "UTC" });
-const dayName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(loc(), { day: "numeric", month: "short", timeZone: "UTC" });
+const weekDay = (d: string) => weekdayText(Date.parse(`${d}T12:00:00Z`), loc(), "UTC");
+const dayName = (d: string) => dayText(Date.parse(`${d}T12:00:00Z`), false, loc(), "UTC");
 
 const VENDOR_NAME: Record<UsageVendor, string> = { claude: "Anthropic", openai: "OpenAI", google: "Google" };
 const VENDOR_OF: Record<string, UsageVendor> = { claude: "claude", codex: "openai", antigravity: "google" };

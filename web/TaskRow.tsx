@@ -5,7 +5,8 @@
 // no other (desktop-smooth.md, "Task list and sidebar rows"; scripts/render-count.mjs counts it).
 import { Fragment, memo, useEffect, useState, type DragEvent, type MouseEvent } from "react";
 import { nowLine, type Task } from "./api.ts";
-import { agoShort, dayMonth } from "./ago.ts";
+import { agoShort } from "./ago.ts";
+import { stampText } from "./dayyear.ts";
 import { expression } from "./botface.ts";
 import { BotFace, followBotPointer, startBotRowHover, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { I } from "./icons.tsx";
@@ -47,17 +48,13 @@ const shortIn = (ms: number) => {
   return d < 7 ? `${d}d` : `${Math.round(d / 7)}w`;
 };
 
-/** A Scheduled row's next run, short: "in 25 min", "14:30" today, "Tue 09:00" this week, else "Dec 22". */
+/** A Scheduled row's next run, short: "in 25 min", else the stamp the phones show too ("14:30" today, "Tue 09:00"
+ *  within six days, "22 Dec 09:00", another year's with its year). */
 function runAtShort(at: number, now: number) {
   const left = at - now;
   if (left <= 60_000) return tr("now");
   if (left < 3600_000) return tr("in {n} min", { n: Math.floor(left / 60_000) });
-  const d = new Date(at);
-  const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit", hour12: false });
-  if (d.toDateString() === new Date(now).toDateString()) return time;
-  if (left < 6 * 86400_000) return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: "short" })} ${time}`;
-  // Another year's run names its year: a yearly job's next run is "17 Dec 2027", never "17 Dec" (yesterday).
-  return dayMonth(at, now);
+  return stampText(at, now, uiLocale());
 }
 
 /** How long a working task's turn has run (like T3 Code's timer): ticks once a second, only on rows that work. */

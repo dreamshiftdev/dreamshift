@@ -1,6 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dateText, otherYear } from './dayyear.ts';
+import { readFileSync } from 'node:fs';
+import { dateText, dayText, otherYear, stampText, weekdayText } from './dayyear.ts';
+import { langLocale, type Lang } from './i18n.ts';
+
+type Case = { name: string; lang: Lang; day?: string; year?: boolean; weekday?: string; stamp?: string; now?: string; want: string };
+const { cases } = JSON.parse(readFileSync(new URL('./datetext.cases.json', import.meta.url), 'utf8')) as { cases: Case[] };
+// A wall-clock time of this computer's zone, as the phones' tests read it in theirs.
+const at = (s: string) => new Date(s).getTime();
+
+test('the shared cases: day, weekday and stamp in each language (the same the phone apps run)', () => {
+  assert.ok(cases.length >= 30);
+  for (const c of cases) {
+    const loc = langLocale(c.lang);
+    const got = c.day ? dayText(at(c.day), c.year, loc) : c.weekday ? weekdayText(at(c.weekday), loc) : stampText(at(c.stamp!), at(c.now!), loc);
+    assert.equal(got, c.want, c.name);
+  }
+});
+
+test('a stamp in a Bot\'s own zone counts that zone\'s days and shows its time', () => {
+  const noonUtc = Date.UTC(2026, 11, 18, 12);
+  // 23:30 UTC on the 18th is the 19th, 08:30 in Tokyo: another day there.
+  assert.equal(stampText(Date.UTC(2026, 11, 18, 23, 30), noonUtc, 'en-GB', 'Asia/Tokyo'), 'Sat 08:30');
+  assert.equal(stampText(Date.UTC(2026, 11, 18, 23, 30), noonUtc, 'en-GB', 'UTC'), '23:30');
+});
 
 test("a day in another year names its year, this year's does not", () => {
   const now = new Date(2027, 0, 3, 12).getTime();

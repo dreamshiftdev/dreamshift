@@ -402,7 +402,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         if (s.trash.isNotEmpty()) {
             LabeledRow(tr(M.TRASH), tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days."))
             s.trash.take(8).forEach { t ->
-                LabeledRow(t.name, dev.taskdesk.mobile.UsageRules.dateText(t.at)) {
+                LabeledRow(t.name, shortDay(t.at)) {
                     if (s.notes.none { it.name == t.name }) TextButton(onClick = {
                         act {
                             call("/api/memory/notes/${enc(t.name)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to t.name))
@@ -943,7 +943,7 @@ private fun ShareLine(call: SettingsCall, number: String?, others: List<PersonRe
     }
     made?.let { (person, inv) ->
         val name = others.firstOrNull { it.id == person }?.name ?: person
-        val until = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withLocale(I18n.locale).format(java.time.Instant.ofEpochMilli(inv.until.toLong()).atZone(java.time.ZoneId.systemDefault()))
+        val until = dev.taskdesk.mobile.DateText.stamp(inv.until.toLong())
         LabeledRow(tr("Code for {name}", "name" to name), sub = tr("Valid until {when}", "when" to until))
         CodeBox(inv.code)
         SetFoot(number?.let { tr("They send it from their WhatsApp to {number}.", "number" to "+$it") } ?: tr("They send it from their WhatsApp to this number."))

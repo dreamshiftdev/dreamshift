@@ -38,6 +38,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { t, uiLocale, useT } from "./i18n.ts";
+import { stampText } from "./dayyear.ts";
 import { I } from "./icons.tsx";
 import { toggleAllJobs, toggleJob } from "./jobs.tsx";
 import { ago } from "./md.tsx";
@@ -361,12 +362,7 @@ function GoalDetailView({
             <dd>{goal.metric}</dd>
             <dt>{tr("First check")}</dt>
             <dd>
-              {new Intl.DateTimeFormat(uiLocale(), {
-                dateStyle: "medium",
-                timeStyle: "short",
-                timeZone: trackingPreview.timeZone,
-              }).format(trackingPreview.firstCheck)}{" "}
-              · {trackingPreview.timeZone}
+              {stampText(trackingPreview.firstCheck, Date.now(), uiLocale(), trackingPreview.timeZone)} · {trackingPreview.timeZone}
             </dd>
             <dt>{tr("Repeats")}</dt>
             <dd>{tr("Daily")}</dd>

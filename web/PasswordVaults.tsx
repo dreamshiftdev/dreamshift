@@ -26,6 +26,7 @@ import { needsSwitch } from "./bindswitch.ts";
 import { BIND_SWITCH_CLOSED, openBindSwitch } from "./BindSwitch.tsx";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
 import { quote, undoable } from "./undo.ts";
+import { stampText } from "./dayyear.ts";
 
 /** "1 older version kept" in the singular, as the phones' "1 earlier version kept in Dreamshift.". */
 const olderVersions = (tr: ReturnType<typeof useT>, n: number) => (n === 1 ? tr("1 older version kept") : tr("{n} older versions kept", { n }));
@@ -1351,7 +1352,7 @@ export function SyncRows({ page, reload }: { page: PwOpenPage; reload: () => voi
         .filter((v) => v.from?.sync)
         .map((v) => (
           <SetRow key={v.slug} label={`${v.name} ← ${page.connected.find((c) => c.slug === v.from!.vault)?.name ?? v.from!.vault}`}>
-            <span className="muted small">{v.from!.error ? v.from!.error : v.from!.at ? tr("last copied {when}", { when: new Date(v.from!.at).toLocaleString(uiLocale()) }) : ""}</span>
+            <span className="muted small">{v.from!.error ? v.from!.error : v.from!.at ? tr("last copied {when}", { when: stampText(v.from!.at, Date.now(), uiLocale()) }) : ""}</span>
             <Button variant="ghost" size="sm" onClick={() => void api.passwordStopSync(v.slug).then(reload)}>
               {tr("Stop syncing")}
             </Button>

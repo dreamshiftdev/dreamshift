@@ -891,10 +891,11 @@ data class ChatEvent(
 }
 
 @Serializable data class BotTrackingPreview(val firstCheck: Long, val timeZone: String) {
-    fun firstCheckText(): String {
-        val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale)
-        format.timeZone = java.util.TimeZone.getTimeZone(timeZone)
-        return format.format(java.util.Date(firstCheck)) + " · " + timeZone
+    /** The first check in the Bot's own zone, as DateText.stamp writes a time that may be days away ("Tue 09:00 ·
+     *  Europe/Berlin"), the same as the web's and the iPhone's. */
+    fun firstCheckText(now: Long = System.currentTimeMillis()): String {
+        val zone = runCatching { java.time.ZoneId.of(timeZone) }.getOrDefault(java.time.ZoneId.systemDefault())
+        return dev.taskdesk.mobile.DateText.stamp(firstCheck, now, zone) + " · " + timeZone
     }
 }
 

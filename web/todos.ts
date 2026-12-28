@@ -7,7 +7,7 @@
 // `remind`: minutes before the due time; the reminder at the due time itself always fires (0 need not be listed).
 
 import { clip } from '../shared/text/clip.ts';
-import { otherYear } from './dayyear.ts';
+import { dayText, otherYear, weekdayText } from './dayyear.ts';
 
 export const DAY_TIME = '09:00';
 const MIN = 60_000;
@@ -106,8 +106,6 @@ export function pastFires(due: string, remind: number[], now: number, zone?: Zon
 }
 
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export type Tone = 'overdue' | 'today' | 'soon' | 'later';
 
@@ -117,8 +115,9 @@ function daysAway(at: number, now: number): number {
   return Math.round((startOf(at) - startOf(now)) / DAY);
 }
 
-/** "Today 15:00", "Tomorrow", "Fri", "24 Dec", "3 days overdue": a due date for a row, and how urgent it is. */
-export function dueLabel(due: string, now = Date.now(), tr: Tr = plain): { text: string; tone: Tone } {
+/** "Today 15:00", "Tomorrow", "Fri", "24 Dec", "3 days overdue": a due date for a row, and how urgent it is. The
+ *  weekday and the day are dayyear.ts's in `locale` (the UI language's, langLocale; en-GB for the server's English). */
+export function dueLabel(due: string, now = Date.now(), tr: Tr = plain, locale = 'en-GB'): { text: string; tone: Tone } {
   const at = dueAt(due);
   const d = new Date(at);
   const today = new Date(now);
@@ -131,9 +130,8 @@ export function dueLabel(due: string, now = Date.now(), tr: Tr = plain): { text:
   }
   if (sameDay(d, today)) return { text: tr('Today{time}', { time }), tone: 'today' };
   if (days === 1) return { text: tr('Tomorrow{time}', { time }), tone: 'soon' };
-  if (days < 7) return { text: `${tr(WD[d.getDay()])}${time}`, tone: days <= 3 ? 'soon' : 'later' };
-  const year = otherYear(at, now) ? ` ${d.getFullYear()}` : '';
-  return { text: `${tr('{day} {month}', { day: d.getDate(), month: tr(MO[d.getMonth()]) })}${year}${time}`, tone: 'later' };
+  if (days < 7) return { text: `${weekdayText(at, locale)}${time}`, tone: days <= 3 ? 'soon' : 'later' };
+  return { text: `${dayText(at, otherYear(at, now), locale)}${time}`, tone: 'later' };
 }
 
 export type Bucket = 'Overdue' | 'Today' | 'Next 7 days' | 'Later' | 'No date';
