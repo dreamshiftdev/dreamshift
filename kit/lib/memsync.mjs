@@ -51,8 +51,14 @@ const lines = t => {
   return s ? s.split('\n') : []
 }
 
-/** MEMORY.md of both sides → one: server order; per file the newer side's line; Mac-only lines appended. */
-export function mergeIndex(serverText, macText, macNewer = false) {
+/** The names forgotten on either side (a tombstone) that no side has as a file any more: their index lines go. */
+export const forgottenNames = (tombstones, files) => new Set(tombstones.flatMap(t => Object.keys(t ?? {})).filter(n => !files.has(n)))
+
+/**
+ * MEMORY.md of both sides → one: server order; per file the newer side's line; Mac-only lines appended; no line for a
+ * forgotten name (forgottenNames).
+ */
+export function mergeIndex(serverText, macText, macNewer = false, forgotten = new Set()) {
   const mac = lines(macText)
   const macBy = new Map()
   for (const l of mac) if (indexKey(l) && !macBy.has(indexKey(l))) macBy.set(indexKey(l), l)
@@ -62,7 +68,7 @@ export function mergeIndex(serverText, macText, macNewer = false) {
   for (let l of lines(serverText)) {
     const k = indexKey(l)
     if (k) {
-      if (keys.has(k)) continue
+      if (keys.has(k) || forgotten.has(k)) continue
       keys.add(k)
       if (macNewer && macBy.has(k)) l = macBy.get(k)
     }
@@ -71,7 +77,7 @@ export function mergeIndex(serverText, macText, macNewer = false) {
   }
   for (const l of mac) {
     const k = indexKey(l)
-    if (k ? keys.has(k) : !l.trim() || seen.has(l)) continue
+    if (k ? keys.has(k) || forgotten.has(k) : !l.trim() || seen.has(l)) continue
     if (k) keys.add(k)
     out.push(l)
     seen.add(l)
@@ -233,11 +239,11 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
   }
   if (removed.size) plan.index = true
   if (plan.conflicts.length) out.push(`changed on both sides, the newer one kept (the other in ~/.claude/backups/memory-sync/${stamp}): ${plan.conflicts.join(', ')}`)
+  const after = new Set([...Object.keys(L.files), ...Object.keys(R.files)].filter(n => !removed.has(n)))
   if (plan.index) {
     const s = server.read([INDEX])[INDEX]
     const m = mac.read([INDEX])[INDEX]
-    const merged0 = mergeIndex(Buffer.from(s?.content ?? '', 'base64').toString('utf8'), Buffer.from(m?.content ?? '', 'base64').toString('utf8'), !!m && !!s && m.mtimeMs > s.mtimeMs + TOLERANCE_MS)
-    const merged = removed.size ? `${merged0.split('\n').filter(l => !removed.has(indexKey(l))).join('\n').replace(/\n*$/, '')}\n` : merged0
+    const merged = mergeIndex(Buffer.from(s?.content ?? '', 'base64').toString('utf8'), Buffer.from(m?.content ?? '', 'base64').toString('utf8'), !!m && !!s && m.mtimeMs > s.mtimeMs + TOLERANCE_MS, forgottenNames([L.tombstones, R.tombstones], after))
     const file = expect => [{ name: INDEX, content: Buffer.from(merged).toString('base64'), mtimeMs: started.getTime(), expect }]
     const rs = server.write(file(s?.sha ?? null), stamp)[INDEX]
     const rm = mac.write(file(m?.sha ?? null), stamp)[INDEX]
@@ -251,7 +257,6 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
     logged.add(key)
     out.push(`deleted on the ${d.on === 'mac' ? 'Mac' : 'server'}, NOT deleted on the other side (delete it there by hand, or copy it back): ${d.name}`)
   }
-  const after = new Set([...Object.keys(L.files), ...Object.keys(R.files)].filter(n => !removed.has(n)))
   // A deletion logged before and since done on both sides (or copied back) is forgotten.
   const pending = new Set(plan.deleted.map(d => `${d.on}:${d.name}`))
   writeJson(stateFile, { target, lastSync: started.getTime(), known: [...after].sort(), logged: [...logged].filter(k => pending.has(k)).sort() })

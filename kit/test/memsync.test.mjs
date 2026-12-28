@@ -145,3 +145,19 @@ test('through ssh: the script sent to the server lists, reads and writes (writea
     process.env.PATH = PATH
   }
 })
+
+test('import: a note forgotten on the server keeps its MEMORY.md line out', async () => {
+  const { mergeMemoryIn } = await import('../lib/export.mjs')
+  const { listMemory, readMemory } = await import('../lib/memory-io.mjs')
+  const p = pair()
+  put(p.mac, 'a.md', fm('a', 'A'), T)
+  put(p.mac, 'b.md', fm('b', 'B'), T)
+  put(p.mac, 'MEMORY.md', '- [A](a.md) — a\n- [B](b.md) — b\n', T)
+  put(p.server, 'a.md', fm('a', 'A'), T)
+  put(p.server, 'MEMORY.md', '- [A](a.md) — a\n', T + 2000)
+  put(p.server, '.tombstones.json', JSON.stringify({ 'b.md': T + 2000 }))
+  const list = listMemory(p.mac)
+  mergeMemoryIn(p.server, { list, files: readMemory(p.mac, Object.keys(list.files)) }, new Date(T + 5000))
+  assert.equal(read(p.server, 'MEMORY.md'), '- [A](a.md) — a\n')
+  assert.equal(has(p.server, 'b.md'), false)
+})
