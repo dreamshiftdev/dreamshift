@@ -85,6 +85,13 @@ android {
     sourceSets["main"].assets.srcDir("build/onepassword")
     testOptions.unitTests.isReturnDefaultValues = true
     testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions.unitTests.all {
+        // Robolectric fetches its android-all jars itself at test time (not through Gradle), from repo1.maven.org by
+        // default, which answers busy CI runners 429: most tests of a run failed. Google's mirror of Maven Central has
+        // the same files (Robolectric checks each jar against its .sha512).
+        it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+    }
 }
 
 /**
