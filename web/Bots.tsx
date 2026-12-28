@@ -809,7 +809,7 @@ export function BotPermissions({
             <IconButton label={tr("Remove monthly budget")} size="sm" onClick={() => setBudget(undefined)}><I.close /></IconButton>
           </div>
           <span className="bot-money">
-            $<Input id={budgetId} type="number" min={0} max={100000} value={budget} onChange={(e) => setBudget(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))} />
+            $<Input id={budgetId} type="number" step="any" min={0} max={100000} value={budget} onChange={(e) => setBudget(Math.max(0, Math.min(100000, Number(e.target.value) || 0)))} />
           </span>
         </div>
       )}
