@@ -721,6 +721,10 @@ class Streams {
   }
 }
 
+/** A tools/list result that is the whole list: its tools, and no further page after it (`nextCursor`). Only such a
+ *  list is kept for a connector at "Asks you": a client then gets every tool, and a tool missing from it is not there. */
+export const wholeTools = result => Array.isArray(result?.tools) && !result.nextCursor
+
 /**
  * The tool list kept for a connector at "Asks you" (protected.mjs readCache: the answer without an approval) after its
  * server said the list changed: asked again from that process, or dropped when it does not answer, so no client gets
@@ -731,7 +735,7 @@ export async function renewKept(store, name, l, ms = 30_000) {
   let tools = null
   try {
     const r = await l.call('tools/list', undefined, ms)
-    if (Array.isArray(r?.result?.tools)) tools = r.result.tools
+    if (wholeTools(r?.result)) tools = r.result.tools
   } catch {}
   const { tools: _old, at: _at, ...rest } = readCache(store, name) ?? {}
   writeCache(store, name, tools ? { ...rest, tools, at: Date.now() } : rest)
@@ -803,7 +807,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
     }
     const r = await slot.l.handle(m)
     if (m.method === 'initialize' && r?.result) writeCache(store, name, { ...(readCache(store, name) ?? {}), init: r.result })
-    if (m.method === 'tools/list' && r?.result?.tools && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
+    if (m.method === 'tools/list' && wholeTools(r?.result) && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
     return r
   }
   const answers = (await Promise.all(list.map(answer))).filter(Boolean)
@@ -934,7 +938,7 @@ function keepFree(store, name, body, text) {
   if (!ans?.result) return
   const cache = readCache(store, name) ?? {}
   if (msg.method === 'initialize') writeCache(store, name, { ...cache, init: ans.result })
-  else if (Array.isArray(ans.result.tools)) writeCache(store, name, { ...cache, tools: ans.result.tools, at: Date.now() })
+  else if (wholeTools(ans.result)) writeCache(store, name, { ...cache, tools: ans.result.tools, at: Date.now() })
 }
 
 /** For a connector at "Asks you" without an approval: the refusal of every message that is not initialize, ping,

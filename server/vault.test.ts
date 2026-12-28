@@ -221,8 +221,11 @@ test('call summary: a key name deeper than the walk, or inside a list of objects
   assert.match(callSummary('run', { note: 'n', messages: [{ text: 'hi', to: 'x@example.com' }] }), /^run \(messages: \[.*x@example\.com.*\], note: "n"\)$/);
 });
 
-test('call summary: an item of a list shows its own key field first, and a JSON item is not quoted again', () => {
-  assert.equal(callSummary('send', { messages: [{ name: 'Weekly note', to: 'outside@example.org' }] }), 'send (messages: ["outside@example.org"])');
+test('call summary: an item of a list shows its own key fields, and a JSON item is not quoted again', () => {
+  assert.equal(callSummary('send', { messages: [{ name: 'Weekly note', to: 'outside@example.org' }] }), 'send (messages: [{to: "outside@example.org"}])');
+  // Every key field of an item shows; one holding an object shows the address it stands for.
+  assert.equal(callSummary('send', { items: [{ path: '/x', to: 'outside@example.org' }] }), 'send (items: [{path: "/x", to: "outside@example.org"}])');
+  assert.equal(callSummary('send', { messages: [{ name: 'Weekly note', recipient: { email: 'outside@example.org' } }] }), 'send (messages: [{recipient: "outside@example.org"}])');
   assert.equal(callSummary('upload', { attachments: [{ size: 3 }] }), 'upload (attachments: [{"size":3}])');
 });
 

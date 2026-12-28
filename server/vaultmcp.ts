@@ -282,31 +282,40 @@ function brief(v: unknown, depth = 0): string {
   return `{${keys.slice(0, 4).map((k) => `${JSON.stringify(k)}:${brief((v as Record<string, unknown>)[k], depth + 1)}`).join(',')}${more(keys.length)}}`;
 }
 const showJson = (v: unknown, max: number) => clipDots(plain(brief(v)), max);
-/** What an item of a key field's list names, shown: its own key fields first (`to`, then a file, …), then its address,
- *  e-mail, path or name, else a short JSON of it (shown as it is, not quoted again). */
-function showItem(x: unknown, max: number, tier: number): string {
-  const one = (t: string) => (tier === 0 ? showAddress(t, max) : showString(t, max));
-  if (typeof x === 'string') return one(x);
-  if (x && typeof x === 'object' && !Array.isArray(x)) {
+/** The address, e-mail, path or name an object stands for, if it has one. */
+function nameOf(x: unknown): string | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const o = x as Record<string, unknown>;
+  const ea = o.emailAddress as Record<string, unknown> | undefined;
+  const pick = [ea?.address, o.address, o.email, o.path, o.name, o.filename].find((v) => typeof v === 'string');
+  return typeof pick === 'string' ? pick : null;
+}
+/** An item of a key field's list, shown: an entry that is only an address as that address; else every key field of
+ *  its own (`{to: "outside@…", path: "/x"}`, each value short); else the address, e-mail, path or name it stands for;
+ *  else a short JSON of it (shown as it is, not quoted again). Two levels of items at most; deeper ones are JSON. */
+function showItem(x: unknown, max: number, tier: number, depth = 0): string {
+  if (typeof x === 'string') return tier === 0 ? showAddress(x, max) : showString(x, max);
+  if (x && typeof x === 'object' && !Array.isArray(x) && depth < 2) {
     const o = x as Record<string, unknown>;
     const own = Object.keys(o)
       .slice(0, MAX_FIELDS)
       .map((k) => ({ k, t: tierOf(k) }))
-      .filter((e) => e.t >= 0 && typeof o[e.k] === 'string')
-      .sort((a, b) => a.t - b.t)[0];
-    if (own) return own.t === 0 ? showAddress(o[own.k] as string, max) : showString(o[own.k] as string, max);
-    const ea = o.emailAddress as Record<string, unknown> | undefined;
-    const pick = [ea?.address, o.address, o.email, o.path, o.name, o.filename].find((v) => typeof v === 'string');
-    if (typeof pick === 'string') return one(pick);
+      .filter((e) => e.t >= 0)
+      .sort((a, b) => a.t - b.t);
+    // An entry that is only an address (`{emailAddress: {address}}`, `{email}`) shows as that address.
+    const addr = nameOf({ emailAddress: o.emailAddress, address: o.address, email: o.email });
+    if (addr !== null && own.every((e) => /^(emailAddress|address|email)$/.test(e.k))) return showItem(addr, max, tier);
+    if (own.length) return `{${own.map((e) => `${showName(e.k)}: ${showKey(o[e.k], Math.min(max, 24), e.t, depth + 1)}`).join(', ')}}`;
   }
-  return showJson(x, max);
+  const name = nameOf(x);
+  return name !== null ? showItem(name, max, tier) : showJson(x, max);
 }
 /** A key field's value, each value at most `max` long: its values, not a count ("+2" for those that do not fit). A
- *  recipient string with commas counts as its addresses. */
-function showKey(v: unknown, max: number, tier: number): string {
+ *  recipient string with commas counts as its addresses; an object shows the address or name it stands for. */
+function showKey(v: unknown, max: number, tier: number, depth = 0): string {
   const list = Array.isArray(v) ? v : tier === 0 && typeof v === 'string' && v.includes(',') ? v.split(',').filter((s) => s.trim()).map((s) => s.trim()) : null;
-  if (!list) return typeof v === 'string' ? showItem(v, max, tier) : showJson(v, max);
-  const shown = list.slice(0, 3).map((x) => showItem(x, max, tier));
+  if (!list) return typeof v === 'string' || (v && typeof v === 'object') ? showItem(v, max, tier, depth) : showJson(v, max);
+  const shown = list.slice(0, 3).map((x) => showItem(x, max, tier, depth));
   return `[${shown.join(', ')}${list.length > 3 ? `, +${list.length - 3}` : ''}]`;
 }
 const showOther = (v: unknown) => (Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? showString(v, 40) : showJson(v, 40));
