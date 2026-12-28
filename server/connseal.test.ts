@@ -369,7 +369,6 @@ test('the computer approves the same way; a rotated refresh token is sealed agai
   // The phone opens the new one with its own copy (the computer may be off next time).
   const now = signinValue('ann', 'gmail', 'phone');
   assert.match(now.mint.refreshToken, /^RT-rotated-/);
-  assert.equal(JSON.parse(now.files[0].content).refresh_token, now.mint.refreshToken, 'the token file too, for "Fills at once"');
   assert.ok(!onDisk(data).includes(now.mint.refreshToken), 'never in the clear on the server');
   v.end('ann', g.id);
 });

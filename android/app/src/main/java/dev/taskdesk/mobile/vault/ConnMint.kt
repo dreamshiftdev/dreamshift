@@ -60,7 +60,8 @@ object ConnMint {
     data class Target(val vault: String, val item: String, val publicKey: String)
 
     /** Memory-only state kept while an approval runs so a later `remint` refreshes without asking again. */
-    class Held(val person: String, var bundle: JsonObject, val target: Target, var moved: Boolean)
+    /** `clear`: an older server ([clearRotate]), a rotated refresh token also goes into the sign-in's files. */
+    class Held(val person: String, var bundle: JsonObject, val target: Target, var moved: Boolean, val clear: Boolean = false)
 
     data class MintOutcome(val answer: Map<String, Any?>, val held: Held?)
 
@@ -231,16 +232,22 @@ object ConnMint {
         return RefreshResult(access, now + lifeSec * 1000L, scope, newRt)
     }
 
-    /** The bundle with the new refresh token in place of the old one wherever it holds it in the clear: the mint part,
-     *  the OAuth entry, a Google token file, the one entry of a Microsoft cache that had it (a second account's stays).
-     *  An encrypted Microsoft cache stays: the kit writes it there (kit/lib/credseal.mjs importCred, connmint.cjs rotate). */
-    fun rotate(bundle: JsonObject, got: RefreshResult): JsonObject {
+    /** Until then a phone whose claim brought no sign-in (a server from before it sent one) also writes a rotated
+     *  refresh token into the sign-in's files; with a newer server only into the mint part, and the kit writes the
+     *  files (kit/lib/credseal.mjs importCred). The same date as electron/connmint.cjs and web/connmint.cases.json. */
+    const val CLAIM_MINT_COMPAT_UNTIL = 1_814_313_600_000L // 2027-06-30T00:00:00Z
+    fun clearRotate(oldServer: Boolean, now: Long = System.currentTimeMillis()): Boolean = oldServer && now < CLAIM_MINT_COMPAT_UNTIL
+
+    /** The bundle with the new refresh token in its mint part. `clear` (an older server, [clearRotate]): also in place of
+     *  the old one wherever it holds it in the clear, the OAuth entry, a Google token file, the one entry of a plain
+     *  Microsoft cache that had it (a second account's stays). Port of electron/connmint.cjs rotate. */
+    fun rotate(bundle: JsonObject, got: RefreshResult, clear: Boolean = false): JsonObject {
         val rt = got.refreshToken ?: return bundle
         val oldMint = bundle["mint"] as? JsonObject
         val old = oldMint?.let { str(it, "refreshToken") }
         val next = bundle.toMutableMap()
         next["mint"] = JsonObject(oldMint.orEmpty() + ("refreshToken" to JsonPrimitive(rt)))
-        if (old == null) return JsonObject(next)
+        if (!clear || old == null) return JsonObject(next)
         (bundle["logins"] as? JsonObject)?.let { l -> if (str(l, "refreshToken") == old) next["logins"] = JsonObject(l + ("refreshToken" to JsonPrimitive(rt))) }
         (bundle["files"] as? JsonArray)?.let { files ->
             next["files"] = JsonArray(files.map { el ->
@@ -291,6 +298,7 @@ object ConnMint {
         mint: LoginMint,
         vaultToken: String,
         targetToken: String? = null,
+        clear: Boolean = false,
         fetch: MintFetch = defaultFetch,
         now: Long = System.currentTimeMillis(),
     ): MintOutcome {
@@ -313,7 +321,7 @@ object ConnMint {
             }
             target = Target(mint.moveTo.vault, mint.moveTo.item, Crypto.publicKeyFromPrivate(t.priv))
         }
-        val held = Held(person, bundle, target, mint.moveTo != null)
+        val held = Held(person, bundle, target, mint.moveTo != null, clear)
         return MintOutcome(mintHeld(held, fetch, now), held)
     }
 
@@ -324,7 +332,7 @@ object ConnMint {
         val got = refresh(m, fetch, now)
         var resealed: Map<String, Any?>? = null
         if (got.refreshToken != null || held.moved) {
-            if (got.refreshToken != null) held.bundle = rotate(held.bundle, got)
+            if (got.refreshToken != null) held.bundle = rotate(held.bundle, got, held.clear)
             resealed = PwKeys.sealField(held.target.publicKey, held.person, held.target.vault, held.target.item, "value", held.bundle.toString()).toMap()
             held.moved = false
         }

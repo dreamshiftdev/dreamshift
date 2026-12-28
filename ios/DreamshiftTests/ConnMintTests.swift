@@ -27,23 +27,54 @@ final class ConnMintTests: XCTestCase {
         SealedToken(v: 2, epk: "AAAA", box: "BBBB", kid: "0000-0000-0000-0000")
     }
 
-    func testRotateWritesTheNewTokenOnlyWhereTheOldOneWas() throws {
-        let google = #"{"token":"AT","refresh_token":"RT-1","client_id":"cid"}"#
-        let cache = #"{"RefreshToken":{"a":{"secret":"RT-1","home_account_id":"ann"},"b":{"secret":"RT-OTHER","home_account_id":"bob"}}}"#
-        let bundle: [String: Any] = [
-            "v": 1,
-            "files": [["env": "WORKSPACE_MCP_CREDENTIALS_DIR", "name": "ann.json", "content": google], ["env": "MS365_MCP_TOKEN_CACHE_PATH", "content": cache]],
-            "mint": ["kind": "oauth", "refreshToken": "RT-1"],
-        ]
-        let next = ConnMint.rotate(bundle, got: .init(accessToken: "AT-2", expiresAt: 1, scope: nil, refreshToken: "RT-2"))
-        XCTAssertEqual((next["mint"] as? [String: Any])?["refreshToken"] as? String, "RT-2")
-        let files = try XCTUnwrap(next["files"] as? [[String: Any]])
-        let g = try JSONSerialization.jsonObject(with: Data((files[0]["content"] as! String).utf8)) as! [String: Any]
-        XCTAssertEqual(g["refresh_token"] as? String, "RT-2")
-        let c = try JSONSerialization.jsonObject(with: Data((files[1]["content"] as! String).utf8)) as! [String: Any]
-        let rts = try XCTUnwrap(c["RefreshToken"] as? [String: [String: Any]])
-        XCTAssertEqual(rts["a"]?["secret"] as? String, "RT-2")
-        XCTAssertEqual(rts["b"]?["secret"] as? String, "RT-OTHER", "a second account keeps its own")
+    // web/connmint.cases.json: the same cases as electron/connmint.test.cjs and Android's ConnMintTest.
+    private func cases() throws -> [String: Any] {
+        let url = try XCTUnwrap(Bundle(for: ConnMintTests.self).url(forResource: "connmint.cases", withExtension: "json"))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    }
+
+    private func asJson(_ b: [String: Any]) -> NSDictionary {
+        var out = b
+        out["files"] = (b["files"] as? [[String: Any]] ?? []).map { f -> [String: Any] in
+            var g = f
+            if let c = f["content"] as? String { g["content"] = (try? JSONSerialization.jsonObject(with: Data(c.utf8))) ?? c }
+            return g
+        }
+        return out as NSDictionary
+    }
+
+    func testCasesCompatDateAndClearRotate() throws {
+        let c = try cases()
+        let iso = ISO8601DateFormatter()
+        XCTAssertEqual(ConnMint.claimMintCompatUntil, try XCTUnwrap(iso.date(from: c["compatUntil"] as! String)).timeIntervalSince1970 * 1000)
+        for k in c["clearRotate"] as! [[String: Any]] {
+            let at = try XCTUnwrap(iso.date(from: k["at"] as! String)).timeIntervalSince1970 * 1000
+            XCTAssertEqual(ConnMint.clearRotate(oldServer: k["oldServer"] as! Bool, now: at), k["expect"] as! Bool, k["name"] as! String)
+        }
+    }
+
+    func testCasesRotate() throws {
+        for k in try cases()["rotate"] as! [[String: Any]] {
+            let got = ConnMint.RefreshResult(accessToken: "AT", expiresAt: 1, scope: nil, refreshToken: k["refreshToken"] as? String)
+            let next = ConnMint.rotate(k["bundle"] as! [String: Any], got: got, clear: k["clear"] as! Bool)
+            XCTAssertEqual(asJson(next), asJson(k["expect"] as! [String: Any]), k["name"] as! String)
+        }
+    }
+
+    func testCasesClaimed() throws {
+        for k in try cases()["claimed"] as! [[String: Any]] {
+            let dec = { (o: Any) throws -> LoginMint in try JSONDecoder().decode(LoginMint.self, from: JSONSerialization.data(withJSONObject: o)) }
+            let shown = try dec(k["shown"]!)
+            let fresh = try (k["fresh"] is NSNull ? nil : dec(k["fresh"]!))
+            if let e = k["expect"] as? [String: Any] {
+                let at = try ConnMint.claimed(shown: shown, fresh: fresh)
+                XCTAssertEqual(at.mint.vault, e["vault"] as? String, k["name"] as! String)
+                XCTAssertEqual(at.mint.item, e["item"] as? String, k["name"] as! String)
+                XCTAssertEqual(at.moved, e["moved"] as? Bool, k["name"] as! String)
+            } else {
+                XCTAssertThrowsError(try ConnMint.claimed(shown: shown, fresh: fresh), k["name"] as! String)
+            }
+        }
     }
 
     func testVaultKeyParsesAndRejectsInvalid() throws {
@@ -116,7 +147,8 @@ final class ConnMintTests: XCTestCase {
         ) { try v.priv.sharedSecretFromKeyAgreement(with: $0) }
         let again = try XCTUnwrap(JSONSerialization.jsonObject(with: opened) as? [String: Any])
         XCTAssertEqual((again["mint"] as? [String: Any])?["refreshToken"] as? String, "RT-2")
-        XCTAssertEqual((again["logins"] as? [String: Any])?["refreshToken"] as? String, "RT-2")
+        // A newer server: only the mint part changes, the kit writes the sign-in when it goes back in the clear.
+        XCTAssertEqual((again["logins"] as? [String: Any])?["refreshToken"] as? String, "RT-1")
 
         // Remint uses the rotated refresh token without resealing again when provider doesn't rotate.
         let held = try XCTUnwrap(res.held)

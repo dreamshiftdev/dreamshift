@@ -144,12 +144,12 @@ function withMintPart(held) {
  * the vault of the shown `moveTo` now, opened with that vault's key. No `fresh` (an older server): the one shown.
  */
 function claimedMint(shown, fresh) {
-  if (fresh === undefined || fresh === null) return { mint: shown, moved: false };
+  if (fresh === undefined || fresh === null) return { mint: shown, moved: false, oldServer: true };
   const f = readMint(fresh);
   const at = (a, b) => !!a && !!b && a.vault === b.vault && a.item === b.item;
   const ok = f && !!f.reveal === !!shown.reveal && (at(f, shown) ? (!f.moveTo && !shown.moveTo) || at(f.moveTo, shown.moveTo) : at(f, shown.moveTo) && !f.moveTo);
   if (!ok) throw new Error('The sign-in changed since it was shown. Look at it again.');
-  return { mint: f, moved: !at(f, shown) };
+  return { mint: f, moved: !at(f, shown), oldServer: false };
 }
 
 /**
@@ -180,16 +180,22 @@ async function refresh(mint, { fetch: f = fetch, now = Date.now(), sleep } = {})
   return { accessToken: t.access_token, expiresAt: now + life * 1000, ...(typeof t.scope === 'string' ? { scope: t.scope.slice(0, 4000) } : {}), ...(typeof t.refresh_token === 'string' && t.refresh_token && t.refresh_token !== mint.refreshToken ? { refreshToken: t.refresh_token } : {}) };
 }
 
-/** The bundle with the new refresh token in place of the old one wherever it holds it in the clear: the mint part,
- *  the OAuth entry, a Google token file, the one entry of a Microsoft cache that had it (a second account's stays).
- *  An encrypted Microsoft cache stays as it is: the kit writes the token into it when the sign-in goes back to
- *  "Fills at once" (credseal.mjs importCred, the same rule). */
-function rotate(bundle, got) {
+/** Until then a device whose claim brought no sign-in (a server from before it sent one, which writes the bundle back
+ *  as it came) also writes a rotated refresh token into the sign-in's own files (`rotate` with `clear`); with a newer
+ *  server only into the mint part, and the kit writes the files (kit/lib/credseal.mjs importCred). The same date on
+ *  iOS and Android (ConnMint.swift, ConnMint.kt) and in web/connmint.cases.json. */
+const CLAIM_MINT_COMPAT_UNTIL = Date.parse('2027-06-30T00:00:00Z');
+const clearRotate = (oldServer, now = Date.now()) => !!oldServer && now < CLAIM_MINT_COMPAT_UNTIL;
+
+/** The bundle with the new refresh token in its mint part. `clear` (an older server, `clearRotate`): also in place of
+ *  the old one wherever the bundle holds it in the clear, the OAuth entry, a Google token file, the one entry of a
+ *  plain Microsoft cache that had it (a second account's stays); an encrypted cache stays as it is. */
+function rotate(bundle, got, clear = false) {
   const next = JSON.parse(JSON.stringify(bundle));
   const old = next.mint.refreshToken;
   const rt = got.refreshToken;
   next.mint.refreshToken = rt;
-  if (!old) return next;
+  if (!clear || !old) return next;
   if (next.logins && next.logins.refreshToken === old) next.logins.refreshToken = rt;
   for (const f of Array.isArray(next.files) ? next.files : []) {
     let j;
@@ -213,7 +219,7 @@ function rotate(bundle, got) {
  * the same for `moveTo`. Returns the answer for the server and what the device holds for a refresh later in the same
  * approval (`held`, memory only, gone at the approval's end).
  */
-async function mintFromAsk({ person, mint, vaultToken, targetToken }, { open, seal, fetch: f = fetch, now = Date.now() }) {
+async function mintFromAsk({ person, mint, vaultToken, targetToken, clear = false }, { open, seal, fetch: f = fetch, now = Date.now() }) {
   const k = vaultKey(vaultToken);
   if (k.person !== person || k.vault !== mint.vault) throw new Error('The vault key does not fit this request.');
   const bundle = JSON.parse(open(k.priv, k.publicKey, mint.box, fieldAad(person, mint.vault, mint.item, 'value')));
@@ -225,7 +231,7 @@ async function mintFromAsk({ person, mint, vaultToken, targetToken }, { open, se
     if (t.person !== person || t.vault !== mint.moveTo.vault) throw new Error('The target vault key does not fit this request.');
     target = { vault: mint.moveTo.vault, item: mint.moveTo.item, publicKey: t.publicKey };
   }
-  const held = { person, bundle, target, moved: !!mint.moveTo };
+  const held = { person, bundle, target, moved: !!mint.moveTo, clear: !!clear };
   return { answer: await mintHeld(held, { seal, fetch: f, now }), held };
 }
 
@@ -237,7 +243,7 @@ async function mintHeld(held, { seal, fetch: f = fetch, now = Date.now() }) {
   let resealed;
   if (got.refreshToken || held.moved) {
     // Sealed again before the answer goes out: every linked device opens it with its own copy of the vault's key.
-    held.bundle = got.refreshToken ? rotate(held.bundle, got) : held.bundle;
+    held.bundle = got.refreshToken ? rotate(held.bundle, got, held.clear) : held.bundle;
     resealed = seal(held.target.publicKey, JSON.stringify(held.bundle), fieldAad(held.person, held.target.vault, held.target.item, 'value'));
     held.moved = false;
   }
@@ -295,7 +301,7 @@ function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), lo
       let r;
       try {
         const at = claimedMint(mint, c.mint);
-        r = await mintFromAsk({ person, mint: at.mint, vaultToken: at.moved ? targetToken : vaultToken, targetToken: at.moved ? undefined : targetToken }, { open, seal, fetch: f, now: now() });
+        r = await mintFromAsk({ person, mint: at.mint, vaultToken: at.moved ? targetToken : vaultToken, targetToken: at.moved ? undefined : targetToken, clear: clearRotate(at.oldServer, now()) }, { open, seal, fetch: f, now: now() });
       } catch (e) {
         log(`${id}: ${e.message}`);
         send({ t: 'logins-mint-failed', id, error: String(e.message).slice(0, 300) });
@@ -328,4 +334,4 @@ function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), lo
   };
 }
 
-module.exports = { fieldAad, vaultKey, readMint, claimedMint, refresh, rotate, mintFromAsk, mintHeld, mintPartOf, mintOfBundle, createMinter };
+module.exports = { fieldAad, vaultKey, readMint, claimedMint, CLAIM_MINT_COMPAT_UNTIL, clearRotate, refresh, rotate, mintFromAsk, mintHeld, mintPartOf, mintOfBundle, createMinter };

@@ -54,12 +54,15 @@ enum ConnMint {
         var bundle: [String: Any]
         let target: Target
         var moved: Bool
+        /// An older server (`clearRotate`): a rotated refresh token also goes into the sign-in's files.
+        let clear: Bool
 
-        init(person: String, bundle: [String: Any], target: Target, moved: Bool) {
+        init(person: String, bundle: [String: Any], target: Target, moved: Bool, clear: Bool = false) {
             self.person = person
             self.bundle = bundle
             self.target = target
             self.moved = moved
+            self.clear = clear
         }
     }
 
@@ -264,16 +267,25 @@ enum ConnMint {
         return RefreshResult(accessToken: access, expiresAt: now + life * 1000, scope: scope, refreshToken: newRt)
     }
 
-    /// The bundle with the new refresh token in place of the old one wherever it holds it in the clear: the mint part,
-    /// the OAuth entry, a Google token file, the one entry of a Microsoft cache that had it (a second account's stays).
-    /// An encrypted Microsoft cache stays: the kit writes it there (kit/lib/credseal.mjs importCred, connmint.cjs rotate).
-    static func rotate(_ bundle: [String: Any], got: RefreshResult) -> [String: Any] {
+    /// Until then a phone whose claim brought no sign-in (a server from before it sent one) also writes a rotated
+    /// refresh token into the sign-in's files; with a newer server only into the mint part, and the kit writes the
+    /// files (kit/lib/credseal.mjs importCred). The same date as electron/connmint.cjs and web/connmint.cases.json.
+    static let claimMintCompatUntil: Double = 1_814_313_600_000 // 2027-06-30T00:00:00Z
+    static func clearRotate(oldServer: Bool, now: Double = Date().timeIntervalSince1970 * 1000) -> Bool {
+        oldServer && now < claimMintCompatUntil
+    }
+
+    /// The bundle with the new refresh token in its mint part. `clear` (an older server, `clearRotate`): also in place
+    /// of the old one wherever it holds it in the clear, the OAuth entry, a Google token file, the one entry of a plain
+    /// Microsoft cache that had it (a second account's stays). Port of electron/connmint.cjs rotate.
+    static func rotate(_ bundle: [String: Any], got: RefreshResult, clear: Bool = false) -> [String: Any] {
         guard let rt = got.refreshToken else { return bundle }
         var next = bundle
         var mint = next["mint"] as? [String: Any] ?? [:]
         let old = mint["refreshToken"] as? String
         mint["refreshToken"] = rt
         next["mint"] = mint
+        guard clear else { return next }
         if var logins = next["logins"] as? [String: Any], let old, logins["refreshToken"] as? String == old {
             logins["refreshToken"] = rt
             next["logins"] = logins
@@ -348,6 +360,7 @@ enum ConnMint {
         mint: LoginMint,
         vaultToken: String,
         targetToken: String? = nil,
+        clear: Bool = false,
         fetch: Fetch = defaultFetch,
         now: Double = Date().timeIntervalSince1970 * 1000
     ) async throws -> (answer: [String: Any], held: Held?) {
@@ -374,7 +387,7 @@ enum ConnMint {
             }
             target = Target(vault: mv.vault, item: mv.item, publicKey: t.publicKey)
         }
-        let held = Held(person: person, bundle: bundle, target: target, moved: mint.moveTo != nil)
+        let held = Held(person: person, bundle: bundle, target: target, moved: mint.moveTo != nil, clear: clear)
         return (try await mintHeld(held, fetch: fetch, now: now), held)
     }
 
@@ -385,7 +398,7 @@ enum ConnMint {
         let got = try await refresh(m, fetch: fetch, now: now)
         var resealed: [String: Any]?
         if got.refreshToken != nil || held.moved {
-            if got.refreshToken != nil { held.bundle = rotate(held.bundle, got: got) }
+            if got.refreshToken != nil { held.bundle = rotate(held.bundle, got: got, clear: held.clear) }
             resealed = try sealBox(try jsonString(held.bundle), target: held.target, person: held.person)
             held.moved = false
         }
