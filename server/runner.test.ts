@@ -1153,6 +1153,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
       store.updateTask(task.id, saved);
       recover();
       await until('the reattached Codex turn ended', () => !store.getTask(task.id)?.busy, 10_000);
+      assert.equal(store.getTask(task.id)?.unsent ?? null, null, 'drained after thread.started: the reattach saw Codex read the message');
       assert.equal(fs.readFileSync(path.join(log, `${unit}.attached`), 'utf8').trim(), '0');
       assert.equal(loadRows(started).filter(r => r.task === task.id).length, 2, 'the first attach recorded each response');
       flushUsage();

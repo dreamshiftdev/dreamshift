@@ -994,6 +994,12 @@ export function getEvents(taskId: string): ChatEvent[] {
     .map((ev) => normalizeEvent(ev, owner));
 }
 
+/** The events with these ids as stored, without reading the whole chat through normalizeEvent. */
+export function eventsWithIds(taskId: string, ids: Iterable<string>): ChatEvent[] {
+  const want = new Set(ids);
+  return storedEvents(taskId).filter((e) => want.has(e.id));
+}
+
 /** Copies the visible events before `beforeId` into another task (a fork), with their times. The copies point to no
  *  session (a forked session has new uuids), so they offer no rewind. */
 export function copyEvents(fromTask: string, toTask: string, beforeId: string) {

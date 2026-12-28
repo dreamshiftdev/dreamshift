@@ -346,27 +346,29 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
 
-    // Claude Code only: Codex exec has its message once it runs the turn, which is when it read it too (no moment between).
-    if (engine === 'claude') test(`${engine}: a second Stop before the agent read anything keeps what waited (#3916)`, async () => {
+    test(`${engine}: a second Stop before the agent read anything keeps what waited (#3916)`, async () => {
       // Given: "keep the old logo" waits after a Stop; the next session gets its message and reads nothing.
       const { id, unit } = await working(engine);
       const waiting = () => (store.getTask(id)?.unread ?? []).map((u) => u.text);
-      const second = path.join(log, `${unit}.1`);
+      const second = path.join(log, engine === 'codex' ? `${unit}.codex.1` : `${unit}.1`);
       fs.writeFileSync(`${second}.hold`, '');
       await send(id, 'keep the old logo', 'continue', 'person', undefined, SAM);
       stop(id);
       await until('the first turn ended', () => !isRunning(id));
       void send(id, 'what is the weather', 'continue', 'person', undefined, SAM);
-      await until('the next session has its message', () => fs.existsSync(`${second}.events`) && fs.readFileSync(`${second}.events`, 'utf8').includes('held:'));
+      await until('the next session has its message', () => (engine === 'codex' ? fs.existsSync(`${second}.prompt`) : fs.existsSync(`${second}.events`) && fs.readFileSync(`${second}.events`, 'utf8').includes('held:')));
       await send(id, 'and in Rome', 'continue', 'person', undefined, SAM);
       // When
       stop(id);
       await until('the second turn ended', () => !isRunning(id));
-      // Then: both wait, in order; the turn's own message does not. The next turn reads each once.
-      assert.deepEqual({ waiting: waiting(), queued: userEv(id, 'keep the old logo')?.queued }, { waiting: ['keep the old logo', 'and in Rome'], queued: true });
+      // Then: both wait, in order; the turn's own message does not, once Claude Code has it. Codex exec has it only once
+      // it read it: before that it waits too. The next turn reads each once.
+      const own = engine === 'codex' ? ['what is the weather'] : [];
+      assert.deepEqual({ waiting: waiting(), queued: userEv(id, 'keep the old logo')?.queued }, { waiting: ['keep the old logo', ...own, 'and in Rome'], queued: true });
       void send(id, 'Continue.', 'continue', 'person', undefined, SAM);
       await until('the agent read the next message', () => reads(engine, unit, 2).length > 0);
-      assert.equal(flat(reads(engine, unit, 2).join(' ')), noted(['what is the weather'], 'keep the old logo and in Rome Continue.'));
+      // Codex never read its message, so the Stop ended nothing (no note) and the message goes along (#8168).
+      assert.equal(flat(reads(engine, unit, 2).join(' ')), engine === 'codex' ? 'keep the old logo what is the weather and in Rome Continue.' : noted(['what is the weather'], 'keep the old logo and in Rome Continue.'));
       // Once read, a Stop does not queue them again.
       await until('its first step is in the chat', () => store.getEvents(id).filter((e) => e.kind === 'tool').length === 2);
       stop(id);

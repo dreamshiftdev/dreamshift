@@ -147,6 +147,7 @@ import {
   retryNote,
   broadcast,
   DATA_DIR,
+  eventsWithIds,
   getEvents,
   getTask,
   isPersonMessage,
@@ -1192,8 +1193,9 @@ async function closeOne(taskId: string, person: string | null, peers: Peer[]): P
  *  turn writes it again). */
 type Pushed = HeldPrompt;
 
-/** Chat rows that wait no more: an engine read them, or no session will (a stop, a block, a merge, a Delete). The one
- *  place that takes "Queued" off; `fields`: what else the rows learn (where the message sits in the session). */
+/** Chat rows that wait no more: a turn took them into its message (runTurn; Task.unsent keeps them through a crash),
+ *  an engine read them, or no session will (a stop, a block, a merge, a Delete). The one place that takes "Queued" off;
+ *  `fields`: what else the rows learn (where the message sits in the session). */
 function unqueue(taskId: string, evIds: Iterable<string>, fields: Record<string, unknown> = {}) {
   for (const id of evIds) patchEvent(taskId, id, { queued: false, sendingNow: false, ...fields });
 }
@@ -1212,8 +1214,9 @@ function holdUnsent(taskId: string, run: Run, msgs: Pushed[]) {
 /** The chat events of messages a crash hands to the next turn (Task.unsent, notRead): all but a note that only resumes
  *  (`resume`), which the restart writes again. */
 function unsentIds(taskId: string, msgs: Pushed[]): string[] {
-  const resume = new Set(getEvents(taskId).flatMap((e) => (e.kind === 'user' && e.resume ? [e.id] : [])));
-  return msgs.flatMap((p) => p.evIds).filter((id) => !resume.has(id));
+  const ids = msgs.flatMap((p) => p.evIds);
+  const resume = new Set(eventsWithIds(taskId, ids).flatMap((e) => (e.kind === 'user' && e.resume ? [e.id] : [])));
+  return ids.filter((id) => !resume.has(id));
 }
 
 /** The engine has the turn's own message: Claude Code replayed it (the CLI read it), Codex started the turn with it,
@@ -2327,8 +2330,10 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const waited = !explain && !!getTask(task.id)?.wakeups?.due?.some((w) => tryNow.includes(w.reason));
   if (waited) wakeups.cancel(task.id, tryNow);
   // Until its engine has it (engineGot), the turn's own message waits through a crash too (notRead), also while the
-  // model is picked below. Not a slash command or a fresh run's prompt (its own retry sends it); runTurn adds what it takes.
-  const unsent = run.commandOnly || task0.freshRun ? [] : unsentIds(task0.id, parts ?? [{ text, evIds }]);
+  // model is picked below. Not a slash command or what may go to a fresh run (its prompt, an answer to its card: its own
+  // retry sends it; `fresh` below); runTurn adds what it takes.
+  const toFresh = (!!task0.freshRun && by !== 'person' && !askId) || (!!task0.freshCards?.length && (by === 'person' || !!askId));
+  const unsent = run.commandOnly || toFresh ? [] : unsentIds(task0.id, parts ?? [{ text, evIds }]);
   updateTask(task.id, {
     ...(question || getTask(task.id)?.questionTurn ? { questionTurn: question } : {}),
     ...(waited ? { wakeups: withoutWakes(getTask(task.id)?.wakeups, tryNow) } : {}),
@@ -4045,10 +4050,6 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         if (!as) recordRawEvent('codex', e);
         // Let go (the service stops): nothing more is handled here, the next service goes on from `lines`.
         if (run.detaching) await new Promise<never>(() => {});
-        // exec has the message once it runs the turn: its first event after `thread.started`, as for outcome.read (the
-        // app-server at `turn/start`, onTurnReady; one that fails before goes to exec below, the message still waiting in
-        // Task.unsent). Not after a Stop: takeLeft kept it.
-        if (!as && !run.got && !stoppedByPerson(run) && e.type !== 'thread.started') engineGot(task.id, run, evIds);
         seen = true;
         lines++;
         if (as) {
@@ -4061,6 +4062,10 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
           else if (e.type === 'item.completed' && activeTools.delete(e.item.id) && activeTools.size === 0) steerer?.onStepBoundary();
         }
         handleCodexEvent(task.id, provider, e, run.outcome, toolEvents, codexChangeCounts(task, run), live);
+        // exec has the message once it read it (outcome.read: a turn event, not `thread.started` or a failure; the
+        // app-server at `turn/start`, onTurnReady; one that fails before goes to exec below, the message still waiting
+        // in Task.unsent). Not after a Stop: takeLeft kept it.
+        if (!as && !run.got && run.outcome.read && !stoppedByPerson(run)) engineGot(task.id, run, evIds);
       }
       if (steerer) await steerer.stop();
       return { metered, history, reused, turnIds };
@@ -4438,11 +4443,11 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         } catch {
           continue;
         }
-        if (lines <= eng.lines) {
-          replayCodexOutcome(run.outcome, e, sessionZoneEnv(task).TZ);
-          continue;
-        }
-        handleCodexEvent(task.id, provider, e, run.outcome, toolEvents, codexChangeCounts(task, run));
+        if (lines <= eng.lines) replayCodexOutcome(run.outcome, e, sessionZoneEnv(task).TZ);
+        else handleCodexEvent(task.id, provider, e, run.outcome, toolEvents, codexChangeCounts(task, run));
+        // As in the live turn: exec has its message once it read it (a drain may have come between `thread.started` and
+        // the turn's first event, with the message still in Task.unsent).
+        if (!run.got && run.outcome.read && !stoppedByPerson(run)) engineGot(task.id, run, []);
       }
       if (mapper && !mapper.ended && !run.abort.signal.aborted && !child.gone && !run.parked) child.stdin.end();
       const code = await ended;
