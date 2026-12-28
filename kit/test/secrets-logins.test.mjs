@@ -89,6 +89,9 @@ test('checks: by prefix or by secret-checks.json; result recorded without the va
   assert.equal(items.find(i => i.service === 'example-cdn').check.ok, false)
   assert.ok(items.find(i => i.service === 'example-cdn').updatedAt, 'a check keeps the stored date')
   assert.doesNotMatch(fs.readFileSync(sec.META, 'utf8'), /plain-token|sk_test_abc/)
+  // A new value is not the checked one: its old check is gone.
+  sec.setItem('example-cdn', 'token', 'another-token')
+  assert.equal(sec.listItems().find(i => i.service === 'example-cdn').check, undefined)
 })
 
 test('checks: the built-in ones by prefix, and hasCheck says whether a Check can do anything', () => {
