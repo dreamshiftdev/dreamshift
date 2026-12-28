@@ -25,7 +25,7 @@ Object.assign(process.env, {
   TASKDESK_BROWSER_BIN: process.execPath,
 });
 const { browserUp, hasProfile, startBrowsers, stopBrowsers } = await import('./browser.ts');
-const { reloadPeopleLive } = await import('./people.ts');
+const { reloadPeopleLive, renamePerson } = await import('./people.ts');
 const { startSecretMoves } = await import('./secretmigrate.ts');
 after(async () => {
   await stopBrowsers();
@@ -47,8 +47,13 @@ test('people added while the service runs get their kit link and server browser 
   for (const id of ['bob', 'cara']) await until(`${id} gets a kit link and a server browser`, () => linked(id) === 1 && hasProfile(id) && browserUp(id), 5_000);
   assert.equal(linked('ann'), 1, 'the kits already there are not run again');
 
+  // Root adds dave, and the service's own write (Ann renames herself) reads the file before the add's status says done.
+  people('ann', 'bob', 'cara', 'dave');
+  assert.ok(renamePerson('ann', 'Ann B'));
+  await until('dave gets a kit link and a server browser', () => linked('dave') === 1 && hasProfile('dave'), 5_000);
+
   // Read again with nobody new: nothing runs twice.
   assert.equal(reloadPeopleLive(), true);
   await new Promise((r) => setTimeout(r, 200));
-  for (const id of ['ann', 'bob', 'cara']) assert.equal(linked(id), 1);
+  for (const id of ['ann', 'bob', 'cara', 'dave']) assert.equal(linked(id), 1);
 });

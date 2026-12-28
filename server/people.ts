@@ -151,20 +151,24 @@ export function personByLogin(login: string): Person | undefined {
   const mesh = /^([a-z0-9][a-z0-9-]{0,62})@taskdesk\.invalid$/.exec(login.toLowerCase());
   return mesh ? current().byId.get(mesh[1]) : undefined;
 }
+/** A new list of people: everyone new in it gets what the service sets up per person at its start (onPersonAdded),
+ *  also when the service's own write (a rename, a role) reads the file first that root just added someone to. */
+function take(next: State): void {
+  const before = state;
+  state = next;
+  if (before) for (const p of next.people) if (!before.byId.has(p.id)) runHooks(addedHooks, p, `after adding ${p.id}`);
+}
 /** Reads people.json again (after it was edited). */
 export function reloadPeople(): void {
-  state = load();
+  take(load());
 }
 /** The same while the service runs, after root added a person (addperson.ts syncAddStatus): a shared server never
  *  turns single-user on the way. A file that is gone for a moment (root's `install` replaces it by unlink and copy)
  *  keeps the people read before; a file that does not parse keeps them too. Returns whether it read a new list. */
 export function reloadPeopleLive(): boolean {
-  const before = state;
   const next = load();
-  if (before?.multiplayer && (!next.multiplayer || next.people.length === 0)) return false;
-  state = next;
-  // Everyone new in the list gets what the service sets up per person at its start (onPersonAdded).
-  if (before) for (const p of next.people) if (!before.byId.has(p.id)) runHooks(addedHooks, p, `after adding ${p.id}`);
+  if (state?.multiplayer && (!next.multiplayer || next.people.length === 0)) return false;
+  take(next);
   return true;
 }
 
@@ -260,7 +264,8 @@ function runHooks<T>(hooks: ((v: T) => void)[], v: T, what: string): void {
 /**
  * Called with a person just added to people.json while the service runs (Settings › Team, read again by
  * reloadPeopleLive): the one place where everything the service sets up per person at its start hangs, so an added
- * person needs no restart (secretmigrate.ts their kit's link to the vaults, browser.ts their server browser).
+ * person needs no restart (secretmigrate.ts their kit's link to the vaults, browser.ts their server browser, mobile.ts
+ * their phone pairing token).
  */
 const addedHooks: ((p: Person) => void)[] = [];
 export function onPersonAdded(fn: (p: Person) => void): void {

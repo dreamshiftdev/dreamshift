@@ -2934,9 +2934,10 @@ export async function startBrowsers() {
   }
   launch = { bin, sandbox, host };
   profileStarts = startProfiles();
-  await profileStarts;
-  // A person added while the service runs (Settings › Team) gets their browser now, not at the next start.
+  // A person added while the service runs (Settings › Team) gets their browser now, not at the next start; one added
+  // while these first profiles start waits for them.
   onPersonAdded(() => void startNewProfiles());
+  await profileStarts;
   // Sensitive sites: profiles on disk whose Chrome does not run here (e.g. "default" after the move to multiplayer)
   // are wiped once on disk; running ones are checked every few minutes (wiped after 30 minutes without a tab).
   try {
@@ -2964,7 +2965,7 @@ let profileStarts: Promise<void> = Promise.resolve();
 
 /** Starts a person added while the service runs (people.ts onPersonAdded): every active profile without a Chrome. */
 export function startNewProfiles(): Promise<void> {
-  if (!launch || shuttingDown) return profileStarts;
+  if (!launch) return profileStarts;
   profileStarts = profileStarts.catch(() => {}).then(startProfiles).catch((e) => console.error(`[browser] ${(e as Error).message}`));
   return profileStarts;
 }
@@ -2975,6 +2976,7 @@ async function startProfiles() {
   const { bin, sandbox, host } = launch;
   const names = activeProfileNames();
   for (const name of names) {
+    if (shuttingDown) return;
     if (profiles.has(name)) continue;
     // A real window on a virtual screen when Xvfb is there: the panel's video then follows its size (xdisplay.ts).
     const xvfb = xvfbBin();

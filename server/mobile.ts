@@ -147,8 +147,7 @@ export function mobileToken(): string {
 
 /** Multiplayer: the pairing token of one person (<DATA_DIR>/mobile-tokens/<person>, 0600); an existing one is kept.
  *  The service makes one for everyone in people.json when the listener starts (ensureMobileTokens) and for a person
- *  added later (onPersonAdded); the pairing
- *  script shows it as a QR code for that person's phone. */
+ *  added later (onPersonAdded); the pairing script shows it as a QR code for that person's phone. */
 export function mobileTokenFor(personId: string): string {
   if (!PERSON_ID.test(personId) || !getPerson(personId)) throw new Error(`No person "${personId}" in people.json.`);
   const file = path.join(TOKENS_DIR, personId);
