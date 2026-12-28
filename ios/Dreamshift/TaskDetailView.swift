@@ -4517,7 +4517,7 @@ extension String {
         replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Without `*`/`_` emphasis, a list's `*`, lone backticks, and a link as its text (web/headline.ts `noMarks`, the
+    /// Without `*`/`_` emphasis, a list's mark (`*`, `-`, `+`), lone backticks, and a link as its text (web/headline.ts `noMarks`, the
     /// cases of web/headline.cases.json): an underscore inside a name (`parse_date`) and a `*` without its pair
     /// (`*.tmp`) stay, and inline code keeps every sign it holds, only its backticks go (`__init__.py`, `**kwargs`).
     var noMarks: String {
@@ -4531,7 +4531,7 @@ extension String {
                 .replacingOccurrences(of: "`", with: "")
         }
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
-        let text = replacingOccurrences(of: #"(?m)^[ \t]*\*[ \t]+"#, with: "", options: .regularExpression)
+        let text = replacingOccurrences(of: #"(?m)^[ \t]*[*+-][ \t]+"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)"#, with: "$1$2", options: .regularExpression)
         let ns = text as NSString
         var out = ""

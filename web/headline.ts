@@ -13,13 +13,13 @@ const unpair = (s: string, re: RegExp): string => {
   return t === s ? s : unpair(t, re);
 };
 
-/** `text` without `*`/`_` emphasis, a list's `*`, lone backticks, and a link as its text. An underscore inside a name
+/** `text` without `*`/`_` emphasis, a list's mark (`*`, `-`, `+`), lone backticks, and a link as its text. An underscore inside a name
  *  (`parse_date`, `MAX_RETRIES`) and a `*` without its pair (`*.tmp`) are not marks, as in Markdown itself, and stay.
  *  Inline code keeps every sign it holds, only its backticks go: `` `__init__.py` `` reads "__init__.py",
  *  `` `**kwargs` `` "**kwargs". */
 export function noMarks(text: string): string {
   return text
-    .replace(/^[ \t]*\*[ \t]+/gm, "")
+    .replace(/^[ \t]*[*+-][ \t]+/gm, "")
     .replace(LINK_OR_CODE, "$1$2")
     .split(/(`[^`\n]*`)/)
     .map((part, i) => (i % 2 ? part.slice(1, -1) : unpair(part.replace(UNDER, "$1$3"), STARS).replace(/`/g, "")))

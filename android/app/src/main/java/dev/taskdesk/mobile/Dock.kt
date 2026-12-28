@@ -363,7 +363,7 @@ object Cards {
 
     private val CODE = Regex("`[^`\n]*`")
 
-    /** Without `*`/`_` emphasis, a list's `*`, lone backticks, and a link as its text (web/headline.ts `noMarks`, the
+    /** Without `*`/`_` emphasis, a list's mark (`*`, `-`, `+`), lone backticks, and a link as its text (web/headline.ts `noMarks`, the
      *  cases of web/headline.cases.json). A `*` without its pair (`*.tmp`) stays, and inline code keeps every sign it
      *  holds, only its backticks go: `__init__.py` stays "__init__.py". */
     internal fun unmark(raw: String): String {
@@ -390,6 +390,6 @@ object Cards {
     private val LINK_OR_CODE = Regex("""(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)""")
     private val EMPHASIS = Regex("""(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])""")
     private val STARS = Regex("""(^|[^\p{L}\p{N}*])(\*{1,3})(?=[^\s*])(.+?)(?<=[^\s*])\2(?![\p{L}\p{N}])""")
-    private val LIST_STAR = Regex("""(?m)^[ \t]*\*[ \t]+""")
+    private val LIST_STAR = Regex("""(?m)^[ \t]*[*+-][ \t]+""")
     private val LINE_MARK = Regex("""^\s*(?:>\s*|#{1,6}(?:\s+|$))*""")
 }
