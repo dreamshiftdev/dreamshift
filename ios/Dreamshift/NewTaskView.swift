@@ -242,10 +242,10 @@ struct NewTaskView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    if !cwd.isEmpty && cwd != "auto" { Text(cwd).font(.caption).foregroundStyle(.secondary) }
+                    if !cwd.isEmpty && cwd != "auto" { Text(FolderRefRules.homePath(cwd)).font(.caption).foregroundStyle(.secondary) }
                 } footer: {
                     if cwd == "auto", let f = activeProject?.cwd, !f.isEmpty {
-                        Text(tr("Default working folder: {folder}", ["folder": f]))
+                        Text(tr("Default working folder: {folder}", ["folder": FolderRefRules.homePath(f)]))
                     } else if cwd == "auto" { Text(tr("Dreamshift picks the folder from the chat, or makes a new one.")) }
                 }
                 }

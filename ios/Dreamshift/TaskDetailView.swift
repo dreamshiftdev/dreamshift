@@ -2458,7 +2458,7 @@ struct TaskChat: View {
             Section {
                 if let who = teammate { Text(tr("{name}'s chat", ["name": who.name])) }
                 // The folder is Developer detail (the web's Environment section is `dev-only`).
-                if store.developer { Text(t.cwd) }
+                if store.developer { Text(FolderRefRules.homePath(t.cwd)) }
             }
         }
     }

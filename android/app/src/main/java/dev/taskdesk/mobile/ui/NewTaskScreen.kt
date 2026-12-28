@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.FolderRefs
 import dev.taskdesk.mobile.ModelOptions
 import dev.taskdesk.mobile.ModelRows
 import dev.taskdesk.mobile.Project
@@ -334,9 +335,9 @@ fun NewTaskScreen(
                 }
                 val projectCwd = activeProject?.cwd?.takeIf { it.isNotBlank() }
                 if (cwd == NewTask.AUTO) Text(
-                    if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to projectCwd) else tr("Dreamshift picks the folder from the chat, or makes a new one."),
+                    if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to FolderRefs.homePath(projectCwd)) else tr("Dreamshift picks the folder from the chat, or makes a new one."),
                     style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
-                ) else Text(cwd, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                ) else Text(FolderRefs.homePath(cwd), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "", icon = { id -> PlaceIcon(places.firstOrNull { it.id == id }) }) { place = it; picked = it }
                 else if (loading) Skeleton(height = 56.dp, radius = 4.dp)
                 ModelField(model, traits, models, providers) { picking = true }
