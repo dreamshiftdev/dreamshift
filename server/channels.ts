@@ -83,8 +83,9 @@ export interface Channel {
   typing?(person: string | null): void;
   /** One emoji on the person's message (`native`: the adapter's handle of it); '' removes it. */
   react?(person: string | null, native: unknown, emoji: string): Promise<void>;
-  /** The line when a file of the person's message did not load (default: files up to 100 MB). */
-  lostFileNote?: string;
+  /** The largest file it takes from the person, in bytes (the messenger's own limit, e.g. a Telegram bot's 20 MB): the
+   *  adapter leaves a bigger one out (`overMaxFile`) and the lost-file line names it. Unset: no limit of ours. */
+  maxFile?: number;
 }
 
 const registry = new Map<ChannelId, Channel>();
@@ -92,6 +93,9 @@ export function registerChannel(c: Channel) {
   registry.set(c.id, c);
 }
 export const channel = (id: ChannelId | null | undefined) => (id ? registry.get(id) : undefined);
+
+/** A file the person sent is over the channel's `maxFile`: the adapter leaves it out and sets `lostFile` on `InMsg`. */
+export const overMaxFile = (c: Pick<Channel, 'maxFile'>, size: number | undefined) => !!c.maxFile && (size ?? 0) > c.maxFile;
 export const channels = () => [...registry.values()];
 
 export const keyOf = (person: string | null) => (person && /^[a-z0-9_-]+$/i.test(person) ? person : 'local');
@@ -766,7 +770,9 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
         .then((wav) => saveVoice(wav, person).id)
         .catch((e) => void console.error(`[${ch}] voice note: ${(e as Error).message}`))
     : undefined;
-  if (m.lostFile || (m.audio && !voice)) void say(person, ownWords(person, channel(ch)?.lostFileNote ?? '⚠️ Dreamshift could not load a file from your message (files up to 100 MB).'), [], { via: channel(ch) });
+  // The one lost-file line: with the channel's file limit when a file was lost, without it for a voice note alone.
+  const max = m.lostFile ? channel(ch)?.maxFile : undefined;
+  if (m.lostFile || (m.audio && !voice)) void say(person, ownWords(person, max ? `⚠️ Dreamshift could not load a file from your message (files up to ${Math.floor(max / 1_000_000)} MB).` : '⚠️ Dreamshift could not load a file from your message.'), [], { via: channel(ch) });
   // The person's own words: commands and picks are read from these, without the quote.
   const own = (m.own ?? m.text).trim();
   let text = m.text.trim();

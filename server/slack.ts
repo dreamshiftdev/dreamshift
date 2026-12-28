@@ -15,7 +15,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, firstSeen, unbold, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, store, type Channel } from './channels.ts';
+import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, firstSeen, unbold, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, store, type Channel } from './channels.ts';
 import { clip } from '../web/imagerefs.ts';
 import { plainInput } from '../web/textin.ts';
 
@@ -469,7 +469,7 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
   let lost = false;
   for (const f of ev.files ?? []) {
     try {
-      if ((f.size ?? 0) > 100_000_000) throw new Error('over 100 MB');
+      if (overMaxFile(slackChannel, f.size)) throw new Error('over the file limit');
       // The bot token goes only to Slack's own file host (an external file may point anywhere).
       if (!f.url_private_download || (!/^https:\/\/files\.slack\.com\//.test(f.url_private_download) && !process.env.TASKDESK_SLACK_API)) throw new Error("not on Slack's file host");
       const r = await fetch(f.url_private_download, { headers: { authorization: `Bearer ${token}` } });
@@ -504,6 +504,8 @@ export const slackChannel: Channel = {
   hardMax: 3000,
   commands: 'new (or /taskdesk new): start a fresh chat\nstop (or /taskdesk stop): stop what I am doing',
   buttons: true,
+  // Files up to 100 MB.
+  maxFile: 100_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;

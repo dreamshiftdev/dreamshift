@@ -22,7 +22,7 @@ import nodemailer from 'nodemailer';
 import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel } from './channels.ts';
+import { botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel } from './channels.ts';
 
 type Server = { host: string; port: number; secure: boolean };
 /**
@@ -660,11 +660,11 @@ async function onMail(person: string | null, mail: ParsedMail) {
   const text = command ?? withRest(said, parts.rest);
   const got: string[] = [];
   let audio: Buffer | undefined;
-  // A file over 25 MB is left out; the mail's text still runs, and the person is told.
+  // A file over the limit (maxFile) is left out; the mail's text still runs, and the person is told.
   let lost = false;
   for (const a of mail.attachments ?? []) {
     if (a.related) continue;
-    if (a.size > 25_000_000) {
+    if (overMaxFile(emailChannel, a.size)) {
       lost = true;
       continue;
     }
@@ -690,6 +690,8 @@ export const emailChannel: Channel = {
   maxLen: 60_000,
   mediaMax: ATTACHMENT_MAX,
   commands: '"new" (as the whole mail) starts a fresh chat, "stop" stops what I am doing, "help" shows this',
+  // Attachments up to 25 MB each (a whole mail up to MAX_MAIL).
+  maxFile: 25_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const cfg = files.read(person);

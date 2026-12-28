@@ -13,7 +13,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, ITALIC_UNDER, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, type Channel } from './channels.ts';
+import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, ITALIC_UNDER, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, type Channel } from './channels.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -238,7 +238,7 @@ async function connect(person: string | null) {
 }
 
 async function download(token: string, f: TgFile): Promise<Buffer> {
-  if ((f.file_size ?? 0) > 20_000_000) throw new Error('file too big for a bot (20 MB)');
+  if (overMaxFile(telegramChannel, f.file_size)) throw new Error('file too big for a bot (20 MB)');
   const info = await call<{ file_path: string }>(token, 'getFile', { file_id: f.file_id });
   const r = await fetch(`${API()}/file/bot${token}/${info.file_path}`);
   if (!r.ok) throw new Error(`Telegram file: ${r.status}`);
@@ -323,7 +323,8 @@ export const telegramChannel: Channel = {
   format: toTelegram,
   maxLen: 3800,
   buttons: true,
-  lostFileNote: '⚠️ Dreamshift could not load a file from your message (a bot gets files up to 20 MB).',
+  // A bot gets files up to 20 MB from Telegram.
+  maxFile: 20_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;

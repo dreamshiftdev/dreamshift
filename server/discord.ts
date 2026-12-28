@@ -18,7 +18,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, chunks, claimCode, dropCodes, firstSeen, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, setAsideCode, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, MD_LINK, type Channel } from './channels.ts';
+import { botTaken, chunks, claimCode, dropCodes, firstSeen, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, setAsideCode, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, MD_LINK, type Channel } from './channels.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { clip } from '../web/imagerefs.ts';
 import { plainInput } from '../web/textin.ts';
@@ -457,7 +457,7 @@ async function onMessage(person: string | null, token: string, msg: Message) {
   let lost = false;
   for (const a of msg.attachments ?? []) {
     try {
-      if ((a.size ?? 0) > 100_000_000) throw new Error('over 100 MB');
+      if (overMaxFile(discordChannel, a.size)) throw new Error('over the file limit');
       // Attachments are on Discord's CDN only; anything else is not fetched.
       if (!a.url || (!/^https:\/\/(cdn|media)\.discordapp\.(com|net)\//.test(a.url) && !process.env.TASKDESK_DISCORD_API)) throw new Error("not on Discord's CDN");
       const r = await fetch(a.url);
@@ -574,6 +574,8 @@ export const discordChannel: Channel = {
   // Below Discord's 2000: a table becomes a code block (a few characters more).
   maxLen: 1900,
   buttons: true,
+  // Files up to 100 MB.
+  maxFile: 100_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;
