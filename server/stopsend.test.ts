@@ -91,7 +91,8 @@ process.on('SIGTERM', () => { ev('sigterm'); process.exit(fs.existsSync(task + '
 // Fake Codex (start <unit>.codex.<k>): saves its prompt (stdin) to <unit>.codex.<k>.prompt and starts a turn. The first
 // start of a task works until SIGTERM, then exits 2 s later (1 with <unit>.fail-on-stop). A later start answers once
 // <unit>.codex.<k>.release exists, or fails at once with "out of credits" when <unit>.codex-out-of-credits exists. The
-// first start's turn fails once <unit>.codex.0.fail exists, with its text (else "The model stopped.").
+// first start's turn fails once <unit>.codex.0.fail exists, with its text (else "The model stopped."). With
+// <unit>.codex.<k>.hold it starts its thread and then does nothing more.
 const fakeCodex = path.join(dir, 'fake-codex.mjs');
 fs.writeFileSync(
   fakeCodex,
@@ -104,8 +105,8 @@ process.stdin.on('end', () => {
   // Written whole in one rename: the test polls for the file and must never read it half written (empty).
   fs.writeFileSync(L + '/' + unit + '.prompt.tmp', prompt);
   fs.renameSync(L + '/' + unit + '.prompt.tmp', L + '/' + unit + '.prompt');
-  if (fs.existsSync(L + '/' + unit + '.hold')) return void setInterval(() => {}, 1000);
   out({ type: 'thread.started', thread_id: 'th-' + unit.split('.')[0] });
+  if (fs.existsSync(L + '/' + unit + '.hold')) return void setInterval(() => {}, 1000);
   out({ type: 'turn.started' });
   out({ type: 'item.started', item: { type: 'command_execution', id: 'c1', command: 'sleep', aggregated_output: '', status: 'in_progress' } });
   if (first) {
@@ -356,7 +357,7 @@ describe('a message after Stop', { concurrency: true }, () => {
       stop(id);
       await until('the first turn ended', () => !isRunning(id));
       void send(id, 'what is the weather', 'continue', 'person', undefined, SAM);
-      await until('the next session has its message', () => (engine === 'codex' ? fs.existsSync(`${second}.prompt`) : fs.existsSync(`${second}.events`) && fs.readFileSync(`${second}.events`, 'utf8').includes('held:')));
+      await until('the next session has its message', () => (engine === 'codex' ? fs.existsSync(`${second}.prompt`) && !store.getTask(id)?.unsent : fs.existsSync(`${second}.events`) && fs.readFileSync(`${second}.events`, 'utf8').includes('held:')));
       await send(id, 'and in Rome', 'continue', 'person', undefined, SAM);
       // When
       stop(id);

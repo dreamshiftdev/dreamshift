@@ -3995,12 +3995,14 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     if (relayed) run.engine = { snap: () => (seen ? { kind: 'codex', lines: as ? as.lines : lines, metered, home, ...(as ? { proto: 'appserver' as const } : {}), ...(as && brokered ? { from: selected.sharedFrom } : {}) } : null) };
     try {
       run.engineAt ??= Date.now();
-      engineGot(task.id, run, evIds);
       const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
       for await (const e of events) {
         if (!as) recordRawEvent('codex', e);
         // Let go (the service stops): nothing more is handled here, the next service goes on from `lines`.
         if (run.detaching) await new Promise<never>(() => {});
+        // Its first event: the CLI runs the turn with the message (an app-server that fails before goes to exec below,
+        // the message still waiting in Task.unsent).
+        if (!seen) engineGot(task.id, run, evIds);
         seen = true;
         lines++;
         if (as) {
@@ -4033,7 +4035,6 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         viaAppServer = false;
         // The app-server never ran the turn: until exec starts it, this is still preparation (turnwatch.ts PREP_MS).
         run.engineAt = undefined;
-        run.got = false;
         closeToNextTurn();
         if (shared && !away) await stopRunAs(run.unit).catch(() => {});
         // exec copies the shared sign-in (--shared-from): renew the owner's first, as for any copy (codexfresh.ts).
