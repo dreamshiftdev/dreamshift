@@ -219,7 +219,7 @@ object ChatPath {
     private val dotName = Regex("""^\.[A-Za-z0-9][A-Za-z0-9_.-]*$""")
     private val known = Regex("""^(Makefile|Dockerfile|LICENSE|README|Procfile|Gemfile)$""")
     private val version = Regex("""^v?\d+(\.\d+)+$""")
-    private val single = Regex("""^[^.]{2,}.*\.[A-Za-z]{1,5}$""")
+    private val single = Regex("""^[^.]{2,}.*\.[A-Za-z][A-Za-z0-9]{0,4}$""")
     private val domain = Regex("""\.(com|org|net|edu|gov|de|io|dev|ai|co|me|eu|id|us|uk|fr|ch|at|nl)$""", RegexOption.IGNORE_CASE)
 
     /** A path part that is a shell word or a call, not a name (route folders like "(marketing)" stay). */
