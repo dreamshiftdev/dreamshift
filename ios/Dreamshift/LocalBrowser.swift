@@ -1384,7 +1384,7 @@ enum PickedBlock {
     private static func one(_ s: String, _ max: Int) -> String {
         let t = String(decoding: squeeze(s.utf16, jsSpace, keepEnds: false), as: UTF16.self)
         guard t.utf16.count > max else { return t }
-        var cut = NewChatUndo.clip(t, max - 1)
+        var cut = UndoText.clip(t, max - 1)
         while cut.hasSuffix(" ") { cut.removeLast() }
         return cut + "…"
     }

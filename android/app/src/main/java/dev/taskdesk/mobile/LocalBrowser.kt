@@ -402,7 +402,7 @@ object Picks {
                 append(c)
             }
         }
-        return if (t.length <= max) t else NewChatUndo.clip(t, max - 1).trimEnd(' ') + "…"
+        return if (t.length <= max) t else UndoText.clip(t, max - 1).trimEnd(' ') + "…"
     }
 
     /** A number as JavaScript writes it in a text: 44, 2.625. */
