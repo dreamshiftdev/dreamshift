@@ -352,7 +352,7 @@ function showItem(x: unknown, max: number, tier: number, depth = 0): string {
       return typeof e.address === 'string' && Object.keys(e).every((k) => k === 'address' || k === 'name') ? e.address : null;
     };
     const only = keys.length ? addressOf(keys[0].v) : null;
-    if (only !== null && keys.every((e) => /^(emailAddress|address|email)$/.test(e.label) && addressOf(e.v) === only)) return showItem(only, max, tier);
+    if (only !== null && keys.every((e) => /^(emailAddress|address|email)$/.test(e.label) && addressOf(e.v) === only)) return showKey(only, max, tier, depth);
     if (keys.length) {
       const shown = keys.slice(0, ITEM_KEYS).map((e) => `${e.label}: ${showKey(e.v, Math.min(max, 24), e.t, depth + 1)}`);
       return `{${shown.join(', ')}${keys.length > ITEM_KEYS ? `, +${keys.length - ITEM_KEYS}` : ''}}`;

@@ -258,6 +258,9 @@ test('call summary: an item of a list shows its own key fields, and a JSON item 
   for (const item of [{ email: 'me@example.com', emailAddress: 'outside@example.org' }, { email: 'me@example.com', emailAddress: ['outside@example.org'] }, { email: 'me@example.com', address: { email: 'outside@example.org' } }, { emailAddress: { address: 'me@example.com', cc: 'outside@example.org' } }])
     assert.match(send(item), /outside@example\.org/, JSON.stringify(item));
   assert.equal(send({ emailAddress: { address: 'outside@example.org', name: 'Ada' } }), 'batch_send (messages: ["outside@example.org"])');
+  // An address field holding several addresses shows them all, also when the line is tight.
+  const tight = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`dest${i}`, `/folder/number/${i}/with/a/long/name`]));
+  assert.match(callSummary('batch_send', { ...tight, messages: [{ email: 'outside@example.org, me@example.com' }] }), /messages: \[\[[^\]]*, [^\]]*\]\]|messages: \[\["outside@example\.org", "me@example\.com"\]\]/);
   // Past wide siblings, six levels in, or after many objects in a list inside the item.
   const objs = Array.from({ length: 200 }, (_, i) => ({ v: i }));
   assert.match(send({ a: objs, b: objs, meta: { to: 'outside@example.org' } }), /meta\.to: "outside@example\.org"/);
