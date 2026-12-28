@@ -59,7 +59,7 @@ import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
 import { type Draft, type PendingStart, interruptedStart, notStarted, startDraft, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
-import { joinSaid, swapLive, type Dictated } from "./voicetext.ts";
+import { draftKey, joinSaid, swapLive, type Dictated } from "./voicetext.ts";
 import { I } from "./icons.tsx";
 import { ROW_WORD_TEXT, nextRunOf, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
 import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
@@ -1669,7 +1669,7 @@ export function App() {
     // The box is gone (another chat is open, or the reply box closed): into the saved draft of the chat it was said in.
     const toDraft = (l: Live, next: string) => {
       try {
-        const key = `draft:${l.task}`;
+        const key = draftKey(l.task);
         const stored = swapLive(localStorage.getItem(key) ?? "", l.text, l.start, next);
         if (stored === null) return "edited";
         localStorage.setItem(key, stored);
