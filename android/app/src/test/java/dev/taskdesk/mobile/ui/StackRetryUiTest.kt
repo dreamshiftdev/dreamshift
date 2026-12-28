@@ -47,4 +47,29 @@ class StackRetryUiTest {
         compose.onNodeWithText("Network down").assertIsDisplayed()
         compose.onAllNodes(isToggleable())[1].assertIsOff()
     }
+
+    @Test
+    fun failedWholeCardTextComesBackWithTheError() {
+        var answer: ((Boolean, String?, Boolean) -> Unit)? = null
+        var target: CardTarget? = null
+        val stack = ChatEvent(
+            id = "s1",
+            kind = "stack",
+            title = "Release",
+            cards = listOf(
+                StackCard(id = "c1", question = "Ship it?", options = listOf(Option(label = "Ship"))),
+                StackCard(id = "c2", question = "Tag it?", options = listOf(Option(label = "Tag"))),
+            ),
+        )
+        val actions = StackActions(pick = { _, _, _, _, _, _ -> }, undo = { _, _, done -> done(null, null) }, openUrl = {}, ask = { _, _, _, _, done -> answer = done })
+        val link = ComposerLink(target = { target }, set = { target = it }, takeDraft = { "" }, restoreDraft = {})
+        compose.setContent { DreamshiftTheme { StackDockCard(stack, actions, link) } }
+        compose.onNodeWithText("Question or instructions").performClick()
+        compose.runOnIdle { target!!.send("Wait for the docs") {} }
+        // The text answers the whole card, so the next one comes up while it is on its way; then it fails.
+        compose.onNodeWithText("Tag it?", substring = true).assertIsDisplayed()
+        compose.runOnIdle { answer!!(false, "Network down", false) }
+        compose.onNodeWithText("Ship it?", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Network down").assertIsDisplayed()
+    }
 }

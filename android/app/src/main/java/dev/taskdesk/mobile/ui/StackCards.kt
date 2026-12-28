@@ -244,11 +244,15 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
             if (kind != "ask") advanceTo(target.id)
         }
     }
-    /** A pick the agent's change or an error refused: back to the card, the typed note back into the reply box. */
-    fun back(c: StackCard, note: String?, out: List<Int>, message: String) {
+    /** Back to a card as a retry: what it had on screen (left-out items, the error set next) stays. */
+    fun returnTo(c: StackCard) {
         lastShown[0] = c.id
         lastShown[1] = c.rev
         at = c.id
+    }
+    /** A pick the agent's change or an error refused: back to the card, the typed note back into the reply box. */
+    fun back(c: StackCard, note: String?, out: List<Int>, message: String) {
+        returnTo(c)
         note?.let { link?.restoreDraft(it) }
         leftOut = out
         error = message
@@ -336,7 +340,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
                 if (moved) {
                     // Back to the card, and the reply box points at it again: the caller puts the text back there.
                     info = null
-                    at = asked.id
+                    returnTo(asked)
                     link?.set(CardTarget(tr("Question or instructions · {card}", "card" to asked.id), "${stack.id}:${asked.id}") { t, d -> ask(asked, t, null, d) })
                 }
                 if (moved || nowShown == asked.id) error = err ?: tr("Did not go through.")

@@ -814,7 +814,7 @@ struct StackDockCard: View {
             if moved {
                 // Back to the card, and the reply box points at it again: the caller puts the text back there.
                 info = nil
-                withAnimation(motion) { at = askedId }
+                withAnimation(motion) { returnTo(c) }
                 setTarget(CardTarget(label: tr("Question or instructions · {card}", ["card": askedId]), card: key(askedId)) { t in await askNow(c, t, nil) ? .taken : .kept })
             }
             if moved || card?.id == askedId { self.error = error.localizedDescription }
@@ -886,10 +886,15 @@ struct StackDockCard: View {
         }
     }
 
-    /// A pick the agent's change or an error refused: back to its card as a retry, the typed note back into the reply box.
-    private func back(_ c: StackCard, _ note: String, _ out: [Int], _ message: String) {
+    /// Back to a card as a retry: what it had on screen (left-out items, the error set next) stays.
+    private func returnTo(_ c: StackCard) {
         retry = Stacks.Shown(id: c.id, rev: c.rev)
         at = c.id
+    }
+
+    /// A pick the agent's change or an error refused: back to its card as a retry, the typed note back into the reply box.
+    private func back(_ c: StackCard, _ note: String, _ out: [Int], _ message: String) {
+        returnTo(c)
         restoreDraft(note)
         leftOut = out
         error = message
