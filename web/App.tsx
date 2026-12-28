@@ -388,6 +388,22 @@ function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | 
 /** The project of Dreamshift's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
 const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
 
+/** Fallback Bot profile for Dreamshift's fixed Bots when GET /api/bots does not list them (e.g. an old assistant chat after /new). */
+function fixedBotFallback(t: Pick<Task, "channel" | "createdAt">): BotStats["bot"] {
+  return {
+    name: t.channel === "whatsapp" ? tr("Personal Assistant") : tr("Inbox manager"),
+    face: "g:smile",
+    job: t.channel === "whatsapp"
+      ? tr("Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.")
+      : tr("Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know."),
+    budget: 0,
+    level: 1 as const,
+    dir: "",
+    since: t.createdAt,
+    spends: [],
+  };
+}
+
 declare global {
   interface Window {
     dreamshiftFirstList?: { at: number; me: Promise<unknown>; tasks: Promise<unknown> };
@@ -422,17 +438,7 @@ export function App() {
     return forLists(
       tasksAll.flatMap((t) => {
         if (!t.channel || (t.channel === "inbox" && t.listed)) return [t];
-        const b = fixed.get(t.id)?.bot ?? (t.channel === "whatsapp" ? {
-          name: tr("Personal Assistant"),
-          face: "g:smile",
-          job: "",
-          budget: 0,
-          level: 1 as const,
-          dir: "",
-          since: t.createdAt,
-          spends: [],
-          ...(t.bot ?? {}),
-        } : undefined);
+        const b = fixed.get(t.id)?.bot ?? (t.channel === "whatsapp" ? { ...fixedBotFallback(t), ...(t.bot ?? {}) } : undefined);
         return b && t.status !== "archived" && fixedBotListed(t, now) ? [{ ...t, bot: { ...b, company: "Personal" } }] : []; // i18n-ignore: a project id
       }),
     );
@@ -3228,18 +3234,7 @@ export function App() {
   const botTask = useMemo(() => {
     if (!task) return null;
     if (!isFixedBot) return task;
-    const baseBot = fixedBotStats?.bot ?? {
-      name: task.channel === "whatsapp" ? tr("Personal Assistant") : tr("Inbox manager"),
-      face: "g:smile",
-      job: task.channel === "whatsapp"
-        ? tr("Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.")
-        : tr("Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know."),
-      budget: 0,
-      level: 1 as const,
-      dir: "",
-      since: task.createdAt,
-      spends: [],
-    };
+    const baseBot = fixedBotStats?.bot ?? fixedBotFallback(task);
     return { ...task, bot: { ...baseBot, ...(task.bot ?? {}) } };
   }, [task, isFixedBot, fixedBotStats, tr]);
   const botId = botTask?.bot ? botTask.id : null;
