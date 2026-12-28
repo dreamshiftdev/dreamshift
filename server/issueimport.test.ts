@@ -357,6 +357,15 @@ test('CSV import: a ticked "Done" column means the task is done', () => {
   assert.deepEqual(previewCsv(csv, 'Trip.csv').sample.map((i) => i.text), ['Pack bags']);
 });
 
+test('CSV import: a Trello card marked complete is done, whichever list it is in, and closes here on the next import', () => {
+  // The columns of Trello's own export: "Mark complete" is Due Complete, not the list.
+  const csv = 'Card ID,Card Name,List Name,Board Name,Archived,Start Date,Due Complete\nt1,Draft the page,To Do,Site,false,,false\nt2,Pick a font,To Do,Site,false,,true\nt3,Buy the domain,Doing,Site,true,,false\n';
+  assert.deepEqual(previewCsv(csv, 'Site.csv').sample.map((i) => i.text), ['Draft the page']);
+  assert.equal(importCsv(null, csv, 'Site.csv').added, 1);
+  assert.equal(importCsv(null, csv.replace('t1,Draft the page,To Do,Site,false,,false', 't1,Draft the page,To Do,Site,false,,true'), 'Site.csv').updated, 1);
+  assert.equal(issues.listIssues(null).issues.find((i) => i.text === 'Draft the page')!.status, 'done');
+});
+
 test('CSV import: closed rows are not added, the same file again adds nothing, a newer export closes the done ones', () => {
   const v1 = 'Title,ID,Status\nShip it,R-1,Todo\nTest it,R-2,In Progress\nGone,R-3,Done\n';
   const p = previewCsv(v1, 'Release.csv');
