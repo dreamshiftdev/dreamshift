@@ -8533,8 +8533,9 @@ const loopSessionMissing = (id: string | null | undefined) => !!id?.startsWith('
 
 /** The person's message a turn on Dreamshift's own loop never sent to the model: the turn names its session first
  *  (runLoopTurn), then waits for the tools and the model's window (loopWindow: OpenRouter's model list, Ollama's
- *  /api/show) before the session file is written. A restart in between leaves a session id without a file, so the
- *  agent has not read the message; "continue" would reach it without the task. Null in every other case. */
+ *  /api/show, LM Studio's /api/v1/models) before the session file is written. A restart in between leaves a session id
+ *  without a file, so the agent has not read the message; "continue" would reach it without the task. Null in every
+ *  other case. */
 export function unsentLoopMessage(t: Pick<Task, 'id' | 'sessionId' | 'incognito'>): Extract<ChatEvent, { kind: 'user' }> | null {
   if (t.incognito || !loopSessionMissing(t.sessionId)) return null;
   const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');

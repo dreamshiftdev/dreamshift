@@ -87,7 +87,7 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
   const hit = windows.get(id);
   if (hit && now < hit.until) return hit.value;
   let value = p.kind === 'ollama' || p.kind === 'lmstudio' ? 32_768 : 128_000;
-  let ttl = WINDOW_TTL;
+  let ok = true;
   try {
     if (p.kind === 'openrouter') {
       if (!routerList || now - routerList.at >= WINDOW_TTL) {
@@ -108,15 +108,14 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
     } else if (p.kind === 'lmstudio') {
       const r = await f(`${(p.baseUrl ?? KINDS.lmstudio.baseUrl)!.replace(/\/+$/, '')}/api/v1/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      value = lmStudioWindow(await r.json(), model) ?? value;
-      ttl = 0;
+      return lmStudioWindow(await r.json(), model) ?? value;
     }
   } catch {
-    ttl = WINDOW_FAIL_TTL;
+    ok = false;
     if (p.kind === 'openrouter') value = routerWindow(model) ?? value;
     /* the default (or a stale OpenRouter entry) */
   }
-  windows.set(id, { until: Date.now() + ttl, value });
+  windows.set(id, { until: Date.now() + (ok ? WINDOW_TTL : WINDOW_FAIL_TTL), value });
   return value;
 }
 
