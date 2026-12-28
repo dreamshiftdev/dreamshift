@@ -384,3 +384,45 @@ test('a temporary sign-in failure is tried again; a refused password stops the w
     else process.env.TASKDESK_EMAIL_PLAIN = plain;
   }
 });
+
+test('a mail is read whole only once its headers pass: a big one from a sender off the list stays unread', async () => {
+  const { DATA_DIR } = await import('./store.ts');
+  const { readMail } = await import('./email.ts');
+  const { linkCode, dropCodes } = await import('./channels.ts');
+  const box = path.join(DATA_DIR, 'channels', 'email', 'local');
+  fs.mkdirSync(box, { recursive: true });
+  const cfgFile = path.join(box, 'config.json');
+  const keep = fs.existsSync(cfgFile) ? fs.readFileSync(cfgFile) : null;
+  fs.writeFileSync(cfgFile, JSON.stringify({ address: 'agent@example.com', allow: ['ada@example.com'], to: null, thread: null, uidValidity: null, lastUid: 0 }));
+  const secrets = (await import('./channels.ts')).store('email', () => ({ allow: [] as string[] }));
+  secrets.setSecret(null, { user: 'agent@example.com', password: 'app-password', imap: { host: 'imap.example.com', port: 993, secure: true }, smtp: { host: 'smtp.example.com', port: 465, secure: true }, authserv: ['mx.example.com'] });
+  const sizes: number[] = [];
+  const parse = (s: Buffer) => (sizes.push(s.length), simpleParser(s));
+  const date = new Date().toUTCString();
+  let n = 0;
+  const mail = (from: string, body: string) =>
+    Buffer.from(`From: <${from}>\r\nTo: agent@example.com\r\nDate: ${date}\r\nMessage-ID: <gate${++n}@example.com>\r\nSubject: Hi\r\nAuthentication-Results: mx.example.com; dmarc=pass header.from=${from.split('@')[1]}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${body}`);
+  const big = `<table><tr>${'<td>x</td>'.repeat(300_000)}</tr></table>`;
+  try {
+    // A confirmed sender off the list: only the headers are read.
+    assert.equal(await readMail(null, mail('eve@example.org', big), parse), null);
+    assert.equal(sizes.length, 1);
+    assert.ok(sizes[0]! < 1000, `only the header block: ${sizes[0]}`);
+    // While a link code is open a stranger's short mail is read (it may hold the code); a big one still is not.
+    const { code } = linkCode(null, 'email');
+    assert.equal(await readMail(null, mail('eve@example.org', big), parse), null);
+    assert.equal((await readMail(null, mail('eve@example.org', `<p>${code}</p>`), parse))?.from?.value[0]?.address, 'eve@example.org');
+    dropCodes(null, 'email');
+    // A sender on the list: read whole, as before.
+    sizes.length = 0;
+    const ok = await readMail(null, mail('ada@example.com', '<p>Yes, go ahead.</p>'), parse);
+    assert.equal(ok?.text?.trim(), 'Yes, go ahead.');
+    assert.equal(sizes.length, 2);
+    // Not confirmed by the provider: unread even from an address on the list.
+    assert.equal(await readMail(null, Buffer.from(mail('ada@example.com', 'x').toString().replace('dmarc=pass', 'dmarc=fail')), parse), null);
+  } finally {
+    secrets.setSecret(null, null);
+    if (keep) fs.writeFileSync(cfgFile, keep);
+    else fs.rmSync(cfgFile, { force: true });
+  }
+});

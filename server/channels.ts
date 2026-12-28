@@ -266,6 +266,12 @@ export function botTaken<C>(st: { people(): string[]; read(p: string | null): C 
   return st.people().some((k) => k !== keyOf(person) && same(st.read(personOfKey(k))));
 }
 
+/** Whether the person has a link code open on this messenger right now (a mail from a stranger may hold it). */
+export function codeOpen(id: ChannelId, owner: string | null, now = Date.now()): boolean {
+  for (const c of codes.values()) if (c.channel === id && c.person === owner && c.until >= now) return true;
+  return false;
+}
+
 /** The person a code in this text links on this messenger (and forgets the code), else null. */
 export function claimCode(id: ChannelId, owner: string | null, text: string, now = Date.now()): boolean {
   const code = /\bTD-[0-9A-F]{8}\b/i.exec(plainInput(text))?.[0]?.toUpperCase();

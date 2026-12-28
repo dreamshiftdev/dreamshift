@@ -22,7 +22,7 @@ import nodemailer from 'nodemailer';
 import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
+import { botTaken, claimCode, codeOpen, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
 
 type Server = { host: string; port: number; secure: boolean };
 /**
@@ -646,24 +646,69 @@ async function fetchNew(person: string | null, client: ImapFlow) {
     if (big.has(uid)) {
       const slim = await slimMail(client, uid);
       files.write(person, { lastUid: uid });
-      if (slim) await onMail(person, await simpleParser(slim.source), slim.big ? 'big' : 'failed').catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
+      const mail = slim && (await readMail(person, slim.source));
+      if (mail) await onMail(person, mail, slim.big ? 'big' : 'failed').catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
       continue;
     }
     const msg = await client.fetchOne(String(uid), { source: true, size: true }, { uid: true });
     files.write(person, { lastUid: uid });
     if (!msg || !msg.source || (msg.size ?? 0) > MAX_MAIL) continue;
-    const mail = await simpleParser(msg.source);
-    await onMail(person, mail).catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
+    const mail = await readMail(person, msg.source);
+    if (mail) await onMail(person, mail).catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
   }
+}
+
+/** The header block of a mail's source: up to and with its first empty line (all of it when it has none). */
+export function headOf(source: Buffer): Buffer {
+  const ends = [source.indexOf('\r\n\r\n'), source.indexOf('\n\n')].map((at, n) => (at < 0 ? Infinity : at + (n ? 2 : 4)));
+  const end = Math.min(...ends);
+  return end === Infinity ? source : source.subarray(0, end);
+}
+
+/** A header block bigger than this is no person's mail; it is not read. */
+const MAX_HEAD = 1_000_000;
+/** A mail of a sender not on the list is read whole only while a link code is open (it may hold the code), and only up
+ *  to this size: a code mail is a line of text. */
+const CODE_MAIL_MAX = 256_000;
+
+/** Whether a sender passes every check of its headers alone: exactly one From, not automatic, written to this address
+ *  now (`freshMail`), confirmed by the provider and on the list ('yes'); confirmed but not on the list while a link code
+ *  is open ('code'); else 'no'. Pure but for the config it reads. */
+export function senderGate(person: string | null, head: ParsedMail, now = Date.now()): 'yes' | 'code' | 'no' {
+  if (head.headerLines.filter((l) => l.key === 'from').length !== 1 || head.from?.value.length !== 1) return 'no';
+  const from = lower(head.from.value[0].address ?? '');
+  if (!from || isAutomatic(head, from)) return 'no';
+  const cfg = files.read(person);
+  if (!freshMail(head, cfg.address, cfg.seen ?? [], now) || !confirmed(person, head, from)) return 'no';
+  if (cfg.allow.includes(from)) return 'yes';
+  return codeOpen('email', person, now) ? 'code' : 'no';
+}
+
+/** A mail, read whole only after its headers passed `senderGate`; null when it is left unread. Reading a mail (its HTML
+ *  above all) takes the service time, so nobody off the list can make it read a big one. */
+export async function readMail(person: string | null, source: Buffer, parse: (s: Buffer) => Promise<ParsedMail> = (s) => simpleParser(s)): Promise<ParsedMail | null> {
+  const head = headOf(source);
+  const gate = head.length > MAX_HEAD ? 'no' : senderGate(person, await parse(head));
+  if (gate === 'no' || (gate === 'code' && source.length > CODE_MAIL_MAX)) {
+    console.log(`[email] ${keyOf(person)}: left a mail unread: not from a confirmed sender on the allowlist, not written to this address now, or delivered before`);
+    return null;
+  }
+  return parse(source);
+}
+
+/** Whether the provider confirmed this sender (Authentication-Results), and it is not the agent's own address. */
+function confirmed(person: string | null, mail: Pick<ParsedMail, 'headers'>, from: string): boolean {
+  const cfg = files.read(person);
+  if (from === cfg.address) return false;
+  const results = ([] as unknown[]).concat(mail.headers.get('authentication-results') ?? []).filter((x): x is string => typeof x === 'string');
+  const sec = files.secret(person);
+  return senderVerified(results, from, sec?.authserv ?? (sec ? serversFor(cfg.address ?? '', {}).authserv : []));
 }
 
 /** The person this mail writes as: an allowed, confirmed sender, or one joining now with a code. */
 function allowed(person: string | null, mail: ParsedMail, from: string, text: string): 'yes' | 'joined' | 'no' {
   const cfg = files.read(person);
-  if (from === cfg.address) return 'no';
-  const results = ([] as unknown[]).concat(mail.headers.get('authentication-results') ?? []).filter((x): x is string => typeof x === 'string');
-  const sec = files.secret(person);
-  if (!senderVerified(results, from, sec?.authserv ?? (sec ? serversFor(cfg.address ?? '', {}).authserv : []))) return 'no';
+  if (!confirmed(person, mail, from)) return 'no';
   const name = mail.from?.value[0]?.name ?? '';
   if (cfg.allow.includes(from)) {
     if (name && cfg.names?.[from] !== name) files.write(person, { names: { ...cfg.names, [from]: name } });
