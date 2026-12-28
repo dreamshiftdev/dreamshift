@@ -7,6 +7,7 @@
 import { BARE_EXIT } from './stderrtail.ts';
 import { STALLED } from './turnwatch.ts';
 import { quotaText, signedOutError } from './fallback.ts';
+import { clipDots } from '../shared/text/clip.ts';
 
 export type FailureKind = 'quota' | 'auth' | 'transient' | 'request' | 'session' | 'local' | 'setup' | 'unknown';
 
@@ -22,7 +23,17 @@ export type TurnFailure = {
   retryAfterMs?: number;
   /** When a used-up quota resets (ms). */
   resetsAt?: number;
+  /** The person's own situation, not a fault of Dreamshift (a /compact with nothing to compact, a model with no
+   *  provider that keeps the data private): the error card without a bug report offer and without a Care row. */
+  notABug?: true;
 };
+
+/** The error of a /compact turn that wrote no compaction, with the engine's own reason when it gave one (Claude Code's
+ *  "Not enough messages to compact."). */
+export function compactFailedText(provider: string, reason: string | null | undefined): string {
+  const why = clipDots((reason ?? '').trim().split('\n')[0]!.trim(), 200);
+  return why ? `${provider} could not compact this conversation: ${why.replace(/[.\s]*$/, '')}.` : `${provider} could not compact this conversation.`;
+}
 
 export type FailurePolicy = {
   /** Try the same provider again: on the crash-retry ladder, with a new session first, only when the error says its

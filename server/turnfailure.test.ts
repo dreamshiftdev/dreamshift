@@ -223,3 +223,12 @@ test('an engine that is missing or too old, and a setup start without a model, r
     }
   }
 });
+
+test('a /compact that wrote nothing: the engine\'s reason in the text when it gave one, one line, cut short', async () => {
+  const { compactFailedText } = await import('./turnfailure.ts');
+  assert.equal(compactFailedText('Claude Code', 'Not enough messages to compact.'), 'Claude Code could not compact this conversation: Not enough messages to compact.');
+  assert.equal(compactFailedText('Loop', ''), 'Loop could not compact this conversation.');
+  assert.equal(compactFailedText('Loop', null), 'Loop could not compact this conversation.');
+  assert.equal(compactFailedText('X', 'first line\nsecond'), 'X could not compact this conversation: first line.');
+  assert.ok(compactFailedText('X', '😀'.repeat(300)).length < 260);
+});

@@ -18,7 +18,7 @@ Each person has one failure log, `<data>/care/<person>.json` (`_` on a single-pe
 | `gate-error`, `gate-timeout` | a job's gate exits with anything but 0, 1 or `TASKDESK_SKIP`, or does not finish in 60 s (`gateFailure` in schedgate.ts) |
 | `paused` | Dreamshift paused a job after 3 failed runs in a row |
 | `stuck` | a Bot is stuck (an error or a usage limit; `statsOf` in bots.ts), checked every hour, once a day per Bot |
-| `turn-error` | a turn ended in an error (not limits, sign-ins or the person's stop; `notABug` in bugreport.ts) |
+| `turn-error` | a turn ended in an error (not limits, sign-ins or the person's stop; `notABug` in bugreport.ts, or `TurnFailure.notABug` for a `/compact` with nothing to compact and OpenRouter's data-policy 404) |
 
 A later run of the same job that ends well marks its open failures fixed. Incognito chats are never logged.
 

@@ -55,8 +55,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   out({ ...m, session_id: sid, isReplay: true });
   // The last request's usage (the panel's "used"): the compaction turn itself says nothing (like the real /compact).
   out({ type: 'assistant', message: { id: 'm1', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: '' }], stop_reason: null, usage: { input_tokens: 300, cache_read_input_tokens: 120000, cache_creation_input_tokens: 0, output_tokens: 20 } }, parent_tool_use_id: null, session_id: sid, uuid: 'a1' });
-  // Too little to compact: Claude Code answers in text and writes no boundary.
+  // Too little to compact: Claude Code says why in a status message's own fields, answers in text and writes no boundary.
   if (fs.existsSync(L + '/noboundary')) {
+    out({ type: 'system', subtype: 'status', status: null, compact_result: 'failed', compact_error: 'Not enough messages to compact.', session_id: sid, uuid: 's0' });
     out({ type: 'result', subtype: 'success', is_error: false, result: 'Not enough messages to compact.', session_id: sid, total_cost_usd: 0, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: {}, modelUsage: {}, permission_denials: [], uuid: 'r0' });
     process.exit(0);
   }
@@ -71,7 +72,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (fs.existsSync(L + '/streamsummary')) out({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: SUMMARY }] }, parent_tool_use_id: null, session_id: sid, uuid: 'u9' });
   }
   out({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '<local-command-stdout>Compacted </local-command-stdout>' }] }, parent_tool_use_id: null, session_id: sid, uuid: 'u10' });
-  out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: sid, total_cost_usd: 0, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: {}, modelUsage: {}, permission_denials: [], uuid: 'r1' });
+  // Like the real one: the local command's stdout is also the result's text. It is no answer of the agent's.
+  out({ type: 'result', subtype: 'success', is_error: false, result: 'Compacted', session_id: sid, total_cost_usd: 0, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: {}, modelUsage: {}, permission_denials: [], uuid: 'r1' });
   process.exit(0);
 });
 setInterval(() => {}, 1 << 30);
@@ -212,7 +214,8 @@ test('the API usage of the last request is the "used" number while the session w
   assert.equal(t.contextUsed, 3400);
 });
 
-test('a /compact that writes no compaction ends with the one error', async () => {
+test('a /compact that writes no compaction ends with the one error, in the engine\'s words, and no bug report', async () => {
+  const { loadCare } = await import('./care.ts');
   const task = newTask();
   store.updateTask(task.id, { status: 'input', pending: 'reply' });
   fs.writeFileSync(path.join(log, 'noboundary'), '');
@@ -223,6 +226,11 @@ test('a /compact that writes no compaction ends with the one error', async () =>
     fs.rmSync(path.join(log, 'noboundary'), { force: true });
   }
   const err = store.getEvents(task.id).find((e) => e.kind === 'error');
-  assert.ok(err?.kind === 'error' && / could not compact this conversation\.$/.test(err.text), JSON.stringify(err));
+  assert.ok(err?.kind === 'error' && / could not compact this conversation: Not enough messages to compact\.$/.test(err.text), JSON.stringify(err));
   assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'compact').length, 0);
+  // Nothing to compact is no fault of Dreamshift: no "Report this error" card, nothing in the Care failure log. The
+  // settle sets pending and makes any offer in the same step, so both are decided once pending is 'error'.
+  await until('the task waits on the error', () => store.getTask(task.id)?.pending === 'error');
+  assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'ask' && e.proposal?.kind === 'bug').length, 0);
+  assert.equal(loadCare('sam').failures.filter((f) => f.task === task.id).length, 0);
 });

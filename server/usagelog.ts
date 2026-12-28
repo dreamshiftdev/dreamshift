@@ -16,6 +16,7 @@ import { isClaude, priceFor, priceIn, priceList, type ModelPrice, type Price } f
 import { wallOf } from '../web/wallclock.ts';
 import { firstJsonObject } from './modeljson.ts';
 import { HOME_DIRS } from './secretmask.ts';
+import { OPENROUTER_PRIVATE } from './openrouterprivate.ts';
 
 export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
 export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
@@ -505,8 +506,8 @@ async function classifyBatch(items: { id: string; title: string; folder: string;
     const res = await fetchImpl('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'x-title': 'Dreamshift' },
-      // data_collection deny: only providers that neither store nor train on the titles (OpenRouter's default is allow).
-      body: JSON.stringify({ model: CLASSIFIER_MODEL, reasoning: { effort: 'low' }, max_tokens: 4000, messages: [{ role: 'user', content: classifyPrompt(items) }], provider: { data_collection: 'deny' } }),
+      // Only providers that neither store nor train on the titles (OPENROUTER_PRIVATE).
+      body: JSON.stringify({ model: CLASSIFIER_MODEL, reasoning: { effort: 'low' }, max_tokens: 4000, messages: [{ role: 'user', content: classifyPrompt(items) }], ...OPENROUTER_PRIVATE }),
       signal: AbortSignal.timeout(90_000),
     });
     if (!res.ok) throw new Error(`OpenRouter ${res.status}`);

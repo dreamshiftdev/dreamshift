@@ -223,4 +223,5 @@ test('a /compact that gets no summary back says so in the chat', async () => {
   answer = 'ok';
   assert.equal(store.getTask(id)!.pending, 'error');
   assert.ok(store.getEvents(id).some((e) => e.kind === 'error' && e.text === 'Loop could not compact this conversation.'));
+  assert.equal(store.getEvents(id).filter((e) => e.kind === 'ask' && e.proposal?.kind === 'bug').length, 0, 'no bug report offer');
 });
