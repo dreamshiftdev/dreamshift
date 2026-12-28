@@ -31,8 +31,8 @@ object TextIn {
      * UNSPACED. Java's regex knows scripts, not Script_Extensions, so the shared marks ー and 々 are named.
      */
     private val UNSPACED = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsThai}\\p{IsLao}\\p{IsKhmer}\\p{IsMyanmar}\\u3005\\u30fc]")
-    // (?U): \s also takes the ideographic space U+3000, as in JavaScript.
-    private val SPACE_OR_SIGN = Regex("(?U)[\\s\\p{P}]")
+    // Quotes.WS: JavaScript's \s, also the ideographic space U+3000. Android's ICU refuses `(?U)`.
+    private val SPACE_OR_SIGN = Regex("[${Quotes.WS}\\p{P}]")
     private const val NAME = "[\\p{L}\\p{M}\\p{N}\\u200c\\u200d_-]"
 
     /** Whether text[i] stands at the start of a word: the start, or after a space, a punctuation sign or a letter of a

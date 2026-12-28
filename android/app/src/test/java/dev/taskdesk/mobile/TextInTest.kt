@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** Every case of web/textin.cases.json (web/textin.test.ts and the iPhone's TextInTests run them too). */
 class TextInTest {
@@ -47,5 +48,13 @@ class TextInTest {
     @Test
     fun slashDrafts() {
         for (c in cases("slash")) assertEquals(str(c, "in"), strOrNull(c["out"]), TextIn.slashDraft(str(c, "in")))
+    }
+
+    /** The JVM of these tests takes `(?U)` in a regex, Android's ICU throws on it: the app then closes when a chat opens. */
+    @Test
+    fun noRegexThatAndroidRefuses() {
+        val code = File("src/main/java").walkTopDown().filter { it.extension == "kt" }.toList()
+        assertTrue(code.size > 50)
+        assertEquals(emptyList<String>(), code.filter { f -> f.readLines().any { "(?U)" in it.substringBefore("//") } }.map { it.name })
     }
 }
