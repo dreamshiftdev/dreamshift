@@ -72,14 +72,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
     inverse: (api, a) => () => api.setTraits(...([a[0], a[2] ?? {}, a[1]] as never[])),
   },
   // Every model change (the button under the reply box, ⌘K › Model, the limit banner's Continue on …): Z puts back the
-  // model before and, when the pick changed them too, its options.
+  // model before and, when the pick changed them too, its options. Both ways go in one call, model first (api.ts).
   setModel: {
     what: () => t("Changed the model"),
     inverse: (api, a) => {
       const id = String(a[0]);
       const was = a[3] as { provider: string; model: string; traits?: Record<string, unknown> } | undefined;
       if (!was) return null;
-      return () => Promise.all([api.setModel(...([id, was.provider, was.model, {}] as never[])), was.traits && api.setTraits(...([id, was.traits] as never[]))]);
+      return () => api.setModel(...([id, was.provider, was.model, {}, was.traits] as never[]));
     },
   },
   setRouteMode: {

@@ -138,3 +138,14 @@ test('every shared delta case (web/chatdelta.cases.json)', () => {
     assert.deepEqual(got?.map((e) => `${e.id}/${e.text ?? ''}`) ?? null, c.want, c.name);
   }
 });
+
+test('only a chat the web makes itself starts as an empty loaded chat; one the service made loads from it', () => {
+  // A live event of a chat with no list is dropped (eventstore liveEvent), so a chat the service made (a Bot, a side
+  // chat) and stored empty before its first load would count as loaded and never get the events that came before the
+  // create call answered. Only startTask's chat (still pending, made by the web) may start empty.
+  const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
+  const empty = [...app.matchAll(/storeChat\(([\w.]+), \[\]\)/g)].map((m) => app.slice(0, m.index).split('\n').length);
+  const start = app.split('\n').findIndex((l) => l.includes('const startTask = useCallback(')) + 1;
+  assert.equal(empty.length, 1, `empty chats stored at App.tsx lines ${empty.join(', ')}`);
+  assert.ok(empty[0] > start && empty[0] < start + 5, 'the one empty chat is the new task of startTask');
+});

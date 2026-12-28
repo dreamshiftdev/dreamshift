@@ -1131,8 +1131,14 @@ const rawApi = {
   codexLoginCallback: (id: string, flowId: string, url: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/callback`, { url }),
   codexLoginCancel: (id: string, flowId: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/cancel`, {}),
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
-  /** `was`: the model (and options) before, for the undo step (web/undoapi.ts); Automatic is provider and model `auto`. */
-  setModel: (id: string, provider: string, model: string, _was: { provider: string; model: string; traits?: Traits }) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
+  /** `was`: the model (and options) before, for the undo step (web/undoapi.ts); Automatic is provider and model `auto`.
+   *  `traits`: the pick's options, sent once the model is set (a refused model leaves them as they were), so the one
+   *  undo step of the pick waits for both. */
+  setModel: async (id: string, provider: string, model: string, _was: { provider: string; model: string; traits?: Traits }, traits?: Traits) => {
+    const r = await call('POST', `/api/tasks/${id}/model`, { provider, model });
+    if (traits) await call('POST', `/api/tasks/${id}/traits`, { traits });
+    return r;
+  },
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
   /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once.
    *  In a teammate's chat the request is held until the owner allows it (server/teammatemsg.ts): `text` says so. */

@@ -15,7 +15,7 @@ const raw = {
   setKey: async () => ({}),
   compact: async () => Promise.reject(new Error("busy")),
   issues: async () => [],
-  setModel: async (id: string, provider: string, model: string, _was?: object) => void calls.push(`model ${id} ${provider}/${model}`),
+  setModel: async (id: string, provider: string, model: string, _was?: object, traits?: object) => void calls.push(`model ${id} ${provider}/${model}${traits ? ` ${JSON.stringify(traits)}` : ""}`),
   setTraits: async (id: string, traits: object) => void calls.push(`traits ${id} ${JSON.stringify(traits)}`),
 };
 const api = withUndo(raw);
@@ -49,7 +49,32 @@ test("withUndo: a model change is one step: Z puts back the model and the option
   await api.setModel("t1", "claude", "sonnet", { provider: "codex", model: "gpt-5.5", traits: { reasoningEffort: "high" } });
   assert.equal(history.size(), 1);
   assert.equal((await undoLast()).ok, true);
-  assert.deepEqual(calls, ["model t1 claude/sonnet", "model t1 codex/gpt-5.5", 'traits t1 {"reasoningEffort":"high"}']);
+  assert.deepEqual(calls, ["model t1 claude/sonnet", 'model t1 codex/gpt-5.5 {"reasoningEffort":"high"}']);
+});
+
+test("withUndo: a pick with options is one step until both are sent; Z sends model, then options, in order", async () => {
+  history.clear();
+  calls.length = 0;
+  let model!: () => void;
+  const order: string[] = [];
+  const picks = withUndo({
+    ...raw,
+    // As api.ts: the model first, the options only once it is set; the call answers after both.
+    setModel: async (id: string, provider: string, m: string, _was?: object, traits?: object) => {
+      await new Promise<void>((r) => (model = r));
+      order.push(`model ${id} ${provider}/${m}`);
+      if (traits) order.push(`traits ${id} ${JSON.stringify(traits)}`);
+    },
+  });
+  const pick = picks.setModel("t1", "claude", "opus", { provider: "codex", model: "gpt-5.5", traits: { reasoningEffort: "high" } }, { thinking: "max" });
+  assert.match((await undoLast()).text, /It has not finished yet/);
+  model();
+  await pick;
+  const back = undoLast();
+  model();
+  assert.equal((await back).ok, true);
+  assert.deepEqual(order, ['model t1 claude/opus', 'traits t1 {"thinking":"max"}', "model t1 codex/gpt-5.5", 'traits t1 {"reasoningEffort":"high"}']);
+  assert.deepEqual(calls, [], "the options go back with the model's call, not by a call of their own beside it");
 });
 
 test("withUndo: Z unpins a chat and brings a forgotten memory note back; a new note goes again", async () => {

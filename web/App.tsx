@@ -370,13 +370,13 @@ const store = {
   },
 };
 
-/** Settings › Messenger apps: each messenger's own mark on a small white tile (web/public/channels, as the Inbox), Email a mail icon. */
 /** Whether a chat matches the search box's text: its title and text (taskMatches), or a pull request it names (prs.ts). */
 const searchHit = (t: Task, query: string, pr: ReturnType<typeof prQuery>) => taskMatches(t, query, serverText(t.title)) || (!!pr && hasPr(t.prs, pr));
 
 /** "1 needs you", "2 need you": the count of things that wait for the person (connectors, keys). */
 const needYou = (n: number) => tr(n === 1 ? "{n} needs you" : "{n} need you", { n });
 
+/** Settings › Messenger apps: each messenger's own mark on a small white tile (web/public/channels, as the Inbox), Email a mail icon. */
 function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | "email" }) {
   return (
     <span className="ib-ch logo chat-logo" aria-hidden>
@@ -3607,8 +3607,8 @@ export function App() {
         ...(extra.chosen.unit ? { unit: extra.chosen.unit } : {}),
       },
     });
-    // Z: the new Bot's task stops and goes (like a new task's, startTask).
-    if (!hasChat(t.id)) storeChat(t.id, []);
+    // Z: the new Bot's task stops and goes (like a new task's, startTask). No empty local chat here: the chat loads from
+    // the service when it opens, with the events that came before this answer.
     record(tr("Hired a Bot"), () => undoNewChat(t.id, api, removeChat));
     setCreating(false);
     go({ page: "home" }, true);
@@ -4587,7 +4587,6 @@ export function App() {
       if ("held" in r) return flash(serverText(r.text));
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
-      if (!hasChat(r.task.id)) storeChat(r.task.id, []);
       if (phone) {
         // A phone has no side panel: the side chat opens in the chat's place, with the tabs on top (SideTabs.tsx).
         openOnSelect.current = r.task.id;
