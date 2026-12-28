@@ -1589,9 +1589,9 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 onClick={() =>
                   void run(async () => {
                     const r = await api.macBrowserSend(site);
-                    onDone(r.cookies === 1
-                      ? tr(r.check?.signedOut ? 'Sent 1 cookie for {site} to the server, but the site still shows a sign-in page there.' : 'Sent 1 cookie for {site} to the server.', { site: r.site })
-                      : tr(r.check?.signedOut ? 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.' : 'Sent {n} cookies for {site} to the server.', { n: r.cookies, site: r.site }));
+                    onDone(r.check?.signedOut
+                      ? plural('Sent 1 cookie for {site} to the server, but the site still shows a sign-in page there.', 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.', r.cookies, { site: r.site })
+                      : plural('Sent 1 cookie for {site} to the server.', 'Sent {n} cookies for {site} to the server.', r.cookies, { site: r.site }));
                   })
                 }
               >

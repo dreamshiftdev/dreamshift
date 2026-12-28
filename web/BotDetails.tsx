@@ -1599,7 +1599,7 @@ function ShippedView({ task, stats }: { task: Task; stats?: BotStats | null }) {
         ) : (
           <span className="bento-helper-text">
             {shipped > 0
-              ? tr("{n} pull requests merged in the last 7 days.", { n: shipped })
+              ? plural("1 pull request merged in the last 7 days.", "{n} pull requests merged in the last 7 days.", shipped)
               : tr("No pull requests shipped in the last 7 days.")}
           </span>
         )}

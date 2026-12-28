@@ -876,17 +876,11 @@ export function AccountSwitch({
         title="AI providers" // i18n-ignore: SetTitle translates it
         sub={
           noModel && noModel === waiting
-            ? waiting > 1
-              ? tr('No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', { n: waiting })
-              : tr('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.')
+            ? plural('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.', 'No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', waiting)
             : loginExpired && loginExpired === waiting
-              ? waiting > 1
-                ? tr('The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
-                : tr('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.')
+              ? plural('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.', 'The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', waiting)
               : waiting
-                ? waiting > 1
-                  ? tr('{n} chats wait for a usage limit. Pick an account or a model and they go on.', { n: waiting })
-                  : tr('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', { n: waiting })
+                ? plural('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', '{n} chats wait for a usage limit. Pick an account or a model and they go on.', waiting)
                 : providersOnly
                   ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or a custom endpoint. Pick one and new chats run on it.')
                   : tr('New chats run on the account or provider you pick.')

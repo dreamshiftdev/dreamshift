@@ -61,9 +61,7 @@ export function AgentBrowserPage({ onOpenLive, onSignOut, onResidential }: { onO
     ? <Shimmer>{tr("Loading…")}</Shimmer>
     : sensitive.sites.length === 0
       ? tr("No sites yet")
-      : sensitive.sites.length === 1
-        ? tr("{n} site", { n: 1 })
-        : tr("{n} sites", { n: sensitive.sites.length });
+      : plural("{n} site", "{n} sites", sensitive.sites.length);
 
   return (
     <>

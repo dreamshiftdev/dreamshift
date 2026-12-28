@@ -537,6 +537,7 @@ export const FR_TODOS: Record<string, string> = {
   "nothing sorted yet": "rien de trié pour l’instant",
   "Inbox › Channels and style": "Boîte de réception › Canaux et style",
   "Inbox manager": "Gestionnaire de boîte de réception",
+  "1 conversation waits for its next round": "1 conversation attend son prochain passage",
   "{n} conversations wait for its next round": "{n} conversations attendent son prochain passage",
   "nothing waits; it looks again after every sync": "rien en attente ; il vérifie à nouveau après chaque synchronisation",
   "Looked at · 7 days": "Examinés · 7 jours",

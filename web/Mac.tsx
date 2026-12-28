@@ -676,7 +676,7 @@ export function MacCmd({
 
 /** How long one Touch ID approval on the computer lasts (native/macguard.swift's list). */
 const GUARD_WINDOWS = [0, 15, 60, 120, 240, 480, 1440];
-const windowLabel = (m: number, tr: ReturnType<typeof useT>) => (m === 0 ? tr("Only this step") : m < 60 ? tr("{n} minutes", { n: m }) : m === 60 ? tr("1 hour") : tr("{n} hours", { n: m / 60 }));
+const windowLabel = (m: number, tr: ReturnType<typeof useT>) => (m === 0 ? tr("Only this step") : m < 60 ? tr("{n} minutes", { n: m }) : plural("1 hour", "{n} hours", m / 60, undefined, tr));
 
 /** The Computer guard, a setting of the Mac: switched there, each time with Touch ID (the server only asks). */
 function MacGuard({ guard, online }: { guard: MacGuardState | null; online: boolean }) {

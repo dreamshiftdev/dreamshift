@@ -543,7 +543,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
   if (b.channel === "inbox" && ib) {
     return (
       <div className="bot-tiles" data-testid="bot-tiles">
-        {tile(tr("Inbox manager"), <span className={b.stuck ? "bad" : ""}>{!ib.on ? tr("Off") : b.working ? tr("Working now") : tr("On")}</span>, ib.waiting ? tr("{n} conversations wait for its next round", { n: ib.waiting }) : tr("nothing waits; it looks again after every sync"))}
+        {tile(tr("Inbox manager"), <span className={b.stuck ? "bad" : ""}>{!ib.on ? tr("Off") : b.working ? tr("Working now") : tr("On")}</span>, ib.waiting ? plural("1 conversation waits for its next round", "{n} conversations wait for its next round", ib.waiting) : tr("nothing waits; it looks again after every sync"))}
         {tile(tr("Looked at · 7 days"), `${ib.looked}`, tr("{n} archived by your rules", { n: ib.archived }) + (ib.lastAt ? ` · ${tr("last {when}", { when: agoText(ib.lastAt, now) })}` : ""))}
         {tile(tr("Drafts ready"), `${ib.drafts}`, plural("{n} needs you", "{n} need you", ib.needs))}
         {tile(tr("AI use · this week"), money(b.aiCost), tr("information only"))}

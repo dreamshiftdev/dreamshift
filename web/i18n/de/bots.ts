@@ -209,6 +209,7 @@ export const DE_BOTS: Record<string, string> = {
   '{n} on': '{n} an',
   '{n} paused': '{n} pausiert',
   '{n} people': '{n} Personen',
+  '1 pull request merged in the last 7 days.': '1 Pull Request in den letzten 7 Tagen gemergt.',
   '{n} pull requests merged in the last 7 days.': '{n} Pull Requests in den letzten 7 Tagen gemergt.',
   '{n} readings': '{n} Messungen',
   '1 reading': '1 Messung',

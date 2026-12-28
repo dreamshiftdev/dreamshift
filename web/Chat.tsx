@@ -1555,9 +1555,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
     ? tr("Checking the files…")
     : files?.canRewind
       ? files.filesChanged?.length
-        ? files.filesChanged.length === 1
-          ? tr("1 file changed since then")
-          : tr("{n} files changed since then", { n: files.filesChanged.length })
+        ? plural("1 file changed since then", "{n} files changed since then", files.filesChanged.length)
         : tr("No file changes since then")
       : tr("Code: {error}", { error: files?.error ?? tr("cannot restore") });
 
@@ -1611,9 +1609,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
               {preview && (
                 <div>
                   {preview.conversation.ok
-                    ? preview.conversation.later === 1
-                      ? tr("1 later item leave the chat")
-                      : tr("{n} later items leave the chat", { n: preview.conversation.later })
+                    ? plural("1 later item leave the chat", "{n} later items leave the chat", preview.conversation.later)
                     : tr("Conversation: {error}", { error: preview.conversation.error ?? tr("cannot rewind") })}
                 </div>
               )}

@@ -538,6 +538,7 @@ export const ES_TODOS: Record<string, string> = {
   "nothing sorted yet": "aún nada clasificado",
   "Inbox › Channels and style": "Bandeja de entrada › Canales y estilo",
   "Inbox manager": "Gestor de la Bandeja de entrada",
+  "1 conversation waits for its next round": "1 conversación espera su próxima ronda",
   "{n} conversations wait for its next round": "{n} conversaciones esperan su próxima ronda",
   "nothing waits; it looks again after every sync": "no hay nada en espera; vuelve a revisar tras cada sincronización",
   "Looked at · 7 days": "Revisado · 7 días",
