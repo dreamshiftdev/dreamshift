@@ -24,36 +24,36 @@ read_ui() {
 }
 
 # The screen as uiautomator sees it. Any "… isn't responding" dialog of another app (Pixel Launcher, System UI) is answered
-# with Wait first, so every wait below sees the app again instead of the dialog.
+# with Wait first, so every wait below sees the app again instead of the dialog. Logged, so an ANR of the app itself shows.
 dump_ui() {
+  local at x y
   read_ui || return 1
   for _ in 1 2 3; do
     grep -Fq "t responding" "$out/ui.xml" || return 0
-    if at=$(text_center Wait 2>/dev/null); then
-      # shellcheck disable=SC2086
-      adb shell input tap $at
-    else
-      adb shell input keyevent KEYCODE_ENTER
-    fi
+    grep -o 'text="[^"]*t responding"' "$out/ui.xml" | head -1 | sed 's/^/Answered Wait: /' >&2 || true
+    at=$(node_center text Wait) || return 0
+    read -r x y <<<"$at"
+    adb shell input tap "$x" "$y"
     sleep 1
     read_ui || return 1
   done
 }
 
-text_center() {
-  python3 - "$out/ui.xml" "$1" <<'PYTEXT'
+# The center of the first node whose attribute (text, content-desc) is the value, ignoring case.
+node_center() {
+  python3 - "$out/ui.xml" "$1" "$2" <<'PYNODE'
 import re
 import sys
 import xml.etree.ElementTree as ET
 
 for node in ET.parse(sys.argv[1]).iter("node"):
-    if node.get("text", "") == sys.argv[2]:
+    if node.get(sys.argv[2], "").lower() == sys.argv[3].lower():
         left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
         print((left + right) // 2, (top + bottom) // 2)
         break
 else:
     sys.exit(1)
-PYTEXT
+PYNODE
 }
 
 start_map() {
@@ -79,21 +79,7 @@ wait_for_map() {
   return 1
 }
 
-card_center() {
-  python3 - "$out/ui.xml" "$1" <<'PYMAP'
-import re
-import sys
-import xml.etree.ElementTree as ET
-
-for node in ET.parse(sys.argv[1]).iter("node"):
-    if node.get("content-desc", "") == sys.argv[2]:
-        left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
-        print((left + right) // 2, (top + bottom) // 2)
-        break
-else:
-    sys.exit(1)
-PYMAP
-}
+card_center() { node_center content-desc "$1"; }
 
 tap_card() {
   # uiautomator sometimes returns an empty tree ("null root node"): dump again until the card is there.
