@@ -23,7 +23,7 @@ import { can, isAdmin } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { tcpFromThisMachine } from './identity.ts';
 import { mobileCtx } from './localctx.ts';
-import { getPerson, isMultiplayer, listPeople } from './people.ts';
+import { getPerson, isMultiplayer, listPeople, onPersonAdded } from './people.ts';
 import { isLocalBrowserPath, LEGACY_PREVIEW_PREFIX, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { ICON_PREFIX, serveBuiltinIcon, serveIcon } from './connectoricons.ts';
@@ -146,7 +146,8 @@ export function mobileToken(): string {
 }
 
 /** Multiplayer: the pairing token of one person (<DATA_DIR>/mobile-tokens/<person>, 0600); an existing one is kept.
- *  The service makes one for everyone in people.json when the listener starts (ensureMobileTokens); the pairing
+ *  The service makes one for everyone in people.json when the listener starts (ensureMobileTokens) and for a person
+ *  added later (onPersonAdded); the pairing
  *  script shows it as a QR code for that person's phone. */
 export function mobileTokenFor(personId: string): string {
   if (!PERSON_ID.test(personId) || !getPerson(personId)) throw new Error(`No person "${personId}" in people.json.`);
@@ -1129,10 +1130,12 @@ export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveView
   // The Dreamshift network (mesh.ts) is the phone's only way in: its node is userspace (no address on this machine), and
   // its `serve` forwards the phone port to 127.0.0.1. Without it (a computer, a server without the network): no phone.
   if (!meshConfig()) return;
-  // Make the tokens now, the pairing script reads them. Single-user: the shared one. Multiplayer: one per person
-  // (people.json is read once at startup, so a new person gets theirs on the next restart).
-  if (isMultiplayer()) ensureMobileTokens();
-  else mobileToken();
+  // Make the tokens now, the pairing script reads them. Single-user: the shared one. Multiplayer: one per person, and
+  // one for a person added while the service runs (people.ts onPersonAdded).
+  if (isMultiplayer()) {
+    ensureMobileTokens();
+    onPersonAdded((p) => void mobileTokenFor(p.id));
+  } else mobileToken();
   const loop = http.createServer(mobileHandler(api, media));
   if (liveView) loop.on('upgrade', mobileUpgrade(liveView));
   loop.on('error', (err) => {
