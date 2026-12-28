@@ -15,6 +15,14 @@ import java.util.concurrent.atomic.AtomicIntegerArray
 object ChatPerf {
     val decodes = AtomicInteger()
     val derives = AtomicInteger()
+    /** Calls off the main thread on their way (Api's reads and decodes): a test waits for none, so what it counts is
+     *  not a load the screen started earlier landing late. Never reset: it is what runs now. */
+    val calls = AtomicInteger()
+
+    suspend fun <T> call(block: suspend () -> T): T {
+        calls.incrementAndGet()
+        try { return block() } finally { calls.decrementAndGet() }
+    }
 
     inline fun <T> decode(block: () -> T): T = section("chat decode", decodes, block)
     inline fun <T> derive(block: () -> T): T = section("chat derive", derives, block)
