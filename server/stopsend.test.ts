@@ -525,6 +525,23 @@ test('claude: a crash before Claude Code read its first message hands that messa
   assert.deepEqual(handed, ['deploy it to staging']);
 });
 
+// A fresh scheduled run's prompt is the run's own: its retry sends it again, so a crash must not hand it to the chat.
+test('codex: a crash before a fresh scheduled run read its prompt hands nothing to the chat', async () => {
+  // Given: a fresh scheduled run on Codex, which got its prompt and sent no event yet.
+  const { id } = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const unit = unitForTask(id);
+  fs.writeFileSync(path.join(log, `${unit}.codex.0.hold`), '');
+  store.updateTask(id, { status: 'input', pending: 'done', workflow: { jobs: [{ id: 'a', cron: '0 7 * * *', prompt: 'check the deploy', nextRunAt: Date.now() + 86_400_000, fresh: true }] } });
+  assert.equal(runJobNow(id, 'a'), null);
+  await until('Codex got the prompt', () => reads('codex', unit, 0).some((r) => r.includes('check the deploy')));
+  // When: the service ends now; a restart reads what is left from the task (notRead).
+  const got = { unsent: store.getTask(id)?.unsent ?? null, handed: notRead(store.getTask(id)!, []).map((p) => p.text) };
+  stop(id);
+  await until('no turn runs', () => !isRunning(id));
+  // Then: nothing, the run's own retry has the prompt.
+  assert.deepEqual(got, { unsent: null, handed: [] });
+});
+
 // Last: the account limit stays for the rest of the file.
 describe('no usable account after Stop', () => {
   test('claude: Delete on one waiting message leaves the others (#3371)', async () => {

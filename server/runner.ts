@@ -2544,8 +2544,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // Not in front of a slash command: the engines find `/compact` only at the start of the message.
   const planTool = PLAN_TOOL[engineOf(provider)];
   if (planTool && !command && !isChat(task) && !task.incognito) message = `[Dreamshift: ${stepListNote(task.id, planTool)}]\n\n${message}`;
-  // With what it took: the whole message (run.first), or none for a command or a fresh run.
-  const carried = unsentIds(task.id, run.first?.keep ?? []);
+  // With what it took: the whole message (run.first), or none for a command or a fresh run (Codex sets run.first for
+  // one too; its own retry sends the prompt again, so a crash must not hand it to the chat's session as well).
+  const carried = run.fresh ? [] : unsentIds(task.id, run.first?.keep ?? []);
   if (carried.length || getTask(task.id)?.unsent) updateTask(task.id, { unsent: carried.length ? carried : null });
   // Its messages are in the turn now (the waiting ones it took, those sent after a Stop): no Edit or Delete on them any
   // more, Task.unsent keeps them through a crash.
