@@ -558,6 +558,10 @@ test('what an import cannot bring along is a warning: passkeys, attached files, 
   const kp = read('db.xml', buf(keepass), 'keepass-xml');
   assert.equal(kp.items[0].notes, 'Branch: Main St');
   assert.match(warn(kp), /^1 item came in without its attached files/);
+  const kpx = keepass.replace('<Binary><Key>scan.pdf</Key><Value Ref="0"/></Binary>', '<String><Key>URL</Key><Value>ftp://nas.home</Value></String><String><Key>KPEX_PASSKEY_PRIVATE_KEY_PEM</Key><Value>pem</Value></String>');
+  const kpr = read('db.xml', buf(kpx), 'keepass-xml');
+  assert.equal(kpr.items[0].notes, 'Branch: Main St\nWebsite: ftp://nas.home');
+  assert.match(warn(kpr), /without its passkey/);
   const doc = { accounts: [{ vaults: [{ attrs: { name: 'V' }, items: [{ uuid: 'd', categoryUuid: '006', details: { notesPlain: 'n', documentAttributes: { fileName: 'a.pdf' } }, overview: { title: 'Scan' } }] }] }] };
   assert.match(warn(read('x.1pux', zip({ 'export.data': JSON.stringify(doc) }), 'onepassword-1pux')), /^1 item left out: 1Password documents/);
   const dash = zip({ 'credentials.csv': 'username,title,password,url\nu,Shop,p,https://shop.example.com\n', 'securenotes.csv': 'title,note\nWifi,code\n' });

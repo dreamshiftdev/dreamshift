@@ -126,9 +126,10 @@ app fills it in that app; the hash is not kept.
 Every other field of an item that has no place of its own, hidden or plain, such as a bank's telephone PIN, a security
 answer, a card PIN or a custom text field, goes into the item's notes as a `name: value` line after the item's own
 notes (once, never a copy of the username or password). This holds for every format that has such fields: Bitwarden,
-KeePass (XML), Proton Pass (JSON, zip), NordPass, Enpass, 1Password (1PUX), Keeper and a CSV of another app. What an
-import cannot bring along (a passkey, attached files, 1Password documents, the other files of a Dashlane zip, notes
-over 10,000 characters) is a warning in the preview.
+KeePass (XML), Proton Pass (JSON, zip), NordPass, Enpass, 1Password (1PUX), Keeper and a CSV of another app. A website
+Dreamshift does not open (`ftp://`, `cmd://`) goes there too. What an import cannot bring along (a passkey, attached
+files, 1Password documents, the other files of a Dashlane zip, notes over 10,000 characters, a row with nothing to
+keep) is a warning in the preview.
 
 The additional websites of a KeePass (XML) entry (`KP2A_URL`, `KP2A_URL_1`, …) become websites of the item, after its URL.
 

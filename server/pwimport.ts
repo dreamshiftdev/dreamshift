@@ -282,9 +282,11 @@ function finishCard(c: NonNullable<Raw['card']>): ImportedItem['card'] | undefin
 function finish(r: Raw, lack: (what: string) => void): ImportedItem | null {
   const urls: string[] = [];
   let tooMany = false;
+  const odd: string[] = []; // a website Dreamshift does not open (ftp://, cmd://): kept in the notes
   for (const u of r.urls ?? []) {
     const ok = okUrl(str(u));
-    if (!ok || urls.includes(ok)) continue;
+    if (!ok) { if (str(u).trim()) odd.push(str(u).trim()); continue; }
+    if (urls.includes(ok)) continue;
     if (urls.length < MAX_URLS) urls.push(ok);
     else tooMany = true;
   }
@@ -293,7 +295,7 @@ function finish(r: Raw, lack: (what: string) => void): ImportedItem | null {
   const password = str(r.password) || undefined; // a password is kept exactly, spaces too
   const totp = clean(r.totp);
   const more: string[] = [];
-  for (const f of r.extra ?? []) {
+  for (const f of [...(r.extra ?? []), ...odd.map((value) => ({ name: 'Website', value }))]) {
     const value = str(f.value);
     if (!value.trim() || value.trim() === username || value === password) continue;
     const line = `${str(f.name).trim() || 'Field'}: ${value}`;
@@ -329,7 +331,7 @@ class Out {
   notes = new Map<string, number>(); // warning text → how many items it is about
   add(r: Raw | null) {
     const it = r ? finish(r, (what) => this.lack(what)) : null;
-    if (!it) { this.skipped++; return; }
+    if (!it) { if (r) this.skip('nothing to keep in it (no username, password, code, notes or card)'); else this.skipped++; return; }
     if (this.items.length >= MAX_ITEMS) { this.cut++; return; }
     this.items.push(it);
   }
@@ -511,7 +513,7 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         break;
       }
       case 'roboform-csv':
-        out.add({ title: r.name, urls: [r.url, r.matchurl], username: r.login, password: r.pwd, notes: r.note, folder: (r.folder ?? '').replace(/^\/+/, '') });
+        out.add({ title: r.name, urls: [r.url, r.matchurl], username: r.login, password: r.pwd, notes: r.note, folder: (r.folder ?? '').replace(/^\/+/, ''), extra: [{ name: 'RoboForm fields', value: r.rffieldsv2 ?? '' }] });
         break;
       case 'generic-csv': {
         const cols = genericColumns(rows[0] ?? []);
@@ -617,11 +619,12 @@ function parseProtonJson(json: unknown, out: Out) {
       const content = obj(data.content);
       const type = str(data.type);
       if (it.state === 2) { out.skip('in the Proton Pass trash'); continue; }
-      const extra = (kind: string, key: string) => arr(data.extraFields).map(obj).filter((f) => f.type === kind).map((f) => ({ name: str(f.fieldName), value: str(obj(f.data)[key]) }));
-      const codes = extra('totp', 'totpUri').filter((c) => c.value.trim());
+      // Extra fields of every type (text, hidden, totp, timestamp, …): the value is the one in its data.
+      const fields = arr(data.extraFields).map(obj).map((f) => ({ type: str(f.type), name: str(f.fieldName), value: Object.values(obj(f.data)).map(str).find((v) => v.trim()) ?? '' }));
+      const codes = fields.filter((f) => f.type === 'totp' && f.value.trim());
       // A login without a 2FA code of its own takes the first extra one; the others go to the notes.
       const totp = type === 'login' ? str(content.totpUri) || codes.shift()?.value : undefined;
-      const more = [...extra('text', 'content'), ...extra('hidden', 'content'), ...codes];
+      const more = [...fields.filter((f) => f.type !== 'totp'), ...codes].map(({ name, value }) => ({ name, value }));
       const base = { title: str(meta.name), notes: str(meta.note), folder: str(vault.name), sourceId: str(it.itemId), extra: more };
       if (type === 'login') {
         if (arr(content.passkeys).length) out.lack(NO_PASSKEY);
@@ -678,25 +681,27 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
         const card: NonNullable<Raw['card']> = {};
         const extra: NonNullable<Raw['extra']> = [];
         let files = false;
-        for (const s of arr(details.sections)) {
-          for (const f of arr(obj(s).fields).map(obj)) {
+        const sections = arr(details.sections).map((s) => arr(obj(s).fields).map(obj));
+        // Card fields only on a card: an identity's address stays its own field.
+        const isCard = it.categoryUuid === '002' || sections.some((fs) => fs.some((f) => valueOf(f.value).key === 'creditCardNumber'));
+        for (const fields of sections) {
+          for (const f of fields) {
             const { key, value } = valueOf(f.value);
             const id = str(f.id);
             if (key === 'file') { files = true; continue; }
             if (key === 'totp' && !totp) totp = str(value);
-            else if (key === 'creditCardNumber') card.number = str(value);
-            else if (key === 'monthYear' && /expir/i.test(id + str(f.title))) card.expiry = str(value);
-            else if (id === 'cvv') card.cvc = str(value);
-            else if (id === 'cardholder') card.name = str(value);
-            else if (key === 'address' && !card.zip) card.zip = str(obj(value).zip);
-            else if (/zip|postal/i.test(id) && !card.zip) card.zip = str(value);
+            else if (isCard && key === 'creditCardNumber') card.number = str(value);
+            else if (isCard && key === 'monthYear' && /expir/i.test(id + str(f.title))) card.expiry = str(value);
+            else if (isCard && id === 'cvv') card.cvc = str(value);
+            else if (isCard && id === 'cardholder') card.name = str(value);
+            else if (isCard && key === 'address' && !card.zip) card.zip = str(obj(value).zip);
+            else if (isCard && /zip|postal/i.test(id) && !card.zip) card.zip = str(value);
             else if (!username && key === 'string' && /^username$/i.test(id + '')) username = str(value);
             else if (!password && key === 'concealed' && /^(password|credential)$/i.test(id)) password = str(value);
             else extra.push({ name: str(f.title) || id, value: fieldText(key, value) });
           }
         }
         if (files) out.lack(NO_FILES);
-        const isCard = it.categoryUuid === '002' || !!card.number;
         out.add({
           kind: isCard ? 'card' : it.categoryUuid === '003' ? 'note' : 'login',
           title: str(overview.title),
@@ -721,7 +726,9 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
 const KEEPASS_MORE_URLS = /^(KP2A_URL(_\d+)?|URL_\d+)$/i;
 
 /** The strings of a KeePass entry the import has a place for; every other string goes into the notes. */
-const KEEPASS_KEYS = new Set(['Title', 'URL', 'UserName', 'Password', 'Notes', 'otp', 'TimeOtp-Secret-Base32', 'TOTP Seed']);
+const KEEPASS_KEYS = new Set(['Title', 'URL', 'UserName', 'Password', 'Notes', 'otp', 'TimeOtp-Secret-Base32', 'TOTP Seed', 'TimeOtp-Length', 'TimeOtp-Period', 'TimeOtp-Algorithm', 'TOTP Settings']);
+/** KeePassXC keeps an entry's passkey in strings of this prefix. */
+const KEEPASS_PASSKEY = /^KPEX_PASSKEY_/;
 
 function parseKeepassXml(data: Buffer, out: Out) {
   const doc = parseXml(text(data));
@@ -734,12 +741,15 @@ function parseKeepassXml(data: Buffer, out: Out) {
     for (const e of kids(g, 'Entry')) {
       const s: Record<string, string> = {};
       const extra: NonNullable<Raw['extra']> = [];
+      let passkey = false;
       for (const st of kids(e, 'String')) {
         const key = kid(st, 'Key')?.text ?? '';
         const val = kid(st, 'Value');
         s[key] = val?.text ?? '';
-        if (!KEEPASS_KEYS.has(key) && !KEEPASS_MORE_URLS.test(key)) extra.push({ name: key, value: val?.text ?? '' });
+        if (KEEPASS_PASSKEY.test(key)) passkey = true;
+        else if (!KEEPASS_KEYS.has(key) && !KEEPASS_MORE_URLS.test(key)) extra.push({ name: key, value: val?.text ?? '' });
       }
+      if (passkey) out.lack(NO_PASSKEY);
       if (kids(e, 'Binary').length) out.lack(NO_FILES);
       out.add({
         title: s.Title,
@@ -856,7 +866,7 @@ export function parseImport(fileName: string, data: Buffer, format?: ImportForma
         parseCsvFormat(f, inner, out);
         // Its other files (secure notes, cards, IDs, …): each row is an item the import does not read.
         for (const [name, body] of files) {
-          if (body === inner || !/\.csv$/i.test(name)) continue;
+          if (body === inner || !/\.csv$/i.test(name) || /(^|\/)(__MACOSX\/|\._)/.test(name)) continue;
           const rows = parseCsv(text(body)).slice(1).filter((r) => !isBlankRow(r)).length;
           for (let k = 0; k < rows; k++) out.skip(`Dashlane's ${name.split('/').pop()} is not imported, only credentials.csv`);
         }
