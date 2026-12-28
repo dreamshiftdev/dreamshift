@@ -154,7 +154,8 @@ export function devShare(task: Pick<Task, 'id' | 'owner'>, name: string, port: n
 
 // ---- the registry ----------------------------------------------------------------------------------------------------
 
-export type DevEntry = { taskId: string; name: string; unit: string; pid?: number; port?: number; url: string | null; root: string; startedAt: number };
+/** `pidStart` says which process had `pid` (see `procStart`); without it the entry's process is never signalled. */
+export type DevEntry = { taskId: string; name: string; unit: string; pid?: number; pidStart?: ProcStart; port?: number; url: string | null; root: string; startedAt: number };
 const FILE = () => path.join(DATA_DIR, 'devservers.json');
 const LOGS = () => path.join(DATA_DIR, 'devservers');
 
@@ -281,18 +282,41 @@ async function reserveNextPort(from: number, unit: string): Promise<number | nul
   return null;
 }
 
-const pidAlive = (pid?: number) => {
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
+/** The computer's start and the process's own, which no later process with its pid shares; `''` once it is gone. */
+type ProcStart = [boot: string, start: string];
+
+/** From /proc on Linux (`ps` times can move by a second there), else from `ps`, where the boot is process 1's start.
+ *  Null when it cannot be read. */
+async function procStart(pid: number): Promise<ProcStart | null> {
+  if (process.platform === 'linux') {
+    const read = (file: string) => {
+      try {
+        return fs.readFileSync(file, 'utf8').trim();
+      } catch {
+        return '';
+      }
+    };
+    const boot = read('/proc/sys/kernel/random/boot_id');
+    return boot ? [boot, read(`/proc/${pid}/stat`).split(') ').at(-1)!.split(' ')[19] ?? ''] : null;
   }
-};
+  const out = await new Promise<string>((resolve) => {
+    execFile('ps', ['-o', 'pid=', '-o', 'lstart=', '-p', `1,${pid}`], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, timeout: 5000 }, (_err, stdout) => resolve(String(stdout ?? '')));
+  });
+  const of = (p: number) => new RegExp(`^ *${p} +(.+?) *$`, 'm').exec(out)?.[1] ?? '';
+  return of(1) ? [of(1), of(pid)] : null;
+}
+
+/** The entry's first process: still there, gone (the rest of its group may still run), or another program has the pid
+ *  (the registry outlives a restart of the computer) or nothing tells. */
+async function firstProcess(e: DevEntry): Promise<'there' | 'gone' | 'other'> {
+  const now = e.pid && e.pidStart ? await procStart(e.pid) : null;
+  if (!now || now[0] !== e.pidStart![0]) return 'other';
+  if (!now[1]) return 'gone';
+  return now[1] === e.pidStart![1] ? 'there' : 'other';
+}
 
 async function running(e: DevEntry): Promise<boolean> {
-  return e.pid ? pidAlive(e.pid) : unitActive(e.unit);
+  return e.pid ? (await firstProcess(e)) === 'there' : unitActive(e.unit);
 }
 
 /** Signals a dev server's whole process group (0 only asks); false when nothing of it is left. */
@@ -306,7 +330,9 @@ const signalGroup = (pid: number, sig: NodeJS.Signals | 0) => {
 };
 
 async function stopEntry(e: DevEntry) {
-  if (e.pid) {
+  if (e.pid && (await firstProcess(e)) === 'other') {
+    // Not known to be ours: only forgotten.
+  } else if (e.pid) {
     // The group, not its first process: a wrapper (npm, a script) can be gone while the server it started still
     // holds the port. After SIGKILL a moment too, so a restart finds the port free.
     for (const [sig, tries] of [['SIGTERM', 50], ['SIGKILL', 10]] as const) {
@@ -454,6 +480,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
         if (spawnError) return { ok: false, name, url, port: port ?? null, error: 'The server could not be started.', log: spawnError.message };
         child.unref();
         entry.pid = child.pid;
+        entry.pidStart = (await procStart(child.pid!)) ?? undefined;
       }
       put(entry);
     } finally {

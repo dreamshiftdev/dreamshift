@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import { DATA_DIR } from './store.ts';
 import { removeServiceDirs, req, startService } from './testservice.ts';
 import { devScript, devUnit, devUrl, listDevServers, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
 
@@ -187,6 +188,26 @@ test('stopDevServer ends the server too when its wrapper is gone first', { skip:
     await stopDevServer(task, 'web');
     assert.equal(await portAnswers(port), false);
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('stopDevServer leaves a program alone that has the pid of a dev server from before', { skip: process.platform === 'win32' }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devpid-'));
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: 'sleep', runtimeArgs: ['30'] }] }));
+  const task = { id: 'reused-pid-test', cwd: root } as Parameters<typeof readLaunch>[0];
+  const registry = path.join(DATA_DIR, 'devservers.json');
+  const other = spawnChild('sleep', ['30'], { detached: true, stdio: 'ignore' });
+  try {
+    await startDevServer(task, 'web');
+    const [entry] = JSON.parse(fs.readFileSync(registry, 'utf8'));
+    await stopDevServer(task, 'web');
+    fs.writeFileSync(registry, JSON.stringify([{ ...entry, pid: other.pid, pidStart: [entry.pidStart?.[0], '1'] }]));
+    await stopDevServer(task, 'web');
+    assert.equal(other.signalCode, null);
+  } finally {
+    other.kill('SIGKILL');
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
