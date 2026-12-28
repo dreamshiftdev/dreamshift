@@ -59,7 +59,7 @@ Cancelling a scheduled reply preserves a newer draft and restores a still-future
 
 A Gmail forward leaves the conversation's reply draft alone. In `sendHeld` (`server/routes/inbox.ts`), use the forward's own status for the outbox. A failed reply draft can still be there after Gmail accepts the forward. Test in `server/inboxsend.test.ts`.
 
-For a Gmail forward, `sendInput` keeps the selected message id even after it falls out of the local history. `pickMessage` checks the full Gmail thread before fetching attachments or building the forward. If that message is gone, fail the send. The file numbers belong only to the selected message. Tests in `server/inboxsend.test.ts` and `kit/test/inboxsync.test.mjs`.
+For a Gmail forward, `sendInput` keeps the selected message id even after it falls out of the local history. `pickMessage` checks the full Gmail thread before fetching attachments or building the forward. If that message is gone, fail the send. The file numbers belong only to the selected message. The page sends `files` only when the person changed the attachments (`mailReplyFields` in `web/inbox-rules.ts`): no list means all, an empty list means none, so a mail that has not loaded never sends an empty one. Tests in `server/inboxsend.test.ts`, `web/inbox-rules.test.ts` and `kit/test/inboxsync.test.mjs`.
 
 Send timing (`server/inboxsend.ts`): the clock reads the cached outbox. Replies share a conversation draft, so a second due reply waits for a later tick while the first sends. Other conversations can send in parallel. Creating or restoring a waiting send publishes it to that cache only after the atomic write succeeds. A rejected request must never send later. Tests in `server/inboxsend.test.ts`.
 

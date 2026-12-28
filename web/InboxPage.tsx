@@ -1557,10 +1557,7 @@ export function InboxThreadPane(props: {
     if (compose.mode === "forward") {
       const to = (compose.to ?? "").trim();
       if (!to.includes("@")) return flash(tr("Name who to forward it to.")), toBox.current?.focus();
-      // The forwarded message's attachments the person kept.
-      const attachments = (of && mail?.get(of.id)?.files) || [];
-      const files = compose.files ?? attachments.map((_, i) => i);
-      const body = { text: fwdText, mode: "forward" as const, msg: of?.id, to, cc: compose.cc, files };
+      const body = { text: fwdText, ...mailReplyFields(compose, of), to, cc: compose.cc };
       const rem = remind;
       setFwdText("");
       setCompose({ mode: "all" });
@@ -1589,7 +1586,7 @@ export function InboxThreadPane(props: {
       (e: Error) => (unhideThread(t.id), flash(tr("Not sent: {error}", { error: e.message }))),
     );
     goNext();
-  }, [t, draft, flash, tr, compose, fwdText, isMail, full, mail, source?.channel, isSlack, broadcast, slack, remind, goNext]);
+  }, [t, draft, flash, tr, compose, fwdText, isMail, full, source?.channel, isSlack, broadcast, slack, remind, goNext]);
   const saveDraft = useCallback(() => {
     if (!t || !dirty) return;
     const old = t.draft?.text ?? null;

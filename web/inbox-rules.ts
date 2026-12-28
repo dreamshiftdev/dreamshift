@@ -352,9 +352,10 @@ export function answeredMessage<M extends InboxMessage>(messages: M[], msg?: str
 }
 
 /** What a mail reply sends besides its text: always the id of the message it answers (`of`), since the server would take a
- *  newer one when the reply goes out; To and Cc only when the person changed them. Pure, tested. */
-export function mailReplyFields(compose: { mode: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; edited?: boolean }, of: InboxMessage | undefined) {
-  return { mode: compose.mode, msg: of?.id, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) };
+ *  newer one when the reply goes out; To and Cc only when the person changed them. A forward names its files only when the
+ *  person changed them: no list means all of them, also while the mail has not loaded. Pure, tested. */
+export function mailReplyFields(compose: { mode: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; edited?: boolean; files?: number[] }, of: InboxMessage | undefined) {
+  return { mode: compose.mode, msg: of?.id, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}), ...(compose.files ? { files: compose.files } : {}) };
 }
 
 /** The message a reply in a Slack DM answers: the one named (`msg`: the one the page showed at Send), else the newest

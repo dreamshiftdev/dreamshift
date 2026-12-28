@@ -76,6 +76,12 @@ test("a mail reply sends the id of the message To came from, and stays with it w
   assert.equal(answeredMessage([ann, bob])?.id, "b", "no message named: the newest from someone else");
 });
 
+test("a forward names its files only when the person changed them: no list keeps all", () => {
+  const ann = { id: "a", from: "Ann", at: 1, text: "Attached" };
+  assert.deepEqual(mailReplyFields({ mode: "forward" }, ann), { mode: "forward", msg: "a" });
+  assert.deepEqual(mailReplyFields({ mode: "forward", files: [1] }, ann), { mode: "forward", msg: "a", files: [1] });
+});
+
 test("previewText: one line, Slack's emoji names as emoji, never half a name at the end", () => {
   const emoji = { tada: "🎉" };
   assert.equal(previewText("Shipped :tada:\n thanks &amp; bye", emoji), "Shipped 🎉 thanks & bye");
