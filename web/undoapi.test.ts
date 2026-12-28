@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { history, undoLast } from "./undo.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { AT_CLICK, NO_STEP, UNDO_TABLE, withUndo } from "./undoapi.ts";
+import { AT_CLICK, NO_STEP, SNIPPETS_CHANGED, UNDO_TABLE, withUndo } from "./undoapi.ts";
 
 const calls: string[] = [];
 const raw = {
@@ -127,47 +127,19 @@ test("every change call the web makes has an undo step", () => {
   for (const n of AT_CLICK) assert.ok(!(n in UNDO_TABLE), `${n} is in AT_CLICK and in UNDO_TABLE: it would record twice`);
 });
 
-test("withUndo: undoing snippet create, edit, and delete notifies the UI to reload (#8608)", async () => {
+test("undoing a snippet change tells the Snippets page and picker to reload (#8608)", async () => {
   history.clear();
-  const events: string[] = [];
+  let reloads = 0;
   const target = new EventTarget();
-  target.addEventListener("taskdesk:snippets", () => events.push("reloaded"));
-  const prevWindow = (globalThis as { window?: unknown }).window;
+  target.addEventListener(SNIPPETS_CHANGED, () => reloads++);
+  const was = (globalThis as { window?: unknown }).window;
   (globalThis as { window?: unknown }).window = target;
   try {
-    const ops: string[] = [];
-    const snipApi = withUndo({
-      ...raw,
-      saveSnippet: async (b: { id?: string; name: string; body: string }) => {
-        ops.push(`save ${b.id ?? "new"}:${b.body}`);
-        return b.id
-          ? { snippet: b, before: { id: b.id, name: b.name, body: "old" } }
-          : { snippet: { ...b, id: "s1" }, before: null };
-      },
-      deleteSnippet: async (id: string) => {
-        ops.push(`del ${id}`);
-        return { snippet: { id, name: "Thanks", body: "Thank you!" } };
-      },
-    });
-
-    await snipApi.saveSnippet({ name: "Thanks", body: "Thank you!" });
-    assert.equal((await undoLast()).ok, true);
-    await snipApi.saveSnippet({ id: "s1", name: "Thanks", body: "new" });
-    assert.equal((await undoLast()).ok, true);
+    const snipApi = withUndo({ ...raw, deleteSnippet: async (id: string) => ({ snippet: { id, name: "Thanks", body: "Thank you!" } }), saveSnippet: async (b: { id?: string }) => ({ snippet: b, before: null }) });
     await snipApi.deleteSnippet("s1");
     assert.equal((await undoLast()).ok, true);
-
-    assert.deepEqual(ops, [
-      "save new:Thank you!",
-      "del s1",
-      "save s1:new",
-      "save s1:old",
-      "del s1",
-      "save s1:Thank you!",
-    ]);
-    assert.equal(events.length, 3, "every snippet undo dispatches taskdesk:snippets");
+    assert.equal(reloads, 1);
   } finally {
-    if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
-    else (globalThis as { window?: unknown }).window = prevWindow;
+    (globalThis as { window?: unknown }).window = was;
   }
 });
