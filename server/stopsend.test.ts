@@ -525,6 +525,22 @@ test('claude: a crash before Claude Code read its first message hands that messa
   assert.deepEqual(handed, ['deploy it to staging']);
 });
 
+// The same on Codex exec: it has the message only at its first turn event (outcome.read).
+test('codex: a crash before Codex sent its first event hands the message over', async () => {
+  // Given: Codex got the prompt and sent no event yet.
+  const t = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const unit = unitForTask(t.id);
+  fs.writeFileSync(path.join(log, `${unit}.codex.0.hold`), '');
+  void send(t.id, 'deploy it to staging', 'continue', 'person', undefined, SAM);
+  await until('Codex got the message', () => reads('codex', unit, 0).some((r) => r.includes('deploy it to staging')));
+  // When: the service ends now; a restart reads what is left from the task (notRead).
+  const handed = notRead(store.getTask(t.id)!, []).map((p) => p.text);
+  stop(t.id);
+  await until('no turn runs', () => !isRunning(t.id));
+  // Then
+  assert.deepEqual(handed, ['deploy it to staging']);
+});
+
 // A fresh scheduled run's prompt is the run's own: its retry sends it again, so a crash must not hand it to the chat.
 test('codex: a crash before a fresh scheduled run read its prompt hands nothing to the chat', async () => {
   // Given: a fresh scheduled run on Codex, which got its prompt and sent no event yet.

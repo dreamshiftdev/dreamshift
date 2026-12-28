@@ -1308,6 +1308,47 @@ test('Codex: a queued message whose turn fails to start on the reused app-server
   assert.ok(store.getEvents(task.id).some((e) => e.kind === 'user' && e.text === 'second' && e.queued), 'it shows Queued');
 });
 
+test('Codex app-server: a crash before turn/start took the message hands it over; once it took it, never', async (t) => {
+  const { notRead } = await import('./runner.ts');
+  codexFallback(t);
+  process.env.TASKDESK_CODEX_TRANSPORT = 'appserver';
+  t.after(() => { process.env.TASKDESK_CODEX_TRANSPORT = 'sdk'; });
+  // Given: an app-server that answers turn/start only once `release` exists, and ends the turn once `done` exists.
+  const home = path.join(log, 'td-sam');
+  const [appServer, asked, release, done] = ['app-server.cjs', 'turn-asked', 'turn-release', 'turn-done'].map((f) => path.join(home, f));
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(appServer, `
+    const fs = require('node:fs'), threadId = '${randomUUID()}', say = (m) => console.log(JSON.stringify(m));
+    const when = (file, go) => { const w = setInterval(() => { if (fs.existsSync(file)) { clearInterval(w); go(); } }, 20); };
+    require('node:readline').createInterface({input: process.stdin}).on('line', (line) => {
+      const {id, method} = JSON.parse(line);
+      if (id == null) return;
+      const answer = () => say({id, result: {userAgent: 'taskdesk/0.177.1', thread: {id: threadId}, turn: {id: 'turn-1'},
+        data: method === 'hooks/list' ? [{hooks: [{key: '/<session-flags>/config.toml:pre_tool_use:0:0', trustStatus: 'trusted'}]}] : []}});
+      if (method !== 'turn/start') return answer();
+      fs.writeFileSync(${JSON.stringify(asked)}, '');
+      when(${JSON.stringify(release)}, () => {
+        answer();
+        say({method: 'turn/started', params: {threadId, turn: {id: 'turn-1'}}});
+        when(${JSON.stringify(done)}, () => say({method: 'turn/completed', params: {threadId, turn: {id: 'turn-1', status: 'completed'}}}));
+      });
+    });
+  `);
+  t.after(() => { for (const f of [appServer, asked, release, done]) fs.rmSync(f, { force: true }); });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  const run = send(task.id, 'rename the module', 'wait');
+  await until('Codex was asked to start the turn', () => fs.existsSync(asked));
+  const before = notRead(store.getTask(task.id)!, []).map((p) => p.text);
+  // When: turn/start takes it, and the turn still works.
+  fs.writeFileSync(release, '');
+  await until('Codex has the message', () => !store.getTask(task.id)?.unsent);
+  const after = notRead(store.getTask(task.id)!, []).map((p) => p.text);
+  fs.writeFileSync(done, '');
+  await run;
+  // Then: a crash before turn/start hands it to the next turn, one after it does not.
+  assert.deepEqual({ before, after }, { before: ['rename the module'], after: [] });
+});
+
 test('Send now works on non-Claude engines: stops the running step and delivers the queued message at once', { timeout: 30_000 }, async () => {
   const { sendNow } = await import('./runner.ts');
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'codex-sendnow', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] }]));
