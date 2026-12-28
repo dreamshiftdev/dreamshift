@@ -16,13 +16,34 @@ export function isFilePreview(url: string): boolean {
 /** A widget page of a task (the agent's `widget` tool, server/widgetpage.ts): its address means nothing to a person,
  *  so the local browser shows its title instead of an address bar. */
 export function isWidgetPreview(url: string): boolean {
-  return isFilePreview(url) && /^[^?#]*\/(?:local-browser|preview)\/[\w-]{16,40}\/[\w-]{1,64}\.widget\.html(?:[?#]|$)/.test(url);
+  // Right under the token (an address or a path), never a file of that name further down in the folder.
+  return isFilePreview(url) && /^(?:https?:\/\/[^/?#]+)?\/(?:local-browser|preview)\/[\w-]{16,40}\/[\w-]{1,64}\.widget\.html(?:[?#]|$)/.test(url);
 }
 
 /** Where the iframe loads it: a task's files always from this page's own origin (each client reaches the service at
  *  its own address); other pages as they are. */
 export function frameSrc(url: string): string {
   return isFilePreview(url) && !url.startsWith('/') ? url.replace(/^https?:\/\/[^/]+/, '') : url;
+}
+
+/** What the iframe loads for a page of a task's files: the frame page around it (server/localbrowser.ts `framePage`),
+ *  which keeps the page at its own address. The address the page is at stays `frameSrc`'s. A widget page has its own
+ *  policy and stays as it is. */
+export function frameWrap(src: string, origin: string = typeof location === 'undefined' ? '' : location.origin): string {
+  // A page's own word for where it is comes as a whole address (framePlace): of this server, it is the same page.
+  let p = src;
+  if (!src.startsWith('/')) {
+    try {
+      const u = new URL(src);
+      if (u.origin !== origin) return src;
+      p = u.pathname + u.search + u.hash;
+    } catch {
+      return src;
+    }
+  }
+  const m = /^\/(?:local-browser|preview)\/[\w-]{16,40}\//.exec(p);
+  if (!m || isWidgetPreview(p)) return src;
+  return `${m[0]}_dreamshift/frame.html?u=${encodeURIComponent(p)}`;
 }
 
 /**
@@ -45,7 +66,9 @@ export function framePlace(start: string, said: string, origin: string = locatio
 
 type Msg = { taskdesk: 1; kind: string; id?: number; pick?: Picked | null; title?: string; url?: string };
 
-export type FrameEvents = { onPage?: (title: string, url: string) => void };
+/** `onLoad`: the page loaded again in the frame page (the iframe's own load event comes only for the first);
+ *  `onOpen`: a person clicked a link to elsewhere in the page (it opens outside, see the pane). */
+export type FrameEvents = { onPage?: (title: string, url: string) => void; onLoad?: () => void; onOpen?: (url: string) => void };
 
 /** One iframe's talk: requests carry an id, the answer with the same id resolves them. */
 export class FrameHost {
@@ -61,6 +84,8 @@ export class FrameHost {
       const d = e.data as Msg;
       if (!d || d.taskdesk !== 1) return;
       if (d.kind === 'page') events.onPage?.(String(d.title ?? ''), String(d.url ?? ''));
+      else if (d.kind === 'load') events.onLoad?.();
+      else if (d.kind === 'open' && typeof d.url === 'string') events.onOpen?.(d.url);
       else if (d.kind === 'picked' && typeof d.id === 'number') {
         this.waiting.get(d.id)?.(d.pick ?? null);
         this.waiting.delete(d.id);

@@ -1,0 +1,27 @@
+{
+  "about": "Where a page of a task's files may go (electron/pagenav.cjs, the reference; PageNav.swift and PageNav.kt run the same cases). `page`: the page that shows; `to`: where it goes; `click`: a person's own click or tap. `stay`: it loads where it is (the same /local-browser/<token>/ on the same server, or about:, blob:, data:); `outside`: it opens outside the pane, like any link; `block`: it goes nowhere; `other`: no page of a task's files shows, the rule says nothing. Paths compare after their dot segments are resolved.",
+  "cases": [
+    { "name": "a file next to it", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/d/index.html", "to": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/d/next.html", "click": false, "expect": "stay" },
+    { "name": "a clicked link in a folder below", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/docs/a.html?x=1#top", "click": true, "expect": "stay" },
+    { "name": "the folder itself", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/d/index.html", "to": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/", "click": false, "expect": "stay" },
+    { "name": "the legacy prefix", "page": "http://127.0.0.1:5271/preview/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "http://127.0.0.1:5271/preview/AbCdEfGhIjKlMnOpQrStUv/b.html", "click": false, "expect": "stay" },
+    { "name": "the host in capitals and the default port written out", "page": "http://example.com/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "http://EXAMPLE.com:80/local-browser/AbCdEfGhIjKlMnOpQrStUv/b.html", "click": false, "expect": "stay" },
+    { "name": "about:blank", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "about:blank", "click": false, "expect": "stay" },
+    { "name": "a blob of the page", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "blob:null/6f1c2a7e-0d3b-4f8e-9a51-2b7c4d9e0f13", "click": false, "expect": "stay" },
+    { "name": "a data: page", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "data:text/html,hi", "click": false, "expect": "stay" },
+    { "name": "another host without a click", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "https://example.org/?d=text", "click": false, "expect": "block" },
+    { "name": "another host on a click", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "https://example.org/docs", "click": true, "expect": "outside" },
+    { "name": "another port of the same host", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "http://127.0.0.1:5272/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "click": false, "expect": "block" },
+    { "name": "https instead of http", "page": "http://example.com/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "https://example.com/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "click": false, "expect": "block" },
+    { "name": "another token on the same server", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "http://127.0.0.1:5271/local-browser/ZyXwVuTsRqPoNmLkJiHgFe/index.html", "click": false, "expect": "block" },
+    { "name": "out of the token by dot segments", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/../ZyXwVuTsRqPoNmLkJiHgFe/index.html", "click": false, "expect": "block" },
+    { "name": "the app's own page on the same server", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "http://127.0.0.1:5271/api/tasks", "click": false, "expect": "block" },
+    { "name": "a token-like prefix that is no token", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUvX/index.html", "click": false, "expect": "block" },
+    { "name": "a mail link on a click", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "mailto:ada@example.com", "click": true, "expect": "outside" },
+    { "name": "a mail link without a click", "page": "http://127.0.0.1:5271/local-browser/AbCdEfGhIjKlMnOpQrStUv/index.html", "to": "mailto:ada@example.com?body=text", "click": false, "expect": "block" },
+    { "name": "an outside site moves on as it did", "page": "https://example.org/a", "to": "https://example.net/b", "click": false, "expect": "other" },
+    { "name": "a dev server on this computer", "page": "http://127.0.0.1:5173/", "to": "https://example.org/", "click": false, "expect": "other" },
+    { "name": "a share link's page", "page": "http://127.0.0.1:5271/s/0123456789abcdef/", "to": "https://example.org/", "click": false, "expect": "other" },
+    { "name": "no page yet", "page": "about:blank", "to": "https://example.org/", "click": false, "expect": "other" }
+  ]
+}

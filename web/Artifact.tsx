@@ -21,7 +21,7 @@ import { trimLinkEnd, URL_RE } from "./panellinks.ts";
 import { readWidgetMsg } from "./widget.ts";
 import { frameVerdict, HELLO_WAIT_MS, isRawPreviewUrl, LOAD_WAIT_MS, probeFrame, retriable, retryDelay } from "./framecheck.ts";
 import { PreviewPageSkeleton } from "./skeletons.tsx";
-import { canCapture, FrameHost, framePlace, frameShot, frameSrc, frameViewShot, isFilePreview, isWidgetPreview, shownAddress } from "./framehost.ts";
+import { canCapture, FrameHost, framePlace, frameShot, frameSrc, frameViewShot, frameWrap, isFilePreview, isWidgetPreview, shownAddress } from "./framehost.ts";
 import { attachShot, flashNote, shotName } from "./shot.ts";
 import { AreaSelect, type Rect } from "./AreaSelect.tsx";
 import { pickScript, type Picked } from "./picker.ts";
@@ -439,6 +439,14 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
   // Each run has its number: a page that navigates away mid-pick never answers, and a late answer of an old run is dropped.
   const [picking, setPicking] = useState(false);
   const run = useRef(0);
+  // The app put the focus into the frame itself (picking): until the focus comes back to the app, the frame having it
+  // says nothing of a click into the page (onOpen).
+  const codeFocus = useRef(false);
+  useEffect(() => {
+    const back = () => (codeFocus.current = false);
+    window.addEventListener('focus', back);
+    return () => window.removeEventListener('focus', back);
+  }, []);
   const picked = useRef(0);
   // After each pick (already in the reply box): the comment field right at it (like a comment on a design). ↵ puts the
   // comment next to the element in the reply box, esc or an empty ↵ leaves it without one. Picking goes on until Done,
@@ -495,6 +503,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
     setPicking(true);
     try {
       h.focus();
+      codeFocus.current = true;
       for (;;) {
         const got = await h.pick();
         if (run.current !== mine || !got) break;
@@ -506,19 +515,68 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
         const note = await askNote(got);
         if (run.current !== mine) break;
         if (note) window.dispatchEvent(new CustomEvent<PickNoteDetail>(PICK_NOTE_EVENT, { detail: { taskId, pick: got, note } }));
-        setTimeout(() => run.current === mine && h.focus(), 60);
+        setTimeout(() => {
+          if (run.current !== mine) return;
+          h.focus();
+          codeFocus.current = true;
+        }, 60);
       }
     } finally {
       if (run.current === mine) {
         run.current = 0;
         setPicking(false);
       }
+      // The focus goes back to the app, so the next click into the page is one of the person's own again.
+      if (document.activeElement === frameRef.current) frameRef.current?.blur();
     }
   };
+  // The frame's page loaded (the iframe's load event, or the frame page's word for each later page: framehost.ts).
+  const frameLoaded = () => {
+    const seq = checkSeqRef.current;
+    // A page with the script answers the hello right after this; anything else stays without picking. Its own
+    // first word may have come before this event, so the pane asks again instead of trusting the order.
+    setTalks(false);
+    talkedRef.current = false;
+    gotLoadRef.current = true;
+    setReady(true);
+    if (failedRef.current !== "HTTP_404_SHARE") {
+      failedRef.current = "";
+      setFailed("");
+    }
+    if (checkable()) {
+      // A task's file: shown once its page answered (or the check found what else is there), never a blank
+      // frame that only claims to be loaded (web/framecheck.ts). Raw images/SVGs have no shim, so probe now.
+      host.current?.hello();
+      window.clearTimeout(checkTimer.current);
+      const wait = isRawPreviewUrl(frameTargetUrl()) ? 0 : HELLO_WAIT_MS;
+      checkTimer.current = window.setTimeout(() => {
+        if (checkSeqRef.current === seq) void checkFrameRef.current();
+      }, wait);
+    } else setLoading(false);
+  };
+  const frameLoadedRef = useRef(frameLoaded);
+  frameLoadedRef.current = frameLoaded;
   // The iframe's talk: its title and address; a new page ends a running pick (its answer never comes).
   useEffect(() => {
     if (!framed) return;
     const h = new FrameHost(() => frameRef.current, {
+      onLoad: () => frameLoadedRef.current(),
+      // A link the person clicked to elsewhere: outside, like any link (the page itself stays at its own address).
+      // Only right after a click: the page's word alone opens nothing.
+      onOpen: (url) => {
+        // Only a web page elsewhere or a mail link, and only right after a click into this very frame (the
+        // frame has the focus then; a key typed in the app, a click elsewhere in it or the app focusing the frame for
+        // picking does not count).
+        let u: URL;
+        try {
+          u = new URL(url);
+        } catch {
+          return;
+        }
+        const web = u.protocol === 'http:' || u.protocol === 'https:';
+        if (!(web || u.protocol === 'mailto:') || (web && u.origin === location.origin)) return;
+        if (navigator.userActivation?.isActive && document.activeElement === frameRef.current && !codeFocus.current) openExternal(u.href);
+      },
       onPage: (t, said) => {
         // The page says where it is; it could say anything (a javascript: address for Reload or Open). Only an
         // address under this preview's own token counts.
@@ -1121,7 +1179,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
         if (u.split("#")[0] !== current.split("#")[0]) {
           startFrameLoad();
           setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: u }));
-        } else frameRef.current.src = u;
+        } else frameRef.current.src = frameWrap(u);
         return;
       }
       if (/^https?:\/\//i.test(want)) openExternal(want);
@@ -1468,34 +1526,12 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
         <iframe
           ref={frameRef}
           key={`${preview.url}#${frameLoad.key}`}
-          src={frameLoad.source === preview.url ? frameLoad.src : frameSrc(preview.url)}
+          src={frameWrap(frameLoad.source === preview.url && frameLoad.src ? frameLoad.src : frameSrc(preview.url))}
           className={`preview-view preview-frame${loading ? " is-loading" : ""}${dead ? " is-dead" : ""}`}
           title={title}
           sandbox={outside ? "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" : undefined}
           allow="clipboard-write; fullscreen"
-          onLoad={() => {
-            const seq = checkSeqRef.current;
-            // A page with the script answers the hello right after this; anything else stays without picking. Its own
-            // first word may have come before this event, so the pane asks again instead of trusting the order.
-            setTalks(false);
-            talkedRef.current = false;
-            gotLoadRef.current = true;
-            setReady(true);
-            if (failedRef.current !== "HTTP_404_SHARE") {
-              failedRef.current = "";
-              setFailed("");
-            }
-            if (checkable()) {
-              // A task's file: shown once its page answered (or the check found what else is there), never a blank
-              // frame that only claims to be loaded (web/framecheck.ts). Raw images/SVGs have no shim, so probe now.
-              host.current?.hello();
-              window.clearTimeout(checkTimer.current);
-              const wait = isRawPreviewUrl(frameTargetUrl()) ? 0 : HELLO_WAIT_MS;
-              checkTimer.current = window.setTimeout(() => {
-                if (checkSeqRef.current === seq) void checkFrameRef.current();
-              }, wait);
-            } else setLoading(false);
-          }}
+          onLoad={() => frameLoadedRef.current()}
         />
       )}
       {ask && <PickComment pick={ask.pick} view={(framed ? frameRef.current : ref.current) as HTMLElement | null} onDone={ask.done} />}

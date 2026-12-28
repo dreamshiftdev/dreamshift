@@ -931,6 +931,16 @@ private struct PreviewLoadError: LocalizedError {
     private let sound: VideoSound
     /// Which frames of the page play with sound, as their scripts tell it.
     private let media: MediaMessages
+    /// When the person last tapped in the page, as the tap script tells it (`PageNav`'s tap).
+    private let taps: TapMessages
+    /// The page that shows, for `PageNav`: its address when it came in (`didCommit`; a later pushState does not count).
+    /// An about:, blob: or data: page that a page of a task's files moved to is still judged as that page, since it may
+    /// carry what that page read.
+    private var shownPage: URL?
+    /// The app's own load (`go`) while it is under way: the app's load and its redirects are judged from where the app
+    /// went, not from the page it replaces, so the app's own loads always pass. `appNav` is that load's navigation.
+    private var appPage: URL?
+    private var appNav: WKNavigation?
 
     override init() {
         let c = WKWebViewConfiguration()
@@ -941,6 +951,13 @@ private struct PreviewLoadError: LocalizedError {
         c.userContentController.addUserScript(WKUserScript(source: PreviewWeb.mediaScript, injectionTime: .atDocumentStart,
                                                            forMainFrameOnly: false, in: .defaultClient))
         c.userContentController.add(media, contentWorld: .defaultClient, name: "taskdeskMedia")
+        let taps = TapMessages()
+        self.taps = taps
+        // A world of its own too, with its handler only there: the page's scripts cannot tell of a tap themselves.
+        let tapWorld = WKContentWorld.world(name: "dreamshiftTaps")
+        c.userContentController.addUserScript(WKUserScript(source: PreviewWeb.tapScript, injectionTime: .atDocumentStart,
+                                                           forMainFrameOnly: false, in: tapWorld))
+        c.userContentController.add(taps, contentWorld: tapWorld, name: "dreamshiftTap")
         c.websiteDataStore = .nonPersistent() // nothing of a page stays on the phone
         view = WKWebView(frame: .zero, configuration: c)
         sound = VideoSound()
@@ -984,6 +1001,18 @@ private struct PreviewLoadError: LocalizedError {
         load(t)
     }
 
+    /// The app's own load of `u` (a page the person or the agent opened, the start page again): never the page's doing,
+    /// so `PageNav` judges it from `u` itself (`appPage`) and lets it through.
+    private func go(_ u: URL) {
+        appPage = u
+        appNav = view.load(URLRequest(url: u))
+    }
+
+    private func endAppLoad() {
+        appPage = nil
+        appNav = nil
+    }
+
     private func load(_ t: PreviewTarget) {
         failed = nil
         reloadWhenBack = false
@@ -995,7 +1024,7 @@ private struct PreviewLoadError: LocalizedError {
             do {
                 let u = try await self.resolve(t)
                 guard gen == self.generation, !Task.isCancelled else { return }
-                self.view.load(URLRequest(url: u))
+                self.go(u)
             } catch {
                 guard gen == self.generation, !Task.isCancelled else { return }
                 self.fail(error)
@@ -1022,7 +1051,7 @@ private struct PreviewLoadError: LocalizedError {
                 if let now = self.view.url, before.0 == self.ports, before.1 == self.shareTokens, !self.isStale(now) {
                     self.view.reload()
                 } else {
-                    self.view.load(URLRequest(url: start))
+                    self.go(start)
                 }
             } catch {
                 guard gen == self.generation, !Task.isCancelled else { return }
@@ -1091,7 +1120,7 @@ private struct PreviewLoadError: LocalizedError {
         guard let opened else { return }
         let before = (ports, shareTokens)
         guard let start = try? await resolve(opened) else { return }
-        if before.0 != ports || before.1 != shareTokens { view.load(URLRequest(url: start)) }
+        if before.0 != ports || before.1 != shareTokens { go(start) }
     }
 
     /// The person left the page the agent opened (another page, not only another #anchor).
@@ -1117,22 +1146,67 @@ private struct PreviewLoadError: LocalizedError {
     }
 
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(e) }
-    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { fail(e) }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { failed = nil; connectRetries = 2; silence() } // a new page plays nothing yet
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+        if n === appNav { endAppLoad() }
+        fail(e)
+    }
+    func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) {
+        if appNav != nil, n !== appNav { endAppLoad() } // something else took the app's load's place
+    }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
+        failed = nil; connectRetries = 2; silence() // a new page plays nothing yet
+        endAppLoad()
+        let now = w.url
+        let inPlace = ["about", "blob", "data"].contains(now?.scheme?.lowercased() ?? "")
+        if !(inPlace && PageNav.scope(of: shownPage) != nil) { shownPage = now }
+    }
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { silence() }
 
     /// Only the listeners' own ports load from the phone's loopback (another port, or another loopback name, is
-    /// nothing of the app's and nothing the page may probe). A tapped link that is one of the app's own kinds (a share
-    /// link, a task's file by its server address) opens like such a link anywhere (`NetOpen`).
+    /// nothing of the app's and nothing the page may probe). A page of a task's files stays at its own address
+    /// (`PageNav`): anywhere else opens outside only right after the person's own tap, and without one it goes nowhere.
+    /// A tapped link that is one of the app's own kinds (a share link, a task's file by its server address) opens like
+    /// such a link anywhere (`NetOpen`).
     func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let u = action.request.url else { return decisionHandler(.allow) }
-        if isDirect(u) { return decisionHandler(.allow) }
-        if PreviewListeners.policy(for: u, ports: ports) == .block { return decisionHandler(.cancel) }
+        let direct = isDirect(u)
+        if !direct, PreviewListeners.policy(for: u, ports: ports) == .block { return refuse(u, decisionHandler) }
+        switch pageVerdict(action, u) {
+        case .block: return refuse(u, decisionHandler)
+        case .outside: openOutside(u); return refuse(u, decisionHandler)
+        case .stay, .other: break
+        }
+        if direct { return decisionHandler(.allow) }
         if action.navigationType == .linkActivated, action.targetFrame?.isMainFrame ?? true, ports.owner(of: u) == nil,
            NetLinks.route(u.absoluteString, NetCtx.current) != .web, NetOpen.open(u.absoluteString) {
             return decisionHandler(.cancel)
         }
         decisionHandler(.allow)
+    }
+
+    /// What `PageNav` says of `action`. Only the page itself moving counts: a frame inside it loads only what the
+    /// page's own policy allows (the server's Content-Security-Policy), and back and forward go to pages this view
+    /// already showed. A link counts as tapped only right after a real tap, since a script's own click on a link is
+    /// reported as a tapped link too.
+    private func pageVerdict(_ action: WKNavigationAction, _ u: URL) -> PageNav.Verdict {
+        guard action.targetFrame?.isMainFrame ?? true, action.navigationType != .backForward else { return .other }
+        let tapped = action.navigationType == .linkActivated && taps.take(within: 1)
+        return PageNav.decide(page: appPage ?? shownPage, to: u, click: tapped)
+    }
+
+    /// Cancels a navigation; when it is the app's own load, that load is over.
+    private func refuse(_ u: URL, _ decisionHandler: (WKNavigationActionPolicy) -> Void) {
+        if appPage == u { endAppLoad() }
+        decisionHandler(.cancel)
+    }
+
+    /// A link the person tapped out of a page of a task's files, as a tapped link opens anywhere: the app's own kinds
+    /// (a share, a task's files by the server's address) in the app (`NetOpen`), anything else in the app that handles
+    /// it (Safari, Mail). An address on the phone's own loopback means nothing outside this view: it opens nowhere.
+    private func openOutside(_ u: URL) {
+        if let h = u.host?.lowercased(), PreviewLink.isLocal(h) { return }
+        if NetOpen.open(u.absoluteString) { return }
+        UIApplication.shared.open(u)
     }
 
     /// A listener's own error answer (the node is stopped or cannot reach the server; a share that is gone) is no page:
@@ -1205,10 +1279,40 @@ private struct PreviewLoadError: LocalizedError {
         failed = e.localizedDescription
     }
 
-    /// target=_blank and window.open: in this same view (a sandboxed page may open popups).
+    /// target=_blank and window.open: in this same view (a sandboxed page may open popups), but a page of a task's files
+    /// opens no window away from its own address (`PageNav`; a tapped link out of it already opened outside in
+    /// decidePolicyFor).
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
-        if a.targetFrame == nil, let u = a.request.url { w.load(URLRequest(url: u)) }
+        guard a.targetFrame == nil, let u = a.request.url else { return nil }
+        switch PageNav.decide(page: appPage ?? shownPage, to: u, click: false) {
+        case .stay, .other: w.load(URLRequest(url: u))
+        case .block, .outside: break
+        }
         return nil
+    }
+
+    /// Tells the app of each real tap or click in a frame: the browser sets `isTrusted`, a script's own `click()` has it
+    /// false. On the window in the capture phase, set before any script of the page runs, so the page cannot stop it
+    /// first.
+    static let tapScript = """
+    addEventListener('click', function (e) { if (e.isTrusted) webkit.messageHandlers.dreamshiftTap.postMessage(1); }, true);
+    """
+}
+
+/// When the person last tapped in the page (`PreviewWeb.tapScript`), timed here; a tap counts for one link. It holds
+/// nothing of PreviewWeb, so the web view's controller (which keeps its handlers) does not keep PreviewWeb alive.
+private final class TapMessages: NSObject, WKScriptMessageHandler {
+    private var at: TimeInterval?
+
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        at = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Whether the person tapped within the last `seconds`; that tap is then used up.
+    func take(within seconds: TimeInterval) -> Bool {
+        guard let t = at, ProcessInfo.processInfo.systemUptime - t <= seconds else { return false }
+        at = nil
+        return true
     }
 }
 

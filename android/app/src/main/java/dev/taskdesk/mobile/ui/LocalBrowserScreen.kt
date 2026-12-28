@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.ui
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.MeshNode
 import dev.taskdesk.mobile.NoPreviewNode
+import dev.taskdesk.mobile.PageNav
 import dev.taskdesk.mobile.PreviewAddress
 import dev.taskdesk.mobile.PreviewSession
 import androidx.compose.runtime.mutableIntStateOf
@@ -306,6 +307,9 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
     var marking by remember(preview.url) { mutableStateOf<Mark?>(null) }
     var draft by remember(preview.url) { mutableStateOf<BrowserDraft?>(null) }
     val scope = rememberCoroutineScope()
+    // The page this WebView judges its navigations from (PageNav.From): the one that last started loading. Every load the
+    // app does itself goes through `loaded`.
+    val navFrom = remember(preview.url, start) { PageNav.From() }
     val web = remember(preview.url, start) {
         if (start == null) null else WebView(ctx).apply {
             settings.javaScriptEnabled = true
@@ -323,13 +327,27 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                 override fun onReceivedTitle(view: WebView, t: String?) { title = t.orEmpty() }
             }
             webViewClient = object : WebViewClient() {
-                // Only this page's own listeners stay inside (a page of the preview); another port on this phone never
-                // loads. From a page of the listeners any other address, and mail, phone and app links, go to the app
-                // that handles them; a web page of the preview moves on in the WebView as it did.
+                // A page of a task's files stays at its own address (PageNav): anywhere else opens outside only on the
+                // person's own tap, and without one it goes nowhere. Only this page's own listeners stay inside (a
+                // page of the preview); another port on this phone never loads and is never handed to another app.
+                // From a page of the listeners any other address, and mail, phone and app links, go to the app that
+                // handles them; a web page of the preview moves on in the WebView as it did. The app's own loadUrl
+                // calls do not come through here.
                 override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest): Boolean {
                     val address = r.url.toString()
                     val scheme = r.url.scheme?.lowercase()
-                    if (scheme == "http" || scheme == "https") {
+                    val isWeb = scheme == "http" || scheme == "https"
+                    when (PageNav.decide(navFrom.page(), address, r.hasGesture())) {
+                        PageNav.Verdict.BLOCK -> return true
+                        PageNav.Verdict.OUTSIDE -> {
+                            if (!(isWeb && PreviewAddress.isLoopback(address))) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, r.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            return true
+                        }
+                        // about:, blob: and data: load where they are; an address of the page's own folder goes on below.
+                        PageNav.Verdict.STAY -> if (!isWeb) return false
+                        PageNav.Verdict.OTHER -> {}
+                    }
+                    if (isWeb) {
                         if (PreviewAddress.isLoopback(address)) return !session.owns(address)
                         if (view.url?.let(session::owns) != true) return false
                     }
@@ -352,7 +370,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                     }
                     failed = why; loading = false
                 }
-                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { loading = true; failed = null }
+                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { loading = true; failed = null; navFrom.started(url) }
                 override fun onPageFinished(view: WebView, url: String?) { loading = false; if (failed == null) refusedRetries = 2 }
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     current = url?.let(session::toApp) ?: current
@@ -365,12 +383,13 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                     if (r.isForMainFrame && refusedRetries > 0 && session.owns(r.url.toString()) &&
                         error.errorCode in listOf(WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_IO)) {
                         refusedRetries--
-                        startApp?.let { app -> scope.launch { runCatching { session.load(app, net) }.getOrNull()?.let(view::loadUrl) } }
+                        startApp?.let { app -> scope.launch { runCatching { session.load(app, net) }.getOrNull()?.let { navFrom.loaded(it); view.loadUrl(it) } } }
                         return
                     }
                     if (r.isForMainFrame) { failed = error.description?.toString().orEmpty().ifBlank { "error ${error.errorCode}" }; loading = false }
                 }
             }
+            navFrom.loaded(start)
             if (demoHtml != null) loadDataWithBaseURL(start, demoHtml, "text/html", "utf-8", null) else loadUrl(start)
         }
     }
@@ -420,7 +439,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
             text = { androidx.compose.material3.OutlinedTextField(input, { address = it }, singleLine = true, placeholder = { Text(tr("Search Google or type an address")) }) },
             confirmButton = { TextButton(enabled = destination != null, onClick = {
                 if (destination != null) scope.launch {
-                    try { session.load(destination, net)?.let { web?.loadUrl(it) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = e.message ?: e.javaClass.simpleName }
+                    try { session.load(destination, net)?.let { navFrom.loaded(it); web?.loadUrl(it) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = e.message ?: e.javaClass.simpleName }
                 }
                 address = null
             }) { Text(tr("Go")) } },
@@ -493,8 +512,8 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                     // Back to the page the agent opened, once the person went elsewhere.
                     IconButton(
                         onClick = {
-                            if (demoHtml != null) web.loadDataWithBaseURL(start, demoHtml, "text/html", "utf-8", null)
-                            else startApp?.let { app -> scope.launch { runCatching { session.load(app, net) }.getOrNull()?.let(web::loadUrl) } }
+                            if (demoHtml != null) { navFrom.loaded(start); web.loadDataWithBaseURL(start, demoHtml, "text/html", "utf-8", null) }
+                            else startApp?.let { app -> scope.launch { runCatching { session.load(app, net) }.getOrNull()?.let { navFrom.loaded(it); web.loadUrl(it) } } }
                         },
                         enabled = startApp != null && Previews.away(current, startApp),
                     ) { Icon(Icons.Filled.Home, tr("Back to the page the agent opened")) }

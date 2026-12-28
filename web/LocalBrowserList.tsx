@@ -9,7 +9,7 @@ import { I } from "./icons.tsx";
 import { ago } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { PAGE_STEP, localBrowserDetail, localBrowserKind, localBrowserName, localBrowserThumb } from "./localbrowser.ts";
-import { frameSrc, isFilePreview } from "./framehost.ts";
+import { frameSrc, frameWrap, isFilePreview } from "./framehost.ts";
 import { Omnibox } from "./Omnibox.tsx";
 import { addressOrSearch, matches } from "./omnibox.ts";
 import { forgetPreview, previewHistory } from "./Artifact.tsx";
@@ -116,7 +116,7 @@ export function LocalBrowserList({ task, current, onOpen, onBack }: { task: Task
                       {thumb === "image" ? (
                         <span className="pl-thumb"><img src={frameSrc(p.url)} alt="" loading="lazy" /></span>
                       ) : thumb === "page" ? (
-                        <span className="pl-thumb"><iframe src={frameSrc(p.url)} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" referrerPolicy="no-referrer" /></span>
+                        <span className="pl-thumb"><iframe src={frameWrap(frameSrc(p.url))} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" referrerPolicy="no-referrer" /></span>
                       ) : null}
                       <span className="pl-when">{ago(p.at)}</span>
                     </Button>
