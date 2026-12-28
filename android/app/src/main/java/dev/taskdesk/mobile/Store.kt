@@ -1671,12 +1671,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return null
         // The chat's end is enough (the server brings the newest question along); a Bot's whole chat was 100 MB.
         val evs = runCatching { Api(p).events(taskId, limit = ChatPage.TAIL) }.getOrNull() ?: return null
-        for (i in evs.lastIndex downTo 0) {
-            val e = evs[i]
-            if (e.kind == "ask" && e.answered != true && e.closed == null) return e.id to e.question
-            if (e.kind == "done" || e.kind == "error") return null
-        }
-        return null
+        return Cards.peekAsk(evs)?.let { it.id to it.question }
     }
 
     /** Sends a quick answer directly from the priority heads-up banner (web/Peek.tsx). */

@@ -92,6 +92,24 @@ test('picking a remind step hides the task, keeps the card open; when due the ag
   assert.equal(store.getTask(t.id)!.remindThen, null);
 });
 
+test("a remind step is the done report's: never one of a card the orchestrator still decides on or turned back", async () => {
+  const t = newTask();
+  const step = { label: 'Check in 2 h', description: 'd', kind: 'remind' as const, at: '+2h' };
+  const a = store.addEvent(t.id, { kind: 'done', summary: 'Waiting', links: [], nextSteps: [step] });
+  store.addEvent(t.id, { kind: 'done', summary: 'Not yet', links: [], nextSteps: [step], reminded: [0], deciding: true });
+  // The `remind` action takes the done report's step (the deciding card's `reminded` is not its).
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { step: 0 });
+  assert.equal(r.status, 200);
+  assert.ok(!(r.body as { already?: boolean }).already);
+  assert.deepEqual((store.getEvents(t.id).find((e) => e.id === a.id) as { reminded?: number[] }).reminded, [0]);
+  // A card turned back offers no step: `next` and `resolveRemind` find none on it.
+  const u = newTask();
+  store.addEvent(u.id, { kind: 'done', summary: 'Not yet', links: [], nextSteps: [step], closed: 'Not done yet.', turnedBack: true });
+  assert.ok('error' in resolveRemind(u, { step: 0 }));
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${u.id}/next`, { index: 0 })).status, 400);
+  assert.equal(store.getTask(u.id)!.remindAt ?? null, null);
+});
+
 test('setting and clearing a reminder leaves a running task in Working', async () => {
   const t = newTask();
   store.updateTask(t.id, { status: 'working', busy: true, pending: null });

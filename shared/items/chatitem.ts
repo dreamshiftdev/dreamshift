@@ -466,14 +466,23 @@ export function openDoneAt(list: readonly ItemEvent[]): number {
   return -1;
 }
 
-/** The done card whose to-dos count: the newest one that stands. One the orchestrator still decides on (`deciding`) or
- *  turned back (`turnedBack`, "Not done yet") has none; the card before it keeps them. A card closed otherwise (Back to
- *  Bots) keeps its to-dos. One rule for Task.openTodos (server/now.ts), the card to-dos' issues (server/issues.ts), a
- *  tick or edit by index (the `todo` action, server/todos.ts) and the web's ticks shown at once (web/App.tsx). */
-export function todoCardOf<E extends { kind: unknown }>(list: readonly E[]): Extract<E, { kind: 'done' }> | undefined {
+/** A done card that stands: not rewound, not one the orchestrator still decides on (`deciding`, report_done before it
+ *  decided) and not one it turned back (`turnedBack`, "Not done yet"). Only such a card is the agent's done report: it
+ *  closes the cards before it (a bug-report offer), ends a decision stack's watch, completes the step list, and it is
+ *  the one `doneReportOf` finds. A card closed otherwise (Back to Bots) still stands. */
+export const doneStands = (ev: { kind?: unknown } & Record<string, unknown>): boolean =>
+  ev.kind === 'done' && !ev.hidden && ev.deciding !== true && ev.turnedBack !== true;
+
+/** The done report: the newest done card that stands (`doneStands`). One still deciding or turned back is not; the card
+ *  before it stays the report. Its to-dos count and its next steps are the ones a pick by index takes. One rule for
+ *  Task.openTodos (server/now.ts), the card to-dos' issues (server/issues.ts), a tick or edit by index (the `todo`
+ *  action, server/todos.ts), a next step or its reminder by index (`next`, `remind`, server/routes/tasks.ts), a
+ *  teammate's held pick (server/teammatemsg.ts), a finished blocker's summary (issues.ts `doneBlockers`) and the web's
+ *  ticks and picks shown at once (web/App.tsx). The phones port it (iOS `DockRules.doneReport`, Android
+ *  `Cards.doneReportOf`); all three run the "doneReport" cases of web/dock.cases.json. */
+export function doneReportOf<E extends { kind: unknown }>(list: readonly E[]): Extract<E, { kind: 'done' }> | undefined {
   for (let i = list.length - 1; i >= 0; i--) {
-    const ev = list[i] as unknown as ItemEvent;
-    if (ev.kind === 'done' && !ev.hidden && ev.deciding !== true && ev.turnedBack !== true) return list[i] as Extract<E, { kind: 'done' }>;
+    if (doneStands(list[i] as unknown as ItemEvent)) return list[i] as Extract<E, { kind: 'done' }>;
   }
   return undefined;
 }

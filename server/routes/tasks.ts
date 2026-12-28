@@ -75,7 +75,7 @@ import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef }
 import { claudeCodeReply } from '../movedsignin.ts';
 import { clip } from '../../shared/text/clip.ts';
 import { linkedLabels } from '../channels.ts';
-import { todoCardOf, withItems } from '../../shared/items/chatitem.ts';
+import { doneReportOf, withItems } from '../../shared/items/chatitem.ts';
 import { forkedFromNote } from '../../shared/items/noteitem.ts';
 import { answerEvents } from '../eventsroute.ts';
 
@@ -86,7 +86,7 @@ export const remindLabel = (at: number, tz?: unknown): string => timeLabel(at, t
 
 /**
  * When a reminder fires and what it does then, from a request: `until` (ms), or `at` (text, remindAtOf), with an
- * optional `reply` for the agent; or a "remind" step of the latest done card (`step`), or a "remind" option of a
+ * optional `reply` for the agent; or a "remind" step of the done report (`step`, `doneReportOf`), or a "remind" option of a
  * question card (`askId` + `option`), whose `at` counts from now and whose `reply` goes to the agent when it is due.
  */
 export function resolveRemind(task: Task, body: Record<string, unknown>, now = Date.now()): { until: number; then: Task['remindThen']; title?: string } | { error: string } {
@@ -96,8 +96,7 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
   let title = typeof body.title === 'string' ? body.title.trim() : '';
   let askId: string | undefined;
   if (body.step !== undefined) {
-    const done = [...events()].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
-    const step = done?.nextSteps?.[Number(body.step)];
+    const step = doneReportOf(events())?.nextSteps?.[Number(body.step)];
     if (!step || step.kind !== 'remind') return { error: 'No such reminder on the done card.' };
     at = step.at;
     reply = step.reply?.trim() ?? '';
@@ -1020,7 +1019,7 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
   // A done card's to-do is an issue too (issues.ts `syncCardTodos`): the issue goes to the agent, its card follows.
   const issue = issueOfCard(from.id, index);
   if (issue && getTodo(ctx.person, issue.id)) return todoSource(ctx, { id: issue.id });
-  const done = todoCardOf(getEvents(from.id));
+  const done = doneReportOf(getEvents(from.id));
   const td = done?.todos?.[index];
   if (!done || !td) return { error: 'No such to-do.' };
   if (td.done) return { error: 'This to-do is already done.' };
@@ -1605,8 +1604,9 @@ export function register(router: Router) {
         }
         if (action === 'next') {
           // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never
-          // archives this one: the person may still want to go on here; Archive stays its own click.
-          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+          // archives this one: the person may still want to go on here; Archive stays its own click. The steps are the done
+          // report's (`doneReportOf`): never those of a card the orchestrator still decides on or turned back.
+          const done = doneReportOf(getEvents(task.id));
           // The note picked along. From another task's agent it is labelled as that agent's note (like `reply`), never
           // the person's own words; and a note that starts with a command runs only for who may run one (commandRefused).
           const by = byOf(ctx, task.id);
@@ -1683,9 +1683,9 @@ export function register(router: Router) {
         if (action === 'todo') {
           // The person turned off agent edits of their to-dos (settings.ts `agentTodos`).
           if (byAgent(ctx) && getSettings(task.owner ?? null).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
-          // Ticks or unticks a to-do of the done card whose to-dos count (`todoCardOf`). The card offers Archive only
+          // Ticks or unticks a to-do of the done report (`doneReportOf`). The card offers Archive only
           // when none is open.
-          const done = todoCardOf(getEvents(task.id));
+          const done = doneReportOf(getEvents(task.id));
           const index = Number(body.index);
           if (!done?.todos?.[index]) return json(res, 400, { error: 'No such to-do.' });
           // Edits from the to-do list (due, remind, group, text): only the fields given; `done` only when given.
@@ -1947,8 +1947,8 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'remind') {
-          // A "remind" step of the done card is set once: a second click (a stale card, a double tap) makes no second reminder.
-          const card = body.step !== undefined ? [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done') : undefined;
+          // A "remind" step of the done report (`doneReportOf`) is set once: a second click (a stale card, a double tap) makes no second reminder.
+          const card = body.step !== undefined ? doneReportOf(getEvents(task.id)) : undefined;
           if (card?.reminded?.includes(Number(body.step))) return json(res, 200, { ok: true, already: true });
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });

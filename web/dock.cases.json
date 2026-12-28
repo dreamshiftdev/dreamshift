@@ -1,5 +1,5 @@
 {
-  "about": "The open card and how past cards were answered (web/dock.ts, docs/cards.md). Run by web/dock.test.ts, the iPhone's DockTests and Android's DockTest: change the three together. \"open\": the one card the dock draws for a live chat (a question, else a decision stack, else a proposal, else the done card; null: none), `me` the viewer (multiplayer); web dockOf, iPhone ChatModel.compute, Android Cards.dockOf. The phones never get rewound (`hidden`) events: the iPhone's test leaves them out like the phone listener. \"readAnswer\": what a message after a card picked (option indexes) and the note after the pick. \"sideQuestion\": a message that asks something while a choice card stays open, which answers no card. \"cardAnswers\" / \"doneAnswers\": for each answered card the message that answered it (`evId`) and what it picked; cards not listed have none.",
+  "about": "The open card and how past cards were answered (web/dock.ts, docs/cards.md). Run by web/dock.test.ts, the iPhone's DockTests and Android's DockTest: change the three together. \"open\": the one card the dock draws for a live chat (a question, else a decision stack, else a proposal, else the done card; null: none), `me` the viewer (multiplayer); web dockOf, iPhone ChatModel.compute, Android Cards.dockOf. The phones never get rewound (`hidden`) events: the iPhone's test leaves them out like the phone listener. \"readAnswer\": what a message after a card picked (option indexes) and the note after the pick. \"sideQuestion\": a message that asks something while a choice card stays open, which answers no card. \"cardAnswers\" / \"doneAnswers\": for each answered card the message that answered it (`evId`) and what it picked; cards not listed have none. \"doneReport\": the done report, the newest done card that stands (not deciding, not turned back; its to-dos count, a next step picked by index is its; null: none); shared/items/chatitem.ts doneReportOf, iPhone DockRules.doneReport, Android Cards.doneReportOf. \"peek\": what the priority peek shows, the newest open question, done report or error (null: none); web peekEventOf; the phones' quick answer (iPhone DockRules.peekAsk, Android Cards.peekAsk) takes only a question, none when the peek is a done report or an error.",
   "open": [
     { "name": "only the newest open question shows; answered, closed, deciding and rewound ones leave", "open": "b", "events": [
       { "id": "u1", "at": 1, "kind": "user", "text": "Build", "by": "person", "mode": "continue" },
@@ -170,6 +170,14 @@
       { "id": "bug", "at": 2, "kind": "ask", "question": "Report this error to the Dreamshift team?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "proposal": { "kind": "bug", "report": "br_1" } },
       { "id": "q", "at": 3, "kind": "ask", "question": "Which draft did you post?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "answered": true },
       { "id": "u2", "at": 4, "kind": "user", "text": "(skipped)", "by": "person", "mode": "continue" } ] },
+    { "name": "a done card the orchestrator still decides on does not close the bug offer", "open": "bug", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "bug", "at": 2, "kind": "ask", "question": "Report this error to the Dreamshift team?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "proposal": { "kind": "bug", "report": "br_1" } },
+      { "id": "d", "at": 3, "kind": "done", "summary": "Done.", "links": [], "deciding": true } ] },
+    { "name": "a done card sent back (Not done yet) does not close the bug offer", "open": "bug", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "bug", "at": 2, "kind": "ask", "question": "Report this error to the Dreamshift team?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "proposal": { "kind": "bug", "report": "br_1" } },
+      { "id": "d", "at": 3, "kind": "done", "summary": "Done.", "links": [], "closed": "Not done yet.", "turnedBack": true, "deciding": false } ] },
     { "name": "a merge proposal keeps waiting across plain messages", "open": "merge", "events": [
       { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
       { "id": "merge", "at": 2, "kind": "ask", "question": "Merge with X?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "proposal": { "kind": "merge" } },
@@ -237,5 +245,75 @@
       { "id": "u2", "at": 4, "kind": "user", "text": "Alice picked several next steps at once. Do all of them:\n1. Check the archive\n2. Write the changelog\n\n(Started as their own tasks: Docs page.)", "by": "person", "mode": "continue" },
       { "id": "d3", "at": 5, "kind": "done", "summary": "Moved on.", "links": [], "nextSteps": [{ "label": "Check the archive", "kind": "here", "reply": "Check the archive" }, { "label": "Write the changelog", "kind": "here" }, { "label": "Docs page", "kind": "new", "prompt": "x" }] },
       { "id": "u3", "at": 6, "kind": "user", "text": "Also rename the folder", "by": "person", "mode": "continue" } ] }
+  ],
+  "doneReport": [
+    { "name": "a done card is the report", "report": "d", "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "d", "at": 2, "kind": "done", "summary": "Done.", "links": [] } ] },
+    { "name": "the newest of several", "report": "b", "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "a", "at": 2, "kind": "done", "summary": "Done.", "links": [] },
+      { "id": "u1", "at": 3, "kind": "user", "by": "person", "text": "x" },
+      { "id": "b", "at": 4, "kind": "done", "summary": "Done.", "links": [] } ] },
+    { "name": "a person's message after it keeps it the report", "report": "d", "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "d", "at": 2, "kind": "done", "summary": "Done.", "links": [] },
+      { "id": "u1", "at": 3, "kind": "user", "by": "person", "text": "x" } ] },
+    { "name": "a chosen next step keeps it the report", "report": "d", "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "d", "at": 2, "kind": "done", "summary": "Done.", "links": [], "nextSteps": [{ "label": "Go", "kind": "here" }], "chosen": 0 } ] },
+    { "name": "Back to Bots keeps it the report", "report": "d", "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "d", "at": 2, "kind": "done", "summary": "Done.", "links": [], "closed": "Back to Bots" } ] },
+    { "name": "one the orchestrator still decides on is not, the one before it is", "report": "a", "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "a", "at": 2, "kind": "done", "summary": "Done.", "links": [] },
+      { "id": "u1", "at": 3, "kind": "user", "by": "person", "text": "x" },
+      { "id": "b", "at": 4, "kind": "done", "summary": "Done.", "links": [], "deciding": true } ] },
+    { "name": "once it leaves deciding it is", "report": "b", "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "a", "at": 2, "kind": "done", "summary": "Done.", "links": [] },
+      { "id": "u1", "at": 3, "kind": "user", "by": "person", "text": "x" },
+      { "id": "b", "at": 4, "kind": "done", "summary": "Done.", "links": [], "deciding": false } ] },
+    { "name": "one turned back is not, the one before it is", "report": "a", "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "a", "at": 2, "kind": "done", "summary": "Done.", "links": [] },
+      { "id": "u1", "at": 3, "kind": "user", "by": "person", "text": "x" },
+      { "id": "b", "at": 4, "kind": "done", "summary": "Done.", "links": [], "closed": "Not done yet.", "turnedBack": true, "deciding": false } ] },
+    { "name": "one turned back is not, also when Back to Bots closed it first", "report": null, "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "b", "at": 2, "kind": "done", "summary": "Done.", "links": [], "closed": "Not done yet.", "turnedBack": true } ] },
+    { "name": "a rewound done card leaves the one before it", "report": "a", "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "a", "at": 2, "kind": "done", "summary": "Done.", "links": [] },
+      { "id": "u1", "at": 3, "kind": "user", "by": "person", "text": "x" },
+      { "id": "b", "at": 4, "kind": "done", "summary": "Done.", "links": [], "hidden": "rewound" } ] },
+    { "name": "no done card", "report": null, "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x" },
+      { "id": "s", "at": 2, "kind": "assistant", "text": "Hi" } ] }
+  ],
+  "peek": [
+    { "name": "the open question shows", "peek": "q", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "q", "at": 2, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [] } ] },
+    { "name": "the done report after it shows", "peek": "d", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "q", "at": 2, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [] },
+      { "id": "d", "at": 3, "kind": "done", "summary": "Done.", "links": [] } ] },
+    { "name": "a done card the orchestrator still decides on is passed over: the question before it shows", "peek": "q", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "q", "at": 2, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [] },
+      { "id": "d", "at": 3, "kind": "done", "summary": "Done.", "links": [], "deciding": true } ] },
+    { "name": "a done card sent back (Not done yet) is passed over: the question before it shows", "peek": "q", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "q", "at": 2, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [] },
+      { "id": "d", "at": 3, "kind": "done", "summary": "Done.", "links": [], "closed": "Not done yet.", "turnedBack": true, "deciding": false } ] },
+    { "name": "an error after the question shows", "peek": "x", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "q", "at": 2, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [] },
+      { "id": "x", "at": 3, "kind": "error", "text": "Failed." } ] },
+    { "name": "an answered question and nothing after it: none", "peek": null, "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "q", "at": 2, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "answered": true } ] }
   ]
 }

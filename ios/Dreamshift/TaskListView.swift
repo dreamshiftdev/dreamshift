@@ -2063,13 +2063,9 @@ struct PriorityHeadsUp: View {
             askId = nil; cardQuestion = nil; answer = ""; sendError = nil
             // The chat's end is enough (the server brings the newest question along); the whole chat of a Bot was 100 MB.
             guard let api, let evs = try? await api.events(task.id, limit: ChatModel.tail), !Task.isCancelled else { return }
-            for e in evs.reversed() {
-                if e.kind == "ask", e.answered != true, e.closed == nil {
-                    askId = e.id
-                    cardQuestion = e.question
-                    return
-                }
-                if e.kind == "done" || e.kind == "error" { return }
+            if let e = DockRules.peekAsk(evs) {
+                askId = e.id
+                cardQuestion = e.question
             }
         }
     }

@@ -240,7 +240,10 @@ data class ChatEvent(
     /** The orchestrator answered it in the person's place, not the person: "Answered by Dreamshift". */
     val byOrchestrator: Boolean? = null,
     val closed: String? = null,
+    /** ask_user / report_done: the orchestrator still decides (a done card is no done report yet: `Cards.doneStands`). */
     val deciding: Boolean? = null,
+    /** report_done: the orchestrator turned it back ("Not done yet"): no done report (`Cards.doneStands`). */
+    val turnedBack: Boolean? = null,
     val multi: Boolean? = null,
     /** More questions on the same card (ask_user `more`), shown as pages (MultiAsk.kt, ui/Cards.kt). */
     val more: List<AskPage>? = null,

@@ -1,6 +1,6 @@
 // The open cards (docs/cards.md §1): what in a task needs the person. They show at the end of the chat's stream, right
 // above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
-import { movesOn, openDoneAt } from '../shared/items/chatitem.ts';
+import { doneStands, movesOn, openDoneAt } from '../shared/items/chatitem.ts';
 export { movesOn };
 import { perList } from './evcache.ts';
 import type { ChatEvent, NextStep } from './api.ts';
@@ -36,13 +36,25 @@ export function openDoneOf(events: ChatEvent[]): DoneEv | null {
   return i < 0 ? null : (events[i] as DoneEv);
 }
 
+/** What the priority peek (Peek.tsx) shows of a chat: its newest open question card, done report or error, whichever
+ *  came last. A done card that does not stand (`doneStands`: still deciding, turned back) is passed over, so a question
+ *  before it still shows. The phones' quick answer (iOS TaskListView, Android `Store.openAskOf`) stops at the same rows. */
+export function peekEventOf(events: readonly ChatEvent[]): AskEv | DoneEv | Ev<'error'> | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.kind === 'ask' && !e.answered && !e.closed) return e;
+    if ((e.kind === 'done' && doneStands(e)) || e.kind === 'error') return e;
+  }
+  return null;
+}
+
 /** A person's message below an open card: it closes the card (server runner.ts `markAnswered`, any message, also a
  *  question the agent only answers or a voice message whose transcript is not ready yet). The card goes off the screen at once, before
  *  the service's copy says `answered`. Not an Explain, not Dreamshift's or an agent's messages, not a voice message in
  *  which nothing was said (the service gives it to nobody). */
 const closesCard = (e: ChatEvent): e is Ev<'user'> => e.kind === 'user' && !e.hidden && !e.explain && e.by === 'person' && e.voice?.state !== 'empty';
 
-/** Open bug-report offer cards (`proposal.kind === 'bug'`) superseded by a later `done` card or by a person's direct
+/** Open bug-report offer cards (`proposal.kind === 'bug'`) superseded by a later done report (`doneStands`) or by a person's direct
  *  message while no plain question card consumed that message, mapped to their close reason. */
 export function supersededBugOffers(events: readonly ChatEvent[]): Map<string, 'No longer needed.' | 'Closed with the done report.'> {
   const out = new Map<string, 'No longer needed.' | 'Closed with the done report.'>();
@@ -65,7 +77,8 @@ export function supersededBugOffers(events: readonly ChatEvent[]): Map<string, '
       else if (e.proposal?.kind === 'bug' && askIsOpen(e)) openBugs.push(e.id);
     } else if (e.kind === 'activity' && e.act === 'remind') {
       waitingPlain = waitingPlain.filter((a) => !a.answered);
-    } else if (e.kind === 'done') {
+    } else if (e.kind === 'done' && doneStands(e)) {
+      // Only the done report closes them (the service's report_done, once the orchestrator took it: `doneStands`).
       for (const id of openBugs) out.set(id, 'Closed with the done report.');
       openBugs = [];
       waitingPlain = [];

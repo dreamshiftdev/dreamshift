@@ -20,6 +20,8 @@ final class DockTests: XCTestCase {
         var sideQuestion: [Side]
         var cardAnswers: [Answers]
         var doneAnswers: [Dones]
+        var doneReport: [Report]
+        var peek: [Peek]
     }
     struct Open: Decodable { var name: String; var me: String?; var open: String?; var events: [Event] }
     struct Read: Decodable { var name: String; var options: [Option]; var text: String; var picked: [Int]; var note: String }
@@ -27,6 +29,8 @@ final class DockTests: XCTestCase {
     struct Answer: Decodable, Equatable { var evId: String; var picked: [Int]?; var note: String }
     struct Answers: Decodable { var name: String; var answers: [String: Answer]; var events: [Event] }
     struct Dones: Decodable { var name: String; var answers: [String: Answer]; var events: [Event] }
+    struct Report: Decodable { var name: String; var report: String?; var events: [Event] }
+    struct Peek: Decodable { var name: String; var peek: String?; var events: [Event] }
 
     private func cases() throws -> Cases {
         let url = try XCTUnwrap(Bundle(for: DockTests.self).url(forResource: "dock.cases", withExtension: "json"))
@@ -63,6 +67,21 @@ final class DockTests: XCTestCase {
         for d in c.doneAnswers {
             let got = derived(d.events).doneAnswers.mapValues { Answer(evId: $0.eventId, picked: nil, note: $0.note) }
             XCTAssertEqual(got, d.answers, d.name)
+        }
+    }
+
+    /// The done report ("doneReport") and what the priority banner's quick answer takes ("peek": only a question, none
+    /// when the peek is the done report or an error).
+    func testDoneReportAndPeekSharedCases() throws {
+        let c = try cases()
+        XCTAssertGreaterThanOrEqual(c.doneReport.count, 5)
+        for r in c.doneReport {
+            XCTAssertEqual(DockRules.doneReport(r.events.filter { $0.hidden == nil }.map(\.event))?.id, r.report, r.name)
+        }
+        for p in c.peek {
+            let evs = p.events.filter { $0.hidden == nil }.map(\.event)
+            let want = evs.first { $0.id == p.peek && $0.kind == "ask" }?.id
+            XCTAssertEqual(DockRules.peekAsk(evs)?.id, want, p.name)
         }
     }
 

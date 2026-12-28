@@ -151,8 +151,8 @@ class DockTest {
     }
 
     /** Every case of web/dock.cases.json (the test resources include web/), like the web (dock.test.ts) and the iPhone
-     *  (DockTests): the open card of a live chat, what a message after a card picked, side questions, and how past cards
-     *  were answered. */
+     *  (DockTests): the open card of a live chat, what a message after a card picked, side questions, how past cards
+     *  were answered, the done report and what the priority banner's quick answer takes. */
     @Test fun dockSharedCases() {
         val file = kotlinx.serialization.json.Json.parseToJsonElement(javaClass.classLoader!!.getResource("dock.cases.json")!!.readText()).jsonObject
         fun events(o: kotlinx.serialization.json.JsonObject) = o["events"]!!.jsonArray.map { dev.taskdesk.mobile.api.json.decodeFromJsonElement(ChatEvent.serializer(), it) }
@@ -179,6 +179,15 @@ class DockTest {
         for (c in file["doneAnswers"]!!.jsonArray.map { it.jsonObject }) {
             val want = c["answers"]!!.jsonObject.mapValues { (_, a) -> Cards.DoneAnswer(a.jsonObject["evId"]!!.jsonPrimitive.content, a.jsonObject["note"]!!.jsonPrimitive.content) }
             assertEquals(name(c), want, Cards.doneAnswers(events(c)))
+        }
+        val reports = file["doneReport"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(reports.size >= 5)
+        for (c in reports) assertEquals(name(c), c["report"]?.jsonPrimitive?.contentOrNull, Cards.doneReportOf(events(c))?.id)
+        // The quick answer takes only a question: none when the peek is the done report or an error.
+        for (c in file["peek"]!!.jsonArray.map { it.jsonObject }) {
+            val evs = events(c)
+            val peek = c["peek"]?.jsonPrimitive?.contentOrNull
+            assertEquals(name(c), peek?.takeIf { id -> evs.any { it.id == id && it.kind == "ask" } }, Cards.peekAsk(evs)?.id)
         }
     }
 }

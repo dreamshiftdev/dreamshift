@@ -64,12 +64,13 @@ object Stacks {
         events.lastOrNull { it.kind == "stack" && it.hidden == null && it.closed.isNullOrEmpty() && it.cards.orEmpty().any(::waiting) }
 
     /** A stack whose cards are all decided yet still in flight (queued in grace, sent, or running) and not superseded
-     *  by a newer done card: stays in the dock as a live progress monitor (web/stack.ts `monitorStackOf`). */
+     *  by a newer done report (`Cards.doneStands`): stays in the dock as a live progress monitor (web/stack.ts
+     *  `monitorStackOf`). */
     fun monitorStack(events: List<ChatEvent>): ChatEvent? {
         for (i in events.lastIndex downTo 0) {
             val e = events[i]
             if (e.hidden != null) continue
-            if (e.kind == "done") return null
+            if (Cards.doneStands(e)) return null
             if (e.kind == "stack" && e.closed.isNullOrEmpty()) {
                 val cards = e.cards.orEmpty()
                 if (cards.any(::waiting)) return null

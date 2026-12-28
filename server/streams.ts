@@ -9,7 +9,7 @@
 // hub files like App.tsx are in almost every change), and edits on the trunk (main, master, the origin's default
 // branch), which many unrelated tasks make. A merge card whose pair no longer meets the rule closes by itself.
 import { activity, refOf } from './activity.ts';
-import { todoCardOf } from '../shared/items/chatitem.ts';
+import { doneReportOf } from '../shared/items/chatitem.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EDIT_TOOLS, type GitPlace, gitOf, isTrunk } from './gitplace.ts';
@@ -318,8 +318,8 @@ export function checkCollisions(now = Date.now()): number {
 export function handover(t: Task, events: ChatEvent[] = getEvents(t.id)): string {
   const lines = [`Goal: ${oneLine(t.brief || t.prompt, 400)}`];
   if (t.brief && oneLine(t.prompt, 400) !== oneLine(t.brief, 400)) lines.push(`Asked for: ${oneLine(t.prompt, 400)}`);
-  // The done card that stands (`todoCardOf`): not one the orchestrator still decides on or turned back.
-  const done = todoCardOf(events);
+  // The done report (`doneReportOf`): not a card the orchestrator still decides on or turned back.
+  const done = doneReportOf(events);
   if (done) lines.push(`Done: ${oneLine(done.summary, 500)}`);
   const last = [...events].reverse().find((e) => e.kind === 'assistant' && e.text.trim());
   if (last?.kind === 'assistant' && (!done || last.at > done.at)) lines.push(`Last state: ${oneLine(last.text, 400)}`);
