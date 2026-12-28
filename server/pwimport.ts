@@ -285,7 +285,7 @@ function finish(r: Raw, lack: (what: string) => void): ImportedItem | null {
   const odd: string[] = []; // a website Dreamshift does not open (ftp://, cmd://): kept in the notes
   for (const u of r.urls ?? []) {
     const ok = okUrl(str(u));
-    if (!ok) { if (str(u).trim()) odd.push(str(u).trim()); continue; }
+    if (!ok) { if (/\w/.test(str(u))) odd.push(str(u).trim()); continue; }
     if (urls.includes(ok)) continue;
     if (urls.length < MAX_URLS) urls.push(ok);
     else tooMany = true;
@@ -294,8 +294,11 @@ function finish(r: Raw, lack: (what: string) => void): ImportedItem | null {
   const username = clean(r.username);
   const password = str(r.password) || undefined; // a password is kept exactly, spaces too
   const totp = clean(r.totp);
+  const card = r.kind === 'card' && r.card ? finishCard(r.card) : undefined;
+  // A card without a number is no card: what it has stays in the notes.
+  const cardless = r.kind === 'card' && r.card && !card ? [{ name: 'Cardholder', value: str(r.card.name) }, { name: 'Expires', value: [str(r.card.expMonth), str(r.card.expYear)].filter(Boolean).join('/') || str(r.card.expiry) }, { name: 'CVC', value: str(r.card.cvc) }, { name: 'ZIP', value: str(r.card.zip) }] : [];
   const more: string[] = [];
-  for (const f of [...(r.extra ?? []), ...odd.map((value) => ({ name: 'Website', value }))]) {
+  for (const f of [...(r.extra ?? []), ...cardless, ...odd.map((value) => ({ name: 'Website', value }))]) {
     const value = str(f.value);
     if (!value.trim() || value.trim() === username || value === password) continue;
     const line = `${str(f.name).trim() || 'Field'}: ${value}`;
@@ -306,7 +309,6 @@ function finish(r: Raw, lack: (what: string) => void): ImportedItem | null {
     notes = notes.slice(0, MAX_NOTES);
     lack(`the end of its notes after ${MAX_NOTES} characters`);
   }
-  const card = r.kind === 'card' && r.card ? finishCard(r.card) : undefined;
   if (!password && !username && !totp && !notes && !card) return null;
   const kind: ImportedItem['kind'] = card ? 'card' : !password && !username && !totp ? 'note' : 'login';
   const web = urls.find((u) => !/^androidapp:/i.test(u));
@@ -620,7 +622,7 @@ function parseProtonJson(json: unknown, out: Out) {
       const type = str(data.type);
       if (it.state === 2) { out.skip('in the Proton Pass trash'); continue; }
       // Extra fields of every type (text, hidden, totp, timestamp, …): the value is the one in its data.
-      const fields = arr(data.extraFields).map(obj).map((f) => ({ type: str(f.type), name: str(f.fieldName), value: Object.values(obj(f.data)).map(str).find((v) => v.trim()) ?? '' }));
+      const fields = arr(data.extraFields).map(obj).map((f) => ({ type: str(f.type), name: str(f.fieldName), value: Object.values(obj(f.data)).map((v) => (v && typeof v === 'object' ? Object.values(v).map(str).filter(Boolean).join(' ') : str(v))).find((v) => v.trim()) ?? '' }));
       const codes = fields.filter((f) => f.type === 'totp' && f.value.trim());
       // A login without a 2FA code of its own takes the first extra one; the others go to the notes.
       const totp = type === 'login' ? str(content.totpUri) || codes.shift()?.value : undefined;
@@ -683,7 +685,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
         let files = false;
         const sections = arr(details.sections).map((s) => arr(obj(s).fields).map(obj));
         // Card fields only on a card: an identity's address stays its own field.
-        const isCard = it.categoryUuid === '002' || sections.some((fs) => fs.some((f) => valueOf(f.value).key === 'creditCardNumber'));
+        const isCard = it.categoryUuid === '002' || sections.some((fs) => fs.some((f) => { const v = valueOf(f.value); return v.key === 'creditCardNumber' && !!str(v.value).trim(); }));
         for (const fields of sections) {
           for (const f of fields) {
             const { key, value } = valueOf(f.value);
@@ -726,7 +728,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
 const KEEPASS_MORE_URLS = /^(KP2A_URL(_\d+)?|URL_\d+)$/i;
 
 /** The strings of a KeePass entry the import has a place for; every other string goes into the notes. */
-const KEEPASS_KEYS = new Set(['Title', 'URL', 'UserName', 'Password', 'Notes', 'otp', 'TimeOtp-Secret-Base32', 'TOTP Seed', 'TimeOtp-Length', 'TimeOtp-Period', 'TimeOtp-Algorithm', 'TOTP Settings']);
+const KEEPASS_KEYS = new Set(['Title', 'URL', 'UserName', 'Password', 'Notes', 'otp', 'TimeOtp-Secret-Base32', 'TOTP Seed']);
 /** KeePassXC keeps an entry's passkey in strings of this prefix. */
 const KEEPASS_PASSKEY = /^KPEX_PASSKEY_/;
 
