@@ -480,6 +480,8 @@ test('a leading "the" and the German counterparts of the number and part-of-day 
     ['morgen nachmittags', 'tomorrow afternoon'],
     ['freitag nachts 9', 'friday night 9'],
     ['feierabend', 'eod'],
+    ['eine stunde 30 minuten', '1 hour 30 minutes'],
+    ['twodays', '2 days'],
   ]) {
     assert.notEqual(parseWhen(english, NOW), null, english);
     assert.equal(parseWhen(german, NOW), parseWhen(english, NOW), german);

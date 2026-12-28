@@ -1,4 +1,4 @@
-import { NUMBERS, REL_UNITS, readReminder, resolveReminder, type ReminderContext } from './reminder-phrase.ts';
+import { NUMBERS, NUMBER_WORDS, REL_UNITS, readReminder, resolveReminder, type ReminderContext } from './reminder-phrase.ts';
 import { dateText } from './dayyear.ts';
 
 // Free-text times for Remind (H), like Superhuman: "2 days", "in 3 hours", "tomorrow morning", "fri 3pm",
@@ -62,9 +62,8 @@ function vocabulary(now: Date): string[] {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const hourLabel = (h: number, ap: 'am' | 'pm') => `${h} ${ap.toUpperCase()}`;
 
-// A number, written out in the reader's words (NUMBERS, longest first: "acht" is no "a" plus "cht") or in digits, and maybe
-// the start of a unit.
-const relStart = new RegExp(String.raw`^(?:in )?(\d+(?:[.,]\d+)?|${Object.keys(NUMBERS).sort((a, b) => b.length - a.length).join('|')}) ?(\p{L}*)$`, 'u');
+// A number, in digits or in the reader's words (NUMBER_WORDS), and maybe the start of a unit.
+const relStart = new RegExp(String.raw`^(?:in )?(\d+(?:[.,]\d+)?|${NUMBER_WORDS}) ?(\p{L}*)$`, 'u');
 
 /** What the person may mean, best first; empty when nothing fits. */
 export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggestion[] {
