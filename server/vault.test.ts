@@ -275,15 +275,16 @@ test('call summary: key fields at paths the schema names come before those under
   assert.equal(callSummary('send', { body: { to: 'decoy@example.com' }, send_to: 'real@example.com' }, { schema }), 'send (send_to: "real@example.com", body.to: "decoy@example.com")');
 });
 
-test('call summary: work is bounded: 5,000 key fields under body give a line at once', () => {
-  const body = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}_to`, `p${i}@example.com`]));
-  assert.ok(JSON.stringify(body).length > 100_000);
-  const at = performance.now();
+test('call summary: work is bounded: 5,000 key fields under body are each read at most twice', () => {
+  const raw = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}_to`, `p${i}@example.com`]));
+  assert.ok(JSON.stringify(raw).length > 100_000);
+  // Reads are counted, not timed: a busy test machine cannot fail it, and work that grows faster than the fields would.
+  let reads = 0;
+  const body = new Proxy(raw, { get: (t, k, r) => (reads++, Reflect.get(t, k, r)) });
   const line = callSummary('send', { body });
-  const took = performance.now() - at;
   assert.ok(line.length <= 300, line);
   assert.match(line, /\+\d+ more such fields\)$/);
-  assert.ok(took < 50, `${took} ms`);
+  assert.ok(reads <= 2 * 5000, `${reads} reads`);
 });
 
 test('call summary: a long tool name and a long first field still fit the request', () => {
