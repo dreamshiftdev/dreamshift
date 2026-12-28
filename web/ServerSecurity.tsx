@@ -9,6 +9,7 @@ import { Badge, Button, Segmented, Select, SetRowsSkeleton } from "./ui.tsx";
 import { ago } from "./md.tsx";
 import { dayAndTime } from "./ago.ts";
 import { Input } from "./components/ui/input.tsx";
+import { clipEnd } from "../shared/text/clip.ts";
 
 export const MODE_LABEL: Record<GuardMode, string> = {
   full: "Dreamshift takes care of it (recommended)",
@@ -27,8 +28,8 @@ export function scanLine(s: NonNullable<ServerSecurityState["guard"]>["scan"], t
   return parts.join(" · ");
 }
 
-/** A long path keeps its end ("…/bin/headscale"). Pure. */
-export const shortWhere = (s: string, max = 40) => (s.length > max ? `…${s.slice(-(max - 1))}` : s);
+/** A long path keeps its end ("…/bin/headscale"), never starting on the second half of an emoji. Pure. */
+export const shortWhere = (s: string, max = 40) => (s.length > max ? `…${clipEnd(s, max - 1)}` : s);
 
 export function ServerSecurity({ openTask }: { openTask: (id: string) => void }) {
   const tr = useT();
