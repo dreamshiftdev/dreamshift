@@ -56,7 +56,11 @@ L='${log}'
 cmd=$1; shift
 [ "$cmd" = stop ] && exit 0
 user=$1 mode=$2 unit=$3; shift 3
-while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+n=0
+printf '%s\\n' "$@" >> "$L/args"
+while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
+# The secret lines come first on stdin and are the wrapper's, not the agent's.
+for ((i = 0; i < n; i++)); do IFS= read -r s; echo "$s" >> "$L/secrets"; done
 [ "$1" = -- ] && shift
 [ "$mode" = pty ] && exec bash "$@"
 [ "$mode" = agy ] || exit 1
@@ -84,6 +88,7 @@ fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'antig
 
 const store = await import('./store.ts');
 const { send, stop } = await import('./runner.ts');
+const { mcpTokenFor } = await import('./authz.ts');
 import { until } from './testuntil.ts';
 
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
@@ -112,5 +117,10 @@ test('an Antigravity turn that goes silent and never ends is ended by the watchd
   assert.notEqual(store.getTask(t.id)?.pending, 'stopped');
   // The agent was told to cancel and its process was ended.
   await until('the agent process ended', () => fs.existsSync(path.join(log, 'agy.log')) && fs.readFileSync(path.join(log, 'agy.log'), 'utf8').includes('cancel'));
+  // The turn got the chat's id and key (runner.ts taskEnv): the id in the env, the key only as a secret on stdin.
+  const args = fs.readFileSync(path.join(log, 'args'), 'utf8');
+  assert.ok(args.includes(`TASKDESK_TASK=${t.id}`));
+  assert.ok(!args.includes(mcpTokenFor(t.id)));
+  assert.ok(fs.readFileSync(path.join(log, 'secrets'), 'utf8').includes(`TASKDESK_MCP_TOKEN=${mcpTokenFor(t.id)}`));
   stop(t.id);
 });

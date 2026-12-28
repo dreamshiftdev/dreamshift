@@ -72,7 +72,10 @@ cmd=$1; shift
 user=$1 mode=$2 unit=$3; shift 3
 echo "$mode" >> "$L/$unit.starts"
 if [ "$mode" = claude ]; then echo "claude fails here on purpose" >&2; exit 1; fi
-while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+n=0
+while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
+# The secret lines come first on stdin and are the wrapper's, not the agent's.
+for ((i = 0; i < n; i++)); do IFS= read -r _; done
 [ "$1" = -- ] && shift
 [ "$mode" = pty ] && exec bash "$@"
 exec '${process.execPath}' '${fakeAgy}'
