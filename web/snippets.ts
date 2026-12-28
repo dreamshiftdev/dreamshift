@@ -130,7 +130,8 @@ export function firstNameOf(who: string): string {
     // "no-reply" and "do-not-reply" are checked whole, before the split would turn them into "No" or "Do".
     if (/^(?:do[-_.]?not[-_.]?reply|no[-_.]?reply)(?:[._+-]|$)/i.test(local)) return "";
     const w = local.split(/[._+-]/)[0] ?? "";
-    if (!/^\p{L}{2,}$/u.test(w) || /^(info|hello|hi|mail|office|team|support|contact|sales|admin|no-?reply|kontakt)$/i.test(w) || w === local && /\d/.test(local)) return "";
+    // A role or department address is no person either: "hr@", "jobs@", "billing@" and the like.
+    if (!/^\p{L}{2,}$/u.test(w) || /^(info|hello|hi|mail|office|team|support|contact|sales|admin|no-?reply|kontakt|hr|jobs|careers|recruiting|hiring|talent|billing|invoices|payments?|press|media|legal|privacy|security|abuse|webmaster|postmaster|help|helpdesk|service|services|orders|shop|news|events|newsletters?|notifications?|marketing|growth|partners|partnerships|customers?|care)$/i.test(w) || w === local && /\d/.test(local)) return "";
     first = w;
   }
   return first.charAt(0).toLocaleUpperCase() + first.slice(1);

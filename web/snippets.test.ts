@@ -18,6 +18,18 @@ test("firstNameOf / fullNameOf: from how a mail names a person", () => {
   assert.equal(fullNameOf("Ana Lima <ana@example.com>"), "Ana Lima");
 });
 
+test("firstNameOf: a role or department address is no first name", () => {
+  // "Hi {first_name}," to a role address must not read "Hi Hr,".
+  for (const a of ["hr@example.com", "jobs@example.com", "careers@example.com", "billing@example.com", "invoices@example.com", "marketing@example.com", "press@example.com", "security@example.com", "help@example.com", "notifications@example.com", "no.reply@example.com"]) {
+    assert.equal(firstNameOf(a), "", a);
+    assert.equal(fullNameOf(a), "", a);
+  }
+  // The check is the whole first word of the address: real names that start like a role word stay.
+  assert.equal(firstNameOf("harry@example.com"), "Harry");
+  assert.equal(firstNameOf("maria.lima@example.com"), "Maria");
+  assert.equal(firstNameOf("Mark Jobs <mark@example.com>"), "Mark");
+});
+
 test("varsFor: the first recipient, the person's name, the date", () => {
   const v = varsFor("Ana Lima <ana@example.com>, bo@example.com", "Sam Lee", new Date(2026, 11, 10), "en-US");
   assert.deepEqual(v, { date: "December 10, 2026", my_name: "Sam Lee", first_name: "Ana", name: "Ana Lima" });
