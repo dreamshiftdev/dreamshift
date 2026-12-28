@@ -27,6 +27,7 @@ const enc = (t: string) => Buffer.from(t).toString('base64').replace(/\+/g, '-')
 const head = (from: string) => [{ name: 'From', value: from }, { name: 'Subject', value: 'Old contract' }];
 const asked: string[] = [];
 let limited = '';
+let knownInGmailInbox = true;
 const real = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const u = new URL(String(input instanceof Request ? input.url : input));
@@ -51,8 +52,12 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (limited && u.pathname.endsWith(limited)) return new Response('{}', { status: 429, headers: { 'retry-after': '120' } });
   const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
   if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com', historyId: '1' });
-  if (u.pathname.endsWith('/threads')) return ok({ threads: [{ id: 'known1' }, { id: 'far1' }] });
-  if (u.pathname.endsWith('/threads/known1')) return ok({ id: 'known1', messages: [{ id: 'k1', labelIds: ['INBOX'], internalDate: '1700000001000', snippet: 'contract', payload: { headers: head('Jane <jane@example.com>') } }] });
+  if (u.pathname.endsWith('/threads')) {
+    const terms = (u.searchParams.get('q') ?? '').split(' ');
+    const known = terms.includes('-in:inbox') ? !knownInGmailInbox : !terms.includes('in:inbox') || knownInGmailInbox;
+    return ok({ threads: [...(known ? [{ id: 'known1' }] : []), ...(terms.includes('in:inbox') ? [] : [{ id: 'far1' }])] });
+  }
+  if (u.pathname.endsWith('/threads/known1')) return ok({ id: 'known1', messages: [{ id: 'k1', labelIds: knownInGmailInbox ? ['INBOX'] : [], internalDate: '1700000001000', snippet: 'contract', payload: { headers: head('Jane <jane@example.com>') } }] });
   if (u.pathname.endsWith('/threads/far1') && u.searchParams.get('format') === 'metadata') return ok({ id: 'far1', messages: [{ id: 'f1', labelIds: [], internalDate: '1600000000000', snippet: 'the old contract', payload: { headers: head('Bob <bob@example.com>') } }] });
   if (u.pathname.endsWith('/threads/far1')) return ok({ id: 'far1', messages: [{ id: 'f1', labelIds: [], internalDate: '1600000000000', payload: { mimeType: 'text/plain', headers: head('Bob <bob@example.com>'), body: { data: enc('Here is the old contract') } } }] });
   return new Response('{}', { status: 404 });
@@ -76,8 +81,8 @@ test('search: known threads over whole threads, Gmail\'s own search with known h
   assert.ok(asked.some((a) => decodeURIComponent(a).includes('q=contract')));
   // in:done is Gmail's -in:inbox.
   asked.length = 0;
-  await api('GET', '/api/inbox/search?q=' + encodeURIComponent('contract in:done'));
-  assert.ok(asked.some((a) => decodeURIComponent(a).includes('q=contract -in:inbox')));
+  await api('GET', '/api/inbox/search?q=' + encodeURIComponent('draft in:done'));
+  assert.ok(asked.some((a) => decodeURIComponent(a).includes('q=draft -in:inbox')));
   assert.deepEqual((await api('GET', '/api/inbox/search?q=')).body, { q: '', local: [], remote: [], errors: [] });
   // Agents may search too (read only).
   assert.equal((await api('GET', '/api/inbox/search?q=contract', undefined, { ...LOCAL_CTX, via: 'agent-task' })).status, 200);
@@ -93,6 +98,19 @@ test('search: known threads over whole threads, Gmail\'s own search with known h
   assert.deepEqual(excluded.body.errors, []);
   assert.deepEqual(excluded.body.local, []);
   assert.deepEqual(excluded.body.remote.map((h: { ext: string }) => h.ext), ['far1']);
+  // Gmail archives a snoozed conversation; its remote match still belongs in Later here.
+  try {
+    knownInGmailInbox = false;
+    const archive = await api('GET', '/api/inbox/search?q=' + encodeURIComponent('contract in:archive'));
+    assert.deepEqual(archive.body.local, []);
+    assert.deepEqual(archive.body.remote.map((h: { ext: string }) => h.ext), ['far1']);
+  } finally {
+    knownInGmailInbox = true;
+  }
+  // While the folder mirror catches up, a Gmail Inbox hit must not bring it back either.
+  const inbox = await api('GET', '/api/inbox/search?q=' + encodeURIComponent('contract in:inbox'));
+  assert.deepEqual(inbox.body.local, []);
+  assert.deepEqual(inbox.body.remote, []);
   updateThread(null, k.id, { snoozeUntil: null }, 'person');
   assert.deepEqual((await later()).body.remote, [], 'a thread that is no longer snoozed drops out');
 
