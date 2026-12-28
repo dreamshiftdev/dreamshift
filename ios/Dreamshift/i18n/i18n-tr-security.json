@@ -10,14 +10,14 @@
   "Comes with the next server update": "Bir sonraki sunucu güncellemesiyle gelir",
   "Last scan": "Son tarama",
   "Safety delay": "Güvenlik beklemesi",
-  "Act at once on known exploited vulnerabilities the internet reaches": "İnternetten ulaşılabilen ve istismar edildiği bilinen açıklarda hemen harekete geç",
+  "Act at once on known exploited vulnerabilities the internet reaches": "İnternetten ulaşılabilen ve istismar edildiği bilinen açıklara karşı hemen harekete geç",
   "Reboot window": "Yeniden başlatma aralığı",
   "Pause for 24 hours": "24 saat duraklat",
   "Pause for 7 days": "7 gün duraklat",
   "Who takes care of it": "Kim ilgileniyor",
   "Safety delay for updates": "Güncellemeler için güvenlik beklemesi",
   "Open the Server Security bot": "Sunucu Güvenliği botunu aç",
-  "No guarantee: Server Security lowers the risk, it does not make a server secure. You stay responsible for your server.": "Garanti yok: Sunucu Güvenliği riski azaltır, bir sunucuyu güvenli yapmaz. Sunucunuzdan siz sorumlusunuz.",
+  "No guarantee: Server Security lowers the risk, it does not make a server secure. You stay responsible for your server.": "Garanti yok: Sunucu Güvenliği riski azaltır, bir sunucuyu güvenli yapmaz. Sunucunuzun sorumluluğu sizde kalır.",
   "Dreamshift takes care of it (recommended)": "Dreamshift ilgilensin (önerilir)",
   "I'll take care of it myself": "Kendim ilgilenirim"
 }

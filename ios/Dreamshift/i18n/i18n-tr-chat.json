@@ -122,7 +122,7 @@
   "Claude login expired.": "Claude oturumunun süresi doldu.",
   "The Claude login expired. Sign in again (or switch the account), then reply to go on.": "Claude oturumunun süresi doldu. Yeniden giriş yapın (veya hesabı değiştirin), sonra devam etmek için yanıt yazın.",
   "The Claude account hit its usage limit. Switch the account and the chat goes on.": "Claude hesabı kullanım sınırına ulaştı. Hesabı değiştirin, sohbet devam etsin.",
-  "{provider} could not finish the turn. Dreamshift goes on when another subscription has room.": "{provider} turu tamamlayamadı. Başka bir abonelikte yer açılınca Dreamshift devam eder.",
+  "{provider} could not finish the turn. Dreamshift goes on when another subscription has room.": "{provider} turu tamamlayamadı. Başka bir abonelikte kullanım hakkı olunca Dreamshift devam eder.",
   "{provider} was removed. Pick another model to go on.": "{provider} kaldırıldı. Devam etmek için başka bir model seçin.",
   "Sign in again": "Yeniden giriş yap",
   "Switch account": "Hesabı değiştir",

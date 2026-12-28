@@ -36,7 +36,7 @@ export const TR_DEMO: Record<string, string> = {
   "Made a visual: Domain costs": 'Bir görsel anlatım hazırladı: Alan adı maliyetleri',
   "Domain costs": 'Alan adı maliyetleri',
   "The registrar wants **$12.00** for one more year. The checkout is open in the server browser; I'll pay with the company card once you approve.": 'Kayıt firması bir yıl daha için **$12.00** istiyor. Ödeme sayfası sunucu tarayıcısında açık; onayladığınızda şirket kartıyla ödeyeceğim.',
-  "The login test fails about once in ten runs. Find out why and fix it.": 'Giriş testi yaklaşık on çalıştırmada bir başarısız oluyor. Nedenini bul ve düzelt.',
+  "The login test fails about once in ten runs. Find out why and fix it.": 'Giriş testi yaklaşık on çalıştırmanın birinde başarısız oluyor. Nedenini bul ve düzelt.',
   "Reproducing the failure": 'Hata yeniden oluşturuluyor',
   "Finding the race": 'Yarış durumu bulunuyor',
   "Fixing the token refresh": 'Token yenileme düzeltiliyor',

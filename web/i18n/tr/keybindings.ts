@@ -72,7 +72,7 @@ export const TR_KEYBINDINGS: Record<string, string> = {
   'Server browser: downloaded files': 'Sunucu tarayıcısı: indirilen dosyalar',
   'Server browser: pick an element': 'Sunucu tarayıcısı: öğe seç',
   'Next provider': 'Sonraki sağlayıcı',
-  'Add an account (Claude, Codex, Antigravity): in ⇧A to the section under the keyboard': 'Hesap ekle (Claude, Codex, Antigravity): ⇧A içinde, klavyenin üzerinde olduğu bölüme',
+  'Add an account (Claude, Codex, Antigravity): in ⇧A to the section under the keyboard': 'Hesap ekle (Claude, Codex, Antigravity): ⇧A içinde, klavye odağının olduğu bölüme',
   'Previous provider': 'Önceki sağlayıcı',
   'Month before': 'Önceki ay',
   'Usage, month': 'Kullanım, ay',

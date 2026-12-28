@@ -297,7 +297,7 @@ export const TR_LOGINS: Record<string, string> = {
   'In 1Password: Developer › Service accounts › New, with “Read items” on one vault ({how}).': "1Password'de: Developer › Service accounts › New, tek bir kasada “Read items” izniyle ({how}).",
   'how': 'nasıl',
   'Bitwarden or a self-hosted Vaultwarden: Account settings › Security › Keys › View API key ({how}). Best a separate account for agents, with only the folder or collection they may use. Only items in the folder, collection or organization you name are ever read.':
-    'Bitwarden veya kendi barındırdığınız Vaultwarden: Account settings › Security › Keys › View API key ({how}). En iyisi ajanlar için, yalnızca kullanabilecekleri klasöre veya koleksiyona erişen ayrı bir hesap. Yalnızca adını verdiğiniz klasör, koleksiyon veya kuruluştaki öğeler okunur.',
+    'Bitwarden veya kendi barındırdığınız Vaultwarden: Account settings › Security › Keys › View API key ({how}). En iyisi, ajanlar için yalnızca kullanabilecekleri klasöre veya koleksiyona erişen ayrı bir hesap açmaktır. Yalnızca adını verdiğiniz klasör, koleksiyon veya kuruluştaki öğeler okunur.',
   'A KeePass database (.kdbx) on this server, e.g. one you keep in sync with KeePassXC. Only entries in the group you name are ever read; the recycle bin and old versions never.':
     'Bu sunucudaki bir KeePass veritabanı (.kdbx), ör. KeePassXC ile eşitlediğiniz bir dosya. Yalnızca adını verdiğiniz gruptaki kayıtlar okunur; geri dönüşüm kutusu ve eski sürümler asla okunmaz.',
   'Website logins from your password manager work when agents run on a server.': 'Şifre yöneticinizdeki web sitesi girişleri, ajanlar bir sunucuda çalıştığında kullanılabilir.',
@@ -574,7 +574,7 @@ export const TR_LOGINS: Record<string, string> = {
   'Moving…': 'Taşınıyor…',
   'Every chat on your {cw} finishes its current step, pushes its work to its branch and goes on on this server. No new chats go there until it connects again · C':
     "Kendi {cw} üzerindeki her sohbet şu anki adımını bitirir, işini kendi branch'ine push'lar ve bu sunucuda devam eder. Yeniden bağlanana kadar oraya yeni sohbet gitmez · C",
-  'Closing your {cw}? Move its chats here first': 'Kapatıyor musunuz: {cw}? Önce sohbetlerini buraya taşıyın',
+  'Closing your {cw}? Move its chats here first': '{cw} kapanacak mı? Önce sohbetlerini buraya taşıyın',
   "I'm closing my {cw}": 'Kapatıyorum: {cw}',
   'New chats always start on this server': 'Yeni sohbetler her zaman bu sunucuda başlar',
   'When the server is busy': 'Sunucu yoğunken',
@@ -760,7 +760,7 @@ export const TR_LOGINS: Record<string, string> = {
   "Your phone asks you right after Touch ID": "Touch ID'den hemen sonra telefonunuz size sorar",
   "Right after the step above": 'Yukarıdaki adımdan hemen sonra',
   "A Touch ID dialog opens on this Mac": "Bu Mac'te bir Touch ID penceresi açılır",
-  "We sent a notification to your phone. Tap it, tap Link again, then click Trust on this Mac if both show the same code.": "Telefonunuza bir bildirim gönderdik. Ona, sonra Yeniden bağla'ya dokunun; ikisi de aynı kodu gösteriyorsa bu Mac'te Güven'e tıklayın.",
+  "We sent a notification to your phone. Tap it, tap Link again, then click Trust on this Mac if both show the same code.": "Telefonunuza bir bildirim gönderdik. Ona dokunun, sonra Yeniden bağla'ya dokunun; ikisi de aynı kodu gösteriyorsa bu Mac'te Güven'e tıklayın.",
   "Open Dreamshift on your phone: it asks you to link this Mac again. Then click Trust on this Mac if both show the same code.": "Telefonunuzda Dreamshift'i açın: bu Mac'i yeniden bağlamanızı ister. İkisi de aynı kodu gösteriyorsa bu Mac'te Güven'e tıklayın.",
   "Sending a notification to your phone…": 'Telefonunuza bildirim gönderiliyor…',
   "Dreamshift moves the key for your vaults into this Mac's Secure Enclave. Then no other program on this Mac can use it, not even an agent.": "Dreamshift, kasalarınızın anahtarını bu Mac'in Secure Enclave'ine taşır. Sonra bu Mac'teki başka hiçbir program, bir ajan bile, onu kullanamaz.",
@@ -893,7 +893,7 @@ export const TR_LOGINS: Record<string, string> = {
   'Service accounts in 1Password': "1Password'de hizmet hesapları",
   'Move items to another vault': 'Öğeleri başka bir kasaya taşıma',
   'Your Bitwarden account (bitwarden.com, bitwarden.eu or your own Vaultwarden on https), open in the web vault.': "Web kasasında açık Bitwarden hesabınız (bitwarden.com, bitwarden.eu veya https üzerinden kendi Vaultwarden'ınız).",
-  'Best: a second email address for a separate agents account, because a Bitwarden API key opens the whole account.': 'En iyisi: ajanlara ayrı bir hesap için ikinci bir e-posta adresi, çünkü bir Bitwarden API anahtarı hesabın tamamını açar.',
+  'Best: a second email address for a separate agents account, because a Bitwarden API key opens the whole account.': 'En iyisi: ajanların ayrı bir hesabı olsun diye ikinci bir e-posta adresi, çünkü bir Bitwarden API anahtarı hesabın tamamını açar.',
   'Make a second Bitwarden account for agents, with the second email address and on the same server as yours.': 'Ajanlar için, ikinci e-posta adresiyle ve sizinkiyle aynı sunucuda ikinci bir Bitwarden hesabı oluşturun.',
   'In your own account: make an organization (the free plan is enough) and in it a collection “Agents”.': 'Kendi hesabınızda: bir kuruluş oluşturun (ücretsiz plan yeterlidir) ve içinde “Agents” adlı bir koleksiyon açın.',
   'Invite the agents account to the organization with access to only “Agents”, “Can view”. Accept the invitation from its mailbox.': 'Ajan hesabını kuruluşa yalnızca “Agents” erişimiyle, “Can view” olarak davet edin. Daveti onun posta kutusundan kabul edin.',

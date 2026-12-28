@@ -64,7 +64,7 @@ export const TR_CORE: Record<string, string> = {
   'To-dos': 'Yapılacaklar',
   'Private · this computer only': 'Özel · yalnızca bu bilgisayar',
   'Nothing needs you.': 'Sizi bekleyen bir şey yok.',
-  'Your agents have it. New questions show up here.': 'İş ajanlarınızda. Yeni sorular burada görünür.',
+  'Your agents have it. New questions show up here.': 'İş artık ajanlarınızda. Yeni sorular burada görünür.',
   'No agent is at work.': 'Çalışan ajan yok.',
   'Start a chat and the agent works on it in the background.': 'Bir sohbet başlatın, ajan arka planda üzerinde çalışsın.',
   'Ask a chat to do something again and again (“check this channel every 20 minutes”). It waits here between runs.':
@@ -136,7 +136,7 @@ export const TR_CORE: Record<string, string> = {
   'Connection': 'Bağlantı',
   'Copy a connected vault in': 'Bağlı bir kasayı içeri kopyala',
   'Compact at': 'Sıkıştırma eşiği',
-  'Follow-ups in the same chat': 'Devam mesajları aynı sohbette',
+  'Follow-ups in the same chat': 'Devam işleri aynı sohbette',
   'Default folder': 'Varsayılan klasör',
   'No default folder': 'Varsayılan klasör yok',
   'Could not save the default folder': 'Varsayılan klasör kaydedilemedi',

@@ -5,7 +5,7 @@
   "Open the desktop app on it with this server set. The list shows here once it is connected.": "Orada masaüstü uygulamasını bu sunucu ayarlıyken açın. Bağlanınca liste burada görünür.",
   "Could not read {name}": "{name} okunamadı",
   "{name} has not been read yet": "{name} henüz okunmadı",
-  "Read shows what {name} has: only names and counts. {name} asks you once to allow it. Nothing is copied until you pick parts and import.": "Oku, {name} üzerinde neler olduğunu gösterir: yalnızca adlar ve sayılar. {name} izin vermeniz için bir kez sorar. Siz parçaları seçip içe aktarana kadar hiçbir şey kopyalanmaz.",
+  "Read shows what {name} has: only names and counts. {name} asks you once to allow it. Nothing is copied until you pick parts and import.": "Oku, {name} üzerinde neler olduğunu gösterir: yalnızca adlar ve sayılar. {name} sizden bir kez izin ister. Siz parçaları seçip içe aktarana kadar hiçbir şey kopyalanmaz.",
   "Reading…": "Okunuyor…",
   "Read my computer": "Bilgisayarımı oku",
   "Read it again": "Yeniden oku",

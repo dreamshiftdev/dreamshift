@@ -5,7 +5,7 @@ export const TR_BOTS: Record<string, string> = {
   'Add goal': 'Hedef ekle',
   'Add monthly budget': 'Aylık bütçe ekle',
   'Add people': 'Kişi ekle',
-  'Added {name} to {bot}': '{name}, {bot} için eklendi',
+  'Added {name} to {bot}': '{name}, {bot} botuna eklendi',
   'All goals': 'Tüm hedefler',
   'All paused': 'Tümü duraklatıldı',
   'All templates': 'Tüm şablonlar',

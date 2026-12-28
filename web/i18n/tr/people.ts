@@ -7,7 +7,7 @@ export const TR_PEOPLE: Record<string, string> = {
   'Everyone who can sign in to this server. Each person has their own chats, keys and connectors.': 'Bu sunucuya giriş yapabilen herkes. Her kişinin kendi sohbetleri, anahtarları ve bağlayıcıları vardır.',
   "May add people, manage accounts and see other people's chats": 'Kişi ekleyebilir, hesapları yönetebilir ve başkalarının sohbetlerini görebilir',
   'People on this server': 'Bu sunucudaki kişiler',
-  'Send this invite link to {name} (valid once, for 30 minutes). They paste it into the Dreamshift desktop app on their computer. Keep it private: whoever uses it acts as {name}.': 'Bu davet bağlantısını {name} adlı kişiye gönderin (bir kez, 30 dakika geçerlidir). Bağlantıyı kendi bilgisayarındaki Dreamshift masaüstü uygulamasına yapıştırır. Gizli tutun: bağlantıyı kullanan herkes {name} adına işlem yapar.',
+  'Send this invite link to {name} (valid once, for 30 minutes). They paste it into the Dreamshift desktop app on their computer. Keep it private: whoever uses it acts as {name}.': 'Bu davet bağlantısını {name} adlı kişiye gönderin (bir kez, 30 dakika geçerlidir). Kişi, bağlantıyı kendi bilgisayarındaki Dreamshift masaüstü uygulamasına yapıştırır. Gizli tutun: bağlantıyı kullanan herkes {name} adına işlem yapar.',
   'Setting up {name}… this takes a minute, and Dreamshift restarts once.': '{name} için kurulum yapılıyor… bu bir dakika sürer ve Dreamshift bir kez yeniden başlar.',
   'Settings › Team: a new person gets their own chats, keys and connectors': 'Ayarlar › Ekip: yeni bir kişi kendi sohbetlerini, anahtarlarını ve bağlayıcılarını alır',
   'the person': 'kişi',

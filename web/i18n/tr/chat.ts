@@ -104,8 +104,8 @@ export const TR_CHAT: Record<string, string> = {
   // Cards: picks, explain, past cards
   'Pick several, then send them together': 'Birkaçını seçin, sonra birlikte gönderin',
   'Asked. The answer shows above this card': 'Soruldu. Yanıt bu kartın üstünde görünür',
-  'Explain this option before you decide. Nothing is picked': 'Karar vermeden önce bu seçeneği açıklat. Hiçbir şey seçilmez',
-  'Explain this next step before you decide. Nothing is picked': 'Karar vermeden önce bu sonraki adımı açıklat. Hiçbir şey seçilmez',
+  'Explain this option before you decide. Nothing is picked': 'Karar vermeden önce bu seçeneğin açıklamasını iste. Hiçbir şey seçilmez',
+  'Explain this next step before you decide. Nothing is picked': 'Karar vermeden önce bu sonraki adımın açıklamasını iste. Hiçbir şey seçilmez',
   'Explain this option': 'Bu seçeneği açıkla',
   'Explain this next step': 'Bu sonraki adımı açıkla',
   'Ask about the option “{label}”': '“{label}” seçeneği hakkında sor',
@@ -288,7 +288,7 @@ export const TR_CHAT: Record<string, string> = {
   'The Claude account hit its usage limit. Switch the account and the chat goes on.':
     'Claude hesabı kullanım sınırına ulaştı. Hesabı değiştirin, sohbet devam etsin.',
   '{provider} could not finish the turn. Dreamshift goes on when another subscription has room.':
-    '{provider} turu tamamlayamadı. Başka bir abonelikte yer açılınca Dreamshift devam eder.',
+    '{provider} turu tamamlayamadı. Başka bir abonelikte kullanım hakkı olunca Dreamshift devam eder.',
   '{provider} was removed. Pick another model to go on.': '{provider} kaldırıldı. Devam etmek için başka bir model seçin.',
   'Switching to {name}…': '{name} hesabına geçiliyor…',
   'Continue on {name}': '{name} ile devam et',
@@ -681,7 +681,7 @@ export const TR_CHAT: Record<string, string> = {
   "Add instructions for this decision": 'Bu karar için talimat ekle',
   "{label} + instructions": '{label} + talimat',
   "Undo the last action": 'Son işlemi geri al',
-  "What it means, in plain words, and the risks": 'Ne anlama geldiği, basitçe, ve riskleri',
+  "What it means, in plain words, and the risks": 'Basitçe ne anlama geldiği ve riskleri',
   "Questions on this card": 'Bu kartla ilgili sorular',
   "The agent answers…": 'Ajan yanıtlıyor…',
   "Ask again. The answers show under it": 'Yeniden sorun. Yanıtlar altında görünür',
