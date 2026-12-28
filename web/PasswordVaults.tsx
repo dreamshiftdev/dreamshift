@@ -535,6 +535,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
       .then(() => (flash(tr("{name} deleted.", { name: vault.name })), onBack(), reload()))
       .catch((e) => flash((e as Error).message));
   };
+  const keys = vault.secrets ?? 0;
   const searching = terms(q).length > 0;
   const shown = filterBy((items ?? []).filter((i) => i.archived === archive), q, (i) => [i.title, ...i.hosts, i.user, i.folder]);
   const archived = (items ?? []).filter((i) => i.archived).length;
@@ -547,9 +548,12 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
         <Button variant="ghost" size="sm" onClick={() => setRenaming(true)} tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")} kbd="R">
           {tr("Rename")}
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => void del()}>
-          {tr("Delete vault")}
-        </Button>
+        {/* Not while it holds keys: no vault page lists them, and the server refuses it (pwstore.ts deleteVault). */}
+        {!keys && (
+          <Button variant="ghost" size="sm" onClick={() => void del()}>
+            {tr("Delete vault")}
+          </Button>
+        )}
         {confirmUi}
       </SetTitle>
       {renaming && (
@@ -568,6 +572,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
         >
           <LevelPick value={vault.level} onChange={level} phone={phone} min={vault.level} />
         </SetRow>
+        {keys > 0 && <div className="pw-actions"><span className="small muted">{tr("To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.")}</span></div>}
         {vault.level === "free" && suggestions.length > 0 && !splitting && (
           <div className="pw-actions">
             <span className="small muted">{suggestions.length === 1 ? tr("1 item looks like banking, shopping or cards.") : tr("{n} items look like banking, shopping or cards.", { n: suggestions.length })}</span>
