@@ -430,8 +430,8 @@ export function csvStatus(s: string): IssueStatus {
   return Object.hasOwn(STATUSES, v) ? STATUSES[v] : 'todo';
 }
 
-/** A ticked box as Notion, Todoist, Airtable and Google Sheets export a checkbox column. */
-const TICKS = new Set(['yes', 'true', 'x', 'checked', '✓']);
+/** A ticked box in a checkbox column: Yes (Notion), TRUE (Excel, Google Sheets), checked (Airtable), 1 (against 0). */
+const TICKS = new Set(['yes', 'true', 'checked', '1']);
 
 /** A completion cell (Completed At, Resolved, Done): done when it is a date, reads as done in STATUSES or is a tick.
  *  Anything else stays open: Jira's "Unresolved", a "-", "No", an unticked box. */
