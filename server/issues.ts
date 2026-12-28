@@ -120,15 +120,23 @@ function load(): File {
   return cache;
 }
 
-/** A file from before #8607 can hold a to-do's tag in another case than the tag list: each takes the list's name, once
- *  per to-do, so every app matches tags exactly. Remove after 2027-06-30 (each install has loaded and saved it by then). */
+/** A file from before #8607 can hold one tag in several cases: the tag list keeps its first entry (as adding a tag
+ *  picks it) and every to-do takes that name, once, so every app matches tags exactly. Remove after 2027-06-30 (each
+ *  install has loaded and saved it by then). */
 function canonLabels(f: File): boolean {
-  const names = new Map(f.labels.map((l) => [l.name.toLowerCase(), l.name]));
+  const names = new Map<string, StoredLabel>();
   let changed = false;
+  for (const l of [...f.labels]) {
+    const first = names.get(l.name.toLowerCase());
+    if (!first) { names.set(l.name.toLowerCase(), l); continue; }
+    for (const id of l.savedFor ?? []) if (!first.savedFor?.includes(id)) (first.savedFor ??= []).push(id);
+    f.labels.splice(f.labels.indexOf(l), 1);
+    changed = true;
+  }
   for (const i of f.issues) {
     if (!Array.isArray(i.labels)) continue;
     const seen = new Map<string, string>();
-    for (const n of i.labels) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), names.get(n.toLowerCase()) ?? n);
+    for (const n of i.labels) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), names.get(n.toLowerCase())?.name ?? n);
     const next = [...seen.values()];
     if (next.join('\n') !== i.labels.join('\n')) (i.labels = next), (changed = true);
   }
@@ -754,6 +762,8 @@ export function setLabel(actor: Actor, body: Record<string, unknown>): Label {
   const free = was && !hiddenUse(f, me, was);
   const same = f.labels.find((x) => x.name.toLowerCase() === n.toLowerCase());
   let l = same && (same !== was || free || was.name === n) ? same : free ? was : undefined;
+  // One stored label per name in any case: a change of case alone happens in place, so not while others use it.
+  if (was && same === was && was.name !== n && !free) throw new Error(`"${was.name}" is also in use by someone else, so its spelling stays.`);
   if (l && color && color !== l.color && hiddenUse(f, me, l)) {
     throw new Error(`"${l.name}" is also in use by someone else, so its colour stays.`);
   }

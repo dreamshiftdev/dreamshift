@@ -735,14 +735,30 @@ test('labels: tagging in another case reuses canonical casing, avoids duplicates
   issues.removeIssue('ann', second.id);
 });
 
-test('labels: an older file with a tag in another case gets the tag list\'s case once, when it loads', () => {
+test('labels: an older file with a tag in several cases keeps the first entry, once, when it loads', () => {
   const i = issues.addIssue(ann, { title: 'Old tag case', labels: ['OldTag'] });
   const file = path.join(data, 'issues.json');
   const old = JSON.parse(fs.readFileSync(file, 'utf8'));
+  old.labels.push({ name: 'oldtag', color: '#123456', savedFor: ['bob'] });
   old.issues.find((x: { id: string }) => x.id === i.id).labels = ['oldtag', 'OLDTAG', 'Other'];
   fs.writeFileSync(file, JSON.stringify(old));
   issues.resetIssuesCache();
   assert.deepEqual(issues.findIssue('ann', i.id)!.labels, ['OldTag', 'Other']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).issues.find((x: { id: string }) => x.id === i.id).labels, ['OldTag', 'Other']);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.labels.filter((l: { name: string }) => l.name.toLowerCase() === 'oldtag').map((l: { name: string; savedFor?: string[] }) => [l.name, l.savedFor]), [['OldTag', ['bob']]]);
+  assert.deepEqual(saved.issues.find((x: { id: string }) => x.id === i.id).labels, ['OldTag', 'Other']);
   issues.removeIssue('ann', i.id);
+  issues.removeLabel(bob, 'OldTag');
+});
+
+test('labels: a change of case alone stays one tag, and waits while someone else uses it', () => {
+  const a = issues.addIssue(ann, { title: 'Ann spelling', labels: ['spelling'] });
+  const b = issues.addIssue(bob, { title: 'Bob spelling', labels: ['spelling'] });
+  assert.throws(() => issues.setLabel(bob, { was: 'spelling', name: 'Spelling' }), /spelling stays/);
+  issues.removeIssue('ann', a.id);
+  issues.setLabel(bob, { was: 'spelling', name: 'Spelling' });
+  assert.deepEqual(issues.addIssue(bob, { title: 'Bob again', labels: ['SPELLING'] }).labels, ['Spelling']);
+  issues.resetIssuesCache();
+  assert.deepEqual(issues.listIssues('bob').labels.filter((l) => l.name.toLowerCase() === 'spelling').map((l) => l.name), ['Spelling']);
+  assert.deepEqual(issues.findIssue('bob', b.id)!.labels, ['Spelling']);
 });
