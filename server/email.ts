@@ -520,17 +520,26 @@ async function waitUp(person: string | null) {
  *  one file at the channel's maxFile fits (base64 makes a file about 4/3 its size). */
 const MAX_MAIL = 40_000_000;
 
-/** The text of a mail's structure (IMAP BODYSTRUCTURE): its plain text, else its HTML, never an attachment. */
-export function textPartOf(node: MessageStructureObject | undefined): { part: string; html: boolean } | null {
-  const all: MessageStructureObject[] = [];
+/** The text of a mail's structure (IMAP BODYSTRUCTURE): its first body text (plain before HTML within one
+ *  alternative), never an attachment, a named file or a mail forwarded inside it; and whether a file in it is over
+ *  `max` (base64 makes a file about 4/3 its size). */
+export function textPartOf(node: MessageStructureObject | undefined, max = Infinity): { part: string; html: boolean; big: boolean } | null {
+  let pick: MessageStructureObject | undefined;
+  let big = false;
+  const isText = (n: MessageStructureObject) => !n.childNodes?.length && n.disposition !== 'attachment' && !n.dispositionParameters?.filename && !n.parameters?.name && /^text\/(plain|html)$/i.test(n.type);
   const walk = (n: MessageStructureObject | undefined) => {
     if (!n) return;
-    if (n.childNodes?.length) n.childNodes.forEach(walk);
-    else if (n.disposition !== 'attachment' && /^text\/(plain|html)$/i.test(n.type)) all.push(n);
+    if (/^message\/rfc822$/i.test(n.type)) return void (big ||= (n.size ?? 0) * 0.75 > max);
+    if (n.childNodes?.length) {
+      const texts = /^multipart\/alternative$/i.test(n.type) ? n.childNodes.filter(isText) : [];
+      if (!pick && texts.length) pick = texts.find((c) => /plain/i.test(c.type)) ?? texts[0];
+      return n.childNodes.forEach(walk);
+    }
+    if (!pick && isText(n)) pick = n;
+    else if (n !== pick && (n.size ?? 0) * 0.75 > max) big = true;
   };
   walk(node);
-  const pick = all.find((n) => /plain/i.test(n.type)) ?? all[0];
-  return pick ? { part: pick.part ?? '1', html: !/plain/i.test(pick.type) } : null;
+  return pick ? { part: pick.part ?? '1', html: !/plain/i.test(pick.type), big } : null;
 }
 
 /** A mail of its own headers and only its text (already decoded to UTF-8), for one too big to download whole: the
@@ -544,14 +553,16 @@ export function slimSource(headers: Buffer, text: Buffer, html: boolean): Buffer
   return Buffer.concat([Buffer.from(`${head.join('\r\n')}\r\nMIME-Version: 1.0\r\nContent-Type: text/${html ? 'html' : 'plain'}; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n`, 'latin1'), text]);
 }
 
-async function slimMail(client: ImapFlow, uid: number): Promise<Buffer | null> {
+/** A mail too big to download whole, as its headers and text (`slimSource`), and whether a file in it was over the
+ *  channel's limit (else the person's line names no size: the files were left out for the mail's size). */
+async function slimMail(client: ImapFlow, uid: number): Promise<{ source: Buffer; big: boolean } | null> {
   const m = await client.fetchOne(String(uid), { headers: true, bodyStructure: true }, { uid: true });
   if (!m || !m.headers) return null;
-  const t = textPartOf(m.bodyStructure);
+  const t = textPartOf(m.bodyStructure, emailChannel.maxFile);
   const d = t ? await client.download(String(uid), t.part, { uid: true, maxBytes: 1_000_000 }) : null;
   const chunks: Buffer[] = [];
   if (d && 'content' in d && d.content) for await (const c of d.content) chunks.push(Buffer.from(c));
-  return slimSource(m.headers, Buffer.concat(chunks), !!t?.html);
+  return { source: slimSource(m.headers, Buffer.concat(chunks), !!t?.html), big: !!t?.big };
 }
 
 /** Codes of a refused sign-in that is not about the password (RFC 5530): the same password can work again later. */
@@ -631,10 +642,11 @@ async function fetchNew(person: string | null, client: ImapFlow) {
   }
   for (const uid of uids.sort((a, b) => a - b)) {
     // Too big to download whole: its headers and text run, without its files, and the person is told.
+    // A failed read throws before the cursor moves, so the mail is read again on the next pull.
     if (big.has(uid)) {
-      const slim = await slimMail(client, uid).catch((e) => void console.error(`[email] ${keyOf(person)}: a big mail: ${(e as Error).message}`));
+      const slim = await slimMail(client, uid);
       files.write(person, { lastUid: uid });
-      if (slim) await onMail(person, await simpleParser(slim), true).catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
+      if (slim) await onMail(person, await simpleParser(slim.source), slim.big ? 'big' : 'failed').catch((e) => console.error(`[email] ${keyOf(person)}: ${(e as Error).message}`));
       continue;
     }
     const msg = await client.fetchOne(String(uid), { source: true, size: true }, { uid: true });
@@ -664,7 +676,7 @@ function allowed(person: string | null, mail: ParsedMail, from: string, text: st
   return 'no';
 }
 
-async function onMail(person: string | null, mail: ParsedMail, tooBig = false) {
+async function onMail(person: string | null, mail: ParsedMail, slim: InMsg['lostFile'] = false) {
   const key = keyOf(person);
   // Exactly one sender: a mail with two From addresses (or two From lines) is not answered.
   const froms = mail.headerLines.filter((l) => l.key === 'from').length;
@@ -700,7 +712,7 @@ async function onMail(person: string | null, mail: ParsedMail, tooBig = false) {
   let audio: Buffer | undefined;
   // A file over the limit (maxFile), or all of a mail too big to download, is left out; the text still runs, and the
   // person is told.
-  let lost: InMsg['lostFile'] = tooBig ? 'big' : false;
+  let lost: InMsg['lostFile'] = slim;
   for (const a of mail.attachments ?? []) {
     if (a.related) continue;
     if (overMaxFile(emailChannel, a.size)) {
