@@ -74,9 +74,11 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
   }, []);
-  const shown = useMemo(() => (state ? filterNotes(state.notes, q, type) : []), [state, q, type]);
+  // The filter in use: the chosen type only while the type filter shows and a note of that type is left.
+  const active: TypeFilter = state && state.notes.length > NOTES_PAGE && state.notes.some((n) => n.type === type) ? type : "all";
+  const shown = useMemo(() => (state ? filterNotes(state.notes, q, active) : []), [state, q, active]);
   // A new search or filter starts at the top again.
-  useEffect(() => setLimit(NOTES_PAGE), [q, type]);
+  useEffect(() => setLimit(NOTES_PAGE), [q, active]);
   // The note open stays in view also when it is past the limit (an agent's link, a note just added).
   const openAt = open ? shown.findIndex((n) => n.name === open) : -1;
   const visible = shown.slice(0, Math.max(limit, openAt + 1));
@@ -182,7 +184,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         </SetGroup>
       )}
       <SetGroup
-        title={q || type !== "all" ? tr("Notes · {n} of {total}", { n: shown.length, total: state.notes.length }) : tr("Notes")}
+        title={q || active !== "all" ? tr("Notes · {n} of {total}", { n: shown.length, total: state.notes.length }) : tr("Notes")}
         tip={`${l.notes} · ${kb(l.bytes)} · ${tr("index {size}", { size: kb(l.indexBytes) })} · ${state.dir}`}
         actions={<SearchField size="sm" ref={searchRef} className="mem-search-input" placeholder={tr("Search notes")} value={q} onChange={setQ} shortcut="/" />}
       >
@@ -190,7 +192,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
           <div className="mrow mem-filter">
             <Segmented
               label={tr("Type")}
-              value={type}
+              value={active}
               onChange={setType}
               options={[
                 { value: "all" as TypeFilter, label: tr("All"), count: state.notes.length },
