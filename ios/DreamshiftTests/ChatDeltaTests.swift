@@ -23,8 +23,8 @@ final class ChatDeltaTests: XCTestCase {
 
     func testPathSendsTheVersionWithThePageQuery() {
         // The page's query goes along, so an older server that does not know `since` answers the page as before.
-        XCTAssertEqual(API.eventsPath("t1", folded: true, limit: 300, since: "ab.12"), "/api/tasks/t1/events?folded=1&limit=300&since=ab.12")
-        XCTAssertEqual(API.eventsPath("t1", folded: true, limit: 300, since: nil), "/api/tasks/t1/events?folded=1&limit=300")
+        XCTAssertEqual(API.eventsPath("t1", folded: true, limit: 300, since: "ab.12"), "/api/tasks/t1/events?folded=1&limit=300&item=1&since=ab.12")
+        XCTAssertEqual(API.eventsPath("t1", folded: true, limit: 300, since: nil), "/api/tasks/t1/events?folded=1&limit=300&item=1")
     }
 
     func testDecodesADeltaAResetAndAPage() throws {

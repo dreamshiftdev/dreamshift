@@ -41,8 +41,8 @@ class ChatDeltaTest {
     @Test
     fun pathSendsTheVersionWithThePageQuery() {
         // The page's query goes along, so an older server that does not know `since` answers the page as before.
-        assertEquals("/api/tasks/t1/events?folded=1&limit=300&since=ab.12", ChatPage.path("t1", true, 300, since = "ab.12"))
-        assertEquals("/api/tasks/t1/events?folded=1&limit=300", ChatPage.path("t1", true, 300))
+        assertEquals("/api/tasks/t1/events?folded=1&limit=300&item=1&since=ab.12", ChatPage.path("t1", true, 300, since = "ab.12"))
+        assertEquals("/api/tasks/t1/events?folded=1&limit=300&item=1", ChatPage.path("t1", true, 300))
     }
 
     @Test
