@@ -35,6 +35,7 @@ import { setAside } from './setaside.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
 import { microsoftClient } from '../kit/lib/msclient.mjs';
 import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
+import { asciiFold } from '../kit/lib/letters.mjs';
 
 export type ProviderId = 'microsoft' | 'google';
 export type Mode = 'read' | 'write';
@@ -340,7 +341,8 @@ export function syncKitAsks(person: string, names: string[]) {
 
 /** The connector name for a new protected account: provider + a short word from the address (google-private …). */
 function connectorName(provider: ProviderId, email: string, label?: unknown, taken: string[] = []): string {
-  const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
+  // Folded like every name → id rule (asciiFold): "Büro" gives buro, not b-ro. Made once and stored with the account.
+  const clean = (s: string) => asciiFold(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
   const fromLabel = typeof label === 'string' ? clean(label) : '';
   const [local, domain = ''] = email.split('@');
   const common = /^(gmail|googlemail|outlook|hotmail|live|msn|web|gmx|icloud|me|yahoo)\./.test(domain);

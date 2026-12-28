@@ -25,6 +25,8 @@ test('accounts: one per address, each with its own connector name', () => {
   assert.equal(v.findAccount('alice', 'someone@live.de')?.write, true); // private-scan: allow sample consumer-mail address
   assert.equal(v._addAccount('alice', 'google', 'me@acme.example').connector, 'google-acme');
   assert.equal(v._addAccount('alice', 'google', 'x@gmail.com', { label: 'Privat' }).connector, 'google-privat'); // private-scan: allow sample consumer-mail address
+  // A label's accents and letters NFKD keeps are folded, not dropped.
+  assert.equal(v._addAccount('alice', 'google', 'y@gmail.com', { label: 'Büro Søren' }).connector, 'google-buro-soren'); // private-scan: allow sample consumer-mail address
   assert.throws(() => v._addAccount('alice', 'yahoo', 'x@y.z'));
   assert.equal(v.accountOfConnector('alice', 'google-acme')?.email, 'me@acme.example');
   assert.equal(v.accountOfConnector('bob', 'google-acme'), undefined);
