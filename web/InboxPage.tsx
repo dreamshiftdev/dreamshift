@@ -52,7 +52,7 @@ import {
   type InboxThread,
   type InboxView,
 } from "./inbox-rules.ts";
-import { isTyping, inOverlay, escUsed } from "./typing.ts";
+import { isTyping, inOverlay, escUsed, ownEnter } from "./typing.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { inboxLoaded } from "./inbox.ts";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
@@ -648,7 +648,7 @@ export function InboxList(props: {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (inOverlay(e)) return; // an open dropdown or menu has its own keys
+      if (inOverlay(e) || ownEnter(e)) return; // an open dropdown or menu, a focused link or button: their own keys
       if (typing() || e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
       const take = () => {
         e.preventDefault();
@@ -657,7 +657,6 @@ export function InboxList(props: {
       const k = e.key;
       // The calendar pane: 0 shows or hides it; while it shows, ← → step a day (→ leaves the toast's Next task alone), T today.
       if (k === "0") return take(), toggleCal();
-      if (calShown && k === "Enter" && e.target instanceof Element && e.target.closest(".ib-cal a[href], .ib-cal button")) return;
       if (calShown && !e.shiftKey) {
         if (k === "ArrowLeft") return take(), calStep(-1);
         if (k === "ArrowRight" && !document.querySelector(".toast-btn.go")) return take(), calStep(1);
@@ -1777,7 +1776,7 @@ export function InboxThreadPane(props: {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !typing() && t?.draft && t.draft.state !== "sending") return take(), sendIt();
       if (e.key === "R" && e.shiftKey && !typing() && !e.metaKey && !e.ctrlKey) return take(), startCompose("all");
       if (e.key === "H" && e.shiftKey && !typing() && !e.metaKey && !e.ctrlKey && !e.altKey) return take(), setRemindOpen((x) => !x);
-      if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typing() || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key;
       if (props.inList && (k === "Escape" || k === "j" || k === "k" || k === "e")) return;
       if (k === "Escape") return escUsed(e), props.onBack();

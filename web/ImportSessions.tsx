@@ -16,7 +16,7 @@ import { TourChoice } from './TourChoice.tsx';
 import { plural, useT } from './i18n.ts';
 import type { Foot } from './SetupShell.tsx';
 import { ENGINE_LABEL, ago, batches, enginesFound, folderName, grouped, picksOf, rowsOf } from './sessionpick.ts';
-import { escUsed, isTyping } from './typing.ts';
+import { escUsed, isTyping, ownEnter } from './typing.ts';
 
 type Choice = 'all' | 'pick' | 'none';
 
@@ -105,7 +105,7 @@ export function ImportSessions({ tour = false, initialSources, onDone, onSkip, o
 
   /** One key; true when it was this part's. */
   const onKey = useCallback((e: KeyboardEvent): boolean => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.metaKey || e.ctrlKey || e.altKey || ownEnter(e)) return false;
     const k = e.key;
     if (result) {
       if (tour && k === 'Enter') onDone?.(result.imported);

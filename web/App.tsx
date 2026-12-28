@@ -243,7 +243,7 @@ import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, sharedChatsNotice, updateBadge, updateLabel, updateNowLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerLabel, computerName } from "./device.ts";
-import { isTyping, inOverlay, escUsed } from "./typing.ts";
+import { isTyping, inOverlay, escUsed, ownEnter } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { calmState, lastRestart, noteRestart } from "./restartnotice.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
@@ -7219,6 +7219,7 @@ export function App() {
       if (
         e.defaultPrevented ||
         isTyping() ||
+        ownEnter(e) ||
         linkPicker ||
         // Beside the chat, Settings (and its sections) take the keys only while the person works in it.
         (settings && !keyAway()) ||

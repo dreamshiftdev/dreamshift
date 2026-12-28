@@ -13,7 +13,7 @@ import { RowMenu, type Item } from './RowMenu.tsx';
 import { Notice, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
-import { inOverlay, escUsed } from "./typing.ts";
+import { inOverlay, escUsed, ownEnter } from "./typing.ts";
 import { serverText, t, uiLocale, useT, plural } from './i18n.ts';
 
 /** A memory size in GB with one decimal, in the app's language ("7,5" in German). */
@@ -74,7 +74,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
       onKeyDown={(e) => {
         if (e.key === 'ArrowDown') setActive((a) => Math.min(places.length - 1, a + 1));
         else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
-        else if (e.key === 'Enter' && places[active]) onPick(places[active].id);
+        else if (e.key === 'Enter' && places[active] && !ownEnter(e.nativeEvent)) onPick(places[active].id);
         else if (/^[1-9]$/.test(e.key) && places[Number(e.key) - 1]) onPick(places[Number(e.key) - 1].id);
         else if (e.key === 'Escape') {
           escUsed(e);
@@ -246,7 +246,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
           const p = list[active];
           if (e.key === 'ArrowDown') setActive((a) => Math.min(list.length - 1, a + 1));
           else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
-          else if (e.key === 'Enter' && p) void pick(p);
+          else if (e.key === 'Enter' && p && !ownEnter(e.nativeEvent)) void pick(p);
           else if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1]) void pick(list[Number(e.key) - 1]);
           else if (e.key.toLowerCase() === 'a' && admin) setAdding(true);
           else if (e.key.toLowerCase() === 'd' && p && !p.mac && task && admin) void makeDefault(p);

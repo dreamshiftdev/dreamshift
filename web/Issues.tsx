@@ -37,7 +37,7 @@ import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable, undoNewChat } from "./undo.ts";
 import { clip } from "../shared/text/clip.ts";
 import { langLocale, serverText, t, useT } from "./i18n.ts";
-import { isTyping, inField, inOverlay, ownEsc, escUsed } from "./typing.ts";
+import { isTyping, inField, inOverlay, ownEsc, escUsed, ownEnter } from "./typing.ts";
 import "./css/todos-simple.css";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
@@ -685,7 +685,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, remov
         if (s.open) return take(), setOpen(null);
         return;
       }
-      if (typing()) return;
+      if (typing() || ownEnter(e)) return;
       const i = s.data?.issues.find((x) => x.id === s.sel);
       const k = e.key;
       const move = (d: number) => {

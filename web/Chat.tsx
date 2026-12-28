@@ -103,7 +103,7 @@ import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
 import { QuestionThread } from "./CardQA.tsx";
 import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
-import { escUsed } from "./typing.ts";
+import { escUsed, ownEnter } from "./typing.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -1533,7 +1533,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
     if (!picked) {
       if (e.key === "ArrowDown" || e.key === "j") setCursor((c) => Math.min(list.length - 1, c + 1));
       else if (e.key === "ArrowUp" || e.key === "k") setCursor((c) => Math.max(0, c - 1));
-      else if (e.key === "Enter" && list[cursor]) setPicked(list[cursor].id);
+      else if (e.key === "Enter" && list[cursor] && !ownEnter(e)) setPicked(list[cursor].id);
       else return;
       e.preventDefault();
       return;

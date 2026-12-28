@@ -33,7 +33,7 @@ import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedMode
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, personName, sortByRank } from './team.ts';
 import { CloseButton, Embedded, keyAway, Surface } from './surface.tsx';
-import { inOverlay, escUsed } from './typing.ts';
+import { inOverlay, escUsed, ownEnter } from './typing.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, uiLocale, useT, plural } from './i18n.ts';
 import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerRank, providerWins } from './vendors.ts';
@@ -250,8 +250,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         if (!importKeyRef.current?.(e)) setOfferImport(null);
         return;
       }
-      const target = e.target as HTMLElement | null;
-      if ((e.key === 'Enter' || e.key === ' ') && target?.closest('button, a, [role="button"], [role="radio"]')) return;
+      if (ownEnter(e)) return;
       if (importKeyRef.current?.(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();

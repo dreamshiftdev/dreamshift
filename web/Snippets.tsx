@@ -15,6 +15,7 @@ import { Button, Dialog, Empty, Highlight, IconButton, SearchEmpty, SearchField,
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { Page } from "./Page.tsx";
+import { ownEnter } from "./typing.ts";
 import { fillSnippet, fillText, insertAt, matchSnippets, nextField, snippetTrigger, varsFor, varsIn, type Snippet } from "./snippets.ts";
 
 // ---- The person's snippets, read once and again after each change ----
@@ -426,7 +427,7 @@ export function SnippetsPage({ onBack, flash }: { onBack: () => void; flash: (m:
         if (e.key === "Escape") return escUsed(e), setEdit(null);
         return;
       }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typing || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       const take = () => (e.preventDefault(), e.stopImmediatePropagation());
       if (k === "escape") return take(), onBack();

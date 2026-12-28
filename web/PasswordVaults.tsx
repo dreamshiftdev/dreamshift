@@ -19,7 +19,7 @@ import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { MacLogins, SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
-import { isTyping, inOverlay, escUsed } from "./typing.ts";
+import { isTyping, inOverlay, escUsed, ownEnter } from "./typing.ts";
 import { cardExp, cardProblem } from "./pwcard.ts";
 import { computerLabel } from "./device.ts";
 import { needsSwitch } from "./bindswitch.ts";
@@ -1038,7 +1038,7 @@ export function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwP
     } else if (e.key === "Enter" && !app && shown[0] && (e.target as HTMLElement).tagName === "INPUT") {
       e.preventDefault();
       choose(shown[0]);
-    } else if (e.key === "Enter" && app && preview && !busy && (e.target as HTMLElement).tagName !== "BUTTON" && (e.target as HTMLElement).tagName !== "SELECT") {
+    } else if (e.key === "Enter" && app && preview && !busy && !ownEnter(e.nativeEvent) && (e.target as HTMLElement).tagName !== "SELECT") {
       e.preventDefault();
       run();
     }
