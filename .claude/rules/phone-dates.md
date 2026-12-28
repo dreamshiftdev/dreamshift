@@ -20,8 +20,7 @@ Android (android/…/DateText.kt, `I18n.localeOf`). The three run the cases of `
 
 - `day(d, year)`: "24 Dec", German "24. Dez.", French "24 déc.", Spanish "24 dic"; with the year when asked (pass
   `year != now's year` for "the year only when it is another").
-- `weekday(d)`: the short weekday as it stands alone ("Tue", "Di"; Android writes it with `ccc`, since `EEE` gives the
-  form inside a date, "Di.").
+- `weekday(d)`: the short weekday as it stands alone ("Tue", "Di").
 - `stamp(at, now)`: "09:30" today, "Tue 09:30" within six days before or after, else "24 Dec 09:30" (with the year in
   another year). For times that can be weeks away: a Bot's next run and first check, an old list, a call log, a code's
   or a copy's time. A zone can be given (a Bot's first check is in the Bot's own zone).

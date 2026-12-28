@@ -1460,7 +1460,7 @@ struct IssueEditor: View {
                 let event = ordered[index]
                 VStack(alignment: .leading) {
                     Text(store.assigneeName(event.by) + ((event.text ?? "").isEmpty ? "" : " " + (event.text ?? "")))
-                    Text(Date(timeIntervalSince1970: event.at / 1000), format: .dateTime.day().month().year().hour().minute()).foregroundStyle(Palette.inkMuted)
+                    Text(DateText.stamp(Date(timeIntervalSince1970: event.at / 1000))).foregroundStyle(Palette.inkMuted)
                 }.font(.caption)
             }
         }

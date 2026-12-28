@@ -191,7 +191,7 @@ struct CareFailuresList: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(CareRules.kindLabel(f.kind)) · \(f.title)\(f.count > 1 ? " · \(f.count)×" : "")").lineLimit(2)
                                 Text(f.note.map { tr("Found: {note}", ["note": $0]) } ?? f.text).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
-                                Text(Date(timeIntervalSince1970: f.last / 1000), format: .dateTime.day().month().hour().minute()).font(.caption).foregroundStyle(.tertiary)
+                                Text(DateText.stamp(Date(timeIntervalSince1970: f.last / 1000))).font(.caption).foregroundStyle(.tertiary)
                             }
                             Spacer()
                             Text(st.text).font(.caption.weight(.semibold)).foregroundStyle(tone(st.tone))
