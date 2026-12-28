@@ -112,6 +112,14 @@ export function t(key: string, vars?: Vars): string {
   return translate(current, key, vars);
 }
 
+/** A count in words: `one` for exactly 1, `other` for everything else (0 too), both t() keys with {n} filled (more
+ *  marks in `vars`). plural('1 reply', '{n} replies', n), never a hand-written `n === 1 ? … : …` branch. `tr`: the
+ *  translator when the caller has its own (useT's, a test's); the UI language's t() by default. The phones have the
+ *  same helper (plural() in I18n.swift, I18n.kt). */
+export function plural(one: string, other: string, n: number, vars?: Vars, tr: (key: string, vars?: Vars) => string = t): string {
+  return tr(n === 1 ? one : other, { n, ...vars });
+}
+
 export function useLang(): [Lang, (next: Lang) => void] {
   const lang = useSyncExternalStore(subscribeLang, getLang, (): Lang => 'en');
   return [lang, setLang];

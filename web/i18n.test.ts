@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { DE, DE_CORE } from './i18n/de.ts';
 import { FR, FR_CORE } from './i18n/fr.ts';
 import { PARTS } from './i18n/de/index.ts';
-import { langOf, serverText, translate } from './i18n.ts';
+import { langOf, plural, serverText, translate } from './i18n.ts';
 // @ts-ignore: plain .mjs script
 import { scanWeb, keysUsed } from '../scripts/i18n-scan.mjs';
 
@@ -119,13 +119,25 @@ test('every key passed to t() has German and French', () => {
   assert.deepEqual(Object.keys(DE).filter((k) => !(k in FR)), []);
 });
 
-test('a key picked with ?:, || or ?? counts with each of its texts, so each needs German too', () => {
+test('plural: one for exactly 1, other for everything else (0 too), in the translator it is given', () => {
+  assert.equal(plural('1 reply', '{n} replies', 1), '1 reply');
+  assert.equal(plural('1 reply', '{n} replies', 0), '0 replies');
+  assert.equal(plural('1 reply', '{n} replies', 3), '3 replies');
+  const de = (k: string, v?: Record<string, string | number>) => translate('de', k, v);
+  assert.equal(plural('1 reply', '{n} replies', 1, undefined, de), '1 Antwort');
+  assert.equal(plural('1 reply', '{n} replies', 2, undefined, de), '2 Antworten');
+  // More marks next to {n}; a mark of its own may also replace {n}.
+  assert.equal(plural('{n} site through {exit}', '{n} sites through {exit}', 2, { exit: 'Germany' }), '2 sites through Germany');
+  assert.equal(plural('{n} item', '{n} items', 7, { n: 5 }), '5 items');
+});
+
+test('a key picked with ?:, || or ?? counts with each of its texts, and plural() with both, so each needs German too', () => {
   const dir = mkdtempSync(join(tmpdir(), 'td-i18n-scan-'));
   const file = join(dir, 'Pick.tsx');
-  writeFileSync(file, 'export const f = (n: number, s?: string) => [tr(n === 1 ? "1 job" : "{n} jobs", { n }), t(s || "Untitled"), t(s ?? ""), translate("de", n ? ("Yes") : "No")];\n');
+  writeFileSync(file, 'export const f = (n: number, s?: string) => [tr(n === 1 ? "1 job" : "{n} jobs", { n }), t(s || "Untitled"), t(s ?? ""), translate("de", n ? ("Yes") : "No"), plural("1 reply", "{n} replies", n)];\n');
   try {
     const keys = (keysUsed([relative(fileURLToPath(new URL('..', import.meta.url)), file)]) as { key: string }[]).map((k) => k.key);
-    assert.deepEqual(keys, ['1 job', '{n} jobs', 'Untitled', 'Yes', 'No']);
+    assert.deepEqual(keys, ['1 job', '{n} jobs', 'Untitled', 'Yes', 'No', '1 reply', '{n} replies']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
