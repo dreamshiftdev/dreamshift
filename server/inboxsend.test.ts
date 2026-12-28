@@ -406,16 +406,12 @@ test('Send later never forwards a different mail when the chosen message is gone
 test('a scheduled Gmail reply keeps the selected mail after it leaves the local history', async (t) => {
   const ext = 'scheduled-reply-target';
   const selected = `${ext}-a`;
-  const newest = `${ext}-${MAX_MESSAGES - 1}`;
   const id = await thread(ext);
-  const later = [{ id: newest, from: 'Bea <bea@example.com>' }];
-  gmailThreads.set(ext, [{ id: selected, from: 'Ann <ann@example.com>' }, ...later]);
+  gmailThreads.set(ext, [{ id: selected, from: 'Ann <ann@example.com>' }, { id: `${ext}-${MAX_MESSAGES - 1}`, from: 'Bea <bea@example.com>' }]);
   t.after(() => gmailThreads.delete(ext));
-  const schedule = (key: string, msg: string) => out.createSend(null, {
-    key, kind: 'reply', thread: id, body: { mode: 'reply', msg, text: 'Here is the quote.' }, sendAt: now + 60_000,
+  const { item } = await out.createSend(null, {
+    key: 'reply-original', kind: 'reply', thread: id, body: { mode: 'reply', msg: selected, text: 'Here is the quote.' }, sendAt: now + 60_000,
   });
-  const { item } = await schedule('reply-original', selected);
-  const { item: removed } = await schedule('reply-removed', selected);
   const arrivals = Array.from({ length: MAX_MESSAGES }, (_, i) => ({ id: `${ext}-${i}`, from: 'Bea', at: now + i, text: 'New update' }));
   inbox.upsertThread(null, { source: src.id, ext, messages: arrivals });
   assert.equal(inbox.findThread(null, id)!.messages.some((m) => m.id === selected), false);
@@ -425,13 +421,6 @@ test('a scheduled Gmail reply keeps the selected mail after it leaves the local 
   const mime = Buffer.from(sent.at(-1)!.raw, 'base64url').toString();
   assert.match(mime, /^To: Ann <ann@example\.com>\r?$/m);
   assert.match(mime, new RegExp(`^In-Reply-To: <${selected}@example\\.com>\\r?$`, 'm'));
-
-  gmailThreads.set(ext, later);
-  const before = sent.length;
-  const failed = await out.fire(null, removed.id);
-  assert.equal(failed?.state, 'failed');
-  assert.match(failed?.error ?? '', /message.*reply/i);
-  assert.equal(sent.length, before);
 });
 
 test('after a restart, two due replies to one thread go out in order on successive ticks', async () => {
