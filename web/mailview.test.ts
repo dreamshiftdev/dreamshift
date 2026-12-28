@@ -117,6 +117,16 @@ test("plain-text mail folds more sign-offs with the name on the same line", () =
   }
 });
 
+test("a sign-off in any language by its shape, and with the name on the same line by the one list (#7403)", () => {
+  const mail = (end: string) => `Hola Max:\n\nTe mando el archivo.\n\n${end}`;
+  // A short closing with a comma, right above the sender's name.
+  for (const signoff of ["Un cordial saludo,", "Un abrazo,", "Bien à vous,", "Met vriendelijke groet,"]) assert.equal(trimText(mail(`${signoff}\nAna López\nEjemplo S.A.`), "Ana").rest, "Ana López\nEjemplo S.A.", signoff);
+  for (const signoff of ["Saludos, Ana", "Atentamente, Ana López", "Cordialement, Marie", "Best regards Jane Doe", "Kind regards Jane"]) assert.equal(trimText(mail(`${signoff}\nEjemplo S.A.`)).rest, "Ejemplo S.A.", signoff);
+  // Not above the sender's name (a list, a line inside the signature), or longer: the person's own, or the sign-off above wins.
+  for (const own of ["Attendees,\nJane Doe\nMax Muster", "Here is who comes to the meeting,\nAna López", "Un cordial saludo,\nnos vemos el lunes en la oficina."]) assert.equal(trimText(mail(own), "Ana").rest, "", own);
+  assert.equal(trimText(mail("Best regards,\nJane Doe\nHead of Sales,\nAcme Inc."), "Jane").rest, "Jane Doe\nHead of Sales,\nAcme Inc.");
+});
+
 test("trimText keeps a message that goes on after its thanks", () => {
   for (const next of ["Could you send me the signed contract by Friday?", "Kannst du mir den Vertrag bis Freitag schicken?", "One more thing: the meeting moved to\n3pm.\n\nSam", "See attached.", "Can you call me"]) {
     const t = `Hi Max,\n\nThanks!\n\n${next}`;

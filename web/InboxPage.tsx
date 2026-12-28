@@ -72,7 +72,7 @@ import { dayOf, shiftDay } from "./inboxcalendar.ts";
 const CAL_BESIDE = 900;
 import { emojify, fromSlackText, mentionPool, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
-import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
+import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients, senderName } from "./mailview.ts";
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
 import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
@@ -1888,7 +1888,7 @@ export function InboxThreadPane(props: {
                 <dd>{new Date(m.at).toLocaleString(loc())}</dd>
               </dl>
             )}
-            {mm?.html ? <HtmlMail html={mm.html} images={mm.images} /> : <TextMail text={readable(mm?.text || m.text)} />}
+            {mm?.html ? <HtmlMail html={mm.html} images={mm.images} sender={senderName(m.from)} /> : <TextMail text={readable(mm?.text || m.text)} sender={senderName(m.from)} />}
             {mm?.files.length ? (
               <div className="ib-files">
                 {mm.files.map((f, i) => (
@@ -1945,7 +1945,7 @@ export function InboxThreadPane(props: {
             </span>
           )}
         </header>
-        <TextMail text={readable(m.text)} />
+        <TextMail text={readable(m.text)} sender={senderName(m.from)} />
         {m.files?.length ? (
           <div className="ib-files">
             {m.files.map((f) => (
