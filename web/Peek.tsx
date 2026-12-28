@@ -8,7 +8,7 @@ import { CHAT_TAIL } from "./chattail.ts";
 import { isPriority } from "./priority.ts";
 import { viewOf } from "./view.ts";
 import { getLang, translate, useT } from "./i18n.ts";
-import { noMarks } from "./headline.ts";
+import { plainText } from "./headline.ts";
 import { Count, Button } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { I } from "./icons.tsx";
@@ -22,18 +22,17 @@ export function waiting(tasks: Task[], selected: string | null, away: Set<string
 /** One moment a task needs the person: Later hides it until the task needs them again. */
 const keyOf = (t: Task) => `${t.id}:${t.viewAt ?? t.updatedAt}`;
 
+/** `question` is plain text, a line per line of the card (`plainText`). */
 type Open = { question: string; askId?: string };
 function openCard(events: ChatEvent[]): Open | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
-    if (e.kind === "ask" && !e.answered && !e.closed) return { question: e.question, askId: e.id };
-    if (e.kind === "done") return { question: translate(getLang(), "Done: {text}", { text: e.summary }) };
-    if (e.kind === "error") return { question: translate(getLang(), "Error: {text}", { text: e.text }) };
+    if (e.kind === "ask" && !e.answered && !e.closed) return { question: plainText(e.question), askId: e.id };
+    if (e.kind === "done") return { question: translate(getLang(), "Done: {text}", { text: plainText(e.summary) }) };
+    if (e.kind === "error") return { question: translate(getLang(), "Error: {text}", { text: plainText(e.text) }) };
   }
   return null;
 }
-// Markdown marks out (emphasis, code, heading and quote marks at a line start); a "#channel" in the text stays.
-const plain = (s: string) => noMarks(s.replace(/^\s*(#{1,6}|>)\s+/gm, "")).replace(/\s+/g, " ").trim();
 
 export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; selected: string | null; now: number; onOpen: (id: string) => void; flash: (text: string) => void }) {
   const tr = useT();
@@ -90,7 +89,7 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
   });
 
   if (!top) return null;
-  const question = card ? plain(card.question) : top.pending === "limit" ? tr("Waits for a usage limit") : tr("Needs you");
+  const question = card ? card.question : top.pending === "limit" ? tr("Waits for a usage limit") : tr("Needs you");
   return (
     <div className="peek" role="alert" aria-live="assertive" key={topKey ?? ""}>
       <div className="peek-card">
