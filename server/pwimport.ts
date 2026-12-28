@@ -51,6 +51,9 @@ export type ImportResult = { format: ImportFormat; items: ImportedItem[]; skippe
 const MAX_ITEMS = 20_000;
 const MAX_URLS = 10;
 const MAX_NOTES = 10_000;
+/** Only the phones make and keep passkeys: an import brings the login, never its passkey. */
+const NO_PASSKEY = 'its passkey (passkeys are not imported: keep them in the old password manager or make new ones on your phone)';
+const NO_FILES = 'its attached files (files are not imported)';
 const MAX_ZIP_BYTES = 50 * 1024 * 1024;
 
 // ---------- CSV (RFC 4180) ----------
@@ -212,8 +215,10 @@ type Raw = {
   card?: { name?: string; number?: string; expMonth?: string | number; expYear?: string | number; cvc?: string; zip?: string; expiry?: string | number };
   folder?: string;
   sourceId?: string;
-  /** Fields the export marks as hidden that have no place of their own (a PIN, a security answer): kept in the notes. */
-  hidden?: { name: string; value: string }[];
+  /** The item's other fields that have no place of their own, hidden or plain (a PIN, a security answer, a custom text
+   *  field): kept in the notes as `name: value`, each once, never a copy of the username or password. The one way every
+   *  format brings them along. */
+  extra?: { name: string; value: string }[];
 };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
@@ -272,19 +277,33 @@ function finishCard(c: NonNullable<Raw['card']>): ImportedItem['card'] | undefin
   return out;
 }
 
-/** The common clean-up: trims, dedupes and caps URLs, caps notes, picks the kind and a title. Null = nothing useful. */
-function finish(r: Raw): ImportedItem | null {
+/** The common clean-up: trims, dedupes and caps URLs, caps notes, picks the kind and a title. Null = nothing useful.
+ *  What the caps leave out goes to `lack`, so the import tells it. */
+function finish(r: Raw, lack: (what: string) => void): ImportedItem | null {
   const urls: string[] = [];
+  let tooMany = false;
   for (const u of r.urls ?? []) {
     const ok = okUrl(str(u));
-    if (ok && !urls.includes(ok) && urls.length < MAX_URLS) urls.push(ok);
+    if (!ok || urls.includes(ok)) continue;
+    if (urls.length < MAX_URLS) urls.push(ok);
+    else tooMany = true;
   }
+  if (tooMany) lack(`its websites after the first ${MAX_URLS}`);
   const username = clean(r.username);
   const password = str(r.password) || undefined; // a password is kept exactly, spaces too
   const totp = clean(r.totp);
-  const more = (r.hidden ?? []).filter((h) => h.value.trim()).map((h) => `${h.name.trim() || 'Hidden field'}: ${h.value}`);
+  const more: string[] = [];
+  for (const f of r.extra ?? []) {
+    const value = str(f.value);
+    if (!value.trim() || value.trim() === username || value === password) continue;
+    const line = `${str(f.name).trim() || 'Field'}: ${value}`;
+    if (!more.includes(line)) more.push(line);
+  }
   let notes = [str(r.notes).trim(), ...more].filter(Boolean).join('\n') || undefined;
-  if (notes && notes.length > MAX_NOTES) notes = notes.slice(0, MAX_NOTES);
+  if (notes && notes.length > MAX_NOTES) {
+    notes = notes.slice(0, MAX_NOTES);
+    lack(`the end of its notes after ${MAX_NOTES} characters`);
+  }
   const card = r.kind === 'card' && r.card ? finishCard(r.card) : undefined;
   if (!password && !username && !totp && !notes && !card) return null;
   const kind: ImportedItem['kind'] = card ? 'card' : !password && !username && !totp ? 'note' : 'login';
@@ -309,7 +328,7 @@ class Out {
   warnings: string[] = [];
   notes = new Map<string, number>(); // warning text → how many items it is about
   add(r: Raw | null) {
-    const it = r ? finish(r) : null;
+    const it = r ? finish(r, (what) => this.lack(what)) : null;
     if (!it) { this.skipped++; return; }
     if (this.items.length >= MAX_ITEMS) { this.cut++; return; }
     this.items.push(it);
@@ -317,14 +336,18 @@ class Out {
   /** Skip an item on purpose, with a reason told once at the end (e.g. "archived"). */
   skip(reason: string) {
     this.skipped++;
-    this.notes.set(reason, (this.notes.get(reason) ?? 0) + 1);
+    this.note(`left out: ${reason}`);
   }
-  /** Passkeys of imported logins: only the phones make and keep passkeys, so they are left out and told. */
-  passkeys = 0;
+  /** An item comes in without a part of it (its passkey, its attached files), told the same way. */
+  lack(what: string) {
+    this.note(`came in without ${what}`);
+  }
+  private note(text: string) {
+    this.notes.set(text, (this.notes.get(text) ?? 0) + 1);
+  }
   result(format: ImportFormat): ImportResult {
     const warnings = [...this.warnings];
-    for (const [reason, n] of this.notes) warnings.push(`${n} ${n === 1 ? 'item' : 'items'} left out: ${reason}.`);
-    if (this.passkeys) warnings.push(`${this.passkeys} ${this.passkeys === 1 ? 'passkey' : 'passkeys'} left out: passkeys are not imported, their logins are. Keep them in the old password manager or make new ones on your phone.`);
+    for (const [text, n] of this.notes) warnings.push(`${n} ${n === 1 ? 'item' : 'items'} ${text}.`);
     if (this.cut) warnings.push(`The file has more than ${MAX_ITEMS} items: only the first ${MAX_ITEMS} were imported, ${this.cut} were not.`);
     return { format, items: this.items, skipped: this.skipped, warnings };
   }
@@ -445,7 +468,7 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
           out.skip(known ? `the Bitwarden type "${type}" is not imported` : 'other Bitwarden types are not imported');
           break;
         }
-        out.add({ title: r.name, urls: splitUrls(r.login_uri), username: r.login_username, password: r.login_password, totp: r.login_totp, notes: r.notes, folder: r.folder || r.collections });
+        out.add({ title: r.name, urls: splitUrls(r.login_uri), username: r.login_username, password: r.login_password, totp: r.login_totp, notes: r.notes, folder: r.folder || r.collections, extra: nameValueLines(r.fields) });
         break;
       }
       case 'dashlane-csv':
@@ -469,17 +492,22 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         if (type === 'folder') break; // a folder's own row, no item
         if (type === 'identity') { out.skip('NordPass identities are not imported'); break; }
         if (type === 'credit_card') {
-          out.add({ kind: 'card', title: r.name, urls: [], notes: r.note, folder: r.folder, card: { name: r.cardholdername, number: r.cardnumber, cvc: r.cvc, expiry: r.expirydate, zip: r.zipcode }, hidden: nordpassHidden(r.custom_fields) });
+          out.add({ kind: 'card', title: r.name, urls: [], notes: r.note, folder: r.folder, card: { name: r.cardholdername, number: r.cardnumber, cvc: r.cvc, expiry: r.expirydate, zip: r.zipcode }, extra: nordpassFields(r.custom_fields) });
           break;
         }
-        out.add({ kind: type === 'note' ? 'note' : 'login', title: r.name, urls: [r.url, ...nordpassUrls(r.additional_urls)], username: r.username || r.email, password: r.password, notes: r.note, folder: r.folder, hidden: nordpassHidden(r.custom_fields) });
+        out.add({ kind: type === 'note' ? 'note' : 'login', title: r.name, urls: [r.url, ...nordpassUrls(r.additional_urls)], username: r.username || r.email, password: r.password, notes: r.note, folder: r.folder, extra: nordpassFields(r.custom_fields) });
         break;
       }
       case 'keeper-csv': {
         // Custom fields come in name, value pairs after the known columns; Keeper keeps TOTP there as an otpauth URI.
         let totp: string | undefined;
-        for (let i = 6; r[`#${i}`] !== undefined; i++) if (/^otpauth:\/\//i.test(r[`#${i}`].trim())) { totp = r[`#${i}`]; break; }
-        out.add({ title: r.title, urls: [r['website address']], username: r.login, password: r.password, notes: r.notes, folder: r.folder || r['shared folder'], totp });
+        const extra: NonNullable<Raw['extra']> = [];
+        for (let i = 7; r[`#${i}`] !== undefined; i += 2) {
+          const value = r[`#${i + 1}`] ?? '';
+          if (!totp && /^otpauth:\/\//i.test(value.trim())) totp = value;
+          else extra.push({ name: r[`#${i}`], value });
+        }
+        out.add({ title: r.title, urls: [r['website address']], username: r.login, password: r.password, notes: r.notes, folder: r.folder || r['shared folder'], totp, extra });
         break;
       }
       case 'roboform-csv':
@@ -489,7 +517,9 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         const cols = genericColumns(rows[0] ?? []);
         if (!cols) throw new Error('This CSV needs a password column and a URL or username column in its first row.');
         const at = (i: number) => (i >= 0 ? r[`#${i}`] : undefined);
-        out.add({ title: at(cols.title), urls: splitUrls(at(cols.url)), username: at(cols.username), password: at(cols.password), notes: at(cols.notes), totp: at(cols.totp), folder: at(cols.folder) });
+        const used = new Set(Object.values(cols));
+        const extra = (rows[0] ?? []).flatMap((name, i) => (used.has(i) ? [] : [{ name, value: at(i) ?? '' }]));
+        out.add({ title: at(cols.title), urls: splitUrls(at(cols.url)), username: at(cols.username), password: at(cols.password), notes: at(cols.notes), totp: at(cols.totp), folder: at(cols.folder), extra });
         break;
       }
       default:
@@ -508,9 +538,14 @@ function nordpassUrls(v: string | undefined): string[] {
   return splitUrls(s);
 }
 
-/** NordPass's custom fields (a JSON list) of type hidden. */
-function nordpassHidden(v: string | undefined): Raw['hidden'] {
-  try { return arr(JSON.parse(v ?? '')).map(obj).filter((f) => f.type === 'hidden').map((f) => ({ name: str(f.label), value: str(f.value) })); } catch { return []; }
+/** NordPass's custom fields (a JSON list), hidden or plain. */
+function nordpassFields(v: string | undefined): Raw['extra'] {
+  try { return arr(JSON.parse(v ?? '')).map(obj).map((f) => ({ name: str(f.label), value: str(f.value) })); } catch { return []; }
+}
+
+/** `name: value` lines (Bitwarden's CSV `fields` column). */
+function nameValueLines(v: string | undefined): Raw['extra'] {
+  return (v ?? '').split('\n').map((l) => /^([^:]*):\s?(.*)$/.exec(l)).filter((m) => m !== null).map((m) => ({ name: m[1], value: m[2] }));
 }
 
 // ---------- JSON formats ----------
@@ -523,13 +558,13 @@ function parseBitwarden(json: unknown, out: Out) {
   for (const x of arr(j.items)) {
     const it = obj(x);
     const folder = folders.get(str(it.folderId)) ?? folders.get(str(arr(it.collectionIds)[0]));
-    // Custom fields of type Hidden (1, Bitwarden's FieldType).
-    const hidden = arr(it.fields).map(obj).filter((f) => f.type === 1).map((f) => ({ name: str(f.name), value: str(f.value) }));
-    const base = { title: str(it.name), notes: str(it.notes), folder, sourceId: str(it.id), hidden };
+    // Custom fields: text, hidden and boolean (0, 1, 2 of Bitwarden's FieldType); a linked one (3) only points at another.
+    const extra = arr(it.fields).map(obj).filter((f) => f.type !== 3).map((f) => ({ name: str(f.name), value: str(f.value) }));
+    const base = { title: str(it.name), notes: str(it.notes), folder, sourceId: str(it.id), extra };
     if (it.deletedDate) { out.skip('in the Bitwarden trash'); continue; }
     if (it.type === 1) {
       const login = obj(it.login);
-      out.passkeys += arr(login.fido2Credentials).length;
+      if (arr(login.fido2Credentials).length) out.lack(NO_PASSKEY);
       out.add({ ...base, urls: arr(login.uris).map((u) => str(obj(u).uri)), username: str(login.username), password: str(login.password), totp: str(login.totp) });
     } else if (it.type === 2) out.add({ ...base, kind: 'note', urls: [] });
     else if (it.type === 3) {
@@ -550,20 +585,22 @@ function parseEnpass(json: unknown, out: Out) {
     const fields = arr(it.fields).map(obj).filter((f) => !(f.deleted === 1 || f.deleted === true) && str(f.value).trim());
     const ofType = (...types: string[]) => fields.find((f) => types.includes(str(f.type)))?.value as string | undefined;
     const byLabel = (re: RegExp) => fields.find((f) => re.test(str(f.label)))?.value as string | undefined;
-    const hidden = (...used: (string | undefined)[]) => fields.filter((f) => (f.sensitive === 1 || f.sensitive === true) && !used.includes(str(f.value))).map((f) => ({ name: str(f.label), value: str(f.value) }));
+    const extra = (...used: (string | undefined)[]) => fields.filter((f) => !used.includes(str(f.value))).map((f) => ({ name: str(f.label), value: str(f.value) }));
+    if (arr(it.attachments).length) out.lack(NO_FILES);
     const base = { title: str(it.title), notes: str(it.note), folder: folders.get(str(arr(it.folders)[0])), sourceId: str(it.uuid) };
     const number = ofType('ccNumber');
     if (str(it.category) === 'creditcard' || number) {
-      out.add({ ...base, kind: 'card', urls: [], card: { name: ofType('ccName'), number, cvc: ofType('ccCvc'), expiry: ofType('ccExpiry'), zip: byLabel(/zip|postal/i) }, hidden: hidden(number, ofType('ccCvc')) });
+      out.add({ ...base, kind: 'card', urls: [], card: { name: ofType('ccName'), number, cvc: ofType('ccCvc'), expiry: ofType('ccExpiry'), zip: byLabel(/zip|postal/i) }, extra: extra(number, ofType('ccCvc'), ofType('ccName'), ofType('ccExpiry'), byLabel(/zip|postal/i)) });
       continue;
     }
+    const urls = fields.filter((f) => f.type === 'url').map((f) => str(f.value));
     out.add({
       ...base,
-      urls: fields.filter((f) => f.type === 'url').map((f) => str(f.value)),
+      urls,
       username: ofType('username') ?? ofType('email'),
       password: ofType('password'),
       totp: ofType('totp'),
-      hidden: hidden(ofType('password'), ofType('totp')),
+      extra: extra(ofType('password'), ofType('totp'), ...urls),
     });
   }
 }
@@ -584,14 +621,14 @@ function parseProtonJson(json: unknown, out: Out) {
       const codes = extra('totp', 'totpUri').filter((c) => c.value.trim());
       // A login without a 2FA code of its own takes the first extra one; the others go to the notes.
       const totp = type === 'login' ? str(content.totpUri) || codes.shift()?.value : undefined;
-      const hidden = [...extra('hidden', 'content'), ...codes];
-      const base = { title: str(meta.name), notes: str(meta.note), folder: str(vault.name), sourceId: str(it.itemId), hidden };
+      const more = [...extra('text', 'content'), ...extra('hidden', 'content'), ...codes];
+      const base = { title: str(meta.name), notes: str(meta.note), folder: str(vault.name), sourceId: str(it.itemId), extra: more };
       if (type === 'login') {
-        out.passkeys += arr(content.passkeys).length;
+        if (arr(content.passkeys).length) out.lack(NO_PASSKEY);
         out.add({ ...base, urls: arr(content.urls).map(str), username: str(content.itemUsername) || str(content.username) || str(content.itemEmail), password: str(content.password), totp });
       } else if (type === 'note') out.add({ ...base, kind: 'note', urls: [] });
       else if (type === 'creditCard') {
-        out.add({ ...base, kind: 'card', urls: [], card: { name: str(content.cardholderName), number: str(content.number), cvc: str(content.verificationNumber), expiry: str(content.expirationDate) }, hidden: [...hidden, { name: 'PIN', value: str(content.pin) }] });
+        out.add({ ...base, kind: 'card', urls: [], card: { name: str(content.cardholderName), number: str(content.number), cvc: str(content.verificationNumber), expiry: str(content.expirationDate) }, extra: [...more, { name: 'PIN', value: str(content.pin) }] });
       } else out.skip('Proton Pass aliases, identities and other kinds are not imported');
     }
   }
@@ -604,6 +641,15 @@ const valueOf = (v: unknown): { key: string; value: unknown } => {
   const o = obj(v);
   const key = Object.keys(o)[0] ?? '';
   return { key, value: o[key] };
+};
+
+/** A 1PUX field's value as text: plain values as they are, an SSH key by its private key, others by their parts. */
+const fieldText = (key: string, v: unknown): string => {
+  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v);
+  const o = obj(v);
+  if (key === 'sshKey') return str(o.privateKey);
+  if (key === 'email') return str(o.email_address);
+  return Object.values(o).map(str).filter(Boolean).join(', ');
 };
 
 function parse1pux(files: Map<string, Buffer>, out: Out) {
@@ -619,6 +665,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
         if (it.state === 'archived') { out.skip('archived in 1Password'); continue; }
         const overview = obj(it.overview);
         const details = obj(it.details);
+        if (it.categoryUuid === '006') { out.skip('1Password documents are files, which are not imported'); continue; }
         const urls = [...arr(overview.urls).map((u) => str(obj(u).url)), str(overview.url)];
         // Login fields: by designation, else the first password field and the first text/email field.
         const loginFields = arr(details.loginFields).map(obj);
@@ -629,12 +676,13 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
         if (!username) username = str(loginFields.find((f) => (f.fieldType === 'T' || f.fieldType === 'E') && /user|mail|login/i.test(str(f.name)))?.value);
         let totp = '';
         const card: NonNullable<Raw['card']> = {};
-        const more: string[] = [];
+        const extra: NonNullable<Raw['extra']> = [];
+        let files = false;
         for (const s of arr(details.sections)) {
           for (const f of arr(obj(s).fields).map(obj)) {
             const { key, value } = valueOf(f.value);
             const id = str(f.id);
-            const hidden = key === 'concealed' || key === 'totp' ? str(value) : key === 'sshKey' ? str(obj(value).privateKey) : '';
+            if (key === 'file') { files = true; continue; }
             if (key === 'totp' && !totp) totp = str(value);
             else if (key === 'creditCardNumber') card.number = str(value);
             else if (key === 'monthYear' && /expir/i.test(id + str(f.title))) card.expiry = str(value);
@@ -644,9 +692,10 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
             else if (/zip|postal/i.test(id) && !card.zip) card.zip = str(value);
             else if (!username && key === 'string' && /^username$/i.test(id + '')) username = str(value);
             else if (!password && key === 'concealed' && /^(password|credential)$/i.test(id)) password = str(value);
-            else if (hidden && hidden !== password) more.push(`${str(f.title) || id}: ${hidden}`);
+            else extra.push({ name: str(f.title) || id, value: fieldText(key, value) });
           }
         }
+        if (files) out.lack(NO_FILES);
         const isCard = it.categoryUuid === '002' || !!card.number;
         out.add({
           kind: isCard ? 'card' : it.categoryUuid === '003' ? 'note' : 'login',
@@ -655,7 +704,8 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
           username,
           password,
           totp,
-          notes: [str(details.notesPlain), ...more].filter(Boolean).join('\n'),
+          notes: str(details.notesPlain),
+          extra,
           card: isCard ? card : undefined,
           folder,
           sourceId: str(it.uuid),
@@ -670,7 +720,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
 /** The strings where KeePassXC and KeePass2Android keep an entry's additional websites (as in keepassxc.ts). */
 const KEEPASS_MORE_URLS = /^(KP2A_URL(_\d+)?|URL_\d+)$/i;
 
-/** The strings of a KeePass entry the import has a place for; a protected string outside them goes into the notes. */
+/** The strings of a KeePass entry the import has a place for; every other string goes into the notes. */
 const KEEPASS_KEYS = new Set(['Title', 'URL', 'UserName', 'Password', 'Notes', 'otp', 'TimeOtp-Secret-Base32', 'TOTP Seed']);
 
 function parseKeepassXml(data: Buffer, out: Out) {
@@ -683,13 +733,14 @@ function parseKeepassXml(data: Buffer, out: Out) {
   const walk = (g: XNode, path: string[]) => {
     for (const e of kids(g, 'Entry')) {
       const s: Record<string, string> = {};
-      const hidden: NonNullable<Raw['hidden']> = [];
+      const extra: NonNullable<Raw['extra']> = [];
       for (const st of kids(e, 'String')) {
         const key = kid(st, 'Key')?.text ?? '';
         const val = kid(st, 'Value');
         s[key] = val?.text ?? '';
-        if (val?.attrs.ProtectInMemory === 'True' && !KEEPASS_KEYS.has(key)) hidden.push({ name: key, value: val.text });
+        if (!KEEPASS_KEYS.has(key) && !KEEPASS_MORE_URLS.test(key)) extra.push({ name: key, value: val?.text ?? '' });
       }
+      if (kids(e, 'Binary').length) out.lack(NO_FILES);
       out.add({
         title: s.Title,
         urls: [s.URL, ...Object.keys(s).filter((k) => KEEPASS_MORE_URLS.test(k)).map((k) => s[k])],
@@ -699,7 +750,7 @@ function parseKeepassXml(data: Buffer, out: Out) {
         totp: s.otp || s['TimeOtp-Secret-Base32'] || s['TOTP Seed'],
         folder: path.join('/'),
         sourceId: kid(e, 'UUID')?.text.trim(),
-        hidden,
+        extra,
       });
     }
     for (const sub of kids(g, 'Group')) {
@@ -724,7 +775,7 @@ function countEntries(g: XNode): number {
 
 const extOf = (fileName: string) => (/\.([a-z0-9]+)$/i.exec(fileName)?.[1] ?? '').toLowerCase();
 
-/** The logins inside a Dashlane CSV export zip ("credentials.csv"; its other files hold no logins). */
+/** The logins inside a Dashlane CSV export zip ("credentials.csv"; its other files are told as left out). */
 function dashlaneCsvIn(files: Map<string, Buffer>): Buffer | undefined {
   for (const [name, body] of files) if (/(^|\/)credentials\.csv$/i.test(name)) return body;
   return undefined;
@@ -799,9 +850,16 @@ export function parseImport(fileName: string, data: Buffer, format?: ImportForma
       break;
     case 'dashlane-csv':
       if (isZip(data)) {
-        const inner = dashlaneCsvIn(readZip(data));
+        const files = readZip(data);
+        const inner = dashlaneCsvIn(files);
         if (!inner) throw new Error('This Dashlane zip has no credentials.csv inside.');
         parseCsvFormat(f, inner, out);
+        // Its other files (secure notes, cards, IDs, …): each row is an item the import does not read.
+        for (const [name, body] of files) {
+          if (body === inner || !/\.csv$/i.test(name)) continue;
+          const rows = parseCsv(text(body)).slice(1).filter((r) => !isBlankRow(r)).length;
+          for (let k = 0; k < rows; k++) out.skip(`Dashlane's ${name.split('/').pop()} is not imported, only credentials.csv`);
+        }
         break;
       }
       parseCsvFormat(f, data, out);

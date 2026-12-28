@@ -107,7 +107,7 @@ test('deleteAfter trashes the export only when the import left nothing out (here
   };
   const kept = await run('withKey', [{ rpId: 'example.com', keyValue: 'fake-key' }]);
   assert.deepEqual([kept.added, kept.trashed, moved], [1, false, 0]);
-  assert.match(kept.warnings.join(), /1 passkey left out/);
+  assert.match(kept.warnings.join(), /1 item came in without its passkey/);
   const gone = await run('plain', []);
   assert.deepEqual([gone.added, gone.trashed, moved, gone.warnings], [1, true, 1, []]);
   mc._test.conns.delete('');
