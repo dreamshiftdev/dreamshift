@@ -649,7 +649,6 @@ function SignInStep({
                 <Button variant="primary" kbd="↵" busy={busy} onClick={() => void start()}>
                   {lp || m.kind === 'browser' ? tr('Sign in') : tr('Open the terminal')}
                 </Button>
-                {m.command && !lp && <span className="tm-note">{tr('Runs: {cmd}', { cmd: m.command })}</span>}
               </div>
             )}
             {m.link && m.kind === 'key' && linkHost(m.link) && (
@@ -660,6 +659,7 @@ function SignInStep({
           </>
         )}
         {note && <Notice tone="neutral" inline>{serverText(note)}</Notice>}
+        {entry.turnedOff && <p className="tm-note wiz-off">{serverText(entry.turnedOff)}</p>}
         {entry.training && (
           <p className="tm-note wiz-training">
             {serverText(entry.training.note)}{' '}

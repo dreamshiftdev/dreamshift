@@ -82,6 +82,9 @@ data class TaskItem(
     override val sideOf: String? = null,
     val createdAt: Double = 0.0,
     val channel: String? = null,
+    /** The GitHub pull requests the chat names ("owner/repo#123", lower case, server Task.prs): the chat list's search
+     *  finds the chat by them (SearchMatch.chatHit). Older servers leave it out of the phone's list. */
+    val prs: List<String>? = null,
     val contextWindow: Int? = null,
     /** Started from the system health notice ("Fix it", POST /api/system/fix). */
     val systemFix: Boolean? = null,
@@ -673,6 +676,8 @@ data class ChatEvent(
     val docs: String? = null,
     /** Whether the provider trains on the person's chats and where they turn it off (server KIND_TRAINING). */
     val training: Training? = null,
+    /** What Dreamshift turns off when it starts it (server KIND_TURNED_OFF, AGENT_TURNED_OFF), one short line. */
+    val turnedOff: String? = null,
     val installed: Boolean? = null,
     /** An agent on this machine or one Dreamshift can install; the tour lists only these. */
     val installable: Boolean? = null,
@@ -1090,6 +1095,8 @@ data class ChatEvent(
         val kind: String = "host",
         val target: String = "",
         val image: String? = null,
+        /** Every name the image runs under, the scanned one first; older servers send only `image`. */
+        val images: List<String>? = null,
         val pkg: String = "",
         val installed: String = "",
         val fixed: List<String> = emptyList(),

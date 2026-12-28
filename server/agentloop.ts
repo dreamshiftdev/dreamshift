@@ -17,7 +17,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
-import { clip } from '../web/imagerefs.ts';
+import { clip, clipDots } from '../shared/text/clip.ts';
 import { endProcess } from './capout.ts';
 import { readSafe } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
@@ -736,7 +736,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       let size = 0;
       for (const l of lines.slice(from - 1, from - 1 + n)) {
         // clip, not slice: a very long line never reaches the model with half an emoji at the cut.
-        const row = `${String(from + shown.length).padStart(6)}\t${l.length > 2000 ? `${clip(l, 2000)}…` : l}`;
+        const row = `${String(from + shown.length).padStart(6)}\t${clipDots(l, 2000)}`;
         size += row.length + 1;
         if (size > READ_MAX) break;
         shown.push(row);
@@ -787,17 +787,28 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       return { text: list.length ? list.map((f) => path.resolve(base, f)).join('\n') + (found.length > 500 ? `\n[${found.length - 500} more]` : '') : 'No files found.' };
     }
     case 'Grep': {
+      const openable = (dir: string) => {
+        try {
+          fs.opendirSync(dir).closeSync();
+          return true;
+        } catch {
+          return false;
+        }
+      };
       const where = a.path ? abs(a.path) : o.cwd;
       hasRg ??= (await runCommand('rg', ['--version'], { cwd: o.cwd, timeoutMs: 5000 })).code === 0;
       const args = hasRg
-        ? ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', '--glob', '!.git', '--glob', '!node_modules', '-e', str(a.pattern), where]
-        : ['-rnE', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
+        ? ['-n', '--no-heading', '--no-messages', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', '--glob', '!.git', '--glob', '!node_modules', '-e', str(a.pattern), where]
+        : ['-rnEs', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
       const r = await runCommand(hasRg ? 'rg' : 'grep', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
       if (r.timedOut || r.code === null) return { text: commandText(r.out, r.dropped, `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`), isError: true };
       if (r.code === 1 && !r.out.trim()) return { text: 'No matches.' };
-      // A folder on the way that cannot be read (a database's data folder) also ends in an exit code, but the rest was searched: its result counts.
-      const unread = r.out.split('\n').filter((l) => /^\S.*: Permission denied(?: \(os error 13\))?$/.test(l) && l.includes(path.join(where, '/')) && !/:\d+:/.test(l));
-      if (r.code && unread.length) return { text: (unread.length === r.out.trim().split('\n').length ? 'No matches.\n' : '') + commandText(r.out, r.dropped) };
+      // A folder on the way that cannot be read (a database's data folder): --no-messages / -s leave out its message, the
+      // exit code is still 2, and the rest was searched. In a readable folder that is the result (every hit starts with the
+      // folder's path, nothing printed is no match); a bad pattern still prints its error, which does not.
+      if (r.code === 2 && openable(where) && (!r.out.trim() || r.out.startsWith(path.join(where, '/')))) {
+        return { text: commandText(r.out, r.dropped) || 'No matches.' };
+      }
       return { text: commandText(r.out, r.dropped) || 'No matches.', isError: r.code > 1 };
     }
   }

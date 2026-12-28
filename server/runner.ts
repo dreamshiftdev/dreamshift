@@ -3,7 +3,7 @@ import { goalRun } from './botgoal.ts';
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
 import { resumeStackFlushes, setStackNames, setStackSender, stackWaitsIn } from './stackflow.ts';
 import { parseDecision, type Decision } from './decision.ts';
-import { SESSION_FILE_CAP, capOutput, endProcess } from './capout.ts';
+import { SESSION_FILE_CAP, capOutput, endProcess, runCapped } from './capout.ts';
 import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, cleanTitle, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { closeOpenBugOffers, notABug, offerReport, reportRepo } from './bugreport.ts';
@@ -47,7 +47,7 @@ import { streamedLine, type Streamed } from './streamed.ts';
 import { afterRun, doneBackToWorkflows, FAIL_PAUSE, gateDecision, gateFailure, gateResult, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
-import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
+import { commandText, isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { movesOn } from '../web/dock.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { isPagedAnswer } from '../web/multiask.ts';
@@ -1960,7 +1960,8 @@ function agentWords(task: Task, agentText: string, by: UserBy, from: string | nu
   const isCommand = !incog && !teammate && by === 'person' && explain === undefined && isAgentCommand(agentText, task.commands);
   const command = isCommand && runsNow;
   if (isCommand && !command) agentText = `[Dreamshift: ${from ? personName(from) : ownerName(task)} sent this slash command while you worked. It runs only as a message of its own between turns, so it did not run; they can send it again when you are done.]\n${agentText}`;
-  if (incog || command) return { text: agentText, command };
+  if (command) return { text: commandText(agentText), command };
+  if (incog) return { text: agentText, command };
   const words = teammate ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Dreamshift.]\n${agentText}` : agentText;
   return { text: words + (explain ?? ''), command };
 }
@@ -2955,10 +2956,11 @@ function firstUnread(run: Run, started: boolean): Pushed[] {
 function takeLeft(run: Run): Pushed[] {
   // Claude Code's first message is in the inbox until it is read, or until a drain moves it whole to the task's queue.
   const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read;
+  // Before the engine started no session has the first message (firstUnread, as in park); a Stop drops its own note.
   const first = run.loopMessage
     ? firstUnread(run, true)
-    : !run.engineAt && run.first
-      ? (run.first.keep ?? [run.first]).filter((p) => !p.note)
+    : !run.engineAt
+      ? firstUnread(run, false).filter((p) => !p.note)
       : unreadFirst
         ? (run.waited ?? [])
         : [];
@@ -4207,10 +4209,8 @@ async function compactCodex(task: Task, run: Run, provider: Provider, instructio
   const child = await codexAppServer(task, provider, 'compact', brokered?.selected ?? selected);
   const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal, brokered?.auth);
   if (run.abort.signal.aborted) return;
-  if (!result) {
-    run.outcome.error = 'Codex could not compact this conversation.';
-    return;
-  }
+  // No result: the turn's end says the compaction failed (settleTurn).
+  if (!result) return;
   const before = current.reportedContext?.provider === provider.id ? current.reportedContext.used : 0;
   const after = result.usage?.used;
   updateTask(task.id, { reportedContext: result.usage ? { provider: provider.id, ...result.usage } : undefined });
@@ -4597,7 +4597,6 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     run.outcome.lastText = r.lastText;
     if (r.stopped === 'aborted' || run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else if (r.stopped === 'max_steps') addEvent(task.id, { kind: 'status', text: `Stopped after ${r.steps} model calls in one turn.` });
-    else if (run.compactOnly && !run.compact) run.outcome.error = `${provider.name} could not compact this conversation.`;
   } catch (e) {
     if (run.abort.signal.aborted) {
       run.outcome.aborted = !run.sendNow;
@@ -5209,10 +5208,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       run.outcome.aborted = !run.sendNow;
       return;
     }
-    if (!summary) {
-      run.outcome.error = `${provider.name} returned no summary while compacting.`;
-      return;
-    }
+    // No summary: the turn's end says the compaction failed (settleTurn).
+    if (!summary) return;
     const after = Math.ceil(summary.length / 4);
     const row = addEvent(task.id, { kind: 'compact', before, after, trigger: 'manual', summary });
     run.compact = { before, after, manual: true, summary, row: row.id };
@@ -6132,29 +6129,10 @@ async function readSessionFile(task: Task, script: string, label: string): Promi
     }
     // Never a sync call here: the code snapshot before a turn and a rewind (gitsnap.ts) run git over the whole checkout,
     // seconds in a big one, and the service would stand still meanwhile (no other task streams, the app gets no answer).
-    return await new Promise<string>((resolve) => {
-      // A process group of its own, so a timeout ends the git it started too, not only bash (as `runGate` in schedgate.ts).
-      const child = spawn('bash', ['-c', script], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
-      const out = capOutput(child, [child.stdout], SESSION_FILE_CAP);
-      // Too long gives nothing, also when a command the script started still holds its output open.
-      const timer = setTimeout(() => {
-        try {
-          process.kill(-child.pid!, 'SIGKILL');
-        } catch {
-          child.kill('SIGKILL');
-        }
-        resolve('');
-      }, 15_000);
-      child.once('error', () => {
-        clearTimeout(timer);
-        resolve('');
-      });
-      // On 'close' all its output is in. A run that failed or printed past the cap gives nothing.
-      child.once('close', (code) => {
-        clearTimeout(timer);
-        resolve(code === 0 && !out.over ? out.text : '');
-      });
-    });
+    // runCapped ends the whole process group on timeout, so the git the script started goes too. A run that failed,
+    // timed out or printed past the cap gives nothing.
+    const run = await runCapped('bash', ['-c', script], { timeoutMs: 15_000, cap: SESSION_FILE_CAP });
+    return run.code === 0 && !run.over && !run.timedOut ? run.out : '';
   } catch {
     return '';
   }
@@ -6290,6 +6268,11 @@ async function settleTurn(taskId: string, run: Run) {
   if (note) {
     const ms = resetsIn(note);
     outcome.limit = { text: note.replace(/^⚠\s*/, '').slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+  }
+  // A turn that was only the person's /compact and wrote no compaction (Claude Code's "not enough messages", an empty
+  // summary, an engine that ignored it): one error for every engine, so it never ends as if it had worked.
+  if (run.compactOnly && !run.compact && !outcome.error && !outcome.aborted && !outcome.limit && !sentNow) {
+    outcome.error = `${getProvider(task.provider).name} could not compact this conversation.`;
   }
   // Messages that came after the session closed (or that it never read) start the next turn. Not after an error:
   // a session that fails before it reads anything (Claude Code missing, the run-as wrapper refusing) would start
