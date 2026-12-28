@@ -2146,12 +2146,13 @@
      {
       "id": "c1",
       "question": "Merge PR 1?",
-      "state": "open",
       "options": [
        {
         "label": "Merge"
        }
-      ]
+      ],
+      "rev": 1,
+      "state": "open"
      }
     ],
     "item": {
@@ -2173,12 +2174,13 @@
      {
       "id": "c1",
       "question": "Merge PR 1?",
-      "state": "open",
       "options": [
        {
         "label": "Merge"
        }
-      ]
+      ],
+      "rev": 1,
+      "state": "open"
      }
     ],
     "item": {
@@ -2200,12 +2202,13 @@
      {
       "id": "c1",
       "question": "Merge PR 1?",
-      "state": "open",
       "options": [
        {
         "label": "Merge"
        }
-      ]
+      ],
+      "rev": 1,
+      "state": "open"
      }
     ],
     "title": "PR round"
