@@ -11,6 +11,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
+import { clip } from "../shared/text/clip.ts";
 import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cleanGrouping, cleanTodoFilter, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
@@ -173,7 +174,7 @@ export const YourTodos = memo(function YourTodos({ tasks, all, onOpen, onTick, o
   const flip = (r: Row, done: boolean) => {
     setFlipped((m) => new Map(m).set(r.key, done));
     const own = r.own;
-    const call = undoable(tr(done ? "Ticked “{text}”" : "Unticked “{text}”", { text: own.text.slice(0, 40) }), () => api.editTodo(own.id, { done }), () => api.editTodo(own.id, { done: !done }).then(reload));
+    const call = undoable(tr(done ? "Ticked “{text}”" : "Unticked “{text}”", { text: clip(own.text, 40) }), () => api.editTodo(own.id, { done }), () => api.editTodo(own.id, { done: !done }).then(reload));
     Promise.resolve(call)
       .then(() => load())
       .catch((e: Error) => {
@@ -474,8 +475,8 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
       const own = row?.own;
       if (own) {
         const back: TodoFields = { text: own.text, notes: own.notes ?? "", group: own.group ?? null, due: own.due ?? null, remind: own.remind ?? [] };
-        await undoable(tr("Changed “{text}”", { text: own.text.slice(0, 40) }), () => api.editTodo(own.id, { ...fields, notes }), () => api.editTodo(own.id, back).then(reload));
-      } else await undoable(tr("Added “{text}”", { text: text.trim().slice(0, 40) }), () => api.addTodo({ ...fields, text: text.trim(), notes }), (t) => api.deleteTodo(t.id).then(reload));
+        await undoable(tr("Changed “{text}”", { text: clip(own.text, 40) }), () => api.editTodo(own.id, { ...fields, notes }), () => api.editTodo(own.id, back).then(reload));
+      } else await undoable(tr("Added “{text}”", { text: clip(text.trim(), 40) }), () => api.addTodo({ ...fields, text: text.trim(), notes }), (t) => api.deleteTodo(t.id).then(reload));
       onSaved();
     } catch (e) {
       onError((e as Error).message);
@@ -486,7 +487,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
     if (!row?.own) return;
     try {
       const own = row.own;
-      await undoable(tr("Deleted “{text}”", { text: own.text.slice(0, 40) }), () => api.deleteTodo(own.id), () => api.restoreIssue(own).then(reload));
+      await undoable(tr("Deleted “{text}”", { text: clip(own.text, 40) }), () => api.deleteTodo(own.id), () => api.restoreIssue(own).then(reload));
       onSaved();
     } catch (e) {
       onError((e as Error).message);

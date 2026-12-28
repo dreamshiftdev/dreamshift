@@ -22,7 +22,7 @@ import { Omnibox } from './Omnibox.tsx';
 import { PageDialogBox } from './PageDialog.tsx';
 import type { PageDialog } from './pagedialog.ts';
 import type { HistEntry } from './omnibox.ts';
-import { clipEnd } from "../shared/text/clip.ts";
+import { clip, clipEnd } from "../shared/text/clip.ts";
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -1414,8 +1414,8 @@ export function notesMessage(list: { info: PickInfo; note: string }[], files: st
       `${i + 1}. ${n.note.trim() || '(no note)'}`,
       urls.length > 1 ? `   Page: ${n.info.url}` : '',
       `   Element: \`${n.info.selector}\` (${n.info.name}, ${Math.round(r.w)}×${Math.round(r.h)} at ${Math.round(r.x)},${Math.round(r.y)} in a ${n.info.viewport.w}×${n.info.viewport.h} view)`,
-      n.info.text ? `   Text: "${n.info.text.slice(0, 200)}"` : '',
-      `   HTML: \`${n.info.html.replace(/\s+/g, ' ').slice(0, 400)}\``,
+      n.info.text ? `   Text: "${clip(n.info.text, 200)}"` : '',
+      `   HTML: \`${clip(n.info.html.replace(/\s+/g, ' '), 400)}\``,
     ]
       .filter(Boolean)
       .join('\n');
@@ -1440,7 +1440,7 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
         {picked.shot && <img src={`data:image/png;base64,${picked.shot}`} alt="" />}
         <div>
           <code>{picked.info.name}</code>
-          {picked.info.text && <span>{picked.info.text.slice(0, 80)}</span>}
+          {picked.info.text && <span>{clip(picked.info.text, 80)}</span>}
         </div>
       </div>
       <Textarea

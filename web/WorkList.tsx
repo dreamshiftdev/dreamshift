@@ -9,6 +9,7 @@ import { I } from './icons.tsx';
 import { ago } from './md.tsx';
 import { cronText, nextRunText } from './Panel.tsx';
 import { jobLabel } from '../shared/items/originsummary.ts';
+import { clip } from '../shared/text/clip.ts';
 import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { getLang, langLocale, t, useT } from './i18n.ts';
@@ -45,7 +46,7 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
   const facts = [w.from && tr('from {who}', { who: w.from }), w.status === 'done' && w.doneAt ? tr('done {when}', { when: since(w.doneAt) }) : since(w.createdAt)].filter(Boolean).join(' · ');
   return (
     <Card className={`work-item ${w.status}`} data-testid="work-item">
-      <IconButton size="sm" className={`work-dot ${w.status}`} label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
+      <IconButton size="sm" className={`work-dot ${w.status}`} label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: clip(w.title, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
         <StatusMark state={w.status === 'done' ? 'done' : w.status === 'doing' ? 'progress' : 'todo'} />
       </IconButton>
       <div className="work-body">
@@ -158,7 +159,7 @@ function AddItem({ task, status, focus }: { task: Task; status: WorkStatus; focu
         const title = text.trim();
         if (!title) return;
         setText('');
-        void undoable(tr('Added “{title}” to the work list', { title: title.slice(0, 40) }), () => api.setWork(task.id, { title, status }), (r) => r.item && api.setWork(task.id, { id: r.item.id, remove: true })).catch((e: Error) => flash(e.message));
+        void undoable(tr('Added “{title}” to the work list', { title: clip(title, 40) }), () => api.setWork(task.id, { title, status }), (r) => r.item && api.setWork(task.id, { id: r.item.id, remove: true })).catch((e: Error) => flash(e.message));
       }}
     >
       <I.plus />
@@ -217,7 +218,7 @@ export function WorkPanel({ task }: { task: Task }) {
   const removedStep = useRef<UndoStep | null>(null);
   const remove = (w: WorkItem) => {
     setRemoved(w);
-    removedStep.current = record(tr('Removed “{title}” from the work list', { title: w.title.slice(0, 40) }), () => readd(w));
+    removedStep.current = record(tr('Removed “{title}” from the work list', { title: clip(w.title, 40) }), () => readd(w));
     void quiet(() => set(task, { id: w.id, remove: true }));
   };
   const undo = (w: WorkItem) => {
