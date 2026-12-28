@@ -57,7 +57,7 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
-import { type Draft, type PendingStart, interruptedStart, notStarted, startDraft, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
+import { type Draft, type PendingStart, interruptedStart, notStarted, startDraft, readWaiting, rescueStart, saveWaiting, undoPlace } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { draftKey, joinSaid, swapLive, type Dictated } from "./voicetext.ts";
@@ -2127,7 +2127,7 @@ export function App() {
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      const place = t.incognito ? undefined : t.place ?? 'mac';
+      const place = undoPlace(t.place ?? 'mac', t.incognito);
       starting.current.set(t.id, { project, folder, place, files, repeat });
       const reopen = () => {
         setSelected((s) => (s === t.id ? null : s));

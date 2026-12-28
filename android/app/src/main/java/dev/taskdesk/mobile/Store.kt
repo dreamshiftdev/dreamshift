@@ -2926,7 +2926,8 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // Undo (the web's Z): the chat goes, its text and files come back into New chat.
                 newChatMade(tr("Started the new chat {title}", "title" to UndoText.quote(made.title.ifBlank { text })), id) {
                     if (text.isEmpty() && files.isEmpty()) return@newChatMade
-                    waitingDrafts.value = listOf(Shared(prompt, files, null, project)) + waitingDrafts.value
+                    // With the place it started on, like the web's Undo (NewTaskRules.undoPlace); the folder goes, as there.
+                    waitingDrafts.value = listOf(Shared(prompt, files, null, project, place = NewTaskRules.undoPlace(place, incognito))) + waitingDrafts.value
                     newChatAgain.trySend(Unit)
                 }
                 refreshNow()
@@ -2938,7 +2939,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (openTask.value == id) open(null)
                 if (files.isEmpty()) keptIds[text] = id
                 val why = tr("The chat did not start: {error}", "error" to (e.message ?: tr("no answer.")))
-                waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project, cwd.takeIf { !incognito }, place.takeIf { !incognito })
+                waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project, cwd.takeIf { !incognito }, NewTaskRules.undoPlace(place, incognito))
                 notStarted.value = NotStarted(why)
             }
         }

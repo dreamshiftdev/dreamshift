@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { draftPlace, interruptedStart, notStarted, startDraft, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError } from './newdraft.ts';
+import { draftPlace, undoPlace, interruptedStart, notStarted, startDraft, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError } from './newdraft.ts';
 import { onViewOnly, setViewOnly, VIEW_ONLY } from './api.ts';
 
 test('a failed start waits across a reopen and further edits to another draft', () => {
@@ -140,5 +140,11 @@ test('where a New chat runs: every case of web/draftplace.cases.json (the phones
   for (const c of (file as unknown as { back: { name: string; picked: string | null; last: string; opened: string; later: string; want: string }[] }).back) {
     assert.equal(draftPlace(c.picked, c.last, file.places), c.opened, c.name);
     assert.equal(draftPlace(c.picked, c.later, file.places), c.want, c.name);
+  }
+  // Undo gives the draft back with the place it started on (App.tsx startTask, through startDraft).
+  for (const c of (file as unknown as { undo: { name: string; started: string | null; incognito: boolean; want: string | null; later: string; opens: string }[] }).undo) {
+    const back = startDraft('Run tests', { place: undoPlace(c.started, c.incognito) });
+    assert.equal(back.place ?? null, c.want, c.name);
+    assert.equal(draftPlace(back.place, c.later, file.places), c.opens, c.name);
   }
 });

@@ -35,6 +35,13 @@ export function startDraft(text: string, { project, place, repeat }: PendingStar
   return { text, project: project ?? null, folder, ...(place ? { place } : {}), ...(files?.length ? { files } : {}), ...(repeat ? { repeat } : {}), ...(error ? { error } : {}), ...(id ? { id } : {}) };
 }
 
+/** The place a start keeps when it comes back under New task (Undo, a failed start): the one it started on, incognito
+ *  none. The reopened draft holds it as its own pick (draftPlace). One rule on every app: web/draftplace.cases.json
+ *  `undo` (iPhone DraftPlace.undo, Android NewTaskRules.undoPlace). */
+export function undoPlace(place: string | null | undefined, incognito: boolean | undefined): string | undefined {
+  return incognito || !place ? undefined : place;
+}
+
 /** A start still on its way when the page goes: its uploaded files so far, under its id. */
 export function interruptedStart(id: string, text: string, start: PendingStart): Draft {
   return startDraft(text, start, { id, folder: start.folder, files: start.files?.uploaded() });

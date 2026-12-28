@@ -9,6 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -121,6 +122,15 @@ class BotsTodosTest {
             fun s(k: String) = b[k]?.jsonPrimitive?.contentOrNull
             assertEquals(s("name"), s("opened"), NewTaskRules.place(s("picked"), s("last"), all))
             assertEquals(s("name"), s("want"), NewTaskRules.place(s("picked"), s("later"), all))
+        }
+        // Undo gives the draft back with the place it started on (Store.newTask): it opens there again.
+        val undo = file["undo"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(undo.isNotEmpty())
+        for (u in undo) {
+            fun s(k: String) = u[k]?.jsonPrimitive?.contentOrNull
+            val kept = NewTaskRules.undoPlace(s("started"), u["incognito"]!!.jsonPrimitive.boolean)
+            assertEquals(s("name"), s("want"), kept)
+            assertEquals(s("name"), s("opens"), NewTaskRules.place(kept, s("later"), all))
         }
     }
 

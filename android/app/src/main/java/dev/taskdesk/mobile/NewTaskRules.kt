@@ -33,6 +33,11 @@ object NewTaskRules {
         return (places.firstOrNull { it.second } ?: places.first()).first
     }
 
+    /** The place a start keeps when it comes back under New chat (Undo, a failed start): the one it started on,
+     *  incognito none. The reopened draft holds it as its own pick. web/draftplace.cases.json `undo` (web undoPlace,
+     *  iPhone DraftPlace.undo). */
+    fun undoPlace(place: String?, incognito: Boolean): String? = place?.takeIf { !incognito && it.isNotBlank() }
+
     private val IMAGE_REF = Regex("""\[image[ \u00A0]#\d+]""", RegexOption.IGNORE_CASE)
     private val SPACES = Regex("""[ \t]+""")
 

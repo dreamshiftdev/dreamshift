@@ -1461,6 +1461,8 @@ struct TaskListView: View {
                 }
             }
         }
+        // `-demoWaitingDraft <text>`: a draft waits for New chat (as Undo or a failed start leaves one; NewChatDraftUITests).
+        if let w = d.string(forKey: "demoWaitingDraft") { store.waitingDrafts = [WaitingDraft(text: w, id: "0000d1af", projectId: nil)] }
         if d.bool(forKey: "demoNew") { showNew = true }
         // `-demoProject <id>` (with `-demoProjects 1` on the in-app demo): that project's page once the projects are in.
         if let pid = d.string(forKey: "demoProject") {

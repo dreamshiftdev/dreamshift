@@ -51,4 +51,8 @@ enum DraftPlace {
         if let want = picked ?? last, places.contains(where: { $0.id == want }) { return want }
         return places.first { $0.isDefault }?.id ?? places[0].id
     }
+
+    /// The place a start keeps when it comes back under New chat (Undo, a failed start): the one it started on,
+    /// incognito none. The reopened draft holds it as its own pick. web/draftplace.cases.json `undo` (web undoPlace).
+    static func undo(_ place: String, incognito: Bool) -> String? { incognito || place.isEmpty ? nil : place }
 }

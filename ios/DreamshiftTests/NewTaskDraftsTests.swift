@@ -56,7 +56,8 @@ final class NewTaskDraftsTests: XCTestCase {
             }
         }
         struct B: Decodable { var name: String; var picked: String?; var last: String; var opened: String; var later: String; var want: String }
-        struct F: Decodable { var places: [P]; var cases: [C]; var back: [B] }
+        struct U: Decodable { var name: String; var started: String?; var incognito: Bool; var want: String?; var later: String; var opens: String }
+        struct F: Decodable { var places: [P]; var cases: [C]; var back: [B]; var undo: [U] }
         let url = try XCTUnwrap(Bundle(for: NewTaskDraftsTests.self).url(forResource: "draftplace.cases", withExtension: "json"))
         let f = try JSONDecoder().decode(F.self, from: Data(contentsOf: url))
         XCTAssertGreaterThan(f.cases.count, 5)
@@ -70,6 +71,13 @@ final class NewTaskDraftsTests: XCTestCase {
         for b in f.back {
             XCTAssertEqual(DraftPlace.pick(b.picked, last: b.last, places: all), b.opened, b.name)
             XCTAssertEqual(DraftPlace.pick(b.picked, last: b.later, places: all), b.want, b.name)
+        }
+        // Undo gives the draft back with the place it started on (NewTaskView's create): it opens there again.
+        XCTAssertFalse(f.undo.isEmpty)
+        for u in f.undo {
+            let kept = DraftPlace.undo(u.started ?? "", incognito: u.incognito)
+            XCTAssertEqual(kept, u.want, u.name)
+            XCTAssertEqual(DraftPlace.pick(kept, last: u.later, places: all), u.opens, u.name)
         }
     }
 }
