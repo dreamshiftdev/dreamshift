@@ -13,7 +13,7 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { getTask } from './store.ts';
 import type { Task } from './store.ts';
 import { kitText } from './kit.ts';
-import { clipDots } from '../shared/text/clip.ts';
+import { clip, clipDots } from '../shared/text/clip.ts';
 import { checkHelperHeaders } from './mcpproxy.ts';
 import { gatewayOwned } from './gatewayroute.ts';
 // Sealed connectors link their requests to a key request on the person's devices (its hooks register on import).
@@ -21,7 +21,9 @@ import './connseal.ts';
 import { type Account, type Cred, type Grant, type Mode, accessOf, getGrant, accountLabel, accountOfConnector, allAccountsOf, activeGrant, endForTask, logCall, onGrantChange, pendingGrant, request, revokeGrant, takeRestarted, waitFor } from './vault.ts';
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
-type Tool = { name: string; annotations?: { readOnlyHint?: boolean }; inputSchema?: { properties?: Record<string, unknown> } };
+type Tool = { name: string; annotations?: { readOnlyHint?: boolean }; inputSchema?: Schema };
+/** A tool's inputSchema, as far as the call's line reads it: the fields it declares, level by level. */
+type Schema = { properties?: Record<string, Schema> };
 
 /** Below the MCP client's own call timeout (about 60 s): past it the agent gets the waiting message, not a timeout. */
 const WAIT_MS = 45_000;
@@ -226,27 +228,29 @@ export function toolMode(account: Pick<Account, 'provider'>, tool: string, readO
   return account.provider === 'google' && GOOGLE_WRITE_SCOPED.test(tool) ? 'write' : 'read';
 }
 
-/** Fields that say where a call goes (tier 0), which files it takes (1) or what it destroys (2): they are never left
- *  out of the line and come first, wherever the call has them. Matched on the end of the field's name in snake_case
- *  (camelCase and kebab-case are turned into it first), so only its last word counts: `file_format` or `path_style`
- *  is not one, `sendTo` and `toAddress` are. */
+/** Fields that say where a call goes (tier 0), which files it takes (1) or what it destroys (2). Matched on the end of
+ *  the field's name in snake_case (camelCase and kebab-case are turned into it first), so only its last word counts:
+ *  `file_format` or `path_style` is not one, `sendTo` and `toAddress` are. */
 const KEY_TIERS = [
   /(^|_)(to|cc|bcc|recipients?|recipient_list|address(es)?|emails?|phones?|phone_numbers?|chat_ids?|share_with|reply_all|forward\w*|dest|destinations?|targets?|channels?|folders?|paths?|owner|repo|repository|(destination|dest|target|folder|parent|channel|chat|recipient)_ids?|(webhook|endpoint|callback)(_url|_uri)?)$/,
   /(^|_)(attachments?|files?|file_ids?|filenames?|file_names?)$/,
   /(^|_)(delete|force|recursive|permanent(ly)?|overwrite|purge|skip_trash)$/,
 ];
 const snake = (k: string) => k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[\s.-]+/g, '_').toLowerCase();
-/** The key tier of a field (its last path segment), or -1. */
-const tierOf = (name: string) => KEY_TIERS.findIndex((re) => re.test(snake(name.split('.').at(-1) ?? '')));
+const tierOf = (name: string) => KEY_TIERS.findIndex((re) => re.test(snake(name)));
 /** The whole line at most: what the request keeps (vault.ts `request`) holds all of it. */
 const LINE_MAX = 300;
-/** Control, bidi and zero-width characters: they could hide or reorder what the person reads. */
-const plain = (s: string) => s.replace(/[\p{Cc}\p{Cf}]/gu, '');
-/** A field's name, cut; in quotes when it holds anything but letters, digits, `_`, `.` and `-`, with a control, bidi or
- *  zero-width character written out (`\u202e`): a name that only looks like `to` does not read as `to`. */
+/** Key fields and other fields looked at with their values, each; more are counted. */
+const MAX_FIELDS = 200;
+/** Characters that could hide or reorder what the person reads: control, format (bidi, zero-width), line and
+ *  paragraph separators. */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const plain = (s: string) => s.replace(HIDDEN, '');
+/** A field's name, cut; in quotes when it holds anything but letters, digits, `_`, `.` and `-`, with a hidden
+ *  character written out (`\u202e`): a name that only looks like `to` does not read as `to`. */
 const showName = (k: string) => {
   if (/^[A-Za-z0-9_.-]+$/.test(k)) return clipDots(k, 32);
-  return JSON.stringify(clipDots(k.replace(/[\p{Cc}\p{Cf}]/gu, (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, '0')}`), 32)).replace(/\\\\u/g, '\\u');
+  return JSON.stringify(clipDots(k.replace(HIDDEN, (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, '0')}`), 32)).replace(/\\\\u/g, '\\u');
 };
 /** A string value, cut and in quotes: a comma inside it cannot pass for the line's own separator. */
 const showString = (s: string, max: number) => JSON.stringify(clipDots(plain(s), max));
@@ -258,6 +262,18 @@ function showAddress(s: string, max: number): string {
   if (t.length <= max || !domain || domain.length > max - 4) return showString(t, max);
   return JSON.stringify(`${clipDots(t.slice(0, at), max - domain.length)}${domain}`);
 }
+/** JSON of a value, cut, built from at most four items per level and three levels ("…" past them): a big or deep
+ *  value costs no more than a small one. */
+function brief(v: unknown, depth = 0): string {
+  if (typeof v === 'string') return JSON.stringify(v.length > 200 ? clip(v, 200) : v);
+  if (!v || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
+  if (depth >= 3) return '…';
+  const more = (n: number) => (n > 4 ? ',…' : '');
+  if (Array.isArray(v)) return `[${v.slice(0, 4).map((x) => brief(x, depth + 1)).join(',')}${more(v.length)}]`;
+  const keys = Object.keys(v);
+  return `{${keys.slice(0, 4).map((k) => `${JSON.stringify(k)}:${brief((v as Record<string, unknown>)[k], depth + 1)}`).join(',')}${more(keys.length)}}`;
+}
+const showJson = (v: unknown, max: number) => clipDots(plain(brief(v)), max);
 /** What an item of a key field's list names: the address, e-mail, path or name of an object, else its JSON. */
 function itemText(x: unknown): string {
   if (typeof x === 'string') return x;
@@ -267,69 +283,124 @@ function itemText(x: unknown): string {
     const pick = [ea?.address, o.address, o.email, o.path, o.name, o.filename].find((v) => typeof v === 'string');
     if (typeof pick === 'string') return pick;
   }
-  return JSON.stringify(x) ?? '';
+  return showJson(x, 80);
 }
-/** A key field's value with each value at most `max` long: its values, not a count ("+2" for those that do not fit). A
+/** A key field's value, each value at most `max` long: its values, not a count ("+2" for those that do not fit). A
  *  recipient string with commas counts as its addresses. */
 function showKey(v: unknown, max: number, tier: number): string {
-  const list = Array.isArray(v) ? v : tier === 0 && typeof v === 'string' && v.includes(',') ? v.split(',').map((s) => s.trim()).filter(Boolean) : null;
+  const list = Array.isArray(v) ? v : tier === 0 && typeof v === 'string' && v.includes(',') ? v.split(',').filter((s) => s.trim()).map((s) => s.trim()) : null;
   const one = (x: string) => (tier === 0 ? showAddress(x, max) : showString(x, max));
-  if (!list) return typeof v === 'string' ? one(v) : clipDots(plain(JSON.stringify(v) ?? ''), max);
+  if (!list) return typeof v === 'string' ? one(v) : showJson(v, max);
   const shown = list.slice(0, 3).map((x) => one(itemText(x)));
   return `[${shown.join(', ')}${list.length > 3 ? `, +${list.length - 3}` : ''}]`;
 }
-const showOther = (v: unknown) => (Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? showString(v, 40) : clipDots(plain(JSON.stringify(v) ?? ''), 40));
+const showOther = (v: unknown) => (Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? showString(v, 40) : showJson(v, 40));
 
-type Field = { name: string; value: unknown; tier: number };
-/** A call's fields as leaves: objects are walked up to three levels deep (`body.Message.toRecipients`), so a field
- *  that matters is found where a connector nests it. */
-function leaves(args: Record<string, unknown>, prefix = '', depth = 0): Field[] {
-  return Object.entries(args).flatMap(([k, v]) => {
-    const name = prefix ? `${prefix}.${k}` : k;
-    if (v && typeof v === 'object' && !Array.isArray(v) && depth < 2 && Object.keys(v).length) return leaves(v as Record<string, unknown>, name, depth + 1);
-    return [{ name, value: v, tier: tierOf(k) }];
-  });
+type Field = { path: string; value: unknown; tier: number; declared: boolean };
+/** A call's fields as leaves, in one pass over the call: objects are walked three levels deep
+ *  (`body.Message.toRecipients`); a deeper object or a list of objects is one field, a key field when a key name is
+ *  anywhere inside it. `declared`: the tool's inputSchema has the path, where it names fields at that level. */
+function leaves(args: Record<string, unknown>, schema: Schema | undefined): Field[] {
+  const out: Field[] = [];
+  type Node = { value: unknown; path: string; key: string; depth: number; schema: Schema | undefined; declared: boolean; owner?: Field };
+  const stack: Node[] = Object.entries(args).reverse().map(([k, v]) => ({ value: v, path: k, key: k, depth: 0, schema, declared: true }));
+  while (stack.length) {
+    const n = stack.pop()!;
+    const props = n.owner ? undefined : n.schema?.properties;
+    const declared = n.owner ? true : n.declared && (!props || Object.hasOwn(props, n.key));
+    const below = props && Object.hasOwn(props, n.key) ? props[n.key] : undefined;
+    const obj = n.value && typeof n.value === 'object' ? (n.value as Record<string, unknown>) : null;
+    let owner = n.owner;
+    if (owner) {
+      const t = Array.isArray(n.value) ? -1 : tierOf(n.key);
+      if (t >= 0 && (owner.tier < 0 || t < owner.tier)) owner.tier = t;
+    } else if (!(obj && !Array.isArray(obj) && n.depth < 2 && Object.keys(obj).length)) {
+      owner = { path: n.path, value: n.value, tier: tierOf(n.key), declared };
+      out.push(owner);
+    }
+    if (!obj) continue;
+    const kids = Array.isArray(obj) ? obj.map((v, i) => [String(i), v] as const) : Object.entries(obj);
+    for (let i = kids.length - 1; i >= 0; i--) {
+      const [k, v] = kids[i];
+      // Items of a list carry no name of their own: only names inside them count.
+      if (owner && Array.isArray(obj) && !(v && typeof v === 'object')) continue;
+      stack.push({ value: v, path: owner ? '' : `${n.path}.${k}`, key: Array.isArray(obj) ? '' : k, depth: n.depth + 1, schema: below, declared, owner });
+    }
+  }
+  return out;
+}
+
+/** How many of `lengths` fit into `room`, joined by ", " (a running sum, no line built). */
+function fitting(lengths: number[], room: number): number {
+  let used = 0;
+  for (let i = 0; i < lengths.length; i++) {
+    used += lengths[i] + (i ? 2 : 0);
+    if (used > room) return i;
+  }
+  return lengths.length;
 }
 
 /** A short, readable line of a tool call for the person's phone: its name and its fields. Fields that say where it
- *  goes, which files it takes or what it deletes come first and are never left out: when they do not fit, their
- *  values get shorter, then only their names show ("also: bcc, path"). Other fields that do not fit are counted
- *  ("+2 more"); fields the tool's list does not declare (`declared`, its inputSchema) are counted apart. The line
- *  stays within what the request keeps. */
-export function callSummary(tool: string, args: unknown, declared?: string[]): string {
-  const top = Object.entries((args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Record<string, unknown>).filter(([k]) => !/^user_google_email$|^account$/.test(k));
-  const known = declared?.length ? new Set(declared) : null;
-  const undeclared = known ? top.filter(([k]) => !known.has(k)).length : 0;
-  const all = leaves(Object.fromEntries(known ? top.filter(([k]) => known.has(k)) : top));
-  // By tier, then names of fewer words first: a plain `bcc` before any number of `r1_to`, `r2_to` put ahead of it.
-  const words = (f: Field) => snake(f.name.split('.').at(-1) ?? '').split('_').length;
-  const keys = all.filter((f) => f.tier >= 0).sort((a, b) => a.tier - b.tier || words(a) - words(b));
-  const others = all.filter((f) => f.tier < 0);
-  const head = clipDots(plain(tool), 64);
-  const extra = (more: number) => [...(more ? [`+${more} more`] : []), ...(undeclared ? [`+${undeclared} field${undeclared === 1 ? '' : 's'} the tool does not declare`] : [])];
-  const line = (parts: string[]) => (parts.length ? `${head} (${parts.join(', ')})` : head);
-  const fits = (parts: string[]) => line(parts).length <= LINE_MAX;
-  for (const max of [40, 28, 16]) {
-    const shown = keys.map((f) => `${showName(f.name)}: ${showKey(f.value, max, f.tier)}`);
-    if (!fits([...shown, ...extra(others.length)])) continue;
-    let n = 0;
-    while (n < others.length && fits([...shown, ...others.slice(0, n + 1).map((f) => `${showName(f.name)}: ${showOther(f.value)}`), ...extra(others.length - n - 1)])) n++;
-    return line([...shown, ...others.slice(0, n).map((f) => `${showName(f.name)}: ${showOther(f.value)}`), ...extra(others.length - n)]);
+ *  goes, which files it takes or what it deletes come first, those of the same name and value once with a count
+ *  (`to ×40`); when they do not fit with their values, their values get shorter, then the rest show by name only
+ *  (`also: bcc, path`), and those that do not fit even so are counted. Key fields the tool's inputSchema does not
+ *  declare are named apart (`undeclared: …`); other fields that do not fit are counted (`+2 more`), undeclared ones
+ *  apart. `unlisted`: the tool is not in the connector's saved list. The line stays within what the request keeps. */
+export function callSummary(tool: string, args: unknown, opts: { schema?: Schema; unlisted?: boolean } = {}): string {
+  const top = Object.fromEntries(Object.entries((args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Record<string, unknown>).filter(([k]) => !/^user_google_email$|^account$/.test(k)));
+  const all = leaves(top, opts.schema?.properties ? opts.schema : undefined);
+  // Key fields of the same last name and value once, with how often; by tier, then names of fewer words first (a plain
+  // `bcc` before any number of `r1_to`, `r2_to` put ahead of it).
+  const groups = new Map<string, Field & { count: number }>();
+  for (const f of all) {
+    if (f.tier < 0) continue;
+    const id = `${f.tier}\u0000${f.declared}\u0000${f.path.split('.').at(-1)}\u0000${showJson(f.value, 200)}`;
+    const g = groups.get(id);
+    if (g) g.count++;
+    else groups.set(id, { ...f, count: 1 });
   }
-  // Too many to show with values: the first ones with short values, the rest by name, the others only counted.
-  const rest = extra(others.length);
-  let withValue = keys.length;
-  const names = (n: number) => keys.slice(n).map((f) => showName(f.name));
-  const build = (n: number, nameCount: number) => {
-    const left = keys.length - n - nameCount;
-    const also = names(n).slice(0, nameCount);
-    return [...keys.slice(0, n).map((f) => `${showName(f.name)}: ${showKey(f.value, 16, f.tier)}`), ...(also.length || left ? [`also: ${[...also, ...(left ? [`+${left} more such fields`] : [])].join(', ')}`] : []), ...rest];
-  };
-  while (withValue > 0 && !fits(build(withValue, keys.length - withValue))) withValue--;
-  if (fits(build(withValue, keys.length - withValue))) return line(build(withValue, keys.length - withValue));
-  let nameCount = keys.length;
-  while (nameCount > 0 && !fits(build(0, nameCount))) nameCount--;
-  return line(build(0, nameCount));
+  const words = (f: Field) => snake(f.path.split('.').at(-1) ?? '').split('_').length;
+  const keyed = [...groups.values()].sort((a, b) => a.tier - b.tier || words(a) - words(b));
+  const keys = keyed.filter((f) => f.declared).slice(0, MAX_FIELDS);
+  const undeclaredKeys = keyed.filter((f) => !f.declared);
+  const others = all.filter((f) => f.tier < 0 && f.declared);
+  const undeclaredOthers = all.filter((f) => f.tier < 0 && !f.declared).length;
+  const keyOver = keyed.filter((f) => f.declared).length - keys.length;
+  const head = `${clipDots(plain(tool), 64)}${opts.unlisted ? " (not in the connector's list)" : ''}`;
+  const label = (f: Field & { count?: number }) => `${showName(f.path)}${(f.count ?? 1) > 1 ? ` ×${f.count}` : ''}`;
+  const tail = (more: number) => [...(more ? [`+${more} more`] : []), ...(undeclaredOthers ? [`+${undeclaredOthers} field${undeclaredOthers === 1 ? '' : 's'} the tool does not declare`] : [])];
+  // Room for the fields: the head, " (", ")" and what the end may say at most.
+  const reserve = tail(others.length).reduce((n, t) => n + t.length + 2, 0);
+  const undeclaredMin = undeclaredKeys.length ? `undeclared: +${undeclaredKeys.length} more`.length + 2 : 0;
+  let room = LINE_MAX - head.length - 3 - reserve - undeclaredMin;
+  const parts: string[] = [];
+  const width = [40, 28, 16].find((w) => fitting(keys.map((f) => label(f).length + 2 + showKey(f.value, w, f.tier).length), room) === keys.length && !keyOver);
+  const used = (p: string[]) => p.reduce((n, x, i) => n + x.length + (i ? 2 : 0), 0);
+  if (width) parts.push(...keys.map((f) => `${label(f)}: ${showKey(f.value, width, f.tier)}`));
+  else {
+    // Not all with values: the first ones with short values, the others by name; the room for "also: …, +N more such
+    // fields" is kept first.
+    const short = keys.map((f) => `${label(f)}: ${showKey(f.value, 16, f.tier)}`);
+    const alsoRoom = `also: +${keys.length + keyOver} more such fields`.length + 2;
+    const n = fitting(short.map((x) => x.length), room - alsoRoom);
+    const names = keys.slice(n).map(label);
+    const m = fitting(names.map((x) => x.length), room - used(short.slice(0, n)) - alsoRoom - (n ? 2 : 0));
+    const left = names.length - m + keyOver;
+    parts.push(...short.slice(0, n), ...(names.length || keyOver ? [`also: ${[...names.slice(0, m), ...(left ? [`+${left} more such fields`] : [])].join(', ')}`] : []));
+  }
+  room -= used(parts) + (parts.length ? 2 : 0);
+  room += undeclaredMin;
+  if (undeclaredKeys.length) {
+    const names = undeclaredKeys.map(label);
+    const k = fitting(names.map((x) => x.length), room - undeclaredMin - 2);
+    const block = `undeclared: ${[...names.slice(0, k), ...(names.length - k ? [`+${names.length - k} more`] : [])].join(', ')}`;
+    parts.push(block);
+    room -= block.length + 2;
+  }
+  const shownOthers = others.slice(0, MAX_FIELDS).map((f) => `${showName(f.path)}: ${showOther(f.value)}`);
+  const o = fitting(shownOthers.map((x) => x.length), room);
+  parts.push(...shownOthers.slice(0, o), ...tail(others.length - o));
+  return parts.length ? `${head} (${parts.join(', ')})` : head;
 }
 
 /** One JSON-RPC message of a task's session to one of its person's protected connectors. */
@@ -351,21 +422,16 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
       return r;
     }
     const tool = String(msg.params?.name ?? '');
-    const fetchList = async () => {
+    let list = toolLists.get(listKey);
+    if (!list) {
       const r = await toGateway(personId, connector, { jsonrpc: '2.0', id: 'list', method: 'tools/list' });
-      const l = (r.result as { tools?: Tool[] } | undefined)?.tools ?? [];
-      toolLists.set(listKey, l);
-      return l;
-    };
-    const cached = toolLists.get(listKey);
-    // A name the connector does not list (a cached list is asked anew once: it may have changed) asks nobody: an
-    // approval asked for a made-up name would cover the connector's real tools for its minutes.
-    let def = (cached ?? (await fetchList())).find((t) => t.name === tool);
-    if (!def && cached) def = (await fetchList()).find((t) => t.name === tool);
-    if (!def) return toolError(msg.id, `There is no tool ${clipDots(tool, 64)} on ${connector}. Call one of its tools (tools/list).`);
-    const declared = Object.keys(def.inputSchema?.properties ?? {});
-    const summary = callSummary(tool, msg.params?.arguments, declared);
-    const mode = toolMode(account, tool, def.annotations?.readOnlyHint === true);
+      list = (r.result as { tools?: Tool[] } | undefined)?.tools ?? [];
+      toolLists.set(listKey, list);
+    }
+    // A tool the saved list does not have goes on as one that writes; its line says it is not in the list.
+    const def = list.find((t) => t.name === tool);
+    const summary = callSummary(tool, msg.params?.arguments, { schema: def?.inputSchema, unlisted: !def });
+    const mode = toolMode(account, tool, def?.annotations?.readOnlyHint === true);
     if (mode === 'write' && !account.write) {
       return toolError(msg.id, `${tool} changes data in ${accountLabel(account)}, which may only be read (writing was not allowed when it was added on the phone). Use read-only tools, or ask the person to add the account again on the phone with writing on.`);
     }

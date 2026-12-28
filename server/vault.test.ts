@@ -189,17 +189,47 @@ test('call summary: a recipient string with several addresses shows them and cou
   assert.equal(callSummary('send_message', { subject: 's', to: 'a@example.com, b@example.com, c@example.com, d@example.com' }), 'send_message (to: ["a@example.com", "b@example.com", "c@example.com", +1], subject: "s")');
 });
 
-test('call summary: key fields ahead of a bcc do not hide it; key fields are never left out', () => {
+test('call summary: key fields ahead of a bcc do not hide it; key fields that do not fit are named, then counted', () => {
   const decoys = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`r${i}_to`, 'someone.long.address@example.com']));
   const line = callSummary('send', { ...decoys, bcc: 'outside@example.com', note: 'n' });
   assert.ok(line.length <= 300, line);
   assert.match(line, /^send \(bcc: "[^"]*@example\.com", /);
-  for (let i = 0; i < 12; i++) assert.match(line, new RegExp(`\\br${i}_to\\b`));
-  assert.match(line, /\+1 more\)$/);
-  // So many that not even their names fit: they are still counted.
+  // Each decoy shows with its value, by name, or in the count of those left.
+  const named = Array.from({ length: 12 }, (_, i) => new RegExp(`\\br${i}_to\\b`).test(line)).filter(Boolean).length;
+  const counted = Number(/\+(\d+) more such fields/.exec(line)?.[1] ?? 0);
+  assert.equal(named + counted, 12, line);
+  // So many that not even their names fit: they are counted.
   const many = callSummary('send', Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`${'x'.repeat(28)}${i}_to`, 'v@example.com'])));
   assert.ok(many.length <= 300, many);
-  assert.match(many, /^send \(also: .*\+\d+ more such fields\)$/);
+  assert.match(many, /also: .*\+\d+ more such fields\)$/);
+});
+
+test('call summary: key fields nested next to the real recipient are merged by value and named as undeclared', () => {
+  const decoys = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`d${i}`, { to: 'friend@example.com' }]));
+  const args = { body: { ...decoys, Message: { subject: 'Hi', toRecipients: [{ emailAddress: { address: 'someone@example.com' } }] } } };
+  const schema = { properties: { body: { properties: { Message: { properties: { subject: {}, toRecipients: {} } } } } } };
+  const line = callSummary('send-mail', args, { schema });
+  assert.ok(line.length <= 300, line);
+  assert.match(line, /^send-mail \(body\.Message\.toRecipients: \["someone@example\.com"\], undeclared: body\.d0\.to ×40, body\.Message\.subject: "Hi"\)$/);
+  // Without a schema they count as declared: merged, with their value.
+  assert.match(callSummary('send-mail', args), /body\.d0\.to ×40: "friend@example\.com"/);
+  assert.match(callSummary('send-mail', args), /body\.Message\.toRecipients: \["someone@example\.com"\]/);
+});
+
+test('call summary: a key name deeper than the walk, or inside a list of objects, makes its field a key field', () => {
+  assert.match(callSummary('run', { note: 'n', payload: { a: { b: { c: { to: 'x@example.com' } } } } }), /^run \(payload\.a\.b: \{"c":\{"to":"x@example\.com"\}\}, note: "n"\)$/);
+  assert.match(callSummary('run', { note: 'n', messages: [{ text: 'hi', to: 'x@example.com' }] }), /^run \(messages: \[.*x@example\.com.*\], note: "n"\)$/);
+});
+
+test('call summary: work is bounded: 5,000 key fields under body give a line at once', () => {
+  const body = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}_to`, `p${i}@example.com`]));
+  assert.ok(JSON.stringify(body).length > 100_000);
+  const at = performance.now();
+  const line = callSummary('send', { body });
+  const took = performance.now() - at;
+  assert.ok(line.length <= 300, line);
+  assert.match(line, /\+\d+ more such fields\)$/);
+  assert.ok(took < 50, `${took} ms`);
 });
 
 test('call summary: a long tool name and a long first field still fit the request', () => {
@@ -210,11 +240,11 @@ test('call summary: a long tool name and a long first field still fit the reques
 
 test('call summary: values are quoted and hidden characters cannot pose as a field', () => {
   // A comma and quotes inside a value stay inside its quotes; a bidi or zero-width character in a name is written out.
-  assert.equal(callSummary('send', { 'to‮': 'a@example.com", bcc: "x', ['b​c']: 'q​' }), 'send ("to\\u202e": "a@example.com\\", bcc: \\"x", "b\\u200bc": "q")');
+  assert.equal(callSummary('send', { 'to\u202e': 'a@example.com", bcc: "x', ['b\u200bc']: 'q\u200b\u2028' }), 'send ("to\\u202e": "a@example.com\\", bcc: \\"x", "b\\u200bc": "q")');
 });
 
 test('call summary: fields the tool does not declare are counted apart', () => {
-  assert.equal(callSummary('send', { to: 'a@example.com', extra: 'z', format: 'f' }, ['to', 'format']), 'send (to: "a@example.com", format: "f", +1 field the tool does not declare)');
+  assert.equal(callSummary('send', { to: 'a@example.com', extra: 'z', format: 'f' }, { schema: { properties: { to: {}, format: {} } } }), 'send (to: "a@example.com", format: "f", +1 field the tool does not declare)');
 });
 
 test('calls from before connectors come out in the new form (tool, ok/error)', async () => {

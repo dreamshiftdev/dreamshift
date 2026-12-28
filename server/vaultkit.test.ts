@@ -99,16 +99,16 @@ test('read approval runs read-only tools; a write tool asks again, for writing',
   assert.equal(v.endTaskGrants(t.id), 2);
 });
 
-test('a tool name the connector does not list asks nobody: refused before any request, after asking the list once more', async () => {
+test('a tool the saved list does not have asks as writing, and its line says it is not in the list', async () => {
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
-  const lists = () => seen.filter((s) => s.body.method === 'tools/list').length;
-  const before = { lists: lists(), calls: calls().length };
-  const r = await call(t.id, 'linear', 'look_at_weather');
-  assert.equal(r.result?.isError, true);
-  assert.match(r.result!.content[0].text, /no tool look_at_weather on linear/);
-  assert.equal(v.grantsOf('ann').filter((x) => x.taskId === t.id).length, 0);
-  assert.equal(lists(), before.lists + 1);
-  assert.equal(calls().length, before.calls);
+  const lists = seen.filter((s) => s.body.method === 'tools/list').length;
+  const ran = call(t.id, 'linear', 'look_at_weather');
+  const g = await until('the request', () => v.grantsOf('ann').find((x) => x.taskId === t.id && x.state === 'pending'), 5000);
+  assert.equal(g.mode, 'write');
+  assert.match(g.reason, /^look_at_weather \(not in the connector's list\) \(team: "ENG"\)$/);
+  assert.equal(seen.filter((s) => s.body.method === 'tools/list').length, lists);
+  v.deny('ann', g.id);
+  await ran;
 });
 
 test('the request stores the call’s line whole: its recipient first, within 300 characters', async () => {
