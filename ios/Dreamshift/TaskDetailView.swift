@@ -2011,6 +2011,8 @@ struct TaskChat: View {
                     model.closedStacks.removeValue(forKey: st.id)
                 }
                 store.show(tr("Closed {title}", ["title": title]), undo: { Task { await stackReopen(st) } }, reopen: nil, icon: "checkmark")
+            } catch is Held.Waits {
+                model.closedStacks.removeValue(forKey: st.id)
             } catch {
                 model.closedStacks.removeValue(forKey: st.id)
                 Haptics.error()
@@ -4390,6 +4392,7 @@ private extension TaskChat {
                         if current == st.pairing, st.shownChat == made { open(from) }
                     }
                 }
+            } catch is Held.Waits {
             } catch { self.error = error.localizedDescription }
         }
     }

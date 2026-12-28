@@ -705,6 +705,7 @@ export const FR_SERVER: Record<string, string> = {
   "Sign in with your Devin account.": "Connectez-vous avec votre compte Devin.",
   "Sign in with your Meta account.": "Connectez-vous avec votre compte Meta.",
   "Bring a key from OpenRouter or another provider.": "Apportez une clé d'OpenRouter ou d'un autre fournisseur.",
+  "Sent to {owner}: it reaches the agent once they allow it.": "Envoyé à {owner}: l'agent le reçoit dès son accord.",
   "{who}'s message waits for {owner}'s OK": "Le message de {who} attend l'accord de {owner}",
   "{owner} allowed {who}'s message": "{owner} a autorisé le message de {who}",
   "{owner} declined {who}'s message": "{owner} a refusé le message de {who}",

@@ -425,7 +425,9 @@ data class ChatEvent(
 
 @Serializable data class StackSnapshot(val id: String? = null, val title: String? = null, val cards: List<StackCard> = emptyList(), val closed: String? = null)
 /** `decided` (`stack-ask`): the server read the text as a decision or instructions and decided the card with it. */
-@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null, val decided: Boolean? = null)
+@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null, val decided: Boolean? = null,
+    /** Held for the chat owner's OK (Api.stackAction, Held.kt): not from the server's JSON. */
+    @kotlinx.serialization.Transient val held: Boolean = false)
 
 /** A folder for a new task (GET /api/folders). */
 @Serializable data class Folder(val path: String = "", val recent: Boolean = false) {

@@ -81,7 +81,7 @@ import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
-import { abortStaleReads, NO_ANSWER_EVENT, nowLine, probeRemoved, setViewOnly } from "./api.ts";
+import { abortStaleReads, NO_ANSWER_EVENT, nowLine, onHeld, probeRemoved, setViewOnly } from "./api.ts";
 import { check as checkProbe, CHECK_MS as PROBE_CHECK_MS, fresh as freshProbe, pinged, received as receivedProbe } from "./liveprobe.ts";
 import { remindAtOf, whenText } from "./when.ts";
 import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, scheduledTasks, viewFor, viewOf, type View } from "./view.ts";
@@ -114,6 +114,7 @@ import { HANDOVER_EVENT, OFFER_HEAD, TEAMMATE_ALLOW, TEAMMATE_DECLINE, handoverS
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { LANGUAGES, getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
+import { unlessHeld } from "./held.ts";
 import { setThemePref, themeOf, useThemePref } from "./theme.ts";
 
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
@@ -1775,6 +1776,9 @@ export function App() {
     setSelected(id);
   }, []);
   flashRef.current = flash;
+  // An action the chat's owner has to allow first (a teammate's answer, next step, Resume, side chat, …): the server's
+  // text replaces the "Sent" its caller showed (api.ts onHeld, held.ts), the same on the phones.
+  useEffect(() => onHeld((text) => flashRef.current(serverText(text))), []);
   // Server mode: how this server updates itself (server/serverupdate.ts: a root timer every 5 minutes; an admin can
   // ask for an update now, switch the channel or pause automatic updates). Read again every minute.
   const [srvUpdate, setSrvUpdate] = useState<ServerUpdate | null>(null);
@@ -2597,7 +2601,7 @@ export function App() {
     (t: Task) =>
       api
         .startNow(t.id)
-        .then(() => flash(tr("Started on this server.")))
+        .then((r) => unlessHeld(r, () => flash(tr("Started on this server."))))
         .catch((e) => flash((e as Error).message)),
     [flash],
   );
@@ -4606,8 +4610,9 @@ export function App() {
     flash(tr("Opening a side chat…"));
     try {
       const r = await api.openSideChat(mainTask.id);
-      // A teammate's chat: its owner has to allow it first, so there is no side chat to open or to undo yet.
-      if ("held" in r) return flash(serverText(r.text));
+      // A teammate's chat: its owner has to allow it first, so there is no side chat to open or to undo yet (its text
+      // shows from api.ts onHeld).
+      if ("held" in r) return;
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       if (!hasChat(r.task.id)) storeChat(r.task.id, []);

@@ -5,6 +5,7 @@ import { escUsed } from "./typing.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChatEvent, type Task } from "./api.ts";
 import { CHAT_TAIL } from "./chattail.ts";
+import { unlessHeld } from "./held.ts";
 import { isPriority } from "./priority.ts";
 import { viewOf } from "./view.ts";
 import { getLang, translate, useT } from "./i18n.ts";
@@ -65,9 +66,10 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
     setSending(true);
     api
       .reply(t.id, text.trim(), "continue", card?.askId)
-      .then(() => {
+      .then((r) => {
         setText("");
-        flash(tr("Sent to {title}.", { title: t.title }));
+        // Held for the owner's OK: its text shows from api.ts onHeld instead.
+        unlessHeld(r, () => flash(tr("Sent to {title}.", { title: t.title })));
         setAway((s) => new Set(s).add(keyOf(t)));
       })
       .catch((e) => flash((e as Error).message))

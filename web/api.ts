@@ -12,6 +12,7 @@ import type { Reaction } from './reactions.ts';
 import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
 import type { DevServerList, DevServerStart } from './devservers.ts';
 import type { OptionDescriptor, Traits } from './modeloptions.ts';
+import { heldText } from './held.ts';
 import { serverText, t as tr } from './i18n.ts';
 import { clip, clipEnd } from '../shared/text/clip.ts';
 import { GATEWAY_GAP_MS, GATEWAY_WAIT_MS, gatewayDown } from './restartnotice.ts';
@@ -677,11 +678,23 @@ export const keptRequest = (key: string): KeptRequest | null => keyedRequests.ge
 /** The message of this key settled or was taken back: its request is no longer needed. */
 export const forgetKept = (key: string) => void keyedRequests.delete(key);
 
+/** Who shows a held action's text (App.tsx: the toast). */
+const heldListeners = new Set<(text: string) => void>();
+/** Show the text of every action the server held for the chat owner's OK (held.ts). Returns the unsubscribe. */
+export function onHeld(fn: (text: string) => void): () => void {
+  heldListeners.add(fn);
+  return () => heldListeners.delete(fn);
+}
+
 async function change(method: string, url: string, body: unknown, timeoutMs: number | undefined, key: string | undefined): Promise<unknown> {
   if (key) keyedRequests.set(key, { method, url, body });
   try {
     const answer = await changeTries(method, url, body, timeoutMs, key);
     if (key) keyedRequests.delete(key);
+    // Held for the owner's OK (a teammate's action in a shared chat): its text shows instead of the caller's "Sent",
+    // for every action in one place. The callers' own words come before the answer, so this one stays.
+    const held = heldText(answer);
+    if (held) for (const fn of heldListeners) fn(held);
     return answer;
   } catch (e) {
     // Only a send without an answer stays (LostError): the service's own answer is final.

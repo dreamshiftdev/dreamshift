@@ -666,6 +666,7 @@
   "gave it to an agent once the rest is done": "hat es einem Agenten gegeben, sobald der Rest erledigt ist",
   "took it off the agent": "hat es dem Agenten wieder abgenommen",
   "could not start its chat: {error}": "konnte seinen Chat nicht starten: {error}",
+  "Sent to {owner}: it reaches the agent once they allow it.": "An {owner} gesendet: Der Agent bekommt es, sobald es erlaubt ist.",
   "{who}'s message waits for {owner}'s OK": "Die Nachricht von {who} wartet auf das OK von {owner}",
   "{owner} allowed {who}'s message": "{owner} hat die Nachricht von {who} erlaubt",
   "{owner} declined {who}'s message": "{owner} hat die Nachricht von {who} abgelehnt",

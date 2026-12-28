@@ -1776,6 +1776,9 @@ struct API {
             ErrorLog.add("\(method) \(API.logPath(path)): \(code) \(msg)")
             throw APIError.http(code, msg)
         }
+        // Held for the owner's OK (a teammate's action in a shared chat, Held.swift): its text shows instead of the
+        // caller's "Sent", for every action in one place. The callers' own words come before the answer, so this one stays.
+        if method != "GET", let held = Held.text(data: data) { await Held.show(held) }
         return (data, etag, false)
     }
 
@@ -2502,13 +2505,15 @@ struct API {
     /// `voice`: the id of a recording from `voice(wav:)`; `text` is then only the typed part (may be empty).
     /// `voiceText`: the recording is dictated text sent before it was ready (a plain message, no audio).
     /// `key`: the reply's own Idempotency-Key, the same on every try (MessageOutbox); nil: `perform` picks one (SendKeys).
-    func reply(_ id: String, text: String, mode: String = "continue", askId: String? = nil, note: String? = nil, voice: String? = nil, voiceText: Bool = false, key: String? = nil) async throws {
+    /// The server's answer comes back for the callers that word their own note after it (Held: a held one has its own).
+    @discardableResult
+    func reply(_ id: String, text: String, mode: String = "continue", askId: String? = nil, note: String? = nil, voice: String? = nil, voiceText: Bool = false, key: String? = nil) async throws -> Data {
         var body: [String: Any] = ["text": text, "mode": mode]
         if let askId { body["askId"] = askId }
         if let note, !note.isEmpty { body["note"] = note }
         if let voice { body["voice"] = voice }
         if voice != nil, voiceText { body["voiceText"] = true }
-        _ = try await send("/api/tasks/\(id)/reply", method: "POST", body: body, key: key)
+        return try await send("/api/tasks/\(id)/reply", method: "POST", body: body, key: key)
     }
 
     func previewGoalTracking(_ id: String, goalId: String) async throws -> BotTrackingPreview {
@@ -2554,6 +2559,11 @@ struct API {
             request(path, method: "POST", body: body)
         }, key: key, keyedAlways: key != nil) { try await API.session.data(for: $0) }
         let code = http.statusCode
+        // Held for the owner's OK: its text shows, and the caller treats it as nothing decided yet (Held.Waits).
+        if (200 ..< 300).contains(code), let held = Held.text(data: data) {
+            await Held.show(held)
+            throw Held.Waits()
+        }
         if (200 ..< 300).contains(code) || code == 409 {
             let decoded = (try? JSONDecoder().decode(StackActionReply.self, from: data)) ?? {
                 let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String

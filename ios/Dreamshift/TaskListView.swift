@@ -311,9 +311,10 @@ struct TaskListView: View {
                 }, later: { headsUp = nil }, reply: { text, askId in
                     guard let api = store.api else { return tr("Offline") }
                     do {
-                        try await api.reply(t.id, text: text, mode: "continue", askId: askId)
+                        let r = try await api.reply(t.id, text: text, mode: "continue", askId: askId)
                         headsUp = nil
-                        store.show(tr("Sent to {title}.", ["title": t.title]), icon: "checkmark")
+                        // Held for the owner's OK: its text shows from API.exchange instead.
+                        if Held.text(data: r) == nil { store.show(tr("Sent to {title}.", ["title": t.title]), icon: "checkmark") }
                         Task { await store.refresh() }
                         return nil
                     } catch {

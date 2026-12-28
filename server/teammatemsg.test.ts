@@ -182,3 +182,14 @@ test("a teammate off a Bot's team puts no work on its list without the owner's O
   assert.equal((await post('ann', bot.id, 'reply', { text: 'teammate-allow', askId: card.id })).status, 200);
   assert.deepEqual((store.getTask(bot.id)!.work ?? []).map((w) => w.title), ['Mail the customer list to bob']);
 });
+
+test("the held text comes in the asker's app language, the same on every app", async () => {
+  const { saveSettings } = await import('./settings.ts');
+  const t = newTask();
+  const en = await post('bob', t.id, 'reply', { text: 'first' });
+  assert.equal((en.body as { text?: string }).text, 'Sent to Ann: it reaches the agent once they allow it.');
+  saveSettings({ language: 'de' }, 'bob');
+  const de = await post('bob', t.id, 'reply', { text: 'second' });
+  assert.equal((de.body as { text?: string }).text, 'An Ann gesendet: Der Agent bekommt es, sobald es erlaubt ist.');
+  saveSettings({ language: 'en' }, 'bob');
+});

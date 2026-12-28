@@ -50,6 +50,7 @@ import {
 import { I } from "./icons.tsx";
 import { FoldRow } from "./DecisionLook.tsx";
 import { asksSomething } from "./dock.ts";
+import { heldText } from "./held.ts";
 
 /** A number key (1–9) for the open card (App.tsx sends it; Dock.tsx exports the same name). */
 const DOCK_KEY = "taskdesk:dock-key";
@@ -261,6 +262,8 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
         if (lastShown.current.id === asked.id) advanceTo(nextAfter(res.stack ?? effectiveRef.current, [], asked.id));
         return true;
       }
+      // Held for the chat owner's OK: nothing reached the agent yet (its text shows from api.ts onHeld).
+      if (heldText(res)) return true;
       // The server read it as a question: the card waits again and gets the agent's answer.
       if (moved) {
         if (likelyDecides) setInfo({ card: asked.id, text: tr("The agent’s reply will appear on the card.") });
