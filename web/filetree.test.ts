@@ -75,6 +75,11 @@ test("chatPath: route folders and files of Next.js, SvelteKit, Remix and TanStac
   for (const s of ["$HOME/x.ts", "$(pwd)/a.ts", "fn(a.ts)", "(a.ts)", "app/(a/b.ts", "app/x$.ts", "app/$(pwd)/a.ts", "app/`x`/a.ts", "app/(a;b)/c.ts"]) assert.equal(chatPath(s, cwd), null, s);
 });
 
+test("fileUrlPath: a linked video, sound or script at the top of the folder names its file", () => {
+  for (const name of ["demo.mp4", "reply.mp3", "setup.ps1"]) assert.deepEqual(fileUrlPath(`file:///home/u/proj/${name}`, "/home/u/proj"), { path: name }, name);
+  assert.equal(chatPath("python3.11", "/home/u/proj"), null);
+});
+
 test("fileUrlPath: a file:// link in a folder with a space, or on Windows, names its file", () => {
   assert.deepEqual(fileUrlPath("file:///Users/alice/My%20Project/report.pdf", "/Users/alice/My Project"), { path: "report.pdf" });
   assert.deepEqual(fileUrlPath("file:///Users/alice/My%20Project/out/deck.pptx", "/Users/alice/My Project/"), { path: "out/deck.pptx" });
