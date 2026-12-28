@@ -192,7 +192,8 @@ Android `OutboxRules.kt`; all three run every case):
 - **Voice messages** keep their own outbox on the phones (the recording first, then the message), which goes out again
   by the same rule.
 - **A reply typed in a notification** (iPhone, `MessageOutbox.deliver`) follows the same rule. The chat may not be
-  loaded then, so its `after` is when the notification came (the phone's clock).
+  loaded then, so its `after` is the push's `chatAt`, the server's time of the chat's newest event (from a server
+  not updated yet: when the notification came, the phone's clock).
 
 What only a real phone shows: Wi-Fi to mobile data and back while a chat starts, a return after minutes in the
 background, a send right before leaving the app, airplane mode for 10 s then a send.

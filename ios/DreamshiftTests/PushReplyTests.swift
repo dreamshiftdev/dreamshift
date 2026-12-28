@@ -47,15 +47,32 @@ final class PushReplyTests: XCTestCase {
         }
         defer { server.stop() }
         let p = pair(port: server.port)
-        await Push.perform(Push.replyAction, info: ["taskId": taskId, "askId": "ask-1"], text: " Deploy tomorrow at 9 ", shownAt: Date(timeIntervalSince1970: 1000))
+        await Push.perform(Push.replyAction, info: ["taskId": taskId, "askId": "ask-1", "chatAt": 5000], text: " Deploy tomorrow at 9 ", shownAt: Date(timeIntervalSince1970: 1000))
 
         let item = try XCTUnwrap(seen.value.item, "kept before it goes out: iOS may end the app meanwhile")
         XCTAssertEqual(item.text, "Deploy tomorrow at 9")
         XCTAssertEqual(item.askId, "ask-1", "it answers the card of the notification")
         XCTAssertEqual(item.sid, p.id, "it goes only to the server the notification came from")
-        XCTAssertEqual(item.after, 1_000_000)
+        XCTAssertEqual(item.after, 5000, "the server's clock, from the push")
         XCTAssertEqual(item.key, seen.value.key, "a later try is the same send for the server")
         XCTAssertTrue(MessageOutbox.shared.items.filter { $0.taskId == taskId }.isEmpty)
+    }
+
+    /// A server not updated yet sends no `chatAt`: the time the notification came, as before.
+    func testAPushWithoutTheChatsTimeUsesWhenItCame() async throws {
+        let taskId = taskId
+        let after = Locked<Double?>(nil)
+        let server = try LocalHTTPStub { req in
+            guard req.path == "/api/tasks/\(taskId)/reply" else { return .reply(status: 200, headers: [:], body: "{}") }
+            let item = DispatchQueue.main.sync { MainActor.assumeIsolated { MessageOutbox.shared.items.first { $0.taskId == taskId } } }
+            after.withLock { $0 = item?.after }
+            return .reply(status: 200, headers: [:], body: "{}")
+        }
+        defer { server.stop() }
+        _ = pair(port: server.port)
+        await Push.perform(Push.replyAction, info: ["taskId": taskId], text: "ok", shownAt: Date(timeIntervalSince1970: 1000))
+
+        XCTAssertEqual(after.value, 1_000_000)
     }
 
     func testRefusedReplyGoesIntoTheReplyBoxInFrontOfTheDraft() async throws {

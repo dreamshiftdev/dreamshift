@@ -242,8 +242,9 @@ final class Push: NSObject, ObservableObject {
     /// The button goes to the server the notification came from (`sid`), with that server's saved token, also when the
     /// app is on another one. A server on the Dreamshift network that is not the current one while the app is in front:
     /// its node cannot run next to the current one's, so the app switches to it and opens the task instead.
-    /// `shownAt`: when the notification came. A typed reply is newer than that, so an older message with the same words
-    /// is never taken for its copy (`OutboxRules.isEcho`).
+    /// A typed reply is compared with the chat by `chatAt`, the server's time of its newest event when it pushed, so an
+    /// older message with the same words is never taken for its copy (`OutboxRules.isEcho`). A server not updated yet
+    /// sends none: then `shownAt`, when the notification came (the phone's clock).
     nonisolated static func perform(_ action: String, info: [AnyHashable: Any], text: String?, shownAt: Date) async {
         guard let id = info["taskId"] as? String else { return }
         let sid = info["sid"] as? String
@@ -267,7 +268,8 @@ final class Push: NSObject, ObservableObject {
                 let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !t.isEmpty else { return }
                 let person = await MainActor.run { Store.live?.pairing?.id == pairing.id ? Store.live?.me?.person : nil }
-                try await MessageOutbox.shared.deliver(taskId: id, text: t, askId: askId, after: shownAt.timeIntervalSince1970 * 1000,
+                let after = (info["chatAt"] as? NSNumber)?.doubleValue ?? shownAt.timeIntervalSince1970 * 1000
+                try await MessageOutbox.shared.deliver(taskId: id, text: t, askId: askId, after: after,
                                                        person: person, sid: pairing.id) { [api] key in
                     try await api.reply(id, text: t, askId: askId, key: key)
                 }
