@@ -1637,3 +1637,25 @@ test('threadReplies: a long thread gives its first message and the newest replie
   const got = await s.threadReplies(fetcher, 'xoxp-1', 'C1', root.ts, 50)
   assert.deepEqual([got.length, got[0].text, got[1].text, got.at(-1).text], [50, 'root', 'reply 402', 'reply 450'])
 })
+
+test('slackPeople: a refused lookup is not stored and ends the asking; a day later a name is asked again and kept meanwhile', async () => {
+  let limited = true
+  let asked = 0
+  const fetcher = async () => (asked++, new Response(JSON.stringify(limited ? { ok: false, error: 'ratelimited' } : { ok: true, user: { name: 'ana', profile: { display_name: 'ana', real_name: 'Ana Diaz' } } })))
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9', 'U8'], 1000), {})
+  assert.equal(asked, 1)
+  limited = false
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9'], 1000), { U9: { name: 'ana', full: 'Ana Diaz' } })
+  limited = true
+  asked = 0
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9'], 2000), { U9: { name: 'ana', full: 'Ana Diaz' } })
+  assert.equal(asked, 0)
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9'], 1000 + 86_400_000), { U9: { name: 'ana', full: 'Ana Diaz' } })
+  assert.equal(asked, 1)
+  // A person Slack does not show waits a day and never takes the others' turn.
+  asked = 0
+  const gone = async (url) => (asked++, new Response(JSON.stringify(String(url).includes('UGONE') ? { ok: false, error: 'user_not_found' } : { ok: true, user: { name: 'bo' } })))
+  assert.deepEqual(await s.slackPeople(gone, 'xoxp-1', 'TLIMIT', ['UGONE', 'U7'], 5000), { U7: { name: 'bo' } })
+  assert.deepEqual(await s.slackPeople(gone, 'xoxp-1', 'TLIMIT', ['UGONE', 'U7'], 6000), { U7: { name: 'bo' } })
+  assert.equal(asked, 2)
+})

@@ -50,3 +50,8 @@ export const AGENDA_MAX: number;
 export type AgendaInput = { connector?: string; account?: string; from: string; to: string };
 export type AgendaEvent = { id: string; iCalUID?: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string; hangoutLink?: string; video?: string[]; urls?: string[]; htmlLink?: string; status?: string; self?: string };
 export function readAgenda(a: AgendaInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; events?: AgendaEvent[]; error?: string; unsupported?: boolean }>;
+/** A Slack user's name as Slack shows it: the display name first, then the full name. */
+export function slackName(u: { name?: string; real_name?: string; profile?: { display_name?: string; real_name?: string } } | null | undefined): string;
+export type SlackPerson = { name: string; full?: string; avatar?: string; bot?: true };
+/** The workspace's people by id, cached a day per workspace; a refused lookup is not stored. */
+export function slackPeople(fetcher: typeof fetch, token: string, team: string, ids: string[], now?: number): Promise<Record<string, SlackPerson>>;

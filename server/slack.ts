@@ -18,6 +18,7 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, firstSeen, unbold, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, store, type Channel } from './channels.ts';
 import { clip } from '../web/imagerefs.ts';
 import { plainInput } from '../web/textin.ts';
+import { slackName } from '../kit/lib/inboxsync.mjs';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */
 type DmCursor = { channel: string; lastTs?: string };
@@ -345,9 +346,8 @@ function allowed(person: string | null, user: string | undefined, text: string):
 
 /** The user's display name, kept for Settings (users:read). */
 async function rememberName(person: string | null, token: string, user: string) {
-  const r = await call<{ user?: { real_name?: string; name?: string; profile?: { display_name?: string } } }>(token, 'users.info', { user }).catch(() => null);
-  const u = r?.user;
-  const name = u?.real_name || u?.profile?.display_name || u?.name || '';
+  const r = await call<{ user?: { real_name?: string; name?: string; profile?: { display_name?: string; real_name?: string } } }>(token, 'users.info', { user }).catch(() => null);
+  const name = slackName(r?.user);
   const cfg = files.read(person);
   if (name && cfg.names?.[user] !== name) files.write(person, { names: { ...cfg.names, [user]: name } });
 }

@@ -45,6 +45,8 @@ Slack follow-ups: `slackHits` accepts replies from either side in a thread alrea
 
 Slack threads: every read of a thread (the sync's thread and DM sub-threads, the thread view's) goes through `threadReplies` in `kit/lib/inboxsync.mjs`: its first message and the newest replies, pages capped. Never a single `conversations.replies` page: Slack sends oldest first (`kit/test/inboxsync.test.mjs`).
 
+Slack people: every name the sync and the thread view show comes from `slackPeople` in `kit/lib/inboxsync.mjs`: one cache file per workspace (`slack-people-<team>.json`), each entry asked again after a day and keeping its old name meanwhile, at most 300 lookups per read, one name order (`slackName`: Slack's display name first, also for the Slack messenger's names in Settings, `rememberName` in `server/slack.ts`); a failed lookup never stores an id as a name (a person Slack does not show waits a day), and one Slack refuses for the whole key (a rate limit, a missing scope) ends the asking for that read (`kit/test/inboxsync.test.mjs`). The sync's old cache `slack-users2-<team>.json` is removed on the first read.
+
 A mail without text (often only a subject) is a message like any other when it has the channel's id (`cleanMessage` in `server/inbox.ts`). Dropped, it would leave the person's own mail as the newest, and `answeredToDone` would archive the conversation unseen.
 
 Answered conversations brought back on purpose (a due reminder in `wakeSnoozed`, the person's Back to Inbox in `updateThread`, or moved back into the Gmail inbox in `applyMirror`) record `backAt`: `answeredToDone` leaves them in the Inbox until the person writes a newer message or archives them (`server/inbox.test.ts`).

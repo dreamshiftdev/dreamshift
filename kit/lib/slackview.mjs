@@ -7,7 +7,7 @@
 // files are fetched here (Slack's file addresses need the token) and handed over as data: addresses; avatars and
 // custom emoji are public addresses the service loads through its image proxy (server/mailimg.ts).
 import path from 'node:path'
-import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackToken, threadReplies } from './inboxsync.mjs'
+import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackName, slackPeople, slackToken, threadReplies } from './inboxsync.mjs'
 import { CACHE_DIR, CONFIG_DIR, readJson, writeJson } from './util.mjs'
 import fs from 'node:fs'
 
@@ -129,30 +129,6 @@ export function viewMessage(m, me, teamUrl, channel) {
   }
 }
 
-/** The workspace's people the view names: name, avatar (public address), bot. Cached a day per workspace. */
-async function people(fetcher, token, team, ids, now = Date.now()) {
-  const file = path.join(CACHE, `slack-people-${String(team).replace(/[^\w-]/g, '')}.json`)
-  const cache = readJson(file, {})
-  let changed = false
-  for (const id of ids) {
-    if (cache[id] && now - (cache[id].at ?? 0) < DAY) continue
-    try {
-      const u = (await slackCall(fetcher, token, 'users.info', { user: id })).user
-      cache[id] = { name: u?.profile?.display_name || u?.profile?.real_name || u?.real_name || u?.name || id, full: u?.profile?.real_name || u?.real_name || undefined, avatar: u?.profile?.image_72 || u?.profile?.image_48 || undefined, ...(u?.is_bot || u?.is_app_user ? { bot: true } : {}), at: now }
-    } catch {
-      cache[id] = { name: cache[id]?.name ?? id, at: now }
-    }
-    changed = true
-  }
-  if (changed) {
-    fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 })
-    writeJson(file, cache)
-  }
-  const out = {}
-  for (const id of ids) if (cache[id]) out[id] = { name: cache[id].name, ...(cache[id].full && cache[id].full !== cache[id].name ? { full: cache[id].full } : {}), ...(cache[id].avatar ? { avatar: cache[id].avatar } : {}), ...(cache[id].bot ? { bot: true } : {}) }
-  return out
-}
-
 /** The workspace's custom emoji (name → image address; aliases followed), cached a day. Only the ones used are returned. */
 async function customEmoji(fetcher, token, team, names, now = Date.now()) {
   if (!names.size) return {}
@@ -225,7 +201,7 @@ export async function readSlack(a, c, { fetcher = fetch, now = Date.now() } = {}
   }
   if (info?.is_im && info.user) ids.add(info.user)
   const team = auth.team_id ?? 'team'
-  const names = await people(fetcher, token, team, [...ids].slice(0, 300), now)
+  const names = await slackPeople(fetcher, token, team, [...ids], now)
   const emoji = await customEmoji(fetcher, token, team, emo, now)
   const messages = msgs.map(m => viewMessage(m, me, auth.url, channelId))
   // Images of files: the newest first, within the limits.
@@ -287,7 +263,7 @@ export async function members(c, { fetcher = fetch, now = Date.now() } = {}) {
     const r = await slackCall(fetcher, token, 'users.list', { limit: 200, cursor })
     for (const u of r.members ?? []) {
       if (!u?.id || u.deleted || u.is_bot || u.is_app_user || u.id === 'USLACKBOT') continue
-      const name = u.profile?.display_name || u.profile?.real_name || u.real_name || u.name
+      const name = slackName(u)
       if (!name) continue
       const full = u.profile?.real_name || u.real_name
       out.push({ id: u.id, name: cutText(String(name), 80), ...(full && full !== name ? { full: cutText(String(full), 120) } : {}), ...(u.profile?.image_48 || u.profile?.image_72 ? { avatar: u.profile.image_48 || u.profile.image_72 } : {}) })
