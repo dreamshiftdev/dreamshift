@@ -347,15 +347,17 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
             }
         }
 
-        val shown = filterNotes(s.notes, q, type)
-        Head(if (q.isNotBlank() || type != "all") tr("Notes · {n} of {total}", "n" to shown.size, "total" to s.notes.size) else tr(M.NOTES))
+        // The filter in use: the chosen type only while the type filter shows and a note of that type is left.
+        val active = if (s.notes.size > MEMORY_FILTER_FROM && s.notes.any { it.type == type }) type else "all"
+        val shown = filterNotes(s.notes, q, active)
+        Head(if (q.isNotBlank() || active != "all") tr("Notes · {n} of {total}", "n" to shown.size, "total" to s.notes.size) else tr(M.NOTES))
         Field(q, { q = it }, tr("Search notes"))
         // The type filter (web mem-filter): All and each type that has notes, with its count.
         if (s.notes.size > MEMORY_FILTER_FROM) {
             val types = listOf("all" to "${tr("All")} (${s.notes.size})") + MEMORY_TYPES.mapNotNull { t ->
                 s.notes.count { it.type == t }.takeIf { it > 0 }?.let { c -> t to "${tr(t).replaceFirstChar { it.uppercase(I18n.locale) }} ($c)" }
             }
-            PickRow(tr("Type"), type, types) { type = it }
+            PickRow(tr("Type"), active, types) { type = it }
         }
         SetFoot("${s.lint.notes} · ${kb(s.lint.bytes)} · ${tr("index {size}", "size" to kb(s.lint.indexBytes))} · ${s.dir}") // i18n-ignore: sizes and a path
         gone?.let { g ->

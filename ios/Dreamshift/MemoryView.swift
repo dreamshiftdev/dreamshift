@@ -115,7 +115,9 @@ struct MemoryView: View {
     var body: some View {
         Form {
             if let state {
-                let shown = MemoryWords.filter(state.notes, q, type: type)
+                // The filter in use: the chosen type only while the type filter shows and a note of that type is left.
+                let active = state.notes.count > MemoryWords.filterFrom && state.notes.contains(where: { $0.type == type }) ? type : "all"
+                let shown = MemoryWords.filter(state.notes, q, type: active)
                 Section {
                     Picker(tr(M.how), selection: Binding(get: { state.setting }, set: { m in Task { await setMode(m) } })) {
                         ForEach(MemoryWords.modes, id: \.id) { m in Text(tr(m.label)).tag(m.id) }
@@ -145,7 +147,7 @@ struct MemoryView: View {
                     TextField(tr("Search notes"), text: $q).textInputAutocapitalization(.never).autocorrectionDisabled()
                     // The type filter (web mem-filter): All and each type that has notes, with its count.
                     if state.notes.count > MemoryWords.filterFrom {
-                        Picker(tr("Type"), selection: $type) {
+                        Picker(tr("Type"), selection: Binding(get: { active }, set: { type = $0 })) {
                             Text("\(tr("All")) (\(state.notes.count))").tag("all")
                             ForEach(MemoryWords.types.filter { t in state.notes.contains { $0.type == t } }, id: \.self) { t in
                                 Text("\(tr(t).capitalized) (\(state.notes.filter { $0.type == t }.count))").tag(t) // i18n-ignore: tr() inside
@@ -179,7 +181,7 @@ struct MemoryView: View {
                         }
                     }
                 } header: {
-                    Text(q.isEmpty && type == "all" ? tr(M.notes) : tr("Notes · {n} of {total}", ["n": shown.count, "total": state.notes.count]))
+                    Text(q.isEmpty && active == "all" ? tr(M.notes) : tr("Notes · {n} of {total}", ["n": shown.count, "total": state.notes.count]))
                 } footer: {
                     Text("\(state.lint.notes) · \(MemoryWords.kb(state.lint.bytes)) · " + tr("index {size}", ["size": MemoryWords.kb(state.lint.indexBytes)]) + " · \(state.dir)")
                 }

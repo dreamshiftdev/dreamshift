@@ -6,8 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping, escUsed } from "./typing.ts";
-import { NOTES_PAGE, filterNotes, resolveNoteType, type TypeFilter } from "./memnotes.ts";
-export { NOTES_PAGE, filterNotes, resolveNoteType, type TypeFilter };
+import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
 import { uiLocale, useT } from "./i18n.ts";
 import { Empty, Segmented, Select, Badge, Button, Skeleton, SkeletonRows, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
@@ -29,6 +28,15 @@ const TYPE_TIP: Record<MemoryType, string> = {
 };
 const upFirst = (t: string) => t.charAt(0).toLocaleUpperCase() + t.slice(1);
 const kb = (b: number) => (b < 1024 ? `${b} B` : `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`);
+
+/** The notes that match the search words (all words, in name, description or type) and the type filter, newest first. */
+export function filterNotes(notes: MemoryNoteMeta[], q: string, type: TypeFilter = "all"): MemoryNoteMeta[] {
+  const hit = (n: MemoryNoteMeta) => matches([n.name, n.description, n.type], q);
+  return notes.filter((n) => (type === "all" || n.type === type) && hit(n)).sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+type TypeFilter = MemoryType | "all";
+/** A long list shows this many notes first; "Show more" adds the same again. */
+export const NOTES_PAGE = 12;
 
 export function MemoryPage({ flash }: { flash: (text: string) => void }) {
   const tr = useT();
@@ -66,13 +74,11 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
   }, []);
-  const activeType = useMemo(() => (state ? resolveNoteType(state.notes, type) : "all"), [state, type]);
-  useEffect(() => {
-    if (state && activeType !== type) setType(activeType);
-  }, [state, activeType, type]);
-  const shown = useMemo(() => (state ? filterNotes(state.notes, q, activeType) : []), [state, q, activeType]);
+  // The filter in use: the chosen type only while the type filter shows and a note of that type is left.
+  const active: TypeFilter = state && state.notes.length > NOTES_PAGE && state.notes.some((n) => n.type === type) ? type : "all";
+  const shown = useMemo(() => (state ? filterNotes(state.notes, q, active) : []), [state, q, active]);
   // A new search or filter starts at the top again.
-  useEffect(() => setLimit(NOTES_PAGE), [q, activeType]);
+  useEffect(() => setLimit(NOTES_PAGE), [q, active]);
   // The note open stays in view also when it is past the limit (an agent's link, a note just added).
   const openAt = open ? shown.findIndex((n) => n.name === open) : -1;
   const visible = shown.slice(0, Math.max(limit, openAt + 1));
@@ -178,7 +184,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         </SetGroup>
       )}
       <SetGroup
-        title={q || activeType !== "all" ? tr("Notes · {n} of {total}", { n: shown.length, total: state.notes.length }) : tr("Notes")}
+        title={q || active !== "all" ? tr("Notes · {n} of {total}", { n: shown.length, total: state.notes.length }) : tr("Notes")}
         tip={`${l.notes} · ${kb(l.bytes)} · ${tr("index {size}", { size: kb(l.indexBytes) })} · ${state.dir}`}
         actions={<SearchField size="sm" ref={searchRef} className="mem-search-input" placeholder={tr("Search notes")} value={q} onChange={setQ} shortcut="/" />}
       >
@@ -186,7 +192,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
           <div className="mrow mem-filter">
             <Segmented
               label={tr("Type")}
-              value={activeType}
+              value={active}
               onChange={setType}
               options={[
                 { value: "all" as TypeFilter, label: tr("All"), count: state.notes.length },
