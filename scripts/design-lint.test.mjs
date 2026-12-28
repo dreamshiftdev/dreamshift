@@ -298,6 +298,11 @@ test('control-raw: native fields, dropdowns, details and hand-made scrims outsid
 test('ime-own-check: a web key handler leaves compositions to guardComposing', () => {
   assert.deepEqual(rules('web/x.tsx', 'onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) send() }}'), ['ime-own-check'])
   assert.deepEqual(rules('web/x.tsx', 'onKeyDown={(e) => { if (e.key === "Enter") send() }}'), [])
+  // A plain .ts key handler too, and only this rule there; the guard itself may read it.
+  assert.deepEqual(rules('web/keys.ts', 'const on = (e: KeyboardEvent) => { if (e.isComposing) return; el.style.color = "#fff" }'), ['ime-own-check'])
+  assert.deepEqual(rules('web/typing.ts', 'if (e.isComposing && !own) e.stopImmediatePropagation()'), [])
+  assert.equal(isLintedPath('web/keymap.ts'), true)
+  assert.equal(isLintedPath('web/keymap.test.ts'), false)
 })
 
 test('spinner: no turning spinners, in CSS or in a class', () => {
