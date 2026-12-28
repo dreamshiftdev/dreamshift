@@ -1092,7 +1092,8 @@ export function forwardBlock(m) {
  * Reply-To, else From), the others it went to in Cc (never the person). "reply": only its sender. "forward": to `to`
  * (required), "Fwd: " subject, the text with the message's forwarded block below it. `msg` picks the message (default
  * the newest from someone else). "Re: " subject, In-Reply-To and References keep it in the same thread for everyone.
- * `to` / `cc` (recipients the person typed) replace the ones worked out. Pure, tested.
+ * `to` / `cc` (recipients the person typed) replace the ones worked out, except that in a Reply all a `cc` without a
+ * `to` comes on top of the original recipients. Pure, tested.
  */
 /** A reply or forward that names a message must use that message's recipients and headers. */
 export function pickMessage(th, me, msg, mode) {
@@ -1135,8 +1136,10 @@ export function gmailReply(th, me, text, to, opts = {}) {
   let primary = to ? recipients(to, seen) : mode === 'forward' ? [] : (addrs('Reply-To').length ? addrs('Reply-To') : addrs('From')).filter(a => key(a) && key(a) !== me)
   if (!primary.length && !to && mode !== 'forward') primary = addrs('To').filter(a => key(a) && key(a) !== me)
   for (const a of primary) seen.add(key(a))
-  const cc = opts.cc ? recipients(opts.cc, seen) : []
-  if (!opts.cc && !to && mode === 'all') {
+  // Reply all without a typed To: the message's other To and Cc, and a typed Cc on top of them (the phones show neither
+  // list and send only what was typed). With a typed To, only the typed To and Cc.
+  const cc = []
+  if (!to && mode === 'all') {
     for (const a of [...addrs('To'), ...addrs('Cc')]) {
       const k = key(a)
       if (!k || seen.has(k)) continue
@@ -1144,9 +1147,11 @@ export function gmailReply(th, me, text, to, opts = {}) {
       cc.push(a)
     }
   }
+  const typedCc = opts.cc ? recipients(opts.cc, seen) : []
+  cc.push(...typedCc)
   // The limit is for what the person typed (as recipientsError counts it at Send); the thread's own people a reply
   // adds go to all of them, as before.
-  if ((to ? primary.length : 0) + (opts.cc ? cc.length : 0) > MAX_RECIPIENTS) throw new Error(`at most ${MAX_RECIPIENTS} recipients`)
+  if ((to ? primary.length : 0) + typedCc.length > MAX_RECIPIENTS) throw new Error(`at most ${MAX_RECIPIENTS} recipients`)
   if (!primary.length) throw new Error(mode === 'forward' ? 'name who to forward it to' : 'no one to reply to in this mail thread')
   const subject0 = noBreaks(header(msgs[0].payload, 'Subject'))
   const bare = subject0.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '')
