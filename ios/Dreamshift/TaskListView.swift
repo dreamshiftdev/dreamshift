@@ -1686,7 +1686,7 @@ struct TaskListView: View {
             .disabled(store.offline)
             .listRowBackground(Palette.surface)
         }
-        let rest = unpinned(store.list(.workflows))
+        let rest = filterMatches(unpinned(store.list(.workflows)))
         if !rest.isEmpty {
             Section {
                 ForEach(rest) { t in

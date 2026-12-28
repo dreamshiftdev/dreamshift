@@ -82,6 +82,21 @@ final class PhoneConnectionUITests: XCTestCase {
                       "the typed name was not saved when the page was left")
     }
 
+    /// The search field on the Scheduled page filters its rows, as on Chats, Later and Archived.
+    func testSearchFiltersScheduled() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoApp", "1", "-demoSection", "workflows"]
+        app.launch()
+        let chat = app.staticTexts["Nightly dependency check"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        let search = app.textFields["Search chats"]
+        search.tap()
+        search.typeText("nightly")
+        XCTAssertTrue(chat.exists, "a chat that matches is gone")
+        search.typeText(" invoice")
+        XCTAssertTrue(waitGone(chat, 5), "a chat that does not match is still listed")
+    }
+
     private func edgeSwipe(_ app: XCUIApplication) {
         let w = app.windows.firstMatch
         let a = w.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 2, dy: 0))
