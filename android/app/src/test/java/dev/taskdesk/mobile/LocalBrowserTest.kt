@@ -166,6 +166,21 @@ class PicksTest {
         }
     }
 
+    /** The block's lines for a pick (web/picker.ts pickLines): the `lines` cases, from a pick of the preview's script or a server browser one. */
+    @Test
+    fun everyLinesCase() {
+        val text = javaClass.classLoader!!.getResource("picker.cases.json")!!.readText()
+        val cases = Json.parseToJsonElement(text).jsonObject["lines"]!!.jsonArray
+        assertTrue(cases.size >= 4)
+        for (c in cases) {
+            val o = c.jsonObject
+            val name = o["name"]!!.jsonPrimitive.content
+            val pick = o["pick"]?.let { BrowserTools.json.decodeFromJsonElement(BrowserPick.serializer(), it) }
+                ?: BrowserPick.fromServer(BrowserTools.json.decodeFromJsonElement(ServerPick.serializer(), o["info"]!!))
+            assertEquals(name, o["lines"]!!.jsonArray.map { it.jsonPrimitive.content }, Picks.lines(pick, o["n"]!!.jsonPrimitive.int))
+        }
+    }
+
     @Test
     fun theBlockOnlyCountsOnItsOwnLine() {
         val t = "I mean ${Picks.HEAD} here"

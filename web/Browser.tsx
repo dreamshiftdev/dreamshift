@@ -7,7 +7,7 @@ import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
 import { attachShot, flashNote, shotFile } from './shot.ts';
 import { AreaSelect, type Rect } from './AreaSelect.tsx';
 import { PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from './Artifact.tsx';
-import type { Picked as PagePick } from './picker.ts';
+import { pagePick, type Picked as PagePick, type PickInfo } from './picker.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { browserTabsReady, tabForUrl } from './tabpick.ts';
 import { altGrText } from './keys.ts';
@@ -1376,30 +1376,8 @@ function saveFile(name: string, data: string) {
 type Step = { id: number; task: string; tool: string; at: number; url: string; target: string; thumb?: string };
 type AgentCursor = { kind: string; x?: number; y?: number; text?: string; task?: string | null };
 
-type PickInfo = { url: string; title: string; name: string; selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; viewport: { w: number; h: number } };
 type Picked = { info: PickInfo; shot: string | null; at: { x: number; y: number }; sent?: PagePick };
 
-/** A server browser pick as the reply box's element (picker.ts's shape), for its "Elements picked" block. */
-export function pagePick(info: PickInfo): PagePick {
-  const m = /^([a-z0-9-]+)(?:#([^.\s]+))?((?:\.[^.\s]+)*)/i.exec(info.name) ?? [];
-  const rect = { x: info.rect.x, y: info.rect.y, width: info.rect.w, height: info.rect.h };
-  return {
-    url: info.url,
-    title: info.title,
-    tag: (m[1] ?? 'element').toLowerCase(),
-    ...(m[2] ? { id: m[2] } : {}),
-    classes: (m[3] ?? '').split('.').filter(Boolean),
-    selector: info.selector,
-    path: info.selector,
-    text: info.text,
-    html: info.html,
-    rect,
-    visible: null,
-    viewport: { width: info.viewport.w, height: info.viewport.h },
-    dpr: 1,
-    styles: {},
-  };
-}
 type PickNote = Picked & { note: string };
 
 /** The message for the agent: per element where it is, what it shows, and what the person wants changed. */
