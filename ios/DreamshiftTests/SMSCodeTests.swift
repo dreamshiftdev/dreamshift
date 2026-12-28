@@ -1,22 +1,19 @@
 import XCTest
 @testable import Dreamshift
 
-/// The code inside an SMS (SMSCodes.swift): the number after Code/TAN wins over dates, amounts and phone numbers.
+/// The code inside an SMS (SMSCodes.swift, with the app's web/sms.words.json): every case of web/sms.cases.json's
+/// `cases`, which Android's SmsCodeTest runs too.
 final class SMSCodeTests: XCTestCase {
-    func testCodes() {
-        let cases: [(String, String?)] = [
-            ("Ihre smsTAN für die Anmeldung bei der TK lautet: 482913", "482913"),
-            ("Your verification code is 123 456. Do not share it.", "123456"),
-            ("TAN: 7731-0042 für Überweisung von 120,50 EUR an Max", "77310042"),
-            ("Am 01.12.2026 um 18:30: Ihr Bestätigungscode 5512", "5512"),
-            ("G-839201 is your Google verification code.", "839201"),
-            ("Kontostand: 1250,00 EUR. Ihre smsTAN lautet 482913", "482913"),
-            ("Shipping order #123456: your verification code is 998877", "998877"),
-            ("Ruf uns an unter +49 30 0000 0000", nil), // private-scan: allow fake number
-            ("Betrag 1250,00 EUR wurde gebucht", nil),
-            ("Hallo, wie geht's?", nil),
-        ]
-        for (text, want) in cases { XCTAssertEqual(SMSCode.extract(text), want, text) }
+    struct File: Decodable {
+        var cases: [Case]
+        struct Case: Decodable { var text: String; var want: String? }
+    }
+
+    func testCodes() throws {
+        let url = try XCTUnwrap(Bundle(for: SMSCodeTests.self).url(forResource: "sms.cases", withExtension: "json"))
+        let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+        XCTAssertGreaterThan(file.cases.count, 10)
+        for c in file.cases { XCTAssertEqual(SMSCode.extract(c.text), c.want, c.text) }
     }
 
     func testInboxKeepsTenMinutes() {

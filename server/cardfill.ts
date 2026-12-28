@@ -15,6 +15,7 @@
 // shown as dots afterwards (`-webkit-text-security`), so a screenshot of the form does not show them.
 import { randomBytes } from 'node:crypto';
 import type { CdpCaller } from './cdpmux.ts';
+import { CODE_LABEL_JS } from './codewords.ts';
 import { siteOf } from './sitelogins.ts';
 
 export type CardValues = { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string; address?: string; city?: string; country?: string };
@@ -64,6 +65,16 @@ export function frameAllowed(url: string, site: string): boolean {
   }
 }
 
+/** The card's code by a field's words (statements for CARD_FN; codewords.test.ts runs the `cardCodes` of
+ *  web/sms.cases.json): `signIn` when they name how a sign-in code comes (SMS, e-mail), or name a sign-in code once the
+ *  card's own words ("CVC code", "Card verification code") are out; `cardCode` when they have the card's words and no
+ *  sign-in code. */
+export const CARD_CODE_JS = `${CODE_LABEL_JS}
+  const cvcRe = /encryptedsecuritycode|\\bcvc\\b|\\bcvv\\b|\\bcsc\\b|security.?code|card.?code|card.?verification|prüfnummer|cvc2|cvv2/i;
+  const cvcOut = new RegExp('(?:' + cvcRe.source + ')(?:[^a-z0-9]{0,3}code)?', 'gi');
+  const signIn = (s) => codeChannel(s) || codeLabel(String(s || '').replace(cvcOut, ' '));
+  const cardCode = (s) => cvcRe.test(s) && !signIn(s);`;
+
 /** Runs in each frame's isolated world. Exported for the tests (they run it on a fake document).
  *  req: { mode: 'fill' | 'check' | 'focus' | 'submit', values, site (registrable domain), processors, kind? } */
 export const CARD_FN = `function (req) {
@@ -89,7 +100,9 @@ export const CARD_FN = `function (req) {
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly; };
   const fields = [...document.querySelectorAll('input, select')].filter(vis).filter((e) => !['hidden', 'submit', 'button', 'checkbox', 'radio', 'email', 'file'].includes(e.type));
   // A password input is only ever a security code (AWS's "Security code" box), never a login password.
-  const text = (e) => [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, e.getAttribute('data-fieldtype'), e.getAttribute('data-elements-stable-field-name'), e.getAttribute('data-braintree-name'), e.getAttribute('data-recurly'), e.getAttribute('data-cy'), e.getAttribute('data-testid'), e.labels && e.labels[0] ? e.labels[0].textContent : ''].join(' ').toLowerCase();
+  const labelOf = (e) => [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, e.getAttribute('data-fieldtype'), e.getAttribute('data-elements-stable-field-name'), e.getAttribute('data-braintree-name'), e.getAttribute('data-recurly'), e.getAttribute('data-cy'), e.getAttribute('data-testid'), e.labels && e.labels[0] ? e.labels[0].textContent : ''].join(' ');
+  const text = (e) => labelOf(e).toLowerCase();
+  ${CARD_CODE_JS}
   const ac = (e) => String(e.getAttribute('autocomplete') || '').toLowerCase();
   const kindOf = (e) => {
     const a = ac(e);
@@ -105,7 +118,7 @@ export const CARD_FN = `function (req) {
     // A bare "number" only inside a processor's own frame (Recurly, Braintree): on the merchant's page it may be a
     // phone, VAT or order number, and in a processor's address block an apartment or house number.
     if (/encryptedcardnumber|card.?number|cardnumber|cc.?num|credit.?card.?number|kartennummer/.test(t) || (inProc && /\\bnumber\\b/.test(t) && !/phone|tel|vat|order|account|tax|address|line|apt|apartment|suite|unit|house|building|street|floor|flat|box|postal|zip/.test(t))) return 'number';
-    if (/encryptedsecuritycode|\\bcvc\\b|\\bcvv\\b|\\bcsc\\b|security.?code|card.?code|card.?verification|prüfnummer|cvc2|cvv2/.test(t) && !/e-?mail|sms|one.?time/.test(t)) return 'cvc';
+    if (cardCode(labelOf(e))) return 'cvc';
     if (/encryptedexpirymonth|exp.{0,12}month|\\bmonth\\b|\\bmonat\\b|^mm$/.test(t)) return 'expMonth';
     if (/encryptedexpiryyear|exp.{0,12}year|\\byear\\b|\\bjahr\\b|^yy(yy)?$/.test(t)) return 'expYear';
     if (/encryptedexpirydate|exp(iry|iration)?.?date|\\bexp(iry|iration)?\\b|mm.?\\/.?yy|valid.?thru|ablauf|gültig/.test(t)) return 'exp';
@@ -117,8 +130,8 @@ export const CARD_FN = `function (req) {
     return null;
   };
   const found = {};
-  // A password input that reads like a sign-in or 2FA code is never the card's code.
-  const pwOk = (e, k) => e.type !== 'password' || (k === 'cvc' && !/otp|authenticator|\\b2fa\\b|verification.?code|passcode|\\bpin\\b/.test(text(e)));
+  // A password input is only ever the card's code, never a sign-in code.
+  const pwOk = (e, k) => e.type !== 'password' || (k === 'cvc' && !signIn(labelOf(e)));
   // The number and the code only go into a field that can hold them: a text-like input (never a select), long enough.
   const fits = (e, k) => (k !== 'number' && k !== 'cvc') || (e instanceof HTMLInputElement && ['text', 'tel', 'number', 'password', 'search', ''].includes(e.type) && !(e.maxLength > 0 && e.maxLength < (k === 'number' ? 12 : 3)));
   for (const e of fields) { const k = kindOf(e); if (k && pwOk(e, k) && fits(e, k) && !found[k]) found[k] = e; }

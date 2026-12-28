@@ -2,26 +2,37 @@ package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.vault.Slug
 import dev.taskdesk.mobile.vault.SmsCode
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The code inside an SMS: the iPhone's cases (ios/DreamshiftTests/SMSCodeTests.swift). Change them together. */
+/** The code inside an SMS and the words of a code field: every case of web/sms.cases.json (the iPhone's SMSCodeTests
+ *  run its `cases`, server/codewords.test.ts its `labels`). */
 class SmsCodeTest {
+    private val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("sms.cases.json")!!.readText()).jsonObject
+
     @Test
     fun codes() {
-        val cases = listOf(
-            "Ihre smsTAN für die Anmeldung bei der TK lautet: 482913" to "482913",
-            "Your verification code is 123 456. Do not share it." to "123456",
-            "TAN: 7731-0042 für Überweisung von 120,50 EUR an Max" to "77310042",
-            "Am 01.12.2026 um 18:30: Ihr Bestätigungscode 5512" to "5512",
-            "G-839201 is your Google verification code." to "839201",
-            "Kontostand: 1250,00 EUR. Ihre smsTAN lautet 482913" to "482913",
-            "Shipping order #123456: your verification code is 998877" to "998877",
-            "Ruf uns an unter +49 30 0000 0000" to null, // private-scan: allow fake number
-            "Betrag 1250,00 EUR wurde gebucht" to null,
-            "Hallo, wie geht's?" to null,
-        )
-        for ((text, want) in cases) assertEquals(text, want, SmsCode.extract(text))
+        val cases = file["cases"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.size > 10)
+        for (c in cases) {
+            val text = c["text"]!!.jsonPrimitive.content
+            assertEquals(text, c["want"]!!.jsonPrimitive.contentOrNull, SmsCode.extract(text))
+        }
+    }
+
+    @Test
+    fun labels() {
+        for (c in file["labels"]!!.jsonArray.map { it.jsonObject }) {
+            val text = c["text"]!!.jsonPrimitive.content
+            assertEquals(text, c["want"]!!.jsonPrimitive.boolean, SmsCode.names(text))
+        }
     }
 
     /** server/onepass.ts slugOf: the sealed box's AAD names it, so it must match the server's exactly. */

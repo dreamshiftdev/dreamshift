@@ -96,7 +96,7 @@
       "SmsRetriever"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.sms",
-    "review": "2026-12-19 (#5612): SmsConsent on Android rebinds its launcher across MainActivity recreation; which devices receive, sign or approve SMS codes is unchanged."
+    "review": "2026-12-28 (#8454): both phones read the code out of an SMS with one rule, the shared words of web/sms.words.json and one case file (web/sms.cases.json); which devices receive, sign or approve SMS codes is unchanged."
   },
   "interface.approval.mac": {
     "on": [

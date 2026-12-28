@@ -1,0 +1,31 @@
+{
+  "about": "The words that name a sign-in code, one list for every place that looks for one: the code inside an SMS on both phones (ios SMSCodes.swift SMSCode, android vault/Sms.kt SmsCode, cases in web/sms.cases.json), the code field of a website login (server/codewords.ts for loginfill.ts), the card code that is no sign-in code (cardfill.ts) and Android's autofill (autofill/Fields.kt). An entry is a whole word in any case; `*` stands for any letters, a space for up to three other characters or none; only letters, digits, spaces and `*`. `code`: in an SMS and in a field's words. `smsCode`: only in an SMS (too wide for a field). `veto`: a code that is no sign-in code; a field with one of these words is no code field, and in an SMS the word and a code word right after it do not count. `channel`: how a sign-in code comes; a card code field that names one is no card code. `currencies`: ISO 4217 codes; a number next to one is an amount (codes that are also common English words in capitals, like ALL or TOP, are left out).",
+  "code": [
+    "*otp*", "*2fa*", "*mfa*", "*one time*", "*two factor*", "authenticator", "passcode", "verification code",
+    "security code", "auth* code", "*digit code", "enter code", "enter * code", "code eingeben", "tan", "smstan",
+    "mtan", "pushtan", "itan", "chiptan", "phototan", "bestätigungs code", "bestaetigungs code", "bestatigungs code",
+    "sicherheits code", "freischalt code", "prüf code", "pruef code", "pruf code", "einmal code", "einmal kennwort", "einmal passwort"
+  ],
+  "smsCode": [
+    "*code", "verification", "kennwort", "pin", "epin", "mpin", "bestätigung*", "einmal*",
+    "best code", "código", "codigo", "codice", "kod", "код"
+  ],
+  "veto": [
+    "*promo*", "*coupon*", "*voucher*", "gift card", "gift code", "*referral*", "*discount*", "*postal*",
+    "zip", "post code", "country code", "area code", "calling code", "sort code", "invit* code", "activation code",
+    "customer code", "cost cent* code", "*captcha*", "*image*", "*gutschein*", "*rabatt*", "*postleitzahl*", "plz"
+  ],
+  "channel": [
+    "e mail", "sms"
+  ],
+  "currencies": [
+    "AED", "AFN", "AMD", "ANG", "AOA", "ARS", "AUD", "AWG", "AZN", "BBD", "BDT", "BGN", "BHD", "BIF", "BMD", "BND", "BRL", "BSD", "BTN", "BWP",
+    "BYN", "BZD", "CAD", "CDF", "CHF", "CLP", "CNY", "COP", "CRC", "CUC", "CVE", "CZK", "DJF", "DKK", "DOP", "DZD", "EGP", "ERN", "ETB", "EUR",
+    "FJD", "FKP", "GBP", "GHS", "GIP", "GMD", "GNF", "GTQ", "GYD", "HKD", "HNL", "HRK", "HTG", "HUF", "IDR", "ILS", "INR", "IQD", "IRR", "ISK",
+    "JMD", "JOD", "JPY", "KES", "KGS", "KHR", "KMF", "KPW", "KRW", "KWD", "KYD", "KZT", "LAK", "LBP", "LKR", "LRD", "LSL", "LYD", "MDL", "MGA",
+    "MKD", "MMK", "MNT", "MRU", "MUR", "MVR", "MWK", "MXN", "MYR", "MZN", "NAD", "NGN", "NIO", "NOK", "NPR", "NZD", "OMR", "PAB", "PGK", "PHP",
+    "PKR", "PLN", "PYG", "QAR", "RON", "RSD", "RUB", "RWF", "SAR", "SBD", "SCR", "SDG", "SEK", "SGD", "SHP", "SLE", "SLL", "SRD", "SSP", "STN",
+    "SVC", "SYP", "SZL", "THB", "TJS", "TMT", "TND", "TRY", "TTD", "TWD", "TZS", "UAH", "UGX", "USD", "UYU", "UZS", "VES", "VND", "VUV", "WST",
+    "XAF", "XCD", "XCG", "XDR", "XOF", "XPF", "XSU", "YER", "ZAR", "ZMW", "ZWG", "ZWL"
+  ]
+}

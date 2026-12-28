@@ -7,6 +7,7 @@
 // which kinds of fields it filled, never a value. No Runtime.enable on the page (bot checks see it).
 import { randomBytes } from 'node:crypto';
 import type { CdpCaller } from './cdpmux.ts';
+import { CODE_LABEL_JS } from './codewords.ts';
 import { registrable } from './sitefilter.ts';
 import { hostMatch, idpOf } from './sitelogins.ts';
 
@@ -63,11 +64,9 @@ export const FILL_FN = `function (req) {
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly; };
   const inputs = [...document.querySelectorAll('input')].filter(vis);
   const text = (e) => [e.name, e.id, e.getAttribute('aria-label'), e.placeholder, e.getAttribute('autocomplete'), ...[...(e.labels || [])].map((l) => l.textContent)].join(' ');
-  // Also TANs (smsTAN, mTAN, pushTAN: banks, TK) and the German words for a code.
-  const otpRe = /one-time|otp|totp|2fa|mfa|two.?factor|verification.?code|security.?code|auth.*code|passcode|^code$|(^|[^a-z])(sms|m|push|i|chip|photo)?tan([^a-z]|$)|best(ä|ae|a)tigungs.?code|sicherheits.?code|einmal.?(code|kennwort|passwort)|freischalt.?code|pr(ü|ue|u)f.?code|(^|[^a-z])enter.{0,20}code|\\d.?digit.?code|code.?eingeben/i;
-  // Codes that are no one-time code ("Enter promo code", "Postal code").
-  const notOtpRe = /promo|coupon|voucher|gift.?(card|code)|referral|discount|postal|zip|post.?code|(country|area|calling|sort|invit\\w*|activation|customer|cost.?cent\\w*).?code|captcha|image|gutschein|rabatt|postleitzahl|plz/i;
-  const isOtp = (e) => e.autocomplete === 'one-time-code' || (['text', 'tel', 'number', ''].includes(e.type) && otpRe.test(text(e)) && !notOtpRe.test(text(e)));
+  // A code field: one-time-code, else its words name a sign-in code (codewords.ts, the phones' list).
+  ${CODE_LABEL_JS}
+  const isOtp = (e) => e.autocomplete === 'one-time-code' || (['text', 'tel', 'number', ''].includes(e.type) && codeLabel(text(e)));
   const userRe = /user|e-?mail|login|account|identifier|benutzer|anmelde/i;
   const isUser = (e) => ['email', 'text', 'tel', ''].includes(e.type) && !isOtp(e) && (e.autocomplete === 'username' || e.autocomplete === 'email' || e.type === 'email' || userRe.test(text(e)));
   const pws = inputs.filter((e) => e.type === 'password' && e.autocomplete !== 'new-password');

@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import dev.taskdesk.mobile.push.NeedsYouSound
+import dev.taskdesk.mobile.vault.SmsCode
 import com.google.firebase.FirebaseOptions
 
 class DreamshiftApp : Application() {
@@ -19,6 +20,8 @@ class DreamshiftApp : Application() {
         I18n.init(this)
         // The demo's sample tasks, shared by every app (web/demo.json, copied into the assets by the build).
         Demo.init(this)
+        // The words that name a sign-in code (web/sms.words.json, copied into the assets by the build): SMS codes, autofill.
+        SmsCode.init(this)
         // Push only in a build with the Firebase values of a project (gradle.properties, taskdesk.fcm.*); without them
         // the app runs without push, like an iPhone build without the push entitlement.
         if (BuildConfig.FCM_APP_ID.isNotEmpty() && FirebaseApp.getApps(this).isEmpty()) {

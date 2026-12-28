@@ -4,6 +4,7 @@ import android.app.assist.AssistStructure
 import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
+import dev.taskdesk.mobile.vault.SmsCode
 
 /**
  * The fields of a screen to fill (autofill's AssistStructure): usernames, passwords and one-time codes, and the web
@@ -36,8 +37,6 @@ data class Fields(
 
     companion object {
         private val USER_WORDS = listOf("user", "email", "e-mail", "login", "account", "benutzer", "identifier", "phone")
-        private val OTP_WORDS = listOf("otp", "one-time", "onetime", "2fa", "totp", "mfa", "verification-code", "verificationcode", "authcode")
-        private val SKIP_WORDS = listOf("search", "captcha", "promo", "coupon", "zip", "postal")
 
         /**
          * What one text field is. `hints`: its autofill hints; `html`: the HTML input's attributes (type, autocomplete,
@@ -58,10 +57,13 @@ data class Fields(
             val variation = inputType and InputType.TYPE_MASK_VARIATION
             if (cls == InputType.TYPE_CLASS_TEXT && variation in setOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)) return Kind.PASSWORD
             if (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD) return Kind.PASSWORD
-            val w = (words + " " + (html["name"] ?: "") + " " + (html["id"] ?: "")).lowercase()
-            if (SKIP_WORDS.any { w.contains(it) }) return Kind.NONE
+            val raw = words + " " + (html["name"] ?: "") + " " + (html["id"] ?: "")
+            val w = raw.lowercase()
+            // No login field at all: a search box, or a code that is no sign-in code (promo, captcha, postal: the one
+            // list, web/sms.words.json, like a one-time code field by its words, SmsCode.names).
+            if (w.contains("search") || SmsCode.vetoed(raw)) return Kind.NONE
             if (w.contains("password") || w.contains("passwort") || w.contains("passwd")) return Kind.PASSWORD
-            if (OTP_WORDS.any { w.contains(it) }) return Kind.OTP
+            if (SmsCode.names(raw)) return Kind.OTP
             if (cls == InputType.TYPE_CLASS_TEXT && variation in setOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)) return Kind.USERNAME
             if (USER_WORDS.any { w.contains(it) }) return Kind.USERNAME
             return Kind.NONE
