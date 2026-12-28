@@ -173,6 +173,18 @@ export function formOf(e: CatalogItem): FormSpec {
 }
 /** The account name as Connect takes it: one rule with the server (kit/lib/letters.mjs). */
 export { accountName };
+/** A connector's name with a typed account name, as the kit makes it (`<service>-<account>`, kit/lib/connectors.mjs):
+ *  the service's own name when nothing is left of the account name. Connect's and Rename's one rule. */
+export function nameWithAccount(service: string, account: string): string {
+  const a = accountName(account);
+  return a ? `${service}-${a}` : service;
+}
+/** The connector Connect makes: the name its redirect address is asked for. Null while another account has no name
+ *  yet. The cases in connectname.cases.json, run by every app. */
+export function connectName(e: Pick<CatalogItem, "name" | "accounts" | "connected">, account: string): string | null {
+  if (!accountRequired(e)) return e.name;
+  return accountName(account) ? nameWithAccount(e.name, account) : null;
+}
 /** Connect can go at once (one click, no form): nothing to fill in, and set up by Dreamshift or the team. An entry of a
  *  registry or an address opens its sheet first, so its source and "No guarantee" are read before it connects. */
 export function oneClick(e: CatalogItem): boolean {

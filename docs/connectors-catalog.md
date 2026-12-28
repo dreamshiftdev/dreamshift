@@ -286,6 +286,8 @@ apps only read `accounts`. A manifest's `_meta.accounts` only names the env that
 - Connect takes the name as typed and makes it the kit's (`accountName`: accents off, letters like đ and ł spelled
   out, lower case, other characters as dashes, "Big Client" → big-client, "Büro" → buro; the apps send it the same way),
   adds with `--account <name>`: `linear-acme`, its own keys (`LINEAR_API_KEY_ACME`, the kit's suffix), its own sign-in.
+  An OAuth app of the person's own gets that connector's redirect address (`zoom-acme`, not `zoom`): the form shows it
+  once the name is typed (`connectName`, the cases in `web/connectname.cases.json` that every app runs).
   The form names the service's keys (LINEAR_API_KEY); Connect stores each as the account's own (`accountKey`) and a
   400's `missing.keys` names them the form's way (`serviceKey`).
 - The kit's plan names every connector of the service (`accounts`). Connect never saves over one that works, and

@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, getCard as opGetCard, getItem as opGetItem, listCards as opListCards, listItems as opListItems, runOp } from './onepass.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, getCard as opGetCard, getItem as opGetItem, listCards as opListCards, listItems as opListItems, listItemsChanged as opListItemsChanged, runOp } from './onepass.ts';
 
 export type ManagerId = 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk';
 export const MANAGER_IDS: ManagerId[] = ['onepassword', 'bitwarden', 'keepassxc', 'taskdesk'];
@@ -31,6 +31,9 @@ export type Manager = {
   id: ManagerId;
   label: string;
   listItems(token: string, scope: string): Promise<ItemMeta[]>;
+  /** The same list with each item's change time, so a copy kept in sync reads only changed items (1Password: every
+   *  read counts against a daily limit). */
+  listChanged?(token: string, scope: string): Promise<{ meta: ItemMeta; changed?: string }[]>;
   getItem(token: string, scope: string, id: string): Promise<{ meta: ItemMeta | null; secrets: ItemSecrets }>;
   /** Every login with its secrets in one read, for a copy of the whole vault (Bitwarden: each read is a sign-in). */
   getItems?(token: string, scope: string): Promise<{ meta: ItemMeta | null; secrets: ItemSecrets }[]>;
@@ -138,6 +141,7 @@ export const onePassword = (run: OpRunner = runOp): Manager => ({
   id: 'onepassword',
   label: LABELS.onepassword,
   listItems: (token, scope) => opListItems(run, token, scope),
+  listChanged: (token, scope) => opListItemsChanged(run, token, scope),
   getItem: (token, scope, id) => opGetItem(run, token, scope, id),
   listCards: (token, scope) => opListCards(run, token, scope),
   getCard: (token, scope, id) => opGetCard(run, token, scope, id),

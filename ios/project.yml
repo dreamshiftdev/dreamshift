@@ -253,6 +253,8 @@ targets:
         buildPhase: resources
       - path: ../web/connection.cases.json  # the request rule, the same cases as Android's ConnectionRulesTest
         buildPhase: resources
+      - path: ../web/connectname.cases.json  # the connector Connect makes, whose redirect address the form shows (ConnectorCatalogTests), the same cases as web/connectorBrowse.test.ts and Android
+        buildPhase: resources
       - path: ../web/liststatus.cases.json  # the chat list's status while it updates (ListStatus.swift), the same cases as Android's ListStatusTest
         buildPhase: resources
       - path: ../web/todos.cases.json  # the to-do list's due label and heading (TodoRulesTests), the same cases as web/todos.test.ts and Android

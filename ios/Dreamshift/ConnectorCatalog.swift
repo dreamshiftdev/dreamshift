@@ -433,6 +433,18 @@ enum CatalogRules {
         while out.hasSuffix("-") { out.removeLast() }
         return String(out.prefix(40))
     }
+    /// A connector's name with a typed account name, as the kit makes it (`<service>-<account>`): the service's own name
+    /// when nothing is left of the account name. Connect's and Rename's one rule (web/connectname.cases.json).
+    static func nameWithAccount(_ service: String, _ account: String) -> String {
+        let a = accountName(account)
+        return a.isEmpty ? service : "\(service)-\(a)"
+    }
+    /// The connector Connect makes: the name its redirect address is asked for. Nil while another account has no name
+    /// yet. The same rule as the web's (web/connectname.cases.json).
+    static func connectName(_ e: ConnectorEntry, account: String) -> String? {
+        guard accountRequired(e) else { return e.name }
+        return accountName(account).isEmpty ? nil : nameWithAccount(e.name, account)
+    }
 
     /// Connect can go at once from the row (no sheet): nothing to fill in, and set up by Dreamshift or the team. An
     /// entry of a registry or an address opens its sheet first, so its source and "No guarantee" are read before.

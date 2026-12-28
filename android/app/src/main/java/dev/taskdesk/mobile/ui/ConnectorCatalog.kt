@@ -95,6 +95,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -450,7 +451,11 @@ internal fun ConnectSheet(
             if (form) {
                 fields.forEach { f ->
                     // An OAuth app of the person's own names where the sign-in comes back to, right above its client id.
-                    if (f.kind == Field.Kind.CLIENT_ID) RedirectBlock(api, e, asksYou)
+                    // For the connector Connect makes: another account's own name, so only once that is typed.
+                    if (f.kind == Field.Kind.CLIENT_ID) {
+                        val target = CatalogRules.connectName(CatalogRules.withAccounts(e, missing), values["${Field.Kind.ACCOUNT.name}:account"].orEmpty())
+                        if (!asksYou || target != null) RedirectBlock(api, target ?: e.name, asksYou)
+                    }
                     val bad = f.id in marked
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         OutlinedTextField(
@@ -505,14 +510,17 @@ internal fun ConnectSheet(
 }
 
 /** The redirect address an OAuth app of the person's own must name (the web's form does the same): the address of
- *  this server for the connector's name (GET /api/logins/redirect), the loopback one on a computer for one person;
+ *  this server for the connector's `name` (GET /api/logins/redirect), the loopback one on a computer for one person;
  *  a code line with Copy, then how to use it. */
 @Composable
-private fun RedirectBlock(api: Api, e: CatalogItem, asksYou: Boolean) {
+private fun RedirectBlock(api: Api, name: String, asksYou: Boolean) {
     val p = LocalPalette.current
-    val redirect by produceState<String?>(null, e.name, asksYou) {
-        value = if (!asksYou) "http://localhost:53682/callback" // i18n-ignore: an address
-        else runCatching { api.loginRedirect(e.name) }.getOrDefault("")
+    val redirect by produceState<String?>(null, name, asksYou) {
+        value = null
+        val r = if (!asksYou) "http://localhost:53682/callback" // i18n-ignore: an address
+        else runCatching { api.loginRedirect(name) }.getOrDefault("")
+        ensureActive() // a name typed on in the meantime asks again; this answer is for the old one
+        value = r
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(tr("Redirect address for your OAuth app"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)

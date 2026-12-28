@@ -42,8 +42,9 @@ export function hostOf(href: unknown): string | null {
   }
 }
 
-/** `op item list --format json` → login items without secrets (other categories are left out). */
-export function parseList(json: string): ItemMeta[] {
+/** `op item list --format json` → login items without secrets (other categories are left out), each with when it last
+ *  changed (`updated_at`), so a copy kept in sync reads only the changed ones. */
+export function parseListChanged(json: string): { meta: ItemMeta; changed?: string }[] {
   let v: unknown;
   try {
     v = JSON.parse(json);
@@ -51,17 +52,21 @@ export function parseList(json: string): ItemMeta[] {
     return [];
   }
   if (!Array.isArray(v)) return [];
-  const out: ItemMeta[] = [];
+  const out: { meta: ItemMeta; changed?: string }[] = [];
   for (const it of v as Record<string, unknown>[]) {
     if (!it || typeof it.id !== 'string' || (it.category && it.category !== 'LOGIN')) continue;
     const urls = Array.isArray(it.urls) ? (it.urls as { href?: unknown }[]) : [];
     const hosts = [...new Set(urls.map((u) => hostOf(u?.href)).filter((h): h is string => !!h))];
     if (!hosts.length) continue;
     const user = typeof it.additional_information === 'string' && it.additional_information.length < 200 ? it.additional_information : undefined;
-    out.push({ id: it.id, title: clip(String(it.title ?? ''), 120) || it.id, hosts, ...(user ? { user } : {}) });
+    const meta: ItemMeta = { id: it.id, title: clip(String(it.title ?? ''), 120) || it.id, hosts, ...(user ? { user } : {}) };
+    out.push({ meta, ...(typeof it.updated_at === 'string' ? { changed: it.updated_at } : {}) });
   }
   return out;
 }
+
+/** `op item list --format json` → login items without secrets (other categories are left out). */
+export const parseList = (json: string): ItemMeta[] => parseListChanged(json).map((x) => x.meta);
 
 /** `op item get --format json --reveal` → its username, password and one-time-password secret. */
 export function parseItem(json: string): { meta: ItemMeta | null; secrets: ItemSecrets } {
@@ -237,9 +242,14 @@ export const runOp: OpRunner = (token, args) =>
     });
   });
 
+/** The vault's login items (ids, titles, URLs, the username hint; no secrets), each with its change time. */
+export async function listItemsChanged(run: OpRunner, token: string, vault: string): Promise<{ meta: ItemMeta; changed?: string }[]> {
+  return parseListChanged(await run(token, ['item', 'list', '--vault', vault, '--categories', 'Login', '--format', 'json']));
+}
+
 /** The vault's login items (ids, titles, URLs, the username hint; no secrets). */
 export async function listItems(run: OpRunner, token: string, vault: string): Promise<ItemMeta[]> {
-  return parseList(await run(token, ['item', 'list', '--vault', vault, '--categories', 'Login', '--format', 'json']));
+  return (await listItemsChanged(run, token, vault)).map((x) => x.meta);
 }
 
 /** One item with its secrets. */

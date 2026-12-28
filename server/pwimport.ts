@@ -44,6 +44,10 @@ export type ImportedItem = {
   card?: { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string };
   folder?: string;
   sourceId?: string;
+  /** A connected vault's change time of the item (1Password), kept for the next sync. */
+  changed?: string;
+  /** Not read again (unchanged since the last copy): the copy here keeps its secrets; none there, nothing is added. */
+  keep?: true;
 };
 
 export type ImportResult = { format: ImportFormat; items: ImportedItem[]; skipped: number; warnings: string[] };

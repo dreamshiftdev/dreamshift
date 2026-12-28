@@ -99,8 +99,7 @@ object ConnectorRules {
     /** The service part of its name (linear-work → linear), and the name an account name gives it (web/Logins.tsx). */
     fun serviceOf(c: LoginConnector): String =
         c.account?.takeIf { it.isNotEmpty() && c.name.endsWith("-$it") }?.let { c.name.dropLast(it.length + 1) } ?: c.name
-    fun renamed(c: LoginConnector, draft: String): String =
-        CatalogRules.accountName(draft).let { if (it.isEmpty()) serviceOf(c) else "${serviceOf(c)}-$it" }
+    fun renamed(c: LoginConnector, draft: String): String = CatalogRules.nameWithAccount(serviceOf(c), draft)
 
     /** The note after a check, in the web's words: the key checks' results, else what the connector's start says. */
     fun checkNote(c: LoginConnector, keyResults: List<String>): String {

@@ -285,3 +285,30 @@ test('website logins on a Bitwarden vault: free and on request go through the ma
     pwm._setManager('bitwarden', null);
   }
 });
+
+test('keep in sync: 1Password is asked only for logins that changed, because a family account allows 1,000 reads a day', async () => {
+  const op = path.join(tmp, 'op-sync');
+  const vault = path.join(tmp, 'op-sync.json');
+  const log = path.join(tmp, 'op-sync.log');
+  const item = (n: number, updated_at: string, value: string) => ({ id: `${n}`.repeat(26), title: `Site ${n}`, category: 'LOGIN', updated_at, urls: [{ href: `https://s${n}.example.com` }], fields: [{ purpose: 'PASSWORD', value }] });
+  fs.writeFileSync(op, `#!${process.execPath}
+const fs = require('fs');
+const [, verb, id] = process.argv.slice(2);
+const items = JSON.parse(fs.readFileSync(${JSON.stringify(vault)}, 'utf8'));
+if (verb === 'get') fs.appendFileSync(${JSON.stringify(log)}, id[0]);
+process.stdout.write(JSON.stringify(verb === 'get' ? items.find((i) => i.id === id) : items));
+`, { mode: 0o755 });
+  fs.writeFileSync(vault, JSON.stringify([item(1, '2026-12-01T10:00:00Z', 'one'), item(2, '2026-12-01T10:00:00Z', 'two')]));
+  process.env.TASKDESK_OP_BIN = op;
+  try {
+    const src = sl.putVault('sync', { name: 'Agents', account: 'my.1password.com', tier: 'free', token: `ops_${'A'.repeat(60)}` });
+    const to = pw.createVault('sync', { name: 'Copied', level: 'free' });
+    await pw.copyConnected('sync', src.slug, to.slug, true);
+    fs.writeFileSync(vault, JSON.stringify([item(1, '2026-12-01T10:00:00Z', 'one'), item(2, '2026-12-02T10:00:00Z', 'new')]));
+    assert.equal(await pw.syncDue(Date.now() + 7 * 3600_000), 1);
+    assert.equal(fs.readFileSync(log, 'utf8'), '122');
+    assert.deepEqual(pw.itemsOf('sync', to.slug).map((i) => pw.revealItem('sync', to.slug, i.id).password), ['one', 'new']);
+  } finally {
+    delete process.env.TASKDESK_OP_BIN;
+  }
+});

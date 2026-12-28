@@ -1,0 +1,15 @@
+{
+  "about": "The name Connect gives a new connector (the kit's <service>-<account>), so the form asks the redirect address of that one, and the name Rename gives (rename: the service part and the typed account name). web/connectorBrowse.ts connectName and nameWithAccount, the iPhone's and Android's CatalogRules.connectName and nameWithAccount run every case.",
+  "cases": [
+    { "name": "a first account keeps the service's name", "service": "zoom", "accounts": true, "connected": [], "account": "", "connector": "zoom" },
+    { "name": "a service with one account only", "service": "zoom", "accounts": false, "connected": ["zoom"], "account": "", "connector": "zoom" },
+    { "name": "another account gets its short name", "service": "zoom", "accounts": true, "connected": ["zoom"], "account": "acme", "connector": "zoom-acme" },
+    { "name": "the short name as Connect takes it", "service": "zoom", "accounts": true, "connected": ["zoom"], "account": " Büro Süd ", "connector": "zoom-buro-sud" },
+    { "name": "another account before its name is typed", "service": "zoom", "accounts": true, "connected": ["zoom"], "account": "", "connector": null },
+    { "name": "a name with no letter or digit", "service": "zoom", "accounts": true, "connected": ["zoom"], "account": "★", "connector": null }
+  ],
+  "rename": [
+    { "name": "Rename to an account name", "service": "linear", "account": " Big Client ", "connector": "linear-big-client" },
+    { "name": "Rename back to the service's own name", "service": "linear", "account": "", "connector": "linear" }
+  ]
+}

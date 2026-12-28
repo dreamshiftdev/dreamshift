@@ -57,6 +57,14 @@ object CatalogRules {
      *  spelled out, lower case, other characters as dashes. */
     fun accountName(s: String): String =
         asciiLower(s.trim()).replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(40)
+    /** A connector's name with a typed account name, as the kit makes it (`<service>-<account>`): the service's own name
+     *  when nothing is left of the account name. Connect's and Rename's one rule (web/connectname.cases.json). */
+    fun nameWithAccount(service: String, account: String): String =
+        accountName(account).let { if (it.isEmpty()) service else "$service-$it" }
+    /** The connector Connect makes: the name its redirect address is asked for. Null while another account has no name
+     *  yet. The same rule as the web's (web/connectname.cases.json). */
+    fun connectName(e: CatalogItem, account: String): String? =
+        if (!accountRequired(e)) e.name else if (accountName(account).isEmpty()) null else nameWithAccount(e.name, account)
     /** Lower case with accents off and letters like ø, ł, ß spelled in ASCII (kit/lib/letters.mjs `asciiFold`, then
      *  lower case); every other character stays. The account name and a to-do group's key (IssueRules.groupKeyFor). */
     fun asciiLower(s: String): String =

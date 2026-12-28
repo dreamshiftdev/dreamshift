@@ -202,8 +202,7 @@ struct LoginsView: View {
     static func renamed(_ c: LoginConnector, _ draft: String) -> String {
         var service = c.name
         if let a = c.account, !a.isEmpty, c.name.hasSuffix("-\(a)") { service = String(c.name.dropLast(a.count + 1)) }
-        let next = CatalogRules.accountName(draft)
-        return next.isEmpty ? service : "\(service)-\(next)"
+        return CatalogRules.nameWithAccount(service, draft)
     }
 
     /// Connected: every connector that works now, by name, each row saying how it gets in, and Keys and tokens.

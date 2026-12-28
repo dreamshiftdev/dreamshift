@@ -18,7 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { ReactNode } from 'react';
 import { LiveAccesses } from './LiveAccess.tsx';
 import { ConnectorCatalog, ConnectorLogo, type RowNote } from './ConnectorCatalog.tsx';
-import { accountName, type BriefEntry } from './connectorBrowse.ts';
+import { accountName, nameWithAccount, type BriefEntry } from './connectorBrowse.ts';
 import { useCatalogPage } from './catalogstore.ts';
 import { isTyping, inOverlay, escUsed } from './typing.ts';
 import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
@@ -594,8 +594,7 @@ export function Logins({
   // Rename: the connector's account name, the same for every connector; its sign-in, keys and level stay.
   const renameForm = (c: LoginConnector) => {
     const service = c.account && c.name.endsWith(`-${c.account}`) ? c.name.slice(0, -(c.account.length + 1)) : c.name;
-    const next = accountName(accountDraft);
-    const to = next ? `${service}-${next}` : service;
+    const to = nameWithAccount(service, accountDraft);
     return (
       <div className="mrow-form logins-rename">
         <div className="team-keyform">

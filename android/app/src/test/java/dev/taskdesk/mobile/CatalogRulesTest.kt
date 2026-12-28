@@ -11,6 +11,12 @@ import dev.taskdesk.mobile.api.ConnectAnswer
 import dev.taskdesk.mobile.api.ConnectMissing
 import dev.taskdesk.mobile.api.ConnectRequest
 import dev.taskdesk.mobile.api.missingOf
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -127,6 +133,21 @@ class CatalogRulesTest {
         assertEquals("acmetm", CatalogRules.accountName("Acme™"))
         assertEquals("", CatalogRules.accountName("★"))
         assertEquals("big-client", dev.taskdesk.mobile.api.ConnectRequest(id = "maps", account = "Big Client").body()["account"])
+    }
+
+    /** The redirect address is asked for the connector Connect makes, and Rename names it the same way: every case of
+     *  web/connectname.cases.json. */
+    @Test fun connectNameRunsTheSharedCases() {
+        val all = Json.parseToJsonElement(javaClass.classLoader!!.getResource("connectname.cases.json")!!.readText()).jsonObject
+        for (c in all["rename"]!!.jsonArray.map { it.jsonObject }) {
+            val s = { k: String -> c[k]!!.jsonPrimitive.content }
+            assertEquals(s("name"), s("connector"), CatalogRules.nameWithAccount(s("service"), s("account")))
+        }
+        for (c in all["cases"]!!.jsonArray.map { it.jsonObject }) {
+            val s = { k: String -> c[k]!!.jsonPrimitive.content }
+            val e = CatalogItem(id = s("service"), name = s("service"), source = "dreamshift", auth = CatalogAuth("oauth-app"), accounts = c["accounts"]!!.jsonPrimitive.boolean, connected = c["connected"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertEquals(s("name"), c["connector"]!!.jsonPrimitive.contentOrNull, CatalogRules.connectName(e, s("account")))
+        }
     }
 
     @Test fun oneTapOnlyForWhatIsSetUpHereAndAsksForNothing() {
