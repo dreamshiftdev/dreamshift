@@ -13,7 +13,7 @@ import dns from 'node:dns/promises';
 import { getPublicSuffix } from 'tldts';
 import { registrable } from './sitefilter.ts';
 import { internalAddress } from './netaddr.ts';
-import { ORIGINAL_MESSAGE, outlookHeadAt, quoteHeadAt, sentFromAt, WHEN } from '../kit/lib/quotehead.mjs';
+import { attributionAt, earlierMailAt, ORIGINAL_MESSAGE, sentFromAt, WHEN } from '../kit/lib/quotehead.mjs';
 import { clip } from '../web/imagerefs.ts';
 import { isSignoff } from '../web/mailview.ts';
 import { ImapFlow, type MessageStructureObject } from 'imapflow';
@@ -120,19 +120,6 @@ export function toEmail(md: string): string {
 // agent sent in the same thread is left out: the agent wrote it and has it already. Commands and link codes read the
 // own words alone.
 
-/**
- * "On Mon, 7 Dec 2026 at 22:01, Dreamshift <…> wrote:" (may wrap onto the next line), German "Am … schrieb …:": how many lines.
- * Other languages by the header's shape, right above the quote: "El lun, 7 dic 2026 a las 22:01, Dreamshift (<…>) escribió:",
- * "Le lun. 7 déc. 2026 à 22:01, Dreamshift <…> a écrit :", "În lun., 7 dec. 2026 la 22:01, Dreamshift <…> a" / "scris:".
- */
-function attribAt(lines: string[], i: number): number {
-  const l = lines[i] ?? '';
-  const n = lines[i + 1] ?? '';
-  if (/^On .{4,200} wrote:\s*$/.test(l) || /^Am .{4,200} schrieb .{0,200}:\s*$/.test(l)) return 1;
-  if (/^On .{4,200}$/.test(l) && /^[^>].{0,200}wrote:\s*$/.test(n)) return 2;
-  if (/^Am .{4,200}$/.test(l) && /^[^>].{0,200}schrieb.{0,200}:\s*$/.test(n)) return 2;
-  return quoteHeadAt(lines, i);
-}
 /** A line below which the mail is no longer the person's message: a signature ("-- "), an earlier or forwarded mail. */
 const SIG = /^-- ?$/;
 /** A reply's line above the earlier mail (`ORIGINAL_MESSAGE`, shared with the Inbox), a forward's, and in any language a
@@ -166,11 +153,11 @@ const tidy = (lines: string[]) => lines.join('\n').replace(/\n{3,}/g, '\n\n').tr
  */
 function dropOwnQuote(rest: string[], sent: string[]): string[] {
   if (!sent.length) return rest;
-  const q = rest.findIndex((l, i) => isSeparator(l) || attribAt(rest, i) > 0 || isQuote(l) || outlookHeadAt(rest, i));
+  const q = rest.findIndex((l, i) => isSeparator(l) || attributionAt(rest, i) > 0 || isQuote(l) || earlierMailAt(rest, i));
   if (q < 0) return rest;
   let i = q;
   while (i < rest.length) {
-    const a = attribAt(rest, i);
+    const a = attributionAt(rest, i);
     if (a) i += a;
     else if (isSeparator(rest[i]) || FIELD.test(rest[i]) || !rest[i].trim()) i++;
     else break;
@@ -188,7 +175,7 @@ function dropOwnQuote(rest: string[], sent: string[]): string[] {
       }
       const inner = l.replace(/^> ?/, '');
       // An older mail quoted inside ours: part of the same quote, to the end of the "> " lines.
-      if (isQuote(inner) || attribAt([inner, (rest[j + 1] ?? '').replace(/^> ?/, '')], 0)) {
+      if (isQuote(inner) || attributionAt([inner, (rest[j + 1] ?? '').replace(/^> ?/, '')], 0)) {
         while (j < rest.length && (isQuote(rest[j]) || !rest[j].trim())) j++;
         end = j;
         break;
@@ -213,14 +200,14 @@ function dropOwnQuote(rest: string[], sent: string[]): string[] {
  */
 export function splitMail(mail: string, sent: string[] = []): { text: string; own: string; rest: string } {
   const lines = mail.replace(/\r/g, '').split('\n');
-  // Outlook's header of the earlier mail without a separator above it (`outlookHeadAt`, as the Inbox reads it): the
-  // earlier mail starts there.
-  const hard = lines.findIndex((l, i) => SIG.test(l) || isSeparator(l) || forwardAt(lines, i) || outlookHeadAt(lines, i));
+  // Where the earlier mail starts unquoted (`earlierMailAt`, the Inbox's rule too: Outlook's header without a separator
+  // above it, a quote header with no "> " lines below), and a signature or a forward: the rest starts there.
+  const hard = lines.findIndex((l, i) => SIG.test(l) || isSeparator(l) || forwardAt(lines, i) || earlierMailAt(lines, i));
   const head = hard < 0 ? lines : lines.slice(0, hard);
   const tail = hard < 0 ? [] : lines.slice(hard);
   // The person's text ends with its last typed line: quotes and attributions below it belong to the rest, the ones
   // between typed lines (an inline reply, a "Nachtrag:" below a quote) stay with the text.
-  const typed = (i: number) => !!head[i].trim() && !isQuote(head[i]) && !attribAt(head, i) && !(i > 0 && attribAt(head, i - 1) === 2);
+  const typed = (i: number) => !!head[i].trim() && !isQuote(head[i]) && !attributionAt(head, i) && !(i > 0 && attributionAt(head, i - 1) === 2);
   let last = -1;
   for (let i = 0; i < head.length; i++) if (typed(i)) last = i;
   let body = head.slice(0, last + 1);
@@ -231,7 +218,7 @@ export function splitMail(mail: string, sent: string[] = []): { text: string; ow
   body = body.slice(0, end);
   const attribs = new Set<number>();
   body.forEach((_l, i) => {
-    const a = attribAt(body, i);
+    const a = attributionAt(body, i);
     for (let k = 0; k < a; k++) attribs.add(i + k);
   });
   return {

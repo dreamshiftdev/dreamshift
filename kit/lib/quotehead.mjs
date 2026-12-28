@@ -28,6 +28,34 @@ export function quoteHeadAt(lines, i) {
   return 0
 }
 
+/**
+ * How many lines (0, 1 or 2) at `lines[i]` are a reply's quote header: "On … wrote:" and "Am … schrieb …:" (also wrapped
+ * onto the next line, then only with an address in it: "On second thought," / "I wrote:" is the person's own text), else
+ * the header in other languages by its shape (`quoteHeadAt`). The one rule of the Inbox and the Email channel (#6219).
+ */
+export function attributionAt(lines, i) {
+  const l = lines[i] ?? ''
+  const n = lines[i + 1] ?? ''
+  if (/^\s*On .{4,200} wrote:\s*$/.test(l) || /^\s*Am .{4,200} schrieb .{0,200}:\s*$/.test(l)) return 1
+  if (/@/.test(`${l} ${n}`) && ((/^\s*On .{4,200}$/.test(l) && /^(?!\s*>).{0,200}\bwrote:\s*$/.test(n))
+    || (/^\s*Am .{4,200}$/.test(l) && /^(?!\s*>).{0,200}\bschrieb\b.{0,200}:\s*$/.test(n)))) return 2
+  return quoteHeadAt(lines, i)
+}
+
+/**
+ * Whether the earlier mail starts at `lines[i]`, with nothing of the person's own below it: the reply's line above it
+ * (`ORIGINAL_MESSAGE`), Outlook's header (`outlookHeadAt`, or "From:" and "Sent:"/"Date:" in English and German), or a
+ * quote header with no "> " lines below it (the earlier mail follows unquoted). A quote header right above "> " lines
+ * is not: an answer between the quoted lines is the person's own (#6219).
+ */
+export function earlierMailAt(lines, i) {
+  const l = lines[i] ?? ''
+  if (ORIGINAL_MESSAGE.test(l) || outlookHeadAt(lines, i)) return true
+  if (/^\s*(From|Von):\s/.test(l) && /^\s*(Sent|Gesendet|Date|Datum):\s/.test(lines[i + 1] ?? '')) return true
+  const head = attributionAt(lines, i)
+  return head > 0 && !quoteBelow(lines, i + head)
+}
+
 /** A field by its shape: a short label and ":" ("De :", "Enviado el:", "件名："). */
 const FIELD = /^\s*\p{L}[\p{L}\p{M}'’. -]{0,30}[:：]/u
 /** A year and then a time: "lundi 14 décembre 2026 10:15", "2026年12月14日 10:15", "14. joulukuuta 2026 10.15". */

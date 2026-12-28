@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { decodeEntities, tidyText } from './mailtext.mjs'
-import { ORIGINAL_MESSAGE, outlookHeadAt, quoteHeadAt, sentFromAt } from './quotehead.mjs'
+import { attributionAt, earlierMailAt, sentFromAt } from './quotehead.mjs'
 import { getSecret } from './secrets.mjs'
 import { emailOf, googleAccount, tokenFile } from './signin.mjs'
 import { CACHE_DIR, CONFIG_DIR, fill, readJson, writeJson } from './util.mjs'
@@ -315,41 +315,29 @@ export function bodyOf(payload) {
   return html ? tidyText(htmlToText(html)) : ''
 }
 
-const QUOTE_HEAD = /^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/
-
-/** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", the same header in other languages by its
- * shape, "> " lines, Outlook's "From:" block in any language by its shape). */
+/** Cuts the quoted earlier mail off a reply by the rule the Email channel reads too (`kit/lib/quotehead.mjs`): a quote
+ * header ("On … wrote:", "Am … schrieb …:", other languages by its shape) and the "> " lines go, an answer between
+ * them stays (#6219); from where the earlier mail starts unquoted (`earlierMailAt`) all goes. */
 export function stripQuoted(text) {
   const lines = String(text).split('\n')
   const out = []
   for (let i = 0; i < lines.length; i++) {
-    const l = lines[i]
-    if (QUOTE_HEAD.test(l)) break
-    // Gmail wraps its plain text at about 76 characters, so a long "On … Jane Weber <jane@…>" ends on the next line
-    // ("wrote:"). Only with an address in it: "On second thought," then "I wrote:" is the person's own text. And not
-    // when the next line is itself quoted ("> wrote:"): that line goes, and the one before it stays.
-    const next = (lines[i + 1] ?? '').trim()
-    const two = `${l.trimEnd()} ${next}`
-    if (/^\s*(On|Am)\s/.test(l) && !next.startsWith('>') && /@/.test(two) && QUOTE_HEAD.test(two)) break
-    if (ORIGINAL_MESSAGE.test(l)) break
-    if (outlookHeadAt(lines, i)) {
+    if (earlierMailAt(lines, i)) {
       // The line of underscores that Outlook puts above the header goes with it.
       while (out.length && !out.at(-1).trim()) out.pop()
       if (/^\s*_{10,}\s*$/.test(out.at(-1) ?? '')) out.pop()
       break
     }
-    if (/^\s*(From|Von):\s/.test(l) && /^\s*(Sent|Gesendet|Date|Datum):\s/.test(lines[i + 1] ?? '')) break
-    if (/^\s*>/.test(l)) continue
-    // Only the header goes here: the "> " lines below it go by themselves, and an answer between them stays.
-    const head = quoteHeadAt(lines, i)
+    if (/^\s*>/.test(lines[i])) continue
+    const head = attributionAt(lines, i)
     if (head) {
       i += head - 1
       continue
     }
-    out.push(l)
+    out.push(lines[i])
   }
   // "Sent from my iPhone" at the end: the mail app's, not the person's (as the Email channel reads it).
-  return out.slice(0, sentFromAt(out)).join('\n').trim()
+  return out.slice(0, sentFromAt(out)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
 const SKIP = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL'] // automatic mail

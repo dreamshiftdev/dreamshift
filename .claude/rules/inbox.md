@@ -38,6 +38,8 @@ Slack's text search does not know Dreamshift's Inbox or Archive state. After the
 
 Gmail gives each mail part's own bytes: a text part reads in the charset its Content-Type names (`partText` in `kit/lib/inboxsync.mjs`), UTF-8 when it names none or one the runtime does not know. `mailParts` picks the body (attached messages are never the body) and the thread view resolves inline images by Content-ID; cases in `kit/test/inboxsync.test.mjs`.
 
+A synced reply loses the quoted earlier mail by the Email channel's rule (`stripQuoted` reads `attributionAt` and `earlierMailAt` in `kit/lib/quotehead.mjs`): a quote header above "> " lines goes with them and an answer between the quoted lines stays, in English and German as in other languages (#6219). A forward, a signature and a list footer below the last quote stay in the Inbox (the Email channel moves them to its marked rest). Never a second header pattern in `inboxsync.mjs`.
+
 Mail text comes from anyone who can write to the person, and on a computer with one person the sync reads it inside the service: `htmlToText` in `kit/lib/inboxsync.mjs` takes time in step with the mail's size (no regex that searches the rest of the mail again for each opener that is never closed) and reads at most the first 2 MB of a mail's HTML (`MAX_HTML_READ`). Tests `bodyOf` in `kit/test/inboxsync.test.mjs`.
 
 A conversation's subject and the names of its people are one line (`line` in `server/inbox.ts`): a mail header's encoded word can decode to a line break, and the agents read both inside Dreamshift's own text (the manager's round, a conversation's instructions), where another line would look like Dreamshift's. Test in `server/inbox.test.ts`.

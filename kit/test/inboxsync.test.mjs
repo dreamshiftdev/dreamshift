@@ -41,6 +41,14 @@ test('stripQuoted: a quote line that Gmail wrapped onto two lines goes with the 
   assert.equal(s.stripQuoted('On Monday I emailed jane@example.com\n> wrote:\nPlease keep this.'), 'On Monday I emailed jane@example.com\nPlease keep this.')
 })
 
+test('stripQuoted: answers between quoted questions stay, in English and German as in other languages (#6219)', () => {
+  for (const head of ['On Mon, 14 Dec 2026, Jane <jane@example.com> wrote:', 'Am Mo., 14. Dez. 2026 um 10:15 schrieb Jane <jane@example.com>:'])
+    assert.equal(s.stripQuoted(`See below.\n${head}\n> Which day?\nFriday.\n> What time?\n10 am.`), 'See below.\nFriday.\n10 am.', head)
+  // Wrapped right before "wrote:" or "schrieb", with a bare address.
+  for (const head of ['On Mon, Dec 14, 2026 at 10:15 AM jane@example.com\nwrote:', 'Am 14.12.2026 um 10:15 Uhr\nschrieb jane@example.com:'])
+    assert.equal(s.stripQuoted(`Yes.\n\n${head}\n\n> Which day?\n>\n\nFriday.`), 'Yes.\n\nFriday.', head)
+})
+
 test('stripQuoted: a quote header in another language goes by its shape, the person\'s own words stay (#3060)', () => {
   for (const head of [
     'Le lun. 14 déc. 2026 à 10:15, Jane Weber <jane.weber@example.com> a\nécrit :',
