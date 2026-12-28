@@ -88,7 +88,7 @@ test('the sidebar count: my open ones only', () => {
   assert.equal(myOpenCount([], 'me'), 0);
 });
 
-import { addBodyFor, addFieldsFor, agentTodosOf, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, duplicateLabel, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
+import { addBodyFor, addFieldsFor, agentTodosOf, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, cardDropTarget, dropFields, duplicateLabel, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
 
 // Display (Linear's): one Ordering key with a direction, fixed tie-breakers inside it.
 const rows = [
@@ -249,6 +249,10 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
     const ids = mineGroupIds(mgRows, m.who, mg.me, m.team, m.simple, mg.now, m.windowDays === null ? Infinity : m.windowDays * 86_400_000, m.made);
     assert.deepEqual(ids && [...ids].sort(), m.expect, `group chips ${JSON.stringify(m)}`);
   }
+});
+
+test('dragging above a card in No group keeps its insertion position', () => {
+  assert.deepEqual(cardDropTarget('', 'first', true, () => null), { lane: '', before: 'first' });
 });
 
 test('a drop into a label column tags the label as it is written ("Bug"), not as its lower-case column key', () => {

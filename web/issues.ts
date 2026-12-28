@@ -352,6 +352,10 @@ export function existingGroup<T extends { name: string }>(groups: T[], name: str
   return key ? groups.find((g) => cleanGroupName(g.name)?.toLowerCase() === key) : undefined;
 }
 
+export function cardDropTarget(lane: string | undefined, id: string, above: boolean, nextIdIn: (lane: string, id: string) => string | null) {
+  return lane !== undefined ? { lane, before: above ? id : nextIdIn(lane, id) } : null;
+}
+
 /** What a drop into another board column changes: its status, priority or group, or for labels the label it came from
  *  swapped for the column's (none for "No label": every label goes). `null`: nothing to change. `name`: the column's
  *  label as it is written ("Bug"); `to` is its lower-case key (groupKeys). */
