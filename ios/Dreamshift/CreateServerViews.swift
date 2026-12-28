@@ -717,11 +717,7 @@ struct SetupWizardView: View {
             Button(typingCode ? tr("Hide") : tr("Type the code instead")) { typingCode.toggle() }
                 .font(.subheadline.weight(.semibold)).disabled(joining)
             if typingCode {
-                TypeCodeView(enabled: !joining) { link in
-                    invite = link
-                    joinInvite()
-                    return joinError == nil
-                }
+                TypeCodeView(enabled: !joining) { link in joinTyped(link) }
             }
             if let joinError { Text(joinError).font(.footnote).foregroundStyle(Palette.danger).textSelection(.enabled) }
             Text(tr("Where to find it: on a computer that already uses this server, open Settings › Environments › Add › Add computer. Or ask the person who set it up. Just installed the server? Its install printed one at the end. On the server itself, {cmd} makes a new one.", ["cmd": "sudo taskdesk-join"]))
@@ -741,6 +737,21 @@ struct SetupWizardView: View {
             joinError = tr("Not a Dreamshift connection code")
             return
         }
+        join(p)
+    }
+
+    /// The invite link behind a typed code (TypeCodeView), as PairView's `pairWith`: it joins without passing through
+    /// the paste field, so its key and token never show. An old pairing link says why on the screen (true: TypeCodeView
+    /// adds no second message); false: no Dreamshift code, which TypeCodeView says itself.
+    private func joinTyped(_ link: String) -> Bool {
+        guard !joining, let url = URL(string: link) else { return false }
+        if Pairing.isOldCode(url) { joinError = Pairing.oldCodeText; return true }
+        guard let p = Pairing.from(url: url) else { return false }
+        join(p)
+        return true
+    }
+
+    private func join(_ p: Pairing) {
         joinError = nil
         joining = true
         Task {
