@@ -99,9 +99,38 @@ object Md {
 
     // The last one: only `~~two tildes~~` cross text out, as on the web (web/strike.ts) and the iPhone, so "3~5 days,
     // 10~20 dollars" stays as written. MarkdownTest runs the cases of web/strike.cases.json.
-    private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)]\(((?:https?://|/(?!/))[^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)|(?<!~)~~(?=[^\s~])(.*?[^\s~])~~(?!~)""")
+    // A bare address ("https://…", "www.…", an ASCII letter or digit after it, any case, as marked asks) links too, also
+    // inside bold, italics or strikethrough, cut by bareLinkEnd as on the web and the iPhone.
+    private const val BARE = """(?<![\w/@])((?i:https?://|www\.)[a-zA-Z0-9-][^\s<]*)"""
+    private val BARE_RE = Regex(BARE)
+    private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)]\(((?:https?://|/(?!/))[^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)|(?<!~)~~(?=[^\s~])(.*?[^\s~])~~(?!~)|$BARE""")
+    private val ADDRESS = Regex("^${dev.taskdesk.mobile.UrlFind.char()}+")
 
-    /** Inline marks: **bold**, *italic*, ~~struck~~, `code`, [links](https://…) and [server files](/path); headings bold,
+    /** Where a bare link in a message ends, as on the web (markedLinkEnd in web/urlfind.ts) and the iPhone: the longest
+     *  start of it made of `UrlFind.char()`, then `UrlFind.end(…, md = true)` (the "markdown" cases of
+     *  web/urlfind.cases.json). */
+    fun bareLinkEnd(s: String): String = dev.taskdesk.mobile.UrlFind.end(ADDRESS.find(s)?.value ?: "", md = true)
+
+    private fun AnnotatedString.Builder.appendLink(address: String, linkColor: androidx.compose.ui.graphics.Color) {
+        val href = if (address.startsWith("www.", ignoreCase = true)) "http://$address" else address
+        withLink(LinkAnnotation.Url(href, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) { append(address) }
+    }
+
+    /** Text inside a mark (bold, italics, strikethrough) with its bare addresses linked. */
+    private fun AnnotatedString.Builder.appendBare(text: String, linkColor: androidx.compose.ui.graphics.Color) {
+        var at = 0
+        var m = BARE_RE.find(text)
+        while (m != null) {
+            append(text.substring(at, m.range.first))
+            val address = bareLinkEnd(m.value)
+            if (address.isEmpty()) append(text[m.range.first]) else appendLink(address, linkColor)
+            at = m.range.first + maxOf(address.length, 1)
+            m = BARE_RE.find(text, at)
+        }
+        append(text.substring(at))
+    }
+
+    /** Inline marks: **bold**, *italic*, ~~struck~~, `code`, [links](https://…), bare links and [server files](/path); headings bold,
      *  "- " items as "• ". */
     fun inline(text: String, linkColor: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
         text.split('\n').forEachIndexed { i, raw ->
@@ -112,22 +141,33 @@ object Md {
             Regex("^(\\s*)[-*]\\s+").find(line)?.let { line = it.groupValues[1] + "• " + line.substring(it.value.length) }
             val start = length
             var at = 0
-            for (m in INLINE.findAll(line)) {
+            var m = INLINE.find(line)
+            while (m != null) {
                 append(line.substring(at, m.range.first))
                 val (b, c, label, url, it2) = m.destructured
                 val struck = m.groupValues[6]
+                val bare = m.groupValues[7]
+                if (bare.isNotEmpty()) {
+                    // The rest after the address ("，然后", "'s page") is read again: its marks still count.
+                    val address = bareLinkEnd(bare)
+                    if (address.isEmpty()) append(line[m.range.first]) else appendLink(address, linkColor)
+                    at = m.range.first + maxOf(address.length, 1)
+                    m = INLINE.find(line, at)
+                    continue
+                }
                 when {
-                    struck.isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(struck) }
-                    b.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(b) }
+                    struck.isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { appendBare(struck, linkColor) }
+                    b.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { appendBare(b, linkColor) }
                     // A file path ("~/work/report.pdf", "web/App.tsx:120"; ChatPath): a tap opens it in the local browser
                     // (the chat's link handler, ChatScreen `openLink`).
                     c.isNotEmpty() && dev.taskdesk.mobile.ChatPath.of(c) != null ->
                         withLink(LinkAnnotation.Url(dev.taskdesk.mobile.ChatPath.link(c), TextLinkStyles(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, textDecoration = TextDecoration.Underline)))) { append(c) }
                     c.isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp)) { append(c) }
                     url.isNotEmpty() -> withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) { append(label) }
-                    else -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { append(it2) }
+                    else -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { appendBare(it2, linkColor) }
                 }
                 at = m.range.last + 1
+                m = INLINE.find(line, at)
             }
             append(line.substring(at))
             // Headings stay close to the body (h1 at most 1.4x): h1 1.25x, h2 1.125x, h3 to h6 body size, all semibold.

@@ -7,6 +7,10 @@
 // letters do not (urlChar). Its last ASCII signs are one rule too (urlEnd). Each finder keeps only the signs it never
 // takes into an address at all (quotes in the terminal, brackets of a Markdown link). The iPhone and Android ports
 // (UrlFind.swift, UrlFind.kt) run the same cases, web/urlfind.cases.json.
+// A message's Markdown (marked, in the chat and the local browser's Markdown files) takes both through markedLinkEnd,
+// the phones' Markdown through UrlFind (Markdown.swift and Markdown.kt bareLinkEnd), on the cases' "markdown" list.
+
+import { Tokenizer, type MarkedExtension } from 'marked';
 
 /** One character of a web address in running text, for a regex with the u flag: an ASCII sign other than a space, or
  *  any other character that is neither a space, punctuation (`\p{P}`) nor an invisible format mark (`\p{Cf}`). So an
@@ -33,3 +37,21 @@ export function urlEnd(url: string, md = false): string {
     else return url;
   }
 }
+
+const ADDRESS = new RegExp(`^${urlChar()}+`, 'u');
+
+/** marked's bare autolinks ("https://…", "www.…") with the same end: marked's GFM autolink runs to the next space, so
+ *  "https://example.com，然后" linked the Chinese comma and the words after it. The address is cut at `urlChar`, its
+ *  last signs go by `urlEnd(…, true)`, then marked's own rule reads the shorter one. */
+export const markedLinkEnd: MarkedExtension = {
+  tokenizer: {
+    url(src) {
+      const own = Tokenizer.prototype.url;
+      const found = own.call(this, src);
+      if (!found) return false;
+      const cut = urlEnd(ADDRESS.exec(found.raw)?.[0] ?? '', true);
+      if (cut.length >= found.raw.length) return found;
+      return (cut && own.call(this, cut)) || false;
+    },
+  },
+};

@@ -34,17 +34,28 @@ final class AttachmentsTests: XCTestCase {
         }
     }
 
-    /// The cases of web/mdurl.test.ts: a bare address ends at punctuation outside ASCII; no link takes the Chinese comma
-    /// or the words after it, and a labeled link stays as written.
-    func testBareLinkEndsAtPunctuationOutsideAscii() {
-        for (s, address) in [("见 https://example.com/a，然后看", "https://example.com/a"), ("https://example.com/x.，b", "https://example.com/x"), ("ver https://example.com/x।", "https://example.com/x")] {
-            let a = Markdown.inline(s)
-            XCTAssertEqual(String(a.characters), s)
+    /// The "markdown" cases of web/urlfind.cases.json (web/urlfind-md.test.ts and Android's MarkdownTest run them too): a bare address ends at punctuation
+    /// outside ASCII; no link takes the Chinese comma or the words after it, and a labeled link stays as written.
+    func testBareLinkEndsAtPunctuationOutsideAscii() throws {
+        struct Cases: Decodable { var markdown: [Case] }
+        struct Case: Decodable { var name: String; var md: String; var link: String }
+        let url = try XCTUnwrap(Bundle(for: AttachmentsTests.self).url(forResource: "urlfind.cases", withExtension: "json"))
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).markdown
+        XCTAssertGreaterThanOrEqual(cases.count, 8)
+        for c in cases {
+            let a = Markdown.inline(c.md)
+            XCTAssertEqual(String(a.characters), c.md, c.name)
             let linked = a.runs.filter { $0.link != nil }.map { String(a[$0.range].characters) }
-            // Where the parser links a bare address at all, it is the address alone.
-            XCTAssertTrue(linked.allSatisfy { $0 == address }, "\(s): \(linked)")
-            XCTAssertTrue(a.runs.compactMap(\.link).allSatisfy { $0.absoluteString == address }, s)
+            // Where Apple's parser links a bare address at all (it skips "www." and mail addresses), it is the address alone.
+            XCTAssertTrue(linked.allSatisfy { $0 == c.link }, "\(c.name): \(linked)")
+            // The rule itself, from where the address starts (Apple's parser links no mail address).
+            if let r = c.md.range(of: "https://", options: .caseInsensitive) ?? c.md.range(of: "www.") {
+                XCTAssertEqual(Markdown.bareLinkEnd(String(c.md[r.lowerBound...])), c.link, c.name)
+            }
         }
+        // A label that is itself an address keeps the link's own target.
+        let named = Markdown.inline("[https://example.com docs](https://example.com/docs/setup)")
+        XCTAssertEqual(named.runs.compactMap(\.link).map(\.absoluteString), ["https://example.com/docs/setup"])
         let labeled = Markdown.inline("[看这里](https://example.com/a)，然后")
         XCTAssertEqual(labeled.runs.compactMap(\.link).map(\.absoluteString), ["https://example.com/a"])
     }

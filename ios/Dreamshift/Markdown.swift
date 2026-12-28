@@ -192,20 +192,31 @@ struct Markdown: View {
         return out as String
     }
 
-    /// Where a bare address ends, as on the web (web/mdurl.ts, web/urlfind.ts urlChar): at punctuation outside ASCII
-    /// ("，。「」", "।") or an invisible format mark (a right-to-left mark), with the ASCII `.,:;!?` right before it.
-    /// Apple's parser runs a bare link to the next space.
-    private static let addressStop = try! NSRegularExpression(pattern: #"[.,:;!?*_~]*[[\p{P}&&[^\x00-\x7F]]\p{Cf}]"#)
+    /// Where a bare link in a message ends, as on the web (markedLinkEnd in web/urlfind.ts) and Android: the longest
+    /// start of it made of `UrlFind.char()`, then `UrlFind.end(…, md: true)` (the "markdown" cases of
+    /// web/urlfind.cases.json).
+    static func bareLinkEnd(_ s: String) -> String {
+        let ns = s as NSString
+        let prefix = address.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) } ?? ""
+        return UrlFind.end(prefix, md: true)
+    }
 
-    /// A bare link ("https://…", "www.…") cut at `addressStop`: the address keeps the link, the text after it is text.
-    private static func endBareLinks(_ a: inout AttributedString) {
+    private static let address = try! NSRegularExpression(pattern: "^" + UrlFind.char() + "+")
+    private static let labeledLink = try! NSRegularExpression(pattern: #"\[([^\]]*)\]\("#)
+
+    /// A bare link ("https://…", "www.…") cut at `bareLinkEnd`: the address keeps the link, the text after it is text.
+    /// Apple's parser runs a bare link to the next space.
+    private static func endBareLinks(_ a: inout AttributedString, source: String) {
+        // A [label](url) whose label is an address keeps its url: only bare links are cut.
+        let ns = source as NSString
+        let labels = Set(labeledLink.matches(in: source, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) })
         for run in a.runs where run.link != nil {
             let text = String(a[run.range].characters)
-            guard text.hasPrefix("http://") || text.hasPrefix("https://") || text.hasPrefix("www.") else { continue }
-            let ns = text as NSString
-            guard let m = addressStop.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)), m.range.location > 0 else { continue }
-            let address = ns.substring(to: m.range.location)
-            let full = address.hasPrefix("www.") ? "http://" + address : address
+            let lower = text.lowercased()
+            guard lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("www."), !labels.contains(text) else { continue }
+            let address = bareLinkEnd(text)
+            guard !address.isEmpty, address.count < text.count else { continue }
+            let full = address.lowercased().hasPrefix("www.") ? "http://" + address : address
             let cut = a.characters.index(run.range.lowerBound, offsetBy: address.count)
             a[cut..<run.range.upperBound].link = nil
             a[run.range.lowerBound..<cut].link = URL(string: full) ?? full.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap(URL.init(string:))
@@ -214,7 +225,7 @@ struct Markdown: View {
 
     private static func renderInline(_ s: String) -> AttributedString {
         var a = (try? AttributedString(markdown: twoTildes(s), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
-        endBareLinks(&a)
+        endBareLinks(&a, source: s)
         for run in a.runs {
             if run.link != nil { a[run.range].underlineStyle = .single }
             if let p = run.inlinePresentationIntent, p.contains(.code) {

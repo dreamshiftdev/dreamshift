@@ -7,7 +7,8 @@ enum UrlFind {
     /// neither a space, punctuation (`\p{P}`) nor an invisible format mark (`\p{Cf}`: the direction marks of mixed
     /// Arabic or Hebrew and Latin text). `not`: the ASCII signs the finder keeps out on top, as written inside a
     /// character class (`<>\[\]`; ICU needs `\[` there).
-    static func char(_ not: String = "") -> String { #"(?:(?![\s\p{Cf}"# + not + #"])(?:[!-~]|\P{P}))"# }
+    /// U+0085 is no space here, as in JavaScript's `\s` (ICU's `\s` takes it).
+    static func char(_ not: String = "") -> String { #"(?:\u0085|(?![\s\p{Cf}"# + not + #"])(?:[!-~]|\P{P}))"# }
 
     private static let afterHost = try! NSRegularExpression(pattern: #"^([a-z][\w+.-]*://[^/?#']*)'.*$"#, options: [.caseInsensitive, .dotMatchesLineSeparators])
 

@@ -147,8 +147,6 @@ object ChatLinks {
     private val IN_PAIR = UrlFind.char("""()<>"'`\]""")
     private val IN_BARE = UrlFind.char(""")<>"'`\]""")
     private val LINK_RE = Regex("""\[([^\]]+)\]\((https?://(?:\([^()\s]*\)|[^)\s])+)\)|(https?://(?:\($IN_PAIR*\)|$IN_BARE)+)""")
-    // Where the chat's Markdown ends a bare link: not its `.,;:!?` nor the `*_~` of bold, italics or strikethrough (web/panellinks.ts trimLinkEnd).
-    private val TRAILING_PUNCT = Regex("""[.,;:!?*_~]+$""")
     private val SCHEME = Regex("""^https?://""")
 
     fun extract(events: List<ChatEvent>): List<Item> {
@@ -175,7 +173,7 @@ object ChatLinks {
             }
             for (m in LINK_RE.findAll(text)) {
                 val rawUrl = m.groupValues[2].ifEmpty { m.groupValues[3] }
-                val url = rawUrl.replace(TRAILING_PUNCT, "")
+                val url = UrlFind.end(rawUrl, md = true) // where the chat's Markdown ends a bare link (web/panellinks.ts trimLinkEnd)
                 val label = m.groupValues[1]
                 add(label, url)
             }
