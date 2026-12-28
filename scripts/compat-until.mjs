@@ -20,6 +20,9 @@
 // On a failure: remove the path (and its marker), or, when the older side is really still out there, move the date and
 // say why in the pull request.
 //
+// Every date is a UTC day: "today" is the date in UTC, not the local one (in Central Europe the check moves to the next
+// day at 01:00, in summer 02:00), and a marker's date counts until the end of that UTC day.
+//
 //   node scripts/compat-until.mjs [--today YYYY-MM-DD] [--warn]
 //
 // CI runs it in a step of its own (ci.yml, "Compat paths within their end date"): exit 0 when every marker is valid and

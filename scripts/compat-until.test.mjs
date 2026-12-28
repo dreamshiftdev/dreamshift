@@ -4,8 +4,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { annotation, parse, problems, todayFor } from './compat-until.mjs';
+import { annotation, markers, parse, problems, todayFor } from './compat-until.mjs';
 
 const ok = { date: '2027-07-05', why: 'older apps' }; // a Monday
 
@@ -77,4 +80,32 @@ test('--warn (pnpm typecheck) never fails on a passed date; without it the check
   const strict = spawnSync(process.execPath, [script, '--today', '2099-01-01'], { encoding: 'utf8', env });
   assert.equal(strict.status, 1);
   assert.match(strict.stderr, /compat path due since/);
+});
+
+test('markers: every tracked file but Markdown, the generated bundles and the check itself; misspellings too', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compat-until-'));
+  try {
+    const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+    git('init', '-q');
+    const put = (file, text) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), text);
+    };
+    put('server/a.ts', 'const x = 1;\n// COMPAT-UNTIL 2027-07-05: older apps\n');
+    put('deploy/b.sh', '# compat_until 2027-07-05: older servers\n');
+    put('docs/rule.md', '// COMPAT-UNTIL 2020-01-06: only described here\n');
+    put('ios/Dreamshift/phonesetup.bundle.js', '// COMPAT-UNTIL 2020-01-06: a generated copy\n');
+    put('scripts/compat-until.mjs', '// COMPAT-UNTIL 2020-01-06: the check itself\n');
+    put('scripts/compat-until.test.mjs', '// COMPAT-UNTIL 2020-01-06: its test\n');
+    put('web/c.ts', 'no marker\n');
+    git('add', '.');
+    put('web/untracked.ts', '// COMPAT-UNTIL 2020-01-06: not tracked\n');
+    assert.deepEqual(markers(dir).sort(), ['deploy/b.sh:1:# compat_until 2027-07-05: older servers', 'server/a.ts:2:// COMPAT-UNTIL 2027-07-05: older apps']);
+    assert.deepEqual(problems(markers(dir), '2027-01-04').errors, ['deploy/b.sh:1: COMPAT-UNTIL "compat_until" is misspelt: write COMPAT-UNTIL']);
+    fs.rmSync(path.join(dir, 'server'), { recursive: true });
+    git('rm', '-q', '--cached', 'server/a.ts', 'deploy/b.sh');
+    assert.deepEqual(markers(dir), [], 'no marker: an empty list, not a failure');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
