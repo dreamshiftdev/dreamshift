@@ -137,7 +137,7 @@ enum CardParts {
     /// (each of `UrlFind.char`: it ends at punctuation outside ASCII and at a direction mark), an escaped sign
     /// (web/cardparts.ts `QUOTE_PARTS`). A link's address and title are split by ASCII spaces only, as in CommonMark.
     /// Last: what looks like a link but is none (a space in the address, an open title) is kept as written.
-    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x{00}-\x{20}]|\([^()\x{00}-\x{20}]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<((?i:https?)://"# + UrlFind.char("<>`") + #"+)>|((?i:https?://|www\.)"# + UrlFind.char("<>`") + #"+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))"#)
+    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x{00}-\x{20}]|\([^()\x{00}-\x{20}]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?://"# + UrlFind.char("<>`") + #"+)>|((?:[hH][tT][tT][pP][sS]?://|[wW][wW][wW]\.)"# + UrlFind.char("<>`") + #"+)|\\([!-/:-@\[-`{-~])|(!?\[(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))"#)
     /// A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~.
     private static let fence = try! NSRegularExpression(pattern: #"^([ \t]*)(?:(`{3,})(?![^\n]*`)|(~{3,}))"#)
     /// A list's mark and the spaces or tabs after it (a no-break space is text).
@@ -177,11 +177,16 @@ enum CardParts {
             var at = 0
             for m in quoteParts.matches(in: rest, range: NSRange(location: 0, length: rs.length)) {
                 text += rs.substring(with: NSRange(location: at, length: m.range.location - at))
+                // An empty address, or what is no link in Markdown: as written. A letter or digit right after a link
+                // stays apart from its address.
+                let end = m.range.location + m.range.length
+                let next = end < rs.length ? rs.substring(with: NSRange(location: end, length: 1)).first : nil
+                let apart = (group(m, 2, rs) ?? group(m, 3, rs)) != nil && (next?.isLetter == true || next?.isNumber == true) ? " " : ""
                 if let code = group(m, 1, rs) { text += code }
-                else if group(m, 7, rs) != nil { text += hold(rs.substring(with: m.range)) }
+                else if group(m, 7, rs) != nil || group(m, 3, rs) == "" { text += hold(rs.substring(with: m.range)) }
                 else if let sign = group(m, 6, rs) { text += hold(sign) }
                 else if let bare = group(m, 5, rs) { let url = UrlFind.end(bare, md: true); text += hold(url) + String(bare.dropFirst(url.count)) }
-                else { text += hold(group(m, 2, rs) ?? group(m, 3, rs) ?? group(m, 4, rs) ?? "") }
+                else { text += hold(group(m, 2, rs) ?? group(m, 3, rs) ?? group(m, 4, rs) ?? "") + apart }
                 at = m.range.location + m.range.length
             }
             let plain = (text + rs.substring(from: at)).unmarkedLine as NSString

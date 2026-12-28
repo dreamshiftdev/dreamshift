@@ -112,7 +112,7 @@ object CardParts {
      *  (each of `UrlFind.char`: it ends at punctuation outside ASCII and at a direction mark), an escaped sign
      *  (web/cardparts.ts `QUOTE_PARTS`). A link's address and title are split by ASCII spaces only, as in CommonMark.
      *  Last: what looks like a link but is none (a space in the address, an open title) is kept as written. */
-    private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<((?i:https?)://${UrlFind.char("<>`")}+)>|((?i:https?://|www\.)${UrlFind.char("<>`")}+)|\\([!-/:-@\[-`{-~])|(!?\[(?:[^\[\]`\n]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))""")
+    private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?://${UrlFind.char("<>`")}+)>|((?:[hH][tT][tT][pP][sS]?://|[wW][wW][wW]\.)${UrlFind.char("<>`")}+)|\\([!-/:-@\[-`{-~])|(!?\[(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))""")
     /** A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~. */
     private val FENCE = Regex("""^([ \t]*)(?:(`{3,})(?![^\n]*`)|(~{3,}))""")
     /** A list's mark and the spaces or tabs after it (a no-break space is text). */
@@ -143,8 +143,11 @@ object CardParts {
             fun hold(s: String): String { held.add(s); return "\u0001${held.size - 1}\u0001" }
             val marked = QUOTE_PARTS.replace(rest) { m ->
                 val g = m.groups
-                g[1]?.value ?: g[7]?.let { hold(m.value) } ?: g[6]?.value?.let { hold(it) } ?: g[5]?.value?.let { bare -> UrlFind.end(bare, md = true).let { hold(it) + bare.substring(it.length) } }
-                    ?: hold(g[2]?.value ?: g[3]?.value ?: g[4]?.value.orEmpty())
+                // An empty address, or what is no link in Markdown: as written. A letter or digit right after a link
+                // stays apart from its address.
+                val apart = if ((g[2] ?: g[3]) != null && rest.getOrNull(m.range.last + 1)?.isLetterOrDigit() == true) " " else ""
+                g[1]?.value ?: (if (g[7] != null || g[3]?.value == "") hold(m.value) else null) ?: g[6]?.value?.let { hold(it) } ?: g[5]?.value?.let { bare -> UrlFind.end(bare, md = true).let { hold(it) + bare.substring(it.length) } }
+                    ?: (hold(g[2]?.value ?: g[3]?.value ?: g[4]?.value.orEmpty()) + apart)
             }
             val text = HELD.replace(Cards.noMarks(marked).trim()) { held.getOrNull(it.groupValues[1].toInt()) ?: it.value }
             lines.add(if (list != null) "${list.groupValues[1]}${list.groups[2]?.value ?: "-"} $text" else text)

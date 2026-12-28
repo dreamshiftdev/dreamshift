@@ -44,7 +44,7 @@ export function linkLine(src: string): LinkLine | null {
 // space is part of the address). Last: what looks like a link but is none in Markdown (a space in the address, an open
 // title) is kept as written, so its address never turns into its label.
 const QUOTE_PARTS = new RegExp(
-  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?:\/\/${urlChar('<>\\x60')}+)>|((?:[hH][tT][tT][pP][sS]?:\/\/|[wW][wW][wW]\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[(?:[^\[\]\x60\n]|\x60[^\x60\n]*\x60)*\]\((?:[^()\n]|\([^()\n]*\))*\))`,
+  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:\\.|[^\[\]\x60\n\\]|\x60[^\x60\n]*\x60)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?:\/\/${urlChar('<>\\x60')}+)>|((?:[hH][tT][tT][pP][sS]?:\/\/|[wW][wW][wW]\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[(?:\\.|[^\[\]\x60\n\\]|\x60[^\x60\n]*\x60)*\]\((?:[^()\n]|\([^()\n]*\))*\))`,
   'gu',
 );
 // A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~.
@@ -83,11 +83,14 @@ export function quoteCopy(md: string): string {
     const hold = (s: string) => `\u0001${held.push(s) - 1}\u0001`;
     const rest = (list ? line.slice(list[0].length) : line).replace(
       QUOTE_PARTS,
-      (all, code?: string, angle?: string, dest?: string, auto?: string, bare?: string, sign?: string, loose?: string) => {
+      (all: string, code?: string, angle?: string, dest?: string, auto?: string, bare?: string, sign?: string, loose?: string, at?: number, whole?: string) => {
         if (code !== undefined) return code;
-        if (loose !== undefined) return hold(all);
+        // An empty address, or what is no link in Markdown: as written.
+        if (loose !== undefined || dest === '') return hold(all);
         if (sign !== undefined) return hold(sign);
-        if (bare === undefined) return hold(angle ?? dest ?? auto ?? '');
+        // A letter or digit right after a link stays apart from its address: "[Docs](…)s" is no "…/ds".
+        const apart = (angle ?? dest) !== undefined && /^[\p{L}\p{N}]/u.test((whole ?? '').slice((at ?? 0) + all.length)) ? ' ' : '';
+        if (bare === undefined) return hold(angle ?? dest ?? auto ?? '') + apart;
         const url = urlEnd(bare, true);
         return hold(url) + bare.slice(url.length);
       },
