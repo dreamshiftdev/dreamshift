@@ -1806,10 +1806,10 @@ export function register(router: Router) {
         if (action === 'pin') {
           // Pinned on or off for the person who asks (web/pins.ts): a Pinned group on top of their sidebar, like Claude
           // desktop. Each person's own (`pins`, keyed by person id, '' in single-user mode); a view setting, so no
-          // activity row in the chat. The older one-for-all `pinned` becomes the owner's pin here.
+          // activity row in the chat. (The older one-for-all `pinned` moved into `pins` at start: migratePins.)
           const on = body.on !== false;
           const pins = pinsAfter(task, ctx.person ?? '', on, Date.now());
-          updateTask(task.id, { pins, pinned: null });
+          updateTask(task.id, { pins });
           return json(res, 200, { ok: true, pins });
         }
         if (action === 'card-tick') {

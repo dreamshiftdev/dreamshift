@@ -88,6 +88,19 @@ export async function runMigrations(): Promise<MigrationResult> {
   return result;
 }
 
+/** Tasks pinned before pins per person: the one-for-all `pinned` becomes the owner's pin in `pins` ('' in single-user
+ *  mode) once, written at once; a pin the owner already has in `pins` stays. Runs after runMigrations, so a task of a
+ *  server that just became multiplayer has its owner first. COMPAT-UNTIL 2027-07-12: the one-for-all pin older servers saved */
+export function migratePins(): number {
+  return migrateTasks((t) => {
+    if (!('pinned' in t)) return false;
+    const owner = t.owner ?? '';
+    if (t.pinned && !t.pins?.[owner]) t.pins = { ...t.pins, [owner]: t.pinned };
+    delete t.pinned;
+    return true;
+  });
+}
+
 type OldUndoFields = { endedJobs?: Undo['jobs'] | null; endedRemindThen?: Undo['remind'] | null; archivedSideReminder?: Undo['sideReminder'] };
 
 /** Tasks written before the Undo record: their three separate fields (`endedJobs`, `endedRemindThen`,

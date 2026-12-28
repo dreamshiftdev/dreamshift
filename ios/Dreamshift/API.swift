@@ -192,7 +192,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var rank: Int?
     /// Pinned tasks, each person's own (web/pins.ts): person id → when they pinned it ("" in single-user mode).
     var pins: [String: Double]?
-    /// The older one-for-all pin, read as the owner's (Pins.at). COMPAT-UNTIL 2027-04-01: older servers with the one-for-all pin
+    /// The older one-for-all pin, read as the owner's (Pins.at). COMPAT-UNTIL 2027-07-12: older servers with the one-for-all pin
     var pinned: Double?
     /// COMPAT-UNTIL 2027-07-12: older servers without per-person seen
     /// When each person last looked at the task (web/unread.ts): -1 marks it unread. Nil on old servers.

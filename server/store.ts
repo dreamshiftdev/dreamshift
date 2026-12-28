@@ -117,8 +117,8 @@ export type Task = {
    *  single-user mode) → when they pinned it. Their sidebar shows it in a Pinned group on top of every list but Archive
    *  (web/pins.ts). */
   pins?: Record<string, number> | null;
-  /** The first, one-for-all pin (before `pins`): read as the owner's pin (`pinnedAt` in web/pins.ts) until the next pin
-   *  action moves it into `pins`. COMPAT-UNTIL 2027-04-01: the one-for-all pin saved by older versions */
+  /** The first, one-for-all pin (before `pins`), as older servers saved it: the startup migration (`migratePins` in
+   *  migrate.ts) moves it into the owner's pin, so no task keeps it. COMPAT-UNTIL 2027-07-12: the one-for-all pin older servers saved */
   pinned?: number | null;
   /** Unread per person (`seen` action, web/unread.ts): person id ('' in single-user mode) → when they last looked at
    *  the task, or -1 when they marked it unread. The row shows its title in bold while the task has news (viewAt)

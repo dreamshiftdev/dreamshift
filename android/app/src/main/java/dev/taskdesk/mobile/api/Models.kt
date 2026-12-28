@@ -52,7 +52,7 @@ data class TaskItem(
     val rank: Int? = null,
     /** Pinned tasks, each person's own (web/pins.ts, Pins.kt): person id → when they pinned it ("" in single-user mode). */
     val pins: Map<String, Double>? = null,
-    /** The older one-for-all pin, read as the owner's (Pins.at). COMPAT-UNTIL 2027-04-01: older servers with one pin for all */
+    /** The older one-for-all pin, read as the owner's (Pins.at). COMPAT-UNTIL 2027-07-12: older servers with one pin for all */
     val pinned: Double? = null,
     /** When each person last looked at the task (web/unread.ts, Unread.kt): -1 marks it unread. */
     val seen: Map<String, Double>? = null,

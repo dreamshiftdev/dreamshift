@@ -109,7 +109,7 @@ export type Task = {
   rank?: number | null;
   /** Pinned per person (web/pins.ts): person id ('' in single-user mode) → when they pinned it. */
   pins?: Record<string, number> | null;
-  /** The older one-for-all pin, read as the owner's (pinnedAt). COMPAT-UNTIL 2027-04-01: servers before per-person pins. */
+  /** The older one-for-all pin, read as the owner's (pinnedAt). COMPAT-UNTIL 2027-07-12: servers before per-person pins. */
   pinned?: number | null;
   /** Unread per person (web/unread.ts). */
   seen?: Record<string, number> | null;
