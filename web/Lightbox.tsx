@@ -1,4 +1,3 @@
-import { escUsed } from "./typing.ts";
 import { useEffect, useRef, useState } from "react";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
@@ -7,6 +6,7 @@ import { IconButton } from "./ui.tsx";
 import { iconButtonClass } from "./ui/classes.ts";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Dialog, DialogContent, DialogPortal, DialogTitle } from "./components/ui/dialog.tsx";
+import { escUsed } from "./typing.ts";
 
 // The glass face of IconButton (web/ui/parts.tsx), for the download link drawn as a button.
 const GLASS = "bg-glass text-on-glass hover:bg-glass-hover hover:text-on-glass aria-pressed:bg-glass-hover aria-pressed:text-on-glass";

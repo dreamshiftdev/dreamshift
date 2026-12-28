@@ -1,4 +1,3 @@
-import { escUsed } from "./typing.ts";
 import {
   useCallback,
   useEffect,
@@ -51,6 +50,7 @@ import { record, undoable } from "./undo.ts";
 import { safeHref } from "./links.ts";
 import { STATUS_LABEL, type WorkStatus } from "./worklist.ts";
 import { WORK_EVENT, type WorkEvent } from "./WorkList.tsx";
+import { escUsed } from "./typing.ts";
 
 type BotDetailsProps = {
   task: Task;

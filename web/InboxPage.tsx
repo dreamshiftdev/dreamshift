@@ -662,14 +662,14 @@ export function InboxList(props: {
         if (k === "ArrowLeft") return take(), calStep(-1);
         if (k === "ArrowRight" && !document.querySelector(".toast-btn.go")) return take(), calStep(1);
         if (k === "t") return take(), calStep(0);
-        if (k === "Escape" && narrow) return take(), setCalOver(false);
+        if (k === "Escape" && narrow) return escUsed(e), setCalOver(false);
       }
       if (k === "/" && view !== "channels") return take(), openSearch();
       if (k === "c" && sources.some((x) => x.channel === "email" && x.connector)) return take(), act("compose");
       if (k === "O" && selected?.url) return take(), act("open");
       if (k === "u" && selected) return take(), act(selected.unread ? "read" : "unread");
       if (searching) {
-        if (k === "Escape") return take(), (query ? (setQuery(""), setScur(null), searchBox.current?.focus()) : closeSearch());
+        if (k === "Escape") return escUsed(e), (query ? (setQuery(""), setScur(null), searchBox.current?.focus()) : closeSearch());
         if (k === "j" || k === "ArrowDown") return take(), stepSearch(1);
         if (k === "k" || k === "ArrowUp") return take(), stepSearch(-1);
         if (k === "Enter") return take(), openKey(scurKey);
@@ -680,7 +680,7 @@ export function InboxList(props: {
         if (k === "a") return take(), askRow(t);
         return;
       }
-      if (k === "Escape" && view !== "inbox") return take(), setView("inbox");
+      if (k === "Escape" && view !== "inbox") return escUsed(e), setView("inbox");
       if (view === "channels" || view === "scheduled") return;
       const i = cur ? live.indexOf(cur) : -1;
       if (k === "j" || k === "ArrowDown") return take(), setCursor(live[Math.min(live.length - 1, i + 1)]?.id ?? null);
@@ -1779,7 +1779,7 @@ export function InboxThreadPane(props: {
       if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key;
       if (props.inList && (k === "Escape" || k === "j" || k === "k" || k === "e")) return;
-      if (k === "Escape") return take(), props.onBack();
+      if (k === "Escape") return escUsed(e), props.onBack();
       if (k === "c" && !props.inList && data.sources.some((x) => x.channel === "email" && x.connector)) return take(), runAct("compose");
       if (k === "O" && t?.url) return take(), runAct("open");
       const i = list.findIndex((x) => x.id === id);

@@ -1,4 +1,3 @@
-import { escUsed } from "./typing.ts";
 import { Camera } from "./Camera.tsx";
 // The conversation of one task, laid out like Claude Code desktop.
 import { expression } from "./botface.ts";
@@ -103,6 +102,7 @@ import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
 import { QuestionThread } from "./CardQA.tsx";
 import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
+import { escUsed } from "./typing.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {

@@ -1,4 +1,3 @@
-import { escUsed } from "./typing.ts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEventHandler } from "react";
 import { api, type Bot, type Task } from "./api.ts";
 import { isGoalTrackingActive } from "./botlist.ts";
@@ -14,6 +13,7 @@ import { isMine } from "./team.ts";
 import { uiLocale, useT } from "./i18n.ts";
 import { JobButtons } from "./jobs.tsx";
 import { BentoBigChart, BentoSparkline, formatGoalTarget, formatGoalValue, goalLatest, goalOnTarget } from "./BentoCharts.tsx";
+import { escUsed } from "./typing.ts";
 
 type Goal = NonNullable<Bot["goal"]>;
 const chartInk = {
