@@ -25,6 +25,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { Marked, type Tokens } from 'marked';
+import { urlEnd } from '../web/mdurl.ts';
 import { headingCss } from '../shared/contracts/headings.gen.ts';
 import { pickInPage } from '../web/picker.ts';
 import { quietInPage } from '../web/quiet.ts';
@@ -35,7 +36,7 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { DATA_DIR, getEvents, getTask } from './store.ts';
 import { dataDirNames } from './datahome.ts';
 import { WIDGET_CSP, widgetDoc, type WidgetTheme } from '../web/widget.ts';
-import { csvText } from '../web/csvtext.ts';
+import { acceptLanguages, csvText } from '../web/csvtext.ts';
 
 export const LOCAL_BROWSER_PREFIX = '/local-browser/';
 export const LEGACY_PREVIEW_PREFIX = '/preview/';
@@ -391,7 +392,7 @@ function page(title: string, body: string, shim: string): string {
 }
 
 // Raw HTML in Markdown is shown as text: the page gets no markup (or scripts) the file did not mean as Markdown.
-const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: string }) => esc(text) } });
+const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: string }) => esc(text) } }, urlEnd); // bare links end as in the chat
 
 /** How deep lists and quotes may nest, counted per line from its leading `>`s, list markers and indent (two columns a
  *  level, so it counts high rather than low). marked recurses once a level: thousands overflow the stack, and its time
@@ -630,7 +631,7 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
     } finally {
       fs.closeSync(r.fd);
     }
-    documentPage(doc, name, buf, shim).then(
+    documentPage(doc, name, buf, shim, acceptLanguages(req.headers['accept-language'])).then(
       (html) => send('text/html', html),
       () => notFound(),
     );

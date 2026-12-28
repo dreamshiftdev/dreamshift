@@ -37,6 +37,7 @@ import { getSettings, type Language } from './settings.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { clip } from '../web/imagerefs.ts';
 import { urlChar } from '../web/urlfind.ts';
+import { plainInput } from '../web/textin.ts';
 
 export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';
 export const CHANNEL_IDS: ChannelId[] = ['whatsapp', 'telegram', 'slack', 'discord', 'email', 'imessage'];
@@ -67,6 +68,9 @@ export interface Channel {
   format(md: string): string;
   /** The longest text of one message; longer text is cut at paragraphs. */
   maxLen: number;
+  /** The longest formatted text one message takes, when formatting can make a part longer than `maxLen` (escapes):
+   *  such a part is cut again, in Markdown, so no cut falls inside an escape or a link the formatting made. */
+  hardMax?: number;
   /** The file types it sends (default: MEDIA_TYPES) and the largest file in bytes (default: MEDIA_MAX). */
   mediaTypes?: string[];
   mediaMax?: number;
@@ -260,7 +264,7 @@ export function botTaken<C>(st: { people(): string[]; read(p: string | null): C 
 
 /** The person a code in this text links on this messenger (and forgets the code), else null. */
 export function claimCode(id: ChannelId, owner: string | null, text: string, now = Date.now()): boolean {
-  const code = /\bTD-[0-9A-F]{8}\b/i.exec(text)?.[0]?.toUpperCase();
+  const code = /\bTD-[0-9A-F]{8}\b/i.exec(plainInput(text))?.[0]?.toUpperCase();
   const c = code ? codes.get(code) : undefined;
   if (!c || c.channel !== id || c.until < now || c.person !== owner) return false;
   codes.delete(code!);
@@ -445,10 +449,9 @@ type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
 /** Numbers the person typed as a pick: "2", "1, 3", "1 und 3", "1 y 3", "1 et 3" → [1, 3] (1-based), within 1..n; else null.
  *  The word between them is "and" in each of the app's languages. */
 export function picks(text: string, n: number): number[] | null {
-  // A full-width digit or comma, as a Japanese or Chinese keyboard types it ("２", "1，3"), is the same number (NFKC).
-  // Their list comma and full stop ("1、3。") stay as they are in NFKC, so the pattern names them.
-  const t = text.normalize('NFKC').trim();
-  if (!/^\d{1,2}(\s*(,|、|\+|&|and|und|y|et|\s)\s*\d{1,2})*[.。]?$/i.test(t)) return null;
+  // As a Japanese or Chinese keyboard types it ("２", "1，3", "1、3。") it is the same pick (web/textin.ts).
+  const t = plainInput(text).trim();
+  if (!/^\d{1,2}(\s*(,|\+|&|and|und|y|et|\s)\s*\d{1,2})*\.?$/i.test(t)) return null;
   const nums = [...new Set((t.match(/\d+/g) ?? []).map(Number))];
   return nums.length && nums.every((x) => x >= 1 && x <= n) ? nums : null;
 }
@@ -790,8 +793,8 @@ export async function deliver(person: string | null, text: string, voice?: strin
   const st = chatState(person);
   const live = (t: Task | undefined): t is Task => !!t && (person === null || t.owner === person);
   const task = st.taskId ? getTask(st.taskId) : undefined;
-  // The whole message is the command ("/new", Telegram's "/new@my_bot"); "/new idea: …" is a message.
-  const cmd = !voice ? COMMANDS[own.trim().toLowerCase().replace(/@\w+$/, '')] : undefined;
+  // The whole message is the command ("/new", Telegram's "/new@my_bot", "／ｓｔｏｐ" from a CJK keyboard); "/new idea: …" is a message.
+  const cmd = !voice ? COMMANDS[plainInput(own).trim().toLowerCase().replace(/@\w+$/, '')] : undefined;
   if (cmd === 'help') return say(person, `${ownWords(person, 'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.')}\n${ownWords(person, channel(ch)?.commands ?? '/new: start a fresh chat\n/stop: stop what I am doing')}`);
   if (cmd === 'new') {
     newChat(person);
@@ -850,6 +853,18 @@ function checkMedia(person: string | null, c: Channel, media: string[]) {
   );
 }
 
+/** Markdown in the messenger's format, in parts of at most `c.maxLen`; a part that formats past `c.hardMax` is cut
+ *  again in Markdown, smaller by as much as it grew, until it fits (or cannot be cut further). */
+export function formatParts(c: Channel, md: string): string[] {
+  const fit = (p: string): string[] => {
+    const out = c.format(p);
+    if (!c.hardMax || out.length <= c.hardMax) return [out];
+    const smaller = chunks(p, Math.floor((p.length * c.hardMax) / out.length));
+    return smaller.length > 1 && smaller.every((s) => s.length < p.length) ? smaller.flatMap(fit) : [out];
+  };
+  return chunks(md, c.maxLen).flatMap(fit).filter((p) => p.trim());
+}
+
 /** Sends markdown (and media, and a card's choices) to the person's chat, in order, on the messenger they use. */
 /** `strict`: the returned promise fails when this message did not go out (the queue goes on either way), and a file the
  *  messenger cannot send stops the whole message. */
@@ -865,7 +880,7 @@ export function say(person: string | null, md: string, media: string[] = [], o: 
     if (o.log !== false) appendChat(person, { ...agentEntry(Date.now(), md), ...(media.length ? { text: [md, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
     const re = replyRef(md);
     const q = re.ref ? refMsg(person, re.ref) : undefined;
-    const parts = chunks(re.text, c.maxLen).map((p) => c.format(p)).filter((p) => p.trim());
+    const parts = formatParts(c, re.text);
     await c.send(person, { parts, media, ...(o.choices?.length ? { choices: o.choices, ...(o.card ? { card: o.card } : {}) } : {}), ...(q && q.channel === c.id ? { quote: q.native } : {}) });
   });
   const safe = job.catch((e) => console.error(`[chat] ${key}: send failed: ${(e as Error).message}`));

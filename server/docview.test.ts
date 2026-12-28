@@ -321,6 +321,12 @@ test('a CSV that is not UTF-8 reads as Windows-1252, as Excel on Windows saves i
   assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'kunden.csv', csv, '')), [['Name', 'Ort', 'Betrag'], ['Müller', 'Köln', '12,50 €']]);
 });
 
+test('a Shift_JIS CSV reads as Japanese for a viewer whose language is Japanese, and as Windows-1252 for others', async () => {
+  const csv = Buffer.from('96bc914f2c8fea8f8a0a8e5293632c938c8b9e', 'hex'); // "名前,場所\n山田,東京" as Excel on a Japanese Windows saves it
+  assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'list.csv', csv, '', ['ja-JP', 'en'])), [['名前', '場所'], ['山田', '東京']]);
+  assert.notDeepEqual(populatedPreviewRows(await documentPage('csv', 'list.csv', csv, '')), [['名前', '場所'], ['山田', '東京']]);
+});
+
 test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
   const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';
   assert.equal(guessSep(csv), ';');
@@ -459,6 +465,20 @@ test('xlsx: a crossed-out cell shows crossed out', () => {
   assert.deepEqual([1, 2, 3, 4, 5].map(line), [undefined, 'line-through', undefined, 'underline line-through', 'underline']);
 });
 
+test('xlsx: a web, mail or phone link in a cell opens in a new tab, any other address stays text', () => {
+  const links = ['https://example.com/jobs?a=1&amp;b=2', 'mailto:jobs@example.com', 'tel:+15550100', 'javascript:alert(1)'];
+  const html = xlsxPage('jobs.xlsx', zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Jobs" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns:r="${R}"><sheetData>${links.map((_, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>Link ${i + 1}</t></is></c></row>`).join('')}</sheetData><hyperlinks>${links.map((_, i) => `<hyperlink ref="A${i + 1}" r:id="rId${i + 1}"/>`).join('')}</hyperlinks></worksheet>`,
+    'xl/worksheets/_rels/sheet1.xml.rels': `<Relationships>${links.map((l, i) => `<Relationship Id="rId${i + 1}" Type="${R}/hyperlink" Target="${l}" TargetMode="External"/>`).join('')}</Relationships>`,
+  }), '');
+  assert.ok(html.includes('<td><a href="https://example.com/jobs?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">Link 1</a></td>'));
+  assert.ok(html.includes('<td><a href="mailto:jobs@example.com" target="_blank" rel="noopener noreferrer">Link 2</a></td>'));
+  assert.ok(html.includes('<td><a href="tel:+15550100" target="_blank" rel="noopener noreferrer">Link 3</a></td>'));
+  assert.ok(html.includes('<td>Link 4</td>'));
+});
+
 test('xlsx: explicit off values on font bold, italic and underline apply no style', () => {
   const fonts = [
     '<b val="false"/>',
@@ -558,6 +578,14 @@ test('xlsx: custom number format conditions choose the displayed scale', () => {
   const html = xlsxPage('totals.xlsx', buf, '');
   const shown = values.map((_, i) => new RegExp(`<tr><th>${i + 1}</th><td[^>]*>([^<]*)</td>`).exec(html)?.[1]);
   assert.deepEqual(shown, ['12', '999', '1.0K', '1.2K', '1.0M', '2.5M']);
+});
+
+test('number formats: a date with a named month or day, or without all its parts, shows as the format writes it', () => {
+  const day = 46027.6045; // Monday 5 January 2026, 14:30
+  const shown = ['mmm-yy', 'd', 'mmmm', 'dddd', '[$-409]mmm\\ d\\,\\ yyyy;@', 'dd mmm yyyy hh:mm', 'ddd d/m h:mm AM/PM', 'yyyy"年"m"月"'].map((f) => formatNumber(day, f));
+  assert.deepEqual(shown, ['Jan-26', '5', 'January', 'Monday', 'Jan 5, 2026', '05 Jan 2026 14:30', 'Mon 5/1 2:30 PM', '2026年1月']);
+  // All in numbers it stays year-month-day, the same in every country; so does an era, which is not read here.
+  assert.deepEqual(['m/d/yy', 'dd.mm.yyyy hh:mm', 'ggge"年"m"月"d"日"'].map((f) => formatNumber(day, f)), ['2026-01-05', '2026-01-05 14:30', '2026-01-05']);
 });
 
 test('number formats: a gap or a fill is no percent sign, date letter or digit (1,234, not 123,400%)', () => {
