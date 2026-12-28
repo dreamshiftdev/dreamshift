@@ -649,7 +649,6 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
   // Which source file each imported note came from (dest file → source path), so two projects' notes of one name do not
   // replace each other.
   const owners = state['\u0000owners'] ?? {}
-  const taken = new Set(Object.values(owners))
   const res = { imported: [], updated: [], skipped: 0, secrets: [], renamed: [], from: folders }
   const ix = store.indexEdit()
   for (const dir of folders) {
@@ -709,7 +708,6 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
       const out = renderNote({ name: fname.slice(0, -3), description: meta.description || firstLine(body), type: TYPES.includes(meta.type) ? meta.type : 'reference', updated: meta.updated ?? today(mtime, tz), source: meta.source ?? `claude-code${projectDir ? `:${projectDir}` : ''}`, project }, body)
       writeAtomic(dest, out, mtime)
       owners[fname] = src
-      taken.add(src)
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(fname.slice(0, -3))
       const had = ix.line(fname)
@@ -869,9 +867,16 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
       const name = fname.slice(0, -3)
       const text = `${it.description}\n${it.body}`
       const sha = sha1(`${name}\n${text}`)
+      // A store from before the owners map: a file this item wrote and still holds its text is this item's. Under the
+      // old rule two items of one name wrote one file, the newer replaced the older: only the one whose text is there
+      // claims it; a forgotten file is nobody's, so it stays forgotten.
+      const dest = path.join(store.dir, fname)
+      const claim = () => {
+        if (owners[fname] || !fs.existsSync(dest)) return
+        if (parseNote(fs.readFileSync(dest, 'utf8')).body === clip(it.body.trim())) owners[fname] = key
+      }
       if (state[key] === sha) {
-        // Imported before under this name: it is this item's (also for a store from before the owners map).
-        owners[fname] ??= key
+        claim()
         res.skipped++
         continue
       }
@@ -885,9 +890,9 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         res.skipped++
         continue
       }
-      const dest = path.join(store.dir, fname)
       const have = fs.existsSync(dest) ? { text: fs.readFileSync(dest, 'utf8'), mtime: Math.floor(fs.statSync(dest).mtimeMs) } : null
       if (have && have.mtime >= it.mtime) {
+        claim()
         res.skipped++
         continue
       }
