@@ -14,7 +14,7 @@ import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, ITALIC_UNDER, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, type Channel, type InMsg } from './channels.ts';
-import { serverTextIn } from '../web/i18n/server.ts';
+import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
 import { clip } from '../web/imagerefs.ts';
 
 /** The bot's command menu (setMyCommands); the app's other languages come from web/i18n/<language>/server.ts. */
@@ -202,9 +202,10 @@ async function connect(person: string | null) {
         // Long polling and a webhook exclude each other: a webhook left from elsewhere would block getUpdates.
         await call(sec.token, 'deleteWebhook', {});
         await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS }).catch(() => {});
-        // Telegram shows the menu in the language of the person's Telegram app: each of the app's languages gets its own.
-        for (const lang of ['de', 'es', 'fr'] as const) {
-          await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn(lang, c.description) })), language_code: lang }).catch(() => {});
+        // Telegram shows the menu in the language of the person's Telegram app: each of the app's languages gets its own
+        // (shared/i18n/languages.json; Telegram takes the two-letter code without a region).
+        for (const { code } of UI_LANGUAGES.filter((l) => l.code !== 'en')) {
+          await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn(code, c.description) })), language_code: code.split('-')[0] }).catch(() => {});
         }
         conn.state = 'connected';
         conn.error = undefined;

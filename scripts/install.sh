@@ -351,6 +351,8 @@ APP_FILES=()
 for f in electron/*.cjs electron/*.html; do
   case "$f" in *.test.cjs) ;; *) APP_FILES+=("$f") ;; esac
 done
+# The UI language list (shared/i18n/languages.json), next to electron/i18n.cjs in the app.
+APP_FILES+=(shared/i18n/languages.json)
 # What the app is made of; the recipe number goes up when this section builds the app differently.
 # The Dreamshift network's helper (electron/mesh.cjs, docs/mesh.md) is built from mesh/ with Go when it is here.
 MESH_FILES=(mesh/go.mod mesh/go.sum mesh/meshclient/meshclient.go mesh/cmd/taskdesk-net/main.go mesh/cmd/taskdesk-net/build-tags)

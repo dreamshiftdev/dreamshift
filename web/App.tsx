@@ -115,8 +115,6 @@ import { AccountRow } from "./AccountRow.tsx";
 import { LANGUAGES, getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
 import { setThemePref, themeOf, useThemePref } from "./theme.ts";
 
-// ⌘K's language commands, each written in the language it switches to (i18n-ignore: each language names itself).
-const SWITCH_TO: Record<Lang, string> = { en: "Switch to English", de: "Auf Deutsch umstellen", es: "Cambiar a español", fr: "Passer en français" };
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, useApprovalPrompts, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
@@ -6559,11 +6557,10 @@ export function App() {
         when: !!task && !phone,
         run: toggleSettingsBeside,
       },
-      // One command per other language, each named in its own language.
+      // One command per other language, each written in the language it switches to (switchTo, shared/i18n/languages.json).
       ...LANGUAGES.filter((l) => l.code !== lang).map((l) => ({
         id: l.code === "de" ? "language" : `language-${l.code}`,
-        // i18n-ignore: each language names itself
-        label: SWITCH_TO[l.code],
+        label: l.switchTo,
         group: "Dreamshift",
         run: () => changeLanguage(l.code),
       })),
@@ -7789,7 +7786,7 @@ export function App() {
             <SetTitle title={tr("App")} />
             <SetGroup>
               <SetRow label={tr("Language")}>
-                <Segmented as="span" label={tr("Language")} value={lang} options={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }, { value: "es", label: "Español" }, { value: "fr", label: "Français" }]} onChange={(v) => changeLanguage(v as Lang)} /> {/* i18n-ignore: each language names itself */}
+                <Segmented as="span" label={tr("Language")} value={lang} options={LANGUAGES.map((l) => ({ value: l.code, label: l.native }))} onChange={(v) => changeLanguage(v as Lang)} />
               </SetRow>
               <SetRow label={tr("Appearance")} tip={tr("Light, dark, or the look of your system; this device")}>
                 <Segmented as="span" label={tr("Appearance")} value={themeChoice} options={[{ value: "system", label: tr("System") }, { value: "light", label: tr("Light") }, { value: "dark", label: tr("Dark") }]} onChange={(v) => setThemePref(themeOf(v))} />

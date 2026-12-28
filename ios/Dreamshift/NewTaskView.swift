@@ -1140,10 +1140,8 @@ struct AppView: View {
         Form {
             Section {
                 Picker(tr(A.language), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
-                    Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
-                    Text("Deutsch").tag(Lang.de) // i18n-ignore
-                    Text("Español").tag(Lang.es) // i18n-ignore
-                    Text("Français").tag(Lang.fr) // i18n-ignore
+                    // Each language by its own name (shared/i18n/languages.json).
+                    ForEach(Lang.allCases, id: \.self) { l in Text(l.native).tag(l) }
                 }
                 Picker(tr(A.appearance), selection: Binding<AppTheme>(get: { AppTheme(rawValue: appThemeRaw) ?? .system }, set: { appThemeRaw = $0.rawValue })) {
                     Text(tr("System")).tag(AppTheme.system)

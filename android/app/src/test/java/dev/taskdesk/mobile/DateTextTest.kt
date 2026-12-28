@@ -12,8 +12,8 @@ class DateTextTest {
         assertEquals("24 Dec", DateText.day(day, lang = Lang.EN))
         // German writes the day with a dot, as the chat's own reminder line does.
         assertEquals("24. Dez.", DateText.day(day, lang = Lang.DE))
-        assertEquals("24 déc.", DateText.day(day, lang = Lang.FR))
-        assertEquals("24 dic", DateText.day(day, lang = Lang.ES))
+        assertEquals("24 déc.", DateText.day(day, lang = Lang("fr")))
+        assertEquals("24 dic", DateText.day(day, lang = Lang("es")))
         assertEquals("24. Dez. 2026", DateText.day(day, year = true, lang = Lang.DE))
         assertEquals("24 Dec 2026", DateText.day(day, year = true, lang = Lang.EN))
     }
@@ -21,8 +21,8 @@ class DateTextTest {
     @Test fun `the short weekday in each language`() {
         assertEquals("Thu", DateText.weekday(day, Lang.EN))
         assertEquals("Do.", DateText.weekday(day, Lang.DE))
-        assertEquals("jeu.", DateText.weekday(day, Lang.FR))
-        assertEquals("jue", DateText.weekday(day, Lang.ES))
+        assertEquals("jeu.", DateText.weekday(day, Lang("fr")))
+        assertEquals("jue", DateText.weekday(day, Lang("es")))
     }
 
     @Test fun `a stamp weeks away names the date, not a weekday`() {

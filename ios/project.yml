@@ -44,6 +44,9 @@ targets:
       # The demo's sample tasks (Demo.swift), the same file the web, the desktop app and Android read.
       - path: ../web/demo.json
         buildPhase: resources
+      # The UI languages (I18n.swift), the one list the web, the desktop app and Android read.
+      - path: ../shared/i18n/languages.json
+        buildPhase: resources
       # The official 1Password SDK + server/vaultops.cjs (OnePassword.swift), fetched by scripts/onepassword-sdk-ios.sh.
       - path: OnePasswordSDK
         type: folder
@@ -108,7 +111,9 @@ targets:
       - Dreamshift/PushSeal.swift
       - Dreamshift/PushSound.swift  # the phone's "Sound when a task needs you" on a task's push
       - Dreamshift/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
-      - path: Dreamshift/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+      - path: Dreamshift/i18n  # the dictionaries (i18n-<lang>-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
+      - path: ../shared/i18n/languages.json  # the UI languages, as in the app
         buildPhase: resources
     settings:
       base:
@@ -136,7 +141,9 @@ targets:
       - Dreamshift/Passkeys.swift
       - Dreamshift/Loading.swift  # the one loading look (shimmer), system colours and tr() only
       - Dreamshift/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
-      - path: Dreamshift/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+      - path: Dreamshift/i18n  # the dictionaries (i18n-<lang>-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
+      - path: ../shared/i18n/languages.json  # the UI languages, as in the app
         buildPhase: resources
     settings:
       base:
@@ -172,7 +179,9 @@ targets:
       - DreamshiftShare
       - Dreamshift/ShareInbox.swift
       - Dreamshift/I18n.swift  # tr(): the app's language, read from the App Group (L10n.groupDefaults)
-      - path: Dreamshift/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+      - path: Dreamshift/i18n  # the dictionaries (i18n-<lang>-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
+      - path: ../shared/i18n/languages.json  # the UI languages, as in the app
         buildPhase: resources
     settings:
       base:

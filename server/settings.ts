@@ -12,6 +12,8 @@ import { AGENT_TODOS, agentTodosOf, doneWindowOf, todoStyleOf, type AgentTodos, 
 export { AGENT_TODOS, agentTodosOf, type AgentTodos };
 import { chatStepsOf, type ChatSteps } from '../web/turnfold.ts';
 import { featuresOf, type FeatureSettings } from '../web/features.ts';
+import { LANGUAGES, languageOf as languageEntry } from '../shared/i18n/languages.ts';
+import type { Lang } from '../web/i18n/server.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -104,12 +106,14 @@ export const memoryModeOf = (v: unknown): MemoryMode => (v === 'native' || v ===
  *  in (firsttitle.ts, summarize in runner.ts). Each person's own, off by default. */
 /** fullContext: the person's tasks keep Claude's whole 1M context window (compact only near it) instead of compacting
  *  at 400k (Settings › AI providers › Advanced). A task's own window (⇧K, Task.contextWindow) wins. */
-/** language: the web and desktop UI language (web/i18n.ts). Each person's own; default English. */
-export type Language = 'en' | 'de' | 'es' | 'fr';
-export const languageOf = (v: unknown): Language => (v === 'de' || v === 'es' || v === 'fr' ? v : 'en');
+/** language: the web and desktop UI language (web/i18n.ts), one of shared/i18n/languages.json. Each person's own;
+ *  default English. */
+export type Language = Lang;
+export const languageOf = (v: unknown): Language => languageEntry(v).code as Language;
+/** True for a language of the list (the settings routes refuse any other). */
+export const isLanguage = (v: unknown): v is Language => LANGUAGES.some((l) => l.code === v);
 /** The language's name in English, as agents are told to write in it (prompts.ts, setupPrompt.ts, runner.ts). */
-export const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', de: 'German', es: 'Spanish', fr: 'French' };
-export const languageName = (l: Language | undefined): string => LANGUAGE_NAMES[l ?? 'en'];
+export const languageName = (l: Language | undefined): string => languageEntry(l ?? 'en').name;
 
 /** features: the side products the person turned on or off by hand (web/features.ts); a missing one is automatic.
  *  gitSeen: a task of the person ran in a git folder once, which turns Developer on by itself (`noteGitFolder`). */
