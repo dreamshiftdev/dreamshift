@@ -22,13 +22,16 @@ test('a name that is not defined fails the check; a type tsc only guesses or a p
       fs.writeFileSync(path.join(dir, 'main.mjs'), src);
       return spawnSync(process.execPath, [SCRIPT, path.join(dir, 'tsconfig.json')], { encoding: 'utf8' });
     };
-    const ok = run("import { createRequire } from 'node:module';\nimport { KIT } from './util.mjs';\nconst { fromOurPage } = createRequire(import.meta.url)('./lib.cjs');\nfromOurPage(KIT);\n");
+    fs.writeFileSync(path.join(dir, 'user.cjs'), "const { fromOurPage } = require('./lib.cjs');\nfromOurPage({});\n");
+    const ok = run("import { KIT } from './util.mjs';\nconsole.log(KIT);\n");
     assert.equal(ok.status, 0, ok.stderr);
     const renamed = run("import { KIT } from './util.mjs';\nfromTaskdesk(KIT);\n");
     assert.equal(renamed.status, 1);
     assert.match(renamed.stderr, /proj\/main\.mjs\(2,1\): error TS2304: Cannot find name 'fromTaskdesk'/);
     assert.doesNotMatch(renamed.stderr, /guess\.cjs/);
     assert.match(run("import { CONFIG } from './util.mjs';\nconsole.log(CONFIG);\n").stderr, /TS2305: Module '"\.\/util\.mjs"' has no exported member 'CONFIG'/);
+    fs.writeFileSync(path.join(dir, 'user.cjs'), "const { fromTaskdesk } = require('./lib.cjs');\n");
+    assert.match(run('').stderr, /proj\/user\.cjs\(1,9\): error TS2305: Module '"\.\/lib\.cjs"' has no exported member 'fromTaskdesk'/);
     assert.equal(fs.existsSync(path.join(dir, 'util.d.mts')), true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
