@@ -14,7 +14,7 @@ import { activity, backToBotsRow, type By as ActBy } from './activity.ts';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import readline from 'node:readline';
+import { jsonLines } from '../kit/lib/jsonlines.mjs';
 import { randomUUID } from 'node:crypto';
 import { tokenId } from './claudelogin.ts';
 import { fileURLToPath } from 'node:url';
@@ -4331,7 +4331,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
     const live = mapper ? codexLive(task.id) : undefined;
     const turnIds: string[] = [];
     try {
-      for await (const line of readline.createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+      for await (const line of jsonLines(child.stdout)) {
         run.lastMsgAt = Date.now();
         // A detach of this turn (the next restart): wait; once let go, nothing more is handled here.
         while (run.detaching && !run.parked) await wait(50);

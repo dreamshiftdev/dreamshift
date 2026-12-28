@@ -22,6 +22,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { Readable } from 'node:stream'
 import { GATEWAY_TOKEN, asksFirst, offForAgents, secretsOf } from './connectors.mjs'
+import { jsonLines } from './jsonlines.mjs'
 import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
 import { dropGrantFiles, grantDir, grantEnv, grantOf, isLoopback, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
@@ -564,7 +565,7 @@ class Local {
     const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], cwd: os.homedir(), env: this.env })
     this.proc = p
     // A replaced child can still talk or exit while its successor starts: only the current one acts on this connector.
-    readline.createInterface({ input: p.stdout }).on('line', line => {
+    jsonLines(p.stdout).on('line', line => {
       if (this.proc === p) this.onLine(line)
     })
     const ended = err => {
