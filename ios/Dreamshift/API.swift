@@ -769,10 +769,6 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var from: String?
     var to: String?
     var files: [String]?
-    /// A fold row: when its earliest and latest step happened (ChatDelta.foldChanged: a change of an event in between
-    /// that the chat does not have is one of its steps).
-    var start: Double?
-    var end: Double?
     struct LabelPart: Codable, Equatable { var key: String; var vars: [String: String]? }
     /// A part of a note (web/noteitem.ts NotePart): its key, vars and subs.
     struct NotePart: Codable, Equatable { var key: String; var vars: [String: String]? = nil; var subs: [String: NotePart]? = nil }
@@ -1931,7 +1927,7 @@ struct API {
     /// A poll's answer: a delta (`{events, removed, version}`), a reset (`{reset}`: start again without `since`) or a
     /// page (`{events, older, from, version}`, or the plain list of a server from before pages).
     static func chatPoll(_ data: Data, etag: String?) throws -> ChatPoll {
-        struct Answer: Decodable { var events: [ChatEvent]?; var removed: [String]?; var reset: Bool?; var version: String?; var older: Int?; var from: String? }
+        struct Answer: Decodable { var events: [ChatDelta.Row]?; var removed: [String]?; var reset: Bool?; var version: String?; var older: Int?; var from: String? }
         guard data.first == UInt8(ascii: "{") else {
             let page = try chatPage(data)
             return ChatPoll(events: page.events, etag: etag, older: page.older, from: page.from, version: page.version)
@@ -1939,17 +1935,23 @@ struct API {
         // One decode for every form (a page is ~1 MB for a Bot).
         let a = try JSONDecoder().decode(Answer.self, from: data)
         if a.reset == true { return ChatPoll(etag: etag, reset: true) }
-        if let removed = a.removed { return ChatPoll(etag: etag, version: a.version, delta: .init(events: (a.events ?? []).map { $0.filledFromItem() }, removed: removed)) }
-        return ChatPoll(events: (a.events ?? []).map { $0.filledFromItem() }, etag: etag, older: a.older ?? 0, from: a.from, version: a.version)
+        let rows = a.events ?? []
+        if let removed = a.removed { return ChatPoll(etag: etag, version: a.version, delta: .init(events: rows.map { $0.event.filledFromItem() }, removed: removed)) }
+        FoldSpans.record(rows)
+        return ChatPoll(events: rows.map { $0.event.filledFromItem() }, etag: etag, older: a.older ?? 0, from: a.from, version: a.version)
     }
     /// A page (`{events, older, from}`) or the whole chat as a plain list (no `limit`, or a server from before pages).
     static func chatPage(_ data: Data) throws -> (events: [ChatEvent], older: Int, from: String?, version: String?) {
-        struct Page: Decodable { var events: [ChatEvent]; var older: Int?; var from: String?; var version: String? }
+        // Each row with its fold times (ChatDelta.Row, kept in FoldSpans for the poll's deltas).
+        struct Page: Decodable { var events: [ChatDelta.Row]; var older: Int?; var from: String?; var version: String? }
         if data.first == UInt8(ascii: "{") {
             let p = try JSONDecoder().decode(Page.self, from: data)
-            return (p.events.map { $0.filledFromItem() }, p.older ?? 0, p.from, p.version)
+            FoldSpans.record(p.events)
+            return (p.events.map { $0.event.filledFromItem() }, p.older ?? 0, p.from, p.version)
         }
-        return (try JSONDecoder().decode([ChatEvent].self, from: data).map { $0.filledFromItem() }, 0, nil, nil)
+        let rows = try JSONDecoder().decode([ChatDelta.Row].self, from: data)
+        FoldSpans.record(rows)
+        return (rows.map { $0.event.filledFromItem() }, 0, nil, nil)
     }
     /// The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold).
     func foldEvents(_ id: String, fold: String) async throws -> [ChatEvent] {
