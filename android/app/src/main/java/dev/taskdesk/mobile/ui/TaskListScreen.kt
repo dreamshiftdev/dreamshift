@@ -78,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -292,8 +293,10 @@ fun TaskListScreen(
     var renameText by remember { mutableStateOf("") }
     var movingTask by remember { mutableStateOf<TaskItem?>(null) }
     var remindingTask by remember { mutableStateOf<TaskItem?>(null) }
-    var creatingProject by remember { mutableStateOf(false) }
-    var editingProject by remember { mutableStateOf<dev.taskdesk.mobile.Project?>(null) }
+    var creatingProject by rememberSaveable { mutableStateOf(false) }
+    // The project being edited, by id: an id survives a recreation, the project itself comes from the list again.
+    var editingProjectId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingProject = editingProjectId?.let { id -> projects?.projects?.firstOrNull { it.id == id } }
     var removingProject by remember { mutableStateOf<dev.taskdesk.mobile.Project?>(null) }
 
     val closeSearch = { searching = false; query = "" }
@@ -301,6 +304,7 @@ fun TaskListScreen(
     else if (searching && pick == null) androidx.activity.compose.BackHandler { closeSearch() }
     // Chat rows keep their existing order and are filtered by the shared search terms.
     val terms = dev.taskdesk.mobile.SearchMatch.terms(query)
+    val pr = dev.taskdesk.mobile.SearchMatch.prQuery(query)
     LaunchedEffect(segment, query) {
         if (segment == Segment.ARCHIVE && pick == null) {
             val q = query.trim()
@@ -451,8 +455,9 @@ fun TaskListScreen(
                 listShow == dev.taskdesk.mobile.ListStatus.Show.ERROR && error != null ->
                     Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
-            // The title the row shows is searched too (a Bot's name, #6395), so a title copied from the row finds its chat.
-            val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.matchesTerms(listOf(t.title, dev.taskdesk.mobile.RowStatus.title(t), t.cwd), terms) }
+            // The title the row shows is searched too (a Bot's name, #6395), so a title copied from the row finds its chat;
+            // and a pull request the chat names ("#123", "repo#123", its link; web/prs.ts), like the web's sidebar search.
+            val found = { t: TaskItem -> dev.taskdesk.mobile.SearchMatch.chatHit(listOf(t.title, dev.taskdesk.mobile.RowStatus.title(t), t.cwd), t.prs, terms, pr) }
             val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn, viewer = viewer).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
             val sections = sectionsWithPins(rows, tasks.filter { it.id !in hidden && found(it) }, segment, pinWho)
@@ -615,7 +620,7 @@ fun TaskListScreen(
                                 onFold = { onFoldProject(pid) },
                                 onOpen = onOpenProject?.let { { it(pid) } },
                                 onNew = onNewInProject?.takeIf { !offline }?.let { { it(pid) } },
-                                onEdit = if (!offline && onEditProject != null && proj != null) ({ editingProject = proj }) else null,
+                                onEdit = if (!offline && onEditProject != null && proj != null) ({ editingProjectId = proj.id }) else null,
                                 onRemove = if (!offline && onRemoveProject != null && proj != null) ({ removingProject = proj }) else null,
                             )
                         }
@@ -767,12 +772,12 @@ fun TaskListScreen(
             ProjectEditDialog(
                 project = proj,
                 folders = folders,
-                onDismiss = { editingProject = null },
+                onDismiss = { editingProjectId = null },
                 onSave = { _, cwd, instructions, icon, color ->
                     onEditProject(proj.id, cwd, instructions, icon, color)
-                    editingProject = null
+                    editingProjectId = null
                 },
-                onRemove = if (onRemoveProject != null) ({ editingProject = null; removingProject = proj }) else null,
+                onRemove = if (onRemoveProject != null) ({ editingProjectId = null; removingProject = proj }) else null,
             )
         }
     }

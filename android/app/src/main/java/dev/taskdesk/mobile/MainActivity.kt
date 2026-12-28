@@ -11,6 +11,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import androidx.compose.ui.graphics.toArgb
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -79,6 +81,9 @@ import dev.taskdesk.mobile.vault.SmsConsent
 
 class MainActivity : ComponentActivity() {
     companion object {
+        /** The navigation bar scrims of enableEdgeToEdge()'s own default (three-button navigation only). */
+        private val LIGHT_SCRIM = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        private val DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
         const val EXTRA_TASK = "taskId"
         const val EXTRA_OPEN = "open"
         const val EXTRA_GRANT = "grant"
@@ -110,10 +115,19 @@ class MainActivity : ComponentActivity() {
         SmsConsent.result(r.resultCode, r.data)
     }
 
+    /** The system bars and the window behind Compose in the look the app draws. */
+    private fun followLook(dark: Boolean) {
+        enableEdgeToEdge(
+            SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+            SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+        )
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(dev.taskdesk.mobile.ui.palette(dark).bg.toArgb()))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         I18n.init(this) // the app's language before the first frame (I18n.kt)
-        enableEdgeToEdge()
+        followLook(AppTheme.isDarkNow(this)) // the look before the first frame, also when Appearance differs from the system
         LinkOpening.net = netHook
         SmsConsent.attach(smsConsent)
         // Android gives a recreated activity its original launch intent. A tap (especially a reply) is one-shot.
@@ -127,6 +141,10 @@ class MainActivity : ComponentActivity() {
         PhoneSetup.resume()
         setContent {
             DreamshiftTheme {
+                // Light/dark no longer restarts the activity (configChanges uiMode), and Settings › App › Appearance can
+                // differ from the system: the bar icons and the window behind Compose follow the look the app draws.
+                val dark = dev.taskdesk.mobile.ui.isAppDark()
+                LaunchedEffect(dark) { followLook(dark) }
                 val serverKey by store.currentServer.collectAsStateWithLifecycle()
                 // Another server is current: every screen starts fresh, nothing remembered of the last server shows.
                 androidx.compose.runtime.key(serverKey) {
@@ -660,13 +678,14 @@ class MainActivity : ComponentActivity() {
                         // On a wide window the new task and the chat take the right column, beside the list (Tasks only).
                         newTask && (!frame || tab == Store.Tab.TASKS) -> {
                             val close = { newTask = false; newTaskRepeat = false; store.shared.value = null }
-                            BackHandler { close() }
+                            // Back without Start (New task's own Back handler): a waiting draft it took waits again.
+                            val back = { text: String, files: List<android.net.Uri> -> newTask = false; newTaskRepeat = false; store.closeNewTask(text, files) }
                             NewTaskRoute(
                                 offline, voiceOn, shared,
                                 incognitoOn = me?.incognito == true,
                                 developer = personal.developer,
-                                onBack = close,
-                                onDictate = store::dictate,
+                                onBack = back,
+                                onDictate = { wav, done -> store.dictateInto(RecordOwner.NEW_TASK, wav, done) },
                                 hireApi = if (me?.caps?.bots == true && pairing != null && !pairing!!.isDemo) dev.taskdesk.mobile.api.Api(pairing!!) else null,
                                 onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits, n.projectId, n.repeatCron, n.tz) { newTask = false; newTaskRepeat = false } },
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
@@ -979,7 +998,7 @@ class MainActivity : ComponentActivity() {
         shared: Store.Shared?,
         incognitoOn: Boolean,
         developer: Boolean,
-        onBack: () -> Unit,
+        onBack: (String, List<android.net.Uri>) -> Unit,
         onDictate: (ByteArray, (String) -> Unit) -> Unit,
         hireApi: Api?,
         onStart: (dev.taskdesk.mobile.ui.NewTask) -> Unit,
@@ -1017,6 +1036,7 @@ class MainActivity : ComponentActivity() {
             modelsLoaded = modelsLoaded,
             startRepeat = startRepeat,
             api = api,
+            failedDictations = store.failedDictations,
         )
     }
 
@@ -1103,6 +1123,8 @@ class MainActivity : ComponentActivity() {
             ReplyActions(
                 send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
                 dictate = store::dictate,
+                dictateInto = store::dictateInto,
+                failedDictations = store.failedDictations,
                 retryKept = store::retryKept,
                 editKept = store::editKept,
                 putBack = putBack,
@@ -1220,7 +1242,7 @@ class MainActivity : ComponentActivity() {
             if (paired) {
                 val tasks by store.tasks.collectAsStateWithLifecycle()
                 dev.taskdesk.mobile.ui.RecordingPill(
-                    title = { box -> if (box == RecordOwner.NEW_TASK) tr("New chat") else tasks.firstOrNull { it.id == box }?.title?.ifBlank { null } ?: tr("Reply") },
+                    title = { box -> if (box == RecordOwner.NEW_TASK) tr("New chat") else tasks.firstOrNull { it.id == box }?.let { IssueKey.split(it.title).title }?.ifBlank { null } ?: tr("Reply") },
                     modifier = if (banner == null) Modifier.statusBarsPadding() else Modifier,
                     onOpen = onOpenBox,
                     send = { box, wav -> VoiceOutbox.send(this@MainActivity, box, wav, "") },

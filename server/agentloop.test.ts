@@ -405,8 +405,8 @@ test('guard: a hook without "timeout" may run 600 s, as in Claude Code; its time
   await until("the stopped hook's child to end", childGone);
 });
 
-test('a tool output cut through an emoji still goes out as valid JSON', async () => {
-  // The output limit bisects an emoji in this string of surrogate pairs.
+test('a tool output cut at an emoji keeps whole emojis and goes out as valid JSON', async () => {
+  // The output limit falls inside an emoji in this string of surrogate pairs: the cut keeps whole ones.
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
   const r = await runLoop(base(s.url, 'emoji'), 'Print emoji', 'loop-emoji');
   await s.close();
@@ -414,7 +414,7 @@ test('a tool output cut through an emoji still goes out as valid JSON', async ()
   const out = s.seen[1].req.messages.find((m) => m.role === 'tool') as { content: string };
   assert.match(out.content, /characters cut/);
   assert.doesNotMatch(out.content, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'no half of a surrogate pair in the request');
-  assert.ok(out.content.includes('\uFFFD'));
+  assert.ok(!out.content.includes('\uFFFD'), 'no emoji replaced by a broken character');
 });
 
 test('Bash: a child started in the background does not hold the command; it keeps running', async () => {
@@ -920,13 +920,14 @@ test('Grep with ripgrep finds text in .github and .env.example, not in .git or n
 
 test('Grep: a folder it may not read does not make the whole search an error', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod 000 stops nobody here' }, async (t) => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'grepdenied-')));
-  fs.writeFileSync(path.join(base, 'a.log'), 'needle: Permission denied\n');
+  fs.writeFileSync(path.join(base, 'a.log'), 'needle\n');
   fs.mkdirSync(path.join(base, 'pgdata'), { mode: 0o000 });
   t.after(() => fs.chmodSync(path.join(base, 'pgdata'), 0o700));
   const hit = await runBuiltin('Grep', { pattern: 'needle' }, { cwd: base });
   assert.ok(!hit.isError && !hit.text.startsWith('No matches') && hit.text.includes('a.log:1:needle'), hit.text);
   const none = await runBuiltin('Grep', { pattern: 'nothere' }, { cwd: base });
-  assert.ok(!none.isError && none.text.startsWith('No matches.\n'), none.text);
+  assert.ok(!none.isError && none.text === 'No matches.', none.text);
+  assert.equal((await runBuiltin('Grep', { pattern: '(' }, { cwd: base })).isError, true, 'a bad pattern stays an error');
 });
 
 test('Glob: an absolute pattern lists the files where they are, not under the folder a second time', async () => {

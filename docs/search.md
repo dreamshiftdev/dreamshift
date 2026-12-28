@@ -6,7 +6,8 @@ desktop app, the iPhone and iPad, and Android. Change the three apps together.
 
 ## Matching: one rule
 
-The rule lives in `web/search.ts`. `ios/Dreamshift/SearchMatch.swift` and
+The rule lives in `web/search.ts`, its fold in `kit/lib/fold.mjs` (shared with the memory search and the chat-title
+overlap on the server). `ios/Dreamshift/SearchMatch.swift` and
 `android/app/src/main/java/dev/taskdesk/mobile/SearchMatch.kt` are ports of it. The cases are in
 `web/search.cases.json`, and all three apps run every case: `web/search.test.ts`, iOS `SearchMatchTests`, Android
 `SearchMatchTest`. A change to the rule changes the three files and gets a case.
@@ -35,6 +36,11 @@ Searches with extras keep them, but use `fold` and `terms` underneath: the Inbox
 chat (`web/find.ts`). The omnibox and the browser's address bar are address bars, not list search, and keep their
 own behaviour. The server's archive search (`server/tasklist.ts`) uses the same terms and fold, so the phones and
 the web find the same archived chats.
+
+The chat lists also find a chat by a pull request its chat names (`Task.prs`, "owner/repo#123"): a search text that
+is "123", "#123", "repo#123", "owner/repo#123" or the PR's link (`web/prs.ts` `prQuery`/`hasPr`, ported as
+`SearchMatch.prQuery`/`hasPr`/`chatHit` on the iPhone and Android, the `pr` cases of `web/search.cases.json`). The
+phone's list carries `prs` for it.
 
 ## The field: one per platform
 

@@ -49,6 +49,8 @@ struct TodoCsvPreview: Decodable, Equatable {
     var columns: [String: String]
     var rows: Int
     var open: Int
+    /// The to-dos here already whose status the file changes.
+    var updates: Int
     var groups: [String]
     var sample: [Sample]
 }
@@ -93,7 +95,7 @@ enum TodoImportWords {
         if name.hasPrefix("logo-") { Image(name).resizable().scaledToFit().frame(width: 22, height: 22).foregroundStyle(Palette.ink) } else { Image(systemName: name) }
     }
     /// The web's group colours (web/todos.ts GROUP_COLORS).
-    static let colors = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d"] // i18n-ignore: colours
+    static let colors = IssueRules.groupColors
 
     /// What one run did, in one line (the toast).
     static func text(from: String, _ r: TodoImportResult) -> String {
@@ -574,7 +576,7 @@ struct TodoImportSourceView: View {
                     } header: { Text(tr("First rows")) }
                 }
                 Section {
-                    runButton(busy ? tr("Importing…") : plural("Import {n} to-do", "Import {n} to-dos", p.open), disabled: p.open == 0) { await runCsv() }
+                    runButton(busy ? tr("Importing…") : p.open == 0 && p.updates > 0 ? tr("Import") : plural("Import {n} to-do", "Import {n} to-dos", p.open), disabled: p.open == 0 && p.updates == 0) { await runCsv() }
                 }
             } else {
                 Section { Text(tr("No title column found: the first row needs a header like Summary, Title, Name, Task name or Card name.")).foregroundStyle(.secondary) }
@@ -706,7 +708,7 @@ struct TodoImportSourceView: View {
         do {
             let data = try Data(contentsOf: url)
             if data.count > 8 * 1024 * 1024 { error = tr("The file is larger than 8 MB."); return }
-            let text = CsvText.decode(data)  // Excel on Windows saves Windows-1252, not UTF-8
+            let text = CsvText.decode(data)  // Excel on Windows saves Windows-1252 (or its region's code page), not UTF-8
             file = (url.lastPathComponent, text)
             preview = try await api.previewCsv(text, name: url.lastPathComponent)
         } catch {
