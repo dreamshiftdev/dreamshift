@@ -74,7 +74,8 @@ export function ms365SigninState(name, c, { dir = CONFIG_DIR } = {}) {
   const file = ms365TokenFile(c, dir)
   if (!file) return null
   const cache = readJson(file, null)
-  const signedIn = Boolean(ms365AccountMatch(cache, ms365EmailOf(c)))
+  // The package encrypts its cache, its key maybe in the system's keychain: the file counts as signed in, as Google's does.
+  const signedIn = cache?._cacheEnvelope === true || Boolean(ms365AccountMatch(cache, ms365EmailOf(c)))
   const s = loadSignins(dir)[name] ?? {}
   return { signedIn, ...(s.signedInAt ? { signedInAt: s.signedInAt } : {}) }
 }
