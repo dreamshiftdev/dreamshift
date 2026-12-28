@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { test } from 'node:test';
-import { autoNumber, colIndex, colName, cropCss, delimitedPage, docxPage, documentPage, fontStack, formatNumber, guessSep, hex6, libFile, metaLine, parseDelimited, pdfPage, pptxPage, safeLinks, withMods, xlsxPage } from './docview.ts';
+import { autoNumber, colIndex, colName, cropCss, delimitedPage, docxPage, documentPage, fontStack, formatNumber, hex6, libFile, metaLine, parseDelimited, pdfPage, pptxPage, safeLinks, withMods, xlsxPage } from './docview.ts';
 import { parseXml, resolvePart, Zip } from './officezip.ts';
 
 /** A zip of these parts (deflated), enough for the readers. */
@@ -268,8 +268,6 @@ test('columns, CSV and links', () => {
   assert.equal(colName(27), 'AB');
   assert.equal(colIndex('AB'), 27);
   assert.deepEqual(parseDelimited('a,"b,c"\n"x ""y""",z\r\n', ','), { rows: [['a', 'b,c'], ['x "y"', 'z']], total: 2 });
-  assert.equal(guessSep('name;city;amount\nA;B;1,5'), ';');
-  assert.equal(guessSep('a\tb\tc'), '\t');
   assert.equal(safeLinks('<a href="javascript:alert(1)">x</a><a href="https://example.com">y</a>'), '<a>x</a><a href="https://example.com">y</a>');
   const page = delimitedPage('l.csv', 'n,v\n<b>,2\n', ',', '');
   assert.ok(page.includes('&lt;b&gt;'));
@@ -284,7 +282,6 @@ function populatedPreviewRows(page: string): string[][] {
 
 test('CSV preview uses consistent columns when field text contains more commas than separators', async () => {
   const csv = 'Name;Address, city\nAda;Main St, Unit 2, Paris\nBob;Broadway, New York';
-  assert.equal(guessSep(csv), ';');
   const page = await documentPage('csv', 'addresses.csv', Buffer.from(csv), '');
   assert.deepEqual(populatedPreviewRows(page), [
     ['Name', 'Address, city'],
@@ -329,7 +326,6 @@ test('a Shift_JIS CSV reads as Japanese for a viewer whose language is Japanese,
 
 test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
   const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';
-  assert.equal(guessSep(csv), ';');
   const rows = populatedPreviewRows(await documentPage('csv', 'prices.csv', Buffer.from(csv), ''));
   assert.deepEqual(rows[0], ['Price', 'Tax', 'Total']);
   assert.deepEqual(rows[1], ['10,00', '1,10', '11,10']);
@@ -337,8 +333,6 @@ test('CSV preview keeps decimal commas in semicolon-separated amounts', async ()
 
 test('CSV preview keeps decimal commas in a headerless semicolon file', async () => {
   const csv = '01.02.2026;1,50;2,30;4,10\n02.02.2026;1,60;2,40;4,20\n';
-  assert.equal(guessSep(csv), ';');
-  assert.equal(guessSep('1,5;2,5;3,5\n1,6;2,6;3,6\n'), ';');
   const rows = populatedPreviewRows(await documentPage('csv', 'amounts.csv', Buffer.from(csv), ''));
   assert.deepEqual(rows[0], ['01.02.2026', '1,50', '2,30', '4,10']);
 });
@@ -366,10 +360,16 @@ test('CSV preview ignores quoted separators when the sample ends inside a cell',
 
 test('CSV preview keeps a semicolon file when a space sits before a quoted comma', async () => {
   const csv = 'Name; "a, b, c, d"; "e, f"\nx;y;z\n';
-  assert.equal(guessSep(csv), ';');
   const rows = populatedPreviewRows(await documentPage('csv', 'notes.csv', Buffer.from(csv), ''));
   assert.deepEqual(rows[0], ['Name', 'a, b, c, d', 'e, f']);
   assert.deepEqual(rows[1], ['x', 'y', 'z']);
+});
+
+test("CSV preview reads the imports' separator rule: Excel's sep= line; a title line above the header", async () => {
+  const excel = populatedPreviewRows(await documentPage('csv', 'excel.csv', Buffer.from('sep=;\r\nName;Amount\r\nAda;1,50\r\n'), ''));
+  assert.deepEqual(excel, [['Name', 'Amount'], ['Ada', '1,50']]);
+  const titled = populatedPreviewRows(await documentPage('csv', 'report.csv', Buffer.from('Sales report December\nName;City;Amount\nAda;Paris;1,50\nBob;Rome;2,00\n'), ''));
+  assert.deepEqual(titled, [['Sales report December'], ['Name', 'City', 'Amount'], ['Ada', 'Paris', '1,50'], ['Bob', 'Rome', '2,00']]);
 });
 
 test('viewer libraries: only the files the viewer pages load', () => {

@@ -24,7 +24,7 @@ import type { IssueStatus } from '../web/issues.ts';
 import { personZone } from './cronzone.ts';
 import { wallOf } from '../web/wallclock.ts';
 import { clip } from '../shared/text/clip.ts';
-import { csvSeparator } from './csvsep.ts';
+import { parseCsv } from './csvsep.ts';
 import { plainInput } from '../web/textin.ts';
 
 export type ImportResult = { added: number; updated: number; skipped: number; groups: string[] };
@@ -326,33 +326,6 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
 
 // ---------- CSV ----------
 
-/** RFC 4180 rows; the separator as `csvSeparator` finds it. A header with none of them is a
- * list of one column: each line is one cell, so a title with a comma ("Buy milk, eggs and bread") stays whole. */
-export function parseCsv(text: string): string[][] {
-  const { sep, body: t } = csvSeparator(text);
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = '';
-  let quoted = false;
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i];
-    if (quoted) {
-      if (c === '"' && t[i + 1] === '"') (cell += '"'), i++;
-      else if (c === '"') quoted = false;
-      else cell += c;
-    } else if (c === '"' && cell.trim() === '') {
-      cell = '';
-      quoted = true;
-    } else if (c === sep) row.push(cell), (cell = '');
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && t[i + 1] === '\n') i++;
-      row.push(cell), rows.push(row), (row = []), (cell = '');
-    } else cell += c;
-  }
-  if (cell !== '' || row.length) row.push(cell), rows.push(row);
-  return rows.filter((r) => r.some((c) => c.trim() !== ''));
-}
-
 export type CsvField = 'title' | 'id' | 'status' | 'priority' | 'assignee' | 'labels' | 'due' | 'notes' | 'created' | 'group' | 'completed' | 'url';
 
 /** The header names each field goes by in the common exports (Jira, Asana, Trello, ClickUp, Notion, Linear, GitHub). */
@@ -639,7 +612,7 @@ export type CsvPreview = { columns: Partial<Record<CsvField, string>>; rows: num
 
 /** What a CSV file would bring, without importing (the dialog shows it first). */
 export function previewCsv(text: string, name: string, person: string | null = null): CsvPreview {
-  const { items, columns } = fromCsv(parseCsv(text), name, undefined, personZone(person));
+  const { items, columns } = fromCsv(parseCsv(text, { skipBlank: true }), name, undefined, personZone(person));
   const open = items.filter((x) => x.status !== 'done' && x.status !== 'canceled');
   return {
     columns,
@@ -652,7 +625,7 @@ export function previewCsv(text: string, name: string, person: string | null = n
 }
 
 export function importCsv(person: string | null, text: string, name: string): ImportResult {
-  const { items } = fromCsv(parseCsv(text), name, undefined, personZone(person));
+  const { items } = fromCsv(parseCsv(text, { skipBlank: true }), name, undefined, personZone(person));
   if (!items.length) throw new Error('No to-dos found: the file needs a header row with a title column (Summary, Title, Name, Task name or Card name).');
   return importIssues(person, items);
 }

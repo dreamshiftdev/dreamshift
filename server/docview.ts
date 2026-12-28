@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { csvText } from '../web/csvtext.ts';
+import { csvRows, csvSeparator } from './csvsep.ts';
 import { child, find, findAll, isOn, kids, parseXml, rels, Zip, type XmlNode } from './officezip.ts';
 import { chartSvg, readChart } from './pptxchart.ts';
 import { clip } from '../shared/text/clip.ts';
@@ -305,48 +306,18 @@ function tabbed(name: string, sheets: { name: string; html: string }[], shim: st
   return shell(name, `${bar(name)}${FX}${inputs}<div class="panes">${panes}</div><nav class="tabs">${labels}</nav>${SHEET_JS}`, shim, css);
 }
 
-/** CSV or TSV as a table (quotes and line breaks in quotes as in RFC 4180): the first MAX_ROWS rows, and how many rows the whole text has. */
-export function parseDelimited(text: string, sep: string): { rows: string[][]; total: number } {
-  const out: string[][] = [];
+/** CSV or TSV as a table (the rows `csvRows` reads): the first MAX_ROWS rows, and how many rows the whole text has. */
+export function parseDelimited(text: string, sep: string | null): { rows: string[][]; total: number } {
+  const rows: string[][] = [];
   let total = 0;
-  const end = (r: string[]) => {
+  csvRows(text, sep, (r) => {
     total++;
-    if (out.length < MAX_ROWS) out.push(r);
-  };
-  let row: string[] = [];
-  let f = '';
-  let q = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (q) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          f += '"';
-          i++;
-        } else q = false;
-      } else f += ch;
-    } else if (ch === '"' && f.trim() === '') {
-      f = '';
-      q = true;
-    } else if (ch === sep) {
-      row.push(f);
-      f = '';
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
-      row.push(f);
-      end(row);
-      row = [];
-      f = '';
-    } else f += ch;
-  }
-  if (f !== '' || row.length) {
-    row.push(f);
-    end(row);
-  }
-  return { rows: out, total };
+    if (rows.length < MAX_ROWS) rows.push(r);
+  });
+  return { rows, total };
 }
 
-export function delimitedPage(name: string, text: string, sep: string, shim: string): string {
+export function delimitedPage(name: string, text: string, sep: string | null, shim: string): string {
   const { rows: data, total } = parseDelimited(text.replace(/^﻿/, ''), sep);
   const rows = new Map<number, Map<number, Cell>>();
   let nCols = 0;
@@ -1517,42 +1488,13 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
     else if (kind === 'csv' || kind === 'tsv') {
       // The encoding rule of the to-do import (csvText): a byte order mark, else UTF-8, else the code page of the
       // viewer's language (`languages`, from the request's Accept-Language) or Windows-1252 as Excel on Windows saves
-      // "CSV (Comma delimited)". The separator guess reads only ASCII (separators, quotes, line ends),
-      // which reads the same in all of them, so the sample may be decoded on its own.
-      const sample = buf.subarray(0, 4096);
-      const sep = kind === 'tsv' ? '\t' : guessSep(csvText(sample, languages), sample.length < buf.length);
-      html = delimitedPage(name, csvText(buf, languages), sep, shim);
+      // "CSV (Comma delimited)"; the separator rule of the imports (csvSeparator), which also drops Excel's `sep=` line.
+      const text = csvText(buf, languages);
+      const csv = kind === 'tsv' ? { sep: '\t', body: text } : csvSeparator(text);
+      html = delimitedPage(name, csv.body, csv.sep, shim);
     } else html = legacyPage(name, shim);
   } catch (e) {
     html = failedPage(name, (e as Error).message || String(e), shim);
   }
   return withMeta(html, name, buf.length);
-}
-
-/** A CSV's separator: comma, semicolon (Excel in many countries) or tab. */
-export function guessSep(head: string, truncated = false): string {
-  // Remove quoted fields before splitting into records, including a field cut short by the sample boundary.
-  const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])[ \t]*"(?:[^"]|"")*(?:"|$)/g, '$1');
-  const records = unquoted.split(/\r\n?|\n/);
-  // The sample may end halfway through a record. Use that record only if it is all we have.
-  if (truncated && records.slice(0, -1).some(Boolean)) records.pop();
-  const rows = records.slice(0, 5).filter(Boolean);
-  const line = rows.join('\n');
-  const count = (c: string) => line.split(c).length - 1;
-  const separators = [',', ';', '\t'].sort((a, b) => count(b) - count(a));
-  const best = separators[0]!;
-  // Punctuation inside an unquoted field can outnumber the separators, even in the header.
-  // Only override the frequency guess if one separator gives every record the same width.
-  if (rows.length > 1) {
-    const consistent = separators.filter((sep) => {
-      const width = rows[0]!.split(sep).length;
-      return width > 1 && rows.every((row) => row.split(sep).length === width);
-    });
-    if (consistent.length === 1) return consistent[0]!;
-    // In a headerless semicolon/tab file with decimal commas (`1,50`), both `,` and the real separator give equal widths.
-    if (consistent.length > 1 && consistent.includes(',') && !/(?<!\d),|,(?!\d)/.test(line)) {
-      return consistent.find((sep) => sep !== ',')!;
-    }
-  }
-  return count(best) ? best : ',';
 }
