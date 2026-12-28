@@ -192,7 +192,8 @@ Android `OutboxRules.kt`; all three run every case):
   and no try of it ran on this connection (it failed on it, or an automatic try ran): it waits for the next reconnect,
   so it never loops. A message older than a day (`AUTO_RESEND_MS`) waits for the person's Retry. While it waits the
   chat says "Sends when you are back online" under it.
-- **Never after a newer one.** Once a message I pressed Send on later in the same chat went through or is on its way,
+- **Never after a newer one.** Once a message I pressed Send on later in the same chat went through (an answer, or its
+  copy in the chat when only the answer was lost) or is on its way,
   an older "Not sent" one no longer goes by itself (the agent would read it last): it says "Waits for Retry: you
   wrote again since" and goes with Retry. The time of the press decides, not the time a message reached the service; two that
   are both lost still go in the order they were pressed. Each window and each device knows only its own messages.

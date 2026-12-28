@@ -302,7 +302,11 @@ final class MessageOutbox: ObservableObject {
         let left = Set(OutboxRules.stillKept(mine.map(\.msg), ev).map { mine[$0].id })
         let gone = Set(mine.map(\.id)).subtracting(left)
         // Only when one went: `items` is @Published, and the chat calls this on every poll.
-        if !gone.isEmpty { items.removeAll { gone.contains($0.id) } }
+        guard let went = mine.filter({ gone.contains($0.id) }).map(\.at).max() else { return }
+        items.removeAll { gone.contains($0.id) }
+        // One whose copy came did go through (only its answer was lost): older ones wait for Retry, as after an answer.
+        wentThrough(taskId: taskId, pressed: went)
+        VoiceOutbox.shared.wentThrough(taskId: taskId, pressed: went)
     }
 
     /// A load of the task's chat that began at `started` got the service's chat (settled before): what is due goes now.

@@ -219,7 +219,11 @@ final class VoiceOutbox: ObservableObject {
         guard !shown.isEmpty else { return }
         // Only when one went: `items` is @Published, and the chat calls this on every poll.
         let gone: (Item) -> Bool = { $0.taskId == taskId && $0.voiceId.map(shown.contains) == true }
-        if items.contains(where: gone) { items.removeAll(where: gone) }
+        guard let went = items.filter(gone).map(\.at).max() else { return }
+        items.removeAll(where: gone)
+        // One the chat shows did go through (its answer may be lost): older ones wait for Retry, as after an answer.
+        wentThrough(taskId: taskId, pressed: went)
+        MessageOutbox.shared.wentThrough(taskId: taskId, pressed: went)
     }
 
     private func run(_ id: String, store: Store, onFail: (@MainActor (String) -> Void)?) async {

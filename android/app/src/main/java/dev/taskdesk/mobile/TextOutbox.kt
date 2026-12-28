@@ -108,7 +108,10 @@ object TextOutbox {
     fun settle(taskId: String, events: List<ChatEvent>) {
         val now = items.value
         val next = settled(now, taskId, events)
-        if (next.size != now.size) update { cur -> cur.filter { c -> c.taskId != taskId || next.any { it.id == c.id } || now.none { it.id == c.id } } }
+        if (next.size == now.size) return
+        update { cur -> cur.filter { c -> c.taskId != taskId || next.any { it.id == c.id } || now.none { it.id == c.id } } }
+        // One whose copy came did go through (only its answer was lost): older ones wait for Retry, as after an answer.
+        now.filter { c -> next.none { it.id == c.id } }.maxOfOrNull { it.at }?.let { wentThrough(taskId, it); VoiceOutbox.wentThrough(taskId, it) }
     }
 
     fun forTask(taskId: String): List<Item> = items.value.filter { it.taskId == taskId }

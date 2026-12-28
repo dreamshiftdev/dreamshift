@@ -534,10 +534,12 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       // A copy in the chat settles a message here too, not only in `tidy` (whose update may not have landed yet).
       const kept = failed.filter((m) => m.after !== undefined);
       const left = new Set(stillKept(kept.map((m) => ({ text: m.ev.text, person: m.ev.person ?? null, after: m.after! })), chatOf(taskId) ?? []).map((i) => kept[i]));
+      // One whose copy came did go through (only its answer was lost): an older one waits for Retry.
+      const order = l.msgs.map((m) => (kept.includes(m) && !left.has(m) ? { ...orderMsg(m), state: "sent" as const } : orderMsg(m)));
       const due = failed.filter(
         (m) =>
           (m.after === undefined || left.has(m)) &&
-          !newerWent(orderMsg(m), l.msgs.map(orderMsg)) &&
+          !newerWent(orderMsg(m), order) &&
           // `m.at` is when it became "Not sent": one that failed on this very connection waits for the next one.
           resendNow({ at: m.firstAt, state: m.state }, { now, online: true, loadedSince, triedSince: Math.max(tried.current.get(m.key) ?? 0, m.at) >= onlineSince }),
       );

@@ -146,8 +146,12 @@ object VoiceOutbox {
 
     /** The chat from Dreamshift is in: the messages it shows leave the outbox. */
     fun settle(taskId: String, events: List<ChatEvent>) {
-        val next = settled(items.value, taskId, events)
-        if (next.size != items.value.size) update { next }
+        val now = items.value
+        val next = settled(now, taskId, events)
+        if (next.size == now.size) return
+        update { next }
+        // One the chat shows did go through (its answer may be lost): older ones wait for Retry, as after an answer.
+        now.filter { c -> next.none { it.id == c.id } }.maxOfOrNull { it.at }?.let { wentThrough(taskId, it); TextOutbox.wentThrough(taskId, it) }
     }
 
     /** A recording is uploading or going out now: the phone does not switch servers until it is through. */
