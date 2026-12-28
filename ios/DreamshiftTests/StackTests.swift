@@ -17,6 +17,8 @@ final class StackTests: XCTestCase {
         var actor: String?
         var now: Double?
         var filter: String?
+        var seen: Stacks.Shown?
+        var shown: Stacks.Shown?
         var want: Want
     }
     /// `want` is a text, a list of texts, a yes or no, null or an object of numbers.
@@ -77,6 +79,8 @@ final class StackTests: XCTestCase {
             case "filterCountsOf":
                 let fc = Stacks.filterCounts(cards)
                 got = .numbers(["all": fc.all, "open": fc.open, "active": fc.active, "done": fc.done])
+            case "shownReset":
+                got = .text(Stacks.shownReset(seen: try XCTUnwrap(c.seen, c.name), now: try XCTUnwrap(c.shown, c.name)).rawValue)
             default: XCTFail("unknown fn \(c.fn)"); continue
             }
             XCTAssertEqual(got, c.want, c.name)
@@ -118,10 +122,4 @@ final class StackTests: XCTestCase {
 
     /// The way back to a failed pick keeps its unticked items and the error; another card clears both, a newer
     /// revision of the same card only the items (web Stack.tsx, Android StackRetryUiTest).
-    func testFailedPickComesBackAsARetry() {
-        let c1 = Stacks.Shown(id: "c1", rev: 1)
-        XCTAssertEqual(Stacks.reset(seen: Stacks.Shown(id: "c2", rev: 1), now: c1), .all)
-        XCTAssertEqual(Stacks.reset(seen: c1, now: c1), .none, "a failed pick hands its card as seen")
-        XCTAssertEqual(Stacks.reset(seen: c1, now: Stacks.Shown(id: "c1", rev: 2)), .items)
-    }
 }

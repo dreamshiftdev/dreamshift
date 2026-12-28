@@ -201,20 +201,16 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
     // Callbacks run after the stack moved on: they read the card and the cards on screen now.
     val nowShown by rememberUpdatedState(shownId)
     val nowCards by rememberUpdatedState(cards)
-    // A new card on screen starts clean: every item ticked, no error; a newer revision of the same card ticks every item
-    // again. A target in the reply box set on another card goes. `lastShown` is the card and revision seen last (web
-    // Stack.tsx lastShown/lastRev): a failed pick sets it before it returns to its card, so that is a retry, not a new card.
-    val lastShown = remember(stack.id) { arrayOfNulls<Any>(2) }
+    // What a change of the card on screen clears (`Stacks.shownReset`, the rule of every client). A target in the reply box
+    // set on another card goes. `lastShown` is the card and revision seen last: a failed pick sets it before it returns
+    // to its card, so that is a retry, not a new card.
+    val lastShown = remember(stack.id) { arrayOf(Stacks.Shown(null, 0)) }
     LaunchedEffect(shownId, card?.rev) {
-        val rev = card?.rev ?: 0
-        if (lastShown[0] != shownId) {
-            leftOut = emptyList()
-            error = null
-        } else if (lastShown[1] != rev) {
-            leftOut = emptyList()
-        }
-        lastShown[0] = shownId
-        lastShown[1] = rev
+        val now = Stacks.Shown(shownId, card?.rev ?: 0)
+        val reset = Stacks.shownReset(lastShown[0], now)
+        if (reset != Stacks.ShownReset.NONE) leftOut = emptyList()
+        if (reset == Stacks.ShownReset.ALL) error = null
+        lastShown[0] = now
         val t = link?.target()
         if (t != null && t.card.startsWith("${stack.id}:") && t.card != "${stack.id}:${shownId ?: ""}") link?.clear()
     }
@@ -246,8 +242,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
     }
     /** Back to a card as a retry: what it had on screen (left-out items, the error set next) stays. */
     fun returnTo(c: StackCard) {
-        lastShown[0] = c.id
-        lastShown[1] = c.rev
+        lastShown[0] = Stacks.Shown(c.id, c.rev)
         at = c.id
     }
     /** A pick the agent's change or an error refused: back to the card, the typed note back into the reply box. */

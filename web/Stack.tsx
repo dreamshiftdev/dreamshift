@@ -35,6 +35,7 @@ import {
   prunePendingPicks,
   resolvePickConflict,
   shownCards,
+  shownReset,
   stackLine,
   STATE_WORD,
   undoKind,
@@ -43,6 +44,7 @@ import {
   waitsFor,
   type DecisionPhase,
   type PendingPick,
+  type Shown,
   type StackEv,
 } from "./stack.ts";
 import { I } from "./icons.tsx";
@@ -153,16 +155,13 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
   // A new card on screen starts clean: every item ticked, no error.
   const shownId = monitorMode ? null : (card?.id ?? null);
   const shownRev = card?.rev ?? 0;
-  const lastShown = useRef<string | null>(null);
-  const lastRev = useRef<number>(0);
-  if (lastShown.current !== shownId) {
-    lastShown.current = shownId;
-    lastRev.current = shownRev;
+  // `lastShown`: the card and revision seen last (`shownReset` in stack.ts, the rule of every client).
+  const lastShown = useRef<Shown>({ id: null, rev: 0 });
+  const reset = shownReset(lastShown.current, { id: shownId, rev: shownRev });
+  if (reset !== "none") {
+    lastShown.current = { id: shownId, rev: shownRev };
     if (leftOut.length) setLeftOut([]);
-    if (error) setError(null);
-  } else if (lastRev.current !== shownRev) {
-    lastRev.current = shownRev;
-    if (leftOut.length) setLeftOut([]);
+    if (reset === "all" && error) setError(null);
   }
   // A target in the reply box belongs to the card it was set on: another card on screen takes it away.
   useEffect(() => {
@@ -208,7 +207,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
    *  server decides it with (`decided`, Skip with the text as its note): like a pick, with Undo. */
   const ask = async (asked: StackCard, text: string, index?: number) => {
     const wasWaiting = waitingCard(asked);
-    const onScreen = lastShown.current === asked.id;
+    const onScreen = lastShown.current.id === asked.id;
     setError(null);
     // The next card shows at once, before the server answers (it may first let a small model read the text, up to
     // 8 s; Tim, 21.12.2026: "going to the next field doesn't feel instant"). Text on the whole card without a "?" will
@@ -245,7 +244,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
           return true;
         }
         setInfo(null);
-        if (lastShown.current === asked.id) advanceTo(nextAfter(res.stack ?? effectiveStack, [], asked.id));
+        if (lastShown.current.id === asked.id) advanceTo(nextAfter(res.stack ?? effectiveStack, [], asked.id));
         return true;
       }
       // The server read it as a question: the card waits again and gets the agent's answer.
@@ -253,7 +252,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
         if (likelyDecides) setInfo({ card: asked.id, text: tr("The agent’s reply will appear on the card.") });
         return true;
       }
-      if (lastShown.current !== asked.id) return true;
+      if (lastShown.current.id !== asked.id) return true;
       const later = wasWaiting ? nextAfter(effectiveStack, [], asked.id) : null;
       if (later && later !== asked.id) {
         setInfo({ card: asked.id, text: tr("The agent’s reply will appear on the card.") });
@@ -268,7 +267,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
         setInfo(null);
         setAt(asked.id);
         // The card counts as shown already, so the reset of a newly shown card does not drop the error below.
-        lastShown.current = asked.id;
+        lastShown.current = { id: asked.id, rev: asked.rev };
         setCardTarget({
           task: task.id,
           card: `${stack.id}:${asked.id}`,
@@ -276,7 +275,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
           send: (t) => ask(asked, t),
         });
       }
-      if (moved || lastShown.current === asked.id) setError((e as Error).message);
+      if (moved || lastShown.current.id === asked.id) setError((e as Error).message);
       return false;
     } finally {
       if (entry) setCardInFlight(asked.id, false);
@@ -412,8 +411,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
       // Genuine error or agent updated card (`changed`): the typed note goes back into the reply box, nothing is lost.
       setAt(pickedCard.id);
       // Returning to the failed pick is a retry, not a fresh card. A newer revision still resets the checklist.
-      lastShown.current = pickedCard.id;
-      lastRev.current = pickedCard.rev;
+      lastShown.current = { id: pickedCard.id, rev: pickedCard.rev };
       restoreTargetDraft(task.id, note);
       setLeftOut(pickedLeftOut);
       setError((e as Error).message);
