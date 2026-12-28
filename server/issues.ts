@@ -79,7 +79,9 @@ export type IssueExt = { linear?: string; linearTeam?: string; github?: string; 
 // A tag saved through Manage tags stays in that person's picker even before its first use.
 type StoredLabel = Label & { savedFor?: string[] };
 const publicLabel = ({ name, color }: StoredLabel): Label => ({ name, color });
-type File = { version: 1; issues: Issue[]; groups: Group[]; labels: StoredLabel[]; seq: Record<string, number> };
+/** A removed issue, kept for Undo: only the server's own copy comes back, only for the person who removed it. */
+type Removed = { issue: Issue; by: string; at: number };
+type File = { version: 1; issues: Issue[]; groups: Group[]; labels: StoredLabel[]; seq: Record<string, number>; removed?: Removed[] };
 
 const FILE = () => path.join(DATA_DIR, 'issues.json');
 let cache: File | null = null;
@@ -115,7 +117,7 @@ function load(): File {
     setAside(FILE(), e);
     return load();
   }
-  cache = { version: 1, issues: Array.isArray(raw.issues) ? raw.issues : [], groups: Array.isArray(raw.groups) ? raw.groups : [], labels: Array.isArray(raw.labels) ? raw.labels : [], seq: raw.seq ?? {} };
+  cache = { version: 1, issues: Array.isArray(raw.issues) ? raw.issues : [], groups: Array.isArray(raw.groups) ? raw.groups : [], labels: Array.isArray(raw.labels) ? raw.labels : [], seq: raw.seq ?? {}, removed: Array.isArray(raw.removed) ? raw.removed : [] };
   const adopted = adoptSingle(cache);
   if (canonLabels(cache) || adopted) write(cache);
   return cache;
@@ -167,6 +169,7 @@ function write(f: File) {
 }
 
 function save(f: File) {
+  f.removed = undoable(f);
   write(f);
   // Every person's list may have changed (shared groups): the apps load theirs again.
   broadcast({ type: 'todos', person: null });
@@ -608,19 +611,17 @@ export function cardTodoEdited(actor: Actor, taskId: string, eventId: string, in
   if (i && disarmForOthers(i, meOf(actor.person), byOf(actor))) save(f);
 }
 
-/** Removed issues, kept for Undo: only the server's own copy comes back, only for the person who removed it. */
-const removed = new Map<string, { issue: Issue; by: string; at: number }>();
 const UNDO_MS = 30 * 60_000;
+/** The removed issues Undo can still put back. They are in issues.json, so a restart (an update) does not lose them. */
+const undoable = (f: File) => (f.removed ?? []).filter((r) => Date.now() - r.at <= UNDO_MS);
 
 export function removeIssue(person: string | null, ref: string) {
   const f = load();
   const i = findIssue(person, ref);
   if (!i) throw new Error('No such issue.');
   f.issues.splice(f.issues.indexOf(i), 1);
+  (f.removed ??= []).push({ issue: structuredClone(i), by: meOf(person), at: Date.now() });
   save(f);
-  const now = Date.now();
-  for (const [id, r] of removed) if (now - r.at > UNDO_MS) removed.delete(id);
-  removed.set(i.id, { issue: structuredClone(i), by: meOf(person), at: now });
   // A done card's to-do that is deleted is no longer open on its card either (else the card would bring it back).
   if (i.card) pushToCard({ ...i, status: 'canceled' });
 }
@@ -628,20 +629,17 @@ export function removeIssue(person: string | null, ref: string) {
 /** The removed issue kept for Undo that this person may put back (the server's own copy, not the client's). */
 export function removedIssue(person: string | null, ref: string | { id?: unknown }): Issue | undefined {
   const id = typeof ref === 'string' ? ref : String(ref?.id ?? '');
-  const kept = removed.get(id);
-  return kept && kept.by === meOf(person) && Date.now() - kept.at <= UNDO_MS ? kept.issue : undefined;
+  return undoable(load()).find((r) => r.issue.id === id && r.by === meOf(person))?.issue;
 }
 
 /** Puts a removed issue back (Undo): `ref` is its id (or the issue the client still has, by its id). */
 export function restoreIssue(person: string | null, ref: string | { id?: unknown }): Issue {
   const f = load();
-  const id = typeof ref === 'string' ? ref : String(ref?.id ?? '');
   const me = meOf(person);
-  const kept = removed.get(id);
-  if (!kept || kept.by !== me || Date.now() - kept.at > UNDO_MS) throw new Error('This issue can no longer be put back.');
-  if (f.issues.some((x) => x.id === id)) throw new Error('This issue is there already.');
+  const issue = removedIssue(person, ref);
+  if (!issue) throw new Error('This issue can no longer be put back.');
+  if (f.issues.some((x) => x.id === issue.id)) throw new Error('This issue is there already.');
 
-  const issue = kept.issue;
   const g = issue.group ? f.groups.find((x) => x.id === issue.group) : undefined;
   const back: Issue = { ...issue, group: g && seesGroup(me, g) ? g.id : null, updatedAt: Date.now() };
   if (!back.group) delete back.group;
@@ -650,8 +648,8 @@ export function restoreIssue(person: string | null, ref: string | { id?: unknown
   const c = back.card;
   if (c && f.issues.some((x) => x.card?.task === c.task && x.card.event === c.event && x.card.i === c.i)) delete back.card;
   f.issues.push(back);
+  f.removed = f.removed?.filter((r) => r.issue.id !== back.id);
   save(f);
-  removed.delete(id);
   pushToCard(back);
   return back;
 }
@@ -1370,7 +1368,7 @@ export function checkWaiting(): Issue[] {
   const free = f.issues.filter((i) => startsWhenReady(i) && !starting.has(i.id) && ['ready', 'free'].includes(blockState(i, by)));
   // It starts START_AFTER_MS after its last blocker closed; a blocker opened (or put back) before then stops it here.
   const now = Date.now();
-  const dueAt = (i: Issue) => Math.max(...i.blockedBy!.map((id) => by.get(id)?.doneAt ?? removed.get(id)?.at ?? 0)) + START_AFTER_MS;
+  const dueAt = (i: Issue) => Math.max(...i.blockedBy!.map((id) => by.get(id)?.doneAt ?? f.removed?.find((r) => r.issue.id === id)?.at ?? 0)) + START_AFTER_MS;
   const ready = free.filter((i) => dueAt(i) <= now);
   clearTimeout(startTimer);
   const next = Math.min(...free.filter((i) => !ready.includes(i)).map(dueAt));

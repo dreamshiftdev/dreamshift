@@ -159,6 +159,18 @@ test('fields: status keeps done in step, bad values are refused, a backlog issue
   assert.deepEqual([again.creator, again.auto, again.agentTask], ['ann', undefined, undefined]);
 });
 
+test('Undo of Delete still works after the service restarted', async () => {
+  const i = issues.addIssue(ann, { title: 'Book the train', notes: 'Seat by the window', due: '2099-02-01' });
+  issues.removeIssue('ann', i.id);
+  const fresh = (await import(`./issues.ts?restart=${Date.now()}`)) as typeof issues; // only issues.json is left
+  assert.equal(fresh.findIssue('ann', i.id), undefined, 'it stays deleted');
+  assert.throws(() => fresh.restoreIssue('bob', i.id), /no longer/, 'only for who removed it');
+  const back = fresh.restoreIssue('ann', i.id);
+  assert.deepEqual([back.key, back.notes, back.due], [i.key, 'Seat by the window', '2099-02-01']);
+  issues.resetIssuesCache();
+  assert.equal(issues.findIssue('ann', i.id)?.text, 'Book the train');
+});
+
 test('labels: made when used, renamed and removed everywhere', () => {
   const i = issues.addIssue(ann, { title: 'Label me', labels: ['bug'] });
   assert.ok(issues.listIssues('ann').labels.some((l) => l.name === 'bug'));
