@@ -25,7 +25,7 @@ import QRCode from 'qrcode';
 import { byAgent, type Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
-import { chatTaskId, inbound, inOrder, MISSED_MAX, newChat as newChatCore, outgoingMd, overMaxFile, ownWords, registerChannel, runsLate, saveFile, say, startChannels, toChatText, type Channel, type InMsg } from './channels.ts';
+import { chatTaskId, extOf, inbound, inOrder, MISSED_MAX, newChat as newChatCore, outgoingMd, overMaxFile, ownWords, registerChannel, runsLate, saveFile, say, startChannels, toChatText, type Channel, type InMsg } from './channels.ts';
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
@@ -605,8 +605,6 @@ export function quotedText(raw: WAMessage['message']): string | undefined {
   return messageText(q) || undefined;
 }
 
-const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
-
 /** `told`: the chats that got the line about messages too old to run, once per connection. `resent`: a message the
  *  line's own phone handed over again (a placeholder resend), whose sender only that phone states. */
 async function incoming(person: string | null, sock: Socket, m: WAMessage, told: Set<string>, resent = false) {
@@ -672,7 +670,7 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
     if (msg.audioMessage) audio = buf;
     else {
       const mime = (media as { mimetype?: string | null }).mimetype ?? '';
-      const name = msg.documentMessage?.fileName ?? `whatsapp.${EXT[mime.split(';')[0]] ?? 'bin'}`;
+      const name = msg.documentMessage?.fileName ?? `whatsapp.${extOf(mime)}`;
       files.push(saveFile(buf, name, 'wa', person));
     }
   }

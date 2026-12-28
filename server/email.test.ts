@@ -17,6 +17,8 @@ process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = path.join(dir, 'home');
 process.env.TASKDESK_KIT_HOME = path.join(dir, 'kit');
 process.env.TASKDESK_KIT_SECRETS = 'file';
+// The mail test hands a mail to a chat: its agent must never start for real.
+process.env.TASKDESK_CLAUDE = '/nonexistent/claude';
 
 const { commandOf, freshMail, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, slimSource, splitMail, textPartOf, toEmail, withRest, isAddress } = await import('./email.ts');
 
@@ -286,16 +288,21 @@ test('addresses and mail text', () => {
 // Email has no buttons, so a card's text is the whole mail: cardAsk and cardDone list its choices, numbered, with one
 // hint in the person's language. Only a card whose question the agent's mail right before already asked (repeatsAsk)
 // comes without its list: then the adapter puts the numbered choices above the hint, as a mail of its own needs them.
+/** The agent's mailbox, linked to ada@example.com. */
+function linkMailbox(data: string) {
+  const box = path.join(data, 'channels', 'email', 'local');
+  fs.mkdirSync(box, { recursive: true });
+  fs.writeFileSync(path.join(box, 'config.json'), JSON.stringify({ address: 'agent@example.com', allow: ['ada@example.com'], to: 'ada@example.com', thread: null, uidValidity: null, lastUid: 0 }));
+  fs.writeFileSync(path.join(box, 'secret.json'), JSON.stringify({ user: 'agent@example.com', password: 'app-password', imap: { host: 'imap.example.com', port: 993, secure: true }, smtp: { host: 'smtp.example.com', port: 465, secure: true }, authserv: ['example.com'] }));
+}
+
 test('a card goes out by email with its choices once', async () => {
   const nodemailer = (await import('nodemailer')).default;
   const { DATA_DIR } = await import('./store.ts');
   const ch = await import('./channels.ts');
   const { emailChannel } = await import('./email.ts');
   type Ask = Extract<ChatEvent, { kind: 'ask' }>;
-  const box = path.join(DATA_DIR, 'channels', 'email', 'local');
-  fs.mkdirSync(box, { recursive: true });
-  fs.writeFileSync(path.join(box, 'config.json'), JSON.stringify({ address: 'agent@example.com', allow: ['ada@example.com'], to: 'ada@example.com', thread: null, uidValidity: null, lastUid: 0 }));
-  fs.writeFileSync(path.join(box, 'secret.json'), JSON.stringify({ user: 'agent@example.com', password: 'app-password', imap: { host: 'imap.example.com', port: 993, secure: true }, smtp: { host: 'smtp.example.com', port: 465, secure: true }, authserv: ['example.com'] }));
+  linkMailbox(DATA_DIR);
   const mails: { text: string }[] = [];
   const createTransport = nodemailer.createTransport;
   nodemailer.createTransport = (() => ({ sendMail: async (m: { text: string }) => (mails.push(m), { messageId: `<m${mails.length}@example.com>` }) })) as never;
@@ -320,6 +327,40 @@ test('a card goes out by email with its choices once', async () => {
     if (plain === undefined) delete process.env.TASKDESK_EMAIL_PLAIN;
     else process.env.TASKDESK_EMAIL_PLAIN = plain;
   }
+});
+
+test('a picture pasted into the text of a mail reaches the agent as a file (#6158)', async () => {
+  const { DATA_DIR } = await import('./store.ts');
+  const { onMail } = await import('./email.ts');
+  const { readChat } = await import('./chatlog.ts');
+  linkMailbox(DATA_DIR);
+  // As Gmail on the web sends a screenshot pasted into the text: an image part with a Content-ID inside multipart/related.
+  const raw = [
+    'Authentication-Results: mx.example.com; dmarc=pass header.from=example.com',
+    'From: Ada <ada@example.com>',
+    'To: agent@example.com',
+    `Date: ${new Date().toUTCString()}`,
+    'Message-ID: <pasted@example.com>',
+    'Subject: Build error',
+    'Content-Type: multipart/related; boundary="rel"',
+    '',
+    '--rel',
+    'Content-Type: text/html; charset="UTF-8"',
+    '',
+    '<div>Why does this fail?<img src="cid:ii_1" alt="image.png"></div>',
+    '--rel',
+    'Content-Type: image/png; name="image.png"',
+    'Content-Disposition: inline; filename="image.png"',
+    'Content-Transfer-Encoding: base64',
+    'Content-ID: <ii_1>',
+    '',
+    Buffer.from('89504e470d0a1a0a', 'hex').toString('base64'),
+    '--rel--',
+    '',
+  ].join('\r\n');
+  await onMail(null, await simpleParser(raw));
+  const said = readChat(null).filter((e) => e.from === 'person').map((e) => e.text);
+  assert.match(said.at(-1) ?? '', /Attached files[\s\S]*image\.png/);
 });
 
 test('withRest cuts the rest of a long mail at 8000 characters and says how much is left', () => {

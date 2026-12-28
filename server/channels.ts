@@ -698,6 +698,10 @@ export function wavOf(audio: Buffer): Promise<Buffer> {
   });
 }
 
+/** The file ending of a file that came without a name, by its type ("image/png": "png"), so the agent sees what it is. */
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
+export const extOf = (mime: string) => EXT[mime.split(';')[0].trim().toLowerCase()] ?? 'bin';
+
 /** A file the person sent, under their uploads folder (the agent reads it by path; /media knows whose it is). */
 export function saveFile(buf: Buffer, name: string, tag: string, person: string | null): string {
   const safe = safeFileName(name, 'file');

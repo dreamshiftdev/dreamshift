@@ -22,7 +22,7 @@ import nodemailer from 'nodemailer';
 import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
+import { botTaken, claimCode, dropCodes, extOf, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
 
 type Server = { host: string; port: number; secure: boolean };
 /**
@@ -676,7 +676,7 @@ function allowed(person: string | null, mail: ParsedMail, from: string, text: st
   return 'no';
 }
 
-async function onMail(person: string | null, mail: ParsedMail, slim: InMsg['lostFile'] = false) {
+export async function onMail(person: string | null, mail: ParsedMail, slim: InMsg['lostFile'] = false) {
   const key = keyOf(person);
   // Exactly one sender: a mail with two From addresses (or two From lines) is not answered.
   const froms = mail.headerLines.filter((l) => l.key === 'from').length;
@@ -711,16 +711,16 @@ async function onMail(person: string | null, mail: ParsedMail, slim: InMsg['lost
   const got: string[] = [];
   let audio: Buffer | undefined;
   // A file over the limit (maxFile), or all of a mail too big to download, is left out; the text still runs, and the
-  // person is told.
+  // person is told. A picture pasted into the text (an inline part with a Content-ID) is a file like an attached one
+  // (#6158): a logo in a signature arrives too.
   let lost: InMsg['lostFile'] = slim;
   for (const a of mail.attachments ?? []) {
-    if (a.related) continue;
     if (overMaxFile(emailChannel, a.size)) {
       lost = 'big';
       continue;
     }
     if (!audio && /^audio\//.test(a.contentType)) audio = a.content;
-    else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}`, 'em', person));
+    else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}.${extOf(a.contentType)}`, 'em', person));
   }
   if (!text && !audio && !got.length && !lost) return;
   await inbound(person, 'email', { text, own: command ?? (fresh ? said : parts.own), audio, files: got, native: { id }, lostFile: lost });
