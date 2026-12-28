@@ -75,7 +75,7 @@ import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef }
 import { claudeCodeReply } from '../movedsignin.ts';
 import { clip } from '../../shared/text/clip.ts';
 import { linkedLabels } from '../channels.ts';
-import { doneReportOf, withItems } from '../../shared/items/chatitem.ts';
+import { doneReportOf, pickedDoneOf, withItems } from '../../shared/items/chatitem.ts';
 import { forkedFromNote } from '../../shared/items/noteitem.ts';
 import { answerEvents } from '../eventsroute.ts';
 
@@ -84,9 +84,14 @@ import { answerEvents } from '../eventsroute.ts';
  *  the server's. */
 export const remindLabel = (at: number, tz?: unknown): string => timeLabel(at, tz);
 
+/** A pick by index on a done card that is not to be picked (`pickedDoneOf`): 409 while the orchestrator still decides
+ *  on it (the app may ask again once it did), else 400 with the route's own "no such step". */
+const pickRefused = (res: Parameters<typeof json>[0], why: 'deciding' | 'turnedBack', none: string) =>
+  why === 'deciding' ? json(res, 409, { error: 'The orchestrator still decides on this card.' }) : json(res, 400, { error: none });
+
 /**
  * When a reminder fires and what it does then, from a request: `until` (ms), or `at` (text, remindAtOf), with an
- * optional `reply` for the agent; or a "remind" step of the done report (`step`, `doneReportOf`), or a "remind" option of a
+ * optional `reply` for the agent; or a "remind" step of the newest done card (`step`, `pickedDoneOf`), or a "remind" option of a
  * question card (`askId` + `option`), whose `at` counts from now and whose `reply` goes to the agent when it is due.
  */
 export function resolveRemind(task: Task, body: Record<string, unknown>, now = Date.now()): { until: number; then: Task['remindThen']; title?: string } | { error: string } {
@@ -96,7 +101,8 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
   let title = typeof body.title === 'string' ? body.title.trim() : '';
   let askId: string | undefined;
   if (body.step !== undefined) {
-    const step = doneReportOf(events())?.nextSteps?.[Number(body.step)];
+    const picked = pickedDoneOf(events());
+    const step = picked && 'card' in picked ? picked.card.nextSteps?.[Number(body.step)] : undefined;
     if (!step || step.kind !== 'remind') return { error: 'No such reminder on the done card.' };
     at = step.at;
     reply = step.reply?.trim() ?? '';
@@ -1604,9 +1610,12 @@ export function register(router: Router) {
         }
         if (action === 'next') {
           // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never
-          // archives this one: the person may still want to go on here; Archive stays its own click. The steps are the done
-          // report's (`doneReportOf`): never those of a card the orchestrator still decides on or turned back.
-          const done = doneReportOf(getEvents(task.id));
+          // archives this one: the person may still want to go on here; Archive stays its own click. The steps are the
+          // newest done card's (`pickedDoneOf`): while the orchestrator still decides on it the pick waits, once it turned
+          // it back there is none, and an older card's steps are never picked instead.
+          const picked = pickedDoneOf(getEvents(task.id));
+          if (picked && 'refused' in picked) return pickRefused(res, picked.refused, 'No such next step.');
+          const done = picked?.card;
           // The note picked along. From another task's agent it is labelled as that agent's note (like `reply`), never
           // the person's own words; and a note that starts with a command runs only for who may run one (commandRefused).
           const by = byOf(ctx, task.id);
@@ -1947,8 +1956,11 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'remind') {
-          // A "remind" step of the done report (`doneReportOf`) is set once: a second click (a stale card, a double tap) makes no second reminder.
-          const card = body.step !== undefined ? doneReportOf(getEvents(task.id)) : undefined;
+          // A "remind" step of the newest done card (`pickedDoneOf`, as for `next`) is set once: a second click (a stale
+          // card, a double tap) makes no second reminder.
+          const picked = body.step !== undefined ? pickedDoneOf(getEvents(task.id)) : undefined;
+          if (picked && 'refused' in picked) return pickRefused(res, picked.refused, 'No such reminder on the done card.');
+          const card = picked?.card;
           if (card?.reminded?.includes(Number(body.step))) return json(res, 200, { ok: true, already: true });
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });

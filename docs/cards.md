@@ -228,14 +228,19 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
 4. else nothing (no card is open).
 
 - **The done report** is the newest done card that stands: not rewound, not `deciding`, not `turnedBack` (one closed
-  by Back to Bots or with a step chosen still stands). Only it is the work's result: its to-dos count, a next step or
-  its reminder picked by index is its (the `next` and `remind` actions, a teammate's held pick, the web's pick shown at
-  once), its summary is the notification's "Done: …" and a finished blocker's summary, and it closes the open
-  bug-report offers above it, ends a decision stack's watch and finishes the step list. A card still deciding or turned
-  back does none of that; the card before it stays the report. One rule: `doneStands` and `doneReportOf` in
-  `shared/items/chatitem.ts`, iOS `DockRules.doneStands`/`doneReport`, Android `Cards.doneStands`/`doneReportOf`; all
-  three run the `doneReport` cases of `web/dock.cases.json` (the bug-report offers in its `open` cases, what the
-  priority peek shows in its `peek` cases).
+  by Back to Bots or with a step chosen still stands). Only it is the work's result: its to-dos count, its summary is
+  the notification's "Done: …" and a finished blocker's summary, and it closes the open bug-report offers above it,
+  ends a decision stack's watch and finishes the step list. A card still deciding or turned back does none of that;
+  for those the card before it stays the report. One rule: `doneStands` and `doneReportOf` in
+  `shared/items/chatitem.ts` (the web runs the `doneReport` cases of `web/dock.cases.json`); the phones use
+  `doneStands` (iOS `DockRules.doneStands`, Android `Cards.doneStands`) for the bug-report offers (the `open` cases)
+  and the priority peek (`peekAsk`, the `peek` cases, run by all three).
+- **A next step or its reminder picked by index** is always the newest done card's (`pickedDoneOf` in
+  `shared/items/chatitem.ts`; the `next` and `remind` actions, a teammate's held pick, the web's pick shown at once),
+  never an older card's: while the newest one is still deciding the pick gets 409 ("The orchestrator still decides
+  on this card."), once it was turned back 400, and the card before it is not touched. No app shows the older card
+  open in that window (`openDoneAt`), so its step N is one the person was never offered. The pick carries no card id:
+  the index is checked against the newest card only.
 
 - Only one question card is open (see "One open card"): no tabs. Old data with several open questions shows the
   newest, then the next after an answer.

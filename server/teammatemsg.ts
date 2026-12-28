@@ -9,7 +9,7 @@
 // act for them), and a Bot's team and manager (the owner put them there to talk to it).
 import { agentTask, byHand, type Ctx } from './ctx.ts';
 import { addEvent, getEvents, getTask, patchEvent, updateTask, type ChatEvent, type Task } from './store.ts';
-import { doneReportOf } from '../shared/items/chatitem.ts';
+import { pickedDoneOf } from '../shared/items/chatitem.ts';
 import { viewOf } from '../web/view.ts';
 import { notifyPersonTask } from './push.ts';
 import { getPerson, isMultiplayer } from './people.ts';
@@ -84,8 +84,9 @@ export function heldText(task: Pick<Task, 'id'>, action: string, body: Record<st
       return card?.kind === 'ask' ? `Answer to “${card.question}”:\n\n${said}` : said;
     }
     case 'next': {
-      // The card the pick goes to (the `next` action's `doneReportOf`).
-      const done = doneReportOf(events);
+      // The card the pick goes to (the `next` action's `pickedDoneOf`): none while the newest one is deciding or turned back.
+      const newest = pickedDoneOf(events);
+      const done = newest && 'card' in newest ? newest.card : undefined;
       const picked = (Array.isArray(body.indices) ? (body.indices as unknown[]) : [body.index]).map(Number).map((i) => done?.nextSteps?.[i]?.label).filter(Boolean);
       return [`Next step: ${picked.join(', ') || 'one of the next steps'}`, str(body.note)].filter(Boolean).join('\n\n');
     }

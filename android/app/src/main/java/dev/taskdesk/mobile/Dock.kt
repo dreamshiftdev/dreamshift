@@ -48,15 +48,13 @@ object Cards {
      *  and ends a decision stack's watch. `doneStands` in shared/items/chatitem.ts. */
     fun doneStands(e: ChatEvent): Boolean = e.kind == "done" && e.hidden == null && e.deciding != true && e.turnedBack != true
 
-    /** The done report: the newest done card that stands (`doneReportOf` in shared/items/chatitem.ts); all three apps
-     *  run the "doneReport" cases of web/dock.cases.json. */
-    fun doneReportOf(events: List<ChatEvent>): ChatEvent? = events.lastOrNull(::doneStands)
-
-    /** The question card the priority banner's quick answer takes: the newest open one, unless the done report or an
-     *  error came after it (a done card that does not stand is passed over; web/dock.ts `peekEventOf`). */
+    /** The question card the priority banner's quick answer takes: the newest open one (`askIsOpen`), unless the done
+     *  report or an error came after it (rewound events, a question still deciding and a done card that does not stand
+     *  are passed over; web/dock.ts `peekEventOf`, the "peek" cases of web/dock.cases.json). */
     fun peekAsk(events: List<ChatEvent>): ChatEvent? {
         for (e in events.asReversed()) {
-            if (e.kind == "ask" && e.answered != true && e.closed == null) return e
+            if (e.hidden != null) continue
+            if (askIsOpen(e)) return e
             if (doneStands(e) || e.kind == "error") return null
         }
         return null

@@ -236,7 +236,7 @@ const srvBeforeOf = (): ServerBefore | undefined => {
   }
 };
 import { dockOf, withNote } from "./dock.ts";
-import { doneReportOf } from "../shared/items/chatitem.ts";
+import { doneReportOf, pickedDoneOf } from "../shared/items/chatitem.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, sharedChatsNotice, updateBadge, updateLabel, updateNowLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
@@ -4657,8 +4657,9 @@ export function App() {
     async (index: number, note?: string, target?: Task) => {
       const task = target ?? selTask;
       if (!task) return;
-      // The done report's steps (`doneReportOf`), the card the service takes the index on.
-      const done = doneReportOf(events[task.id] ?? []);
+      // The newest done card's steps (`pickedDoneOf`), the card the service takes the index on.
+      const picked = pickedDoneOf(events[task.id] ?? []);
+      const done = picked && "card" in picked ? picked.card : undefined;
       const step = done && done.chosen === undefined ? done.nextSteps?.[index] : undefined;
       if (!step) return;
       if (step.kind === "remind") {
@@ -4686,7 +4687,8 @@ export function App() {
     async (indices: number[], note?: string, target?: Task) => {
       const task = target ?? selTask;
       if (!task) return;
-      const done = doneReportOf(events[task.id] ?? []);
+      const picked = pickedDoneOf(events[task.id] ?? []);
+      const done = picked && "card" in picked ? picked.card : undefined;
       if (!done || done.chosen !== undefined) return;
       const steps = indices.map((i) => done.nextSteps?.[i]).filter((x) => !!x);
       if (!steps.length) return;

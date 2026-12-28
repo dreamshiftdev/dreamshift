@@ -111,12 +111,14 @@ test("a teammate's card answer, next step and Resume are held too; Stop is not",
   assert.equal((await post('bob', t.id, 'stop', {})).status, 200, 'Stop stays open to everyone');
 });
 
-test("a teammate's held next step names the done report's step, not one of a card the orchestrator turned back", async () => {
+test("a teammate's held next step names no step while the newest done card was turned back, not an older card's", async () => {
   const t = newTask();
   store.addEvent(t.id, { kind: 'done', summary: 'Done.', links: [], nextSteps: [{ label: 'Deploy', kind: 'here' }] });
   store.addEvent(t.id, { kind: 'done', summary: 'Not yet.', links: [], nextSteps: [{ label: 'Merge', kind: 'here' }], closed: 'Not done yet.', turnedBack: true });
   await post('bob', t.id, 'next', { index: 0 });
-  assert.match(heldCards(t.id).at(-1)?.context ?? '', /Next step: Deploy/);
+  const held = heldCards(t.id).at(-1)?.context ?? '';
+  assert.match(held, /Next step: one of the next steps/);
+  assert.doesNotMatch(held, /Deploy|Merge/);
 });
 
 test('the owner, their own agent and a Bot\'s team are not held; an admin is', async () => {

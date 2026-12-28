@@ -20,7 +20,6 @@ final class DockTests: XCTestCase {
         var sideQuestion: [Side]
         var cardAnswers: [Answers]
         var doneAnswers: [Dones]
-        var doneReport: [Report]
         var peek: [Peek]
     }
     struct Open: Decodable { var name: String; var me: String?; var open: String?; var events: [Event] }
@@ -29,7 +28,6 @@ final class DockTests: XCTestCase {
     struct Answer: Decodable, Equatable { var evId: String; var picked: [Int]?; var note: String }
     struct Answers: Decodable { var name: String; var answers: [String: Answer]; var events: [Event] }
     struct Dones: Decodable { var name: String; var answers: [String: Answer]; var events: [Event] }
-    struct Report: Decodable { var name: String; var report: String?; var events: [Event] }
     struct Peek: Decodable { var name: String; var peek: String?; var events: [Event] }
 
     private func cases() throws -> Cases {
@@ -70,14 +68,11 @@ final class DockTests: XCTestCase {
         }
     }
 
-    /// The done report ("doneReport") and what the priority banner's quick answer takes ("peek": only a question, none
-    /// when the peek is the done report or an error).
-    func testDoneReportAndPeekSharedCases() throws {
+    /// What the priority banner's quick answer takes ("peek": only a question, none when the peek is the done report or
+    /// an error). The "doneReport" list is the web's only.
+    func testPeekSharedCases() throws {
         let c = try cases()
-        XCTAssertGreaterThanOrEqual(c.doneReport.count, 5)
-        for r in c.doneReport {
-            XCTAssertEqual(DockRules.doneReport(r.events.filter { $0.hidden == nil }.map(\.event))?.id, r.report, r.name)
-        }
+        XCTAssertGreaterThanOrEqual(c.peek.count, 5)
         for p in c.peek {
             let evs = p.events.filter { $0.hidden == nil }.map(\.event)
             let want = evs.first { $0.id == p.peek && $0.kind == "ask" }?.id

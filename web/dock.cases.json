@@ -1,5 +1,5 @@
 {
-  "about": "The open card and how past cards were answered (web/dock.ts, docs/cards.md). Run by web/dock.test.ts, the iPhone's DockTests and Android's DockTest: change the three together. \"open\": the one card the dock draws for a live chat (a question, else a decision stack, else a proposal, else the done card; null: none), `me` the viewer (multiplayer); web dockOf, iPhone ChatModel.compute, Android Cards.dockOf. The phones never get rewound (`hidden`) events: the iPhone's test leaves them out like the phone listener. \"readAnswer\": what a message after a card picked (option indexes) and the note after the pick. \"sideQuestion\": a message that asks something while a choice card stays open, which answers no card. \"cardAnswers\" / \"doneAnswers\": for each answered card the message that answered it (`evId`) and what it picked; cards not listed have none. \"doneReport\": the done report, the newest done card that stands (not deciding, not turned back; its to-dos count, a next step picked by index is its; null: none); shared/items/chatitem.ts doneReportOf, iPhone DockRules.doneReport, Android Cards.doneReportOf. \"peek\": what the priority peek shows, the newest open question, done report or error (null: none); web peekEventOf; the phones' quick answer (iPhone DockRules.peekAsk, Android Cards.peekAsk) takes only a question, none when the peek is a done report or an error.",
+  "about": "The open card and how past cards were answered (web/dock.ts, docs/cards.md). Run by web/dock.test.ts, the iPhone's DockTests and Android's DockTest: change the three together. \"open\": the one card the dock draws for a live chat (a question, else a decision stack, else a proposal, else the done card; null: none), `me` the viewer (multiplayer); web dockOf, iPhone ChatModel.compute, Android Cards.dockOf. The phones never get rewound (`hidden`) events: the iPhone's test leaves them out like the phone listener. \"readAnswer\": what a message after a card picked (option indexes) and the note after the pick. \"sideQuestion\": a message that asks something while a choice card stays open, which answers no card. \"cardAnswers\" / \"doneAnswers\": for each answered card the message that answered it (`evId`) and what it picked; cards not listed have none. \"doneReport\": the done report, the newest done card that stands (not deciding, not turned back; its to-dos count; null: none); shared/items/chatitem.ts doneReportOf. Run by the web only: the phones have no port of it (they use only doneStands). \"peek\": what the priority peek shows, the newest open question, done report or error, passing over rewound events, a question still deciding and a done card that does not stand (null: none); web peekEventOf; the phones' quick answer (iPhone DockRules.peekAsk, Android Cards.peekAsk) takes only a question, none when the peek is a done report or an error.",
   "open": [
     { "name": "only the newest open question shows; answered, closed, deciding and rewound ones leave", "open": "b", "events": [
       { "id": "u1", "at": 1, "kind": "user", "text": "Build", "by": "person", "mode": "continue" },
@@ -315,5 +315,21 @@
     { "name": "an answered question and nothing after it: none", "peek": null, "events": [
       { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
       { "id": "q", "at": 2, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "answered": true } ] }
+,
+    { "name": "a question the orchestrator still decides on is passed over: the done report before it shows", "peek": "d", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "d", "at": 2, "kind": "done", "summary": "Done.", "links": [] },
+      { "id": "q", "at": 3, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "deciding": true } ] },
+    { "name": "a question still deciding and nothing before it: none", "peek": null, "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "q", "at": 2, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "deciding": true } ] },
+    { "name": "a rewound question is passed over: the done report before it shows", "peek": "d", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "d", "at": 2, "kind": "done", "summary": "Done.", "links": [] },
+      { "id": "q", "at": 3, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [], "hidden": "rewound" } ] },
+    { "name": "a rewound done card is passed over: the question before it shows", "peek": "q", "events": [
+      { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
+      { "id": "q", "at": 2, "kind": "ask", "question": "Region?", "options": [{ "label": "EU" }, { "label": "US" }], "links": [], "commands": [] },
+      { "id": "d", "at": 3, "kind": "done", "summary": "Done.", "links": [], "hidden": "rewound" } ] }
   ]
 }

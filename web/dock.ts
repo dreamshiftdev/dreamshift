@@ -36,13 +36,16 @@ export function openDoneOf(events: ChatEvent[]): DoneEv | null {
   return i < 0 ? null : (events[i] as DoneEv);
 }
 
-/** What the priority peek (Peek.tsx) shows of a chat: its newest open question card, done report or error, whichever
- *  came last. A done card that does not stand (`doneStands`: still deciding, turned back) is passed over, so a question
- *  before it still shows. The phones' quick answer (iOS TaskListView, Android `Store.openAskOf`) stops at the same rows. */
+/** What the priority peek (Peek.tsx) shows of a chat: its newest open question card (`askIsOpen`), done report or
+ *  error, whichever came last. Rewound events, a question still deciding and a done card that does not stand
+ *  (`doneStands`: still deciding, turned back) are passed over, so what came before them still shows. The phones' quick
+ *  answer (iOS `DockRules.peekAsk`, Android `Cards.peekAsk`) stops at the same rows; all three run the "peek" cases of
+ *  web/dock.cases.json. */
 export function peekEventOf(events: readonly ChatEvent[]): AskEv | DoneEv | Ev<'error'> | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
-    if (e.kind === 'ask' && !e.answered && !e.closed) return e;
+    if (e.hidden) continue;
+    if (e.kind === 'ask' && askIsOpen(e)) return e;
     if ((e.kind === 'done' && doneStands(e)) || e.kind === 'error') return e;
   }
   return null;

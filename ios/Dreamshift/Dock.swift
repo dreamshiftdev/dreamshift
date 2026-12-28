@@ -1513,17 +1513,12 @@ enum DockRules {
         e.kind == "done" && e.deciding != true && e.turnedBack != true
     }
 
-    /// The done report: the newest done card that stands (`doneReportOf` in shared/items/chatitem.ts); all three apps
-    /// run the "doneReport" cases of web/dock.cases.json.
-    static func doneReport(_ events: [ChatEvent]) -> ChatEvent? {
-        events.last(where: doneStands)
-    }
-
     /// The question card the priority banner's quick answer takes: the newest open one, unless the done report or an
-    /// error came after it (a done card that does not stand is passed over; web/dock.ts `peekEventOf`).
+    /// error came after it (a question still deciding and a done card that does not stand are passed over; the events
+    /// come without rewound ones; web/dock.ts `peekEventOf`, the "peek" cases of web/dock.cases.json).
     static func peekAsk(_ events: [ChatEvent]) -> ChatEvent? {
         for e in events.reversed() {
-            if e.kind == "ask", e.answered != true, e.closed == nil { return e }
+            if e.kind == "ask", e.answered != true, e.closed == nil, e.deciding != true { return e }
             if doneStands(e) || e.kind == "error" { return nil }
         }
         return nil
