@@ -43,12 +43,14 @@ class ChatPageTest {
             val got = when {
                 path.startsWith("/api/tasks?") -> ChatPage.listPath(c["delta"]?.jsonPrimitive?.booleanOrNull ?: false)
                 str(c, "fold") != null -> ChatPage.foldPath("t1", str(c, "fold")!!)
-                else -> ChatPage.path("t1", c["folded"]?.jsonPrimitive?.booleanOrNull ?: false, c["limit"]?.jsonPrimitive?.intOrNull, str(c, "before"))
+                else -> ChatPage.path("t1", c["folded"]?.jsonPrimitive?.booleanOrNull ?: false, c["limit"]?.jsonPrimitive?.intOrNull, str(c, "before"), str(c, "since"))
             }
             assertEquals(str(c, "name"), path, got)
         }
         assertEquals(ChatPage.SIZE, cases.first { str(it, "name") == "open chat" }["limit"]!!.jsonPrimitive.intOrNull)
         assertEquals(ChatPage.TAIL, cases.first { str(it, "name") == "chat loaded ahead" }["limit"]!!.jsonPrimitive.intOrNull)
+        // The open chat's poll (Store.refresh, Api.chatPoll) sends the open chat's page query along with `since`.
+        assertEquals(ChatPage.SIZE, cases.first { str(it, "name") == "poll since" }["limit"]!!.jsonPrimitive.intOrNull)
     }
 
     @Test fun decodesAPageAndAServerFromBeforePages() {

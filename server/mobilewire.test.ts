@@ -18,8 +18,8 @@ import zlib from 'node:zlib';
 import { test } from 'node:test';
 
 type Row = Record<string, unknown> & { id: string; kind: string; item?: Record<string, unknown> };
-type Req = { name: string; app?: string; folded?: boolean; limit?: number; before?: string; fold?: string; path: string };
-type Page = { events: Row[]; older: number; from: string };
+type Req = { name: string; app?: string; folded?: boolean; limit?: number; before?: string; fold?: string; since?: string; path: string };
+type Page = { events: Row[]; older: number; from: string; version?: string };
 const CASES = JSON.parse(fs.readFileSync(new URL('../web/chatwire.cases.json', import.meta.url), 'utf8')) as { requests: Req[]; olderBuilds: Req[] };
 
 // Budgets: the values measured on the fixture below (in the comments) with about 25% headroom. `bytes`: the JSON as
@@ -48,10 +48,14 @@ const BUDGET = {
   // Any one chat of the list: measured 6.7 KB, a chat of the last 15 minutes with its whole 6 KB first message (older
   // ones are cut to 600 characters for the iPhone).
   listRow: 8_300,
+  // "poll since" (the open chat's poll with the version of the chat the app has, #8419): only what changed, here one
+  // step of the Bot (its text, a tool step and a status line): measured 2.7 KB, gzip 1.3 KB. The page it replaced at
+  // every change was the open chat's 765 KB.
+  poll: { bytes: 3_400, gzip: 1_700 },
 };
 /** The budget of each request of web/chatwire.cases.json, by its name ("find in chat" has none: it loads the whole
  *  chat once, on purpose). */
-const PAGE_BUDGET: Record<string, { bytes: number; gzip: number }> = { 'open chat': BUDGET.page, 'page before': BUDGET.page, 'chat loaded ahead': BUDGET.tail, fold: BUDGET.fold };
+const PAGE_BUDGET: Record<string, { bytes: number; gzip: number }> = { 'open chat': BUDGET.page, 'page before': BUDGET.page, 'chat loaded ahead': BUDGET.tail, fold: BUDGET.fold, 'poll since': BUDGET.poll };
 /** The same requests of builds from before `item=1` (the older shape, every value of a tool step twice). */
 const OLDER_BUDGET: Record<string, { bytes: number; gzip: number }> = { 'open chat': BUDGET.olderPage, 'page before': BUDGET.olderPage, 'chat loaded ahead': BUDGET.olderTail, fold: BUDGET.olderFold };
 
@@ -168,10 +172,11 @@ test('every request the phone apps send stays in its byte budget, holds a page a
     return { bytes: Buffer.byteLength(text), gzip: zlib.gzipSync(text).length, body: JSON.parse(text) as unknown };
   };
   /** A case's path for this fixture: the task, and the event or fold it names, are real ones. */
-  const pathOf = (c: Req, ids: { before?: string; fold?: string } = {}) => {
+  const pathOf = (c: Req, ids: { before?: string; fold?: string; since?: string } = {}) => {
     const u = new URL(c.path.replace('/t1/', `/${task.id}/`), origin);
     if (c.before) u.searchParams.set('before', ids.before ?? '');
     if (c.fold) u.searchParams.set('fold', ids.fold ?? '');
+    if (c.since) u.searchParams.set('since', ids.since ?? '');
     return u.pathname + u.search;
   };
 
@@ -193,6 +198,17 @@ test('every request the phone apps send stays in its byte budget, holds a page a
         assert.ok(stub, 'web/chatwire.cases.json: "open chat" comes first, and it folds finished turns');
         const r = await get(pathOf(c, { fold: String(stub.foldId) }));
         add({ name, ...r, budget: budgets.fold, rows: r.body as Row[] });
+      } else if (c.since) {
+        // The open chat's poll after the Bot wrote one step: only that step comes, not the page again.
+        assert.ok(open?.version, 'web/chatwire.cases.json: "open chat" comes first, and its page carries the version');
+        store.addEvent(task.id, { kind: 'assistant', text: words(160), phase: 'commentary' } as never);
+        store.addEvent(task.id, { kind: 'tool', name: 'Bash', summary: 'gh pr list', input: JSON.stringify({ command: 'gh pr list --state open --json number,title', description: 'List the open pull requests' }), result: words(25000) } as never);
+        store.addEvent(task.id, { kind: 'status', text: 'Dreamshift woke the Bot for its scheduled run.' } as never);
+        const r = await get(pathOf(c, { since: open.version }));
+        const delta = r.body as { events?: Row[]; removed?: string[]; older?: number };
+        assert.ok(Array.isArray(delta.events) && Array.isArray(delta.removed) && delta.older === undefined, `${name}: what changed ({events, removed, version}), not the page again`);
+        assert.equal(delta.events.length, 3, `${name}: the three new events`);
+        add({ name, ...r, budget: budgets[c.name], rows: delta.events });
       } else {
         assert.ok(!c.before || open, 'web/chatwire.cases.json: "open chat" comes before the page before it');
         const r = await get(pathOf(c, { before: open?.from }));

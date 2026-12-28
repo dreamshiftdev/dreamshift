@@ -25,6 +25,7 @@ final class ChatPageTests: XCTestCase {
             var limit: Int?
             var before: String?
             var fold: String?
+            var since: String?
             var delta: Bool?
             var path: String
         }
@@ -35,11 +36,13 @@ final class ChatPageTests: XCTestCase {
             let got: String
             if c.path.hasPrefix("/api/tasks?") { got = API.listPath(delta: c.delta ?? false) }
             else if let fold = c.fold { got = API.foldPath("t1", fold: fold) }
-            else { got = API.eventsPath("t1", folded: c.folded ?? false, limit: c.limit, before: c.before) }
+            else { got = API.eventsPath("t1", folded: c.folded ?? false, limit: c.limit, before: c.before, since: c.since) }
             XCTAssertEqual(got, c.path, c.name)
         }
         XCTAssertEqual(cases.first { $0.name == "open chat" }?.limit, ChatModel.page)
         XCTAssertEqual(cases.first { $0.name == "chat loaded ahead" }?.limit, ChatModel.tail)
+        // The open chat's poll (ChatModel's `api.chatPoll`) sends the open chat's page query along with `since`.
+        XCTAssertEqual(cases.first { $0.name == "poll since" }?.limit, ChatModel.page)
     }
 
     func testDecodesAPageAndAServerFromBeforePages() throws {
