@@ -369,6 +369,8 @@ test('the computer approves the same way; a rotated refresh token is sealed agai
   // The phone opens the new one with its own copy (the computer may be off next time).
   const now = signinValue('ann', 'gmail', 'phone');
   assert.match(now.mint.refreshToken, /^RT-rotated-/);
+  // This server brings the sign-in with the claim: the device changes only the mint part, the kit writes the file.
+  assert.match(JSON.parse(now.files[0].content).refresh_token, /-refresh$/, 'the token file as it was sealed');
   assert.ok(!onDisk(data).includes(now.mint.refreshToken), 'never in the clear on the server');
   v.end('ann', g.id);
 });

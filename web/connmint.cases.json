@@ -9,6 +9,12 @@
       "expect": true
     },
     {
+      "name": "older server, exactly at the date",
+      "oldServer": true,
+      "at": "2027-06-30T00:00:00Z",
+      "expect": false
+    },
+    {
       "name": "older server, after the date",
       "oldServer": true,
       "at": "2027-07-01T00:00:00Z",

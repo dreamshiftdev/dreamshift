@@ -112,6 +112,40 @@ class ConnMintTest {
     }
 
     @Test
+    fun olderServerWritesTheTokenFileTooAndKeepsItOnRemint() = runBlocking {
+        val (token, _, pub) = makeVault("alice", "connector-sign-ins")
+        val item = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val file = JsonPrimitive("""{"refresh_token":"RT-1","token":"OLD"}""")
+        val bundle = json.parseToJsonElement(
+            """{"v":1,"files":[{"env":"WORKSPACE_MCP_CREDENTIALS_DIR","content":$file}],"mint":{"kind":"oauth","tokenUrl":"https://login.provider.example/token","clientId":"cid-1","refreshToken":"RT-1"}}""",
+        ).jsonObject
+        val box = PwKeys.sealField(pub, "alice", "connector-sign-ins", item, "value", bundle.toString())
+        val mint = LoginMint("connector-sign-ins", item, box, dummyKeep, "Google (alice)")
+        var n = 0
+        // The provider rotates the refresh token at every refresh.
+        val fetch: MintFetch = { _, _ -> n++; MintAnswer(200, """{"access_token":"AT-$n","expires_in":3600,"refresh_token":"RT-${n + 1}"}""") }
+        fun opened(a: Map<String, Any?>): JsonObject {
+            @Suppress("UNCHECKED_CAST")
+            val r = a["resealed"] as Map<String, Any?>
+            val s = Sealed((r["v"] as Number).toInt(), r["epk"] as String, r["box"] as String, r["kid"] as String)
+            return json.parseToJsonElement(PwKeys.openField(PwKeys.parse(token), pub, item, "value", s)).jsonObject
+        }
+        fun fileRt(b: JsonObject) = json.parseToJsonElement(b["files"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content).jsonObject["refresh_token"]?.jsonPrimitive?.content
+        // The claim brought no sign-in (an older server), before CLAIM_MINT_COMPAT_UNTIL.
+        val clear = ConnMint.clearRotate(true, 1_798_761_600_000L)
+        assertTrue(clear)
+        val res = ConnMint.mintFromAsk("alice", mint, token, clear = clear, fetch = fetch, now = 1_000_000L)
+        val first = opened(res.answer)
+        assertEquals("RT-2", first["mint"]!!.jsonObject["refreshToken"]!!.jsonPrimitive.content)
+        assertEquals("RT-2", fileRt(first))
+        val held = res.held!!
+        assertTrue(held.clear)
+        val second = opened(ConnMint.mintHeld(held, fetch = fetch, now = 2_000_000L))
+        assertEquals("RT-3", second["mint"]!!.jsonObject["refreshToken"]!!.jsonPrimitive.content)
+        assertEquals("the remint makes the same choice", "RT-3", fileRt(second))
+    }
+
+    @Test
     fun mintRefreshRotationAndRemint() = runBlocking {
         val (token, _, pub) = makeVault("alice", "connector-sign-ins")
         val item = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
