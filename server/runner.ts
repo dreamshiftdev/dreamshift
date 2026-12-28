@@ -1202,6 +1202,9 @@ function unqueue(taskId: string, evIds: Iterable<string>, fields: Record<string,
  *  session is open for its prompt, the own loop saved it in its session. Only from here its rows lose "Queued", a drain
  *  no longer keeps it for the next service (park, takeLeft) and a crash no longer hands it over again (Task.unsent,
  *  notRead). */
+/** A Stop (or Archive, a drain) ended the run, not Send now: takeLeft kept what its engine did not have. */
+const stoppedByPerson = (run: Run) => run.abort.signal.aborted && !run.sendNow;
+
 /** Messages a turn took into its message before its engine has it (Send now at the start, a reused process's next
  *  turn): they wait in Task.unsent through a crash, as the turn's own message does (engineGot clears it). */
 function holdUnsent(taskId: string, run: Run, msgs: Pushed[]) {
@@ -3974,6 +3977,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
           session: run.session,
           onTurnReady: (id) => {
             if (id && !turnIds.includes(id)) turnIds.push(id);
+            // `turn/start` took the message (also a reused process's next turn, run.first): the engine has it.
+            if (!run.got && !stoppedByPerson(run)) engineGot(task.id, run, run.first?.evIds ?? evIds);
             seenInitialUserMsg = false;
             steerer?.ready();
           },
@@ -4008,7 +4013,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     // reattach reads the relay from the start and skips them.
     let lines = 0;
     // Before its first event the CLI may not run yet (nothing to let go): such a turn drains the old way.
-    if (relayed) run.engine = { snap: () => (seen ? { kind: 'codex', lines: as ? as.lines : lines, metered, home, ...(as ? { proto: 'appserver' as const } : {}), ...(as && brokered ? { from: selected.sharedFrom } : {}) } : null) };
+    if (relayed) run.engine = { snap: () => (seen && (!as || run.got) ? { kind: 'codex', lines: as ? as.lines : lines, metered, home, ...(as ? { proto: 'appserver' as const } : {}), ...(as && brokered ? { from: selected.sharedFrom } : {}) } : null) };
     try {
       run.engineAt ??= Date.now();
       const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
@@ -4016,9 +4021,9 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         if (!as) recordRawEvent('codex', e);
         // Let go (the service stops): nothing more is handled here, the next service goes on from `lines`.
         if (run.detaching) await new Promise<never>(() => {});
-        // The engine has the message: exec at its first event, the app-server once `turn/start` took it (one that fails
-        // before goes to exec below, the message still waiting in Task.unsent). Not after a Stop: takeLeft kept it.
-        if (!run.got && !run.abort.signal.aborted && (!as || as.started)) engineGot(task.id, run, evIds);
+        // exec has the message at its first event (the app-server at `turn/start`, onTurnReady; one that fails before goes
+        // to exec below, the message still waiting in Task.unsent). Not after a Stop: takeLeft kept it.
+        if (!as && !run.got && !stoppedByPerson(run)) engineGot(task.id, run, evIds);
         seen = true;
         lines++;
         if (as) {
@@ -5535,6 +5540,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
         if (!latest) return res;
         if (flavor === AGY && !run.parked) observeAntigravityTurn(task.owner, res?.usage?.totalTokens, task.id, activeModel);
         const next = await prepareReuseTurn(latest, run, provider);
+        // A Stop or drain while it prepared kept these for the next turn (takeLeft, park): none goes out here.
+        if (run.abort.signal.aborted || run.parked) return res;
         // Its session is open: the prompt below gives it the next turn's message.
         engineGot(task.id, run, next.evIds);
         currentMessage = next.text;
@@ -6324,7 +6331,9 @@ async function settleTurn(taskId: string, run: Run) {
   // A fresh run reads no held message (Task.unread): one that came while it failed and ran again goes in now.
   const held = run.fresh && !outcome.error && !outcome.limit && !outcome.aborted ? heldMessages(taskId) : [];
   if (held.length) updateTask(taskId, { unread: [] });
-  const pending = [...held, ...(sentNow && !outcome.aborted ? run.inbox.late : run.inbox.left())];
+  // Send now before the engine had the turn's own message (it ended the run): that message goes first with them.
+  const notHad = sentNow && !outcome.aborted && !run.got ? firstUnread(run, true) : [];
+  const pending = [...held, ...notHad, ...(sentNow && !outcome.aborted ? run.inbox.late : run.inbox.left())];
   const queuedLater = sentNow && !outcome.aborted ? [...run.inbox.held, ...run.inbox.unread.values()] : [];
   // After an error, a message counts as delivered only when the engine confirmed it read it (outcome.read, the CLI's
   // acknowledgement). Every other one waits in Task.unread, "Queued", and the next turn of any engine (the crash
