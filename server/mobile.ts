@@ -521,7 +521,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // or manage the account.
   if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'switch') return method === 'POST';
   // Older phone builds started the automatic re-login here; it now answers with the way to Settings › AI providers.
-  // COMPAT-UNTIL 2027-07-02: phone builds before the Claude sign-in form
+  // COMPAT-UNTIL 2027-07-05: phone builds before the Claude sign-in form
   if (parts[1] === 'accounts' && parts.length === 4 && parts[3] === 'relogin') return method === 'POST' && parts[2] !== 'add';
   // Settings › AI providers, a Claude account's menu as on the web (ModelsPage.tsx): Check again, Usage cap, Sharing,
   // Remove, and the person's own order (Move up / Move down). The routes check who may (its owner or an admin; sharing
@@ -875,7 +875,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       return json(res, 404, { error: 'Not found' });
     }
     // No new account on the phone (vault.ts PHONE_ACCOUNTS_UNTIL): Google and Microsoft sign in on the server, in
-    // Settings › Connectors. An older app that still offers "Add" gets the way there. COMPAT-UNTIL 2027-07-02: apps that still offer Add account
+    // Settings › Connectors. An older app that still offers "Add" gets the way there. COMPAT-UNTIL 2027-07-05: apps that still offer Add account
     if (parts.length === 3 && parts[2] === 'accounts') return json(res, 410, { error: 'Google and Microsoft accounts are added in Settings › Connectors now: their sign-in stays on the server, and "Asks you" still asks here first.' });
     if (parts.length === 4 && parts[2] === 'accounts' && parts[3] === 'remove') {
       // A kit connector at "Asks you" is not the phone's to remove: its level is set in Settings › Connectors.

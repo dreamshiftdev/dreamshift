@@ -381,7 +381,7 @@ function jobText(m) {
   return String(m.t);
 }
 
-/** The task a job is for, as the server sent it ({id, title}); older servers send none. COMPAT-UNTIL 2027-07-09: servers before job tasks */
+/** The task a job is for, as the server sent it ({id, title}); older servers send none. COMPAT-UNTIL 2027-07-12: servers before job tasks */
 function taskOf(m) {
   const t = m.task && typeof m.task === 'object' ? m.task : {};
   const env = m.env && typeof m.env === 'object' ? m.env : {};

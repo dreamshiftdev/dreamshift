@@ -662,7 +662,7 @@ onChange((msg) => {
 /** Windows that take their live messages in batches (`/ws?batch=1`, web/App.tsx): while agents work the service sends
  *  hundreds of messages a second (each streamed piece of text, each tool call and Now line), and one frame each was a
  *  write per window and message and a render per message in the window. A batch is a JSON array of the messages of
- *  BATCH_MS, in order. Windows of an older app get one message per frame as before. COMPAT-UNTIL 2027-07-02: older apps without ?batch=1 */
+ *  BATCH_MS, in order. Windows of an older app get one message per frame as before. COMPAT-UNTIL 2027-07-05: older apps without ?batch=1 */
 const batches = new Map<import('ws').WebSocket, string[]>();
 const BATCH_MS = 40;
 let batchTimer: NodeJS.Timeout | null = null;

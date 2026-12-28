@@ -3077,7 +3077,7 @@ struct CompactRow: View {
     private var line: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.down.right.and.arrow.up.left").font(.caption2.weight(.medium))
-            // COMPAT-UNTIL 2027-07-09: older servers without labelKey/sizeKey on compact events
+            // COMPAT-UNTIL 2027-07-12: older servers without labelKey/sizeKey on compact events
             // The server's item (web/stepnote.ts); an older server's event by its fields.
             Text(event.labelKey.map { tr($0, event.labelVars ?? [:]) } ?? (event.trigger == "manual" ? tr("Compacted") : tr("Auto-compacted"))).font(.body)
             Text(event.sizeKey.map { tr($0, event.sizeVars ?? [:]) } ?? (event.after == nil ? tr("{n} tokens", ["n": size(event.before)]) : tr("{before} → {after} tokens", ["before": size(event.before), "after": size(event.after)]))).font(.caption).foregroundStyle(Palette.inkFaint)

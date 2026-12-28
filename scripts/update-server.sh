@@ -137,7 +137,7 @@ on_exit() {
 }
 trap on_exit EXIT
 
-# COMPAT-UNTIL 2027-07-09: servers from before the Dreamshift network (mesh_auto)
+# COMPAT-UNTIL 2027-07-12: servers from before the Dreamshift network (mesh_auto)
 # A server from before its Dreamshift network (it used Tailscale, gone since TAS-298) switches over by itself after a
 # run that ended well: scripts/server/mesh-auto.sh decides whether it is due (once, then after a new version or a day,
 # at once with Update now) and notes the result for the app's admins. It never fails the update.
@@ -160,7 +160,7 @@ take() {  # take <name>: prints the word and removes the request
 NOW=0
 if [ "$AUTO" = 1 ] && [ -d "$REQ" ]; then
   [ "$(take now)" = now ] && NOW=1
-  # COMPAT-UNTIL 2027-07-09: services from before the rename that ask for trunk
+  # COMPAT-UNTIL 2027-07-12: services from before the rename that ask for trunk
   # trunk: the old name of edge (a service from before the rename may still ask for it); the file gets the new word.
   case "$(take channel)" in
     stable) printf 'stable\n' >"$CHANNEL_FILE"; echo "Channel set to stable (asked in the app)." ;;
@@ -307,7 +307,7 @@ if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "$RETR
 fi
 if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FORCE:-0}" != 1 ]; then
   if [ "$AUTO" = 0 ] && [ ! -f /etc/systemd/system/taskdesk-update.timer ] && [ -d /run/systemd/system ]; then
-    # COMPAT-UNTIL 2027-07-09: servers from before automatic updates
+    # COMPAT-UNTIL 2027-07-12: servers from before automatic updates
     # A server from before automatic updates: install once more, which sets them up (later updates go through the app).
     echo "Up to date ($BEFORE), but automatic updates are not set up yet: installing once to set them up."
     "$ROOT/scripts/install-server.sh"

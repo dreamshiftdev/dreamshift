@@ -29,7 +29,7 @@ struct UsageSummary: Codable {
     }
     /// One provider (server/usagelog.ts `ProviderCost`): `paidAs` subscription, perUse, mixed or local.
     struct Provider: Codable, Identifiable { var kind: String; var label: String; var paidAs: String; var cost: Double; var share: Double; var calls: Double?; var value: Double?; var id: String { kind } }
-    /// COMPAT-UNTIL 2027-07-09: servers before byPerson/tokensByPerson
+    /// COMPAT-UNTIL 2027-07-12: servers before byPerson/tokensByPerson
     /// `byPerson`: the same work per person; `tokensByPerson`: each person's tokens that day (servers before 2026-12-14
     /// send neither: then Per person keeps the share rows).
     struct Day: Codable, Identifiable { var day: String; var cost: Double; var byProvider: [String: Double]; var byPerson: [String: Double]?; var tokensByPerson: [String: Double]?; var id: String { day } }
@@ -39,7 +39,7 @@ struct UsageSummary: Codable {
     struct Breakdown: Codable { var perDay: [Day]; var perPerson: [Share]; var perTask: [Share] }
 
     var days: Int
-    /// COMPAT-UNTIL 2027-07-09: servers before `today` in GET /api/usage
+    /// COMPAT-UNTIL 2027-07-12: servers before `today` in GET /api/usage
     /// Today as the days are counted (the viewer's zone; servers before 2026-12-21 send none).
     var today: String?
     var scope: String?
@@ -47,7 +47,7 @@ struct UsageSummary: Codable {
     var fees: [Fee]?
     var feesEditable: Bool?
     var plans: [String: PlanList]?
-    // COMPAT-UNTIL 2027-07-09: older servers with no split by provider (the page then shows only the total)
+    // COMPAT-UNTIL 2027-07-12: older servers with no split by provider (the page then shows only the total)
     var providers: [Provider]?
     var perDay: [Day]?
     var perPerson: [Share]?
@@ -94,7 +94,7 @@ enum UsageReport {
     static func waiting(_ s: UsageSummary, actual: Bool) -> Set<String> {
         guard actual else { return [] }
         // Older servers only flag the whole lookup. Mask costs, but add no speculative provider rows.
-        // COMPAT-UNTIL 2027-07-09: servers before plansLoading (the plansPending branch)
+        // COMPAT-UNTIL 2027-07-12: servers before plansLoading (the plansPending branch)
         if s.plansLoading == nil && s.plansPending == true { return Set(vendorRow.keys) }
         return Set(s.plansLoading ?? [])
     }
@@ -102,7 +102,7 @@ enum UsageReport {
     /// Plans are still being read: some vendor is in plansLoading (web `plansPending`; cases in web/usageplans.cases.json).
     static func plansPending(_ s: UsageSummary) -> Bool {
         if let loading = s.plansLoading { return !loading.isEmpty }
-        // COMPAT-UNTIL 2027-07-09: servers before plansLoading flag only the whole lookup (plansPending)
+        // COMPAT-UNTIL 2027-07-12: servers before plansLoading flag only the whole lookup (plansPending)
         return s.plansPending == true
     }
 

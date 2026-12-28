@@ -379,7 +379,7 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
   const workTip = !s?.actual || !actual
     ? tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")
     : tr("Subscription fees are allocated by recorded usage. Fees without matching usage appear as unassigned.");
-  // COMPAT-UNTIL 2027-07-09: servers before byPerson/tokensByPerson (the old rows)
+  // COMPAT-UNTIL 2027-07-12: servers before byPerson/tokensByPerson (the old rows)
   // Servers before the per-person days (tokensByPerson) send none: then the old rows.
   const whoWhen = people.length > 0 && !!split?.perDay.some((d) => d.tokensByPerson);
   const read = s ? [...new Set(s.fees.map((f) => f.vendor ?? "claude"))].map((v) => (s.plans[v]?.fetched ? tr("{source} (read {ago})", { source: s.plans[v].source, ago: ago(s.plans[v].fetched!) }) : s.plans[v]?.source ?? "")).filter(Boolean).join(", ") : "";

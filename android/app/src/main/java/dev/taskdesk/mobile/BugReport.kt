@@ -93,7 +93,7 @@ object BugReports {
     fun githubBody(form: BugReports.Form, client: Map<String, String>, errors: List<String>, task: String?, offer: String?, perf: List<String> = emptyList()): Map<String, Any?> =
         body(form.copy(screenshot = false), client, errors, task, null, offer, perf)
 
-    // COMPAT-UNTIL 2027-07-09: older servers without `repo` in GET /api/bug-reports
+    // COMPAT-UNTIL 2027-07-12: older servers without `repo` in GET /api/bug-reports
     /** The default repository when an older server does not name one (`repo` of GET /api/bug-reports). */
     const val REPO = "dreamshiftdev/dreamshift"
 

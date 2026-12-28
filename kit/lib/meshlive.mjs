@@ -109,7 +109,7 @@ export function pinHostKeys(name, keys, file = path.join(CONFIG_DIR, 'mesh-known
  * is the server of the live network and the person's ssh config does not send that name elsewhere; then HostName and
  * Port as -o overrides (the person's User, IdentityFile … of a matching Host block still apply), the name as the
  * known_hosts alias (the forward's port changes per start) and the server's own host keys pinned (StrictHostKeyChecking
- * COMPAT-UNTIL 2027-07-09: servers before pinned host keys (live.hostKeys)
+ * COMPAT-UNTIL 2027-07-12: servers before pinned host keys (live.hostKeys)
  * yes). Without host keys (an older server) the person's own known_hosts and checking decide. Else the host as it is.
  */
 export function sshDest(host, live, { config = sshConfigOf, pin = pinHostKeys } = {}) {

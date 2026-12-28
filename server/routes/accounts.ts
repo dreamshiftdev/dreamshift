@@ -368,7 +368,7 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
     }
     if (parts[2] && parts[3] === 'relogin') {
       // Older phone builds only (reloginNow answers with the way to Settings › AI providers).
-      // COMPAT-UNTIL 2027-07-02: phone builds before the Claude sign-in form
+      // COMPAT-UNTIL 2027-07-05: phone builds before the Claude sign-in form
       return json(res, 200, { ok: true, taskId: reloginNow(ctx, parts[2]) });
     }
     if (parts[2] && parts[3] === 'delete') {

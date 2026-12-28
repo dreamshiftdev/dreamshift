@@ -3,7 +3,7 @@
 // than its server, a desktop app or kit older than the service, a renamed path or env name that keeps working) carries
 // one comment marker, the same in TypeScript, JavaScript, Swift, Kotlin and shell:
 //
-//   // COMPAT-UNTIL 2027-07-02: phone apps before the sign-in form (POST /api/accounts/:id/relogin)
+//   // COMPAT-UNTIL 2027-07-05: phone apps before the sign-in form (POST /api/accounts/:id/relogin)
 //
 // The date is the last day the path may still be needed: from the day after, it may go, and the check turns red. A
 // runtime constant that switches the path off (`now < X_UNTIL`) may end earlier; the marker is then on or after the
@@ -11,8 +11,10 @@
 // check finds every marker in the tracked files (git grep; Markdown describes the rule, *.bundle.js are generated
 // copies) and
 // - fails once a date has passed (the day after it), or when a marker has no valid date, no reason, a date on a
-//   Sunday or Wednesday (its first red day would be a Monday or Thursday, the release days), a date more than two years
-//   ahead, or is misspelt (COMPAT_UNTIL, compat-until in a comment, no space before the date);
+//   Sunday or Wednesday (its first red day would be a Monday or Thursday, the release days) or on a Friday or Saturday
+//   (red over the weekend into Monday), a date more than two years ahead, or is misspelt (COMPAT_UNTIL, compat-until in
+//   a comment, no space before the date). Best is a Monday or Tuesday (red first on a work day well before Thursday's
+//   release); a Thursday passes too;
 // - warns, without failing, for every marker due within the next 30 days, so its path goes in a normal pull request
 //   and not in the one that happens to run on the day after (in GitHub Actions also as a ::warning annotation).
 // On a failure: remove the path (and its marker), or, when the older side is really still out there, move the date and
@@ -37,11 +39,18 @@ export const MAX_YEARS = 2;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SELF = ['scripts/compat-until.mjs', 'scripts/compat-until.test.mjs'];
 /** The tag and its misspellings (COMPAT_UNTIL, compat-until, Compat Until), never part of a longer name; a date right
- *  after it (COMPAT-UNTIL2027-07-02) is found too, as a marker without its space. */
+ *  after it (COMPAT-UNTIL2027-07-05) is found too, as a marker without its space. */
 const ANY = /(?<![\w-])compat[-_ ]?until(?![a-z_-])/gi;
 const COMMENT = /(\/\/|\/\*|^\s*\*|#|<!--)/;
-/** A date on these days would turn red on a release day (Monday, Thursday). */
-const BEFORE_RELEASE = { 0: ['Sunday', 'Monday'], 3: ['Wednesday', 'Thursday'] };
+/** Why a date on these days is refused: its first red day (the day after) is a release day (Monday, Thursday) or a
+ *  weekend day nobody fixes it on before Monday's release. Allowed: Monday, Tuesday (best) and Thursday, whose first red
+ *  day is a work day with no release on it. */
+const BAD_DAYS = {
+  0: 'a Sunday: the check would turn red on Monday, a release day',
+  3: 'a Wednesday: the check would turn red on Thursday, a release day',
+  5: 'a Friday: the check would turn red on Saturday and stay red over the weekend into Monday, a release day',
+  6: 'a Saturday: the check would turn red on Sunday and stay red into Monday, a release day',
+};
 
 /** The day `n` days after `day` (YYYY-MM-DD). */
 const plusDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -54,8 +63,8 @@ function parseOne(text) {
   const date = new Date(Date.UTC(+y, +mo - 1, +d));
   if (date.getUTCFullYear() !== +y || date.getUTCMonth() !== +mo - 1 || date.getUTCDate() !== +d) return { error: `${y}-${mo}-${d} is no date` };
   if (!why.trim()) return { error: 'says no reason after the date' };
-  const before = BEFORE_RELEASE[date.getUTCDay()];
-  if (before) return { error: `${y}-${mo}-${d} is a ${before[0]}: the check would turn red on ${before[1]}, a release day; pick another day` };
+  const bad = BAD_DAYS[date.getUTCDay()];
+  if (bad) return { error: `${y}-${mo}-${d} is ${bad}; pick a Monday or Tuesday` };
   return { date: `${y}-${mo}-${d}`, why: why.trim() };
 }
 

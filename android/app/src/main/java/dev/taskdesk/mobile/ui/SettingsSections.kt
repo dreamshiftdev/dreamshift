@@ -514,7 +514,7 @@ internal fun waNumber(raw: String): String? {
 /** What Messenger apps shows: whether the personal assistant is on, and the messengers the server offers while it is. */
 internal data class ChatApps(val assistant: Boolean, val apps: List<ChatApp>)
 
-// COMPAT-UNTIL 2027-07-09: older servers without the messenger settings
+// COMPAT-UNTIL 2027-07-12: older servers without the messenger settings
 /**
  * The messengers Messenger apps lists (the web's `chatApps`): none while the personal assistant is off (its own switch on top
  * of the page, else in use), then WhatsApp where the server runs it and the other messengers the server offers. null

@@ -1,7 +1,7 @@
 // The desktop app only loads what the service serves, so a fresh app on an old server still shows the old Dreamshift
 // (Mac and iPhone words on Windows, missing buttons). A server that is clearly behind tells the person itself in the
 // sidebar (server/serverversion.ts, web/behind.ts); a server older than that check cannot. This module tells those two
-// COMPAT-UNTIL 2027-07-09: servers before GET /api/version (they cannot say themselves that they are behind)
+// COMPAT-UNTIL 2027-07-12: servers before GET /api/version (they cannot say themselves that they are behind)
 // apart from the app's side: GET /api/version answers on every newer server, so a 404 there means an older one.
 // Pure parts tested in serverversion.test.cjs; main.cjs asks once after each load and shows it at most once a day.
 

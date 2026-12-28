@@ -1150,7 +1150,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         const url = widgetLocalBrowser(taskId, ev.id);
         if (!t || !url) return text('Shown in the chat.');
         // It opens beside the chat from the local browser's page list (web/localbrowser.ts `pageToOpen`, the phones' unseen page); the
-        // message is for older apps. COMPAT-UNTIL 2027-07-02: older apps without the local browser's page list
+        // message is for older apps. COMPAT-UNTIL 2027-07-05: older apps without the local browser's page list
         broadcast({ type: 'ui', action: 'open_local_browser', url, label: title, widget: true, taskId, from: taskId, ...(isMultiplayer() && t.owner ? { person: t.owner } : {}) });
         return text('Shown in the chat and in the local browser next to the chat (on a phone the app offers it as "Opened in the local browser"), and kept in the page list of the local browser.');
       },

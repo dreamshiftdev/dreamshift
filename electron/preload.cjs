@@ -214,7 +214,7 @@ const calls = {
   setBrand: (brand) => ipcRenderer.send('app:brand', String(brand)),
   // The person's own keys (web/keymap.ts, Settings › Keybindings): the menu's accelerators follow them.
   // The local browser shows any http(s) site in a session of its own (main.cjs WEB_PARTITION): an older app refuses them.
-  // COMPAT-UNTIL 2027-07-09: web apps that probe for older desktop apps without the local browser (webPreview: older servers)
+  // COMPAT-UNTIL 2027-07-12: web apps that probe for older desktop apps without the local browser (webPreview: older servers)
   localBrowser: () => true,
   webPreview: () => true,
   setKeys: (map) => ipcRenderer.send('app:keys', map && typeof map === 'object' ? { ...map } : {}),

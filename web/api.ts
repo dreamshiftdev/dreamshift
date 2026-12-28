@@ -54,7 +54,7 @@ export type PeopleAdmin = {
 export type PersonRemoved = { id: string; name: string; rid?: string; stopped: number; paused: number; devices: number; note?: string };
 
 /** One of my devices on the Dreamshift network (server/mesh.ts). */
-// COMPAT-UNTIL 2027-07-09: older servers without MeshDevice.kind
+// COMPAT-UNTIL 2027-07-12: older servers without MeshDevice.kind
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; /** the place id when the server found this device to be the person's computer running tasks (shown once, as that place) */ place?: string | null; /** phone app, desktop app's computer, or a server (older servers send none: a computer) */ kind?: 'phone' | 'computer' | 'server'; /** the device this request came from */ self?: boolean };
 /** A network-only share link for a local port on the server (server/meshshare.ts, #1240). */
 export type MeshShare = { id: string; port: number; label: string; owner: string; people: string[]; task?: string; createdAt: number; path: string; link: string };
@@ -132,7 +132,7 @@ export type Task = {
   doneTodos?: { i: number; text: string; at: number }[];
   /** While the agent works: what it does right now (server/now.ts; `nowText` gives it in the person's language). */
   now?: NowInfo | null;
-  // COMPAT-UNTIL 2027-07-09: older servers without Task.plan
+  // COMPAT-UNTIL 2027-07-12: older servers without Task.plan
   /** The agent's step list in work order (server/store.ts syncPlan; null: none). Older servers send none. */
   plan?: PlanItem[] | null;
   /** The turn waits for room on the server or the person's computer (server/placement.ts). */
@@ -347,7 +347,7 @@ export type ProviderStatus = {
   engine: 'claude' | 'codex' | 'antigravity' | 'acp' | 'loop';
   /** Kind `acp`: the agent (the ACP registry's id: kiro, opencode, cursor, gemini, …; server/acpagents.ts). */
   agent?: string;
-  // COMPAT-UNTIL 2027-07-09: older servers without engine caps
+  // COMPAT-UNTIL 2027-07-12: older servers without engine caps
   /** What its engine can do (server/engines.ts). Missing on an older server. */
   caps?: EngineCaps;
   /** Places where its agent cannot run now (place id → why, in words): the person's computer when it is not installed
@@ -448,7 +448,7 @@ export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider'
 /** One field of a card's form (ask_user `fields`). */
 export type CardField = { label: string; placeholder?: string; value?: string; kind?: 'long' | 'code' };
 
-// COMPAT-UNTIL 2027-07-09: older servers without ChatEvent.item
+// COMPAT-UNTIL 2027-07-12: older servers without ChatEvent.item
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[]; /** the event as a typed item (shared/items/chatitem.ts), sent next to the older fields; older servers send none */ item?: ChatItem } & (
   | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; explain?: boolean; /** a question on a card (server/cardqa.ts): the card shows it with its answer, the chat leaves the bubble out */ cardQ?: { card: string; stackCard?: string; q: string }; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Dreamshift's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef & Partial<NoteItem>)
   | { kind: 'assistant'; text: string }
@@ -984,7 +984,7 @@ const rawApi = {
   changeProjectFiles: (id: string, change: { name: string; text: string } | { remove: string }) =>
     call<ProjectFile[]>('POST', `/api/projects/${encodeURIComponent(id)}/files`, change),
   projectTasks: (id: string) => call<Task[]>('GET', `/api/tasks?project=${encodeURIComponent(id)}`),
-  // COMPAT-UNTIL 2027-07-09: older servers that ignore counts=1
+  // COMPAT-UNTIL 2027-07-12: older servers that ignore counts=1
   // The limit keeps replies from older servers small. They have no scoped counts.
   archiveCounts: () => call<{ total?: number; mine?: number; chats?: number; myChats?: number }>('GET', '/api/tasks/archive?counts=1&limit=1'),
   /** One page of the archive, newest first: `before` is the last page's `next`, `q` a search. */
@@ -1812,7 +1812,7 @@ export type UsagePlanList = { list: { id: string; name: string; monthly: number 
  *  `value`: its calls at API prices; `share`: of what was paid in total. */
 export type UsageProvider = { kind: string; label: string; paidAs: 'subscription' | 'perUse' | 'mixed' | 'local'; cost: number; perUse: number; subscriptions: number; share: number; calls: number; value: number };
 
-// COMPAT-UNTIL 2027-07-09: servers before byPerson/tokensByPerson in perDay
+// COMPAT-UNTIL 2027-07-12: servers before byPerson/tokensByPerson in perDay
 export type UsageBreakdown = {
   perDay: { day: string; cost: number; byProvider: Record<string, number>; /** the same work per person (servers before 2026-12-14 send none) */ byPerson?: Record<string, number>; /** each person's tokens that day */ tokensByPerson?: Record<string, number> }[];
   perPerson: { id: string; label: string; cost: number; share: number; /** all their tokens in the period */ tokens?: number }[];
@@ -1824,7 +1824,7 @@ export type UsageBreakdown = {
 export type UsageSummary = UsageBreakdown & {
   from: number;
   to: number;
-  // COMPAT-UNTIL 2027-07-09: servers before `today` in GET /api/usage
+  // COMPAT-UNTIL 2027-07-12: servers before `today` in GET /api/usage
   /** Today as the days are counted (the viewer's zone; servers before 2026-12-21 send none). */
   today?: string;
   days: number;

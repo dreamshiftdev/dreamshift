@@ -340,7 +340,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     fun pairedHere(g: VaultMac) = g.paired && g.phone != null && g.phone == myGuardKey.value
     val loginsKeyToAdd: String? get() = pairedLoginsKey
 
-    // COMPAT-UNTIL 2027-07-09: older servers without the computer's platform (a Mac)
+    // COMPAT-UNTIL 2027-07-12: older servers without the computer's platform (a Mac)
     /** The guard's computer's platform (/api/vault's `mac`, else /api/mac `macs`; older servers: a Mac). */
     val computerPlatform: String get() {
         page.value?.mac?.platform?.let { return it }

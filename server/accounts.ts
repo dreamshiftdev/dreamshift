@@ -1777,7 +1777,7 @@ export function accountByKeyMp(key: string): RegAccount | null {
 }
 
 /** Legacy endpoint (older mobile clients): automatic agent-driven re-login was replaced by one-click browser sign-in. */
-// COMPAT-UNTIL 2027-07-02: phone builds before the Claude sign-in form call POST /api/accounts/:id/relogin
+// COMPAT-UNTIL 2027-07-05: phone builds before the Claude sign-in form call POST /api/accounts/:id/relogin
 export function reloginNow(ctx: Ctx, key: string): string {
   const p = me(ctx);
   const a = accountByKey(key);

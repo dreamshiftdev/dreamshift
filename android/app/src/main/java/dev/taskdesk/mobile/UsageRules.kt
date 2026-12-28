@@ -27,14 +27,14 @@ object UsageRules {
         !actual -> emptySet()
         s.plansLoading != null -> s.plansLoading.toSet()
         // Older servers only flag the whole lookup. Mask costs, but add no speculative provider rows.
-        // COMPAT-UNTIL 2027-07-09: servers before plansLoading flag only the whole lookup: every vendor waits
+        // COMPAT-UNTIL 2027-07-12: servers before plansLoading flag only the whole lookup: every vendor waits
         s.plansPending -> VENDOR_ROW.keys
         else -> emptySet()
     }
 
     /** Plans are still being read: some vendor is in plansLoading (web `plansPending`; cases in web/usageplans.cases.json). */
     fun plansPending(s: UsageSummary): Boolean =
-        // COMPAT-UNTIL 2027-07-09: servers before plansLoading flag only the whole lookup (plansPending)
+        // COMPAT-UNTIL 2027-07-12: servers before plansLoading flag only the whole lookup (plansPending)
         s.plansLoading?.isNotEmpty() ?: s.plansPending
 
     /** A provider row whose cost is not known yet. */

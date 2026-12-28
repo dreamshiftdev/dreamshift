@@ -800,7 +800,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
   }, [onClose]);
 
   const real = mac?.side === "server" ? mac : null;
-  // COMPAT-UNTIL 2027-07-09: older servers that send only `paired` and `pending` (one row)
+  // COMPAT-UNTIL 2027-07-12: older servers that send only `paired` and `pending` (one row)
   // Several Macs can be paired; an older server sends only `paired` (one row).
   const rows = real ? (real.macs ?? (real.paired ? [{ ...real.paired, primary: true, online: real.online, host: real.host, since: real.since }] : [])).filter((m) => over.unpaired !== "*" && m.id !== over.unpaired) : [];
   const waiting = real ? (real.pendingList ?? (real.pending ? [real.pending] : [])).filter((p) => p.id !== over.pendingGone) : [];

@@ -105,7 +105,7 @@ export type ProviderStatus = Provider & {
   ready: boolean;
   status: string;
   keyCommand?: string;
-  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. COMPAT-UNTIL 2027-07-02: clients without loginMethods */
+  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. COMPAT-UNTIL 2027-07-05: clients without loginMethods */
   loginCommand?: string;
   /** Every way this provider signs in, best first (loginmethods.ts; the add-provider wizard). */
   loginMethods: LoginMethod[];

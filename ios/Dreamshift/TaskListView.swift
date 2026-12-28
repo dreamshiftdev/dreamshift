@@ -254,7 +254,7 @@ struct TaskListView: View {
                     }
                     .tag(MainTab.bots)
             }
-            // COMPAT-UNTIL 2027-07-09: older servers without issues (plain To-dos list)
+            // COMPAT-UNTIL 2027-07-12: older servers without issues (plain To-dos list)
             // To-dos: one stable NavigationStack and tab tag so loading `store.issueList` never swaps tab controllers
             // under iPhone Duo's side strip (the root swaps between IssuesView and the plain list for older servers).
             if showTodosTab {

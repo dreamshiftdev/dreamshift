@@ -68,7 +68,7 @@ export function register(router: Router) {
       if (!platform) return json(res, 200, { server, state: 'unknown', phone: [], actions: [] });
       const builds = knownBuilds(originOf());
       // Settings › Maintenance › Versions (devices.ts): this phone, its version and the channels its build can be on.
-      // Older builds send no `device`: one entry per platform then. COMPAT-UNTIL 2027-07-02: phone builds without device (+ devices.ts mergeSeen)
+      // Older builds send no `device`: one entry per platform then. COMPAT-UNTIL 2027-07-05: phone builds without device (+ devices.ts mergeSeen)
       const q = url.searchParams;
       noteDevice(ctx.person, { kind: platform === 'ios' ? 'iphone' : 'android', id: q.get('device') || platform, name: q.get('name') || (platform === 'ios' ? 'iPhone' : 'Android phone'), version: q.get('version'), build, channels: phoneChannels(platform as Platform, build, builds, source) });
       return json(res, 200, trackReport(server, platform as Platform, build, builds, source));

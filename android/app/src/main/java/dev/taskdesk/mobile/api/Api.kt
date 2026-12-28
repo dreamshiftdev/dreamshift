@@ -295,7 +295,7 @@ class Api(private val pairing: Pairing) {
         else "/api/tasks/archive" + (before?.let { "?before=${enc(it)}" } ?: "")
         return json.decodeFromString(ArchivePage.serializer(), send(path))
     }
-    // COMPAT-UNTIL 2027-07-09: older servers without GET /api/projects (404)
+    // COMPAT-UNTIL 2027-07-12: older servers without GET /api/projects (404)
     /** The person's projects (GET /api/projects); null: an older server without projects (404), the list stays as it was. */
     suspend fun projects(): dev.taskdesk.mobile.ProjectsInfo? = try {
         json.decodeFromString(dev.taskdesk.mobile.ProjectsInfo.serializer(), send("/api/projects"))

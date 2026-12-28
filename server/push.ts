@@ -60,7 +60,7 @@ export type Device = { token: string; env: ApnsEnv; person: string | null; name?
 // ---------- several servers on one phone (docs/multi-server-push.md) ----------
 
 /** A phone's id for this server: optional, a string of at most 256 characters without control characters. '' and
- *  undefined: none (an older app). Anything else is refused. COMPAT-UNTIL 2027-07-02: phone apps that send no sid */
+ *  undefined: none (an older app). Anything else is refused. COMPAT-UNTIL 2027-07-05: phone apps that send no sid */
 export function sidOf(raw: unknown): string | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
   if (typeof raw !== 'string' || raw.length > 256 || /[\u0000-\u001f\u007f]/.test(raw)) throw new Error('Bad sid');

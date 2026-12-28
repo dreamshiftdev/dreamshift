@@ -106,7 +106,7 @@ struct ChatTaskInfo: Equatable {
     var id: String
     var prompt: String?
     var createdAt: Double?
-    /// COMPAT-UNTIL 2027-07-09: older servers without createdAt (then updatedAt)
+    /// COMPAT-UNTIL 2027-07-12: older servers without createdAt (then updatedAt)
     /// The task's prompt shows at this time (`createdAt`; `updatedAt` only on old servers without it).
     var at: Double
     var owner: String?
@@ -643,7 +643,7 @@ final class ChatModel {
             // works (that page is still fine), but one that could not join dropped the rows before.
             guard let got, let page = got.events, self.loadedFolded == folded,
                   (self.held?.list ?? self.events).contains(where: { $0.id == from }) else { return }
-            // COMPAT-UNTIL 2027-07-09: servers before older pages (they ignore `before`)
+            // COMPAT-UNTIL 2027-07-12: servers before older pages (they ignore `before`)
             // A server from before older pages answers the chat's end again: there are no older pages to load from it.
             if page.contains(where: { $0.id == from }) { if self.older != 0 { self.older = 0 }; return }
             self.showEarlier(ChatPaging.prepend(shown: self.held?.list ?? self.events, from: from, page: page), older: got.older, from: got.from)

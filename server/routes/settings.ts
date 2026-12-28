@@ -60,7 +60,7 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
     const modes = (body.fallback as { modes?: unknown }).modes;
     if (modes !== undefined && (typeof modes !== 'object' || modes === null || Object.values(modes).some((m) => m !== 'auto' && m !== 'ask'))) return { status: 400, body: { error: 'fallback.modes must map a provider to auto or ask' } };
     const next = fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) });
-    // COMPAT-UNTIL 2027-07-02: older apps that name accounts in the fallback order
+    // COMPAT-UNTIL 2027-07-05: older apps that name accounts in the fallback order
     // One entry per agent: an account named by an older app counts for its agent (providers.ts baseIdOf).
     return { status: 200, body: saveSettings({ fallback: { ...next, order: [...new Set(next.order.map(baseIdOf))] } }) };
   }

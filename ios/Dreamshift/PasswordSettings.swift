@@ -38,7 +38,7 @@ struct PwOverview: Decodable {
     var toSetUp: [ToSetUp]?
     var anyComputer: Bool?
     var connected: [Connected]?
-    /// COMPAT-UNTIL 2027-07-09: older servers without connect guides (server/pwguides.ts)
+    /// COMPAT-UNTIL 2027-07-12: older servers without connect guides (server/pwguides.ts)
     /// How to connect each password manager, step by step (server/pwguides.ts); nil on an older server.
     var connectGuides: PwConnectGuides?
 }

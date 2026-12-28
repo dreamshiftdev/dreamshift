@@ -17,7 +17,7 @@ enum Notes {
         return t(p.key, vars)
     }
 
-    /// COMPAT-UNTIL 2027-07-09: older servers without the event tone
+    /// COMPAT-UNTIL 2027-07-12: older servers without the event tone
     /// The tone of a row: the server's, else by its kind (an older server).
     static func tone(_ e: ChatEvent) -> String {
         if let t = e.tone { return t }

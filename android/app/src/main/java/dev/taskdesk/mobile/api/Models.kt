@@ -60,7 +60,7 @@ data class TaskItem(
     val work: List<WorkItem>? = null,
     /** The pages an agent opened in the local browser (server Task.localBrowserPages, newest first): LocalBrowser.kt. */
     val localBrowserPages: List<PreviewRef>? = null,
-    // COMPAT-UNTIL 2027-07-09: servers before `localBrowserPages`
+    // COMPAT-UNTIL 2027-07-12: servers before `localBrowserPages`
     /** Legacy key from servers before `localBrowserPages`; kept so older servers still decode. */
     val previews: List<PreviewRef>? = null,
     /** The newest of Dreamshift's own Settings pages the agent opened for this chat: it opens over the chat once (SettingsAsk.kt). */
@@ -513,24 +513,24 @@ data class ChatEvent(
     /** Multiplayer: an admin also owns the tasks without an owner (from before multiplayer). */
     val admin: Boolean? = null,
     val multiplayer: Boolean = false,
-    // COMPAT-UNTIL 2027-07-09: older servers without addsAccounts
+    // COMPAT-UNTIL 2027-07-12: older servers without addsAccounts
     /** The app adds Claude accounts and provider keys here (a single computer or a shared server); null from an older server: shared server only. */
     val addsAccounts: Boolean? = null,
     val workingChip: Boolean = false,
-    // COMPAT-UNTIL 2027-07-09: older servers without chatSteps
+    // COMPAT-UNTIL 2027-07-12: older servers without chatSteps
     /** "Steps in the chat" in effect: fold, all or hide (web/turnfold.ts); null from an older server: fold, row hidden. */
     val chatSteps: String? = null,
     /** The person's own choice; null: the default (Hide steps while Developer tools are off). */
     val chatStepsSet: String? = null,
     /** Voice input (the mic); null from an older server: on. */
     val voice: Boolean? = null,
-    // COMPAT-UNTIL 2027-07-09: older servers without language
+    // COMPAT-UNTIL 2027-07-12: older servers without language
     /** The person's UI language, "en" or "de" (web/i18n.ts, I18n.kt); null from an older server. */
     val language: String? = null,
     val caps: Caps? = null,
     /** This server has the incognito box (server/incognito.ts): New task offers the Incognito switch. */
     val incognito: Boolean? = null,
-    // COMPAT-UNTIL 2027-07-09: older servers without namesInAppLanguage
+    // COMPAT-UNTIL 2027-07-12: older servers without namesInAppLanguage
     /** New tasks are named in the app's language (web Settings › Profile); null: an older server that does not say it. */
     val namesInAppLanguage: Boolean? = null,
     /** v0.6.0 rebrand reveal completion (BrandReveal.kt). */
@@ -542,12 +542,12 @@ data class ChatEvent(
     /** A shared server's one-time notice is still open: teammates read your chats, their messages wait for your OK (server/teammatemsg.ts, ServerInfo.sharedChatsNotice). */
     val sharedChats: Boolean? = null,
 ) {
-    // COMPAT-UNTIL 2027-07-09: older servers without caps.team
+    // COMPAT-UNTIL 2027-07-12: older servers without caps.team
     /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. `team`:
      *  Settings › Team, a server's admins and the one person of a server for one person (null: an older server). */
     @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null, val team: Boolean? = null)
 
-    // COMPAT-UNTIL 2027-07-09: older servers without voice or caps.dictation
+    // COMPAT-UNTIL 2027-07-12: older servers without voice or caps.dictation
     /** The mic shows: voice input is on and speech to text works on the server. null (an older server): yes, as before. */
     val micShown: Boolean get() = voice != false && caps?.dictation != false
 }
@@ -769,7 +769,7 @@ data class ChatEvent(
     /** A full login of its owner: their tasks get their claude.ai connectors. */
     val connectors: Boolean? = null,
     val org: String? = null,
-    // COMPAT-UNTIL 2027-07-09: older servers without hasToken
+    // COMPAT-UNTIL 2027-07-12: older servers without hasToken
     /** Whether a token is stored for it; null from an older server. */
     val hasToken: Boolean? = null,
     /** Past its usage cap now (state "capped"): which window and until when (ms; null: not known). */
@@ -1008,7 +1008,7 @@ data class ChatEvent(
  *  page then shows only the total. */
 @Serializable data class UsageSummary(
     val days: Int = 7,
-    // COMPAT-UNTIL 2027-07-09: servers before `today` in GET /api/usage
+    // COMPAT-UNTIL 2027-07-12: servers before `today` in GET /api/usage
     /** Today as the days are counted (the viewer's zone; servers before 2026-12-21 send none). */
     val today: String? = null,
     val scope: String = "mine",
@@ -1016,7 +1016,7 @@ data class ChatEvent(
     val fees: List<Fee> = emptyList(),
     val feesEditable: Boolean = false,
     val plans: Map<String, PlanList> = emptyMap(),
-    // COMPAT-UNTIL 2027-07-09: older servers with no split by provider (the page then shows only the total)
+    // COMPAT-UNTIL 2027-07-12: older servers with no split by provider (the page then shows only the total)
     val providers: List<Provider> = emptyList(),
     val perDay: List<Day> = emptyList(),
     val perPerson: List<Share> = emptyList(),
@@ -1050,7 +1050,7 @@ data class ChatEvent(
     @Serializable data class Plan(val id: String = "", val name: String = "", val monthly: Double = 0.0)
     /** One provider (server/usagelog.ts `ProviderCost`): `paidAs` subscription, perUse, mixed or local. */
     @Serializable data class Provider(val kind: String = "", val label: String = "", val paidAs: String = "subscription", val cost: Double = 0.0, val share: Double = 0.0, val calls: Double = 0.0, val value: Double = 0.0)
-    // COMPAT-UNTIL 2027-07-09: servers before byPerson/tokensByPerson
+    // COMPAT-UNTIL 2027-07-12: servers before byPerson/tokensByPerson
     /** `byPerson`: the same work per person; `tokensByPerson`: each person's tokens that day (servers before 2026-12-14
      *  send neither: null, and Per person keeps the share rows). */
     @Serializable data class Day(val day: String = "", val cost: Double = 0.0, val byProvider: Map<String, Double> = emptyMap(), val byPerson: Map<String, Double> = emptyMap(), val tokensByPerson: Map<String, Double>? = null)
