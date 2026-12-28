@@ -4,6 +4,21 @@
 
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
+import type { Readable } from 'node:stream';
+
+/** After the command's own process exits, output still in the pipes is read this long. A child it started in the
+ *  background (`server &`, a daemon) may hold the pipes open for ever: the command counts as done anyway. */
+export const DRAIN_MS = 200;
+
+/** Lets go of a finished command's output: a background child that still writes no longer reaches it (its writes are
+ *  read and dropped: no SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting. */
+export function releasePipes(child: { stdout: Readable | null; stderr?: Readable | null; unref?: () => void }): void {
+  for (const p of [child.stdout, child.stderr]) {
+    p?.removeAllListeners('data').resume();
+    (p as unknown as { unref?: () => void } | null)?.unref?.();
+  }
+  child.unref?.();
+}
 
 /** A child process as far as ending it goes (a ChildProcess, an ACP agent's process). */
 type Ending = { pid?: number; exitCode: number | null; signalCode: NodeJS.Signals | null; kill: (signal?: NodeJS.Signals) => boolean; once: (event: 'exit', f: () => void) => unknown; off: (event: 'exit', f: () => void) => unknown };
