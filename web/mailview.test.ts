@@ -111,12 +111,12 @@ test("plain-text mail folds English business sign-offs: Thanks & Regards, Yours 
 });
 
 test("plain-text mail folds more sign-offs with the name on the same line", () => {
-  for (const signoff of ["Warm regards, Jane", "Best wishes, Jane Doe", "All the best, Jane", "Sincerely, Jane Doe", "Mit freundlichen Grüßen, Jakob", "Mit freundlichen Gruessen Jakob Muster", "Schöne Grüße, Jakob"]) {
+  for (const signoff of ["Warm regards, Jane", "Best wishes, Jane Doe", "All the best, Jane", "Sincerely, Jane Doe", "Mit freundlichen Grüßen, Jakob", "Mit freundlichen Gruessen Jakob Muster", "Schöne Grüße, Jakob", "Viele LG Jakob"]) {
     const t = `Hi Max,\n\nsee below.\n\n${signoff}\nHead of Sales\nAcme Inc`;
     assert.equal(trimText(t).rest, "Head of Sales\nAcme Inc", signoff);
   }
   // A sentence that starts like one is no sign-off.
-  for (const line of ["All the best Christmas Markets", "Warm regards to Jane", "Mit freundlichen Grüßen an alle"]) {
+  for (const line of ["All the best Christmas Markets", "All The Best Christmas Markets", "Warm regards to Jane", "Mit freundlichen Grüßen an alle", "Beste Freunde", "Danke Google"]) {
     assert.equal(trimText(`Hi Max,\n\nsee below.\n\n${line}\nHead of Sales`).rest, "", line);
   }
 });

@@ -81,22 +81,37 @@ export function recipientsLine(to: string | undefined, cc: string | undefined, m
 // Sign-off lines after which a mail's tail (name, title, address, legal footer) folds away. One short line. "ß" is
 // also "ss", as Swiss German writes it ("Freundliche Grüsse", "Mit freundlichen Grüssen"), and "ü" also "ue", as a
 // keyboard or system without umlauts writes it ("Viele Gruesse"). English business mail's "Thanks & Regards" (also
-// "Thanks and Regards"), "Yours faithfully" and "Respectfully" are sign-offs too. In the app's languages, and the one list: the Email
-// channel reads it too (`commandOf` in server/email.ts).
-const SIGNOFF =
-  /^((with |many |warm |kind |best |warmest |kindest |many thanks and best )?(regards|wishes)|many thanks and best|thanks (and|&) (best |kind |warm )?regards|best|kind|warm|cheers|thanks( again| a lot)?|thank you|many thanks|all the best|sincerely( yours)?|yours( sincerely| truly| faithfully)?|respectfully( yours)?|take care|talk soon|speak soon|(mit )?(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en|(viele |beste |liebe |herzliche |freundliche |schöne |sonnige )?gr(ü|ue)(ß|ss)e|gru(ß|ss)|lg|vg|mfg|bg|danke( dir| euch| ihnen| schön)?|vielen dank|besten dank|beste|bis (bald|dann|später)|(muchas |mil )?gracias|(un |cordiales )?saludos?( cordiales)?|atentamente|cordialmente|merci( beaucoup| bien)?|(bien )?cordialement)[\s,.!]*$/i;
-
-/** Whether one line is a sign-off ("Viele Grüße", "Best,", "Cheers"). */
-// "Gruß Reiner", "Viele Grüße, Jakob", "Best, Jane Doe": a sign-off with the name on the same line.
-// The longer English ones need their comma: "All the best Christmas Markets" is a sentence.
-const SIGNOFF_WORD =
-  /^((viele|beste|liebe|herzliche|freundliche|schöne|sonnige) )?(gruß|grüße|grüsse|gruesse|gruss|vg|lg|bg|mfg|best|cheers|thanks|regards|best regards|kind regards)[,!]?$|^mit (freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en[,!]?$|^(warm regards|best wishes|all the best|sincerely|thanks (and|&) regards),$/i;
+// "Thanks and Regards"), "Yours faithfully" and "Respectfully" are sign-offs too. In the app's languages, and the one
+// list: the Email channel reads it too (`commandOf` in server/email.ts). Each entry says whether the name may follow on
+// the same line: "name" ("Gruß Reiner", "Best, Jane Doe"), "comma" only after its comma ("All the best, Jane": "All
+// the best Christmas Markets" is a sentence), "" never ("Danke Google", "Beste Freunde").
+const SIGNOFFS: [string, "name" | "comma" | ""][] = [
+  ["(best |kind )?regards", "name"],
+  ["warm regards|best wishes", "comma"],
+  ["(with |many |warmest |kindest |many thanks and best )(regards|wishes)|(warm |kind )wishes|wishes|many thanks and best", ""],
+  ["thanks (and|&) regards", "comma"],
+  ["thanks (and|&) (best |kind |warm )regards", ""],
+  ["best|cheers|thanks", "name"],
+  ["kind|warm|thanks (again|a lot)|thank you|many thanks", ""],
+  ["all the best|sincerely", "comma"],
+  ["sincerely yours|yours( sincerely| truly| faithfully)?|respectfully( yours)?|take care|talk soon|speak soon", ""],
+  ["mit (freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en", "name"],
+  ["(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en", ""],
+  ["(viele |beste |liebe |herzliche |freundliche |schöne |sonnige )?(gr(ü|ue)(ß|ss)e|gru(ß|ss)|lg|vg|mfg|bg)", "name"],
+  ["danke( dir| euch| ihnen| schön)?|vielen dank|besten dank|beste|bis (bald|dann|später)", ""],
+  ["(muchas |mil )?gracias|(un |cordiales )?saludos?( cordiales)?|atentamente|cordialmente|merci( beaucoup| bien)?|(bien )?cordialement", ""],
+];
+const anyOf = (kinds: string[]) => SIGNOFFS.filter(([, k]) => kinds.includes(k)).map(([p]) => p).join("|");
+const SIGNOFF = new RegExp(`^(${anyOf(["name", "comma", ""])})[\\s,.!]*$`, "i");
+/** The part before the name: a "name" sign-off with or without its comma, a "comma" one with it. */
+const SIGNOFF_BEFORE_NAME = new RegExp(`^(${anyOf(["name"])})[,!]?$|^(${anyOf(["comma"])}),$`, "i");
 const NAME = /^\p{Lu}[\p{L}.'-]*( \p{Lu}[\p{L}.'-]*)?$/u;
 const signoffWithName = (l: string) => {
   const words = l.split(" ");
-  for (const n of [1, 2]) if (words.length > n && SIGNOFF_WORD.test(words.slice(0, -n).join(" ")) && NAME.test(words.slice(-n).join(" "))) return true;
+  for (const n of [1, 2]) if (words.length > n && SIGNOFF_BEFORE_NAME.test(words.slice(0, -n).join(" ")) && NAME.test(words.slice(-n).join(" "))) return true;
   return false;
 };
+/** Whether one line is a sign-off ("Viele Grüße", "Best,", "Cheers"), also with the name after it. */
 export const isSignoff = (line: string) => {
   const l = line.trim().replace(/\s+/g, " ");
   return l.length <= 40 && (SIGNOFF.test(l) || signoffWithName(l));
