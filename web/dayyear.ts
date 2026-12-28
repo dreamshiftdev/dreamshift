@@ -3,7 +3,8 @@
 // weeks back or ahead. "A day in another year names its year" (#4467, #4984, #5130), so "5 Jan" seen on 3 Jan 2027
 // never reads as two days ago, and a yearly job's next run never reads as a past day. No dependencies, so the
 // server's copy of the reminder texts (when.ts) can use it too. The cases in datetext.cases.json hold the three apps
-// to it (dayyear.test.ts, DateTextTests.swift, DateTextTest.kt).
+// to it (dayyear.test.ts, DateTextTests.swift, DateTextTest.kt). The web passes `langLocale()` (en-GB in English), the
+// locale the phones write in, so the three read the same in every language.
 
 type Locale = string | string[] | undefined;
 

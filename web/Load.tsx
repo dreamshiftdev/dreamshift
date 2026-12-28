@@ -17,7 +17,7 @@ const loc = () => (getLang() === "en" ? "en" : langLocale());
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 
 /** The time label under the chart: hours for one day, dates for more. */
-const tick = (at: number, days: number) => (days <= 1 ? new Date(at).toLocaleString(loc(), { hour: "2-digit", minute: "2-digit" }) : dayText(at, false, loc()));
+const tick = (at: number, days: number) => (days <= 1 ? new Date(at).toLocaleString(loc(), { hour: "2-digit", minute: "2-digit" }) : dayText(at, false, langLocale()));
 
 function Chart({ h }: { h: LoadHistory }) {
   const tr = useT();

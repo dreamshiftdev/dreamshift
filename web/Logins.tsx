@@ -23,7 +23,7 @@ import { useCatalogPage } from './catalogstore.ts';
 import { isTyping, inOverlay, escUsed } from './typing.ts';
 import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { t, uiLocale, useT } from './i18n.ts';
+import { t, useT, langLocale } from './i18n.ts';
 import { dayMonth } from './ago.ts';
 import { dayText } from './dayyear.ts';
 import { SecretLink, openPasswords, openSecret } from './secretlink.tsx';
@@ -117,7 +117,7 @@ function subOf(c: LoginConnector, secrets: LoginSecret[]): string {
   if (groupOf(c) === 'protected') {
     const until = c.error?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
     // The day as that calendar day here (parseDay), not midnight UTC, which reads as the day before west of UTC.
-    const works = until ? t('works on your phone until {date}', { date: dayText((parseDay(until) ?? new Date(until)).getTime(), true, uiLocale()) }) : '';
+    const works = until ? t('works on your phone until {date}', { date: dayText((parseDay(until) ?? new Date(until)).getTime(), true, langLocale()) }) : '';
     return [c.email, works].filter(Boolean).join(' · ') || t('sign-in on your phone');
   }
   // Sealed to devices of which none is linked now (server/connseal.ts): only a new sign-in helps.

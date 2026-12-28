@@ -9,7 +9,7 @@ import { getMe } from "./team.ts";
 import { Badge, Button, Notice, Segmented, Select, SkeletonRows, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
-import { serverText, uiLocale, t, useT, useTN } from "./i18n.ts";
+import { serverText, t, useT, useTN, langLocale } from "./i18n.ts";
 import { stampText } from "./dayyear.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { QrCode } from "./QrCode.tsx";
@@ -384,7 +384,7 @@ function ShareLine({ number }: { number: string | null }) {
         </Button>
       </SetRow>
       {made && (
-        <SetRow label={tr("Code for {name}", { name: name(made.person) })} status={tr("Valid until {when}", { when: stampText(made.until, Date.now(), uiLocale()) })}>
+        <SetRow label={tr("Code for {name}", { name: name(made.person) })} status={tr("Valid until {when}", { when: stampText(made.until, Date.now(), langLocale()) })}>
           <span className="mono" data-testid="wa-invite-code">{made.code}</span>
           <span className="muted">
             {number ? tn("They send it from their WhatsApp to {number}.", { number: <span className="mono">+{number}</span> }) : tr("They send it from their WhatsApp to this number.")}

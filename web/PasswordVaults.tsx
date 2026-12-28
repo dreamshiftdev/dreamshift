@@ -24,7 +24,7 @@ import { cardExp, cardProblem } from "./pwcard.ts";
 import { computerLabel } from "./device.ts";
 import { needsSwitch } from "./bindswitch.ts";
 import { BIND_SWITCH_CLOSED, openBindSwitch } from "./BindSwitch.tsx";
-import { plural, t, uiLocale, useT, useTN } from "./i18n.ts";
+import { plural, t, useT, useTN, langLocale } from "./i18n.ts";
 import { quote, undoable } from "./undo.ts";
 import { stampText } from "./dayyear.ts";
 
@@ -1352,7 +1352,7 @@ export function SyncRows({ page, reload }: { page: PwOpenPage; reload: () => voi
         .filter((v) => v.from?.sync)
         .map((v) => (
           <SetRow key={v.slug} label={`${v.name} ← ${page.connected.find((c) => c.slug === v.from!.vault)?.name ?? v.from!.vault}`}>
-            <span className="muted small">{v.from!.error ? v.from!.error : v.from!.at ? tr("last copied {when}", { when: stampText(v.from!.at, Date.now(), uiLocale()) }) : ""}</span>
+            <span className="muted small">{v.from!.error ? v.from!.error : v.from!.at ? tr("last copied {when}", { when: stampText(v.from!.at, Date.now(), langLocale()) }) : ""}</span>
             <Button variant="ghost" size="sm" onClick={() => void api.passwordStopSync(v.slug).then(reload)}>
               {tr("Stop syncing")}
             </Button>

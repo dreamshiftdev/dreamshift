@@ -1,6 +1,6 @@
 // A cron line in plain words for the schedule pill, the Details panel and the work list (see cronText), and when a
 // job runs next (nextRunText).
-import { t, uiLocale } from './i18n.ts';
+import { t, uiLocale, langLocale } from './i18n.ts';
 import { clockText, dayText, stampText } from './dayyear.ts';
 
 /** A cron line in plain words: "Every day at 8:00", "Every weekday at 9:00", "Every 20 min", "Monthly on the 1st at 9:00".
@@ -32,7 +32,7 @@ export function cronText(cron: string, brief = false) {
   const dayName = (d: number, style: 'long' | 'short') => new Intl.DateTimeFormat(uiLocale(), { weekday: style, timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 7 + (d % 7))));
   // The ordinal is its own text, as in repeat.ts: German "1.", French "1er", Spanish "1", English "1st".
   const ordinal = (n: number) => t(n === 1 ? '{n}st##1' : `{n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`, { n });
-  const monthDay = (m: number, d: number) => dayText(Date.UTC(2024, m - 1, d), false, uiLocale(), 'UTC');
+  const monthDay = (m: number, d: number) => dayText(Date.UTC(2024, m - 1, d), false, langLocale(), 'UTC');
   const wd = dow === '*' ? null : list(dow);
   if (dow !== '*' && !wd) return cron;
   const seven = wd ? [...new Set(wd.map((d) => d % 7))].sort((x, y) => x - y) : null;
@@ -100,5 +100,5 @@ export function nextRunText(at: number, now = Date.now()) {
   if (left < 3600_000) return t('in {n} min', { n: Math.floor(left / 60_000) });
   // The time alone only for today's run: at 23:00, tomorrow's 09:00 would read as today's (already past).
   if (new Date(at).toDateString() === new Date(now).toDateString()) return t('at {time}', { time: clockText(at) });
-  return stampText(at, now, uiLocale());
+  return stampText(at, now, langLocale());
 }

@@ -165,9 +165,9 @@ const time = (ts: number, now: number) => {
   const d = new Date(ts);
   const n = new Date(now);
   if (d.toDateString() === n.toDateString()) return d.toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" });
-  if (now - ts < 6 * 86400e3) return weekdayText(ts, loc());
+  if (now - ts < 6 * 86400e3) return weekdayText(ts, langLocale());
   // A mail from another year names its year: last December's "20 Dec" would read as this December's.
-  return dayMonth(ts, now, loc());
+  return dayMonth(ts, now, langLocale());
 };
 
 /** Inside a thread: the day and always the clock time. */

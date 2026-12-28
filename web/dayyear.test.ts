@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dateText, dayText, otherYear, stampText, weekdayText } from './dayyear.ts';
+import { dayMonth } from './ago.ts';
 import { langLocale, type Lang } from './i18n.ts';
 
 type Case = { name: string; lang: Lang; day?: string; year?: boolean; weekday?: string; stamp?: string; now?: string; want: string };
@@ -35,4 +36,11 @@ test("a day in another year names its year, this year's does not", () => {
   assert.equal(dateText(dec, now, opts, 'en-GB'), '20 Dec 2026');
   assert.equal(dateText(jan, now, opts, 'en-GB'), '5 Jan');
   assert.equal(dateText(jan, now, { ...opts, weekday: 'short' }, 'en-GB'), 'Tue 5 Jan');
+});
+
+test("the web's English writes as the phones do (en-GB), not the system's en-US", () => {
+  assert.equal(langLocale('en'), 'en-GB');
+  const now = new Date(2026, 11, 18, 12).getTime();
+  assert.equal(dayMonth(new Date(2026, 11, 24, 12).getTime(), now), '24 Dec');
+  assert.equal(stampText(new Date(2026, 10, 27, 9).getTime(), now, langLocale('en')), '27 Nov 09:00');
 });

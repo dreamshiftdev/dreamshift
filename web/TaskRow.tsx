@@ -10,7 +10,7 @@ import { stampText } from "./dayyear.ts";
 import { expression } from "./botface.ts";
 import { BotFace, followBotPointer, startBotRowHover, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { I } from "./icons.tsx";
-import { serverText, t as tr, uiLocale, useT, whenAt } from "./i18n.ts";
+import { serverText, t as tr, useT, whenAt, langLocale } from "./i18n.ts";
 import { Badge as InboxBadge } from "./InboxPage.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { ariaKeys } from "./keys.ts";
@@ -54,7 +54,7 @@ function runAtShort(at: number, now: number) {
   const left = at - now;
   if (left <= 60_000) return tr("now");
   if (left < 3600_000) return tr("in {n} min", { n: Math.floor(left / 60_000) });
-  return stampText(at, now, uiLocale());
+  return stampText(at, now, langLocale());
 }
 
 /** How long a working task's turn has run (like T3 Code's timer): ticks once a second, only on rows that work. */
