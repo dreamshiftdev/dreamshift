@@ -9,6 +9,7 @@ import { Badge, Button, Segmented, Select, SetRowsSkeleton } from "./ui.tsx";
 import { ago } from "./md.tsx";
 import { dayAndTime } from "./ago.ts";
 import { Input } from "./components/ui/input.tsx";
+import { shortWhere } from "./shortwhere.ts";
 
 export const MODE_LABEL: Record<GuardMode, string> = {
   full: "Dreamshift takes care of it (recommended)",
@@ -26,9 +27,6 @@ export function scanLine(s: NonNullable<ServerSecurityState["guard"]>["scan"], t
   if (s.counts.watch) parts.push(tr("{n} to watch", { n: s.counts.watch }));
   return parts.join(" · ");
 }
-
-/** A long path keeps its end ("…/bin/headscale"). Pure. */
-export const shortWhere = (s: string, max = 40) => (s.length > max ? `…${s.slice(-(max - 1))}` : s);
 
 export function ServerSecurity({ openTask }: { openTask: (id: string) => void }) {
   const tr = useT();
