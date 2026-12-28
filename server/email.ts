@@ -559,7 +559,9 @@ async function slimMail(person: string | null, client: ImapFlow, uid: number): P
   const m = await client.fetchOne(String(uid), { headers: true, bodyStructure: true }, { uid: true });
   if (!m || !m.headers) return null;
   // The sender is checked before its text is downloaded: mail from someone off the list costs no download either.
-  if (m.headers.length > MAX_HEAD || senderGate(person, await simpleParser(m.headers)) === 'no') return unread(person);
+  // Headers the parser refuses count as unread, so the cursor moves on and the mailbox never sticks on one mail.
+  const head = m.headers.length > MAX_HEAD ? null : await simpleParser(m.headers).catch(() => null);
+  if (!head || senderGate(person, head) === 'no') return unread(person);
   const t = textPartOf(m.bodyStructure, emailChannel.maxFile);
   const d = t ? await client.download(String(uid), t.part, { uid: true, maxBytes: 1_000_000 }) : null;
   const chunks: Buffer[] = [];
@@ -691,7 +693,7 @@ export function senderGate(person: string | null, head: ParsedMail, now = Date.n
  *  above all) takes the service time, so nobody off the list can make it read a big one. */
 export async function readMail(person: string | null, source: Buffer, parse: (s: Buffer) => Promise<ParsedMail> = (s) => simpleParser(s)): Promise<ParsedMail | null> {
   const block = headOf(source);
-  const head = block.length > MAX_HEAD ? null : await parse(block);
+  const head = block.length > MAX_HEAD ? null : await parse(block).catch(() => null);
   const gate = head ? senderGate(person, head) : 'no';
   if (gate === 'no' || (gate === 'code' && source.length > CODE_MAIL_MAX && !codeIn('email', person, head?.subject ?? ''))) return unread(person);
   return parse(source);
