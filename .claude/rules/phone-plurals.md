@@ -5,6 +5,7 @@ paths:
   - "scripts/i18n-phone-scan.mjs"
   - "web/i18n.ts"
   - "scripts/i18n-scan.mjs"
+  - "web/plural.cases.json"
 ---
 
 # Counts in words: one plural helper per app
@@ -23,4 +24,7 @@ I18n.swift, I18n.kt), never a hand-written `n === 1 ? tr("1 …") : tr("{n} …"
   shared with the web's feed items and tested with a German one): plural() would call the app's global tr instead.
   The web's plural() takes such a translator as its last argument (`plural(one, other, n, vars, tr)`), so a web rule
   with its own `tr` uses it too; shared/ code that the phones port keeps its branch like the phones.
-- The rule is English's (1 vs not 1). French reads 0 as singular; no text so far shows 0 where that matters.
+- The three run the cases of `web/plural.cases.json` (web/i18n.test.ts, I18nTests.swift, I18nTest.kt): change them
+  together.
+- The rule is English's (1 vs not 1). French takes the singular for 0 as well, and counts of 0 do show (cards,
+  sites), so French reads those in the plural: a known gap of the one rule, not a reason for a branch of its own.

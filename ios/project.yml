@@ -247,6 +247,8 @@ targets:
         buildPhase: resources
       - path: ../web/datetext.cases.json  # every day and date the app writes (DateText.swift), the same cases as web/dayyear.test.ts
         buildPhase: resources
+      - path: ../web/plural.cases.json  # a count in words (plural in I18n.swift), the same cases as web/i18n.test.ts
+        buildPhase: resources
       - path: ../web/csvtext.cases.json  # the to-do import's file text (CsvText.swift), the same cases as web/csvtext.test.ts
         buildPhase: resources
       - path: ../web/textin.cases.json  # typed text as the app reads it (TextIn.swift), the same cases as web/textin.test.ts

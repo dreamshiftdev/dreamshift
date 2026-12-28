@@ -119,16 +119,18 @@ test('every key passed to t() has German and French', () => {
   assert.deepEqual(Object.keys(DE).filter((k) => !(k in FR)), []);
 });
 
-test('plural: one for exactly 1, other for everything else (0 too), in the translator it is given', () => {
-  assert.equal(plural('1 reply', '{n} replies', 1), '1 reply');
-  assert.equal(plural('1 reply', '{n} replies', 0), '0 replies');
-  assert.equal(plural('1 reply', '{n} replies', 3), '3 replies');
+type PluralCase = { name: string; one: string; other: string; n: number; vars?: Record<string, string>; want: string };
+const pluralCases = (JSON.parse(readFileSync(new URL('./plural.cases.json', import.meta.url), 'utf8')) as { cases: PluralCase[] }).cases;
+
+test('plural: the shared cases (the same the phone apps run)', () => {
+  assert.ok(pluralCases.length >= 5);
+  for (const c of pluralCases) assert.equal(plural(c.one, c.other, c.n, c.vars), c.want, c.name);
+});
+
+test('plural: in the translator it is given', () => {
   const de = (k: string, v?: Record<string, string | number>) => translate('de', k, v);
   assert.equal(plural('1 reply', '{n} replies', 1, undefined, de), '1 Antwort');
   assert.equal(plural('1 reply', '{n} replies', 2, undefined, de), '2 Antworten');
-  // More marks next to {n}; a mark of its own may also replace {n}.
-  assert.equal(plural('{n} site through {exit}', '{n} sites through {exit}', 2, { exit: 'Germany' }), '2 sites through Germany');
-  assert.equal(plural('{n} item', '{n} items', 7, { n: 5 }), '5 items');
 });
 
 test('a key picked with ?:, || or ?? counts with each of its texts, and plural() with both, so each needs German too', () => {
