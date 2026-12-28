@@ -37,6 +37,28 @@
     { "name": "a done card closed by Back to Bots is no open card", "open": null, "events": [
       { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
       { "id": "d", "at": 2, "kind": "done", "summary": "Done.", "links": [], "nextSteps": [{ "label": "Go on", "kind": "here" }], "closed": "Back to Bots" } ] },
+    { "name": "the coordinator's message moves the done card on", "open": null, "events": [
+      {"id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x"},
+      {"id": "d", "at": 2, "kind": "done", "summary": "Done."},
+      {"id": "u1", "at": 3, "kind": "user", "by": "coordinator", "text": "x"} ] },
+    { "name": "a done card whose several steps were chosen is not open", "open": null, "events": [
+      {"id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x"},
+      {"id": "d", "at": 2, "kind": "done", "summary": "Done.", "chosenMany": [0, 1]} ] },
+    { "name": "a done card the orchestrator still decides on is not open, nor the one before it", "open": null, "events": [
+      {"id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x"},
+      {"id": "d1", "at": 2, "kind": "done", "summary": "Done."},
+      {"id": "d2", "at": 3, "kind": "done", "summary": "Done.", "deciding": true} ] },
+    { "name": "a done card is open once it leaves deciding", "open": "d", "events": [
+      {"id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x"},
+      {"id": "d", "at": 2, "kind": "done", "summary": "Done.", "deciding": false} ] },
+    { "name": "a rewound done card leaves the one before it open", "open": "d1", "events": [
+      {"id": "u0", "at": 1, "kind": "user", "by": "person", "text": "x"},
+      {"id": "d1", "at": 2, "kind": "done", "summary": "Done."},
+      {"id": "d2", "at": 3, "kind": "done", "summary": "Done.", "hidden": "rewound"} ] },
+    { "name": "a done card sent back (Not done yet) is not open, nor the one before it", "open": null, "events": [
+      {"id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue"},
+      {"id": "d1", "at": 2, "kind": "done", "summary": "Done.", "links": [], "nextSteps": [{"label": "Go on", "kind": "here"}]},
+      {"id": "d", "at": 3, "kind": "done", "summary": "Done.", "links": [], "nextSteps": [{"label": "Go on", "kind": "here"}], "closed": "Not done yet.", "turnedBack": true} ] },
     { "name": "the done card stays open", "open": "d", "events": [
       { "id": "u1", "at": 1, "kind": "user", "text": "a", "by": "person", "mode": "continue" },
       { "id": "d", "at": 2, "kind": "done", "summary": "Done.", "links": [], "nextSteps": [{ "label": "Go on", "kind": "here" }] } ] },

@@ -223,8 +223,8 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
    yet" closes it before the flag clears and marks it `turnedBack`, so it never opens and its to-dos never count:
    not on the to-do list, no issues, the card before it keeps its own (`todoCardOf` in `shared/items/chatitem.ts`, the
    one rule of every card to-do); Back to Bots closes it too but keeps its to-dos). One rule on every client: `openDoneAt` in
-   `shared/items/chatitem.ts`, iOS `DockRules.openDone`, Android `Cards.openDoneOf`; all three run
-   `web/opendone.cases.json`;
+   `shared/items/chatitem.ts`, iOS `DockRules.openDone`, Android `Cards.openDoneOf`; all three run the
+   `open` cases of `web/dock.cases.json`;
 4. else nothing (no card is open).
 
 - Only one question card is open (see "One open card"): no tabs. Old data with several open questions shows the

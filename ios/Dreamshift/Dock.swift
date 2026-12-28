@@ -1480,7 +1480,7 @@ enum DockRules {
 
     /// The open done card: the newest done card that no person message moved on after (`movesOn`), with no next step
     /// chosen, not closed and not still deciding. The rule of `openDoneAt` in shared/items/chatitem.ts; all three apps run
-    /// web/opendone.cases.json. The events come without hidden ones (server/mobile.ts drops them).
+    /// web/dock.cases.json "open". The events come without hidden ones (server/mobile.ts drops them).
     static func openDone(_ events: [ChatEvent]) -> ChatEvent? {
         for e in events.reversed() {
             if movesOn(e) { return nil }
