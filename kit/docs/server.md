@@ -41,10 +41,10 @@ taskdesk gateway login <name> --finish '<the address the browser was sent to>'
 
 ### JSON for tools
 
-`taskdesk list --json`, `taskdesk gateway status --json` and `taskdesk secret list --json` print names and states only, never a key or token:
+`taskdesk list --json`, `taskdesk gateway status --json` and `taskdesk secret list --json` print names and states only, never a key or token (the first two end a Google sign-in past its maximum age, as every check of it does):
 
 ```bash
-taskdesk list --json            # {"connectors":[{"name","type","kind":"local|key|login","state":"registered|not registered|waiting","waitsFor":[],"describe"}]}
+taskdesk list --json            # {"connectors":[{"name","type","kind":"local|key|login","state":"registered|not registered|waiting","waitsFor":[],"signedIn":false,"describe"}]}  # signedIn only when a sign-in on this machine is missing
 taskdesk gateway status --json  # {"person","port","connectors":[{"name","kind","signedIn","expiresAt","renews","refreshedAt"}]}
 taskdesk secret list --json     # {"backend":"file|keychain","names":[…],"items":[{"service","name","updatedAt","check":{"ok","at","detail"}}]}
 taskdesk gateway check <name> --json   # {"name","ok","error"}: one initialize through this user's own gateway

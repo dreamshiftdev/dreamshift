@@ -9,7 +9,7 @@ import path from 'node:path'
 import { search } from '../lib/catalog.mjs'
 import { addSource, listSources, removeSource, sourceEntries } from '../lib/sources.mjs'
 import { catalogEntries, teamManifests } from '../lib/manifest.mjs'
-import { accountRename, addConnector, annotate, connectorState, renameConnector, applyAll, describe, loadConnectors, saveConnectors, printHeaders, removeConnector, runServer, secretsOf } from '../lib/connectors.mjs'
+import { accountRename, addConnector, annotate, connectorState, loginsOf, renameConnector, applyAll, describe, loadConnectors, saveConnectors, printHeaders, removeConnector, runServer, secretsOf, signedInHere } from '../lib/connectors.mjs'
 import { exportCred, sealable } from '../lib/credseal.mjs'
 import { DEFAULT_SERVICE, checkItem, getItem, listItems, listSecrets, localValues, ownSecret, promptSecret, readValueOrThrow, removeKey, secretBackend, setItem, setLink, setSecret, setSecrets, tidyNow, vaultLink } from '../lib/secrets.mjs'
 import { LINK_NAME, callLink } from '../lib/vaultlink.mjs'
@@ -410,10 +410,16 @@ async function main() {
       }
       const registered = readJson(path.join(HOME, '.claude.json'), {}).mcpServers ?? {}
       if (flag('--json')) {
-        // For tools (Dreamshift): offline, names and states only, never a key.
-        const list = Object.entries(loadConnectors()).sort(([a], [b]) => a.localeCompare(b)).map(([name, c]) => {
+        // For tools (Dreamshift): offline, names and states only, never a key. signedIn: false for a connector whose
+        // sign-in on this machine is not there (registered all the same, so /mcp can still sign it in); a Google
+        // sign-in past its maximum age ends here, as in gateway status.
+        const all = loadConnectors()
+        let read
+        const logins = () => (read ??= loginsOf(Object.keys(all)))
+        const list = Object.entries(all).sort(([a], [b]) => a.localeCompare(b)).map(([name, c]) => {
           const { state, waitsFor } = connectorState(c, !!registered[name])
-          return { name, type: c.type, kind: c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : 'login', state, waitsFor, describe: describe(c), ...(c.email ? { email: c.email } : {}), ...(c.recipe ? { recipe: c.recipe } : {}), ...(c.registryName ? { registryName: c.registryName } : {}), ...(listUrl(c.url) ? { url: listUrl(c.url) } : {}), ...(c.protected ? { protected: c.protected } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
+          const signedIn = signedInHere(name, c, logins)
+          return { name, type: c.type, kind: c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : 'login', state, waitsFor, ...(signedIn === false ? { signedIn } : {}), describe: describe(c), ...(c.email ? { email: c.email } : {}), ...(c.recipe ? { recipe: c.recipe } : {}), ...(c.registryName ? { registryName: c.registryName } : {}), ...(listUrl(c.url) ? { url: listUrl(c.url) } : {}), ...(c.protected ? { protected: c.protected } : {}), ...(c.level === 'never' || (c.level === 'approval' && !c.protected) ? { level: c.level } : {}) }
         })
         return console.log(JSON.stringify({ connectors: list }, null, 2))
       }
