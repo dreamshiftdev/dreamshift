@@ -95,9 +95,8 @@ export const sendsInCode = (s: InboxSource) => !!s.connector && (s.channel === '
 export type SendHow = { mode?: 'reply' | 'all' | 'forward'; msg?: string; to?: string; cc?: string; files?: unknown; /** Slack: also send to the channel */ broadcast?: unknown };
 export function sendInput(t: Pick<InboxThread, 'ext' | 'messages'>, s: InboxSource, text: string, how: SendHow = {}): SendInput {
   const base = { channel: s.channel, connector: s.connector, account: s.account, text };
-  // A scheduled forward can outlive the local message history. Gmail checks the id against the full thread.
-  const forward = s.channel === 'email' && how.mode === 'forward';
-  const msg = typeof how.msg === 'string' && (forward || t.messages.some((m) => m.id === how.msg)) ? how.msg : undefined;
+  // A scheduled send can outlive the local message history. Gmail checks the id against the full thread.
+  const msg = typeof how.msg === 'string' ? how.msg : undefined;
   if (s.channel === 'slack') {
     const r = slackReplyTarget(t, msg);
     return { ...base, channelId: r.channel, threadTs: r.threadTs, ...(how.broadcast === true ? { broadcast: true } : {}) };

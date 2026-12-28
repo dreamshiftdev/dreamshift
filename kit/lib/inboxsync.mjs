@@ -1059,13 +1059,14 @@ export function forwardBlock(m) {
  * the newest from someone else). "Re: " subject, In-Reply-To and References keep it in the same thread for everyone.
  * `to` / `cc` (recipients the person typed) replace the ones worked out. Pure, tested.
  */
-/** A forward copies the selected mail and its files. Never substitute another mail when that one is gone. */
+/** A reply or forward that names a message must use that message's recipients and headers. */
 export function pickMessage(th, me, msg, mode) {
   const msgs = sentOf(th)
   if (msg) {
     const picked = msgs.find(m => m.id === msg)
     if (picked) return picked
     if (mode === 'forward') throw new Error('The message you chose to forward is no longer in this conversation.')
+    throw new Error('The message you chose to reply to is no longer in this conversation.')
   }
   const mine = m => sentByMe(m, me)
   return [...msgs].reverse().find(m => !mine(m)) || msgs.at(-1)
