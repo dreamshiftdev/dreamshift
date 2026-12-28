@@ -69,6 +69,15 @@ function tmpOf(file) {
   return path.join(path.dirname(file), name)
 }
 
+/** The names tmpOf makes: `.<name>.<pid>.<12 hex>.tmp`. */
+const TMP_NAME = /^\..+\.([1-9]\d{0,9})\.[0-9a-f]{12}\.tmp$/
+
+/** The pid of the writer when `name` is one of our temp names, else null. */
+function tmpPid(name) {
+  const m = TMP_NAME.exec(name)
+  return m ? Number(m[1]) : null
+}
+
 /** Mode and owner the new file gets: the mode asked for, else the file's own mode and owner, else nothing to change. */
 function rightsOf(st, mode) {
   const root = process.getuid?.() === 0
@@ -213,4 +222,72 @@ async function writeFileAtomicAsync(file, data, { mode, dirMode, mtimeMs } = {})
   await syncDirAsync(path.dirname(file))
 }
 
-module.exports = { writeFileAtomic, writeFileAtomicAsync, renameOver, renameOverAsync }
+// Temp files a crash left: a process killed between the write and the rename leaves its temp file beside the target.
+// sweepTmp removes them, at the service's start over its data folder and the memory store (server/index.ts).
+// - Only one of our temp names (tmpPid), a plain file (a link is never followed, neither to a file nor into a folder),
+//   owned by this user (a file of another user is not ours to judge).
+// - Only when it is older than SWEEP_AGE_MS AND its writer no longer runs. A write takes milliseconds, so an hour old
+//   temp file belongs to no write in progress, also of a writer this pid check cannot see (another machine on a shared
+//   folder, another container); the pid check keeps the one of a writer that runs but was stopped (SIGSTOP, a
+//   suspended laptop). A pid used again by another process only keeps a leftover until a later start; age alone would
+//   be safe as well, the pid alone not (a writer elsewhere). The age is the change time: a write that gives the file a
+//   time of its own (mtimeMs) sets its modification time into the past before the rename.
+// - Bounded: folders breadth first, at most SWEEP_DEPTH levels below `dir` and SWEEP_ENTRIES entries in all;
+//   node_modules and .git are skipped (a checkout in the data folder holds no state).
+const SWEEP_AGE_MS = 60 * 60_000
+const SWEEP_DEPTH = 4
+const SWEEP_ENTRIES = 20_000
+const SWEEP_SKIP = new Set(['node_modules', '.git'])
+
+/** Whether a process with this pid runs (EPERM: it does, as another user). */
+function pidAlive(pid) {
+  if (pid === process.pid) return true
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return err.code === 'EPERM'
+  }
+}
+
+/** Removes the temp files writes left in `dir` (rules above). Returns the paths it removed; never throws. */
+function sweepTmp(dir, { now = Date.now(), ageMs = SWEEP_AGE_MS, depth = SWEEP_DEPTH, entries = SWEEP_ENTRIES, alive = pidAlive } = {}) {
+  const uid = process.getuid?.()
+  const removed = []
+  let seen = 0
+  let level = [dir]
+  for (let d = 0; d <= depth && level.length; d++) {
+    const next = []
+    for (const folder of level) {
+      let list
+      try {
+        list = fs.readdirSync(folder, { withFileTypes: true })
+      } catch {
+        continue
+      }
+      for (const e of list) {
+        if (++seen > entries) return removed
+        const p = path.join(folder, e.name)
+        if (e.isDirectory()) {
+          if (!SWEEP_SKIP.has(e.name)) next.push(p)
+          continue
+        }
+        const pid = e.isFile() ? tmpPid(e.name) : null
+        if (pid === null) continue
+        try {
+          const st = fs.lstatSync(p)
+          if (!st.isFile() || (uid !== undefined && st.uid !== uid)) continue
+          if (now - st.ctimeMs < ageMs || alive(pid)) continue
+          fs.unlinkSync(p)
+          removed.push(p)
+        } catch {
+          // Gone meanwhile, or not ours to remove: left as it is.
+        }
+      }
+    }
+    level = next
+  }
+  return removed
+}
+
+module.exports = { writeFileAtomic, writeFileAtomicAsync, renameOver, renameOverAsync, tmpPid, sweepTmp }

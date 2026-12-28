@@ -1,13 +1,13 @@
 // The one whole-file write (lib/writeatomic.cjs): a link is followed, the file's mode stays (also where modes cannot be
 // set), a long name fits, a failure leaves the old content and no temp file, a rename Windows blocks for a moment is
-// tried again, and the desktop app carries the same file.
+// tried again, the temp files a killed write left are swept, and the desktop app carries the same file.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { renameOver, renameOverAsync, writeFileAtomic, writeFileAtomicAsync } from '../lib/writeatomic.cjs'
+import { renameOver, renameOverAsync, sweepTmp, tmpPid, writeFileAtomic, writeFileAtomicAsync } from '../lib/writeatomic.cjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const tmpDir = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-writeatomic-')))
@@ -104,6 +104,68 @@ test('Windows: a rename a scanner blocks is tried again (3 tries), elsewhere it 
   r = busy(2)
   await renameOverAsync('a', 'b', { platform: 'win32', rename: async (...a) => r.rename(...a) })
   assert.equal(r.calls(), 3)
+})
+
+/** The temp name a real write uses: its rename is made to fail once, which leaves nothing behind but the name. */
+function realTmpName(dir) {
+  let seen = null
+  const rename = fs.renameSync
+  fs.renameSync = from => {
+    seen = path.basename(from)
+    throw Object.assign(new Error('stopped'), { code: 'EIO' })
+  }
+  try {
+    assert.throws(() => writeFileAtomic(path.join(dir, 'state.v2.json'), 'x'))
+  } finally {
+    fs.renameSync = rename
+  }
+  return seen
+}
+
+test('the temp name of a write gives its pid back; no other name does', () => {
+  const name = realTmpName(tmpDir())
+  assert.equal(tmpPid(name), process.pid)
+  assert.equal(tmpPid('.a.b.json.42.0123456789ab.tmp'), 42)
+  for (const other of ['state.json', '.state.json', '.status.json.Ab12Cd', '.x.42.0123456789a.tmp', '.x.42.0123456789AB.tmp', '.x.42.0123456789ab.tmp.bak', 'x.42.0123456789ab.tmp', '.x.0.0123456789ab.tmp', '..42.0123456789ab.tmp']) {
+    assert.equal(tmpPid(other), null, other)
+  }
+})
+
+test('the sweep removes old temp files of writers that are gone, keeps young ones, live writers, links and other files', posix, () => {
+  const dir = tmpDir()
+  const later = Date.now() + 2 * 60 * 60_000
+  const make = (rel, pid) => {
+    const p = path.join(dir, rel, `.state.json.${pid}.0123456789ab.tmp`)
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, '{')
+    return p
+  }
+  const dead = make('', 5_000_001)
+  const deep = make('a/b', 5_000_002)
+  const live = make('', 5_000_003)
+  const outside = make('../' + path.basename(dir) + '-elsewhere', 5_000_004)
+  fs.writeFileSync(path.join(dir, 'state.json'), '{}')
+  fs.symlinkSync(path.dirname(outside), path.join(dir, 'linked')) // a folder link: never entered
+  fs.symlinkSync(path.join(dir, 'state.json'), path.join(dir, '.x.5000005.0123456789ab.tmp')) // a link with the name
+  fs.mkdirSync(path.join(dir, 'node_modules'))
+  const skipped = make('node_modules', 5_000_006)
+
+  // A write gives its temp file an old time of its own: still young by its change time, so kept.
+  fs.utimesSync(dead, new Date(1e12), new Date(1e12))
+  assert.deepEqual(sweepTmp(dir, { alive: () => false }), [])
+
+  assert.deepEqual(sweepTmp(dir, { now: later, depth: 0, alive: pid => pid === 5_000_003 }), [dead])
+  assert.deepEqual(sweepTmp(path.join(dir, 'a'), { now: later, entries: 1, alive: () => false }), [], 'the count bound stops the walk')
+  assert.deepEqual(sweepTmp(dir, { now: later, alive: pid => pid === 5_000_003 }), [deep])
+  assert.ok(fs.existsSync(live) && fs.existsSync(outside) && fs.existsSync(skipped))
+  assert.ok(fs.lstatSync(path.join(dir, '.x.5000005.0123456789ab.tmp')).isSymbolicLink())
+  assert.equal(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'), '{}')
+
+  // The default pid check: this process runs, a pid far above the system's limit does not.
+  const own = make('', process.pid)
+  assert.deepEqual(sweepTmp(dir, { now: later }).sort(), [live].sort())
+  assert.ok(fs.existsSync(own))
+  assert.deepEqual(sweepTmp(path.join(dir, 'missing')), [], 'a folder that is not there')
 })
 
 test('the desktop app carries the same file, byte for byte', () => {

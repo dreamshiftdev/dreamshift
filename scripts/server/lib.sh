@@ -42,13 +42,11 @@ need_root() {
 # FILE (NAME=value lines, never sourced), so a later run without it (finishing the setup over SSH) uses the same one;
 # without it the value comes from FILE, else DEFAULT. A dry run reads but writes nothing.
 keep_setting() {
-  local file="$1" name="$2" def="$3" val="${!2:-}" tmp
+  local file="$1" name="$2" def="$3" val="${!2:-}"
   if [ -n "$val" ]; then
     if ! dry && [ "$(sed -n "s/^$name=//p" "$file" 2>/dev/null | tail -1)" != "$val" ]; then
       mkdir -p "$(dirname "$file")"
-      tmp="$(mktemp "$file.XXXXXX")"
-      { grep -v "^$name=" "$file" 2>/dev/null || true; printf '%s=%s\n' "$name" "$val"; } >"$tmp"
-      chmod 0644 "$tmp" && mv "$tmp" "$file"
+      { grep -v "^$name=" "$file" 2>/dev/null || true; printf '%s=%s\n' "$name" "$val"; } | write_whole "$file" 0644
     fi
   elif [ -r "$file" ]; then
     val="$(sed -n "s/^$name=//p" "$file" | tail -1)"
@@ -357,6 +355,37 @@ run() {
   "$@"
 }
 
+# write_whole FILE MODE [OWNER] < content: replaces FILE whole, the shell side of writeFileAtomic
+# (kit/lib/writeatomic.cjs), the one way these scripts write a file a reader may look at meanwhile (the service, the
+# app, a timer). The content goes into a temp file of its own beside FILE (the same folder, so the rename never crosses
+# a file system), gets OWNER (anything chown takes: user:group, :group, --reference=FILE) and MODE, is flushed to disk
+# and renamed over FILE, and the folder is flushed too. A reader sees the old or the new content, never a cut-off file.
+# A failure (or an INT, TERM or HUP while it writes) removes the temp file and leaves FILE as it was; it returns 1.
+# A link at FILE is replaced, never followed (root writes into folders other users own). The flush is an fsync of the
+# one file and its folder (sync FILE), not sync -f, which would flush the whole file system. It writes also in a dry
+# run: the caller decides.
+write_whole() {
+  local file="$1" mode="$2" own="${3:-}"
+  if [ -z "$file" ] || [ -z "$mode" ]; then warn "write_whole FILE MODE [OWNER]" >&2; return 1; fi
+  (
+    # A stop while mktemp runs waits until the temp file has its name, so it is removed too.
+    stop=""
+    trap 'stop=129' HUP
+    trap 'stop=130' INT
+    trap 'stop=143' TERM
+    tmp="$(mktemp "$(dirname -- "$file")/.$(basename -- "$file").XXXXXX")" || exit 1
+    trap 'rm -f -- "$tmp"' EXIT
+    [ -z "$stop" ] || exit "$stop"
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    cat >"$tmp" && { [ -z "$own" ] || chown -- "$own" "$tmp"; } && chmod -- "$mode" "$tmp" || exit 1
+    sync -- "$tmp" 2>/dev/null || true
+    mv -f -- "$tmp" "$file" || exit 1
+    sync -- "$(dirname -- "$file")" 2>/dev/null || true
+  )
+}
+
 # write_file DEST [MODE] [OWNER:GROUP] < content. Writes only when the content changed (CHANGED=1), else CHANGED=0.
 # A dry run prints the difference instead.
 write_file() {
@@ -376,7 +405,8 @@ write_file() {
       sed 's/^/      /' "$tmp"
     fi
   else
-    install -D -m "$mode" -o "${own%%:*}" -g "${own##*:}" "$tmp" "$dest"
+    mkdir -p "$(dirname "$dest")"
+    write_whole "$dest" "$mode" "$own" <"$tmp"
     CHANGED=1
   fi
   rm -f "$tmp"
@@ -388,16 +418,10 @@ install_copy() { local src="$1"; shift; write_file "$@" <"$src"; }
 
 # set_env FILE KEY VALUE: one line KEY=VALUE in an env file (root 0600). Never prints the value. Returns 1 if unchanged.
 set_env() {
-  local file="$1" key="$2" value="$3" tmp
+  local file="$1" key="$2" value="$3"
   grep -qxF "$key=$value" "$file" 2>/dev/null && return 1
   if dry; then printf '    would set %s in %s\n' "$key" "$file"; return 0; fi
-  tmp="$(mktemp)"
-  chmod 600 "$tmp"
-  grep -v "^$key=" "$file" >"$tmp" 2>/dev/null || true
-  printf '%s=%s\n' "$key" "$value" >>"$tmp"
-  cat "$tmp" >"$file"
-  rm -f "$tmp"
-  chmod 600 "$file"
+  { grep -v "^$key=" "$file" 2>/dev/null || true; printf '%s=%s\n' "$key" "$value"; } | write_whole "$file" 0600
 }
 
 # apt-get update that survives a package mirror in the middle of a sync (apt-update.sh next to this file).

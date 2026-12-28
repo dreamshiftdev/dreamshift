@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
 after(() => fs.rmSync(data, { recursive: true, force: true }));
@@ -260,7 +261,10 @@ const hasJq = (() => {
   }
 })();
 const runNote = (kid: string, user: string) =>
-  execFileSync('bash', ['--norc', '-c', `set -euo pipefail\n${noteJoinKey}\nnote_join_key "$1" "$2"`, 'x', kid, user], { env: { ...process.env, TASKDESK_DATA: data }, stdio: ['ignore', 'pipe', 'pipe'] });
+  execFileSync('bash', ['--norc', '-c', `set -euo pipefail\n. "$LIB"\n${noteJoinKey}\nnote_join_key "$1" "$2"`, 'x', kid, user], {
+    env: { ...process.env, TASKDESK_DATA: data, LIB: fileURLToPath(new URL('../scripts/server/lib.sh', import.meta.url)) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 
 test('a code root made for the person (mesh.sh --join) counts as their OK; the key itself is never kept', { skip: !hasJq && 'no jq' }, async () => {
   const rootFile = path.join(data, 'mesh-join-keys.json');

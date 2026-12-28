@@ -40,6 +40,9 @@ esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
 if [ -f "$ROOT/scripts/envalias.sh" ]; then . "$ROOT/scripts/envalias.sh"; dreamshift_env_mirror; fi
+# write_whole (status.json).
+# shellcheck source-path=SCRIPTDIR source=server/lib.sh
+. "$ROOT/scripts/server/lib.sh"
 [ "$(id -u)" = 0 ] || { echo "Run it as root: sudo $0" >&2; exit 2; }
 
 # The task that runs this (its unit td-task-<id>; sudo drops the environment): it does not count as working below.
@@ -112,19 +115,17 @@ ST_UNTIL=null
 status() {  # status <state> <message> [updated]
   STATE_SET=1
   [ -d "$STATE_DIR" ] || return 0
-  local running prev_updated updated tmp
+  local running prev_updated updated
   running="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
   prev_updated="$(jq -r '.updatedAt // 0' "$STATUS_FILE" 2>/dev/null || echo 0)"
   updated="$prev_updated"
   [ "${3:-}" = updated ] && updated="$(date +%s)"
-  tmp="$(mktemp "$STATE_DIR/status.XXXXXX")"
   jq -n --arg running "$running" --arg channel "$CHANNEL_NOW" --argjson auto "$([ "$AUTO_ON" = 1 ] && echo true || echo false)" \
     --arg state "$1" --arg message "$2" --argjson checked "$(date +%s)" --argjson updated "${updated:-0}" \
     --argjson working "$ST_WORKING" --argjson until "$ST_UNTIL" \
     '{running: $running, channel: $channel, auto: $auto, state: $state, message: $message, checkedAt: $checked, updatedAt: $updated}
-     + (if $working != null then {working: $working, waitUntil: $until} else {} end)' >"$tmp"
-  chmod 0644 "$tmp"
-  mv -f "$tmp" "$STATUS_FILE"
+     + (if $working != null then {working: $working, waitUntil: $until} else {} end)' |
+    write_whole "$STATUS_FILE" 0644
 }
 on_exit() {
   local rc=$?

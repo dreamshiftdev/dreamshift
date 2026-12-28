@@ -120,6 +120,7 @@ print(json.dumps({"checked_at": int(e["N"]), "decision": e["D"], "reason": e["R"
   "due_since": int(e["S"]) if e["S"] else None, "packages": e["P"], "window": e["W"], "auto": e["A"] == "1"}))')"
 echo "$(date '+%F %T') $decision: $reason${pkgs:+ (packages: $pkgs)}"
 if [ "$DRY" = 1 ]; then echo "$status"; exit 0; fi
+# Its own temp file and rename, not lib.sh's write_whole: this runs alone as a copy in /usr/local/sbin.
 printf '%s\n' "$status" >"$STATE/status.json.tmp" && mv "$STATE/status.json.tmp" "$STATE/status.json"
 if [ "$decision" = reboot ]; then
   echo "$now" >"$STATE/last-reboot"

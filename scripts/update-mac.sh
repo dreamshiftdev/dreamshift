@@ -47,6 +47,7 @@ progress() {  # progress <phase> [percent] [message]
   local msg="${3:-}"
   msg="${msg//\\/}"
   msg="${msg//\"/}"
+  # Its own temp file and rename, not lib.sh's write_whole: this runs alone on a Mac, without scripts/server.
   printf '{"phase":"%s","percent":%s,"message":"%s","at":%s}\n' "$1" "${2:-null}" "$msg" "$(date +%s)" >"$TASKDESK_PROGRESS_FILE.tmp" 2>/dev/null \
     && mv -f "$TASKDESK_PROGRESS_FILE.tmp" "$TASKDESK_PROGRESS_FILE" 2>/dev/null || true
 }

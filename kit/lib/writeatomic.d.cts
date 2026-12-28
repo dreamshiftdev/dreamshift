@@ -13,3 +13,8 @@ export function writeFileAtomicAsync(file: string, data: string | NodeJS.ArrayBu
 export interface RenameOptions { platform?: string; rename?: (from: string, to: string) => void }
 export function renameOver(from: string, to: string, opts?: RenameOptions): void;
 export function renameOverAsync(from: string, to: string, opts?: { platform?: string; rename?: (from: string, to: string) => Promise<void> }): Promise<void>;
+/** The writer's pid when `name` is a temp name of writeFileAtomic (`.<name>.<pid>.<12 hex>.tmp`), else null. */
+export function tmpPid(name: string): number | null;
+export interface SweepOptions { now?: number; ageMs?: number; depth?: number; entries?: number; alive?: (pid: number) => boolean }
+/** Removes temp files a killed write left in `dir`: own plain files older than an hour whose writer no longer runs. Returns the removed paths. */
+export function sweepTmp(dir: string, opts?: SweepOptions): string[];

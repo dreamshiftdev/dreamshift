@@ -30,6 +30,8 @@ import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
 import { systemdFd } from '../kit/lib/loopowner.mjs';
+import { storeDir } from '../kit/lib/memstore.mjs';
+import { sweepTmp } from '../kit/lib/writeatomic.cjs';
 import { serverMcp, startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import { assetEncodings } from './assetencoding.ts';
@@ -857,8 +859,31 @@ server.once('error', (e: NodeJS.ErrnoException) => {
 // A server's systemd socket (deploy/taskdesk.socket) holds the port while the service restarts, so no other Linux user
 // can take it and collect the keys the kits send (kit/lib/loopowner.mjs); without one (a computer, a test instance) as before.
 const sdFd = systemdFd();
+/**
+ * Temp files that writes killed before their rename left (sweepTmp in kit/lib/writeatomic.cjs): in the data folder,
+ * and on a computer in the memory store when it lies outside it (on a shared server each store is a person's, not the
+ * service's to touch).
+ */
+function sweepWriteLeftovers(): void {
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return null;
+    }
+  };
+  const data = real(DATA_DIR);
+  const store = isServer() ? null : real(storeDir());
+  for (const dir of [data, store && data && (store + path.sep).startsWith(data + path.sep) ? null : store]) {
+    if (!dir) continue;
+    const n = sweepTmp(dir).length;
+    if (n) console.log(`Removed ${n} temp file(s) that stopped writes left in ${dir}.`);
+  }
+}
+
 const onListening = () => {
   console.log(`Dreamshift on http://127.0.0.1:${PORT}${sdFd === null ? '' : ' (systemd socket)'}`);
+  setImmediate(sweepWriteLeftovers);
   // What 1Password's op left behind in an earlier run of the service (op daemon, dbus-daemon; issue #249).
   if (isServer() && !DEMO) {
     const n = endOpStrays();
