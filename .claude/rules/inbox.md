@@ -7,6 +7,11 @@ paths:
   - "server/inboxsync.ts"
   - "kit/lib/inboxsync.mjs"
   - "kit/lib/mailtext.mjs"
+  - "web/mailtext.cases.json"
+  - "ios/Dreamshift/MailText.swift"
+  - "ios/Dreamshift/InboxView.swift"
+  - "android/app/src/main/java/dev/taskdesk/mobile/MailText.kt"
+  - "android/app/src/main/java/dev/taskdesk/mobile/ui/InboxScreen.kt"
   - "server/inbox.ts"
   - "server/inboxsend.ts"
   - "server/inboxsend.test.ts"
@@ -41,6 +46,8 @@ Slack's text search does not know Dreamshift's Inbox or Archive state. After the
 Gmail gives each mail part's own bytes: a text part reads in the charset its Content-Type names (`partText` in `kit/lib/inboxsync.mjs`), UTF-8 when it names none or one the runtime does not know. `mailParts` picks the body (attached messages are never the body) and the thread view resolves inline images by Content-ID; cases in `kit/test/inboxsync.test.mjs`.
 
 Mail text comes from anyone who can write to the person, and on a computer with one person the sync reads it inside the service: `htmlToText` in `kit/lib/inboxsync.mjs` takes time in step with the mail's size (no regex that searches the rest of the mail again for each opener that is never closed) and reads at most the first 2 MB of a mail's HTML (`MAX_HTML_READ`). Tests `bodyOf` in `kit/test/inboxsync.test.mjs`. A link keeps its target after its text, "label (url)" as `slackText` writes web links, a mail link only its address; only http, https and mailto targets, nothing when the text already shows the address or the link has no text (an image). It is the one HTML-to-text path, so forwards (`forwardBlock`), the stored text and what agents read all get it (#7962).
+
+Mail text reads the same on every app: the web shows a message, a summary and a row's line through `readable` / `previewText` (`web/inbox-rules.ts`, the rules of `kit/lib/mailtext.mjs`), the phone apps through their port, `MailText.readable` / `MailText.preview` (`ios/Dreamshift/MailText.swift`, `android/.../mobile/MailText.kt`), never the raw text: the sync stores new mail decoded, but mail stored before and other sources' posts still hold character references and filler. The table of HTML names is the one `ENTITIES` in `kit/lib/mailtext.mjs`; `node scripts/gen-contracts.ts` writes it into the phones (`Gen/MailEntities.swift`, `gen/MailEntities.kt`; `shared/contracts/contracts.test.ts` fails when they are stale), so a name is added there only. The three run the cases of `web/mailtext.cases.json` (`web/inbox-rules.test.ts`, `MailTextTests`, `MailTextTest`): change them together. The ports scan by hand on UTF-16 units, as the web does, with the web's idea of whitespace (no regex: Android's ICU classes are wider).
 
 A conversation's subject and the names of its people are one line (`line` in `server/inbox.ts`): a mail header's encoded word can decode to a line break, and the agents read both inside Dreamshift's own text (the manager's round, a conversation's instructions), where another line would look like Dreamshift's. Test in `server/inbox.test.ts`.
 
