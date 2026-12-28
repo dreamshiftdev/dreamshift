@@ -10,13 +10,14 @@ import { until } from './testuntil.ts';
 
 // The adapter test at the end sends a mail through email.ts, which reads the mailbox's password from the vaults and,
 // on a computer, from the kit's own store (the Keychain on a Mac). So this file gets its own data folder, home and kit
-// folder and the kit's file store, before anything of Dreamshift is imported: never the person's real ones.
+// folder, the kit's file store and its own secrets folder (server mode keeps them in /srv), before anything of Dreamshift is imported: never the person's real ones.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-email-'));
 fs.mkdirSync(path.join(dir, 'home'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = path.join(dir, 'home');
 process.env.TASKDESK_KIT_HOME = path.join(dir, 'kit');
 process.env.TASKDESK_KIT_SECRETS = 'file';
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 
 const { commandOf, freshMail, internalAddress, isAutomatic, resultClauses, senderVerified, serversFor, slimSource, splitMail, textPartOf, toEmail, withRest, isAddress } = await import('./email.ts');
 
