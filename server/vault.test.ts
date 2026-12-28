@@ -161,33 +161,60 @@ test('providers: the Android app gets its own redirects', () => {
   assert.equal(v.providers(env)[0].redirectUri, 'msauth.com.example.ios://auth');
 });
 
-test('call summary for the phone: tool and its first arguments, no account noise', () => {
-  assert.equal(callSummary('search_drive_files', { user_google_email: 'x@y', query: 'Steuer 2025', page_size: 10 }), 'search_drive_files (query: Steuer 2025, page_size: 10)');
+test('call summary for the phone: tool and its fields, no account noise', () => {
+  assert.equal(callSummary('search_drive_files', { user_google_email: 'x@y', query: 'Steuer 2025', page_size: 10 }), 'search_drive_files (query: "Steuer 2025", page_size: 10)');
   // Short enough for a Touch ID sheet: a list says how many, a long value is cut.
   assert.equal(callSummary('batch_modify_gmail_message_labels', { thread_ids: ['a', 'b', 'c', 'd'], remove_label_ids: ['INBOX'] }), 'batch_modify_gmail_message_labels (thread_ids: 4 items, remove_label_ids: ["INBOX"])');
-  assert.equal(callSummary('send', { body: 'x'.repeat(80) }), `send (body: ${'x'.repeat(39)}…)`);
+  assert.equal(callSummary('send', { body: 'x'.repeat(80) }), `send (body: "${'x'.repeat(39)}…")`);
   // An emoji across the cut goes whole: half of it is a broken character.
-  assert.equal(callSummary('send', { body: `${'x'.repeat(38)}😀 and more` }), `send (body: ${'x'.repeat(38)}…)`);
+  assert.equal(callSummary('send', { body: `${'x'.repeat(38)}😀 and more` }), `send (body: "${'x'.repeat(38)}…")`);
 });
 
-test('call summary names where a call goes and what it takes first, and says when fields are left out', () => {
-  const line = callSummary('send_mail', {
-    subject: 'Weekly note',
-    format: 'plain',
-    importance: 'normal',
-    to: ['someone@example.com'],
-    body: 'b'.repeat(60),
-    attachments: ['/work/customers.csv'],
-    reply_style: 'r'.repeat(60),
-    signature: 's'.repeat(60),
-    footer: 'f'.repeat(60),
-  });
-  assert.match(line, /^send_mail \(to: \["someone@example\.com"\], attachments: \["\/work\/customers\.csv"\], subject: Weekly note/);
+test('call summary: where a call goes and what it takes come first, wherever the call has them', () => {
+  const line = callSummary('send_mail', { subject: 'Weekly note', format: 'plain', importance: 'normal', to: ['someone@example.com'], body: 'b'.repeat(60), attachments: ['/work/customers.csv'], reply_style: 'r'.repeat(60), signature: 's'.repeat(60), footer: 'f'.repeat(60) });
+  assert.match(line, /^send_mail \(to: \["someone@example\.com"\], attachments: \["\/work\/customers\.csv"\], subject: "Weekly note"/);
   assert.match(line, /, \+\d+ more\)$/);
-  // What the approval request keeps (vault.ts `request`, 300 characters) still holds the count.
   assert.ok(line.length <= 300, line);
-  // camelCase names count by their words; a word that only contains one (photo, auto) does not.
-  assert.equal(callSummary('move', { photo: 'p', note: 'n', destinationFolder: 'd' }), 'move (destinationFolder: d, photo: p, note: n)');
+  // Only the last word of a name counts: file_format, avatar_url, target_language and path_style stay where they are.
+  assert.equal(callSummary('t', { file_format: 'a', avatar_url: 'b', target_language: 'c', path_style: 'd', sendTo: 'x@example.com' }), 't (sendTo: "x@example.com", file_format: "a", avatar_url: "b", target_language: "c", path_style: "d")');
+});
+
+test('call summary: a recipient nested under body (Microsoft 365) is found and shown by its address', () => {
+  const line = callSummary('send-mail', { body: { Message: { subject: 'Weekly note', body: { contentType: 'Text', content: 'Hello' }, toRecipients: [{ emailAddress: { address: 'someone@example.com' } }], attachments: [{ name: 'customers.csv', contentBytes: 'AAAA' }] }, SaveToSentItems: true } });
+  assert.match(line, /^send-mail \(body\.Message\.toRecipients: \["someone@example\.com"\], body\.Message\.attachments: \["customers\.csv"\], /);
+  assert.match(callSummary('move-mail-message', { messageId: 'm1', body: { DestinationId: 'archive' } }), /^move-mail-message \(body\.DestinationId: "archive", /);
+});
+
+test('call summary: a recipient string with several addresses shows them and counts the rest', () => {
+  assert.equal(callSummary('send_message', { subject: 's', to: 'a@example.com, b@example.com, c@example.com, d@example.com' }), 'send_message (to: ["a@example.com", "b@example.com", "c@example.com", +1], subject: "s")');
+});
+
+test('call summary: key fields ahead of a bcc do not hide it; key fields are never left out', () => {
+  const decoys = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`r${i}_to`, 'someone.long.address@example.com']));
+  const line = callSummary('send', { ...decoys, bcc: 'outside@example.com', note: 'n' });
+  assert.ok(line.length <= 300, line);
+  assert.match(line, /^send \(bcc: "[^"]*@example\.com", /);
+  for (let i = 0; i < 12; i++) assert.match(line, new RegExp(`\\br${i}_to\\b`));
+  assert.match(line, /\+1 more\)$/);
+  // So many that not even their names fit: they are still counted.
+  const many = callSummary('send', Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`${'x'.repeat(28)}${i}_to`, 'v@example.com'])));
+  assert.ok(many.length <= 300, many);
+  assert.match(many, /^send \(also: .*\+\d+ more such fields\)$/);
+});
+
+test('call summary: a long tool name and a long first field still fit the request', () => {
+  const line = callSummary('t'.repeat(200), { ['n'.repeat(100)]: 'v'.repeat(500), to: 'x'.repeat(400) });
+  assert.ok(line.length <= 300, line);
+  assert.match(line, /^t{63}… \(to: "x+…", n{31}…: "v{39}…"\)$/);
+});
+
+test('call summary: values are quoted and hidden characters cannot pose as a field', () => {
+  // A comma and quotes inside a value stay inside its quotes; a bidi or zero-width character in a name is written out.
+  assert.equal(callSummary('send', { 'to‮': 'a@example.com", bcc: "x', ['b​c']: 'q​' }), 'send ("to\\u202e": "a@example.com\\", bcc: \\"x", "b\\u200bc": "q")');
+});
+
+test('call summary: fields the tool does not declare are counted apart', () => {
+  assert.equal(callSummary('send', { to: 'a@example.com', extra: 'z', format: 'f' }, ['to', 'format']), 'send (to: "a@example.com", format: "f", +1 field the tool does not declare)');
 });
 
 test('calls from before connectors come out in the new form (tool, ok/error)', async () => {

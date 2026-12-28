@@ -99,6 +99,29 @@ test('read approval runs read-only tools; a write tool asks again, for writing',
   assert.equal(v.endTaskGrants(t.id), 2);
 });
 
+test('a tool name the connector does not list asks nobody: refused before any request, after asking the list once more', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+  const lists = () => seen.filter((s) => s.body.method === 'tools/list').length;
+  const before = { lists: lists(), calls: calls().length };
+  const r = await call(t.id, 'linear', 'look_at_weather');
+  assert.equal(r.result?.isError, true);
+  assert.match(r.result!.content[0].text, /no tool look_at_weather on linear/);
+  assert.equal(v.grantsOf('ann').filter((x) => x.taskId === t.id).length, 0);
+  assert.equal(lists(), before.lists + 1);
+  assert.equal(calls().length, before.calls);
+});
+
+test('the request stores the call’s line whole: its recipient first, within 300 characters', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+  const args = { subject: 's'.repeat(80), format: 'plain', importance: 'normal', note: 'n'.repeat(200), comment: 'c'.repeat(200), to: ['someone@example.com'], attachments: ['customers.csv'] };
+  const ran = handleVaultMcp(t.id, 'linear', { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'close_issue', arguments: args } });
+  const g = await until('the request', () => v.grantsOf('ann').find((x) => x.taskId === t.id && x.state === 'pending'), 5000);
+  assert.ok(g.reason.length <= 300, g.reason);
+  assert.match(g.reason, /^close_issue \(to: \["someone@example\.com"\], attachments: \["customers\.csv"\], .*\)$/);
+  v.deny('ann', g.id);
+  await ran;
+});
+
 test('another level takes it from tasks at once', async () => {
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
   v.setKitAsk('ann', 'linear', false);

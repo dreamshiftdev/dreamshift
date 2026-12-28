@@ -21,7 +21,7 @@ import './connseal.ts';
 import { type Account, type Cred, type Grant, type Mode, accessOf, getGrant, accountLabel, accountOfConnector, allAccountsOf, activeGrant, endForTask, logCall, onGrantChange, pendingGrant, request, revokeGrant, takeRestarted, waitFor } from './vault.ts';
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
-type Tool = { name: string; annotations?: { readOnlyHint?: boolean } };
+type Tool = { name: string; annotations?: { readOnlyHint?: boolean }; inputSchema?: { properties?: Record<string, unknown> } };
 
 /** Below the MCP client's own call timeout (about 60 s): past it the agent gets the waiting message, not a timeout. */
 const WAIT_MS = 45_000;
@@ -226,30 +226,110 @@ export function toolMode(account: Pick<Account, 'provider'>, tool: string, readO
   return account.provider === 'google' && GOOGLE_WRITE_SCOPED.test(tool) ? 'write' : 'read';
 }
 
-/** Fields that say where a call sends something, which files go with it, or what it destroys: they come first in the
- *  line, wherever the call has them. Matched on the words of the field's name (snake_case, camelCase, kebab-case). */
-const KEY_WORD = /^(to|cc|bcc|recipients?|emails?|address(es)?|destinations?|targets?|urls?|uri|paths?|folders?|channels?|attachments?|files?|delete|force|recursive|permanent(ly)?|overwrite|purge)$/;
-const isKeyField = (k: string) => k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[_\-\s.]+/).some((w) => KEY_WORD.test(w));
-/** The fields' part of the line at most: the request's reason (vault.ts `request`, 300) keeps it whole, "+N more" too. */
-const SUMMARY_BUDGET = 220;
-
-/** A short, readable line of a tool call for the person's phone: its name and its fields, those that say where it
- *  goes, which files it takes or what it deletes first. A field that does not fit is left out whole and counted
- *  ("+2 more"), so the line never hides that the call has more. */
-export function callSummary(tool: string, args: unknown): string {
-  const all = Object.entries((args && typeof args === 'object' ? args : {}) as Record<string, unknown>).filter(([k]) => !/^user_google_email$|^account$/.test(k));
-  const fields = [...all.filter(([k]) => isKeyField(k)), ...all.filter(([k]) => !isKeyField(k))]
-    // Short enough for a Touch ID sheet or a notification: a list says how many, a long value is cut.
-    .map(([k, v]) => `${k}: ${Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? clipDots(v, 40) : clipDots(JSON.stringify(v) ?? '', 40)}`);
-  const parts: string[] = [];
-  let used = 0;
-  for (const f of fields) {
-    if (parts.length && used + f.length + 2 > SUMMARY_BUDGET) break;
-    parts.push(f);
-    used += f.length + 2;
+/** Fields that say where a call goes (tier 0), which files it takes (1) or what it destroys (2): they are never left
+ *  out of the line and come first, wherever the call has them. Matched on the end of the field's name in snake_case
+ *  (camelCase and kebab-case are turned into it first), so only its last word counts: `file_format` or `path_style`
+ *  is not one, `sendTo` and `toAddress` are. */
+const KEY_TIERS = [
+  /(^|_)(to|cc|bcc|recipients?|recipient_list|address(es)?|emails?|phones?|phone_numbers?|chat_ids?|share_with|reply_all|forward\w*|dest|destinations?|targets?|channels?|folders?|paths?|owner|repo|repository|(destination|dest|target|folder|parent|channel|chat|recipient)_ids?|(webhook|endpoint|callback)(_url|_uri)?)$/,
+  /(^|_)(attachments?|files?|file_ids?|filenames?|file_names?)$/,
+  /(^|_)(delete|force|recursive|permanent(ly)?|overwrite|purge|skip_trash)$/,
+];
+const snake = (k: string) => k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[\s.-]+/g, '_').toLowerCase();
+/** The key tier of a field (its last path segment), or -1. */
+const tierOf = (name: string) => KEY_TIERS.findIndex((re) => re.test(snake(name.split('.').at(-1) ?? '')));
+/** The whole line at most: what the request keeps (vault.ts `request`) holds all of it. */
+const LINE_MAX = 300;
+/** Control, bidi and zero-width characters: they could hide or reorder what the person reads. */
+const plain = (s: string) => s.replace(/[\p{Cc}\p{Cf}]/gu, '');
+/** A field's name, cut; in quotes when it holds anything but letters, digits, `_`, `.` and `-`, with a control, bidi or
+ *  zero-width character written out (`\u202e`): a name that only looks like `to` does not read as `to`. */
+const showName = (k: string) => {
+  if (/^[A-Za-z0-9_.-]+$/.test(k)) return clipDots(k, 32);
+  return JSON.stringify(clipDots(k.replace(/[\p{Cc}\p{Cf}]/gu, (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, '0')}`), 32)).replace(/\\\\u/g, '\\u');
+};
+/** A string value, cut and in quotes: a comma inside it cannot pass for the line's own separator. */
+const showString = (s: string, max: number) => JSON.stringify(clipDots(plain(s), max));
+/** An address cut at its name, not its domain, when the domain fits: `someone.lo…@example.com`. */
+function showAddress(s: string, max: number): string {
+  const t = plain(s);
+  const at = t.lastIndexOf('@');
+  const domain = at > 0 ? t.slice(at) : '';
+  if (t.length <= max || !domain || domain.length > max - 4) return showString(t, max);
+  return JSON.stringify(`${clipDots(t.slice(0, at), max - domain.length)}${domain}`);
+}
+/** What an item of a key field's list names: the address, e-mail, path or name of an object, else its JSON. */
+function itemText(x: unknown): string {
+  if (typeof x === 'string') return x;
+  if (x && typeof x === 'object') {
+    const o = x as Record<string, unknown>;
+    const ea = o.emailAddress as Record<string, unknown> | undefined;
+    const pick = [ea?.address, o.address, o.email, o.path, o.name, o.filename].find((v) => typeof v === 'string');
+    if (typeof pick === 'string') return pick;
   }
-  const more = fields.length - parts.length;
-  return `${tool}${parts.length ? ` (${parts.join(', ')}${more ? `, +${more} more` : ''})` : ''}`;
+  return JSON.stringify(x) ?? '';
+}
+/** A key field's value with each value at most `max` long: its values, not a count ("+2" for those that do not fit). A
+ *  recipient string with commas counts as its addresses. */
+function showKey(v: unknown, max: number, tier: number): string {
+  const list = Array.isArray(v) ? v : tier === 0 && typeof v === 'string' && v.includes(',') ? v.split(',').map((s) => s.trim()).filter(Boolean) : null;
+  const one = (x: string) => (tier === 0 ? showAddress(x, max) : showString(x, max));
+  if (!list) return typeof v === 'string' ? one(v) : clipDots(plain(JSON.stringify(v) ?? ''), max);
+  const shown = list.slice(0, 3).map((x) => one(itemText(x)));
+  return `[${shown.join(', ')}${list.length > 3 ? `, +${list.length - 3}` : ''}]`;
+}
+const showOther = (v: unknown) => (Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? showString(v, 40) : clipDots(plain(JSON.stringify(v) ?? ''), 40));
+
+type Field = { name: string; value: unknown; tier: number };
+/** A call's fields as leaves: objects are walked up to three levels deep (`body.Message.toRecipients`), so a field
+ *  that matters is found where a connector nests it. */
+function leaves(args: Record<string, unknown>, prefix = '', depth = 0): Field[] {
+  return Object.entries(args).flatMap(([k, v]) => {
+    const name = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && !Array.isArray(v) && depth < 2 && Object.keys(v).length) return leaves(v as Record<string, unknown>, name, depth + 1);
+    return [{ name, value: v, tier: tierOf(k) }];
+  });
+}
+
+/** A short, readable line of a tool call for the person's phone: its name and its fields. Fields that say where it
+ *  goes, which files it takes or what it deletes come first and are never left out: when they do not fit, their
+ *  values get shorter, then only their names show ("also: bcc, path"). Other fields that do not fit are counted
+ *  ("+2 more"); fields the tool's list does not declare (`declared`, its inputSchema) are counted apart. The line
+ *  stays within what the request keeps. */
+export function callSummary(tool: string, args: unknown, declared?: string[]): string {
+  const top = Object.entries((args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Record<string, unknown>).filter(([k]) => !/^user_google_email$|^account$/.test(k));
+  const known = declared?.length ? new Set(declared) : null;
+  const undeclared = known ? top.filter(([k]) => !known.has(k)).length : 0;
+  const all = leaves(Object.fromEntries(known ? top.filter(([k]) => known.has(k)) : top));
+  // By tier, then names of fewer words first: a plain `bcc` before any number of `r1_to`, `r2_to` put ahead of it.
+  const words = (f: Field) => snake(f.name.split('.').at(-1) ?? '').split('_').length;
+  const keys = all.filter((f) => f.tier >= 0).sort((a, b) => a.tier - b.tier || words(a) - words(b));
+  const others = all.filter((f) => f.tier < 0);
+  const head = clipDots(plain(tool), 64);
+  const extra = (more: number) => [...(more ? [`+${more} more`] : []), ...(undeclared ? [`+${undeclared} field${undeclared === 1 ? '' : 's'} the tool does not declare`] : [])];
+  const line = (parts: string[]) => (parts.length ? `${head} (${parts.join(', ')})` : head);
+  const fits = (parts: string[]) => line(parts).length <= LINE_MAX;
+  for (const max of [40, 28, 16]) {
+    const shown = keys.map((f) => `${showName(f.name)}: ${showKey(f.value, max, f.tier)}`);
+    if (!fits([...shown, ...extra(others.length)])) continue;
+    let n = 0;
+    while (n < others.length && fits([...shown, ...others.slice(0, n + 1).map((f) => `${showName(f.name)}: ${showOther(f.value)}`), ...extra(others.length - n - 1)])) n++;
+    return line([...shown, ...others.slice(0, n).map((f) => `${showName(f.name)}: ${showOther(f.value)}`), ...extra(others.length - n)]);
+  }
+  // Too many to show with values: the first ones with short values, the rest by name, the others only counted.
+  const rest = extra(others.length);
+  let withValue = keys.length;
+  const names = (n: number) => keys.slice(n).map((f) => showName(f.name));
+  const build = (n: number, nameCount: number) => {
+    const left = keys.length - n - nameCount;
+    const also = names(n).slice(0, nameCount);
+    return [...keys.slice(0, n).map((f) => `${showName(f.name)}: ${showKey(f.value, 16, f.tier)}`), ...(also.length || left ? [`also: ${[...also, ...(left ? [`+${left} more such fields`] : [])].join(', ')}`] : []), ...rest];
+  };
+  while (withValue > 0 && !fits(build(withValue, keys.length - withValue))) withValue--;
+  if (fits(build(withValue, keys.length - withValue))) return line(build(withValue, keys.length - withValue));
+  let nameCount = keys.length;
+  while (nameCount > 0 && !fits(build(0, nameCount))) nameCount--;
+  return line(build(0, nameCount));
 }
 
 /** One JSON-RPC message of a task's session to one of its person's protected connectors. */
@@ -271,20 +351,28 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
       return r;
     }
     const tool = String(msg.params?.name ?? '');
-    let list = toolLists.get(listKey);
-    if (!list) {
+    const fetchList = async () => {
       const r = await toGateway(personId, connector, { jsonrpc: '2.0', id: 'list', method: 'tools/list' });
-      list = (r.result as { tools?: Tool[] } | undefined)?.tools ?? [];
-      toolLists.set(listKey, list);
-    }
-    const mode = toolMode(account, tool, list.find((t) => t.name === tool)?.annotations?.readOnlyHint === true);
+      const l = (r.result as { tools?: Tool[] } | undefined)?.tools ?? [];
+      toolLists.set(listKey, l);
+      return l;
+    };
+    const cached = toolLists.get(listKey);
+    // A name the connector does not list (a cached list is asked anew once: it may have changed) asks nobody: an
+    // approval asked for a made-up name would cover the connector's real tools for its minutes.
+    let def = (cached ?? (await fetchList())).find((t) => t.name === tool);
+    if (!def && cached) def = (await fetchList()).find((t) => t.name === tool);
+    if (!def) return toolError(msg.id, `There is no tool ${clipDots(tool, 64)} on ${connector}. Call one of its tools (tools/list).`);
+    const declared = Object.keys(def.inputSchema?.properties ?? {});
+    const summary = callSummary(tool, msg.params?.arguments, declared);
+    const mode = toolMode(account, tool, def.annotations?.readOnlyHint === true);
     if (mode === 'write' && !account.write) {
       return toolError(msg.id, `${tool} changes data in ${accountLabel(account)}, which may only be read (writing was not allowed when it was added on the phone). Use read-only tools, or ask the person to add the account again on the phone with writing on.`);
     }
     let g: Grant | undefined = activeGrant(taskId, account.id, mode, personId);
     if (!g) {
       // Ask (unless this task asked already: parallel calls share that one request), then wait for the answer.
-      const open = pendingGrant(taskId, account.id, mode, personId) ?? request({ person: personId, taskId, taskTitle: requestTitle(task, personId), account, mode, reason: callSummary(tool, msg.params?.arguments), minutes: 30 });
+      const open = pendingGrant(taskId, account.id, mode, personId) ?? request({ person: personId, taskId, taskTitle: requestTitle(task, personId), account, mode, reason: summary, minutes: 30 });
       const after = await waitFor(open.id, WAIT_MS);
       if (after?.state === 'denied') return toolError(msg.id, `The person denied access to ${connector}. Accept it; do not try another way to reach ${account.kind === 'connector' ? 'it' : account.email}.`);
       if (after?.state === 'ended' && after.endedBy === 'error') return toolError(msg.id, `The person approved, but the phone could not make the access to ${connector}: ${after.error ?? 'unknown error'} This is not a denial: call the tool again to ask again.`);
@@ -297,7 +385,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
     const result = r.result as { isError?: boolean; content?: { text?: string }[] } | undefined;
     const err = r.error as { message?: string } | undefined;
     const text = err?.message ?? (result?.isError ? (result.content?.[0]?.text ?? '') : '');
-    logCall(g.id, { tool: callSummary(tool, msg.params?.arguments), status: err || result?.isError ? 'error' : 'ok', ...(text ? { detail: text } : {}) });
+    logCall(g.id, { tool: summary, status: err || result?.isError ? 'error' : 'ok', ...(text ? { detail: text } : {}) });
     // The provider refused the access (revoked, ran out): this approval is over.
     // A kit connector's 401 is about the kit's own key or sign-in, not the approval: that stays.
     if (account.kind !== 'connector' && /\b401\b|invalid_grant|unauthenticated|invalid credentials|token (has )?expired/i.test(text)) revokeGrant(g.id);
