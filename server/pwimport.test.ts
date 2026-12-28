@@ -548,6 +548,19 @@ test('Bitwarden JSON, KeePass XML, Proton Pass JSON, NordPass CSV, Enpass JSON: 
   assert.deepEqual(notes(read('enpass.json', buf(JSON.stringify(enpass)), 'enpass-json')), ['n\nSecurity answer: SECURITY_ANSWER', 'PIN: 9874']);
 });
 
+test('a login with a username and an email keeps both: the other names go into the notes', () => {
+  const got = (r: ReturnType<typeof read>) => r.items.map((i) => [i.username, i.notes]);
+  const both = [['alice', 'Email: alice@example.com']];
+  const proton = { encrypted: false, vaults: { v: { name: 'P', items: [{ state: 1, data: { type: 'login', metadata: { name: 'Site', note: '' }, extraFields: [], content: { itemUsername: 'alice', itemEmail: 'alice@example.com', password: 'p', urls: [] } } }] } } };
+  assert.deepEqual(got(read('data.json', buf(JSON.stringify(proton)), 'protonpass-json')), both);
+  assert.deepEqual(got(read('Proton Pass_export.csv', lines('type,name,url,email,username,password,note,totp,createTime,modifyTime,vault', 'login,Site,,alice@example.com,alice,p,,,1,1,P'), 'protonpass-csv')), both);
+  assert.deepEqual(got(read('nordpass.csv', lines('name,url,additional_urls,username,password,note,email,type', 'Site,,,alice,p,,alice@example.com,password'), 'nordpass-csv')), both);
+  assert.deepEqual(got(read('export.csv', lines('Website,Email,Username,Password', 'example.com,alice@example.com,alice,p'), 'generic-csv')), both);
+  // Without a first username the second one is the username, and is not repeated in the notes.
+  assert.deepEqual(got(read('credentials.csv', lines('username,username2,username3,title,password,note,url,category,otpSecret', 'alice,alice@example.com,c-4711,Bank,p,,,,', ',alice@example.com,c-4711,Bank,p,,,,'), 'dashlane-csv')),
+    [['alice', 'Username 2: alice@example.com\nUsername 3: c-4711'], ['alice@example.com', 'Username 3: c-4711']]);
+});
+
 test('what an import cannot bring along is a warning: passkeys, attached files, documents, other Dashlane files, cut notes', () => {
   const warn = (r: ReturnType<typeof read>) => r.warnings.join('\n');
   const login = (more: object) => ({ id: 'b', type: 1, name: 'Shop', login: { username: 'u', password: 'p', ...more } });

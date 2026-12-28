@@ -476,7 +476,7 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         break;
       }
       case 'dashlane-csv':
-        out.add({ title: r.title, urls: [r.url], username: r.username || r.username2 || r.username3, password: r.password, totp: r.otpsecret || r.otpurl, notes: r.note, folder: r.category });
+        out.add({ title: r.title, urls: [r.url], username: r.username || r.username2 || r.username3, password: r.password, totp: r.otpsecret || r.otpurl, notes: r.note, folder: r.category, extra: [{ name: 'Username 2', value: r.username2 ?? '' }, { name: 'Username 3', value: r.username3 ?? '' }] });
         break;
       case 'keepassxc-csv': {
         const path = (r.group ?? '').split('/').map((s) => s.trim()).filter(Boolean);
@@ -488,7 +488,7 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
         const type = (r.type ?? '').trim().toLowerCase();
         if (type === 'alias' || type === 'identity') { out.skip(`Proton Pass ${type} items are not imported`); break; }
         if (type === 'creditcard') { out.skip('Proton Pass CSV exports leave card details out, use the JSON export for cards'); break; }
-        out.add({ kind: type === 'note' ? 'note' : 'login', title: r.name, urls: splitUrls(r.url), username: r.username || r.email, password: r.password, totp: r.totp, notes: r.note, folder: r.vault });
+        out.add({ kind: type === 'note' ? 'note' : 'login', title: r.name, urls: splitUrls(r.url), username: r.username || r.email, password: r.password, totp: r.totp, notes: r.note, folder: r.vault, extra: [{ name: 'Email', value: r.email ?? '' }] });
         break;
       }
       case 'nordpass-csv': {
@@ -499,7 +499,7 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
           out.add({ kind: 'card', title: r.name, urls: [], notes: r.note, folder: r.folder, card: { name: r.cardholdername, number: r.cardnumber, cvc: r.cvc, expiry: r.expirydate, zip: r.zipcode }, extra: nordpassFields(r.custom_fields) });
           break;
         }
-        out.add({ kind: type === 'note' ? 'note' : 'login', title: r.name, urls: [r.url, ...nordpassUrls(r.additional_urls)], username: r.username || r.email, password: r.password, notes: r.note, folder: r.folder, extra: nordpassFields(r.custom_fields) });
+        out.add({ kind: type === 'note' ? 'note' : 'login', title: r.name, urls: [r.url, ...nordpassUrls(r.additional_urls)], username: r.username || r.email, password: r.password, notes: r.note, folder: r.folder, extra: [{ name: 'Email', value: r.email ?? '' }, ...(nordpassFields(r.custom_fields) ?? [])] });
         break;
       }
       case 'keeper-csv': {
@@ -630,7 +630,7 @@ function parseProtonJson(json: unknown, out: Out) {
       const base = { title: str(meta.name), notes: str(meta.note), folder: str(vault.name), sourceId: str(it.itemId), extra: more };
       if (type === 'login') {
         if (arr(content.passkeys).length) out.lack(NO_PASSKEY);
-        out.add({ ...base, urls: arr(content.urls).map(str), username: str(content.itemUsername) || str(content.username) || str(content.itemEmail), password: str(content.password), totp });
+        out.add({ ...base, urls: arr(content.urls).map(str), username: str(content.itemUsername) || str(content.username) || str(content.itemEmail), password: str(content.password), totp, extra: [{ name: 'Email', value: str(content.itemEmail) }, ...more] });
       } else if (type === 'note') out.add({ ...base, kind: 'note', urls: [] });
       else if (type === 'creditCard') {
         out.add({ ...base, kind: 'card', urls: [], card: { name: str(content.cardholderName), number: str(content.number), cvc: str(content.verificationNumber), expiry: str(content.expirationDate) }, extra: [...more, { name: 'PIN', value: str(content.pin) }] });
