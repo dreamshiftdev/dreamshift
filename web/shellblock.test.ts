@@ -68,9 +68,11 @@ test("commandOf takes a prompted command's next lines while the shell still wait
     ["$ cat <<EOF\n$ x\nEOF\nout", "cat <<EOF\n$ x\nEOF"],
     // Compound commands, with the shell's "> " prompt or without, up to their closing word.
     ["$ for f in *; do\n>   echo $f\n> done\na.txt", "for f in *; do\n  echo $f\ndone"],
+    ["$ for f in *; do\n>   echo $f\ndone\na.txt", "for f in *; do\n  echo $f\ndone"],
     ["$ while read l; do\n  if [ -n \"$l\" ]; then\n    echo done\n  fi\ndone < f.txt\nout", 'while read l; do\n  if [ -n "$l" ]; then\n    echo done\n  fi\ndone < f.txt'],
     ["$ if true\nthen\n  echo yes\nfi\nyes", "if true\nthen\n  echo yes\nfi"],
     ["$ case $1 in\n  a) echo a;;\n  b|c) echo bc;;\nesac\nout", "case $1 in\n  a) echo a;;\n  b|c) echo bc;;\nesac"],
+    ["$ case $1 in\n  a) case $2 in\n    x) echo x;;\n  esac;;\nesac\nout", "case $1 in\n  a) case $2 in\n    x) echo x;;\n  esac;;\nesac"],
     ["$ greet() {\n  echo hi\n}\n$ greet\nhi", "greet() {\n  echo hi\n}\ngreet"],
     ["$ (\n  cd web && ls\n)\nout", "(\n  cd web && ls\n)"],
     ["$ files=$(for f in *; do\n  echo \"$f # done\"\ndone)\nout", 'files=$(for f in *; do\n  echo "$f # done"\ndone)'],

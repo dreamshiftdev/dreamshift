@@ -11,8 +11,12 @@ const PROMPT = /^\s*\$ /;
 /** The shell's `> ` prompt on a line that goes on the command above (an empty line may have lost its space). Only at
  *  the line's start: an indented `> file` is a redirect. */
 const MORE_PROMPT = /^>(?: |$)/;
-/** A command's lines without the shell's `> ` prompt when each line after the first has it (else it is their own text). */
-const unprompted = ([first, ...more]: string[]) => [first, ...(more.every((l) => MORE_PROMPT.test(l)) ? more.map((l) => l.replace(MORE_PROMPT, "")) : more)];
+/** A command's lines without the shell's `> ` prompt after the first; the lines inside a heredoc or quoted string keep it
+ *  unless each of them has it (it is then their own text, like a Markdown quote). */
+function unprompted(cmd: string[], inside: boolean[]) {
+  const all = cmd.every((l, i) => !inside[i] || MORE_PROMPT.test(l));
+  return cmd.map((l, i) => (i && (all || !inside[i]) ? l.replace(MORE_PROMPT, "") : l));
+}
 
 /** The quote a line's tokens leave open at its end (`"`, `'` or `$'`), or "": its last token is a string without its end. */
 function openQuote(toks: ShellTok[]): string {
@@ -40,7 +44,7 @@ function heredocEnds(toks: ShellTok[]): string[] {
     while (/^\s+$/.test(toks[j]?.t ?? "")) j++;
     const tok = toks[j];
     if (!tok || tok.k === "com" || tok.k === "op" || tok.k === "var") continue;
-    const m = tok.k === "str" ? HEREDOC_QUOTED.exec(tok.t) : HEREDOC_WORD.exec(tok.t.replace(/^-/, ""));
+    const m = tok.k === "str" ? HEREDOC_QUOTED.exec(tok.t) : HEREDOC_WORD.exec(j === i + 2 ? tok.t.replace(/^-/, "") : tok.t);
     if (m) ends.push(m[1] ?? m[2]);
   }
   return ends;
@@ -50,22 +54,25 @@ function heredocEnds(toks: ShellTok[]): string[] {
 const CLOSES = new Map([["for", "done"], ["while", "done"], ["until", "done"], ["select", "done"], ["if", "fi"], ["case", "esac"], ["{", "}"], ["(", ")"]]);
 
 /** Reads a command line by line and says after each line whether it goes on in the next one: "" when it is complete,
- *  "body" inside a heredoc (lines are taken as they are, up to its end word), "line" after an unescaped `\` or a `&&`,
- *  `||` or `|` at the end, inside an open quote (`"`, `'`, `$'`) or inside a compound command (`CLOSES`). Keywords count
- *  only as a command's first word, never in strings or comments; a `)` that closes no `(` (a case pattern) closes nothing. */
+ *  "body" inside a heredoc (lines are taken as they are, up to its end word), "quote" inside an open quote (`"`, `'`,
+ *  `$'`), "line" after an unescaped `\` or a `&&`, `||` or `|` at the end or inside a compound command (`CLOSES`).
+ *  Keywords count only as a command's first word, never in strings or comments; a `)` that closes no `(` is a case
+ *  pattern's: it closes nothing, and a command starts after it. */
 function goesOn() {
   let quote = ""; // the quote the line before left open: the next line's tokens start inside it
   let body: string[] = []; // end words of the heredocs being read
   let pending: string[] = []; // heredocs started on a line that goes on: their body starts after it
   let more = false; // the last line ends in `\`, `&&`, `||` or `|`
   const open: string[] = []; // the closing word of each open compound command, innermost last
-  return (line: string): "" | "body" | "line" => {
+  return (line: string): "" | "body" | "quote" | "line" => {
     if (body.length) line.trim() === body[0] && body.shift();
     else {
       const toks = shellTokens(quote + line);
       quote = openQuote(toks);
-      for (const { t, k } of toks) {
-        const key = k === "cmd" || /^[(){}]$/.test(t) ? t : "";
+      let start = false; // after a case pattern's `)`
+      for (const { t, k } of toks.filter((x) => x.t.trim())) {
+        const key: string = k === "cmd" || start || /^[(){}]$/.test(t) ? t : "";
+        start = key === ")" && open.at(-1) !== ")";
         if (key && key === open.at(-1)) open.pop();
         else if (CLOSES.has(key)) open.push(CLOSES.get(key)!);
       }
@@ -75,7 +82,7 @@ function goesOn() {
       pending.push(...heredocEnds(toks));
       if (!quote && !backslash) [body, pending] = [pending, []];
     }
-    return body.length ? "body" : quote || more || open.length ? "line" : "";
+    return body.length ? "body" : quote ? "quote" : more || open.length ? "line" : "";
   };
 }
 
@@ -88,16 +95,18 @@ export function commandOf(text: string, lang: string): string {
   if (!lines.some((l) => PROMPT.test(l))) return lines.join("\n").trim();
   const kept: string[] = [];
   let cmd: string[] = []; // the command being read: its line without the prompt and the lines after it
-  let [read, open] = [goesOn(), "" as "" | "body" | "line"];
+  let inside: boolean[] = []; // which of them are inside a heredoc or quoted string
+  let [read, open] = [goesOn(), "" as ReturnType<ReturnType<typeof goesOn>>];
   for (const l of [...lines, null]) {
     if (l !== null && (open === "body" || (open && !PROMPT.test(l)))) {
       cmd.push(l);
+      inside.push(open !== "line");
       open = read(l.replace(MORE_PROMPT, ""));
       continue;
     }
-    if (cmd.length) kept.push(open ? cmd[0] : unprompted(cmd).join("\n"));
+    if (cmd.length) kept.push(open ? cmd[0] : unprompted(cmd, inside).join("\n"));
     cmd = l !== null && PROMPT.test(l) ? [l.replace(PROMPT, "")] : [];
-    read = goesOn();
+    [read, inside] = [goesOn(), [false]];
     open = cmd.length ? read(cmd[0]) : "";
   }
   return kept.join("\n").trim();
@@ -120,7 +129,7 @@ export function shellTokens(line: string): ShellTok[] {
     if (ws) out.push({ t: s });
     else if (com) out.push({ t: s, k: "com" });
     else if (str) (out.push({ t: s, k: "str" }), (start = false));
-    else if (op) (out.push({ t: s, k: "op" }), (start = !/^(?:>>?|<|\))$/.test(s)));
+    else if (op) (out.push({ t: s, k: "op" }), (start = /^(?:\|\|?|&&?|;)$/.test(s) || (s === "(" && !/[=(]$/.test(out.at(-2)?.t ?? ""))));
     else if (v) (out.push({ t: s, k: "var" }), (start = false));
     else if (word) {
       if (start && /^(sudo|env|time|exec|nohup)$/.test(word)) out.push({ t: s, k: "sudo" });
