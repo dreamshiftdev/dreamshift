@@ -101,6 +101,9 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
   const [flushing, setFlushing] = useState(false);
   const [undoing, setUndoing] = useState<string | null>(null);
   const [leftOut, setLeftOut] = useState<number[]>([]);
+  // Read when a text is sent: `ask` runs from the reply box's target, a closure made when the box was pointed here.
+  const leftOutRef = useRef(leftOut);
+  leftOutRef.current = leftOut;
   const [error, setError] = useState<string | null>(null);
   // Optimistic local picks and in-flight HTTP ids: applied on top of `stack.cards` so rapid sequential picks or lagging
   // WebSocket updates never bounce back to a card whose decision is already saving/processing.
@@ -209,7 +212,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
     const wasWaiting = waitingCard(asked);
     const onScreen = lastShown.current.id === asked.id;
     // The card's left-out items when the text goes: a failed text brings the card back with them, not the next card's.
-    const askedOut = leftOut;
+    const askedOut = leftOutRef.current;
     setError(null);
     // The next card shows at once, before the server answers (it may first let a small model read the text, up to
     // 8 s; Tim, 21.12.2026: "going to the next field doesn't feel instant"). Text on the whole card without a "?" will

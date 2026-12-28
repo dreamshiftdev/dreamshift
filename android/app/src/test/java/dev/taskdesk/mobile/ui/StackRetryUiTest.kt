@@ -69,7 +69,7 @@ class StackRetryUiTest {
         compose.runOnIdle { target!!.send("Wait for the docs") {} }
         // The text answers the whole card, so the next one comes up while it is on its way; then it fails.
         compose.onNodeWithText("Tag it?", substring = true).assertIsDisplayed()
-        // An item left out on the next card meanwhile stays with that card.
+        // An item left out on the next card meanwhile does not come along: the card gets its own items back.
         compose.onAllNodes(isToggleable())[1].performClick()
         compose.runOnIdle { answer!!(false, "Network down", false) }
         compose.onNodeWithText("Ship it?", substring = true).assertIsDisplayed()
