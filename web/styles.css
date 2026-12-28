@@ -1736,6 +1736,9 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .side-list > .srow + .srow::before { content: ""; position: absolute; top: 0; left: calc(26px + var(--phone-chat-icon)); right: 0; border-top: 0.5px solid var(--line); }
   .phone .side-list > .srow::after { content: ""; position: absolute; right: 16px; top: 50%; width: 8px; height: 8px; border-right: 2px solid var(--ink-disabled); border-top: 2px solid var(--ink-disabled); transform: translateY(-50%) rotate(45deg); }
   .phone .side-list > .srow:active { background: var(--surface-hover); }
+  .phone .side-list > .srow .srow-acts { position: static; display: inline-flex; align-items: center; flex: none; margin-left: auto; background: transparent; padding-left: 0; }
+  .phone .side-list > .srow .srow-acts::before { display: none; }
+  .phone .side-list > .srow:hover .srow-tm { visibility: visible; }
   .phone .srow-title { font-size: var(--fs-lg); line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: clip; }
   .phone .srow-meta, .phone .srow-now { font-size: var(--fs-md); line-height: 20px; margin-top: 2px; }
   .phone .srow-time { font-size: var(--fs-sm); margin-top: 3px; }
