@@ -294,6 +294,28 @@ test('routines a sleeping computer left hours overdue wait their turn instead of
   assert.equal(job('b').tally?.checks, 1, 'the second was checked too, not planned for tomorrow');
 });
 
+test('a run its gate said yes to waits while the person writes, and starts with what the gate found', async () => {
+  // A gate with its own cursor: it reports the news once.
+  const news = path.join(dir, 'news');
+  fs.writeFileSync(news, 'one new mail');
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Mail watch' });
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'mail', nextRunAt: Date.now() - 1000, gate: `test -s ${news} && cat ${news} && : > ${news}`, fresh: true }] } });
+  const job = () => store.getTask(t.id)!.workflow!.jobs[0];
+  tick();
+  store.updateTask(t.id, { busy: true });
+  await until('the gate answered', () => job().tally?.checks);
+  tick();
+  assert.equal(job().tally?.runs ?? 0, 0, 'no run while the chat is busy');
+  store.updateTask(t.id, { busy: false });
+  tick();
+  const ran = store.getTask(t.id)!;
+  store.deleteTask(t.id); // before the run's turn starts
+  assert.equal(ran.workflow!.jobs[0].tally?.runs, 1);
+  assert.match(ran.freshRun?.input ?? '', /one new mail/);
+  assert.ok(ran.workflow!.jobs[0].nextRunAt > Date.now(), 'then its next time as usual');
+  assert.equal(ran.workflow!.jobs[0].tally?.checks, 1, 'the gate was asked once');
+});
+
 test('a workflow done card with nothing to decide goes back to Workflows by itself', () => {
   assert.equal(doneBackToWorkflows(1, {}), true);
   assert.equal(doneBackToWorkflows(2, { nextSteps: [], todos: [] }), true);
