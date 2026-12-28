@@ -213,7 +213,7 @@ test('a to-do imported from GitHub goes to the agent with its link, above the no
   const { id } = listIssues(null).issues.find((i) => i.ext?.url === url)!;
   const r = await callApi(LOCAL_CTX, 'POST', '/api/tasks', { todo: { id } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.match(store.getTask((r.body as { id: string }).id)!.prompt, new RegExp(`\nLink: ${url}\nNotes: `));
+  assert.ok(store.getTask((r.body as { id: string }).id)!.prompt.includes(`\nLink: ${url}\nNotes: `));
 });
 
 test('reminder titles have German for every step, also steps the editors do not offer', async () => {

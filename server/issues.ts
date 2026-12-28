@@ -1256,7 +1256,8 @@ export type WaitHooks = { start: (i: Issue) => Promise<void> };
 let hooks: WaitHooks | null = null;
 export const setWaitHooks = (h: WaitHooks | null) => void (hooks = h);
 /** A blocker stays done or deleted this long before what waits for it starts, so Undo of a wrong tick or delete starts
- *  nothing: the service's one undo window (the one it holds a send for), longer than every app's Undo toast. */
+ *  nothing: 10 s (the Inbox's default Undo send, `UNDO_DEFAULT`), longer than every app's Undo toast (web 8 s, iPhone
+ *  6 s, Android 6 s). */
 export const START_AFTER_MS = UNDO_DEFAULT * 1000;
 let startTimer: NodeJS.Timeout | undefined;
 const starting = new Set<string>();
