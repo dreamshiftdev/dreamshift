@@ -180,7 +180,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning, runJobNow } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, notRead } = await import('./runner.ts');
 const { callApi } = await import('./tools.ts');
 const { stopNoteText } = await import('./stopnote.ts');
 const { unitForTask } = await import('./runas.ts');
@@ -506,6 +506,21 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     stop(id);
     await until('no turn runs', () => !isRunning(id));
   });
+});
+
+// #7313: until Claude Code confirms the turn's own message (its replay), a crash of the service hands it to the next one.
+test('claude: a crash before Claude Code read its first message hands that message over (#7313)', async () => {
+  // Given: Claude Code got the message and has not read it yet.
+  const t = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const unit = unitForTask(t.id);
+  fs.writeFileSync(path.join(log, `${unit}.0.hold`), '');
+  void send(t.id, 'deploy it to staging', 'continue', 'person', undefined, SAM);
+  await until('Claude Code got the message', () => fs.existsSync(path.join(log, `${unit}.0.events`)) && fs.readFileSync(path.join(log, `${unit}.0.events`), 'utf8').includes('held:'));
+  // Then: a restart now reads it from the task (notRead).
+  const handed = notRead(store.getTask(t.id)!, []).map((p) => p.text);
+  stop(t.id);
+  await until('no turn runs', () => !isRunning(t.id));
+  assert.deepEqual(handed, ['deploy it to staging']);
 });
 
 // Last: the account limit stays for the rest of the file.

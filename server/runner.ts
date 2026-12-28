@@ -1198,10 +1198,6 @@ function unqueue(taskId: string, evIds: Iterable<string>, fields: Record<string,
   for (const id of evIds) patchEvent(taskId, id, { queued: false, sendingNow: false, ...fields });
 }
 
-/** The engine has the turn's own message: Claude Code's inbox took it, Codex started the turn with it, the ACP agent's
- *  session is open for its prompt, the own loop saved it in its session. Only from here its rows lose "Queued", a drain
- *  no longer keeps it for the next service (park, takeLeft) and a crash no longer hands it over again (Task.unsent,
- *  notRead). */
 /** A Stop (or Archive, a drain) ended the run, not Send now: takeLeft kept what its engine did not have. */
 const stoppedByPerson = (run: Run) => run.abort.signal.aborted && !run.sendNow;
 
@@ -1213,6 +1209,10 @@ function holdUnsent(taskId: string, run: Run, msgs: Pushed[]) {
   updateTask(taskId, { unsent: [...new Set([...(getTask(taskId)?.unsent ?? []), ...ids])] });
 }
 
+/** The engine has the turn's own message: Claude Code replayed it (the CLI read it), Codex started the turn with it,
+ *  the ACP agent's session is open for its prompt, the own loop saved it in its session. Only from here its rows lose
+ *  "Queued", a drain no longer keeps it for the next service (park, takeLeft) and a crash no longer hands it over again
+ *  (Task.unsent, notRead). */
 function engineGot(taskId: string, run: Run, evIds: string[]) {
   run.got = true;
   unqueue(taskId, evIds);
@@ -1549,7 +1549,8 @@ type Run = {
   /** When the engine started this turn (Claude Code's query, the Codex CLI's turn, the ACP agent, the loop): the silence
    *  watchdog counts the engine's silence from here; before it, Dreamshift's own preparation (turnwatch.ts PREP_MS). */
   engineAt?: number;
-  /** The engine has the turn's own message (engineGot). */
+  /** The engine has the turn's own message (engineGot). Claude Code: already once its inbox holds it, which keeps it
+   *  in memory until the CLI reads it; on disk (Task.unsent) only engineGot at the CLI's replay lets it go. */
   got?: boolean;
 };
 const running = new Map<string, Run>();
@@ -3332,7 +3333,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     // Its own message, then the ones queued after a "Send now" (they stay queued: the agent reads them at its next
     // step), before any line sent while the turn started. Its uuid: the CLI's acknowledgement marks it read.
     run.firstUuid = run.inbox.open(first, evIds);
-    engineGot(task.id, run, evIds);
+    // From here the inbox holds it until the CLI reads it (a drain, Stop and Send now go by it); Task.unsent keeps it
+    // through a crash until the CLI confirms it (readSession, engineGot).
+    run.got = true;
   }
   run.engineAt ??= Date.now();
   const q = query({
@@ -3406,7 +3409,11 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     const ended = commandEnded(m);
     if (ended && promptDropped(task.id, run, ended)) closeWhenSettled(run);
     if (m.type === 'user' && 'isReplay' in m && m.isReplay && m.uuid) {
-      if (m.uuid === run.firstUuid) run.outcome.read = true;
+      // Claude Code's replay of the turn's own message: only now the CLI has it (engineGot; Inbox.ack clears its rows).
+      if (m.uuid === run.firstUuid) {
+        run.outcome.read = true;
+        engineGot(task.id, run, []);
+      }
       run.inbox.ack(m.uuid, { parentUuid: run.lastUuid, sessionId: m.session_id || runSessionId(task.id, run) || null });
       run.lastUuid = m.uuid;
       // The rewind took effect: the message went in after the rewind point.
@@ -8667,15 +8674,17 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
   });
 }
 
-/** The person's messages no engine had when the old service ended, with no list holding them (`waiting`, Task.unread):
- *  rows that still say "Queued", and the turn's own message before its engine got it (Task.unsent, engineGot). An
- *  Explain click (or a question on a card) carries a note the row does not keep, and a voice message whose text is not
- *  ready goes out by itself (resumeVoice). */
+/** The messages no engine had when the old service ended, with no list holding them (`waiting`, Task.unread): rows that
+ *  still say "Queued", and the turn's own message before its engine got it (Task.unsent, engineGot). The person's, and
+ *  Dreamshift's own notes sent since the cut turn began (an older row is an earlier turn's leftover), not one that only
+ *  resumes (`resume`: the restart writes its own). An Explain click (or a question on a card) carries a note the row
+ *  does not keep, and a voice message whose text is not ready goes out by itself (resumeVoice). */
 export function notRead(t: Task, waiting: Task['queue']): Pushed[] {
   const held = new Set([...waiting, ...(t.unread ?? [])].flatMap((q) => q.evIds ?? []));
   const unsent = new Set(t.unsent ?? []);
+  const ours = (e: UserEv) => e.by === 'person' || (e.by === 'system' && !e.resume && (unsent.has(e.id) || e.at >= (t.turnStartedAt ?? 0)));
   return getEvents(t.id)
-    .filter((e): e is Extract<ChatEvent, { kind: 'user' }> => e.kind === 'user' && (!!e.queued || unsent.has(e.id)) && e.by === 'person' && !e.explain && e.voice?.state !== 'pending' && !held.has(e.id))
+    .filter((e): e is Extract<ChatEvent, { kind: 'user' }> => e.kind === 'user' && (!!e.queued || unsent.has(e.id)) && ours(e) && !e.explain && e.voice?.state !== 'pending' && !held.has(e.id))
     .map((e) => ({ text: e.text, evIds: [e.id] }));
 }
 
