@@ -66,7 +66,12 @@ final class OutboxRulesTests: XCTestCase {
             XCTAssertEqual(all.indices.filter { OutboxRules.overtakenBy(all[$0], went: went) }, c.want, c.name)
         }
         XCTAssertFalse(file.reach.isEmpty)
-        for c in file.reach { XCTAssertEqual(OutboxRules.reachesBack(after: c.after, from: c.from), c.want, c.name) }
+        for c in file.reach {
+            XCTAssertEqual(OutboxRules.reachesBack(after: c.after, from: c.from), c.want, c.name)
+            let voice = VoiceOutbox.Item(id: "voice", taskId: "chat", file: "voice.wav", typed: "", askId: nil,
+                                         seconds: 1, at: 2000, person: nil, after: c.after)
+            XCTAssertEqual(voice.reachesBack(from: c.from), c.want, c.name)
+        }
     }
 
     func testNoAnswer() {

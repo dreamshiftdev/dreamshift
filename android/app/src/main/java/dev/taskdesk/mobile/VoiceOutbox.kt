@@ -75,7 +75,11 @@ object VoiceOutbox {
         val failedAt: Long = 0,
         /** A message of mine pressed after it went through (OutboxRules.overtakenBy, #7396): it waits for Retry. */
         val overtaken: Boolean = false,
+        /** The newest server event when Send was pressed; -1 for old saved recordings with no boundary. */
+        val after: Double = -1.0,
     ) {
+        fun reachesBack(from: Double?): Boolean = OutboxRules.reachesBack(after, from)
+
         /** As the order rule reads it: on its way, sent, or "Not sent". */
         val mine: OutboxRules.Mine get() = OutboxRules.Mine(
             at, if (sent) OutboxRules.State.SENT else if (failed == null) OutboxRules.State.SENDING else OutboxRules.State.FAILED, overtaken)
@@ -118,13 +122,13 @@ object VoiceOutbox {
     val unsentNewTasks: List<Item> get() = items.value.filter { it.newTask != null && it.failed != null }
 
     /** Takes a finished recording and sends it in the background. `done` gets null when Dreamshift has it, else why not. */
-    fun send(ctx: Context, taskId: String, wav: ByteArray, typed: String, askId: String? = null, newTask: NewTask? = null, done: (String?) -> Unit = {}) {
+    fun send(ctx: Context, taskId: String, wav: ByteArray, typed: String, askId: String? = null, newTask: NewTask? = null, after: Double = -1.0, done: (String?) -> Unit = {}) {
         init(ctx)
         val d = dir ?: return
         val id = java.util.UUID.randomUUID().toString()
         val name = "voice-$id.wav"
         runCatching { File(d, name).writeBytes(wav) }.onFailure { done(tr("The recording could not be saved.")); return }
-        update { it + Item(id, taskId, name, typed, askId, seconds(wav), System.currentTimeMillis(), newTask = newTask, server = SavedServers.current(ctx)) }
+        update { it + Item(id, taskId, name, typed, askId, seconds(wav), System.currentTimeMillis(), newTask = newTask, server = SavedServers.current(ctx), after = after) }
         scope.launch { run(ctx, id, done) }
     }
 

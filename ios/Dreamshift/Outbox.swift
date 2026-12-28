@@ -344,7 +344,7 @@ final class MessageOutbox: ObservableObject {
         let now = Date().timeIntervalSince1970 * 1000
         let voices = VoiceOutbox.shared.mine(taskId: taskId)
         for id in Self.due(items(for: taskId), now: now, online: online, backAt: backAt, loadedAt: loadedAt[taskId], others: voices, from: from) { send(id, store: store) }
-        VoiceOutbox.shared.resendDue(taskId: taskId, now: now, online: online, backAt: backAt, loadedAt: loadedAt[taskId], store: store)
+        VoiceOutbox.shared.resendDue(taskId: taskId, now: now, online: online, backAt: backAt, loadedAt: loadedAt[taskId], from: from, store: store)
     }
 
     /// The items that go out again by themselves now (`OutboxRules.resendNow`), in the order they were written. Pure.
