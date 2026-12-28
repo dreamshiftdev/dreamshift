@@ -1409,6 +1409,8 @@ export function register(router: Router) {
           const { doneId: _d, ...asked } = body;
           const p = pickOf(task.id, asked);
           if ('error' in p) return json(res, p.status, { error: p.error });
+          // A "remind" step runs as the teammate, who may not set reminders here: refused now, not held.
+          if (!p.many && p.done.nextSteps?.[p.indices[0]]?.kind === 'remind' && !can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
           held = { ...asked, doneId: p.done.id };
         }
         return json(res, 200, holdRequest(ctx, task, action!, held));

@@ -182,7 +182,8 @@ export async function answerTeammate(
   // A replay that fails (a newer done card came, the step was chosen meanwhile) sent nothing: the row says so and why,
   // in place of "allowed".
   if (out.status >= 400) {
-    const why = (out.body as { error?: unknown } | null)?.error;
+    // A refusal's reason is for people; an internal error (500) is not, so the row only says it was not sent.
+    const why = out.status < 500 ? (out.body as { error?: unknown } | null)?.error : undefined;
     patchEvent(task.id, row.id, { text: `${who}'s ${r.action === 'next' ? 'pick' : 'message'} was not sent${typeof why === 'string' && why ? `: ${why}` : ''}` });
   }
   return out;

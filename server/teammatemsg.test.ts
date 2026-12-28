@@ -121,11 +121,12 @@ test("a teammate's next step is refused, not held, while the newest done card is
   assert.equal(heldCards(t.id).length, 0, 'nothing waits for the owner');
 });
 
-test("a teammate's pick the route would refuse is refused, not held: no done card or no such step", async () => {
+test("a teammate's pick the route would refuse is refused, not held: no done card, no such step, a reminder", async () => {
   const t = newTask();
   assert.equal((await post('bob', t.id, 'next', { index: 0 })).status, 400, 'no done card');
-  store.addEvent(t.id, { kind: 'done', summary: 'Done.', links: [], nextSteps: [{ label: 'Deploy', kind: 'here' }] });
+  store.addEvent(t.id, { kind: 'done', summary: 'Done.', links: [], nextSteps: [{ label: 'Deploy', kind: 'here' }, { label: 'Check tomorrow', kind: 'remind', at: '+1d' }] });
   assert.equal((await post('bob', t.id, 'next', { index: 3 })).status, 400, 'no such step');
+  assert.equal((await post('bob', t.id, 'next', { index: 1 })).status, 403, 'only the owner sets a reminder');
   assert.equal(heldCards(t.id).length, 0, 'nothing waits for the owner');
 });
 
