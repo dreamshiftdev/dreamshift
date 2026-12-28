@@ -208,6 +208,8 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
   const ask = async (asked: StackCard, text: string, index?: number) => {
     const wasWaiting = waitingCard(asked);
     const onScreen = lastShown.current.id === asked.id;
+    // The card's left-out items when the text goes: a failed text brings the card back with them, not the next card's.
+    const askedOut = leftOut;
     setError(null);
     // The next card shows at once, before the server answers (it may first let a small model read the text, up to
     // 8 s; Tim, 21.12.2026: "going to the next field doesn't feel instant"). Text on the whole card without a "?" will
@@ -268,6 +270,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
         setAt(asked.id);
         // The card counts as shown already, so the reset of a newly shown card does not drop the error below.
         lastShown.current = { id: asked.id, rev: asked.rev };
+        setLeftOut(askedOut);
         setCardTarget({
           task: task.id,
           card: `${stack.id}:${asked.id}`,

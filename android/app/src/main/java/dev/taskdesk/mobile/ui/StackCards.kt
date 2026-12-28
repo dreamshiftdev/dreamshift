@@ -240,16 +240,16 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
             if (kind != "ask") advanceTo(target.id)
         }
     }
-    /** Back to a card as a retry: what it had on screen (left-out items, the error set next) stays. */
-    fun returnTo(c: StackCard) {
+    /** Back to a card as a retry with the items it had left out (not the next card's); the error is set next. */
+    fun returnTo(c: StackCard, out: List<Int>) {
         lastShown[0] = Stacks.Shown(c.id, c.rev)
         at = c.id
+        leftOut = out
     }
     /** A pick the agent's change or an error refused: back to the card, the typed note back into the reply box. */
     fun back(c: StackCard, note: String?, out: List<Int>, message: String) {
-        returnTo(c)
+        returnTo(c, out)
         note?.let { link?.restoreDraft(it) }
-        leftOut = out
         error = message
     }
     /** An option (0…), or SKIP: the card is done for the person without an option. Text that waits in the reply box for
@@ -309,6 +309,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
      *  decides it with (`decided`, Skip with the text as its note): like a pick, with Undo. */
     fun ask(asked: StackCard, text: String, index: Int?, done: (Boolean) -> Unit) {
         val wasWaiting = Stacks.waiting(asked)
+        val askedOut = leftOut
         error = null
         // The next card shows at once, before the server answers (it may first let a small model read the text, up to
         // 8 s; web Stack.tsx `ask`). Text on the whole card without a "?" most likely decides it (Skip with the text as
@@ -335,7 +336,7 @@ fun StackDockCard(stack: ChatEvent, a: StackActions, link: ComposerLink? = null)
                 if (moved) {
                     // Back to the card, and the reply box points at it again: the caller puts the text back there.
                     info = null
-                    returnTo(asked)
+                    returnTo(asked, askedOut)
                     link?.set(CardTarget(tr("Question or instructions · {card}", "card" to asked.id), "${stack.id}:${asked.id}") { t, d -> ask(asked, t, null, d) })
                 }
                 if (moved || nowShown == asked.id) error = err ?: tr("Did not go through.")

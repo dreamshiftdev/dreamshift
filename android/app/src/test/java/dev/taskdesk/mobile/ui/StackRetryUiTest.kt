@@ -2,6 +2,7 @@ package dev.taskdesk.mobile.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -57,8 +58,8 @@ class StackRetryUiTest {
             kind = "stack",
             title = "Release",
             cards = listOf(
-                StackCard(id = "c1", question = "Ship it?", options = listOf(Option(label = "Ship"))),
-                StackCard(id = "c2", question = "Tag it?", options = listOf(Option(label = "Tag"))),
+                StackCard(id = "c1", question = "Ship it?", items = listOf(StackItem("Docs"), StackItem("Changelog")), options = listOf(Option(label = "Ship"))),
+                StackCard(id = "c2", question = "Tag it?", items = listOf(StackItem("Notes"), StackItem("Hash")), options = listOf(Option(label = "Tag"))),
             ),
         )
         val actions = StackActions(pick = { _, _, _, _, _, _ -> }, undo = { _, _, done -> done(null, null) }, openUrl = {}, ask = { _, _, _, _, done -> answer = done })
@@ -68,8 +69,11 @@ class StackRetryUiTest {
         compose.runOnIdle { target!!.send("Wait for the docs") {} }
         // The text answers the whole card, so the next one comes up while it is on its way; then it fails.
         compose.onNodeWithText("Tag it?", substring = true).assertIsDisplayed()
+        // An item left out on the next card meanwhile stays with that card.
+        compose.onAllNodes(isToggleable())[1].performClick()
         compose.runOnIdle { answer!!(false, "Network down", false) }
         compose.onNodeWithText("Ship it?", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Network down").assertIsDisplayed()
+        compose.onAllNodes(isToggleable())[1].assertIsOn()
     }
 }

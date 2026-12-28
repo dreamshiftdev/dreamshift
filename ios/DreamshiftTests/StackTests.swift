@@ -119,7 +119,4 @@ final class StackTests: XCTestCase {
         XCTAssertFalse(Stacks.isCardExplain(text: "Why?", index: nil))
         XCTAssertFalse(Stacks.isCardExplain(text: "", index: 0))
     }
-
-    /// The way back to a failed pick keeps its unticked items and the error; another card clears both, a newer
-    /// revision of the same card only the items (web Stack.tsx, Android StackRetryUiTest).
 }

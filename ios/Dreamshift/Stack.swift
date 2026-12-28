@@ -763,6 +763,7 @@ struct StackDockCard: View {
     private func askNow(_ c: StackCard, _ text: String, _ index: Int?) async -> Bool {
         let wasWaiting = Stacks.waiting(c)
         let askedId = c.id
+        let askedOut = leftOut
         error = nil
         // The next card shows at once, before the server answers (it may first let a small model read the text, up to
         // 8 s; web Stack.tsx `ask`). Text on the whole card without a "?" most likely decides it (Skip with the text as
@@ -815,7 +816,7 @@ struct StackDockCard: View {
             if moved {
                 // Back to the card, and the reply box points at it again: the caller puts the text back there.
                 info = nil
-                withAnimation(motion) { returnTo(c) }
+                withAnimation(motion) { returnTo(c, askedOut) }
                 setTarget(CardTarget(label: tr("Question or instructions · {card}", ["card": askedId]), card: key(askedId)) { t in await askNow(c, t, nil) ? .taken : .kept })
             }
             if moved || card?.id == askedId { self.error = error.localizedDescription }
@@ -887,17 +888,17 @@ struct StackDockCard: View {
         }
     }
 
-    /// Back to a card as a retry: what it had on screen (left-out items, the error set next) stays.
-    private func returnTo(_ c: StackCard) {
+    /// Back to a card as a retry with the items it had left out (not the next card's); the error is set next.
+    private func returnTo(_ c: StackCard, _ out: [Int]) {
         retry = Stacks.Shown(id: c.id, rev: c.rev)
         at = c.id
+        leftOut = out
     }
 
     /// A pick the agent's change or an error refused: back to its card as a retry, the typed note back into the reply box.
     private func back(_ c: StackCard, _ note: String, _ out: [Int], _ message: String) {
-        returnTo(c)
+        returnTo(c, out)
         restoreDraft(note)
-        leftOut = out
         error = message
     }
 
