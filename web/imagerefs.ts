@@ -2,7 +2,7 @@
 // puts the label in at the cursor when an image is added; the file list after the text says which file it is
 // ("- /path/x.png (image #2)"), so the agent knows exactly which image the text means. Pure, tested.
 import { pickedHeadAt, splitPicks } from './picker.ts';
-import { splitQuote } from './quote.ts';
+import { splitQuote, withQuote } from './quote.ts';
 // clip and clipEnd live in shared/text/clip.ts; this re-export goes once every importer has moved there.
 export { clip, clipEnd } from '../shared/text/clip.ts';
 
@@ -117,6 +117,33 @@ export function keepMessage(taskId: string, raw: string) {
 /** The typed text of a message, without the composer's picked-elements and attached-files blocks after it. */
 export const messageBody = (text: string) => splitPicks(splitAttachments(text).body).body;
 
+/** The text with every image label numbered `by` higher, written by `label` (the box's or a sent message's). */
+const shiftRefs = (text: string, by: number, label: (n: number) => string) => text.replace(REF, (_, n: string) => label(Number(n) + by));
+
+/** Messages sent as one (sentAsOne in restore.ts), as one message for the reply box: the first quote in front, their
+ *  typed texts in order, then one file list, each message's image labels numbered after the images of the ones before
+ *  it, so every client's splitAttachments reads all files and no text as a file. Picked-element blocks stay out, as
+ *  after a Rewind (a message of only picks keeps its block, like splitForRestore). One message: as it is. */
+export function joinSent(texts: readonly string[]): string {
+  if (texts.length < 2) return texts[0] ?? '';
+  let quote: ReturnType<typeof splitQuote>['quote'] = null;
+  const bodies: string[] = [];
+  const lines: string[] = [];
+  let before = 0;
+  for (const raw of texts) {
+    const i = raw.indexOf(ATTACHED);
+    const files = i < 0 ? [] : raw.slice(i + ATTACHED.length).split('\n').map(parseFileLine).filter((l) => l.path);
+    const typed = i < 0 ? raw : raw.slice(0, i).trim();
+    const split = splitQuote(splitPicks(typed).body || typed);
+    quote ??= split.quote;
+    bodies.push(shiftRefs(split.body.trim(), before, (n) => `[image #${n}]`));
+    lines.push(...files.map((l) => fileLine(l.path, l.n && l.n + before)));
+    before += Math.max(0, ...files.map((l) => l.n ?? 0));
+  }
+  const text = withQuote(bodies.filter(Boolean).join('\n\n'), quote);
+  return lines.length ? `${text}\n\n${ATTACHED}\n${lines.join('\n')}` : text;
+}
+
 /** Takes a sent message back into the reply box (Undo / Z): puts its text in front of any stored draft, keeps its quote,
  *  and appends its files to `files:<task>` with image labels numbered after the images already kept. */
 export function takeBackSent(taskId: string, raw: string) {
@@ -124,7 +151,7 @@ export function takeBackSent(taskId: string, raw: string) {
   try {
     const prevFiles = JSON.parse(localStorage.getItem(`files:${taskId}`) ?? '[]') as Array<{ image?: boolean }>;
     const before = kept.length ? prevFiles.filter((f) => f.image).length : 0;
-    const text = body.replace(REF, (_, n: string) => imageRef(Number(n) + before));
+    const text = shiftRefs(body, before, imageRef);
     const k = `draft:${taskId}`;
     const now = localStorage.getItem(k)?.trim();
     if (text && !now?.includes(text)) localStorage.setItem(k, now ? `${text}\n\n${now}` : text);

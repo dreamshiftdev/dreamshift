@@ -74,7 +74,8 @@ import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef } from '../voice.ts';
 import { claudeCodeReply } from '../movedsignin.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip, joinSent } from '../../web/imagerefs.ts';
+import { sentAsOne } from '../../web/restore.ts';
 import { linkedLabels } from '../channels.ts';
 import { foldEventsForWire, itemOptsOf, withItems } from '../../shared/items/chatitem.ts';
 import { forkedFromNote } from '../../shared/items/noteitem.ts';
@@ -2321,8 +2322,11 @@ export function register(router: Router) {
           if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
           const session = await forkAt(task.id, ev.id);
           const next = createTask({ id: typeof body.id === 'string' ? body.id : undefined, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: forkedTitle(task.title), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
-          copyEvents(task.id, next.id, ev.id);
-          addEvent(next.id, forkedFromNote(task.title, clip(ev.text.split('\n')[0], 80)));
+          // Sent as one with it (sentAsOne): the session copy ends before the first, so the chat copy does too, and the
+          // person's own go into the new chat's reply box.
+          const { cut, own } = sentAsOne(getEvents(task.id), ev);
+          copyEvents(task.id, next.id, cut.id);
+          addEvent(next.id, forkedFromNote(task.title, clip(own[0].text.split('\n')[0], 80)));
           updateTask(next.id, {
             status: 'input',
             pending: 'reply',
@@ -2334,7 +2338,7 @@ export function register(router: Router) {
             // No session copy: its first turn starts a new session, which hears the conversation so far (runTurn).
             ...(session.sessionId ? { sessionId: session.sessionId, sessionProvider: task.provider ?? 'claude', sessionPlace: task.place ?? 'mac', lastUuid: session.lastUuid } : {}),
           });
-          return json(res, 200, { ok: true, newTaskId: next.id, text: ev.text });
+          return json(res, 200, { ok: true, newTaskId: next.id, text: joinSent(own.map((e) => e.text)) });
         }
         if (action === 'stop') {
           stop(task.id, byOf(ctx, task.id));

@@ -28,7 +28,8 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
-import { clip, keepMessage, messageBody, takeBackSent } from "./imagerefs.ts";
+import { clip, joinSent, keepMessage, messageBody, takeBackSent } from "./imagerefs.ts";
+import { sentAsOne } from "./restore.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
 import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, loadedVersion, olderOf, setChat as storeChat, setOlder, startSync, updateChat, versionOf } from "./eventstore.ts";
 import { chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
@@ -2142,9 +2143,11 @@ export function App() {
   const forkTask = useCallback(
     (from: Task, evId: string) => {
       const evs = eventsOf(from.id) ?? [];
-      const at = evs.findIndex((e) => e.id === evId);
-      const ev = evs[at];
+      const ev = evs.find((e) => e.id === evId);
       if (!ev || ev.kind !== "user") return;
+      // Sent as one with it (sentAsOne): the copy ends before the first, the person's own go into the reply box (as the service does).
+      const { cut, own } = sentAsOne(evs, ev);
+      const at = evs.findIndex((e) => e.id === cut.id);
       const id = newTaskId();
       const now = Date.now();
       const t: Task = {
@@ -2164,7 +2167,7 @@ export function App() {
         archivedAt: undefined,
       };
       const copied = evs.slice(0, at).filter((e) => !("local" in e && e.local));
-      keepMessage(id, ev.text);
+      keepMessage(id, joinSent(own.map((e) => e.text)));
       storeChat(id, copied);
       setSelected(id);
       flash(tr("Forked into a new chat"), { undo: true });

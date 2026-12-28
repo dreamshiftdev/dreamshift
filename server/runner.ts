@@ -73,7 +73,8 @@ import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAway
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd, joinSent } from '../web/imagerefs.ts';
+import { sentAsOne } from '../web/restore.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { changeStatsScript, parseRestore, parseSnapshot, restoreScript, snapshotScript } from './gitsnap.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
@@ -7549,7 +7550,8 @@ export async function rewindPreview(taskId: string, eventId: string): Promise<Re
   if (!task) throw new Error('No such chat.');
   const ev = rewindable(task, eventId);
   const list = getEvents(taskId);
-  const later = list.length - list.findIndex((e) => e.id === eventId);
+  const { cut } = sentAsOne(list, ev);
+  const later = list.length - list.findIndex((e) => e.id === cut.id);
   const provider = getProvider(task.provider);
   const engine = engineOf(provider);
   if (engine !== 'claude') return { files: await snapshotRestore(task, ev, true), conversation: { ok: true, later } };
@@ -7587,6 +7589,10 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
   if (!task) throw new Error('No such chat.');
   const ev = rewindable(task, eventId);
   if (!opts.code && !opts.conversation) throw new Error('Nothing to restore.');
+  // Sent as one with it (sentAsOne): the conversation goes back to before the first, and all of them leave the chat,
+  // so the person's own go back into the reply box. A code-only restore leaves the chat as it is.
+  const { cut, own } = sentAsOne(getEvents(taskId), ev);
+  const back = opts.conversation ? joinSent(own.map((e) => e.text)) : ev.text;
   const provider = getProvider(task.provider);
   const engine = engineOf(provider);
   if (engine !== 'claude') {
@@ -7608,11 +7614,11 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
     }
     const n = files?.filesChanged?.length ?? 0;
     const code = files ? (n ? `restored ${n} ${n === 1 ? 'file' : 'files'} (+${files.insertions ?? 0} −${files.deletions ?? 0})` : 'no file changed since then') : '';
-    const first = ev.text.split('\n')[0].slice(0, 80);
+    const first = own[0].text.split('\n')[0].slice(0, 80);
     if (!opts.conversation) {
       addEvent(taskId, { kind: 'status', text: `Restored the code to before “${first}”: ${code}. The conversation stays.` });
       updateTask(taskId, { status: 'input', pending: 'reply', autoTurns: 0 });
-      return { text: ev.text, files };
+      return { text: back, files };
     }
     const point = engine === 'codex' ? codexRewindPoint(ev.codexPosition, task.sessionId) : null;
     if (point) {
@@ -7621,20 +7627,20 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
         throw new Error('Codex could not rewind its conversation.');
       }
       const list = getEvents(taskId);
-      for (const later of list.slice(list.findIndex((e) => e.id === eventId))) patchEvent(taskId, later.id, { hidden: 'rewound' });
+      for (const later of list.slice(list.findIndex((e) => e.id === cut.id))) patchEvent(taskId, later.id, { hidden: 'rewound' });
       updateTask(taskId, { reportedContext: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
       addEvent(taskId, { kind: 'status', text: `Rewound the Codex conversation${code ? `; ${code}` : ''}.` });
       await refreshCodexContext(task, provider);
-      return { text: ev.text, files };
+      return { text: back, files };
     }
     // Antigravity, ACP, Loop, or a Codex message without a native turn checkpoint: hide the rewound messages and
     // reset the session so the next turn starts cleanly with a handover of the conversation before this message.
     const list = getEvents(taskId);
-    const from = list.findIndex((e) => e.id === eventId);
+    const from = list.findIndex((e) => e.id === cut.id);
     if (from >= 0) for (const later of list.slice(from)) patchEvent(taskId, later.id, { hidden: 'rewound' });
     updateTask(taskId, { sessionId: null, sessionProvider: null, lostSession: true, reportedContext: undefined, contextUsed: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
     addEvent(taskId, { kind: 'status', text: `Rewound to before “${first}”; ${code || 'the code stays as it is'}.` });
-    return { text: ev.text, files };
+    return { text: back, files };
   }
   const parent = opts.conversation ? await parentOf(task, ev) : null;
   if (opts.conversation && parent === undefined) throw new Error('Dreamshift does not know where this message sits in the session, so it cannot rewind the conversation. Restoring the code still works.');
@@ -7646,7 +7652,7 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
   }
   // What leaves the chat: the message (and the messages sent with it as one) and everything after it, as it is now.
   const list = getEvents(taskId);
-  const from = list.findIndex((x) => x.kind === 'user' && (x.id === eventId || x.uuid === ev.uuid));
+  const from = list.findIndex((x) => x.id === cut.id);
   const hide = from < 0 ? [] : list.slice(from).map((x) => x.id);
   let files: FilesPreview | null = null;
   if (opts.code) {
@@ -7664,13 +7670,13 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
   }
   const n = files?.filesChanged?.length ?? 0;
   const code = opts.code ? (n ? `restored ${n} ${n === 1 ? 'file' : 'files'} (+${files?.insertions ?? 0} −${files?.deletions ?? 0})` : 'no file changed since then') : '';
-  const first = ev.text.split('\n')[0].slice(0, 80);
+  const first = own[0].text.split('\n')[0].slice(0, 80);
   const text = opts.conversation
     ? `Rewound to before “${first}”${code ? `; ${code}` : '; the code stays as it is'}.`
     : `Restored the code to before “${first}”: ${code}. The conversation stays.`;
   addEvent(taskId, { kind: 'status', text });
   updateTask(taskId, { status: 'input', pending: 'reply', autoTurns: 0 });
-  return { text: ev.text, files };
+  return { text: back, files };
 }
 
 /** The session of a fork that starts at a message: a copy of the conversation before it (local sessions only). null:
