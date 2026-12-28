@@ -128,9 +128,9 @@ object FolderRefs {
 
     fun folderLabel(path: String): String = "@${path.trimEnd('/')}/"
 
-    // (?U): `\s` is every Unicode space, as in JS and on the iPhone; `(?![^/])` ends at a `/` or the very end (Java's
+    // A name has no `/` and no space of JavaScript's `\s` (JsSpace); `(?![^/])` ends at a `/` or the very end (Java's
     // `$` also matches before a last newline).
-    private val HOME = Regex("(?U)^/(?:Users/(?!Shared(?![^/]))[^/\\s]+|home/[^/\\s]+|root)(?![^/])")
+    private val HOME = Regex("^/(?:Users/(?!Shared(?![^/]))[^/${JsSpace.CLASS}]+|home/[^/${JsSpace.CLASS}]+|root)(?![^/])")
 
     /** A home folder as ~ (macOS /Users/<name> but not /Users/Shared, Linux /home/<name> and /root): the rule of
      *  `tildify` in shared/items/toolitem.ts; ComposerExtrasTest runs shared/items/tildify.cases.json. */

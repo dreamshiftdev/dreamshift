@@ -41,7 +41,7 @@ enum IssueRules {
     }
 
     /// The spaces of JavaScript's `\s`, which the web's rule folds.
-    private static let spaces = #"[\t\n\u000B\f\r \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+"#
+    private static let spaces = "[\(TextIn.jsSpace)]+"
 
     /// A group's key as a person may type it (web/issues.ts isGroupKey): 1 to 6 capital letters or digits, a letter first.
     static func isGroupKey(_ k: String) -> Bool { k.range(of: "^[A-Z][A-Z0-9]{0,5}$", options: .regularExpression) != nil }

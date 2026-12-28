@@ -5,8 +5,10 @@ import Foundation
 /// runs every case of web/issuekey.cases.json.
 enum IssueKey {
     private static let key = "[A-Z][A-Z0-9]{1,6}-[0-9]{1,6}"  // ASCII digits, as on the web (ICU's \d is every digit)
-    private static let lead = try! NSRegularExpression(pattern: "^\\s*(?:\\[(\(key))\\]\\s*[:–—-]?|(\(key))\\s*[:–—-]?)\\s+(?=\\S)")
-    private static let trail = try! NSRegularExpression(pattern: "\\s*(?:\\((\(key))\\)|\\[(\(key))\\])\\s*$")
+    // JavaScript's `\s` is TextIn.jsSpace (ICU's `\s` takes U+0085 and leaves out U+FEFF); `\z` is the end of the
+    // title only, as JavaScript's `$` (ICU's `$` also matches before a last line break).
+    private static let lead = try! NSRegularExpression(pattern: "^[\(TextIn.jsSpace)]*(?:\\[(\(key))\\][\(TextIn.jsSpace)]*[:–—-]?|(\(key))[\(TextIn.jsSpace)]*[:–—-]?)[\(TextIn.jsSpace)]+(?=[^\(TextIn.jsSpace)])")
+    private static let trail = try! NSRegularExpression(pattern: "[\(TextIn.jsSpace)]*(?:\\((\(key))\\)|\\[(\(key))\\])[\(TextIn.jsSpace)]*\\z")
 
     static func split(_ title: String) -> (title: String, key: String?) {
         let ns = title as NSString

@@ -7,9 +7,10 @@ package dev.taskdesk.mobile
  */
 object IssueKey {
     private const val KEY = "[A-Z][A-Z0-9]{1,6}-[0-9]{1,6}"
-    // (?U): `\s` and `\S` know every Unicode space (a no-break space too), as JS and the iPhone do.
-    private val LEAD = Regex("(?U)^\\s*(?:\\[($KEY)]\\s*[:–—-]?|($KEY)\\s*[:–—-]?)\\s+(?=\\S)")
-    private val TRAIL = Regex("(?U)\\s*(?:\\(($KEY)\\)|\\[($KEY)])\\s*$")
+    // JavaScript's `\s` is JsSpace (a no-break space too, as on the web and the iPhone); `\z` is the end of the title
+    // only, as JavaScript's `$` (Java's `$` also matches before a last line break).
+    private val LEAD = Regex("^[${JsSpace.CLASS}]*(?:\\[($KEY)\\][${JsSpace.CLASS}]*[:–—-]?|($KEY)[${JsSpace.CLASS}]*[:–—-]?)[${JsSpace.CLASS}]+(?=[^${JsSpace.CLASS}])")
+    private val TRAIL = Regex("[${JsSpace.CLASS}]*(?:\\(($KEY)\\)|\\[($KEY)\\])[${JsSpace.CLASS}]*\\z")
 
     data class Split(val title: String, val key: String? = null)
 
