@@ -10,7 +10,7 @@ process.env.TASKDESK_DATA = tmpDir;
 
 const webhooks = await import('./webhooks.ts');
 const routes = await import('./routes/webhooks.ts');
-const { Router } = await import('./routes/router.ts');
+const { Router, failed } = await import('./routes/router.ts');
 
 after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -463,7 +463,8 @@ describe('HTTP trigger & management routes', () => {
     await withServer(
       (req, res) => {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-        void router.handle(currentCtx, req, res, url);
+        // As index.ts answers a route's error.
+        router.handle(currentCtx, req, res, url).catch((err) => failed(res, err));
       },
       async (baseUrl) => {
         // Agent cannot list, create, change, or revoke
@@ -532,6 +533,11 @@ describe('HTTP trigger & management routes', () => {
         const rDel = await fetch(`${baseUrl}/api/webhooks/${body.webhook.id}`, { method: 'DELETE' });
         assert.equal(rDel.status, 200);
 
+        // A broken %-escape in the id is the caller's mistake, as in every route.
+        currentCtx = { person: null, actor: { kind: 'system' } };
+        const rBadDel = await fetch(`${baseUrl}/api/webhooks/%E0%A4%A`, { method: 'DELETE' });
+        assert.equal(rBadDel.status, 400);
+        assert.match(String(((await rBadDel.json()) as { error?: unknown }).error), /URI malformed/);
       },
     );
   });
