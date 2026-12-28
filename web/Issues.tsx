@@ -498,7 +498,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
       if (by === "priority") return { title: tr(PRIORITY_NAMES[Number(k)]), icon: <PriorityIcon p={Number(k)} />, target: { kind: "priority", priority: Number(k) } };
       if (by === "label") {
         const name = k === NO_LABEL ? NO_LABEL : labelOf(k);
-        return { title: k === NO_LABEL ? tr("No label") : name, icon: <span className={`is-lbl-dot ${k === NO_LABEL ? "none" : ""}`} style={k === NO_LABEL ? undefined : { background: data?.labels.find((l) => l.name === name)?.color ?? "var(--ink-disabled)" }} />, target: { kind: "label", label: name } };
+        return { title: k === NO_LABEL ? tr("No label") : name, icon: <span className={`is-lbl-dot ${k === NO_LABEL ? "none" : ""}`} style={k === NO_LABEL ? undefined : { background: tagColor(data?.labels, name) }} />, target: { kind: "label", label: name } };
       }
       if (by === "group") {
         const g = groups.find((x) => x.id === k);
@@ -1454,8 +1454,12 @@ function optimistic(i: Issue, f: IssueFields): Issue {
   return n;
 }
 
+/** A tag's colour by its name in any case, the way the server matches tags (an older to-do may carry another case). */
+const tagColor = (labels: { name: string; color: string }[] | undefined, name: string) =>
+  labels?.find((l) => l.name.toLowerCase() === name.toLowerCase())?.color ?? "var(--ink-disabled)";
+
 function Lbl({ name, labels }: { name: string; labels?: { name: string; color: string }[] }) {
-  const c = labels?.find((l) => l.name === name)?.color ?? "var(--ink-disabled)";
+  const c = tagColor(labels, name);
   return (
     <span className="is-lbl">
       <i style={{ background: c }} />
@@ -1813,7 +1817,7 @@ function Detail({
           {!simple && <Prop label={tr("Tags")} wrap>
             {i.labels.map((l) => (
               <span key={l} className="is-lbl removable">
-                <i style={{ background: data.labels.find((x) => x.name === l)?.color ?? "var(--ink-disabled)" }} />
+                <i style={{ background: tagColor(data.labels, l) }} />
                 {l}
                 <IconButton size="sm" className="close-x" label={tr("Remove {name}", { name: l })} onClick={() => void onEdit({ labels: i.labels.filter((x) => x !== l) })}>
                   <I.close />
