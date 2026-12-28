@@ -23,6 +23,10 @@ export function shownReset(seen: Shown, now: Shown): 'none' | 'items' | 'all' {
 
 /** A card that waits for the person: open, or brought back by the agent. */
 export const waitingCard = (c: Pick<StackCard, 'state'>) => c.state === 'open' || c.state === 'back';
+/** A card that keeps its stack from being finished: still waiting, running, or picked and not sent to the agent yet
+ *  (server/stack.ts unfinished, chattail.ts chatEnd). */
+export const unfinishedCard = (c: { state: string; decision?: { sent?: boolean } | null }) =>
+  c.state === 'open' || c.state === 'back' || c.state === 'running' || (c.state === 'decided' && !c.decision?.sent);
 /** Every card the person sees in the order (not the withdrawn ones). */
 export const shownCards = (s: StackData) => s.cards.filter((c) => c.state !== 'withdrawn');
 

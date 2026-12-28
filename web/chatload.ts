@@ -1,4 +1,5 @@
 // Loading a task's chat (#1322): what a failed load reports, and which chats load again after a reconnect.
+import { chatEnd } from "./chattail.ts";
 
 /** The line for the client error log (web/errors.ts) when a chat did not load. */
 export function chatLoadError(taskId: string, message: string): string {
@@ -112,19 +113,13 @@ export function prependPage<E extends Ev>(list: E[], from: string | undefined, p
   return [...list.slice(0, cut).filter((e) => !rows.has(e.id)), ...rows.values(), ...list.slice(cut).filter((e) => !rows.has(e.id))];
 }
 
-/** A chat cut back to its last `keep` events and its newest question and done card (like the server's eventsPage), for
- *  a chat nobody looks at; `from` is where its own run starts now, null when nothing was cut. */
+/** A chat cut back to its end (chattail.ts chatEnd: its last `keep` events and the cards above them that still matter,
+ *  the server's eventsPage rule), for a chat nobody looks at; `from` is where its own run starts now, null when nothing
+ *  was cut. */
 export function trimChat<E extends Ev>(list: E[], keep: number): { events: E[]; from: string } | null {
   if (list.length <= keep) return null;
-  const cut = list.length - keep;
-  const tail = list.slice(cut);
-  const head: E[] = [];
-  for (const kind of ["done", "ask"]) {
-    if (tail.some((e) => e.kind === kind)) continue;
-    for (let i = cut - 1; i >= 0; i--) if (list[i].kind === kind) { head.push(list[i]); break; }
-  }
-  head.sort((a, b) => list.indexOf(a) - list.indexOf(b));
-  return { events: [...head, ...tail], from: tail[0].id };
+  const { at, start } = chatEnd(list, keep);
+  return start < 0 ? null : { events: at.map((i) => list[i]), from: list[start].id };
 }
 
 /** Which loaded chats to cut back (trimChat) so the chats in memory hold at most `cap` events: the ones looked at

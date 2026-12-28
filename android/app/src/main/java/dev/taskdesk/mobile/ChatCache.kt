@@ -41,8 +41,9 @@ class ChatCache(ctx: Context) {
 
     fun events(id: String): List<ChatEvent> = read(name(id)) { json.decodeFromString(ListSerializer(ChatEvent.serializer()), it) }.orEmpty()
     fun saveEvents(id: String, list: List<ChatEvent>) = saveEventsText(id, encodeEvents(list))
-    /** A chat as saved (its newest KEEP_EVENTS), worked out off the main thread (Store). */
-    fun encodeEvents(list: List<ChatEvent>): String = json.encodeToString(ListSerializer(ChatEvent.serializer()), list.takeLast(KEEP_EVENTS))
+    /** A chat as saved (its end: the newest KEEP_EVENTS and the cards above them, ChatEnd), worked out off the main
+     *  thread (Store). */
+    fun encodeEvents(list: List<ChatEvent>): String = json.encodeToString(ListSerializer(ChatEvent.serializer()), ChatEnd.trim(list, KEEP_EVENTS))
     fun saveEventsText(id: String, text: String) {
         write(name(id), text)
         // Only the newest chats stay.
@@ -84,6 +85,45 @@ object ChatPrefetch {
             t.id != open && t.status != "archived" && t.status != "working" && !t.busy && loadedAt[t.id] != t.updatedAt &&
                 askedAt[t.id].let { it == null || now - it >= EVERY_MS }
         }.sortedByDescending { it.updatedAt }.take(MAX)
+}
+
+/**
+ * A chat's end (web/chattail.ts chatEnd, the server's page rule): its last `keep` visible events and, above them, the
+ * newest question, done card and decision stack when the run has none of that kind, every older stack that still has
+ * work and a suggestion that still waits. Pure; ChatEndTest runs web/chatend.cases.json.
+ */
+object ChatEnd {
+    data class End(val at: List<Int>, val start: Int, val older: Int)
+
+    fun of(list: List<ChatEvent>, keep: Int): End {
+        val at = mutableListOf<Int>()
+        var i = list.size - 1
+        while (i >= 0 && at.size < keep) { if (list[i].hidden == null) at.add(i); i-- }
+        val start = at.lastOrNull() ?: -1
+        val run = at.size
+        val taken = HashSet<Int>()
+        fun above(all: Boolean, want: (ChatEvent) -> Boolean) {
+            for (j in i downTo 0) {
+                if (list[j].hidden != null || j in taken || !want(list[j])) continue
+                taken.add(j)
+                at.add(j)
+                if (!all) return
+            }
+        }
+        for (kind in listOf("ask", "done", "stack")) if (at.none { list[it].kind == kind }) above(false) { it.kind == kind }
+        above(true) { it.kind == "stack" && it.closed == null && it.cards.orEmpty().any(Stacks::unfinished) }
+        above(false) { it.kind == "ask" && it.proposal != null && it.answered != true && it.closed == null && it.deciding != true }
+        var older = run - at.size
+        for (j in i downTo 0) if (list[j].hidden == null) older++
+        return End(at.sorted(), start, older)
+    }
+
+    /** The chat cut back to its end; the same list when it is short. */
+    fun trim(list: List<ChatEvent>, keep: Int): List<ChatEvent> {
+        if (list.size <= keep) return list
+        val end = of(list, keep)
+        return if (end.start < 0) list else end.at.map { list[it] }
+    }
 }
 
 /** A chat's first load and load errors (#1417, like iOS ChatLoad #1322): what shows and what goes into the error log. */

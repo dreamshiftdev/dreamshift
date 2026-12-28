@@ -2,7 +2,7 @@
 import type { CardQuestion } from './cardqa.ts';
 import type { Stack } from './stack.ts';
 import type { WakeRecord } from './wakeups.ts';
-import { stackWaits, unfinished } from './stack.ts';
+import { stackWaits } from './stack.ts';
 import type { Traits } from '../web/modeloptions.ts';
 import { unpublishTask } from './publish.ts';
 import { promptTitle } from './firsttitle.ts';
@@ -25,6 +25,7 @@ import type { StepSub } from '../web/stepsub.ts';
 import { noteDef, noteItem, pickNoteVars, type NoteItem } from '../web/noteitem.ts';
 import { stepNote, STEP_NOTE_FIELDS, type StepNote } from '../web/stepnote.ts';
 import { activityItem, ACTIVITY_FIELDS, type ActivityItem } from '../web/activityitem.ts';
+import { chatEnd } from '../web/chattail.ts';
 import type { Action, ItemStatus, Origin, Phase } from '../shared/contracts/chatitem.gen.ts';
 import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type Now, type PlanItem } from './now.ts';
 
@@ -1395,9 +1396,9 @@ function noteChange(taskId: string, eventId: string) {
 export const eventsVersion = (taskId: string): string => `${BOOT}.${eventsRev(taskId)}`;
 
 /** A page of a task's visible events, oldest first, without building the whole list: the `limit` events before event
- *  `before` (the chat's end when none). The chat's end also brings the newest question and done card when they are
- *  older (as web/chattail.ts: the dock and the list read them). `older`: visible events before the page that are not
- *  in it. A `before` the chat does not have gives an empty page. */
+ *  `before` (the chat's end when none). The chat's end also brings the open cards above it along (web/chattail.ts
+ *  chatEnd). `older`: visible events before the page that are not in it. A `before` the chat does not have gives an
+ *  empty page. */
 /** `from`: the oldest event of the page's own run of events (the open cards it brings along may be older), the `before`
  *  of the next older page. */
 export function eventsPage(taskId: string, o: { limit: number; before?: string }): { events: ChatEvent[]; older: number; version: string; from?: string } {
@@ -1408,38 +1409,10 @@ export function eventsPage(taskId: string, o: { limit: number; before?: string }
     end = list.findIndex((e) => e.id === o.before);
     if (end < 0) return { events: [], older: 0, version };
   }
-  const at: number[] = [];
-  let i = end - 1;
-  for (; i >= 0 && at.length < o.limit; i--) if (!list[i].hidden) at.push(i);
-  const from = at.length ? list[at[at.length - 1]].id : undefined;
-  let older = 0;
-  for (let j = i; j >= 0; j--) if (!list[j].hidden) older++;
-  if (!o.before && older) {
-    for (const kind of ['ask', 'done', 'stack'] as const) {
-      if (at.some((k) => list[k].kind === kind)) continue;
-      for (let j = i; j >= 0; j--) {
-        if (list[j].hidden || list[j].kind !== kind) continue;
-        at.push(j);
-        older--;
-        break;
-      }
-    }
-    // Every older decision stack that still has work (open cards, picks not sent, cards running): a Bot can keep
-    // several rounds open for days, and a page that carried only the newest lost the others' cards on the phones.
-    for (let j = i; j >= 0; j--) {
-      const e = list[j];
-      if (e.hidden || e.kind !== 'stack' || at.includes(j) || !unfinished(e).length) continue;
-      at.push(j);
-      older--;
-    }
-    // A suggestion that still waits ("Split this chat?") can be older than the newest question.
-    const open = list.findLastIndex((e, k) => k <= i && e.kind === 'ask' && !!e.proposal && !e.hidden && !e.answered && !e.closed && !e.deciding);
-    if (open >= 0 && !at.includes(open)) {
-      at.push(open);
-      older--;
-    }
-  }
-  at.sort((a, b) => a - b);
+  // The chat's end brings the cards above its run along (web/chattail.ts chatEnd: the one rule with the web's and the
+  // Android app's cut-back chats); an older page is the plain run before `before`.
+  const { at, start, older } = chatEnd(list, o.limit, { end, cards: !o.before });
+  const from = start >= 0 ? list[start].id : undefined;
   const owner = getTask(taskId)?.owner;
   return { events: at.map((k) => normalizeEvent(list[k], owner)), older, version, ...(from ? { from } : {}) };
 }
