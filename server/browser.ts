@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CdpCaller, CdpMux, PipeTransport, SocketTransport, webUrl, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, siteOf, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
-import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
+import { adminOnServer, isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import { byAgent, type Ctx } from './ctx.ts';
 import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
@@ -3606,7 +3606,7 @@ async function wipeNow(name: string, reason: WipeReason) {
 
 /** The list (GET /api/browser/sensitive). Always on for every profile. */
 export function sensitiveStatus(ctx: Ctx | undefined) {
-  return { sites: loadSensitive().sites, canEditSites: !isMultiplayer() || !!listPeople().find((x) => x.id === ctx?.person)?.admin };
+  return { sites: loadSensitive().sites, canEditSites: adminOnServer(ctx?.person) };
 }
 
 /** Changes the list (admins only in multiplayer). */

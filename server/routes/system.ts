@@ -49,7 +49,7 @@ import { incognitoAvailable } from '../incognito.ts';
 import { whatsappAvailable } from '../whatsapp.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { actingPerson, ctxPerson, insideHome, isAdmin, personHome, trackTerminal } from '../authz.ts';
-import { isMultiplayer, listPeople, publicPeople, renamePerson, type Person } from '../people.ts';
+import { adminOnServer, isMultiplayer, listPeople, publicPeople, renamePerson, type Person } from '../people.ts';
 import { runAs } from '../runas.ts';
 import { origin, sendAs } from './tasks.ts';
 import { retroEpisodes } from '../retro.ts';
@@ -145,7 +145,7 @@ export function capsFor(ctx: Ctx) {
   return uiCaps({
     mode: MODE,
     multiplayer: mp,
-    person: p ? { admin: !!p.admin } : null,
+    admin: adminOnServer(ctx.person),
     linkedServer: isServer() ? null : linkedServer(),
     mobileListening: mobileListening(),
     pushConfigured: pushConfigured() || relayUrl() !== null, // the public phone app can always go through the push relay
