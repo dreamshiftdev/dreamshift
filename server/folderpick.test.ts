@@ -170,6 +170,17 @@ test('promptFolders extracts existing directories inside home, ignores outside/m
   fs.rmSync(outside, { recursive: true, force: true });
 });
 
+test('promptFolders keeps explicitly named folders whose path contains a space', () => {
+  const home = '/home/p';
+  const audio = path.resolve('/home/p/audio transcription');
+  const project = path.resolve('/home/p/My Project/site');
+  const there = (p: string) => p === audio || p === project;
+  assert.deepEqual(promptFolders('Please fix the build in "~/audio transcription" today', home, there), [audio]);
+  assert.deepEqual(promptFolders(`Use '~/audio transcription' and /home/p/My Project/site.`, home, there), [audio, project]);
+  assert.deepEqual(promptFolders('Please fix the build in ~/audio transcription today', home, there), [audio]);
+  assert.deepEqual(promptFolders(`Check /home/p/My Project/site first`, home, there), [project]);
+});
+
 test('mergeFolderCandidates prioritizes explicit paths, deduplicates, and readChoice accepts them', () => {
   const discovered = [
     { path: '/home/p/Source/a', recent: true },
