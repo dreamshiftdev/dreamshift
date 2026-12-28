@@ -176,7 +176,7 @@ export const keepPrebuild = (dir, platform, cpus) => dir.startsWith(`${platform}
 
 /**
  * The pnpm-workspace.yaml of the staging install: the repository's (supply-chain rules and overrides) plus the
- * platforms whose optional native packages go in (a universal Mac app needs darwin arm64 and x64, e.g. sharp's).
+ * platforms whose optional native packages go in (a Mac app of one architecture needs only that one's, e.g. sharp's).
  */
 export function stagedWorkspace(base, { os: osName, cpus }) {
   const text = String(base || '').replace(/\n*$/, '\n');
@@ -279,8 +279,8 @@ function walk(dir, base = dir, out = []) {
 
 /**
  * Builds service/ into `dest`: the files, the web UI (vite build), the production dependencies for `platform` and
- * `cpus` (one install; a universal Mac app gets both arches' optional native packages), Node (`node(runtimeDir)`
- * puts the right one in, e.g. a universal binary on the Mac) and the kit wrapper.
+ * `cpus` (one install, with only these arches' optional native packages), Node (`node(runtimeDir)` puts the right one
+ * in) and the kit wrapper.
  */
 export async function stageService({ dest, platform, cpus, version, node, root = ROOT, buildWeb = true, log = console.log }) {
   fs.rmSync(dest, { recursive: true, force: true });

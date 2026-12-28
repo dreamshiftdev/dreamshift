@@ -28,8 +28,7 @@
 // (until 2027-03-31), taskdesk-<arch>.rpm (when rpmbuild is installed)
 // and SHA256SUMS-linux in <out>; --smoke then also starts the AppImage once.
 // --mac (macOS, scripts/desktop-mac.mjs): <out>/Taskdesk-darwin-<arch>/Taskdesk.app, ad hoc signed, for one
-// architecture: --mac-arch arm64 | x64 (default: this Mac's own) or universal (both in one app, twice the size: only
-// the bridge for installed apps of the earlier universal releases); --installer adds an unsigned
+// architecture: --mac-arch arm64 | x64 (default: this Mac's own); --installer adds an unsigned
 // <out>/Taskdesk-<arch>.dmg to try it. The release builds arm64 and x64 and signs and notarizes each app with
 // scripts/mac-sign.mjs (electron/entitlements.mac.plist), which makes its own dmg, zip and feed from it.
 // (./scripts/install.sh still builds the Mac app of a checkout, without the service: that Mac runs its own copy.)
@@ -224,7 +223,7 @@ if (MAC_BUILD) {
   const M = await import('./desktop-mac.mjs');
   const macArch = opt('--mac-arch') || M.hostArch();
   if (!M.ARCHS.includes(macArch)) {
-    console.error(`--mac-arch ${macArch}: arm64, x64 or universal.`);
+    console.error(`--mac-arch ${macArch}: arm64 or x64.`);
     process.exit(1);
   }
   let built;

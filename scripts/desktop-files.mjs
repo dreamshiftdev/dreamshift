@@ -45,8 +45,7 @@ export const MAC = ['Taskdesk-arm64.dmg', 'Taskdesk-x64.dmg', 'Taskdesk-darwin-a
 export const MAC_ARCHS = ['arm64', 'x64'];
 /** The Mac files of one architecture: its dmg and its update zip. */
 export const macFiles = (arch) => [`Taskdesk-${arch}.dmg`, `Taskdesk-darwin-${arch}.zip`];
-// Until 2026-12-20 (LEGACY_UNIVERSAL_UNTIL in mac-sign.mjs) a build also has the universal zip for apps from before.
-export const MAC_ZIPS = { 'Taskdesk-darwin-arm64.zip': 'RELEASES-darwin-arm64.json', 'Taskdesk-darwin-x64.zip': 'RELEASES-darwin-x64.json', 'Taskdesk-darwin-universal.zip': 'RELEASES.json' };
+export const MAC_ZIPS = { 'Taskdesk-darwin-arm64.zip': 'RELEASES-darwin-arm64.json', 'Taskdesk-darwin-x64.zip': 'RELEASES-darwin-x64.json' };
 
 // The files a person downloads (the website's download page, a release's assets) also come under the name Dreamshift
 // (#5182): a copy of each, hard-linked next to it before the upload (addDownloadNames), on every release that gets the

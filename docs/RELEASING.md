@@ -488,7 +488,7 @@ the app does not offer Codex), a Node.js of its own (`runtime/`, the version and
 (`bin/taskdesk`) and `BUILD.json`. So the app's fingerprint covers the service too: every change to server/, web/ or
 kit/ on `master` makes a new desktop release. The Windows app does not carry it yet. `build-desktop.mjs --mac` builds
 `dist-desktop/Taskdesk-darwin-<arch>/Taskdesk.app` for one architecture (`--mac-arch arm64|x64`, default this Mac's own;
-`universal` joins both file by file with lipo: only the bridge below), the main executable `Contents/MacOS/Taskdesk`,
+the main executable `Contents/MacOS/Taskdesk`,
 ad hoc signed so it starts on the Mac that built it; `--installer` adds an unsigned `Taskdesk-<arch>.dmg` to try it). Nothing is written into the app at runtime. Signing it means
 every Mach-O file inside, also those of the service: `runtime/bin/node`, node-pty's `pty.node` and `spawn-helper`,
 sharp's `.node` and dylibs, `bin/taskdesk-guard` and `bin/taskdesk-logins` (Touch ID), and `taskdesk-net` and
@@ -572,9 +572,8 @@ Node twice. Each architecture now has its own dmg (about 220 MB, installed about
 website and README link both (Apple silicon, Intel). The app picks its feed by `process.arch` (`macAssets` in
 `electron/updater.cjs`). **The bridge** (ended): apps installed from the earlier universal releases looked for exactly
 `Taskdesk-darwin-universal.zip` and `RELEASES.json` in the newest release, so `desktop-release.yml` built a universal
-app (zip and feed only, no dmg) until **2026-12-20** (`LEGACY_UNIVERSAL_UNTIL` in `scripts/mac-sign.mjs`, tested); that
-app already updates into its own architecture's zip. The workflows no longer build it (`scripts/mac-sign.test.mjs`);
-`MAC_ZIP`/`MAC_FEED` in `electron/updater.cjs` and `universal` in `mac-sign.mjs` can go too. The old fixed link `Taskdesk.dmg` keeps working until
+app (zip and feed only, no dmg) until **2026-12-20**; that app already updates into its own architecture's zip, and the
+`universal` build, its names in `mac-sign.mjs` and `electron/updater.cjs` are gone. The old fixed link `Taskdesk.dmg` keeps working until
 2027-03-31: the channel workflow puts a copy of `Taskdesk-arm64.dmg` under that name on `desktop` and `desktop-beta`
 (the website, `app.sh` and saved links still use it). After that date, and once the website links the two new names,
 remove that copy step.
