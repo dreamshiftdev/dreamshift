@@ -50,12 +50,13 @@ function heredocEnds(toks: ShellTok[]): string[] {
   return ends;
 }
 
-/** Each compound command's opening word and closing word: keywords as a command's first word, brackets anywhere. */
+/** Each compound command's opening word and closing word: keywords and braces as a command's first word (and the `{`
+ *  of a function: `f() {`, `function f {`), parentheses anywhere. */
 const CLOSES = new Map([["for", "done"], ["while", "done"], ["until", "done"], ["select", "done"], ["if", "fi"], ["case", "esac"], ["{", "}"], ["(", ")"]]);
 
 /** Reads a command line by line and says after each line whether it goes on in the next one: "" when it is complete,
  *  "body" inside a heredoc (lines are taken as they are, up to its end word), "quote" inside an open quote (`"`, `'`,
- *  `$'`), "line" after an unescaped `\` or a `&&`, `||` or `|` at the end or inside a compound command (`CLOSES`).
+ *  `$'`), "more" after an unescaped `\` or a `&&`, `||` or `|` at the end, "line" inside a compound command (`CLOSES`).
  *  Keywords count only as a command's first word, never in strings or comments; a `)` that closes no `(` is a case
  *  pattern's: it closes nothing, and a command starts after it. */
 function goesOn() {
@@ -64,14 +65,16 @@ function goesOn() {
   let pending: string[] = []; // heredocs started on a line that goes on: their body starts after it
   let more = false; // the last line ends in `\`, `&&`, `||` or `|`
   const open: string[] = []; // the closing word of each open compound command, innermost last
-  return (line: string): "" | "body" | "quote" | "line" => {
+  return (line: string): "" | "body" | "quote" | "more" | "line" => {
     if (body.length) line.trim() === body[0] && body.shift();
     else {
       const toks = shellTokens(quote + line);
       quote = openQuote(toks);
       let start = false; // after a case pattern's `)`
-      for (const { t, k } of toks.filter((x) => x.t.trim())) {
-        const key: string = k === "cmd" || start || /^[(){}]$/.test(t) ? t : "";
+      const words = toks.filter((x) => x.t.trim());
+      for (const [i, { t, k }] of words.entries()) {
+        const fnOpen = t === "{" && (words[i - 1]?.t === ")" || words[i - 2]?.t === "function"); // a function's `{`
+        const key: string = k === "cmd" || start || fnOpen || /^[()]$/.test(t) ? t : "";
         start = key === ")" && open.at(-1) !== ")";
         if (key && key === open.at(-1)) open.pop();
         else if (CLOSES.has(key)) open.push(CLOSES.get(key)!);
@@ -82,13 +85,14 @@ function goesOn() {
       pending.push(...heredocEnds(toks));
       if (!quote && !backslash) [body, pending] = [pending, []];
     }
-    return body.length ? "body" : quote ? "quote" : more || open.length ? "line" : "";
+    return body.length ? "body" : quote ? "quote" : more ? "more" : open.length ? "line" : "";
   };
 }
 
 /** The command to run from a block's text: `$ ` prompts dropped; when some lines have a prompt, only those count (the
  *  rest is output), each with the lines it goes on in (`goesOn`), without the shell's `> ` prompt on them. A command
- *  still open at the next prompt or the block's end takes no output along. Empty when nothing is left. */
+ *  still open at the next prompt or the block's end takes no output along: only its `> ` lines after a line that ends
+ *  in `\`, `&&`, `||` or `|`. Empty when nothing is left. */
 export function commandOf(text: string, lang: string): string {
   const lines = text.replace(/\n$/, "").split("\n");
   void lang;
@@ -96,17 +100,19 @@ export function commandOf(text: string, lang: string): string {
   const kept: string[] = [];
   let cmd: string[] = []; // the command being read: its line without the prompt and the lines after it
   let inside: boolean[] = []; // which of them are inside a heredoc or quoted string
+  let sure = 0; // its first lines that belong to it also when it is still open: the first and its `> ` lines after "more"
   let [read, open] = [goesOn(), "" as ReturnType<ReturnType<typeof goesOn>>];
   for (const l of [...lines, null]) {
     if (l !== null && (open === "body" || (open && !PROMPT.test(l)))) {
+      if (sure === cmd.length && open === "more" && MORE_PROMPT.test(l)) sure++;
       cmd.push(l);
-      inside.push(open !== "line");
+      inside.push(open === "body" || open === "quote");
       open = read(l.replace(MORE_PROMPT, ""));
       continue;
     }
-    if (cmd.length) kept.push(open ? cmd[0] : unprompted(cmd, inside).join("\n"));
+    if (cmd.length) kept.push(unprompted(open ? cmd.slice(0, sure) : cmd, inside).join("\n"));
     cmd = l !== null && PROMPT.test(l) ? [l.replace(PROMPT, "")] : [];
-    [read, inside] = [goesOn(), [false]];
+    [read, inside, sure] = [goesOn(), [false], 1];
     open = cmd.length ? read(cmd[0]) : "";
   }
   return kept.join("\n").trim();

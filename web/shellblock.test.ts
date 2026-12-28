@@ -64,6 +64,7 @@ test("commandOf takes a prompted command's next lines while the shell still wait
     // One case per reason a command goes on: a trailing \, &&/||/|, an open quote, a heredoc.
     ["$ ls \\\n  -la\nout", "ls \\\n  -la"],
     ["$ make &&\n> make install\nout", "make &&\nmake install"],
+    ["$ make &&\n> make install &&\n$ make test\nout", "make &&\nmake install &&\nmake test"],
     ['$ echo "a\nb"\nout', 'echo "a\nb"'],
     ["$ cat <<EOF\n$ x\nEOF\nout", "cat <<EOF\n$ x\nEOF"],
     // Compound commands, with the shell's "> " prompt or without, up to their closing word.
@@ -74,6 +75,7 @@ test("commandOf takes a prompted command's next lines while the shell still wait
     ["$ case $1 in\n  a) echo a;;\n  b|c) echo bc;;\nesac\nout", "case $1 in\n  a) echo a;;\n  b|c) echo bc;;\nesac"],
     ["$ case $1 in\n  a) case $2 in\n    x) echo x;;\n  esac;;\nesac\nout", "case $1 in\n  a) case $2 in\n    x) echo x;;\n  esac;;\nesac"],
     ["$ greet() {\n  echo hi\n}\n$ greet\nhi", "greet() {\n  echo hi\n}\ngreet"],
+    ["$ f() {\n  echo }\n}\nout", "f() {\n  echo }\n}"],
     ["$ (\n  cd web && ls\n)\nout", "(\n  cd web && ls\n)"],
     ["$ files=$(for f in *; do\n  echo \"$f # done\"\ndone)\nout", 'files=$(for f in *; do\n  echo "$f # done"\ndone)'],
     // Closed on its own line, and never closed before the block ends: no output goes along.
