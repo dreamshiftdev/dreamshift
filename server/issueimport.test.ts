@@ -388,6 +388,16 @@ test('CSV import: closed rows are not added, the same file again adds nothing, a
   assert.throws(() => importCsv(null, 'a,b\n1,2\n', 'x.csv'), /title column/);
 });
 
+test('CSV import: each to-do has a place of its own, so one dragged between two others stays there (Ordering: Manual)', () => {
+  importCsv(null, 'Title\nFlights\nHotel\nPacking\n', 'Trip.csv');
+  const trip = () => issues.listIssues(null).issues.filter((i) => ['Flights', 'Hotel', 'Packing'].includes(i.text)).sort((a, b) => a.order! - b.order!);
+  const [flights, hotel, packing] = trip();
+  assert.deepEqual([flights!.text, hotel!.text, packing!.text], ['Flights', 'Hotel', 'Packing']);
+  // The board saves the middle of the two neighbours (drop in web/Issues.tsx).
+  issues.updateIssue({ person: null }, packing!.id, { order: (flights!.order! + hotel!.order!) / 2 });
+  assert.deepEqual(trip().map((i) => i.text), ['Flights', 'Packing', 'Hotel']);
+});
+
 test('CSV import: id-less rows with the same title all import, the same file again adds nothing', () => {
   const csv = 'Title,Due Date,Notes\nPay rent,2027-01-01,January\nPay rent,2027-02-01,February\n';
   const p = previewCsv(csv, 'rent.csv');

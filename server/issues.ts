@@ -1242,6 +1242,8 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     if (k) here.set(k, i);
   }
   const keys = new Set(f.issues.flatMap((i) => [i.key, ...(i.aliases ?? [])]));
+  // Each new one gets an order of its own, below the rest: between two with the same order a dragged card has no place.
+  let bottom = Math.max(0, ...f.issues.map((i) => i.order ?? 0));
   const now = Date.now();
   for (const x of list) {
     const k = extKey(x.ext);
@@ -1274,7 +1276,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     else f.seq[g.key] = Math.max(f.seq[g.key] ?? 0, num);
     const labels = ensureLabels(f, x.labels, x.labelColors);
     const from = x.key ? `${sourceName(x.ext)} (${x.key})` : sourceName(x.ext);
-    const i: Issue = { id: randomUUID().slice(0, 8), key, text: clip(x.text, 500), status: x.status, priority: x.priority, labels, group: g.id, assignee: x.assignee, creator: me, order: 0, ext: { ...x.ext, state: x.status }, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from ${from}` }] };
+    const i: Issue = { id: randomUUID().slice(0, 8), key, text: clip(x.text, 500), status: x.status, priority: x.priority, labels, group: g.id, assignee: x.assignee, creator: me, order: ++bottom, ext: { ...x.ext, state: x.status }, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from ${from}` }] };
     // Its key there still finds it (LIN-12 in a group with another key); a GitHub "owner/repo#12" is no key.
     if (/^[A-Z][A-Z0-9]*-\d+$/.test(x.key) && x.key !== key) i.aliases = [x.key];
     if (x.notes) i.notes = clip(x.notes, 20_000);
