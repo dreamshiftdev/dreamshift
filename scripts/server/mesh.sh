@@ -46,7 +46,7 @@ case "${1:-}" in
     [ -n "$JOIN" ] || die "--join needs a person id (or 'owner' on a server without people.json)"
     case "${3:-}" in "") ;; --raw) RAW=1 ;; *) die "unknown option $3 (--join <person> [--raw])" ;; esac
     ;;
-  -h | --help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
   *) die "unknown option $1 (--join <person> [--raw], --dry-run)" ;;
 esac
 need_root
@@ -221,16 +221,7 @@ hs_config
 CONF_CHANGED=$CHANGED
 
 step "3. Access rule: each device reaches only this server"
-write_file "$HS_ETC/policy.hujson" 0640 root:headscale <<'EOF'
-// Written by Taskdesk's scripts/server/mesh.sh. People's devices reach the Dreamshift server only (tag:taskdesk), never
-// one another. Tags come only from keys Dreamshift makes.
-{
-  "tagOwners": { "tag:taskdesk": [] },
-  "acls": [
-    { "action": "accept", "src": ["autogroup:member"], "dst": ["tag:taskdesk:*"] }
-  ]
-}
-EOF
+install_copy "$ROOT/deploy/headscale-policy.hujson" "$HS_ETC/policy.hujson" 0640 root:headscale
 [ "$CHANGED" = 1 ] && CONF_CHANGED=1
 install_copy "$ROOT/deploy/taskdesk-headscale.service" /etc/systemd/system/taskdesk-headscale.service
 if systemd_up; then

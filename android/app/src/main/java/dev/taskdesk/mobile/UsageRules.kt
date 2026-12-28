@@ -1,7 +1,6 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.UsageSummary
-import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -102,18 +101,8 @@ object UsageRules {
      *  older servers send none and keep the share rows (as on the web). */
     fun whoWhen(s: UsageSummary): Boolean = people(s).isNotEmpty() && s.perDay.any { it.tokensByPerson != null }
 
-    /** Tokens short, like the web's compact numbers: 950, 1.2K, 12K, 3.4M, 1M, 1.2B (one decimal below 10 of a unit). */
-    fun tokens(n: Double): String {
-        if (n < 999.5) return n.roundToLong().toString()
-        val units = listOf(1e3 to "K", 1e6 to "M", 1e9 to "B")
-        var i = units.indexOfLast { n >= it.first }.coerceAtLeast(0)
-        // 999,960 is "1M", not "1000K".
-        if (i < units.size - 1 && Math.rint(n / units[i].first) >= 1000) i++
-        val v = n / units[i].first
-        val one = Math.rint(v * 10) / 10
-        if (one < 10 && one != Math.rint(one)) return String.format(Locale.US, "%.1f", one).replace('.', DecimalFormatSymbols.getInstance(I18n.locale).decimalSeparator) + units[i].second
-        return Math.rint(v).roundToLong().toString() + units[i].second
-    }
+    /** Tokens short, the one rule of every count (ShortCount): 950, 1.2k, 12k, 3.4M, 1.2B. */
+    fun tokens(n: Double): String = ShortCount.text(n)
 
     /** The biggest day of any one person: one scale for everyone, so rows compare by eye. */
     fun tokenMax(s: UsageSummary): Double = s.perDay.flatMap { (it.tokensByPerson ?: emptyMap()).values }.maxOrNull()?.takeIf { it > 0 } ?: 1.0
@@ -135,9 +124,9 @@ object UsageRules {
     }
 
     /** "Mon 14 Dec" in the app's language (a cell's read-out). */
-    fun dayName(d: String): String = runCatching { LocalDate.parse(d).format(DateTimeFormatter.ofPattern(if (I18n.lang == Lang.DE) "EEE d. MMM" else "EEE d MMM", I18n.locale)) }.getOrDefault(d)
+    fun dayName(d: String): String = runCatching { LocalDate.parse(d).let { "${DateText.weekday(it)} ${DateText.day(it)}" } }.getOrDefault(d)
 
-    /** One cell read out (the web's tip): "Mon 14 Dec · Alice: 12K tokens · $3.20 at API prices", or "…: nothing". */
+    /** One cell read out (the web's tip): "Mon 14 Dec · Alice: 12k tokens · $3.20 at API prices", or "…: nothing". */
     fun cellText(d: UsageSummary.Day, p: UsageSummary.Share, listPrice: Boolean = true): String {
         val n = d.tokensByPerson?.get(p.id) ?: 0.0
         return if (n > 0) tr(if (listPrice) "{day} · {person}: {tokens} tokens · {cost} at API prices" else "{day} · {person}: {tokens} tokens · {cost}", "day" to dayName(d.day), "person" to p.label, "tokens" to tokens(n), "cost" to money(d.byPerson[p.id] ?: 0.0))

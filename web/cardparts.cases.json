@@ -13,7 +13,14 @@
     { "name": "two links", "src": "https://a.example https://b.example", "url": null },
     { "name": "bare link with balanced parentheses", "src": "https://en.wikipedia.org/wiki/Mercury_(planet)", "url": "https://en.wikipedia.org/wiki/Mercury_(planet)", "label": "" },
     { "name": "markdown link with balanced parentheses", "src": "[Mercury](https://en.wikipedia.org/wiki/Mercury_(planet))", "url": "https://en.wikipedia.org/wiki/Mercury_(planet)", "label": "Mercury" },
-    { "name": "unmatched closing parenthesis", "src": "https://example.com/a)", "url": null }
+    { "name": "unmatched closing parenthesis", "src": "https://example.com/a)", "url": null },
+    { "name": "a Chinese full stop after it", "src": "https://x.example.com/a。", "url": null },
+    { "name": "a fullwidth closing bracket after it", "src": "https://x.example.com/a）", "url": null },
+    { "name": "a Japanese closing quote after it", "src": "https://x.example.com/a」", "url": null },
+    { "name": "plain-text bold's star after it", "src": "https://x.example.com/a*", "url": null },
+    { "name": "a right-to-left mark after it", "src": "https://x.example.com/a\u200f", "url": null },
+    { "name": "a sign-in token may end in an underscore", "src": "https://x.example.com/auth?t=ab_", "url": "https://x.example.com/auth?t=ab_", "label": "" },
+    { "name": "letters and symbols of every script stay", "src": "https://example.com/路/é?x=€", "url": "https://example.com/路/é?x=€", "label": "" }
   ],
   "places": [
     { "url": "https://www.example.com/", "place": "example.com" },

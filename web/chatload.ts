@@ -51,7 +51,7 @@ export function noteLoaded(versions: Map<string, string>, id: string, version: s
   return !!version && newerVersion(live, version);
 }
 
-type Ev = { id: string; at?: number; kind?: string; from?: string };
+type Ev = { id: string; at?: number; kind?: string; from?: string; start?: number; end?: number };
 
 /**
  * A chat with a delta (eventsSince) applied: changed events in place, new ones at the end, hidden ones out. Events that
@@ -73,6 +73,17 @@ export function applyDelta<E extends Ev>(list: E[], delta: { events: E[]; remove
   // and must not land at its end.
   for (const e of delta.events) if (byId.has(e.id) && !(start !== undefined && (e.at ?? Infinity) < start)) out.push(e);
   return out;
+}
+
+/** Whether a delta changes a step inside a turn the service folded: one `fold` row stands for its steps, from `start`
+ *  to `end`. Its events do not say which are new, so the chat loads again then (rare: a step that changed after its turn
+ *  ended, or a clock that went back). A new event never belongs to a fold. The phones run the same rule (ChatDelta). */
+export function foldChanged(list: readonly Ev[], delta: { events: readonly Ev[] }): boolean {
+  const folds = list.filter((e) => e.kind === "fold" && e.start !== undefined && e.end !== undefined);
+  if (!folds.length) return false;
+  const ids = new Set(list.map((e) => e.id));
+  const end = Math.max(...folds.map((f) => f.end!)); // most of a delta is newer than every fold
+  return delta.events.some((e) => e.at !== undefined && e.at <= end && !ids.has(e.id) && folds.some((f) => f.start! <= e.at! && e.at! <= f.end!));
 }
 
 /** Where a chat loaded only in part starts: the time of `from` (the oldest event of its own run, eventsPage), the

@@ -142,8 +142,11 @@ object ChatLinks {
     data class Item(val label: String, val url: String, val host: String)
 
     // A bracket is part of an address only in pairs, as in the chat: ".../wiki/Mercury_(planet)" is one link, and the ")" of
-    // "(see https://example.com/a)" is text (web/panellinks.ts URL_RE).
-    private val LINK_RE = Regex("""\[([^\]]+)\]\((https?://(?:\([^()\s]*\)|[^)\s])+)\)|(https?://(?:\([^\s()<>"'`]*\)|[^\s)<>"'`])+)""")
+    // "(see https://example.com/a)" is text (web/panellinks.ts URL_RE). A bare one also ends at the punctuation of every
+    // other script and at invisible format marks, while letters and symbols stay in it (UrlFind, web/urlfind.ts urlChar).
+    private val IN_PAIR = UrlFind.char("""()<>"'`\]""")
+    private val IN_BARE = UrlFind.char(""")<>"'`\]""")
+    private val LINK_RE = Regex("""\[([^\]]+)\]\((https?://(?:\([^()\s]*\)|[^)\s])+)\)|(https?://(?:\($IN_PAIR*\)|$IN_BARE)+)""")
     // Where the chat's Markdown ends a bare link: not its `.,;:!?` nor the `*_~` of bold, italics or strikethrough (web/panellinks.ts trimLinkEnd).
     private val TRAILING_PUNCT = Regex("""[.,;:!?*_~]+$""")
     private val SCHEME = Regex("""^https?://""")

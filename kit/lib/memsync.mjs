@@ -9,7 +9,8 @@
 //     side after the last sync is copied back, so no edit is lost.
 //   - The server not reachable (no network, the desktop app not running): skipped quietly. The host is the server's
 //     name on the Dreamshift network, reached through the desktop app's loopback SSH forward (lib/meshlive.mjs).
-// The server side runs lib/memory-io.mjs's own text through `node -e` as that user, so it needs no kit update.
+// The server side runs lib/memory-io.mjs's own text (lib/writeatomic.cjs's text in place of its import, remoteSource)
+// through `node -e` as that user, so it needs no kit update.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -114,9 +115,24 @@ export function planSync(local, remote, state = {}, localStones = {}, remoteSton
   return plan
 }
 
+const WRITER_IMPORT = "import { writeFileAtomic } from './writeatomic.cjs'\n"
+
+/**
+ * memory-io.mjs as one text for `node -e` on the server: its import of the one whole-file write is replaced by
+ * writeatomic.cjs itself, run as the CommonJS module it is (it needs only node: built-ins).
+ */
+export function remoteSource() {
+  const lib = path.dirname(fileURLToPath(import.meta.url))
+  const io = fs.readFileSync(path.join(lib, 'memory-io.mjs'), 'utf8')
+  if (!io.includes(WRITER_IMPORT)) throw new Error('memory-io.mjs no longer imports writeatomic.cjs as memsync expects')
+  const writer = fs.readFileSync(path.join(lib, 'writeatomic.cjs'), 'utf8')
+  const inline = `const { writeFileAtomic } = ((module, require) => {\n${writer}\nreturn module.exports\n})({ exports: {} }, (await import('node:module')).createRequire(import.meta.url))\n`
+  return io.replace(WRITER_IMPORT, () => inline)
+}
+
 /** Runs one memory-io operation on the server, as `user` (sudo) or as the ssh user. Status 255: not reachable. */
 export function sshRemote(host, user, { live = null, run = spawnSync, config } = {}) {
-  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'memory-io.mjs'), 'utf8')
+  const src = remoteSource()
   const main = `
 const [op, dir, backup] = process.argv.slice(1)
 const input = op === 'list' ? null : JSON.parse(fs.readFileSync(0, 'utf8'))

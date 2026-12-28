@@ -33,6 +33,7 @@ const { t: L } = require('./i18n.cjs');
 const { DEVICE_CAPS } = require('./devicekey.cjs');
 const { createAgentsCheck } = require('./agentsready.cjs');
 const { findChrome } = require('./platform.cjs');
+const { isLoopbackName } = require('./thismachine.cjs');
 
 const OUTPUT_MAX = 20_000;
 const FILE_MAX = 200_000;
@@ -346,6 +347,18 @@ function helloOf({ platform = platformName(), host = os.hostname(), label = labe
 function toolSpawn(m, cuaPath) {
   if (!cuaPath || (typeof m.script === 'string' && m.script) || !Array.isArray(m.argv)) return null;
   return m.argv.length === 2 && m.argv[0] === 'cua-driver' && m.argv[1] === 'mcp' ? { bin: cuaPath, args: ['mcp'] } : null;
+}
+
+/**
+ * How a computer with `spawn` (Linux) starts a process: a script or a command through the login shell (`$SHELL -lc`, the
+ * person's PATH), but Cua Driver by the path the desktop app found or keeps (cuadriver.cjs: the person's own first, else
+ * Dreamshift's own folder, which is on no PATH), with no shell: its MCP server talks JSON-RPC on stdout, which a login
+ * profile that prints something would break, and the shell wrapper needs a POSIX shell (fish has no `c=$(…)`).
+ */
+function procSpawn({ script, argv, cuaPath, shell }) {
+  if (script) return { bin: shell, args: ['-lc', script] };
+  if (argv[0] === 'cua-driver' && cuaPath) return { bin: cuaPath, args: argv.slice(1) };
+  return { bin: shell, args: ['-lc', 'c=$(command -v "$1" 2>/dev/null) || c="$HOME/.local/bin/$1"; shift; exec "$c" "$@"', 'taskdesk', ...argv] };
 }
 
 /** A file action from the server, checked: file.read / file.write with a path (and content), else why not. */
@@ -711,13 +724,12 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         if (m.env && typeof m.env === 'object') for (const [k, v] of Object.entries(m.env)) if (typeof v === 'string' && ENV_OK.test(k)) env[k] = v;
         // Cua Driver sends no telemetry from Dreamshift's runs.
         if (argv[0] === 'cua-driver' && !script) Object.assign(env, { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' });
-        const shell = process.env.SHELL || '/bin/bash';
-        const args = script ? ['-lc', script] : ['-lc', 'c=$(command -v "$1" 2>/dev/null) || c="$HOME/.local/bin/$1"; shift; exec "$c" "$@"', 'taskdesk', ...argv];
+        const how = procSpawn({ script, argv, cuaPath: cua(), shell: process.env.SHELL || '/bin/bash' });
         let p;
         try {
           p = tool
             ? spawn(tool.bin, tool.args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-            : spawn(shell, args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+            : spawn(how.bin, how.args, { cwd: cwdOf(m.cwd), env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
         } catch (e) {
           procs.delete(id);
           dropTool(id);
@@ -964,8 +976,7 @@ function shouldRun({ platform = process.platform, url, env = process.env, mesh =
   if (env.TASKDESK_COMPUTER_CHANNEL === 'on') return true;
   if (env.TASKDESK_SMOKE === '1') return false;
   try {
-    const host = new URL(url).hostname;
-    return !['127.0.0.1', 'localhost', '[::1]', '::1'].includes(host);
+    return !isLoopbackName(new URL(url).hostname);
   } catch {
     return false;
   }
@@ -1009,4 +1020,4 @@ function confirmText({ task, command, kind, purpose }) {
   };
 }
 
-module.exports = { updateResult, updateFields, awakeFields, awakeAnswer, baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, channelAnswer, toolSpawn, isToolSpawn, checkFileAction, jobText, taskOf, openFolder, openChromeStore, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS, TOOL_LEASE_MS };
+module.exports = { updateResult, updateFields, awakeFields, awakeAnswer, baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, channelAnswer, toolSpawn, procSpawn, isToolSpawn, checkFileAction, jobText, taskOf, openFolder, openChromeStore, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS, TOOL_LEASE_MS };

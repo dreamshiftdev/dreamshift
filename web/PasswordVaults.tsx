@@ -19,12 +19,13 @@ import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { MacLogins, SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
-import { isTyping, inOverlay } from "./typing.ts";
-import { cardProblem } from "./pwcard.ts";
+import { isTyping, inOverlay, escUsed } from "./typing.ts";
+import { cardExp, cardProblem } from "./pwcard.ts";
 import { computerLabel } from "./device.ts";
 import { needsSwitch } from "./bindswitch.ts";
 import { BIND_SWITCH_CLOSED, openBindSwitch } from "./BindSwitch.tsx";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
+import { quote, undoable } from "./undo.ts";
 
 /** "1 older version kept" in the singular, as the phones' "1 earlier version kept in Dreamshift.". */
 const olderVersions = (tr: ReturnType<typeof useT>, n: number) => (n === 1 ? tr("1 older version kept") : tr("{n} older versions kept", { n }));
@@ -423,7 +424,7 @@ export function NewVault({ phone, onDone, flash }: { phone: boolean; onDone: (sl
       .catch((e) => setError((e as Error).message));
   return (
     <div className="pw-form">
-      <Input autoFocus className="plain" placeholder={tr("Vault name, e.g. Work")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => (e.key === "Enter" ? make() : e.key === "Escape" ? onDone() : undefined)} aria-label={tr("Vault name")} />
+      <Input autoFocus className="plain" placeholder={tr("Vault name, e.g. Work")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => (e.key === "Enter" ? make() : e.key === "Escape" ? (escUsed(e), onDone()) : undefined)} aria-label={tr("Vault name")} />
       <LevelPick value={level} onChange={setLevel} phone={phone} />
       {!phone && <div className="muted small">{tr("“Asks you” and “Never for agents” need a device that holds their key: set up a computer on the Devices tab, or the phone app.")}</div>}
       <div className="pw-actions">
@@ -447,14 +448,16 @@ function RenameVault({ vault, onDone }: { vault: { slug: string; name: string };
   const save = () => {
     const n = name.trim();
     if (!n || n === vault.name) return onDone();
-    api
-      .passwordRename(vault.slug, n)
+    // Z gives the vault its old name again; the vaults' page reloads on SITE_LOGINS_EVENT.
+    undoable(tr("Renamed {old} to {title}", { old: quote(vault.name), title: quote(n) }), () => api.passwordRename(vault.slug, n), () =>
+      api.passwordRename(vault.slug, vault.name).then(() => window.dispatchEvent(new Event(SITE_LOGINS_EVENT))),
+    )
       .then((r) => onDone(tr("{old} is now {name}.", { old: vault.name, name: r.vault.name })))
       .catch((e) => setError((e as Error).message));
   };
   return (
     <div className="pw-form">
-      <Input autoFocus className="plain" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => (e.key === "Enter" ? save() : e.key === "Escape" ? (e.stopPropagation(), onDone()) : undefined)} aria-label={tr("New vault name")} />
+      <Input autoFocus className="plain" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => (e.key === "Enter" ? save() : e.key === "Escape" ? (escUsed(e), onDone()) : undefined)} aria-label={tr("New vault name")} />
       <div className="pw-actions">
         <span className="muted small">{tr("Agents and your phone keep using it under its id {id}.", { id: vault.slug })}</span>
         <span className="mrow-fill" />
@@ -535,6 +538,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
       .then(() => (flash(tr("{name} deleted.", { name: vault.name })), onBack(), reload()))
       .catch((e) => flash((e as Error).message));
   };
+  const keys = vault.secrets ?? 0;
   const searching = terms(q).length > 0;
   const shown = filterBy((items ?? []).filter((i) => i.archived === archive), q, (i) => [i.title, ...i.hosts, i.user, i.folder]);
   const archived = (items ?? []).filter((i) => i.archived).length;
@@ -547,9 +551,12 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
         <Button variant="ghost" size="sm" onClick={() => setRenaming(true)} tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")} kbd="R">
           {tr("Rename")}
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => void del()}>
-          {tr("Delete vault")}
-        </Button>
+        {/* Not while it holds keys: no vault page lists them, and the server refuses it (pwstore.ts deleteVault). */}
+        {!keys && (
+          <Button variant="ghost" size="sm" onClick={() => void del()}>
+            {tr("Delete vault")}
+          </Button>
+        )}
         {confirmUi}
       </SetTitle>
       {renaming && (
@@ -568,6 +575,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
         >
           <LevelPick value={vault.level} onChange={level} phone={phone} min={vault.level} />
         </SetRow>
+        {keys > 0 && <div className="pw-actions"><span className="small muted">{tr("To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.")}</span></div>}
         {vault.level === "free" && suggestions.length > 0 && !splitting && (
           <div className="pw-actions">
             <span className="small muted">{suggestions.length === 1 ? tr("1 item looks like banking, shopping or cards.") : tr("{n} items look like banking, shopping or cards.", { n: suggestions.length })}</span>
@@ -621,7 +629,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
             )}
             {shown.length > 500 && <div className="muted small pw-pad">{tr("Showing 500 of {n}: search to find the rest.", { n: shown.length })}</div>}
           </div>
-          {archived > 0 && (
+          {(archived > 0 || archive) && (
             <Button variant="ghost" size="sm" className="pw-list-foot" onClick={() => setArchive(!archive)}>
               {archive ? `‹ ${tr("Back to the items")}` : tr("Archive ({n})", { n: archived })}
             </Button>
@@ -800,7 +808,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   const [confirmUi, ask] = useConfirm();
   const free = vault.level === "free";
   useEffect(() => {
-    const k = (e: KeyboardEvent) => !keyAway() && !inOverlay(e) && e.key === "Escape" && onClose(false);
+    const k = (e: KeyboardEvent) => !keyAway() && !inOverlay(e) && e.key === "Escape" && (escUsed(e), onClose(false));
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
@@ -830,8 +838,8 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
     const missing = kind === "card" && cardProblem(v, !!item?.exp && !secrets);
     if (missing) return setError(missing === "number" ? tr("Type the card number too: the card is saved as a whole.") : tr("Type the expiry as MM/YY too: the card is saved as a whole."));
     if (kind === "card" && v.number) {
-      const [m, y] = (v.exp ?? "").split("/");
-      body.card = { number: v.number, name: v.name, expMonth: m, expYear: y, cvc: v.cvc, zip: v.zip };
+      const e = cardExp(v.exp);
+      body.card = { number: v.number, name: v.name, expMonth: e ? e.expMonth : undefined, expYear: e ? e.expYear : undefined, cvc: v.cvc, zip: v.zip };
     }
     api
       .passwordItem(vault.slug, body)
@@ -1023,8 +1031,7 @@ export function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwP
   // Esc: back to the apps, then closes. Enter in step 2 imports once the file is read.
   const onKey = (e: ReactKeyboardEvent) => {
     if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
+      escUsed(e);
       if (app) back();
       else onClose();
     } else if (e.key === "Enter" && !app && shown[0] && (e.target as HTMLElement).tagName === "INPUT") {
@@ -1216,8 +1223,7 @@ function GuidedSplit({
       className="pw-form pw-import"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
+          escUsed(e);
           onDone(false);
         }
       }}
@@ -1311,7 +1317,7 @@ export function CopyForm({ page, flash, reload, onDone }: { page: PwOpenPage; fl
       .finally(() => setBusy(false));
   };
   return (
-    <div className="pw-form" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onDone())}>
+    <div className="pw-form" onKeyDown={(e) => e.key === "Escape" && (escUsed(e), onDone())}>
       <p className="muted small pw-lede">{tr("Reads every login of a connected vault that fills at once and stores it in one of your vaults. Kept in sync: copied again every 6 hours. Vaults that ask you each time cannot be read by the server: export them from the app and import the file.")}</p>
       <div className="pw-actions">
         <Select value={from} onChange={setFrom} ariaLabel={tr("From")} options={free.map((c) => ({ value: c.slug, label: `${c.name} (${c.manager})` }))} />

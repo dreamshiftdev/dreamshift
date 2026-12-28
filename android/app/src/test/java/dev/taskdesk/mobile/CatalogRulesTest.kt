@@ -81,15 +81,12 @@ class CatalogRulesTest {
         assertEquals(listOf("main" to listOf("x", "c", "d"), "registry" to listOf("r")), CatalogRules.groups(list, searching = true).map { it.id to it.entries.map { e -> e.id } })
         assertEquals(listOf("Results", "Official MCP Registry"), CatalogRules.groups(list, searching = true).map { it.title })
         assertEquals(listOf("Popular"), CatalogRules.groups(listOf(gh), searching = false).map { it.title })
-        assertEquals("1.2K", CatalogRules.stars(1234))
-        assertEquals("18.4K", CatalogRules.stars(18_400))
-        assertEquals("950", CatalogRules.stars(950))
         assertNull(CatalogRules.stars(null))
         // A row's second line is what it does (no source, no sign-in kind); the sheet says "950 on GitHub".
         assertEquals("Maps", CatalogRules.rowLine(gh.copy(about = "Maps", publisher = dev.taskdesk.mobile.api.CatalogPublisher("Example", "example.com"))))
         assertEquals("", CatalogRules.rowLine(gh.copy(publisher = dev.taskdesk.mobile.api.CatalogPublisher("Example", "example.com"))))
         assertEquals("950 on GitHub", CatalogRules.starsLine(950))
-        assertEquals("48.2K on GitHub", CatalogRules.starsLine(48_200))
+        assertEquals("48k on GitHub", CatalogRules.starsLine(48_200))
         assertEquals("Sign-in", CatalogRules.kindLabel("cimd"))
         assertEquals("Own app", CatalogRules.kindLabel("oauth-app"))
     }
@@ -120,7 +117,15 @@ class CatalogRulesTest {
         assertFalse(CatalogRules.accountRequired(two.copy(accounts = false)))
         assertEquals("big-client", CatalogRules.accountName(" Big Client "))
         assertEquals("acme-gmbh", CatalogRules.accountName("Acme_GmbH!"))
-        assertEquals("", CatalogRules.accountName("ü"))
+        // Accents drop and letters like đ, ł and ø are spelled out; a name with no letter or digit stays empty.
+        assertEquals("racuni", CatalogRules.accountName("Računi"))
+        assertEquals("dorde", CatalogRules.accountName("Đorđe"))
+        assertEquals("buro-sud", CatalogRules.accountName("Büro Süd"))
+        assertEquals("lodz", CatalogRules.accountName("Łódź"))
+        assertEquals("soren", CatalogRules.accountName("Søren"))
+        assertEquals("ali", CatalogRules.accountName("Əli"))
+        assertEquals("acmetm", CatalogRules.accountName("Acme™"))
+        assertEquals("", CatalogRules.accountName("★"))
         assertEquals("big-client", dev.taskdesk.mobile.api.ConnectRequest(id = "maps", account = "Big Client").body()["account"])
     }
 

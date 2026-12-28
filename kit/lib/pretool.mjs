@@ -6,11 +6,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import dreamshiftPaths from './dreamshift-paths.cjs'
+import { OWN_FILE_MAX, readJsonFile, REPO_FILE_MAX } from './safefile.mjs'
 
 /** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from `cwd` up to the
  *  repository root: .taskdesk/ and .claude/ settings.json + settings.local.json); a hook found twice runs once. */
 export function preToolHooks(cwd, home = os.homedir()) {
-  const files = [path.join(dreamshiftPaths.homeDataDir(home), 'settings.json'), path.join(home, '.claude', 'settings.json')];
+  const own = [path.join(dreamshiftPaths.homeDataDir(home), 'settings.json'), path.join(home, '.claude', 'settings.json')];
+  const files = [...own];
   for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
     if (d !== home) {
       files.push(
@@ -25,12 +27,12 @@ export function preToolHooks(cwd, home = os.homedir()) {
   const out = [];
   const seen = new Set();
   for (const f of files) {
-    let s;
-    try {
-      s = JSON.parse(fs.readFileSync(f, 'utf8'));
-    } catch {
-      continue;
-    }
+    // Never blocking on a named pipe (this runs in the service for the agent loop's guard), never reading a device; a
+    // project's settings are the repository's, up to REPO_FILE_MAX, the person's own up to OWN_FILE_MAX. A file that is
+    // there but cannot be read or is not JSON runs no hooks, as Claude Code skips a broken settings file and a hook
+    // that fails lets the call run (runHook), but never without a trace: readJsonFile logs it.
+    const s = readJsonFile(f, own.includes(f) ? OWN_FILE_MAX : REPO_FILE_MAX);
+    if (!s || typeof s !== 'object') continue;
     for (const m of s.hooks?.PreToolUse ?? [])
       for (const h of m.hooks ?? []) {
         if ((h.type ?? 'command') !== 'command' || !h.command) continue;

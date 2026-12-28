@@ -2,6 +2,7 @@ package dev.taskdesk.mobile
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.style.TextDecoration
 import dev.taskdesk.mobile.ui.Md
 import dev.taskdesk.mobile.ui.MdBlock
 import org.junit.Assert.assertEquals
@@ -28,6 +29,23 @@ class MarkdownTest {
         val text = Md.inline(source, Color.Blue)
         assertEquals(source, text.text)
         assertEquals(emptyList<Any>(), text.getLinkAnnotations(0, text.length))
+    }
+
+    /** The strikethrough rule: every case of web/strike.cases.json, the same cases web/strike.test.ts and the iPhone's
+     *  AttachmentsTests run. Only ~~two tildes~~ cross text out, a single ~ stays text. */
+    @Test
+    fun strikethroughCases() {
+        val text = javaClass.classLoader!!.getResource("strike.cases.json")!!.readText()
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(text).jsonObject["cases"]!!.jsonArray
+        org.junit.Assert.assertTrue(cases.size > 0)
+        for (c in cases) {
+            val o = c.jsonObject
+            val md = o["md"]!!.jsonPrimitive.content
+            val a = Md.inline(md, Color.Blue)
+            assertEquals(md, o["text"]!!.jsonPrimitive.content, a.text)
+            val struck = a.spanStyles.filter { it.item.textDecoration == TextDecoration.LineThrough }.map { a.text.substring(it.start, it.end) }
+            assertEquals(md, o["struck"]!!.jsonArray.map { it.jsonPrimitive.content }, struck)
+        }
     }
 
     @Test

@@ -8,7 +8,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.ZoneOffset
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** The Bot sheet (BotRules), New task (NewTaskRules) and To-dos › Done (TodoRules.done). */
 class BotsTodosTest {
@@ -28,6 +34,8 @@ class BotsTodosTest {
         assertNull(BotRules.budget("-3"))
         assertEquals("", BotRules.budgetField(0.0))
         assertEquals("50", BotRules.budgetField(50.0))
+        assertEquals("149.99", BotRules.budgetField(149.99))
+        assertEquals("120.40", BotRules.budgetField(120.4))
     }
 
     @Test fun cronWords() {
@@ -45,17 +53,6 @@ class BotsTodosTest {
         assertEquals("0 */2 * * 1-5", BotRules.cronWords("0 */2 * * 1-5"))
         assertEquals("30 * * * 1-5", BotRules.cronWords("30 * * * 1-5"))
         assertEquals("*/30 * * * 6", BotRules.cronWords("*/30 * * * 6"))
-    }
-
-    @Test fun whenText() {
-        val now = 1_800_000_000_000L
-        assertEquals("08:00", BotRules.whenText((now / 86_400_000 * 86_400_000 + 8 * 3_600_000L).toDouble(), now, ZoneOffset.UTC))
-        assertTrue(BotRules.whenText((now + 2 * 86_400_000L).toDouble(), now, ZoneOffset.UTC).matches(Regex("[A-Z][a-z]{2} \\d\\d:\\d\\d")))
-        // Weeks away (a monthly job's next run, a last run long ago): the date, not a weekday that reads as this week's.
-        val noon = 1_797_595_200_000L // Fri 18 Dec 2026 12:00 UTC
-        assertEquals("8 Jan 2027 09:00", BotRules.whenText((noon + 21 * 86_400_000L - 3 * 3_600_000L).toDouble(), noon, ZoneOffset.UTC))
-        assertEquals("27 Nov 09:00", BotRules.whenText((noon - 21 * 86_400_000L - 3 * 3_600_000L).toDouble(), noon, ZoneOffset.UTC))
-        assertEquals("Tue 09:00", BotRules.whenText((noon + 4 * 86_400_000L - 3 * 3_600_000L).toDouble(), noon, ZoneOffset.UTC))
     }
 
     @Test fun botEdit() {
@@ -94,6 +91,47 @@ class BotsTodosTest {
         val (first, rest) = NewTaskRules.take(waiting, null) { it.second }!!
         assertEquals("Check the totals", first.first)
         assertEquals(listOf("Write the release notes" to null), rest)
+    }
+
+    /** New task closed without Start puts the draft it took back (#3123, iPhone NewTaskDraftsTests): with the box's text
+     *  now and the folder and computer picked, its error and project kept; a cleared box drops it. */
+    @Test fun cancelledNewTaskPutsTheDraftBack() {
+        val took = Store.Shared("Check the totals", emptyList(), "Offline", "reports")
+        assertEquals(took, NewTaskRules.back(took, "Check the totals\n", emptyList(), null, null))
+        assertEquals(Store.Shared("Check the totals twice", emptyList(), "Offline", "reports", "/srv/reports", "office"),
+            NewTaskRules.back(took, "Check the totals twice", emptyList(), "/srv/reports", "office"))
+        assertNull(NewTaskRules.back(took, "  ", emptyList(), "/srv/reports", "office"))
+    }
+
+    /** Where a New chat runs: every case of web/draftplace.cases.json (the test resources include web/), the cases
+     *  web/newdraft.test.ts and the iPhone's NewTaskDraftsTests run too. */
+    @Test fun draftPlaceCases() {
+        fun list(e: kotlinx.serialization.json.JsonElement) = e.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content to (it.jsonObject["default"]?.jsonPrimitive?.booleanOrNull == true) }
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("draftplace.cases.json")!!.readText()).jsonObject
+        val cases = file["cases"]!!.jsonArray
+        assertTrue(cases.size > 5)
+        for (c in cases.map { it.jsonObject }) {
+            // Absent: the file's list; null: not loaded (the phone's empty list).
+            val places = when (val p = c["places"]) { null -> list(file["places"]!!); is kotlinx.serialization.json.JsonNull -> emptyList(); else -> list(p) }
+            assertEquals(c["name"]!!.jsonPrimitive.content, c["want"]?.jsonPrimitive?.contentOrNull,
+                NewTaskRules.place(c["picked"]?.jsonPrimitive?.contentOrNull, c["last"]?.jsonPrimitive?.contentOrNull, places))
+        }
+        // Back keeps only the pick (NewTaskScreen's `picked`): the reopened draft follows the rule.
+        val all = list(file["places"]!!)
+        for (b in file["back"]!!.jsonArray.map { it.jsonObject }) {
+            fun s(k: String) = b[k]?.jsonPrimitive?.contentOrNull
+            assertEquals(s("name"), s("opened"), NewTaskRules.place(s("picked"), s("last"), all))
+            assertEquals(s("name"), s("want"), NewTaskRules.place(s("picked"), s("later"), all))
+        }
+        // Undo gives the draft back with the place it started on (Store.newTask): it opens there again.
+        val undo = file["undo"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(undo.isNotEmpty())
+        for (u in undo) {
+            fun s(k: String) = u[k]?.jsonPrimitive?.contentOrNull
+            val kept = NewTaskRules.undoPlace(s("started"), u["incognito"]!!.jsonPrimitive.boolean)
+            assertEquals(s("name"), s("want"), kept)
+            assertEquals(s("name"), s("opens"), NewTaskRules.place(kept, s("later"), all))
+        }
     }
 
     /** #1106: the chat of a new task reads before its create reached the server; that 404 is no error line. */

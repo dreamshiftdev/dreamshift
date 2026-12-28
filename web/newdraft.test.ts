@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { interruptedStart, notStarted, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError } from './newdraft.ts';
+import { readFileSync } from 'node:fs';
+import { draftPlace, undoPlace, interruptedStart, notStarted, startDraft, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError } from './newdraft.ts';
 import { onViewOnly, setViewOnly, VIEW_ONLY } from './api.ts';
 
 test('a failed start waits across a reopen and further edits to another draft', () => {
@@ -26,6 +27,19 @@ test('a failed start keeps its own folder without changing a newer draft (#2736)
   saveDraft(recovered.text, recovered.project, recovered.folder);
   assert.deepEqual(openDraft([]), failed);
   saveDraft();
+  assert.deepEqual(openDraft([]), { text: '', project: null });
+});
+
+test('an unfinished or interrupted draft keeps the computer selected for it', () => {
+  const draft = { text: 'Check the build', project: null, folder: '~/app', place: 'build-box' };
+  saveDraft(draft.text, draft.project, draft.folder, undefined, undefined, draft.place);
+  assert.deepEqual(openDraft([]), draft);
+
+  saveDraft();
+  const waiting = interruptedStart('abcd1234', draft.text, { folder: draft.folder, place: draft.place });
+  saveWaiting([waiting]);
+  assert.deepEqual(openDraft(readWaiting()), { ...draft, id: 'abcd1234' });
+  saveWaiting([]);
   assert.deepEqual(openDraft([]), { text: '', project: null });
 });
 
@@ -111,4 +125,26 @@ test('reload rescues each start once even when two tasks have the same prompt an
   assert.equal(rescueStart(both, second), both);
   assert.deepEqual(notStarted(both, (id) => id === first.id), [second]);
   assert.deepEqual(rescueStart([{ text: first.text, project: null }], second).at(-1), second);
+});
+
+test('startDraft: a start back under New task keeps only what came with it', () => {
+  const doc = { path: 'a.pdf', image: false };
+  assert.deepEqual(startDraft('Check the totals', { project: 'Reports', repeat: undefined }, { folder: '~/work', files: [doc], error: 'Offline', id: 'abcd1234' }), { text: 'Check the totals', project: 'Reports', folder: '~/work', files: [doc], error: 'Offline', id: 'abcd1234' });
+  assert.deepEqual(JSON.parse(JSON.stringify(startDraft('Run tests', {}, { files: [] }))), { text: 'Run tests', project: null });
+});
+
+test('where a New chat runs: every case of web/draftplace.cases.json (the phones run them too)', () => {
+  const file = JSON.parse(readFileSync(new URL('./draftplace.cases.json', import.meta.url), 'utf8')) as { places: { id: string; default?: boolean }[]; cases: { name: string; picked: string | null; last: string | null; places?: { id: string; default?: boolean }[] | null; want: string | null }[] };
+  for (const c of file.cases) assert.equal(draftPlace(c.picked, c.last, c.places === undefined ? file.places : c.places), c.want, c.name);
+  // Back keeps the pick (NewSession saves its `place` state, never `placeId`): the reopened draft follows the rule.
+  for (const c of (file as unknown as { back: { name: string; picked: string | null; last: string; opened: string; later: string; want: string }[] }).back) {
+    assert.equal(draftPlace(c.picked, c.last, file.places), c.opened, c.name);
+    assert.equal(draftPlace(c.picked, c.later, file.places), c.want, c.name);
+  }
+  // Undo gives the draft back with the place it started on (App.tsx startTask, through startDraft).
+  for (const c of (file as unknown as { undo: { name: string; started: string | null; incognito: boolean; want: string | null; later: string; opens: string }[] }).undo) {
+    const back = startDraft('Run tests', { place: undoPlace(c.started, c.incognito) });
+    assert.equal(back.place ?? null, c.want, c.name);
+    assert.equal(draftPlace(back.place, c.later, file.places), c.opens, c.name);
+  }
 });

@@ -16,13 +16,13 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
-import readline from 'node:readline';
+import { jsonLines, type JsonLines } from '../kit/lib/jsonlines.mjs';
 import { personHome } from './authz.ts';
-import { cleanEnv } from './env.ts';
+import { cleanEnv, codexTelemetryArgs } from './env.ts';
 import { getPerson } from './people.ts';
 import { type Provider, accountOf, codexAccountEnv, codexBin, codexCli, perPerson } from './providers.ts';
 import { runAs, stopRunAs } from './runas.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 
 export type CodexLoginState = 'starting' | 'url' | 'done' | 'failed' | 'cancelled';
 
@@ -149,7 +149,7 @@ type Flow = CodexLoginView & {
   oauthState: string | null;
   callbackPath: string | null;
   child: SpawnChild | null;
-  rl: readline.Interface | null;
+  rl: JsonLines | null;
   killTimer: NodeJS.Timeout | null;
   exited: Promise<void>;
   markExited: () => void;
@@ -243,7 +243,7 @@ function finish(f: Flow, state: 'done' | 'failed' | 'cancelled', message: string
 
 function defaultSpawn(p: Provider, person: string | null): SpawnChild {
   const account = accountOf(p);
-  const args = ['app-server', '-c', 'mcp_servers={}', '--listen', 'stdio://'];
+  const args = ['app-server', '-c', 'mcp_servers={}', ...codexTelemetryArgs(), '--listen', 'stdio://'];
   if (perPerson()) {
     const who = person ? getPerson(person) : undefined;
     if (!who) throw new Error('No person to run as.');
@@ -358,7 +358,6 @@ export async function startCodexLogin(opts: { provider: Provider; person: string
     f.markExited();
     if (f.state === 'starting' || f.state === 'url') {
       const hint = stderr.trim().split('\n').pop() || `Codex exited (${code ?? 'signal'})`;
-      // clip, not slice: the sign-in dialog never shows half an emoji.
       finish(f, 'failed', clip(hint, 240));
     }
   };
@@ -376,7 +375,7 @@ export async function startCodexLogin(opts: { provider: Provider; person: string
     f.markExited();
   });
 
-  const rl = readline.createInterface({ input: stdout, crlfDelay: Infinity });
+  const rl = jsonLines(stdout);
   f.rl = rl;
   rl.on('error', () => {});
   rl.on('line', (line) => {

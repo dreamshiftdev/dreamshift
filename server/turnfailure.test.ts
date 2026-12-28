@@ -68,6 +68,8 @@ test('failureFromText: the known words only, everything else unknown', () => {
   assert.equal(kind('Google Antigravity stopped answering: nothing came from it for 30 minutes, so Dreamshift ended the turn'), 'transient');
   assert.equal(kind('API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'), 'transient');
   assert.equal(kind('UNAVAILABLE (code 503): The service is currently unavailable.'), 'transient');
+  assert.equal(kind('NOT_FOUND (code 404): Requested entity was not found.'), 'transient');
+  assert.equal(kind('NOT_FOUND (code 404): models/does-not-exist is not found.'), 'unknown');
   assert.equal(kind('API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'), 'transient', 'a busy server is no quota');
   assert.equal(kind('429 Too Many Requests'), 'transient');
   assert.equal(kind('Claude Code process exited with code 1. stderr: Failed to start transient service unit: Unit td-x.service was already loaded or has a fragment file.'), 'local');
@@ -148,6 +150,7 @@ test('ACP: the JSON-RPC code decides; -32603 and errors without a code by their 
   assert.deepEqual(acpFailure({ message: waiting, code: -32603 }), { kind: 'session', text: waiting, source: 'text', code: -32603 });
   assert.equal(kind(-32603, 'Internal error'), 'unknown', 'an internal error names nothing: no move');
   assert.equal(kind(-32603, 'UNAVAILABLE (code 503): try again later'), 'transient');
+  assert.equal(kind(-32603, 'NOT_FOUND (code 404): Requested entity was not found.'), 'transient');
   assert.equal(kind(-32603, 'RESOURCE_EXHAUSTED: quota reached'), 'quota');
   // The agent process ended: the caller hands its stderr along, which may say why.
   assert.equal(acpFailure({ message: 'Antigravity ended (exit 1)' }, 'Antigravity ended (exit 1) Error: rate limit exceeded').kind, 'quota');

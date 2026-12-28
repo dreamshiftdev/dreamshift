@@ -118,7 +118,7 @@ test('a file changed between plan and write is left alone (next run)', () => {
   assert.match(read(p.server, 'a.md'), /agent wrote this/)
 })
 
-test('through ssh: the script sent to the server lists, reads and writes; no ssh connection = Unreachable', () => {
+test('through ssh: the script sent to the server lists, reads and writes (writeatomic.cjs sent along: no temp file left, a note keeps its time); no ssh connection = Unreachable', () => {
   const p = pair()
   const bin = path.join(p.base, 'bin')
   fs.mkdirSync(bin, { recursive: true })
@@ -136,6 +136,8 @@ test('through ssh: the script sent to the server lists, reads and writes; no ssh
     const out = syncSides(mac, server, { stateFile: p.state, target: 't' })
     assert.ok(out.includes('MEMORY.md: merged'), out.join('\n'))
     assert.equal(read(p.server, 'MEMORY.md'), '- [S](s.md) — s\n- [M](m.md) — m\n')
+    assert.deepEqual(fs.readdirSync(p.server).sort(), ['MEMORY.md', 'm.md', 's.md'], 'no temp file left')
+    assert.equal(fs.statSync(path.join(p.server, 'm.md')).mtimeMs, T, 'a copied note keeps its time')
     assert.equal(read(p.mac, 's.md'), fm('s', 'server'))
     assert.equal(read(p.server, 'm.md'), fm('m', 'mac'))
     assert.throws(() => remoteSide(sshRemote('down', null), p.server).list(), Unreachable)

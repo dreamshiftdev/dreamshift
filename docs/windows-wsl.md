@@ -34,14 +34,14 @@ your fork as a second remote (CONTRIBUTING.md).
 git clone https://github.com/dreamshiftdev/dreamshift && cd dreamshift
 nvm install        # the Node version in .nvmrc
 node -v            # must be 22.18 or newer
-corepack enable    # pnpm, in the version package.json names
+corepack enable pnpm   # pnpm, in the version package.json names
 pnpm install
 pnpm build         # the web UI into dist/
 ```
 
 If corepack asks to download pnpm, answer `Y`.
 
-If you have pnpm installed another way (e.g. `npm i -g pnpm`) instead of through corepack, run `npm i -g node-gyp` first, or `pnpm install` will fail with `node-gyp: command not found`.
+If `corepack` is missing or `pnpm install` stops (for example with `node-gyp: command not found`), the fixes are under "First run" in [CONTRIBUTING.md](../CONTRIBUTING.md#first-run-linux-or-macos-about-5-minutes); they apply to WSL too.
 
 To edit from Windows, run `code .` in the folder: VS Code opens it through its WSL extension.
 
@@ -72,7 +72,7 @@ Then every local caller is the person, agents too. Use it only on an instance wh
 ## 5. What you can skip
 
 - **The welcome tour.** It installs Claude Code only when you pick Claude on "Connect your AI account", and the GitHub CLI only on "Connect GitHub"; only agents need them. Pick another AI account or Connect later (S), or press Esc to skip the whole tour. The UI, settings and most pages work without them.
-- **The Windows desktop app.** For now it connects to a Dreamshift server and asks for its join link. To develop, the browser is enough.
+- **The Windows desktop app.** It sets up a Dreamshift server for you or connects to one you have (see the README). To develop, the browser is enough.
 
 ## 6. Try a change
 

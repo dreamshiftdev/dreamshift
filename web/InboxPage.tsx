@@ -51,7 +51,7 @@ import {
   type InboxThread,
   type InboxView,
 } from "./inbox-rules.ts";
-import { isTyping, inOverlay } from "./typing.ts";
+import { isTyping, inOverlay, escUsed } from "./typing.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { inboxLoaded } from "./inbox.ts";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
@@ -70,14 +70,15 @@ import { CalendarPane, localZone } from "./InboxCalendar.tsx";
 import { dayOf, shiftDay } from "./inboxcalendar.ts";
 /** The Inbox page's width from which the calendar pane stands beside the list; narrower, it opens over the list. */
 const CAL_BESIDE = 900;
-import { emojify, mentionPool, toggleReaction, toSlackText, type Member } from "./slackview.ts";
+import { emojify, fromSlackText, mentionPool, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
-import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
+import { formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
 import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
 import { INBOX_RESTORE, outboxPending, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox, type Snapshot } from "./SendTiming.tsx";
 import { givenBackText, noReplyFirst, noReplyIds, replyComposeOf, type OutBody, type Remind, type ReplyCompose as Compose } from "./sendlater.ts";
+import { sizeText } from "./sizetext.ts";
 
 /** A part that opens and closes (shadcn's Collapsible, instead of <details>): a quiet button with a chevron, and its
  *  panel under it. */
@@ -206,7 +207,7 @@ function rowTag(t: InboxThread, view: string, tr: (k: string) => string) {
 
 /** The row's gray text: what the agent is doing or needs, else its summary, else the newest message. */
 const rowLine = (t: InboxThread, last: InboxMessage | undefined, emoji: Record<string, string> | null) =>
-  t.researching && !t.draft ? t.summary || tMod("Its agent reads the conversation…") : t.waits && !t.draft ? t.waits : previewText(t.summary || last?.text || "", emoji);
+  t.researching && !t.draft ? previewText(t.summary || "", emoji) || tMod("Its agent reads the conversation…") : t.waits && !t.draft ? t.waits : previewText(t.summary || last?.text || "", emoji);
 
 const typing = () => isTyping();
 
@@ -269,8 +270,6 @@ function addSource(what: string, fields: Parameters<typeof api.inboxAddSource>[0
 }
 /** An action that has gone out (to an agent, to a channel): Z says so instead of taking back the step before it. */
 const cant = (what: string, why: string) => void recordCant(what, why);
-
-export const threadRef = (t: Pick<InboxThread, "id" | "subject" | "people">) => `[Inbox thread ${t.id}: ${t.subject || t.people.join(", ") || "conversation"}] `;
 
 // ---------------- The list ----------------
 
@@ -572,7 +571,7 @@ export function InboxList(props: {
   );
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const take = () => (e.preventDefault(), e.stopPropagation());
-    if (e.key === "Escape" && !query) return take(), closeSearch();
+    if (e.key === "Escape" && !query) return escUsed(e), closeSearch();
     if (e.key === "ArrowDown") return take(), stepSearch(1);
     if (e.key === "ArrowUp") return take(), stepSearch(-1);
     // Enter: the mailbox's own search now, and the keys go to the results (J/K, ↵ opens, E, H).
@@ -657,18 +656,19 @@ export function InboxList(props: {
       const k = e.key;
       // The calendar pane: 0 shows or hides it; while it shows, ← → step a day (→ leaves the toast's Next task alone), T today.
       if (k === "0") return take(), toggleCal();
+      if (calShown && k === "Enter" && e.target instanceof Element && e.target.closest(".ib-cal a[href], .ib-cal button")) return;
       if (calShown && !e.shiftKey) {
         if (k === "ArrowLeft") return take(), calStep(-1);
         if (k === "ArrowRight" && !document.querySelector(".toast-btn.go")) return take(), calStep(1);
         if (k === "t") return take(), calStep(0);
-        if (k === "Escape" && narrow) return take(), setCalOver(false);
+        if (k === "Escape" && narrow) return escUsed(e), setCalOver(false);
       }
       if (k === "/" && view !== "channels") return take(), openSearch();
       if (k === "c" && sources.some((x) => x.channel === "email" && x.connector)) return take(), act("compose");
       if (k === "O" && selected?.url) return take(), act("open");
       if (k === "u" && selected) return take(), act(selected.unread ? "read" : "unread");
       if (searching) {
-        if (k === "Escape") return take(), (query ? (setQuery(""), setScur(null), searchBox.current?.focus()) : closeSearch());
+        if (k === "Escape") return escUsed(e), (query ? (setQuery(""), setScur(null), searchBox.current?.focus()) : closeSearch());
         if (k === "j" || k === "ArrowDown") return take(), stepSearch(1);
         if (k === "k" || k === "ArrowUp") return take(), stepSearch(-1);
         if (k === "Enter") return take(), openKey(scurKey);
@@ -679,7 +679,7 @@ export function InboxList(props: {
         if (k === "a") return take(), askRow(t);
         return;
       }
-      if (k === "Escape" && view !== "inbox") return take(), setView("inbox");
+      if (k === "Escape" && view !== "inbox") return escUsed(e), setView("inbox");
       if (view === "channels" || view === "scheduled") return;
       const i = cur ? live.indexOf(cur) : -1;
       if (k === "j" || k === "ArrowDown") return take(), setCursor(live[Math.min(live.length - 1, i + 1)]?.id ?? null);
@@ -1497,12 +1497,14 @@ export function InboxThreadPane(props: {
       live = false;
     };
   }, [id, brief?.updatedAt]);
+  // Slack: a send the service gives back is in Slack's form (toSlackText); the box shows it as typed.
+  const asTyped = (text: string) => (isSlack ? fromSlackText(text, mentionPool(slack, slackMembers.current)) : text);
   useEffect(() => {
-    setReply((current) => current.dirty ? current : { text: full?.draft?.text ?? "", dirty: false });
-  }, [full?.id, full?.draft?.text, full?.draft?.at]);
+    setReply((current) => current.dirty ? current : { text: asTyped(full?.draft?.text ?? ""), dirty: false });
+  }, [full?.id, full?.draft?.text, full?.draft?.at, isSlack, slack]);
   // After the effect above, so the text given back is the last word in this render.
   useEffect(() => {
-    if (!back || back.id !== id || (full?.id !== id && !error)) return;
+    if (!back || back.id !== id || (full?.id !== id && !error) || (isSlack && slackWait)) return;
     setBack(null);
     const snap = (back.snap ?? {}) as { compose?: Compose; text?: string; fwdText?: string; remind?: Remind | null; broadcast?: boolean };
     const b = back.body;
@@ -1510,11 +1512,11 @@ export function InboxThreadPane(props: {
     setCompose(c);
     // What the box holds now (text typed since, or a newer draft) stays under the text given back (givenBackText).
     if (c.mode === "forward") setFwdText(givenBackText(snap.fwdText ?? b.text ?? "", fwdText));
-    else editReply(givenBackText(snap.text ?? b.text ?? "", dirty ? draft : (full?.draft?.text ?? "")));
+    else editReply(givenBackText(snap.text ?? asTyped(b.text ?? ""), dirty ? draft : (full?.draft?.text ?? ""), b.text));
     setRemind(snap.remind ?? null);
     setBroadcast(!!snap.broadcast);
     window.setTimeout(() => box.current?.focus(), 0);
-  }, [back, id, full, error, dirty, draft, fwdText]);
+  }, [back, id, full, error, dirty, draft, fwdText, isSlack, slackWait]);
   // Opening marks it read.
   useEffect(() => {
     if (brief?.unread) void api.inboxEditThread(id, { unread: false }).catch(() => {});
@@ -1759,14 +1761,14 @@ export function InboxThreadPane(props: {
       // In the draft: ⌘↵ sends, Esc leaves the box (and saves).
       if (document.activeElement === toBox.current || (document.activeElement as HTMLElement | null)?.classList.contains("ib-cc-in")) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return take(), sendIt();
-        if (e.key === "Escape") return take(), (document.activeElement as HTMLElement).blur();
+        if (e.key === "Escape") return escUsed(e), (document.activeElement as HTMLElement).blur();
         return;
       }
       if (document.activeElement === box.current) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return take(), sendIt();
         // Esc with the people to mention open (SlackCompose) closes only that list.
         if (e.key === "Escape" && document.querySelector(".sl-mentions")) return;
-        if (e.key === "Escape") return take(), saveDraft(), box.current?.blur();
+        if (e.key === "Escape") return escUsed(e), saveDraft(), box.current?.blur();
         return;
       }
       // ⌘↵ sends from anywhere in the thread; a plain ↵ never sends (one ↵ opens the thread, a second must not send it).
@@ -1776,7 +1778,7 @@ export function InboxThreadPane(props: {
       if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key;
       if (props.inList && (k === "Escape" || k === "j" || k === "k" || k === "e")) return;
-      if (k === "Escape") return take(), props.onBack();
+      if (k === "Escape") return escUsed(e), props.onBack();
       if (k === "c" && !props.inList && data.sources.some((x) => x.channel === "email" && x.connector)) return take(), runAct("compose");
       if (k === "O" && t?.url) return take(), runAct("open");
       const i = list.findIndex((x) => x.id === id);
@@ -1891,7 +1893,7 @@ export function InboxThreadPane(props: {
                 {mm.files.map((f, i) => (
                   <span key={`${f.name}-${i}`} className="ib-file" title={f.mime}>
                     <I.clip /> {f.name}
-                    {f.size ? <span className="muted"> · {fileSize(f.size)}</span> : null}
+                    {f.size ? <span className="muted"> · {sizeText(f.size)}</span> : null}
                   </span>
                 ))}
               </div>
@@ -2182,7 +2184,7 @@ export function InboxThreadPane(props: {
                     return (
                       <span key={`${f.name}-${i}`} className={`ib-file ${out ? "out" : ""}`} title={f.mime}>
                         <I.clip /> {f.name}
-                        {f.size ? <span className="muted"> · {fileSize(f.size)}</span> : null}
+                        {f.size ? <span className="muted"> · {sizeText(f.size)}</span> : null}
                         <IconButton size="sm" className="ib-file-x" onClick={flip} label={out ? tr("Attach {name} again", { name: f.name }) : tr("Leave out {name}", { name: f.name })} tip={out ? tr("Attach again") : tr("Leave out")}>
                           {out ? <I.plus /> : <I.close />}
                         </IconButton>
@@ -2375,7 +2377,7 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
         rows={Math.min(10, Math.max(1, draft.split("\n").length))}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             send();
           }

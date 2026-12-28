@@ -29,10 +29,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
+import { clip } from '../shared/text/clip.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { setAside } from './setaside.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
 import { microsoftClient } from '../kit/lib/msclient.mjs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type ProviderId = 'microsoft' | 'google';
 export type Mode = 'read' | 'write';
@@ -255,7 +257,7 @@ function load(): Saved {
     const asks = v.asks && typeof v.asks === 'object' ? v.asks : undefined;
     saved = { accounts: v.accounts ?? {}, grants: Array.isArray(v.grants) ? v.grants : [], ...(clients ? { clients } : {}), ...(asks ? { asks } : {}) };
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
+    setAside(FILE, e);
     saved = { accounts: {}, grants: [] };
   }
   for (const g of saved.grants) {
@@ -284,9 +286,7 @@ function save() {
     const old = s.grants.slice(0, -200).filter((g) => g.state === 'pending' || g.state === 'active');
     s.grants = [...old, ...s.grants.slice(-200)];
   }
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FILE + '.tmp', JSON.stringify(s, null, 1), { mode: 0o600 });
-  fs.renameSync(FILE + '.tmp', FILE);
+  writeFileAtomic(FILE, JSON.stringify(s, null, 1), { mode: 0o600 });
 }
 
 const id = (p: string) => `${p}_${randomBytes(6).toString('hex')}`;
@@ -478,7 +478,7 @@ export function pendingGrant(taskId: string, accountId: string, mode: Mode, pers
 }
 
 export function request(input: { person: string; taskId: string; taskTitle: string; account: Account; mode?: Mode; reason: string; minutes?: number; /** the person's own "Try again" (`retry`) */ again?: boolean }): Grant {
-  const reason = input.reason.trim().slice(0, 300);
+  const reason = clip(input.reason.trim(), 300);
   if (reason.length < 3) throw new Error('Say what you need the access for (reason).');
   const mode: Mode = input.mode === 'write' ? 'write' : 'read';
   if (mode === 'write' && !input.account.write) throw new Error(`${accountLabel(input.account)} may only be read: writing was not allowed when it was added on the phone. The person can add it again on the phone with writing on.`);

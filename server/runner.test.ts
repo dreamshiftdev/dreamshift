@@ -1093,9 +1093,11 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
     }
     fs.writeFileSync(compact ? path.join(home, 'app-server.cjs') : path.join(log, `${unitForTask(task.id)}.next-app-server`), `
       const reply = (data) => console.log(JSON.stringify(data));
+      let key;
       require('node:readline').createInterface({input: process.stdin}).on('line', line => {
         const {id, method, params} = JSON.parse(line);
         if (method === 'initialize') reply({id, result: {}});
+        if (method === 'account/login/start') { key = params.apiKey; reply({id, result: {type: 'apiKey'}}); }
         if (params?.threadId !== ${JSON.stringify(threadId)}) {
           if (params?.threadId && id != null) reply({id, error: {code: -32602, message: 'Unknown thread'}});
           return;
@@ -1106,7 +1108,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
         }
         if (method === 'thread/turns/list') reply({id, result: {data: [{id: ${JSON.stringify(turnId)}, status: 'completed'}]}});
         if (method === 'thread/compact/start') {
-          const turn = {id: ${JSON.stringify(turnId)}, status: 'completed'};
+          const turn = {id: ${JSON.stringify(turnId)}, status: key === 'oa-sam-secret' ? 'completed' : 'failed'};
           reply({method: 'turn/started', params: {threadId: params.threadId, turn}});
           reply({method: 'thread/tokenUsage/updated', params: {threadId: params.threadId, tokenUsage: {last: {totalTokens: 4}, modelContextWindow: 100}}});
           reply({method: 'turn/completed', params: {threadId: params.threadId, turn}});
@@ -1184,6 +1186,7 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh', 'comp
     const account = shared && op ? 'shared-td-kim-codex-2' : id;
     assert.equal(args.includes(`--account\n${account}\n`), id === 'codex-2', op || 'exec');
     if (shared) assert.equal(args.includes('--shared-from\ntd-kim\n'), op === '', op || 'exec');
+    if (op === 'compact-') assert.match(args, /cli_auth_credentials_store="ephemeral"/, 'the key stays out of the Codex home');
   }
 });
 
@@ -1477,13 +1480,19 @@ test('old sessions of the service user start fresh as the owner; uploads are cop
   const other = path.join(data, 'uploads', 'people', 'kim', '2026-11-19');
   fs.mkdirSync(other, { recursive: true });
   fs.writeFileSync(path.join(other, 'theirs.txt'), 'not yours');
+  // Server-browser downloads the same way: only one of the owner's own profile folder.
+  const dl = path.join(data, 'browser', 'downloads', 'sam', 'report.pdf');
+  const dlOther = path.join(data, 'browser', 'downloads', 'kim', 'bank.pdf');
+  for (const f of [dl, dlOther]) fs.mkdirSync(path.dirname(f), { recursive: true }), fs.writeFileSync(f, 'pdf');
   const task = ownTask('sam');
   store.updateTask(task.id, { sessionId: 'old-session' });
-  await send(task.id, `look at ${path.join(up, 'note.txt')} and ${path.join(other, 'theirs.txt')} please`, 'continue');
+  await send(task.id, `look at ${path.join(up, 'note.txt')} and ${path.join(other, 'theirs.txt')} please, also ${dl} and ${dlOther}`, 'continue');
   const argv = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.args`), 'utf8');
   assert.ok(!argv.includes('old-session'), 'no --resume of a session the owner cannot read');
   assert.equal(fs.readFileSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', uploadCopyName(path.join(up, 'note.txt'))), 'utf8'), 'secret note');
   assert.ok(!fs.existsSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', uploadCopyName(path.join(other, 'theirs.txt')))), "another person's upload is not copied");
+  assert.equal(fs.readFileSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', uploadCopyName(dl)), 'utf8'), 'pdf');
+  assert.ok(!fs.existsSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', uploadCopyName(dlOther))), "another person's download is not copied");
 });
 
 test('back on Claude from another provider: a new session with a handover, never --resume of that provider\'s session', async () => {
@@ -1524,6 +1533,16 @@ test('a busy Claude server (429, "not your usage limit") is no used-up account: 
   assert.equal(crashRetryDelay(`Claude Code returned an error result: ${text}`, 1, 2), 30);
 });
 
+test('a turn that goes on after an API error and ends well keeps no error', async () => {
+  const { handleMessage } = await import('./runner.ts');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus' });
+  const run = { outcome: { error: null, limit: null } } as Parameters<typeof handleMessage>[2];
+  handleMessage(task.id, { type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' } as never, run, new Map());
+  assert.equal(run.outcome.error, 'API Error: 529 Overloaded');
+  handleMessage(task.id, { type: 'result', subtype: 'success', is_error: false, result: 'answer' } as never, run, new Map());
+  assert.equal(run.outcome.error, null);
+});
+
 test("a subagent refused at its own model's limit leaves the chat without a limit", async () => {
   const { handleMessage } = await import('./runner.ts');
   const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'bob' });
@@ -1549,11 +1568,13 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d('Claude Code process exited with code 1. stderr: Error: EACCES: permission denied', 1), null);
   assert.equal(d('Claude Code process exited with code 1. stderr: API Error: 529 overloaded_error', 1), 30);
   assert.equal(d('Claude Code process exited with code 1. stderr: Failed to start transient service unit: Unit td-x.service was already loaded or has a fragment file.', 1), 30, 'the unit is stopped, the next try is free');
-  // Antigravity / Gemini gRPC 5xx errors are transient; 4xx errors (INVALID_ARGUMENT, NOT_FOUND) are not retried.
+  // Antigravity / Gemini gRPC 5xx errors and its transient "Requested entity was not found." 404 are retried;
+  // other 4xx errors (INVALID_ARGUMENT, missing models) are not.
   assert.equal(d('UNAVAILABLE (code 503): The service is currently unavailable.', 1), 30);
   assert.equal(d('INTERNAL (code 500): Internal error encountered.', 1), 30);
+  assert.equal(d('NOT_FOUND (code 404): Requested entity was not found.', 1), 30);
   assert.equal(d('INVALID_ARGUMENT (code 400): missing field.', 1), null);
-  assert.equal(d('NOT_FOUND (code 404): Requested entity was not found.', 1), null);
+  assert.equal(d('NOT_FOUND (code 404): models/does-not-exist is not found.', 1), null);
 });
 
 test('a missing or too old engine reads as one plain sentence: no retry, no bug report offer (#1720, #2309)', async () => {
@@ -1595,11 +1616,12 @@ test('keyRefused: another provider refusing its key, not ordinary text or other 
 });
 
 test('removed provider: matched, never a bug report (#1369)', async () => {
-  const { REMOVED_PROVIDER } = await import('./runner.ts');
+  const { removedProvider } = await import('./runner.ts');
   const { notABug } = await import('./bugreport.ts');
-  const error = 'The provider "openrouter" of this task was removed. Pick another model: ⌘K → Change the model of this task.';
-  assert.ok(REMOVED_PROVIDER.test(error));
-  assert.ok(!REMOVED_PROVIDER.test('The place "x" of this task was removed. Pick another one: ⌘K → Run this chat on….'), 'a removed place is another case');
+  const error = 'The provider "openrouter" of this chat was removed. Pick another model: ⌘⇧M (⌘K → Model…).';
+  assert.ok(removedProvider(error));
+  assert.ok(removedProvider(error.replace('chat', 'task')), 'the wording of older chats');
+  assert.ok(!removedProvider('The place "x" of this chat was removed. Pick another one: ⌘K → Run this chat on….'), 'a removed place is another case');
   assert.ok(notABug(error));
   assert.ok(!notABug('The provider "openrouter" of this task failed with code 1.'), 'a real provider crash still reports');
 });
@@ -1720,6 +1742,8 @@ test('waitingForRetry: a task between a lost session and its retry goes on after
   assert.equal(waitingForRetry(base), true);
   assert.equal(waitingForRetry({ ...base, lostSession: null }), false, 'never started: neverStarted starts it');
   assert.equal(waitingForRetry({ ...base, macWait: 1 }), false, 'waits for the computer on purpose');
+  // Only in Working: recover() reads every chat in Working at once, so this one is never left to the background pass.
+  assert.equal(waitingForRetry({ ...base, status: 'input' }), false);
 });
 
 test('cutBetweenTurns: a restart while the orchestrator decided (or the placement ran) does not leave the task working for good', async () => {
@@ -2442,4 +2466,25 @@ process.stdin.on('data', (c) => {
   assert.equal(t2.limitSignedOut, true);
   assert.ok(t2.googleVerificationAt, 'marks Google verification hold');
   assert.equal(evs2.filter((e) => e.kind === 'assistant').length, 0, 'verification warning is not saved as an assistant reply');
+});
+
+test('Automatic: a wish for the strong model comes from the small check beside the turn (#8193)', async () => {
+  const { routeWish } = await import('./runner.ts');
+  const said = (asked: boolean) => async () => JSON.stringify({ model: 'fast', asked, reason: 'r' });
+  const person = { person: true };
+  const cases: [string, 'sonnet' | 'opus' | null, typeof person & { explain?: boolean; command?: boolean }, () => Promise<string>, boolean, string][] = [
+    ['asked moves up', 'sonnet', person, said(true), true, 'opus'],
+    ['no wish stays fast', 'sonnet', person, said(false), true, 'sonnet'],
+    ['a failed call stays fast', 'sonnet', person, async () => { throw new Error('down'); }, true, 'sonnet'],
+    ['strong already: no call', 'opus', person, said(true), false, 'opus'],
+    ['picked by hand: no call', null, person, said(true), false, 'sonnet'],
+    ['explain: no call', 'sonnet', { person: true, explain: true }, said(true), false, 'sonnet'],
+    ['slash command: no call', 'sonnet', { person: true, command: true }, said(true), false, 'sonnet'],
+  ];
+  for (const [name, pick, turn, ask, calls, model] of cases) {
+    const t = store.createTask({ prompt: 'p', cwd: work, model: pick ?? 'sonnet', owner: 'sam', ...(pick ? { route: { pick, errors: 0, turns: 0 } } : {}) });
+    assert.equal(await routeWish(t.id, 'usa Opus per favore', [], turn, ask), calls, name);
+    assert.equal(store.getTask(t.id)?.model, model, name);
+    if (model === 'opus' && pick === 'sonnet') assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text.includes('You asked for the strong model')), name);
+  }
 });

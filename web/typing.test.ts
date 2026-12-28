@@ -1,7 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 
 // No DOM in these tests: a tiny Element whose closest() matches by tag name, class or attribute along its parents.
 class El {
@@ -32,27 +30,18 @@ class El {
 (globalThis as any).Element = El;
 const doc = { activeElement: null as El | null, querySelector: () => null };
 (globalThis as any).document = doc;
-const { guardComposing, inField, inOverlay, isTyping, isWebKit, ownEsc } = await import('./typing.ts');
+const { escUsed, fieldKey, guardComposing, inField, inOverlay, isTyping, isWebKit, ownEsc } = await import('./typing.ts');
 
 const body = new El('BODY');
 const key = (target: El) => ({ target }) as unknown as Event;
 
-test('Esc in a new group or tag field reaches the field, with the To-dos page\'s own listener active', () => {
-  // The page's real listener (Issues.tsx): it runs before the fields (capture), and a field it blurs saves.
-  const src = readFileSync(new URL('./Issues.tsx', import.meta.url), 'utf8');
-  const code = src.slice(src.indexOf('const typing = () => isTyping();'), src.indexOf('window.addEventListener("keydown", on, true)'));
-  const scope = { isTyping, inField, inOverlay, ownEsc, orderOpen: false, active: { current: true }, searchRef: { current: null }, keyState: { current: {} } };
-  const on = new Function(...Object.keys(scope), `${stripTypeScriptTypes(code)}; return on;`)(...Object.values(scope));
-  const press = (attrs: Record<string, string>) => {
-    const did: string[] = [];
-    const field = Object.assign(new El('INPUT', new El('DIV', body, 'issues-pg'), '', attrs), { blur: () => did.push('blur') });
-    doc.activeElement = field;
-    on({ key: 'Escape', target: field, preventDefault: () => {}, stopImmediatePropagation: () => did.push('stop') });
-    doc.activeElement = null;
-    return did;
-  };
-  assert.deepEqual(press({ 'data-own-esc': '' }), [], 'the field cancels by itself');
-  assert.deepEqual(press({}), ['stop', 'blur'], 'any other field: the page leaves it');
+test('Esc in a field that cancels by itself (data-own-esc) is the field\'s own, any other Esc or key is not', () => {
+  const own = new El('INPUT', new El('DIV', body, 'issues-pg'), '', { 'data-own-esc': '' });
+  const plain = new El('INPUT', body);
+  const press = (k: string, target: El) => ownEsc({ key: k, target } as unknown as KeyboardEvent);
+  assert.equal(press('Escape', own), true);
+  assert.equal(press('Escape', plain), false);
+  assert.equal(press('Enter', own), false);
 });
 
 test('text fields, selects, editable text and the terminal are fields', () => {
@@ -75,6 +64,16 @@ test('a key on the page with nothing focused is a shortcut', () => {
   doc.activeElement = body;
   assert.equal(isTyping(key(body)), false);
   assert.equal(isTyping(key(new El('INPUT', body))), true);
+});
+
+test('a page shortcut leaves every key but Esc to the field being typed in (search, terminal), and has them all elsewhere', () => {
+  const press = (k: string, target: El) => fieldKey({ key: k, target } as unknown as KeyboardEvent);
+  doc.activeElement = body;
+  for (const field of [new El('INPUT', body), new El('SPAN', new El('DIV', body, 'xterm'))]) {
+    for (const k of ['2', 'n', 'Backspace', 'Enter']) assert.equal(press(k, field), true, k);
+    assert.equal(press('Escape', field), false);
+  }
+  for (const k of ['2', 'n', 'Escape']) assert.equal(press(k, body), false, k);
 });
 
 test('a key inside an open dropdown, menu or popover belongs to it, not to the page keys', () => {
@@ -150,4 +149,18 @@ test('only WebKit without Blink counts as Safari', () => {
   assert.equal(isWebKit('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1'), true);
   assert.equal(isWebKit('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36'), false);
   assert.equal(isWebKit('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Dreamshift Chrome/138.0 Electron/37.0 Safari/537.36'), false);
+});
+
+test('a used Escape is used up: no default (Safari stays in full screen), no other listener, no bubbling past a React handler', () => {
+  const win = new EventTarget();
+  let later = false;
+  win.addEventListener('keydown', (e) => escUsed(e));
+  win.addEventListener('keydown', () => void (later = true));
+  const e = new Event('keydown', { cancelable: true });
+  win.dispatchEvent(e);
+  assert.equal(e.defaultPrevented, true);
+  assert.equal(later, false);
+  const calls: string[] = [];
+  escUsed({ preventDefault: () => calls.push('default'), stopPropagation: () => calls.push('bubble') });
+  assert.deepEqual(calls, ['default', 'bubble']);
 });

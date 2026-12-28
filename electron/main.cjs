@@ -20,8 +20,10 @@ const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 const chromeSession = require('./chrome-session.cjs');
 const connect = require('./connect.cjs');
+const thisMachine = require('./thismachine.cjs');
 const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
 const lifecycle = require('./lifecycle.cjs');
@@ -142,7 +144,7 @@ const BUNDLE = process.env.TASKDESK_LOCAL_SERVICE === '0' ? null : localService.
 // No server set (the address is this computer's): the app starts its own service and shows it. The Mac runs it also
 // while the app shows a server: it carries the server's link to this Mac (server/macagent.ts).
 // A port below 1024 is no service of ours (a person cannot bind it; the checks use 127.0.0.1:9 for "no server").
-const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && connect.isLocal(URL) && localService.portOf(URL) >= 1024;
+const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && thisMachine.isLoopbackUrl(URL) && localService.portOf(URL) >= 1024;
 // The saved servers (servers.cjs, File › Server): "This computer" is one of them wherever the app carries its own
 // service (Mac, Linux), so one can always go back to it. The first start with the list brings the server of before
 // into it (server.migrate), so nobody loses theirs.
@@ -186,10 +188,8 @@ function readPrefs() {
 function setPref(key, value) {
   const prefs = { ...readPrefs(), [key]: value };
   try {
-    // Through a temp file and a rename, so a crash mid-write never leaves a broken prefs.json.
-    const tmp = `${PREFS_FILE}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(prefs, null, 2));
-    fs.renameSync(tmp, PREFS_FILE);
+    // Whole or not at all, so a crash mid-write never leaves a broken prefs.json.
+    writeFileAtomic(PREFS_FILE, JSON.stringify(prefs, null, 2));
   } catch (err) {
     console.log('[prefs] could not save:', err.message);
   }
@@ -299,10 +299,14 @@ const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|apple
 function setupArtifactSession() {
   // A plain Chrome user agent: Google sign-in refuses browsers that say "Electron".
   const ua = app.userAgentFallback.replace(/\s(Electron|Dreamshift|taskdesk)\/\S+/g, '');
-  session.fromPartition(ARTIFACT_PARTITION).setUserAgent(ua);
-  // Outside sites get no permissions: no clipboard read, microphone, camera, location, notifications, devices or
-  // external protocol handlers (Electron grants every request when no handler is set). Full screen and writing to
-  // the clipboard stay, like a browser tab without prompts.
+  // Both local browser sessions show outside pages (claude.ai artifacts, a dev server on localhost, a share link, any
+  // site) and their sign-in popups, so both get no permissions: no clipboard read, microphone, camera, location,
+  // notifications, devices or external protocol handlers (Electron grants every request when no handler is set). Full
+  // screen and writing to the clipboard stay, like a browser tab without prompts. Nothing of Dreamshift's own runs
+  // there: dictation and the page's microphone live in the main window's session.
+  const artifact = session.fromPartition(ARTIFACT_PARTITION);
+  artifact.setUserAgent(ua);
+  perms.denyPermissions(artifact);
   const web = session.fromPartition(WEB_PARTITION);
   web.setUserAgent(ua);
   perms.denyPermissions(web);
@@ -536,7 +540,7 @@ const stopLoopbackWait = () => {
   loopbackPending.clear();
 };
 ipcMain.handle('loopback-oauth:start', async (e, raw, rawPort, rawPath) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const provider = String(raw || '');
   const spec = Object.hasOwn(LOOPBACK_PROVIDERS, provider) ? LOOPBACK_PROVIDERS[provider] : null;
   if (!spec) return null;
@@ -598,21 +602,21 @@ ipcMain.handle('loopback-oauth:start', async (e, raw, rawPort, rawPath) => {
   return { redirect: w.redirect };
 });
 ipcMain.handle('loopback-oauth:expect', (e, authorizeUrl) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const state = oauthListen.stateOf(authorizeUrl);
   if (!loopbackWait || !state) return false;
   loopbackWait.expect(state);
   return true;
 });
 ipcMain.handle('loopback-oauth:reply', (e, reqId, result) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   const fn = loopbackPending.get(String(reqId || ''));
   if (!fn) return false;
   fn({ ok: result?.ok === true, error: typeof result?.error === 'string' ? result.error : '' });
   return true;
 });
 ipcMain.handle('loopback-oauth:cancel', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromOurPage(e)) throw new Error('not allowed');
   stopLoopbackWait();
 });
 // The drag helper next to System Settings (allowpanel.cjs, native/allowpanel.swift, built into the app as
@@ -786,6 +790,18 @@ ipcMain.handle('servers:switch', (e, id) => {
 ipcMain.handle('servers:remove', (e, id) => {
   if (!fromOurPage(e)) throw new Error('not allowed');
   return removeSavedServer(String(id || ''));
+});
+// The account menu's Sign out: this computer leaves the current server for real (its node logs out of the server's
+// network, its folder and saved entry go), unlike Add Server…, which keeps the sign-in to come back.
+ipcMain.handle('servers:signout', (e) => {
+  if (!fromOurPage(e)) throw new Error('not allowed');
+  const cur = server.savedServers(SERVER_FILE, serversOpts()).list.find((s) => s.current);
+  return cur ? removeSavedServer(cur.id, { signOut: true }) : false;
+});
+// The page saw the network's proxy answer "removed" (web/connection.ts): the app checks it itself and signs out.
+ipcMain.handle('mesh:removed', (e) => {
+  if (!fromOurPage(e)) throw new Error('not allowed');
+  return checkRemoved();
 });
 ipcMain.handle('servers:name', (e, name) => {
   if (!fromOurPage(e)) throw new Error('not allowed');
@@ -1671,7 +1687,9 @@ async function load() {
     void checkServiceVersion();
   } catch (err) {
     if (removed || err?.removed) {
-      if (win) showOffline(connect.pageState({ url: URL, reason: { kind: 'removed' }, mac: MAC, mesh: MESH }));
+      // Removed on another device: signed out of that server for real (its node and saved entry go), not an error
+      // page that waits; without a saved entry to forget, the page that asks for a new invite link.
+      if (win && !(await signedOutByServer())) showOffline(connect.pageState({ url: URL, reason: { kind: 'removed' }, mac: MAC, mesh: MESH }));
       return;
     }
     // The service answered the app but the window's own load failed: after a service swap (#1422) Chromium kept a dead
@@ -1931,9 +1949,7 @@ const PROGRESS_FILE = path.join(homeDataDir(), 'update-progress.json');
 function writeProgressFile(p) {
   try {
     const keep = Object.fromEntries(['where', 'phase', 'percent', 'received', 'total', 'version', 'message'].filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
-    fs.mkdirSync(path.dirname(PROGRESS_FILE), { recursive: true });
-    fs.writeFileSync(`${PROGRESS_FILE}.tmp`, JSON.stringify({ ...keep, at: Math.round(p.at / 1000) }));
-    fs.renameSync(`${PROGRESS_FILE}.tmp`, PROGRESS_FILE);
+    writeFileAtomic(PROGRESS_FILE, JSON.stringify({ ...keep, at: Math.round(p.at / 1000) }));
   } catch {}
 }
 // Update now asked from the person's phone or the web (server/computerupdate.ts). The Mac app that carries the service:
@@ -2079,7 +2095,7 @@ const item = (en, id, accelerator, local = false) => {
   const own = platform.personalKey(accelerator, ownKeys);
   if (own !== accelerator) {
     const spec = platform.keysToSpec(own);
-    if (local || !spec) return { label: own ? `${label} (${platform.keyLabel(spec ?? own)})` : label, click: () => cmd(id) };
+    if (local || !spec || !platform.isMenuAccel(spec)) return { label: own ? `${label} (${platform.keyLabel(spec ?? own)})` : label, click: () => cmd(id) };
     return { label, accelerator: platform.accel(spec), click: () => cmd(id) };
   }
   return local ? { label: `${label} (${platform.keyLabel(accelerator)})`, click: () => cmd(id) } : { label, accelerator: platform.accel(accelerator), click: () => cmd(id) };
@@ -2216,8 +2232,9 @@ function deviceOf(where) {
   });
   return device;
 }
-// Cua Driver for the agents' computer use on this PC (cuadriver.cjs): on Windows installed after the person's yes to
-// computer use and kept current, found on Linux when the person installed it. Quiet; its steps go to the app's log.
+// Cua Driver for the agents' computer use on this PC (cuadriver.cjs): on Windows and Linux installed after the person's
+// yes to computer use and kept current (Linux: one the person installed themselves is used instead and left alone).
+// Quiet; its steps go to the app's log.
 let cua = null;
 // The Mac app from the download (it carries the service, BUNDLE) keeps Cua Driver too, with or without a server: the
 // Mac's own tasks and the server's `cua_mac` both use it. It installs a missing one only after the person's yes to
@@ -2404,7 +2421,7 @@ function menu() {
       submenu: [
         // The same names and keys as ⌘K (commands in web/App.tsx).
         item('Write a Reply', 'reply', 'Enter', true),
-        item('Ask a Question', 'ask-side', 'Q', true),
+        item('New Side Chat', 'side-chat', 'N', true),
         item('Remind Me…', 'remind', 'H', true),
         item('Remove Reminder', 'unremind'),
         item('Archive / Unarchive', 'archive', 'E', true),
@@ -2740,39 +2757,104 @@ function switchServer(id) {
 }
 
 /**
+ * The page saw the Dreamshift network's proxy answer "removed" (web/connection.ts, the person removed this computer on
+ * another device): the app asks the proxy itself (a page cannot sign the app out on its word alone) and, when it says
+ * so, signs out of that server. One check at a time.
+ */
+let removedCheck = null;
+function checkRemoved() {
+  removedCheck ??= (async () => {
+    try {
+      if (!MESH || !win || joining || loading) return false;
+      const res = await fetch(`${URL}/`, { method: 'GET', headers: meshHeaders(), cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) }).catch(() => null);
+      if (!watch.removedAnswer(res)) return false;
+      return await signedOutByServer();
+    } finally {
+      removedCheck = null;
+    }
+  })();
+  return removedCheck;
+}
+
+/**
+ * This computer was removed from a saved server on another device (its Remove in the list of computers; the server
+ * deleted its node): it says so once and signs out there, like Sign out (removeSavedServer) but without a question and
+ * without a logout the server would refuse. The current server (no `id`): the app starts again on the next saved one,
+ * or on the start page that asks for an invite link. Returns whether a saved server was forgotten.
+ */
+let signingOut = false;
+async function signedOutByServer(id = null) {
+  if (signingOut || joining) return false;
+  const saved = server.savedServers(SERVER_FILE, serversOpts());
+  const s = id ? saved.list.find((x) => x.id === id) : saved.list.find((x) => x.current);
+  if (!s || s.id === 'local') return false;
+  signingOut = true;
+  try {
+    console.log(`[servers] removed from ${s.host || s.id} on another device: signed out there`);
+    if (win) {
+      await msgBox(win, {
+        type: 'info',
+        message: L('This computer was removed from {name}', { name: s.name }),
+        detail: L('It was removed on another device, so Dreamshift signed it out of this server. To come back, use a new invite link.'),
+        buttons: [L('OK')],
+        noLink: true,
+      });
+    }
+    return await removeSavedServer(s.id, { removed: true });
+  } finally {
+    signingOut = false;
+  }
+}
+
+/**
  * Forget a saved server after the person's yes (servers.ts removeServer rule: the current one hands over to the next,
  * the last one leaves the start page). A server on the Dreamshift network: this computer's node leaves that network and
- * its folder goes (best effort). This computer's own entry stays (the app carries that service).
+ * its folder goes (best effort). What its page stored in the app goes too (drafts, an unsent mail, layout, as the phones'
+ * per-server state), so the same address added again starts empty. This computer's own entry stays (the app carries
+ * that service).
  */
-async function removeSavedServer(id) {
+async function removeSavedServer(id, { signOut = false, removed = false } = {}) {
   const saved = server.savedServers(SERVER_FILE, serversOpts());
   const s = saved.list.find((x) => x.id === id);
   if (!s || id === 'local' || joining) return false;
-  const { response } = await msgBox(win, {
-    type: 'warning',
-    message: L('Remove {name} from this app?', { name: s.name }),
-    detail: s.current
-      ? L('Dreamshift forgets this server and opens the next one. Nothing on the server is deleted; you can add it again with a new invite link or its address.')
-      : L('Dreamshift forgets this server. Nothing on the server is deleted; you can add it again with a new invite link or its address.'),
-    buttons: [L('Remove'), L('Cancel')],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  });
-  if (response !== 0) return false;
+  // A computer the server removed is out already: nothing to ask, nothing to log out (its node no longer exists).
+  if (!removed) {
+    const { response } = await msgBox(win, {
+      type: 'warning',
+      message: signOut ? L('Sign out of {name}?', { name: s.name }) : L('Remove {name} from this app?', { name: s.name }),
+      detail: signOut
+        ? L('This computer leaves the server and forgets its sign-in. Your chats keep running on the server. To come back, use a new invite link.')
+        : s.current
+          ? L('Dreamshift forgets this server and opens the next one. Nothing on the server is deleted; you can add it again with a new invite link or its address.')
+          : L('Dreamshift forgets this server. Nothing on the server is deleted; you can add it again with a new invite link or its address.'),
+      buttons: [signOut ? L('Sign out') : L('Remove'), L('Cancel')],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0) return false;
+  }
   await stopWatcher(id);
   if (s.current && MESH) await stopMeshAndWait();
   const r = server.removeSaved(SERVER_FILE, id, serversOpts());
   const control = r.entry?.mesh?.control;
   if (control) {
     const state = mesh.stateDir(app.getPath('userData'), control);
-    if (mesh.hasNode(state)) {
+    if (!removed && mesh.hasNode(state)) {
       const out = await mesh.logout({ bin: mesh.helperPath(__dirname), control, state });
       console.log(`[servers] node of ${new globalThis.URL(control).host} ${out.ok ? 'logged out' : `not logged out: ${out.why}`}`);
     }
     try {
       mesh.removeDir(state);
     } catch {}
+  }
+  if (r.origin) {
+    // The open page writes unsent messages back into its drafts as it leaves (pagehide): it goes before the clear.
+    if (s.current) await win?.loadURL('about:blank').catch(() => {});
+    // Cookies stay: they belong to the host, not the port, and every server on the Dreamshift network is at 127.0.0.1.
+    await session.defaultSession
+      .clearStorageData({ origin: r.origin, storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'filesystem'] })
+      .catch((err) => console.log('[servers] page storage not cleared:', err?.message || err));
   }
   if (r.switched) {
     leaving = true;
@@ -2857,6 +2939,8 @@ async function startWatcher(e) {
       });
     } catch (err) {
       console.log(`[watch ${e.id}] no node: ${err?.message || err}`);
+      // Removed from that server on another device: signed out there, like the current one (signedOutByServer).
+      if (err?.removed && !slot.stopped) return void signedOutByServer(e.id);
       // Tried again at the next sync (every few minutes).
       setTimeout(() => watchers.get(e.id) === slot && watchers.delete(e.id), 10 * 60_000).unref?.();
       return;
@@ -2868,6 +2952,7 @@ async function startWatcher(e) {
     seen: seenBy.get(e.id) ?? null,
     fetchImpl: (u, o) => net.fetch(u, o),
     log: (l) => console.log('[watch]', l),
+    onRemoved: () => void signedOutByServer(e.id),
     onRead: ({ count, fresh, seen }) => {
       seenBy.set(e.id, seen);
       if ((needsCount.get(e.id) || 0) !== count) {

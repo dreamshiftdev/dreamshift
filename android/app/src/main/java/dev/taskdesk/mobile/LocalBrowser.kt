@@ -125,8 +125,6 @@ object PreviewAddress {
     /** The path on a share's listener that sets its cookie and goes on to `to` (meshclient `previewOpenPath`). */
     const val OPEN = "/__td/open/"
 
-    private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "[::1]", "::1", "0.0.0.0")
-
     /** The address of a task's file on the files listener (`path` as the server has it, with the query). */
     fun fileUrl(port: Int, path: String): String = "http://127.0.0.1:$port$path"
 
@@ -145,11 +143,8 @@ object PreviewAddress {
         return u.port
     }
 
-    /** True for any address that names this phone (127.0.0.1, localhost, ::1, 0.0.0.0, any port, http or https). */
-    fun isLoopback(address: String): Boolean {
-        val host = parsed(address)?.host?.lowercase() ?: return false
-        return host in LOOPBACK_HOSTS || host.endsWith(".localhost")
-    }
+    /** True for any address that names this phone (ThisMachine: 127.0.0.0/8, localhost, ::1, 0.0.0.0, any port, http or https). */
+    fun isLoopback(address: String): Boolean = parsed(address)?.host?.let(ThisMachine::host) ?: false
 
     /**
      * The app's own form of a loopback address: a file of the task as its server path, a page of a share (with its open
@@ -224,7 +219,7 @@ object ChatPath {
     private val dotName = Regex("""^\.[A-Za-z0-9][A-Za-z0-9_.-]*$""")
     private val known = Regex("""^(Makefile|Dockerfile|LICENSE|README|Procfile|Gemfile)$""")
     private val version = Regex("""^v?\d+(\.\d+)+$""")
-    private val single = Regex("""^[^.]{2,}.*\.[A-Za-z]{1,5}$""")
+    private val single = Regex("""^[^.]{2,}.*\.[A-Za-z][A-Za-z0-9]{0,4}$""")
     private val domain = Regex("""\.(com|org|net|edu|gov|de|io|dev|ai|co|me|eu|id|us|uk|fr|ch|at|nl)$""", RegexOption.IGNORE_CASE)
 
     /** A path part that is a shell word or a call, not a name (route folders like "(marketing)" stay). */

@@ -36,7 +36,7 @@ parse_dry "$@"
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 BUCKET=0
 [ "${1:-}" = --bucket ] && { BUCKET=1; shift; }
-[ $# = 0 ] || { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# = 0 ] || { sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 2; }
 need_root
 ETC=/etc/taskdesk
 ENVF="$ETC/backup.env"

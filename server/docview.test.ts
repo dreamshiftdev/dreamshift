@@ -321,6 +321,12 @@ test('a CSV that is not UTF-8 reads as Windows-1252, as Excel on Windows saves i
   assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'kunden.csv', csv, '')), [['Name', 'Ort', 'Betrag'], ['Müller', 'Köln', '12,50 €']]);
 });
 
+test('a Shift_JIS CSV reads as Japanese for a viewer whose language is Japanese, and as Windows-1252 for others', async () => {
+  const csv = Buffer.from('96bc914f2c8fea8f8a0a8e5293632c938c8b9e', 'hex'); // "名前,場所\n山田,東京" as Excel on a Japanese Windows saves it
+  assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'list.csv', csv, '', ['ja-JP', 'en'])), [['名前', '場所'], ['山田', '東京']]);
+  assert.notDeepEqual(populatedPreviewRows(await documentPage('csv', 'list.csv', csv, '')), [['名前', '場所'], ['山田', '東京']]);
+});
+
 test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
   const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';
   assert.equal(guessSep(csv), ';');
@@ -402,6 +408,20 @@ test('xlsx: a lighter or darker theme colour shows as that shade, in fills and t
   assert.ok(html.includes('color:#808080'), 'grey text, not white');
 });
 
+test('xlsx: a colour of the palette (a workbook that began as .xls) shows, in fills and text', () => {
+  const page = (colors: string) => xlsxPage('s.xlsx', zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    // A yellow fill, red text, and the system's own colours (64, 65), which are none.
+    'xl/styles.xml': `<styleSheet><fonts><font/><font><color indexed="10"/></font><font><color indexed="64"/></font></fonts><fills><fill/><fill><patternFill patternType="solid"><fgColor indexed="13"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor indexed="65"/></patternFill></fill></fills><cellXfs><xf/><xf fillId="1"/><xf fontId="1"/><xf fillId="2" fontId="2"/></cellXfs>${colors}</styleSheet>`,
+    'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>1</v></c><c r="B1" s="2"><v>2</v></c><c r="C1" s="3"><v>3</v></c></row></sheetData></worksheet>',
+  }), '');
+  const styles = (html: string) => [1, 2, 3].map((v) => new RegExp(`<td([^>]*)>${v}<`).exec(html)?.[1]?.match(/style="([^"]*)"/)?.[1]);
+  assert.deepEqual(styles(page('')), ['background:#FFFF00;color:#1d1d1f', 'color:#FF0000', undefined]);
+  const own = Array.from({ length: 64 }, (_, i) => `<rgbColor rgb="00${i === 13 ? 'FFEB9C' : '123456'}"/>`).join('');
+  assert.deepEqual(styles(page(`<colors><indexedColors>${own}</indexedColors></colors>`)), ['background:#FFEB9C;color:#1d1d1f', 'color:#123456', undefined], "the workbook's own palette");
+});
+
 test('xlsx: sheets as tabs, shared strings, styles, merges; hidden sheets left out', () => {
   const buf = zip({
     'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Sales &amp; more" sheetId="1" r:id="rId1"/><sheet name="Secret" sheetId="2" r:id="rId2" state="hidden"/><sheet name="Two" sheetId="3" r:id="rId3"/></sheets></workbook>`,
@@ -443,6 +463,68 @@ test('xlsx: a crossed-out cell shows crossed out', () => {
   }), '');
   const line = (row: number) => /text-decoration:([^;"]*)/.exec(new RegExp(`<tr><th>${row}</th><td[^>]*>`).exec(html)![0])?.[1];
   assert.deepEqual([1, 2, 3, 4, 5].map(line), [undefined, 'line-through', undefined, 'underline line-through', 'underline']);
+});
+
+test('xlsx: a web, mail or phone link in a cell opens in a new tab, any other address stays text', () => {
+  const links = ['https://example.com/jobs?a=1&amp;b=2', 'mailto:jobs@example.com', 'tel:+15550100', 'javascript:alert(1)'];
+  const html = xlsxPage('jobs.xlsx', zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Jobs" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns:r="${R}"><sheetData>${links.map((_, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>Link ${i + 1}</t></is></c></row>`).join('')}</sheetData><hyperlinks>${links.map((_, i) => `<hyperlink ref="A${i + 1}" r:id="rId${i + 1}"/>`).join('')}</hyperlinks></worksheet>`,
+    'xl/worksheets/_rels/sheet1.xml.rels': `<Relationships>${links.map((l, i) => `<Relationship Id="rId${i + 1}" Type="${R}/hyperlink" Target="${l}" TargetMode="External"/>`).join('')}</Relationships>`,
+  }), '');
+  assert.ok(html.includes('<td><a href="https://example.com/jobs?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">Link 1</a></td>'));
+  assert.ok(html.includes('<td><a href="mailto:jobs@example.com" target="_blank" rel="noopener noreferrer">Link 2</a></td>'));
+  assert.ok(html.includes('<td><a href="tel:+15550100" target="_blank" rel="noopener noreferrer">Link 3</a></td>'));
+  assert.ok(html.includes('<td>Link 4</td>'));
+});
+
+test('xlsx: explicit off values on font bold, italic and underline apply no style', () => {
+  const fonts = [
+    '<b val="false"/>',
+    '<b val="0"/>',
+    '<b/>',
+    '<b val="1"/>',
+    '<b val="true"/>',
+    '<i val="false"/>',
+    '<i val="0"/>',
+    '<i/>',
+    '<i val="1"/>',
+    '<i val="true"/>',
+    '<u val="none"/>',
+    '<u val="single"/>',
+    '<u val="double"/>',
+    '<u/>',
+    '<u val="none"/><strike/>',
+  ];
+  const html = xlsxPage('s.xlsx', zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Styles" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `<styleSheet><fonts><font/>${fonts.map((f) => `<font>${f}</font>`).join('')}</fonts><cellXfs><xf/>${fonts.map((_, i) => `<xf fontId="${i + 1}"/>`).join('')}</cellXfs></styleSheet>`,
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetData>${fonts.map((_, i) => `<row r="${i + 1}"><c r="A${i + 1}" s="${i + 1}"><v>${i + 1}</v></c></row>`).join('')}</sheetData></worksheet>`,
+  }), '');
+  const cell = (row: number) => new RegExp(`<tr><th>${row}</th><td[^>]*>`).exec(html)![0];
+  const style = (row: number) => /style="([^"]*)"/.exec(cell(row))?.[1];
+  assert.deepEqual(
+    fonts.map((_, i) => style(i + 1)),
+    [
+      undefined,
+      undefined,
+      'font-weight:600',
+      'font-weight:600',
+      'font-weight:600',
+      undefined,
+      undefined,
+      'font-style:italic',
+      'font-style:italic',
+      'font-style:italic',
+      undefined,
+      'text-decoration:underline',
+      'text-decoration:underline',
+      'text-decoration:underline',
+      'text-decoration:line-through',
+    ],
+  );
 });
 
 test('xlsx: a formula without a cached result keeps its cell and extends the grid', () => {
@@ -498,6 +580,14 @@ test('xlsx: custom number format conditions choose the displayed scale', () => {
   assert.deepEqual(shown, ['12', '999', '1.0K', '1.2K', '1.0M', '2.5M']);
 });
 
+test('number formats: a date with a named month or day, or without all its parts, shows as the format writes it', () => {
+  const day = 46027.6045; // Monday 5 January 2026, 14:30
+  const shown = ['mmm-yy', 'd', 'mmmm', 'dddd', '[$-409]mmm\\ d\\,\\ yyyy;@', 'dd mmm yyyy hh:mm', 'ddd d/m h:mm AM/PM', 'yyyy"年"m"月"'].map((f) => formatNumber(day, f));
+  assert.deepEqual(shown, ['Jan-26', '5', 'January', 'Monday', 'Jan 5, 2026', '05 Jan 2026 14:30', 'Mon 5/1 2:30 PM', '2026年1月']);
+  // All in numbers it stays year-month-day, the same in every country; so does an era, which is not read here.
+  assert.deepEqual(['m/d/yy', 'dd.mm.yyyy hh:mm', 'ggge"年"m"月"d"日"'].map((f) => formatNumber(day, f)), ['2026-01-05', '2026-01-05 14:30', '2026-01-05']);
+});
+
 test('number formats: a gap or a fill is no percent sign, date letter or digit (1,234, not 123,400%)', () => {
   assert.equal(formatNumber(1234, '#,##0_%_);\\(#,##0\\)_%'), '1,234');
   assert.equal(formatNumber(-1234, '#,##0_%_);\\(#,##0\\)_%'), '(1,234)');
@@ -546,6 +636,19 @@ test('xlsx: custom text formats label stored strings and cached formula results'
   const shown = [...html.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].slice(0, 8).map((m) => m[1]);
   assert.deepEqual(shown, ['SKU; 0042', 'Order 0091', '[0042]', 'plain', '', '-42', '42', '#VALUE!']);
   assert.match(html, /data-f="TEXT\(42,&quot;0000&quot;\)"[^>]*>\[0042\]</);
+});
+
+test('xlsx: a Windows line break shows as a line break, without the _x000D_ Excel writes for its return', () => {
+  const buf = zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/sharedStrings.xml': '<sst><si><t>Beirut_x000D_\nLebanon</t></si><si><t>_x005F_x000D_</t></si></sst>',
+    'xl/worksheets/sheet1.xml':
+      '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="str"><f>A1</f><v>Beirut_x000d_\nLebanon</v></c><c r="C1" t="inlineStr"><is><t>Beirut_x000D_\nLebanon</t></is></c><c r="D1" t="s"><v>1</v></c></row></sheetData></worksheet>',
+  });
+  const html = xlsxPage('s.xlsx', buf, '');
+  assert.ok(html.includes('<td>Beirut\nLebanon</td><td data-f="A1">Beirut\nLebanon</td><td>Beirut\nLebanon</td>'));
+  assert.ok(html.includes('<td>_x000D_</td>'), 'typed as text it stays');
 });
 
 test('xlsx: hidden rows and columns are left out, as Excel shows the sheet', () => {
@@ -658,6 +761,18 @@ test('pptx: a bullet the author set shows in a plain text box', () => {
   assert.deepEqual([...html.matchAll(/<p style="[^"]*">([^<]*)<\/p>/g)].map((m) => m[1]!.replace('\u2002', ' ')), ['Agenda', '• Plan']);
 });
 
+test('pptx: a Wingdings bullet shows as its symbol, not as the letter under it', () => {
+  const p = (font: string, char: string, text: string) => `<a:p><a:pPr><a:buFont typeface="${font}"/><a:buChar char="${char}"/></a:pPr><a:r><a:t>${text}</a:t></a:r></a:p>`;
+  // PowerPoint writes the letter, LibreOffice the private-use character.
+  const list = p('Wingdings', 'ü', 'Done') + p('Wingdings', 'q', 'Open') + p('Wingdings', '\uf0d8', 'Next') + p('Symbol', '\uf0b7', 'Point') + p('Arial', '–', 'Dash');
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody>${list}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.deepEqual([...html.matchAll(/<p style="[^"]*">([^<]*)<\/p>/g)].map((m) => m[1]!.replace('\u2002', ' ')), ['✓ Done', '❑ Open', '➢ Next', '• Point', '– Dash']);
+});
+
 test('pptx: crossed-out text shows crossed out', () => {
   const html = pptxPage('d.pptx', zip({
     'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
@@ -665,6 +780,19 @@ test('pptx: crossed-out text shows crossed out', () => {
     'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="${R}"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:rPr strike="sngStrike"/><a:t>$100</a:t></a:r><a:r><a:rPr strike="noStrike"/><a:t>$80</a:t></a:r><a:r><a:rPr u="sng" strike="dblStrike"/><a:t>both</a:t></a:r><a:r><a:rPr u="sng"/><a:t>under</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
   }), '');
   assert.ok(html.includes('<span style="text-decoration:line-through">$100</span>$80<span style="text-decoration:underline line-through">both</span><span style="text-decoration:underline">under</span>'));
+});
+
+test('pptx: a web, mail or phone link in a text opens in a new tab, any other address stays text', () => {
+  const links = ['https://example.com/jobs?a=1&amp;b=2', 'mailto:jobs@example.com', 'tel:+15550100', 'javascript:alert(1)'];
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="${R}"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:p>${links.map((_, i) => `<a:r><a:rPr><a:hlinkClick r:id="rId${i + 1}"/></a:rPr><a:t>Link ${i + 1}</a:t></a:r>`).join('')}</a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+    'ppt/slides/_rels/slide1.xml.rels': `<Relationships>${links.map((l, i) => `<Relationship Id="rId${i + 1}" Type="${R}/hyperlink" Target="${l}" TargetMode="External"/>`).join('')}</Relationships>`,
+  }), '');
+  const found = [...html.matchAll(/<a href="([^"]*)" target="_blank" rel="noopener noreferrer"[^>]*>(Link \d)<\/a>/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(found, links.slice(0, 3).map((l, i) => [l, `Link ${i + 1}`]));
+  assert.ok(html.includes('</a>Link 4</p>'));
 });
 
 test('pptx: the slide number, date and footer have no bullet', () => {
@@ -763,6 +891,17 @@ test('pptx: a shape without a fill of its own has the one of its style', () => {
   assert.deepEqual(boxes.map((b) => b[0]), ['#4472C4', '#4472C4', '#00AA00', undefined, undefined, undefined, undefined]);
 });
 
+test('pptx: black and white by name or as a system colour show, in fills and text', () => {
+  const colors = ['<a:prstClr val="white"/>', '<a:prstClr val="black"/>', '<a:prstClr val="white"><a:lumMod val="50000"/></a:prstClr>', '<a:sysClr val="window" lastClr="FFFFFF"/>', '<a:sysClr val="windowText" lastClr="000000"/>'];
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="${R}"><p:cSld><p:spTree>${colors.map((c) => `<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm><a:solidFill>${c}</a:solidFill></p:spPr><p:txBody><a:p><a:r><a:rPr><a:solidFill>${c}</a:solidFill></a:rPr><a:t>Text</a:t></a:r></a:p></p:txBody></p:sp>`).join('')}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  const shown = [...html.matchAll(/<div class="sh[^"]*" style="([^"]*)">.*?<span style="color:([^"]*)">Text/g)].map((m) => [/background:([^;]*)/.exec(m[1]!)?.[1], m[2]]);
+  assert.deepEqual(shown, ['#FFFFFF', '#000000', '#808080', '#FFFFFF', '#000000'].map((c) => [c, c]));
+});
+
 test('a picture on every slide goes into the page once', () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const slide = '<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree/></p:cSld></p:sld>';
@@ -792,6 +931,17 @@ test('pptx: text boxes keep their rotation', () => {
   assert.equal(styles.length, 2);
   assert.doesNotMatch(styles[0]!, /transform:/);
   assert.match(styles[1]!, /;transform:rotate\(-90deg\)/);
+});
+
+test('pptx: a text box shows its whole text, and on one line when its lines do not wrap', () => {
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${[' wrap="none"', ' wrap="square"', ''].map((wrap) => `<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:bodyPr${wrap}/><a:p><a:pPr algn="ctr"/><a:r><a:t>Net price: 1,250 EUR</a:t></a:r></a:p></p:txBody></p:sp>`).join('')}</p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.deepEqual([...html.matchAll(/<div class="(sh[^"]*)"[^>]*><p style="[^"]*align:center/g)].map((m) => m[1]), ['sh nowrap', 'sh', 'sh']);
+  assert.match(html, /\.sh\.nowrap p\{white-space:pre\}\.slide \.sh\.nowrap p\[style\*="align:center"\]\{align-self:center\}/);
+  assert.doesNotMatch(html, /\.slide \.sh\{[^}]*overflow/, 'text that needs more room than its box is not cut off');
 });
 
 test('pptx: a picture keeps its crop when rotated', () => {
@@ -956,4 +1106,25 @@ test('pptx: a later chart series can extend the category axis', () => {
   const html = pptxPage('categories.pptx', buf, '');
   const labels = [...html.matchAll(/text-anchor="middle"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1]);
   assert.deepEqual(labels, ['Jan', 'Feb', 'Mar', 'Apr']);
+});
+
+test('pptx: a larger first run does not scale later default-sized runs in the same paragraph', () => {
+  const html = pptxPage('kpi.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldSz cx="12192000" cy="6858000"/><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="2000000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="4800" b="1"/><a:t>42% </a:t></a:r><a:r><a:t>revenue growth</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.match(html, /<p style="font-size:5cqw">.*<span style="font-size:1\.875cqw">revenue growth<\/span><\/p>/);
+});
+
+test('pptx: bold and italic read b="true" and i="true" like b="1", and "0" or "false" as off', () => {
+  const run = (attrs: string, text: string) => `<a:r><a:rPr sz="1800" ${attrs}/><a:t>${text}</a:t></a:r>`;
+  const html = pptxPage('bool.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldSz cx="12192000" cy="6858000"/><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="2000000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p>${run('', 'plain')}${run('b="true" i="true"', 'both')}${run('b="1"', 'one')}${run('b="false" i="0"', 'off')}</a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+  }), '');
+  assert.match(html, /<span style="font-weight:700;font-style:italic">both<\/span>/);
+  assert.match(html, /<span style="font-weight:700">one<\/span>/);
+  assert.doesNotMatch(html, /<span[^>]*>off<\/span>/);
 });

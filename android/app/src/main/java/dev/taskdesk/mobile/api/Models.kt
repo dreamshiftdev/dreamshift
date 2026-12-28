@@ -21,6 +21,8 @@ data class TaskItem(
     override val pending: String? = null,
     override val asking: Boolean? = null,
     override val remindAt: Double? = null,
+    /** What the agent goes on with when the reminder is due (a "remind" step or option of a card): Undo puts it back. */
+    val remindThen: RemindThen? = null,
     val updatedAt: Double = 0.0,
     val viewAt: Double? = null,
     val archivedAt: Double? = null,
@@ -82,12 +84,16 @@ data class TaskItem(
     override val sideOf: String? = null,
     val createdAt: Double = 0.0,
     val channel: String? = null,
+    /** The GitHub pull requests the chat names ("owner/repo#123", lower case, server Task.prs): the chat list's search
+     *  finds the chat by them (SearchMatch.chatHit). Older servers leave it out of the phone's list. */
+    val prs: List<String>? = null,
     val contextWindow: Int? = null,
     /** Started from the system health notice ("Fix it", POST /api/system/fix). */
     val systemFix: Boolean? = null,
 ) : ViewTask, PeopleTask, dev.taskdesk.mobile.ProjectChat {
     /** `to`: the person it is offered to; `from`: the owner who offered it; `at`: when (ms). */
     @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null, val taken: Boolean? = null)
+    @Serializable data class RemindThen(val reply: String = "", val askId: String? = null)
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
     /** All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`. */
     val effectiveLocalBrowserPages: List<PreviewRef> get() = localBrowserPages ?: previews.orEmpty()
@@ -234,7 +240,10 @@ data class ChatEvent(
     /** The orchestrator answered it in the person's place, not the person: "Answered by Dreamshift". */
     val byOrchestrator: Boolean? = null,
     val closed: String? = null,
+    /** ask_user / report_done: the orchestrator still decides (a done card is no done report yet: `Cards.doneStands`). */
     val deciding: Boolean? = null,
+    /** report_done: the orchestrator turned it back ("Not done yet"): no done report (`Cards.doneStands`). */
+    val turnedBack: Boolean? = null,
     val multi: Boolean? = null,
     /** More questions on the same card (ask_user `more`), shown as pages (MultiAsk.kt, ui/Cards.kt). */
     val more: List<AskPage>? = null,
@@ -295,7 +304,8 @@ data class ChatEvent(
     /** Images and videos of a card (paths on the Dreamshift machine, read through /media?path=). */
     val media: List<String>? = null,
     /** The step list's tools (TaskCreate, TaskUpdate, TodoWrite) keep their input and result (server/mobile.ts
-     *  slimEvents) for older apps; this one shows Task.plan. */
+     *  slimEvents) for older apps; this one shows Task.plan, and the item-only page leaves `args` out (Copy the input
+     *  as JSON loads it, Api.toolInput). */
     val args: String? = null,
     val result: String? = null,
     /** A decision stack (kind "stack", server/stack.ts; Stack.kt): its title and cards. `closed` says why it closed. */
@@ -336,6 +346,10 @@ data class ChatEvent(
     val from: String? = null,
     val to: String? = null,
     val files: List<String>? = null,
+    /** A fold row: when its earliest and latest step happened (ChatDelta.foldChanged: a change of an event in between
+     *  that the chat does not have is one of its steps). */
+    val start: Double? = null,
+    val end: Double? = null,
     /** command rows: where it ran ("mac": on the person's computer) and what it printed. */
     val where: String? = null,
     val output: String? = null,
@@ -344,9 +358,10 @@ data class ChatEvent(
      *  ("{before} → {after} tokens"), the summary the agent keeps is `summary`. */
     val sizeKey: String? = null,
     val sizeVars: Map<String, String>? = null,
-    /** The event as a typed item (shared/contracts/chatitem.schema.json, gen/ChatItem.kt), sent next to the older
-     *  fields. Decoded only for now: the screens still read the older fields. An unknown or broken item reads as
-     *  UnknownItem and never fails the chat. */
+    /** The event as a typed item (shared/contracts/chatitem.schema.json, gen/ChatItem.kt). The events page sends each
+     *  field once (`item=1`, server/phoneitems.ts): the fields above that the event leaves out are filled from it when
+     *  it is decoded (ItemFields), and some screens read it directly (keep, a thought, an exit code, a file change, a
+     *  notice's action, a message's origin). An unknown or broken item reads as UnknownItem and never fails the chat. */
     val item: dev.taskdesk.mobile.gen.ChatItem? = null,
     /** Emoji reactions on this message (web/reactions.ts): the person's and the agent's. */
     val reactions: List<Reaction>? = null,
@@ -410,7 +425,9 @@ data class ChatEvent(
 
 @Serializable data class StackSnapshot(val id: String? = null, val title: String? = null, val cards: List<StackCard> = emptyList(), val closed: String? = null)
 /** `decided` (`stack-ask`): the server read the text as a decision or instructions and decided the card with it. */
-@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null, val decided: Boolean? = null)
+@Serializable data class StackActionReply(val ok: Boolean? = null, val error: String? = null, val kind: String? = null, val card: StackCard? = null, val stack: StackSnapshot? = null, val decided: Boolean? = null,
+    /** Held for the chat owner's OK (Api.stackAction, Held.kt): not from the server's JSON. */
+    @kotlinx.serialization.Transient val held: Boolean = false)
 
 /** A folder for a new task (GET /api/folders). */
 @Serializable data class Folder(val path: String = "", val recent: Boolean = false) {
@@ -655,7 +672,7 @@ data class ChatEvent(
 
     /** One account of a provider on a shared server: whose it is (`source`), its owner (a person or "company") and who it is shared with ("*": everyone). */
     @Serializable data class AccountGrant(val id: String = "", val source: String = "", val owner: String = "", val sharedWith: List<String> = emptyList(), val email: String? = null)
-    @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
+    @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null, val oneModel: Boolean = false)
 }
 /** GET /api/providers. [inUse]: the one account across every agent that new tasks take (web/inuse.ts, worked out by
  *  the server), read by Api.providersPage from the raw answer, since JSON null (none) and a missing field (a server
@@ -671,6 +688,10 @@ data class ChatEvent(
     val short: String? = null,
     val vendor: String? = null,
     val docs: String? = null,
+    /** Whether the provider trains on the person's chats and where they turn it off (server KIND_TRAINING). */
+    val training: Training? = null,
+    /** What Dreamshift turns off when it starts it (server KIND_TURNED_OFF, AGENT_TURNED_OFF), one short line. */
+    val turnedOff: String? = null,
     val installed: Boolean? = null,
     /** An agent on this machine or one Dreamshift can install; the tour lists only these. */
     val installable: Boolean? = null,
@@ -679,6 +700,8 @@ data class ChatEvent(
     val account: Boolean? = null,
 ) {
     val entryId: String get() = if (kind == "acp") "acp:${agent.orEmpty()}" else kind
+
+    @Serializable data class Training(val note: String = "", val url: String = "")
 }
 
 @Serializable data class ProviderStub(
@@ -835,9 +858,9 @@ data class ChatEvent(
 @Serializable data class GithubRepo(val name: String = "", @kotlinx.serialization.SerialName("private") val isPrivate: Boolean = false, val open: Int = 0)
 @Serializable data class GithubRepos(val repos: List<GithubRepo> = emptyList())
 @Serializable data class CsvSample(val key: String = "", val text: String = "", val status: String = "backlog")
-/** POST /api/issues/import/csv with `preview`: the columns found, the rows, the open ones and the first rows. */
+/** POST /api/issues/import/csv with `preview`: the columns found, the rows, the open ones, the to-dos here it changes and the first rows. */
 @Serializable data class CsvPreview(
-    val columns: Map<String, String> = emptyMap(), val rows: Int = 0, val open: Int = 0,
+    val columns: Map<String, String> = emptyMap(), val rows: Int = 0, val open: Int = 0, val updates: Int = 0,
     val groups: List<String> = emptyList(), val sample: List<CsvSample> = emptyList(),
 )
 @Serializable data class IssueLabel(val name: String = "", val color: String = "")
@@ -1086,6 +1109,8 @@ data class ChatEvent(
         val kind: String = "host",
         val target: String = "",
         val image: String? = null,
+        /** Every name the image runs under, the scanned one first; older servers send only `image`. */
+        val images: List<String>? = null,
         val pkg: String = "",
         val installed: String = "",
         val fixed: List<String> = emptyList(),

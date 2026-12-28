@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -108,7 +109,7 @@ export const NODE_PIN = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'd
  * (server/agentready.ts requires electron/agentsready.cjs; without it the app's own service ends at its start).
  * desktop-service.test.mjs fails when server/ or kit/ requires another one that is not listed here.
  */
-export const SHARED_SHELL = ['electron/agentsready.cjs', 'electron/connmint.cjs', 'electron/cuadriver.cjs', 'electron/tokenretry.cjs'];
+export const SHARED_SHELL = ['electron/agentsready.cjs', 'electron/connmint.cjs', 'electron/cuadriver.cjs', 'electron/dreamshift-paths.cjs', 'electron/tokenretry.cjs'];
 
 /**
  * Whether a tracked file of the repository goes into the app's service (path relative to the repository, `/`).
@@ -221,14 +222,10 @@ export async function fetchVerified(url, sha256, name = path.basename(new URL(ur
   fs.mkdirSync(dir, { recursive: true });
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  const tmp = `${file}.part-${process.pid}`;
-  fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
-  const got = sha256File(tmp);
-  if (got !== sha256) {
-    fs.rmSync(tmp, { force: true });
-    throw new Error(`${name}: SHA-256 ${got}, expected ${sha256}`);
-  }
-  fs.renameSync(tmp, file);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const got = createHash('sha256').update(buf).digest('hex');
+  if (got !== sha256) throw new Error(`${name}: SHA-256 ${got}, expected ${sha256}`);
+  writeFileAtomic(file, buf);
   return file;
 }
 

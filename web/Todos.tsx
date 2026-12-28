@@ -6,7 +6,7 @@
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
 import { DatePick, TimePick } from "./DatePick.tsx";
-import { inOverlay, ownEsc } from "./typing.ts";
+import { inOverlay, ownEsc, escUsed } from "./typing.ts";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
@@ -415,9 +415,8 @@ function NewGroupInput({ onDone, onError }: { onDone: (g: TodoGroup | null) => v
       onBlur={save}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.nativeEvent.isComposing) return;
         if (e.key === "Enter") save();
-        if (e.key === "Escape") onDone(null);
+        if (e.key === "Escape") (escUsed(e), onDone(null));
       }}
     />
   );
@@ -432,7 +431,7 @@ function useDialogKeys(onClose: () => void, onSave?: () => void, onAgent?: () =>
       // An open date or time picker in the dialog handles its own keys (arrows, Enter, Escape closes only the picker).
       if (inOverlay(e) || ownEsc(e)) return;
       if (e.key === "Escape") {
-        e.preventDefault();
+        escUsed(e);
         ref.current.onClose();
       } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.shiftKey && ref.current.onAgent) {
         e.preventDefault();
@@ -508,7 +507,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
       {fromCard && <p className="dialog-lede">{tr("From a chat’s done card. Ticking it here ticks it there too.")}</p>}
       <div className="todo-field">
         <Label htmlFor="todo-text">{tr("To-do")}</Label>
-        <Input id="todo-text" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("What needs doing")} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void save()} />
+        <Input id="todo-text" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("What needs doing")} onKeyDown={(e) => e.key === "Enter" && void save()} />
       </div>
       <div className="todo-field">
         <Label htmlFor="todo-notes">{tr("Notes")}</Label>
@@ -531,7 +530,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
               ]}
             />
           ) : (
-            <Input className="todo-group-input" data-own-esc autoFocus placeholder={tr("Group name")} aria-label={tr("Group name")} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setNewGroup(null))} />
+            <Input className="todo-group-input" data-own-esc autoFocus placeholder={tr("Group name")} aria-label={tr("Group name")} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (escUsed(e), setNewGroup(null))} />
           )}
         </div>
       </div>
@@ -616,22 +615,12 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
       .catch((e: Error) => onError(e.message));
   };
   const remove = (g: TodoGroup) => {
-    // No confirm: Z (and the toast's Undo) makes the group again (a new id) and puts its to-dos back in it.
-    api
-      .issues()
-      .then((data) => {
-        const full = data.groups.find((x) => x.id === g.id);
-        const members = data.issues.filter((i) => i.group === g.id).map((i) => i.id);
-        return undoable(
-          tr("Removed the group “{name}”", { name: g.name }),
-          () => api.deleteTodoGroup(g.id),
-          async () => {
-            const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: full?.shared, key: full?.key });
-            await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
-            reload();
-          },
-        );
-      })
+    // No confirm: Z (and the toast's Undo) puts the group back on the server (same id, its to-dos in it).
+    undoable(
+      tr("Removed the group “{name}”", { name: g.name }),
+      () => api.deleteTodoGroup(g.id),
+      () => api.restoreIssueGroup(g.id).then(reload),
+    )
       .then(() => setList((l) => l.filter((x) => x.id !== g.id)))
       .catch((e: Error) => onError(e.message));
   };

@@ -77,6 +77,9 @@ test('runGate gives the gate the PATH of an agent session, with the tools Dreams
 test('runGate: a TASKDESK_SKIP line survives a log longer than the output limit', async () => {
   const skipped = await runGate(`printf 'TASKDESK_SKIP\\n%300000s' x`, dir, null, 't1');
   assert.deepEqual(gateDecision(skipped), { run: false });
+  // The kept output is the real end of the log, without a line Dreamshift made up.
+  assert.ok(!skipped.out.includes('TASKDESK_SKIP'));
+  assert.equal(gateFailure({ ...skipped, code: null, timedOut: true }), null);
 });
 
 test('a due run whose gate says skip starts no turn and shows nothing', async () => {
@@ -318,7 +321,7 @@ test('runGate: a timed-out pipeline ends as a whole and does not keep the caller
   assert.ok(Date.now() - t0 < 5_000);
 });
 
-test('a pending gate cannot start a paused, deleted or reconfigured routine', async () => {
+test('a pending gate cannot start a paused or deleted routine, or one with a new gate; other edits start it as it is now', async () => {
   const { gated } = await import('./runner.ts');
   const job = { id: 'one', cron: '0 9 * * *', prompt: 'check', gate: 'true', nextRunAt: 1 };
   for (const edit of [null, { paused: 1 }, { prompt: 'changed' }, { gate: 'false' }, { cron: '0 10 * * *' }, { title: 'renamed' }, {}]) {
@@ -331,9 +334,19 @@ test('a pending gate cannot start a paused, deleted or reconfigured routine', as
     store.updateTask(task.id, { workflow: { jobs: edit ? [{ ...job, ...edit }] : [] } });
     finish(r(0));
     await checking;
-    const shouldLaunch = edit !== null && Object.keys(edit).every((key) => key === 'title');
+    const shouldLaunch = edit !== null && !('paused' in edit) && !('gate' in edit);
     assert.equal(launches.length, shouldLaunch ? 1 : 0, JSON.stringify(edit));
-    if (shouldLaunch) assert.equal(launches[0].title, edit?.title);
+    if (shouldLaunch) assert.deepEqual(launches[0], { ...job, ...edit }, 'it starts as the job is now');
     store.deleteTask(task.id);
   }
+});
+
+test('a gate\'s output and error tails never start with half an emoji', () => {
+  // An odd number of units after the cut point: a plain slice of the last 4000 (1000) starts with a pair's low half.
+  const out = `${'😀'.repeat(2500)}z`;
+  const err = `${'😀'.repeat(600)}z`;
+  const d = gateDecision(r(2, out, err));
+  assert.equal(d.run, true);
+  const note = d.run ? d.note : '';
+  assert.ok(!/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(note), 'no lone low surrogate');
 });

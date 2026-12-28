@@ -32,7 +32,8 @@
 //                   ProgressView, CircularProgressIndicator or LinearProgressIndicator): waiting is a shimmer
 //                   (web: Skeleton, Shimmer, <Button busy> in web/css/motion.css; iPhone: Loading.swift; Android: Loading.kt)
 //   loading-static  an un-animated loading state: <Suspense> with fallback={null}/false/empty element, or static
-//                   "Loading…" / "Checking…" / "Connecting…" / "Searching…" / "Starting…" text without Shimmer/Skeleton
+//                   "Loading…" / "Checking…" / "Connecting…" / "Searching…" / "Starting…" text (or a bare "…") without
+//                   Shimmer/Skeleton
 //                   (on the phones a Text(tr("Loading…")) without ShimmerText / .shimmer())
 //   skeleton-legacy a legacy hand-rolled shimmer class (.skeleton-rows, .skeleton-lines, .skeleton-line,
 //                   .skeleton-drawer, .skel-line, .skel-bar) instead of <Skeleton> / web/skeletons.tsx
@@ -50,6 +51,8 @@
 //                   outside Theme.swift (use InkButtonStyle in content, a plain ToolbarItem in the navigation bar);
 //                   Android `ButtonDefaults.buttonColors(containerColor = p.ink …)` (a page's add goes into the top bar's
 //                   `actions` as an IconButton/TextButton; Material's own Button already takes the ink as its primary)
+//   ime-own-check   an `isComposing` check in a web key handler: guardComposing (web/typing.ts, started in
+//                   web/main.tsx and web/where.tsx) already stops every key of a composition on the window
 //   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
 //                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
@@ -260,10 +263,13 @@ export function lintText(file, text, defined = null) {
       if (/<Suspense\b/.test(l) && (/fallback=\{\s*(?:null|false|<\s*><\/\s*>)\s*\}/.test(l) || (/fallback=\{\s*<(?:div|span)\b[^>]*\/>\s*\}/.test(l) && !/td-shimmer/.test(l)))) hit('loading-static', i)
       if (/<(p|li|span|div|small|b)\b[^>]*>\s*\{(?:tr|t)\(\s*["'`](?:Loading|Searching|Checking|Connecting|Starting|Fetching)[^"'`]*…["'`]\s*\)\s*\}\s*<\/\1>/.test(l) && !/td-shimmer/.test(l)) hit('loading-static', i)
       if (/<SetRow\b[^>]*label=\{\s*(?:tr|t)\(\s*["'`]Loading[^"'`]*["'`]\s*\)\s*\}/.test(l)) hit('loading-static', i)
+      // A bare "…" as the whole content is a wait too (Settings' Web Push row showed one while it looked the subscription up).
+      if (/<(p|li|span|div|small|b)\b[^>]*>\s*(?:…|\{\s*["'`]…["'`]\s*\})\s*<\/\1>/.test(l) && !/td-shimmer/.test(l)) hit('loading-static', i)
       if (/<Badge\b[^>]*>\s*\{(?:tr|t)\(\s*["'`](?:Checking|Connecting|Loading|Starting)[^"'`]*…["'`]\s*\)\s*\}\s*<\/Badge>/.test(l)) hit('loading-static', i)
       // File pickers, sliders, colour wells and hidden fields have no shadcn part: they may stay native.
       if (/<(?:textarea|select|details)[\s>]/.test(l) || (/<input\b/.test(l) && !/type=["'](?:file|range|color|hidden)["']/.test(l)) || /className=["'`]scrim[\s"'`]/.test(l)) hit('control-raw', i)
       if (/role=["']menu["']/.test(l)) hit('menu-raw', i)
+      if (/\bisComposing\b/.test(l)) hit('ime-own-check', i)
       if (/<kbd[\s>]/.test(l)) hit('kbd-raw', i)
       if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(?:btn|icon-btn)(?=[\s"'`$])/.test(l)) hit('btn-class', i)
       if (/<button\b/.test(l)) {

@@ -244,6 +244,10 @@ final class ChatModel {
 
     /// The ETag of the chat the model has (the poll mostly gets a 304 with it).
     @ObservationIgnored private var etag: String?
+    /// The version of the server's chat the model shows (server eventsVersion, from the last page or delta): the poll
+    /// asks only for what changed since (`since`, ChatDelta). nil: the next poll loads the page (a local change, a fold
+    /// mode switch, a page grown by more than ChatDelta.maxGrowth rows, a server from before versions).
+    @ObservationIgnored private var version: String?
     /// Every load counts up: an answer to an older load that comes after a newer one's is dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var inFlight = 0
@@ -494,6 +498,7 @@ final class ChatModel {
     /// failed Cancel shows it again.
     func hide(_ id: String) {
         etag = nil
+        version = nil
         // A load already under way carries the old ETag; its answer must not count (or bring the ETag back).
         generation += 1
         revision += 1
@@ -529,6 +534,7 @@ final class ChatModel {
         defer { patching = false }
         if let settled { setPendingPick(stackId: stackId, cardId: settled, pick: nil) }
         etag = nil
+        version = nil
         generation += 1
         revision += 1
         dropHeld()
@@ -556,6 +562,7 @@ final class ChatModel {
     /// is replaced, so there is never more than one (#1322).
     func startPoll() {
         draftBox.live = true
+        store.shownChat = taskId
         // The push stream brings this chat's agent text as it writes it.
         store.watchChat(taskId)
         pollTask?.cancel()
@@ -593,6 +600,8 @@ final class ChatModel {
         live.slow = false
         links.handler = nil
         draftBox.live = false
+        // Another chat that came on screen first keeps its mark.
+        if store.shownChat == taskId { store.shownChat = nil }
     }
 
     /// Server-folded turns loaded on demand (`GET /api/tasks/:id/events?fold=<foldId>`).
@@ -604,17 +613,81 @@ final class ChatModel {
     static let page = 300
     /// A chat loaded ahead or read for its card (ChatCache.prefetch, the priority card): its last events.
     static let tail = 60
-    /// How many events are before the loaded page (0: the whole chat is here).
+    /// How many events are before the oldest loaded row (0: the whole chat is here).
     private(set) var older = 0
-    /// The person scrolled to the top of the page or searches the chat: the whole chat loads from then on.
-    @ObservationIgnored private var whole = false
-    @ObservationIgnored private var loadedWhole = false
+    /// Older pages are loaded in front of the polled page (the person scrolled up, or Find loaded the rest). The poll
+    /// still asks only for the chat's end and joins it onto them (ChatPaging.join). Once the whole chat loaded at the
+    /// top of the page and then at every change: a Bot's 10k rows, 27 MB of JSON each time, and the phone stuttered.
+    @ObservationIgnored private var earlier = false
+    /// Where the oldest loaded run starts: the `before` of the next older page.
+    @ObservationIgnored private var earlierFrom: String?
+    @ObservationIgnored private var loadingEarlier = false
+    /// The last polled page as the server sent it (the chat's end, its `older` and `from`), and the cards it brought
+    /// along before its run (ChatPaging.carried).
+    @ObservationIgnored private var lastPage: (events: [ChatEvent], older: Int, from: String?)?
+    @ObservationIgnored private var carried: Set<String> = []
+    /// How many rows the last polled page had as the server sent it: deltas add onto it up to ChatDelta.maxGrowth.
+    @ObservationIgnored private var pageBase = 0
 
-    /// The chat before the loaded page, once the person wants it (scrolled to the top, Find in chat).
-    func loadWhole() {
-        guard older > 0, !whole else { return }
-        whole = true
-        Task { @MainActor [weak self] in await self?.load() }
+    /// The page before the oldest loaded row, once the person scrolls up to it: one page at a time.
+    func loadEarlier() {
+        guard loaded, older > 0, let from = earlierFrom, !loadingEarlier, let api = store.api else { return }
+        loadingEarlier = true
+        let folded = loadedFolded, id = taskId
+        Task { @MainActor [weak self] in
+            let got = try? await api.events(id, etag: nil, folded: folded, limit: Self.page, before: from)
+            guard let self else { return }
+            self.loadingEarlier = false
+            // The rows it goes in front of must still be shown: a poll meanwhile moves the page's start while an agent
+            // works (that page is still fine), but one that could not join dropped the rows before.
+            guard let got, let page = got.events, self.loadedFolded == folded,
+                  (self.held?.list ?? self.events).contains(where: { $0.id == from }) else { return }
+            // A server from before older pages answers the chat's end again: there are no older pages to load from it.
+            if page.contains(where: { $0.id == from }) { if self.older != 0 { self.older = 0 }; return }
+            self.showEarlier(ChatPaging.prepend(shown: self.held?.list ?? self.events, from: from, page: page), older: got.older, from: got.from)
+        }
+    }
+
+    /// Find in chat searches the whole chat: the part before the loaded rows comes once (the poll goes on asking only
+    /// for the chat's end).
+    func loadAllEarlier() {
+        guard loaded, older > 0, !loadingEarlier, let api = store.api else { return }
+        loadingEarlier = true
+        let folded = loadedFolded, id = taskId
+        Task { @MainActor [weak self] in
+            let got = try? await api.events(id, etag: nil, folded: folded, limit: nil)
+            guard let self else { return }
+            self.loadingEarlier = false
+            guard let got, let all = got.events, self.loadedFolded == folded else { return }
+            self.showEarlier(all, older: 0, from: nil)
+        }
+    }
+
+    /// Back at the newest part (or Find closed there): the chat holds its polled page again, older pages load again on
+    /// scroll-up. Rows loaded by scrolling up stayed for as long as the chat was open, and every change worked them out.
+    func dropEarlier() {
+        guard earlier, !loadingEarlier, let p = lastPage else { return }
+        earlier = false
+        earlierFrom = p.from
+        showRows(p.events, older: p.older)
+    }
+
+    /// Older rows went in front (or the whole chat came): shown at once, worked out off the main actor.
+    private func showEarlier(_ list: [ChatEvent], older: Int, from: String?) {
+        earlier = true
+        earlierFrom = from
+        showRows(list, older: older)
+    }
+
+    private func showRows(_ list: [ChatEvent], older: Int) {
+        if self.older != older { self.older = older }
+        // A load under way started from the rows before: its answer no longer counts, and one more load follows it.
+        generation += 1
+        revision += 1
+        if inFlight > 0 { pushedAgain = true }
+        dropHeld()
+        events = list
+        derive()
     }
 
     func loadFold(_ foldId: String) async {
@@ -663,15 +736,44 @@ final class ChatModel {
             // Only once the model has the server's chat: an etag of its own (a copy from the cache has none).
             let cacheRound = ChatCache.round
             let wantFolded = (ChatSteps(rawValue: store.me?.chatSteps ?? "") ?? .fold) == .fold
-            let wantWhole = whole
-            let useEtag = loaded && !events.isEmpty && wantFolded == loadedFolded && wantWhole == loadedWhole ? etag : nil
-            let got = try await api.events(taskId, etag: useEtag, folded: wantFolded, limit: wantWhole ? nil : Self.page)
+            let foldChanged = wantFolded != loadedFolded
+            let useEtag = loaded && !events.isEmpty && !foldChanged ? etag : nil
+            // Only what changed since the server's chat the model shows (its version, ChatDelta); a server that does
+            // not know `since` answers the page as before. A Bot's page was ~0.2 MB gzipped at every line it wrote.
+            let since = loaded && !events.isEmpty && !foldChanged ? version : nil
+            // Always the chat's end only, also with older pages loaded (they stay, ChatPaging.join).
+            var got = try await api.chatPoll(taskId, etag: useEtag, folded: wantFolded, limit: Self.page, since: since)
             loadedFolded = wantFolded
-            loadedWhole = wantWhole
             // A newer load started meanwhile: its answer counts, not this older one.
             guard gen == generation else { return false }
-            if got.events != nil, older != got.older { older = got.older }
-            guard var list = got.events else {
+            // A delta goes onto the rows shown and onto the polled page (what the cache keeps and the older pages go
+            // back to), by the web's rules (ChatDelta, web/chatload.ts applyDelta).
+            var fromDelta: (shown: [ChatEvent], page: [ChatEvent])?
+            if let d = got.delta {
+                let shown = held?.list ?? events
+                if let last = lastPage,
+                   let s = ChatDelta.apply(shown, events: d.events, removed: d.removed, start: ChatDelta.start(shown, from: earlierFrom)),
+                   let p = earlier ? ChatDelta.apply(last.events, events: d.events, removed: d.removed, start: ChatDelta.start(last.events, from: last.from)) : Optional(s) {
+                    fromDelta = (s, p)
+                } else {
+                    got.reset = true
+                }
+            }
+            if got.reset {
+                // The version is not the server's (it restarted), or the delta changed a step inside a folded turn:
+                // the page, at once.
+                version = nil
+                got = try await api.chatPoll(taskId, etag: nil, folded: wantFolded, limit: Self.page, since: nil)
+                guard gen == generation, got.delta == nil else { return false }
+            }
+            // A delta has no ETag of its own: the one of the last page stays (an older server's 304 still needs it).
+            if got.delta != nil { got.etag = etag }
+            // The answer's version counts only once its rows show (below): a poll that starts meanwhile asks from the
+            // version before, and a delta from an older version applies again without harm.
+            var nextVersion = got.version
+            let emptyDelta = got.delta.map { $0.events.isEmpty && $0.removed.isEmpty } ?? false
+            if emptyDelta, let nextVersion { version = nextVersion }
+            guard !emptyDelta, var list = got.events ?? fromDelta?.shown else {
                 // Only bump `loadedAt` once a load actually succeeded; a failed/superseded load must never silence the fallback poll.
                 loadedAt = Date()
                 if etag != got.etag { etag = got.etag }
@@ -693,8 +795,30 @@ final class ChatModel {
             }
             #if DEBUG
             // `-demoVoiceBubbles 1`: the voice bubble's states at the end of the chat (screenshots).
-            if UserDefaults.standard.bool(forKey: "demoVoiceBubbles") { list += VoiceBubble.demoEvents }
+            if fromDelta == nil, UserDefaults.standard.bool(forKey: "demoVoiceBubbles") { list += VoiceBubble.demoEvents }
             #endif
+            // The chat's end as the server sent it (what the cache keeps); with older pages loaded it joins onto them.
+            let page: [ChatEvent]
+            if let fromDelta, let last = lastPage {
+                page = fromDelta.page
+                lastPage = (page, last.older, last.from)
+                carried = Set(ChatPaging.carried(page, from: last.from).map(\.id))
+                // Grown by deltas by more than a page: the next poll loads the page again.
+                if page.count - pageBase > ChatDelta.maxGrowth { nextVersion = nil; got.etag = nil }
+            } else {
+                page = list
+                if foldChanged { earlier = false }
+                if earlier, let joined = ChatPaging.join(shown: held?.list ?? events, page: page, from: got.from, carried: carried) {
+                    list = joined
+                } else {
+                    earlier = false
+                    earlierFrom = got.from
+                    if older != got.older { older = got.older }
+                }
+                lastPage = (page, got.older, got.from)
+                pageBase = page.count
+                carried = Set(ChatPaging.carried(page, from: got.from).map(\.id))
+            }
             // Prune optimistic stack picks the server has already caught up with.
             if !pendingPicks.isEmpty {
                 var nextPending = pendingPicks
@@ -713,13 +837,13 @@ final class ChatModel {
             MessageOutbox.shared.settle(taskId: taskId, events: fresh)
             let base = input(outbox: Self.settled(outbox, events: fresh))
             let rev = revision
-            var work = await Self.workOut(fresh, against: events, kept: ChatCache.peek(taskId), base, quotable: quotableCache)
+            var work = await Self.workOut(fresh, against: events, kept: ChatCache.peek(taskId), page: page, base, quotable: quotableCache)
             // A newer load or a local change (Cancel of a queued reply) came meanwhile: this answer no longer counts.
             guard gen == generation else { return false }
             if !work.changed, revision != rev {
                 // A held load showed meanwhile: "unchanged" was against the events before it. This answer is the
                 // server's newest chat, so it shows (worked out again, off the main actor).
-                let again = await Self.workOut(fresh, against: nil, kept: nil, base, quotable: quotableCache)
+                let again = await Self.workOut(fresh, against: nil, kept: nil, page: page, base, quotable: quotableCache)
                 guard gen == generation else { return false }
                 work.changed = true
                 work.d = again.d
@@ -727,6 +851,7 @@ final class ChatModel {
             }
             loadedAt = Date()
             if etag != got.etag { etag = got.etag }
+            version = nextVersion
             if work.changed {
                 let r = Loaded(list: fresh, d: work.d, cache: work.cache, input: base, started: started)
                 // While the person types, a changed chat waits for a pause (the newest one only); their own message
@@ -750,7 +875,8 @@ final class ChatModel {
             // What waits in the outbox may go out again now (once the connection came back).
             MessageOutbox.shared.loaded(taskId: taskId, started: started)
             // A server switch or Disconnect (ChatCache.clear) ran meanwhile: the old server's chat is not cached again.
-            if ChatCache.current(cacheRound) { ChatCache.set(taskId, fresh, updatedAt: store.task(taskId)?.updatedAt, changed: !work.cacheSame) }
+            // Only the chat's end goes into the cache, never the older pages loaded in front of it.
+            if ChatCache.current(cacheRound) { ChatCache.set(taskId, page, updatedAt: store.task(taskId)?.updatedAt, changed: !work.cacheSame) }
             if error != nil { error = nil }
             if loadError != nil { loadError = nil }
             return true
@@ -787,12 +913,12 @@ final class ChatModel {
     }
 
     /// A load's events against the ones on screen (`prior`; nil: taken as changed), off the main actor: whether they
-    /// changed, the one pass for them, and whether the chat cache has them already (`kept`).
-    nonisolated private static func workOut(_ fresh: [ChatEvent], against prior: [ChatEvent]?, kept: [ChatEvent]?, _ base: ChatInput,
+    /// changed, the one pass for them, and whether the chat cache has its `page` already (`kept`).
+    nonisolated private static func workOut(_ fresh: [ChatEvent], against prior: [ChatEvent]?, kept: [ChatEvent]?, page: [ChatEvent], _ base: ChatInput,
                                          quotable: QuotableCache) async -> ChatWorked {
         await Task.detached(priority: .userInitiated) { () -> ChatWorked in
             var w = ChatWorked()
-            w.cacheSame = kept.map { $0 == fresh } ?? false
+            w.cacheSame = kept.map { $0 == page } ?? false
             if let prior, fresh == prior { return w }
             let next = Perf.interval("chat derive") { ChatModel.compute(fresh, base, quotable: quotable) }
             w.changed = true
@@ -945,7 +1071,8 @@ final class ChatModel {
         // A Bot takeover offer shows only to the person it is offered to, a teammate's held message only to the owner
         // (Takeover.shown); every other card to everyone.
         let shownToMe = { (e: ChatEvent) in e.proposal == nil || Takeover.shown(e.proposal, me: me) }
-        let replied = input.replied
+        // A question card a person's message below it answers leaves the dock at once (web/dock.ts `answeredBelow`).
+        let replied = input.replied.union(DockRules.answeredBelow(events))
         let openAsks = events.filter { $0.kind == "ask" && $0.answered != true && !replied.contains($0.id) && !voiceAnswered.contains($0.id) && !supersededBugs.contains($0.id) && shownToMe($0) }
         out.noOpenAsks = openAsks.isEmpty
 
@@ -956,16 +1083,8 @@ final class ChatModel {
         let dockAsks = heldMsg != nil ? [] : openAsks.filter { $0.proposal == nil && $0.closed == nil && $0.deciding != true }
         out.focusedAsk = dockAsks.last
         out.dockProposal = heldMsg ?? openAsks.last { $0.proposal != nil && $0.closed == nil && $0.deciding != true }
-        // The open done card: the newest done card that no person message came after (other than a question only,
-        // mode "wait", an Explain, a question the agent only answered: `asks`, or a voice message in which nothing
-        // was said: `DockRules.movesOn`) and whose next step was not chosen (web/dock.ts `openDoneOf`).
-        if let i = events.lastIndex(where: { $0.kind == "done" }) {
-            let d = events[i]
-            if d.chosen == nil, d.closed == nil, !replied.contains(d.id) {
-                let after = events[(i + 1)...].contains { DockRules.movesOn($0) }
-                if !after { out.dockDone = d }
-            }
-        }
+        // The open done card (`DockRules.openDone`, the rule of web/dock.ts `openDoneOf`), unless a reply to it is on its way.
+        if let d = DockRules.openDone(events), !replied.contains(d.id) { out.dockDone = d }
         if dockAsks.isEmpty, heldMsg == nil {
             out.dockStack = Stacks.openStack(events)
             if out.dockStack == nil, out.dockProposal == nil, out.dockDone == nil {
