@@ -364,6 +364,7 @@ own cards. It counts as a question: Needs you and a push for the owner, also whi
 click decides (`answerTeammate`; a teammate, an admin and every agent get 403): Allow sends the request as it was sent,
 in the teammate's name ("[Bob wrote this, not Ann …]"), Decline drops it; the activity row says which. The owner's own
 agents (from their other chats and Bots) and the people on a Bot's team or its manager are not held. Stop is never held.
+When the chat is handed over while the card is open, the card goes to the new owner: the message would run as them.
 
 ## 2. Questions
 

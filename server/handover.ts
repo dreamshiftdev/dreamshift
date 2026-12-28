@@ -16,6 +16,7 @@ import { metricFields, metrics } from './goaltypes.ts';
 import { notifyPersonTask } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
 import { moveCardTodos } from './issues.ts';
+import { moveHeldMessages } from './teammatemsg.ts';
 import { killTaskTerminals } from './terminal.ts';
 import { stopTaskDevServers } from './devservers.ts';
 import { stopRunAs, unitForTask } from './runas.ts';
@@ -281,6 +282,8 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   });
   // The open to-dos of its done cards go with it to the new owner (a to-do someone else took stays theirs).
   moveCardTodos(task.id, from, to);
+  // So do the teammates' messages that wait for the owner's OK (teammatemsg.ts).
+  moveHeldMessages(task.id, to);
   syncOfferCard(task.id);
   // Open cards of a scheduled run point at its session: an answer goes to the task's new session instead.
   for (const e of getEvents(task.id)) if (e.kind === 'ask' && e.freshSession) patchEvent(task.id, e.id, { freshSession: undefined });

@@ -146,6 +146,11 @@ export function holdRequest(ctx: Ctx, task: Task, action: string, body: Record<s
   return { ok: true, held: true, card: ev.id, text: `Sent to ${nameOf(owner)}: it reaches the agent once they allow it.` };
 }
 
+/** A handover (handover.ts moveTask): the open held messages wait for the new owner's OK now, since they would run as them. */
+export function moveHeldMessages(taskId: string, to: string): void {
+  for (const e of getEvents(taskId)) if (e.kind === 'ask' && e.proposal?.kind === 'teammate' && !e.answered && !e.closed) patchEvent(taskId, e.id, { proposal: { ...e.proposal, to } });
+}
+
 /** The owner's click on the card. Allow replays the request as it was sent (`replay`); Decline drops it. Only the owner's
  *  own click (never an agent's, never a teammate's). */
 export async function answerTeammate(
