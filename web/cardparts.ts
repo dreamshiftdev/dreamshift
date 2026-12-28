@@ -37,16 +37,26 @@ export function linkLine(src: string): LinkLine | null {
 }
 
 /** In a line of a quote: a code span (kept as is); a link's address, `[label](url "title")` (an image too, the address
- *  also in `<…>`), `<url>` or a bare `https://…`/`www.…` address in any case, as marked links them (`urlChar`: it ends
- *  at punctuation outside ASCII and at a direction mark); a
+ *  also in `<…>`, a label may hold an image or brackets, an address up to three levels of brackets), `<url>` or a bare
+ *  `https://…`/`www.…` address in any case (`urlChar`: it ends at punctuation outside ASCII and at a direction mark); a
  *  sign escaped with `\\`. */
 // \x60 is the backtick. A link's address and title are split by ASCII spaces only, as in CommonMark (a no-break
-// space is part of the address). Last: what looks like a link but is none in Markdown (a space in the address, an open
-// title) is kept as written, so its address never turns into its label.
+// space is part of the address). Then: what looks like a link but is none in Markdown (a space in the address, an open
+// title) is kept as written, so its address never turns into its label. Last: a U+0001 of the text itself waits too, so
+// it is never read as a placeholder.
+const INNER = String.raw`(?:\\.|[^\[\]\x60\n\\]|\x60[^\x60\n]*\x60)*`;
+const LABEL = String.raw`(?:\\.|[^\[\]\x60\n\\]|\x60[^\x60\n]*\x60|!\[${INNER}\]\([^()\n]*\)|\[${INNER}\](?!\())*`;
+const nested = (c: string) => {
+  const one = String.raw`\(${c}*\)`;
+  const two = String.raw`\((?:${c}|${one})*\)`;
+  return String.raw`(?:${c}|${one}|${two}|\((?:${c}|${one}|${two})*\))*`;
+};
 const QUOTE_PARTS = new RegExp(
-  String.raw`(\x60[^\x60\n]*\x60)|!?\[(?:\\.|[^\[\]\x60\n\\]|\x60[^\x60\n]*\x60)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?:\/\/${urlChar('<>\\x60')}+)>|((?:[hH][tT][tT][pP][sS]?:\/\/|[wW][wW][wW]\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[(?:\\.|[^\[\]\x60\n\\]|\x60[^\x60\n]*\x60)*\]\((?:[^()\n]|\([^()\n]*\))*\))`,
+  String.raw`(\x60[^\x60\n]*\x60)|!?\[${LABEL}\]\([ \t\n]*(?:<([^<>\n]*)>|(${nested(String.raw`[^()\x00-\x20]`)}))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?:\/\/${urlChar('<>\\x60')}+)>|((?:[hH][tT][tT][pP][sS]?:\/\/|[wW][wW][wW]\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[${LABEL}\]\(${nested(String.raw`[^()\n]`)}\))|(\x01)`,
   'gu',
 );
+// What the chat would take into an address right after one: a letter, a digit or an ASCII sign.
+const URL_RUN = new RegExp(String.raw`^${urlChar('<>\\x60')}+`, 'u');
 // A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~.
 const FENCE = /^([ \t]*)(?:(`{3,})(?![^\n]*`)|(~{3,}))/;
 // A list's mark and the spaces or tabs after it (Markdown: never another space, so a no-break space is text).
@@ -80,22 +90,44 @@ export function quoteCopy(md: string): string {
     if (list) item = list[0].length;
     else if (line.trim() && /^[ \t]*/.exec(line)![0].length < item) item = 0;
     const held: string[] = [];
-    const hold = (s: string) => `\u0001${held.push(s) - 1}\u0001`;
+    // Which of them are addresses: one never runs on into what follows it.
+    const address = new Set<number>();
+    const hold = (s: string, isAddress = false) => {
+      if (isAddress) address.add(held.length);
+      return `\u0001${held.push(s) - 1}\u0001`;
+    };
     const rest = (list ? line.slice(list[0].length) : line).replace(
       QUOTE_PARTS,
-      (all: string, code?: string, angle?: string, dest?: string, auto?: string, bare?: string, sign?: string, loose?: string, at?: number, whole?: string) => {
+      (all: string, code?: string, angle?: string, dest?: string, auto?: string, bare?: string, sign?: string, loose?: string, raw?: string) => {
         if (code !== undefined) return code;
         // An empty address, or what is no link in Markdown: as written.
         if (loose !== undefined || dest === '') return hold(all);
-        if (sign !== undefined) return hold(sign);
-        // A letter or digit right after a link stays apart from its address: "[Docs](…)s" is no "…/ds".
-        const apart = (angle ?? dest) !== undefined && /^[\p{L}\p{N}]/u.test((whole ?? '').slice((at ?? 0) + all.length)) ? ' ' : '';
-        if (bare === undefined) return hold(angle ?? dest ?? auto ?? '') + apart;
+        if (sign !== undefined || raw !== undefined) return hold(sign ?? raw ?? '');
+        // A link's address as marked reads it: an escaped sign in it is the sign.
+        if (bare === undefined) return hold((angle ?? dest ?? auto ?? '').replace(/\\([!-\/:-@\[-\x60{-~])/g, '$1'), true);
         const url = urlEnd(bare, true);
-        return hold(url) + bare.slice(url.length);
+        return hold(url, true) + bare.slice(url.length);
       },
     );
-    const text = unmarkedLine(rest).replace(HELD, (all, n: string) => held[Number(n)] ?? all);
+    // What is left of link syntax is no link (one of its parts waits already): it stays as written, never its label.
+    const plain = unmarkedLine(rest.replace(/\]\(/g, () => hold('](')));
+    let text = '';
+    const ends: [number, number][] = [];
+    let from = 0;
+    for (const m of plain.matchAll(HELD)) {
+      text += plain.slice(from, m.index);
+      const n = Number(m[1]);
+      text += held[n] ?? m[0];
+      if (address.has(n)) ends.push([text.length - held[n].length, text.length]);
+      from = m.index + m[0].length;
+    }
+    text += plain.slice(from);
+    // A space after an address where the chat would take what follows into it: "[a](…/a)[b](…/b)" and "[Docs](…)s".
+    for (const [start, end] of ends.reverse()) {
+      const run = URL_RUN.exec(text.slice(end))?.[0] ?? '';
+      const url = text.slice(start, end);
+      if (run && urlEnd(url + run, true).length > url.length) text = `${text.slice(0, end)} ${text.slice(end)}`;
+    }
     lines.push(list ? `${list[1]}${list[2] ?? '-'} ${text}` : text);
   }
   // Only empty lines go at the ends: a code line keeps its indent.

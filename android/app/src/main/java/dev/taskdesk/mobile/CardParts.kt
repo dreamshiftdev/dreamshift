@@ -108,11 +108,22 @@ object CardParts {
         return out
     }
 
-    /** In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address in any case
-     *  (each of `UrlFind.char`: it ends at punctuation outside ASCII and at a direction mark), an escaped sign
-     *  (web/cardparts.ts `QUOTE_PARTS`). A link's address and title are split by ASCII spaces only, as in CommonMark.
-     *  Last: what looks like a link but is none (a space in the address, an open title) is kept as written. */
-    private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x00-\x20]|\([^()\x00-\x20]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?://${UrlFind.char("<>`")}+)>|((?:[hH][tT][tT][pP][sS]?://|[wW][wW][wW]\.)${UrlFind.char("<>`")}+)|\\([!-/:-@\[-`{-~])|(!?\[(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))""")
+    /** In a line of a quote: a code span, a link's address (a title or `<…>` too; a label may hold an image or brackets,
+     *  an address up to three levels of brackets), `<url>`, a bare address in any case (each of `UrlFind.char`: it ends at
+     *  punctuation outside ASCII and at a direction mark), an escaped sign (web/cardparts.ts `QUOTE_PARTS`). A link's
+     *  address and title are split by ASCII spaces only, as in CommonMark. Then: what looks like a link but is none (a
+     *  space in the address, an open title) is kept as written. Last: a U+0001 of the text itself waits too. */
+    private val INNER = """(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*"""
+    private val LABEL = """(?:\\.|[^\[\]`\n\\]|`[^`\n]*`|!\[$INNER\]\([^()\n]*\)|\[$INNER\](?!\())*"""
+    private fun nested(c: String): String {
+        val one = """\($c*\)"""
+        val two = """\((?:$c|$one)*\)"""
+        return """(?:$c|$one|$two|\((?:$c|$one|$two)*\))*"""
+    }
+    private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[$LABEL\]\([ \t\n]*(?:<([^<>\n]*)>|(${nested("""[^()\x00-\x20]""")}))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?://${UrlFind.char("<>`")}+)>|((?:[hH][tT][tT][pP][sS]?://|[wW][wW][wW]\.)${UrlFind.char("<>`")}+)|\\([!-/:-@\[-`{-~])|(!?\[$LABEL\]\(${nested("""[^()\n]""")}\))|(\x01)""")
+    /** What the chat would take into an address right after one. */
+    private val URL_RUN = Regex("""^${UrlFind.char("<>`")}+""")
+    private val ESCAPED = Regex("""\\([!-/:-@\[-`{-~])""")
     /** A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~. */
     private val FENCE = Regex("""^([ \t]*)(?:(`{3,})(?![^\n]*`)|(~{3,}))""")
     /** A list's mark and the spaces or tabs after it (a no-break space is text). */
@@ -140,16 +151,46 @@ object CardParts {
             else if (line.isNotBlank() && line.length - line.trimStart(' ', '\t').length < item) item = 0
             val rest = if (list != null) line.substring(list.range.last + 1) else line
             val held = mutableListOf<String>()
-            fun hold(s: String): String { held.add(s); return "\u0001${held.size - 1}\u0001" }
+            // Which of them are addresses: one never runs on into what follows it.
+            val address = mutableSetOf<Int>()
+            fun hold(s: String, isAddress: Boolean = false): String {
+                if (isAddress) address += held.size
+                held.add(s)
+                return "\u0001${held.size - 1}\u0001"
+            }
             val marked = QUOTE_PARTS.replace(rest) { m ->
                 val g = m.groups
-                // An empty address, or what is no link in Markdown: as written. A letter or digit right after a link
-                // stays apart from its address.
-                val apart = if ((g[2] ?: g[3]) != null && rest.getOrNull(m.range.last + 1)?.isLetterOrDigit() == true) " " else ""
-                g[1]?.value ?: (if (g[7] != null || g[3]?.value == "") hold(m.value) else null) ?: g[6]?.value?.let { hold(it) } ?: g[5]?.value?.let { bare -> UrlFind.end(bare, md = true).let { hold(it) + bare.substring(it.length) } }
-                    ?: (hold(g[2]?.value ?: g[3]?.value ?: g[4]?.value.orEmpty()) + apart)
+                when {
+                    g[1] != null -> g[1]!!.value
+                    // An empty address, or what is no link in Markdown: as written.
+                    g[7] != null || g[3]?.value == "" -> hold(m.value)
+                    g[6] != null || g[8] != null -> hold((g[6] ?: g[8])!!.value)
+                    g[5] != null -> g[5]!!.value.let { bare -> UrlFind.end(bare, md = true).let { hold(it, true) + bare.substring(it.length) } }
+                    // A link's address as marked reads it: an escaped sign in it is the sign.
+                    else -> hold(ESCAPED.replace(g[2]?.value ?: g[3]?.value ?: g[4]?.value.orEmpty(), "$1"), true)
+                }
             }
-            val text = HELD.replace(Cards.noMarks(marked).trim()) { held.getOrNull(it.groupValues[1].toInt()) ?: it.value }
+            // What is left of link syntax is no link (one of its parts waits already): it stays as written, never its label.
+            val plain = Cards.noMarks(Regex.fromLiteral("](").replace(marked) { hold("](") }).trim()
+            val sb = StringBuilder()
+            val ends = mutableListOf<Pair<Int, Int>>()
+            var from = 0
+            for (h in HELD.findAll(plain)) {
+                sb.append(plain, from, h.range.first)
+                val n = h.groupValues[1].toInt()
+                val s = held.getOrNull(n) ?: h.value
+                sb.append(s)
+                if (n in address) ends += (sb.length - s.length) to sb.length
+                from = h.range.last + 1
+            }
+            sb.append(plain, from, plain.length)
+            // A space after an address where the chat would take what follows into it: "[a](…/a)[b](…/b)" and "[Docs](…)s".
+            for ((start, end) in ends.asReversed()) {
+                val run = URL_RUN.find(sb.substring(end))?.value.orEmpty()
+                val url = sb.substring(start, end)
+                if (run.isNotEmpty() && UrlFind.end(url + run, md = true).length > url.length) sb.insert(end, ' ')
+            }
+            val text = sb.toString()
             lines.add(if (list != null) "${list.groupValues[1]}${list.groups[2]?.value ?: "-"} $text" else text)
         }
         // Only empty lines go at the ends: a code line keeps its indent.

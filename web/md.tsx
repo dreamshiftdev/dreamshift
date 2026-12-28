@@ -213,7 +213,7 @@ function cardParts(frag: DocumentFragment, md: string) {
   for (const ol of frag.querySelectorAll('ol')) if (!ol.parentElement?.closest('ol, ul')) ol.classList.add('card-steps');
   const quotes = [...frag.querySelectorAll('blockquote')].filter((q) => !q.parentElement?.closest('blockquote'));
   // Only when every quote on screen has its Markdown (a tag inside an attribute could shift them): else each its text.
-  const found = quoteSources(marked.lexer(md));
+  const found = quotes.length ? quoteSources(marked.lexer(md)) : [];
   const sources = found.length === quotes.length ? found : [];
   for (const [i, q] of quotes.entries()) {
     const source = sources[i] ?? q.textContent ?? '';

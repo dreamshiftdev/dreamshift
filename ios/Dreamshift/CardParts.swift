@@ -133,11 +133,24 @@ enum CardParts {
         return out
     }
 
-    /// In a line of a quote: a code span, a link's address (a title or `<…>` too), `<url>`, a bare address in any case
-    /// (each of `UrlFind.char`: it ends at punctuation outside ASCII and at a direction mark), an escaped sign
-    /// (web/cardparts.ts `QUOTE_PARTS`). A link's address and title are split by ASCII spaces only, as in CommonMark.
-    /// Last: what looks like a link but is none (a space in the address, an open title) is kept as written.
-    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*\]\([ \t\n]*(?:<([^<>\n]*)>|((?:[^()\x{00}-\x{20}]|\([^()\x{00}-\x{20}]*\))*))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?://"# + UrlFind.char("<>`") + #"+)>|((?:[hH][tT][tT][pP][sS]?://|[wW][wW][wW]\.)"# + UrlFind.char("<>`") + #"+)|\\([!-/:-@\[-`{-~])|(!?\[(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*\]\((?:[^()\n]|\([^()\n]*\))*\))"#)
+    /// In a line of a quote: a code span, a link's address (a title or `<…>` too; a label may hold an image or brackets,
+    /// an address up to three levels of brackets), `<url>`, a bare address in any case (each of `UrlFind.char`: it ends at
+    /// punctuation outside ASCII and at a direction mark), an escaped sign (web/cardparts.ts `QUOTE_PARTS`). A link's
+    /// address and title are split by ASCII spaces only, as in CommonMark. Then: what looks like a link but is none (a
+    /// space in the address, an open title) is kept as written. Last: a U+0001 of the text itself waits too.
+    private static let inner = #"(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*"#
+    private static let label = #"(?:\\.|[^\[\]`\n\\]|`[^`\n]*`|!\[\#(inner)\]\([^()\n]*\)|\[\#(inner)\](?!\())*"#
+    private static func nested(_ c: String) -> String {
+        let one = #"\(\#(c)*\)"#
+        let two = #"\((?:\#(c)|\#(one))*\)"#
+        return #"(?:\#(c)|\#(one)|\#(two)|\((?:\#(c)|\#(one)|\#(two))*\))*"#
+    }
+    private static let dest = nested(#"[^()\x{00}-\x{20}]"#)
+    private static let loose = nested(#"[^()\n]"#)
+    private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[\#(label)\]\([ \t\n]*(?:<([^<>\n]*)>|(\#(dest)))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?://"# + UrlFind.char("<>`") + #"+)>|((?:[hH][tT][tT][pP][sS]?://|[wW][wW][wW]\.)"# + UrlFind.char("<>`") + #"+)|\\([!-/:-@\[-`{-~])|(!?\[\#(label)\]\(\#(loose)\))|(\x{01})"#)
+    /// What the chat would take into an address right after one.
+    private static let urlRun = try! NSRegularExpression(pattern: "^" + UrlFind.char("<>`") + "+")
+    private static let escaped = try! NSRegularExpression(pattern: #"\\([!-/:-@\[-`{-~])"#)
     /// A fence: its indent, then ``` (with no backtick after it on the line, that is a code span) or ~~~.
     private static let fence = try! NSRegularExpression(pattern: #"^([ \t]*)(?:(`{3,})(?![^\n]*`)|(~{3,}))"#)
     /// A list's mark and the spaces or tabs after it (a no-break space is text).
@@ -172,33 +185,55 @@ enum CardParts {
             let rest = list.map { ns.substring(from: $0.range.length) } ?? line
             let rs = rest as NSString
             var kept: [String] = []
-            func hold(_ s: String) -> String { kept.append(s); return "\u{1}\(kept.count - 1)\u{1}" }
+            // Which of them are addresses: one never runs on into what follows it.
+            var address = Set<Int>()
+            func hold(_ s: String, _ isAddress: Bool = false) -> String {
+                if isAddress { address.insert(kept.count) }
+                kept.append(s)
+                return "\u{1}\(kept.count - 1)\u{1}"
+            }
             var text = ""
             var at = 0
             for m in quoteParts.matches(in: rest, range: NSRange(location: 0, length: rs.length)) {
                 text += rs.substring(with: NSRange(location: at, length: m.range.location - at))
-                // An empty address, or what is no link in Markdown: as written. A letter or digit right after a link
-                // stays apart from its address.
-                let end = m.range.location + m.range.length
-                let next = end < rs.length ? rs.substring(with: NSRange(location: end, length: 1)).first : nil
-                let apart = (group(m, 2, rs) ?? group(m, 3, rs)) != nil && (next?.isLetter == true || next?.isNumber == true) ? " " : ""
                 if let code = group(m, 1, rs) { text += code }
+                // An empty address, or what is no link in Markdown: as written.
                 else if group(m, 7, rs) != nil || group(m, 3, rs) == "" { text += hold(rs.substring(with: m.range)) }
-                else if let sign = group(m, 6, rs) { text += hold(sign) }
-                else if let bare = group(m, 5, rs) { let url = UrlFind.end(bare, md: true); text += hold(url) + String(bare.dropFirst(url.count)) }
-                else { text += hold(group(m, 2, rs) ?? group(m, 3, rs) ?? group(m, 4, rs) ?? "") + apart }
+                else if let sign = group(m, 6, rs) ?? group(m, 8, rs) { text += hold(sign) }
+                else if let bare = group(m, 5, rs) { let url = UrlFind.end(bare, md: true); text += hold(url, true) + String(bare.dropFirst(url.count)) }
+                else {
+                    // A link's address as marked reads it: an escaped sign in it is the sign.
+                    let url = group(m, 2, rs) ?? group(m, 3, rs) ?? group(m, 4, rs) ?? ""
+                    text += hold(escaped.stringByReplacingMatches(in: url, range: NSRange(location: 0, length: (url as NSString).length), withTemplate: "$1"), true)
+                }
                 at = m.range.location + m.range.length
             }
-            let plain = (text + rs.substring(from: at)).unmarkedLine as NSString
+            // What is left of link syntax is no link (one of its parts waits already): it stays as written, never its label.
+            let left = (text + rs.substring(from: at)).components(separatedBy: "](")
+            let plain = left.dropFirst().reduce(left[0]) { $0 + hold("](") + $1 }.unmarkedLine as NSString
             var out = ""
+            var ends: [(Int, Int)] = []
             var from = 0
             for m in held.matches(in: plain as String, range: NSRange(location: 0, length: plain.length)) {
                 out += plain.substring(with: NSRange(location: from, length: m.range.location - from))
                 let n = Int(plain.substring(with: m.range(at: 1))) ?? -1
-                out += kept.indices.contains(n) ? kept[n] : plain.substring(with: m.range)
+                let s = kept.indices.contains(n) ? kept[n] : plain.substring(with: m.range)
+                let start = (out as NSString).length
+                out += s
+                if address.contains(n) { ends.append((start, (out as NSString).length)) }
                 from = m.range.location + m.range.length
             }
             out += plain.substring(from: from)
+            // A space after an address where the chat would take what follows into it: "[a](…/a)[b](…/b)" and "[Docs](…)s".
+            for (start, end) in ends.reversed() {
+                let o = out as NSString
+                let after = o.substring(from: end)
+                let run = urlRun.firstMatch(in: after, range: NSRange(location: 0, length: (after as NSString).length)).map { (after as NSString).substring(with: $0.range) } ?? ""
+                let url = o.substring(with: NSRange(location: start, length: end - start))
+                if !run.isEmpty, (UrlFind.end(url + run, md: true) as NSString).length > (url as NSString).length {
+                    out = o.substring(to: end) + " " + after
+                }
+            }
             if let list { lines.append((group(list, 1, ns) ?? "") + (group(list, 2, ns) ?? "-") + " " + out) } else { lines.append(out) }
         }
         // Only empty lines go at the ends: a code line keeps its indent.
