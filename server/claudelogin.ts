@@ -190,8 +190,24 @@ export function freshToken(accountId: string, force = false, now = Date.now()): 
   const login = readFullLogin(accountId);
   if (!login) return Promise.resolve(null);
   const current = readToken(accountId);
+  // A renewal running now replaces the current token: wait for it, never hand out the one it replaces.
+  const running = refreshService.running<string>(loginOfAccount(accountId));
+  if (running) return running;
   if (!force && current && !renewDue(login, now)) return Promise.resolve(current);
   return refreshService.renew<string>(loginOfAccount(accountId), { force, reason: force ? 'forced' : 'due' });
+}
+
+/** Claude refused the account's access token: renews it (one renewal, the others wait). Refused again right after
+ *  such a renewal, without a working turn between (`loginWorked`), the refresh service ends the login for good
+ *  (a terminal RenewError): the person signs in again. */
+export function renewRefused(accountId: string): Promise<string | null> {
+  if (!readFullLogin(accountId)) return Promise.resolve(null);
+  return refreshService.renew<string>(loginOfAccount(accountId), { force: true, reason: 'token refused', refused: true });
+}
+
+/** A turn with the account's token worked. */
+export function loginWorked(accountId: string) {
+  refreshService.worked(loginOfAccount(accountId));
 }
 
 /** The scopes a session of this account gets as CLAUDE_CODE_OAUTH_SCOPES, or null (not a full login). */
