@@ -1511,9 +1511,10 @@ export function InboxThreadPane(props: {
     const b = back.body;
     const c = snap.compose ?? replyComposeOf(b);
     setCompose(c);
-    // What the box holds now (text typed since, or a newer draft) stays under the text given back (givenBackText).
+    // What the box holds now (text typed since, or a newer draft) stays under the text given back (givenBackText). A
+    // draft the service keeps is in Slack's form like the send itself, so it is compared as the box would show it.
     if (c.mode === "forward") setFwdText(givenBackText(snap.fwdText ?? b.text ?? "", fwdText));
-    else editReply(givenBackText(snap.text ?? asTyped(b.text ?? ""), dirty ? draft : (full?.draft?.text ?? ""), b.text));
+    else editReply(givenBackText(snap.text ?? asTyped(b.text ?? ""), dirty ? draft : asTyped(full?.draft?.text ?? "")));
     setRemind(snap.remind ?? null);
     setBroadcast(!!snap.broadcast);
     window.setTimeout(() => box.current?.focus(), 0);
