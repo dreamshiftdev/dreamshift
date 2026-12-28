@@ -322,17 +322,50 @@ while time.time() < end:
     const log = path.join(tmp, 'restic.log');
     fs.writeFileSync(path.join(bin, 'id'), '#!/usr/bin/env bash\necho 0\n', { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'restic'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\nexit 0\n`, { mode: 0o755 });
+    if (!brokenSqlite && spawnSync('bash', ['-c', 'command -v sqlite3 >/dev/null']).status !== 0) {
+      // Some test machines have no sqlite3 package. This Python shim gives taskdesk-backup the same .backup and
+      // quick_check calls, so the live-writer check still runs there; servers install sqlite3 in backup.sh.
+      fs.writeFileSync(
+        path.join(bin, 'sqlite3'),
+        `#!/usr/bin/env bash
+exec python3 -I - "$@" <<'PY'
+import sqlite3, sys
+args = sys.argv[1:]
+con = sqlite3.connect(args[0])
+con.execute("pragma busy_timeout=20000")
+for arg in args[1:]:
+    if arg.startswith(".timeout "):
+        continue
+    if arg.startswith(".backup "):
+        dest = arg[len(".backup "):].strip().strip("'")
+        out = sqlite3.connect(dest)
+        con.backup(out)
+        out.close()
+    else:
+        for stmt in arg.split(";"):
+            stmt = stmt.strip()
+            if not stmt:
+                continue
+            for row in con.execute(stmt).fetchall():
+                print("|".join("" if v is None else str(v) for v in row))
+con.close()
+PY
+`,
+        { mode: 0o755 },
+      );
+    }
     if (brokenSqlite) fs.writeFileSync(path.join(bin, 'sqlite3'), '#!/usr/bin/env bash\necho "database is locked" >&2; exit 5\n', { mode: 0o755 });
     const envFile = path.join(tmp, 'backup.env');
     fs.writeFileSync(envFile, 'RESTIC_REPOSITORY=/tmp/fake-repo\n');
     const lastOk = path.join(tmp, 'last-ok');
+    const pathEnv = `${bin}:${process.env.PATH}`;
     const r = spawnSync('bash', [SCRIPT, 'run'], {
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TASKDESK_BACKUP_ENV: envFile, TASKDESK_SECRETS_DIR: path.join(tmp, 'none'), TASKDESK_STATE_ROOT: root, BACKUP_LAST_OK: lastOk },
+      env: { ...process.env, PATH: pathEnv, TASKDESK_BACKUP_ENV: envFile, TASKDESK_SECRETS_DIR: path.join(tmp, 'none'), TASKDESK_STATE_ROOT: root, BACKUP_LAST_OK: lastOk },
       encoding: 'utf8',
     });
     const backupLine = fs.readFileSync(log, 'utf8').split('\n').find((l) => l.startsWith('backup ')) ?? '';
     const dump = path.join(root, 'var/backups/taskdesk/headscale/db.sqlite');
-    const check = fs.existsSync(dump) ? execFileSync('sqlite3', [dump, 'pragma quick_check; select count(*) > 0 from n;'], { encoding: 'utf8' }).trim() : '';
+    const check = fs.existsSync(dump) ? execFileSync('sqlite3', [dump, 'pragma quick_check; select count(*) > 0 from n;'], { encoding: 'utf8', env: { ...process.env, PATH: pathEnv } }).trim() : '';
     const [code] = await exited;
     assert.equal(code, 0, `the writer failed: ${err}`);
     return { status: r.status, stderr: r.stderr, backupLine, root, check, lastOk: fs.existsSync(lastOk) };
