@@ -58,8 +58,8 @@ import { AGENT_COMMANDS } from '../web/stayput.ts';
 import { safeHref } from '../web/links.ts';
 import { cardTodoFields, listTodos } from './todos.ts';
 import { issuesDone } from './issues.ts';
-import { type Grant, accountLabel, allAccountsOf, grantWaited, onGrantChange, waitFor } from './vault.ts';
-import { askAhead, taskVaults } from './vaultmcp.ts';
+import { type Grant, accountLabel, allAccountsOf, grantOfLogin, grantWaited, onGrantChange, waitFor } from './vault.ts';
+import { askAhead, grantText, taskVaults } from './vaultmcp.ts';
 import { type MacGrant, macGrantWaited, onMacGrantChange } from './macguard.ts';
 import { approvalBody, notifyVault } from './push.ts';
 import { type LoginGrant, getLoginGrant, hasVaults, loginWaited, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
@@ -1699,7 +1699,9 @@ onGrantChange((g) => {
   if (toldState.get(g.id) === g.state) return;
   toldState.set(g.id, g.state);
   const acc = allAccountsOf(g.person).find((a) => a.id === g.account);
-  const what = acc ? accountLabel(acc) : 'a connector that asks you';
+  // A kit connector that left "Asks you" is no account any more: its name is in the id.
+  const conn = acc?.connector ?? (g.account.startsWith('kit_') ? g.account.slice(4) : 'the connector');
+  const what = acc ? accountLabel(acc) : conn;
   const task = getTask(g.taskId);
   if (!task) return;
   // The person whose account it is: their phone approves (the task's owner, or a teammate of a Bot).
@@ -1713,18 +1715,11 @@ onGrantChange((g) => {
     void notifyVault(isMultiplayer() ? g.person || (task.owner ?? null) : null, `${g.mode === 'write' ? 'Write access' : 'Access'} to ${acc?.connector ?? 'a connector that asks you'}?`, `${g.taskTitle}: ${g.reason} · ${how}, ${g.minutes} min`, g.id).then((n) => console.log(`[vault] ${g.id}: request pushed to ${n} phone(s)`));
     return;
   }
-  const line = g.endedBy === 'team' ? `Access to ${whose}${what} ended: ${name} is no longer on the team` : g.endedBy === 'off' ? `Access to ${whose}${what} ended: set to Never for agents` : g.endedBy === 'level' ? `Access to ${whose}${what} ended: its level changed` : g.endedBy === 'moved' ? `Access to ${whose}${what} ended: signed in again on the server` : g.state === 'active' ? `Access to ${whose}${what} until ${hhmm(g.until, task.owner)}, ${how}, approved on the phone` : g.state === 'denied' ? `Access to ${whose}${what} denied on the phone` : g.state === 'expired' ? `Request for ${whose}${what} ${g.endedBy === 'replaced' ? 'closed: too many open requests of this chat' : 'closed with the chat'}` : g.endedBy === 'task' ? `Access to ${whose}${what} ended with the task` : g.endedBy === 'error' ? `Access to ${whose}${what} failed on the phone: ${g.error ?? 'unknown error'}` : `Access to ${whose}${what} ended${g.endedBy === 'phone' ? ' on the phone' : g.endedBy === 'app' ? ' in the app' : g.endedBy === 'restart' ? ' (Dreamshift restarted)' : ''}`;
+  const line = g.endedBy === 'team' ? `Access to ${whose}${what} ended: ${name} is no longer on the team` : g.endedBy === 'off' ? `Access to ${whose}${what} ended: set to Never for agents` : g.endedBy === 'level' ? `Access to ${whose}${what} ended: its level changed` : g.endedBy === 'moved' ? `Access to ${whose}${what} ended: signed in again on the server` : g.state === 'active' ? `Access to ${whose}${what} until ${hhmm(g.until, task.owner)}, ${how}, approved` : g.state === 'denied' ? `Access to ${whose}${what} denied` : g.state === 'expired' ? `Request for ${whose}${what} ${g.endedBy === 'replaced' ? 'closed: too many open requests of this chat' : 'closed with the chat'}` : g.endedBy === 'task' ? `Access to ${whose}${what} ended with the task` : g.endedBy === 'error' ? `Access to ${whose}${what} failed: ${g.error ?? 'unknown error'}` : `Access to ${whose}${what} ended${g.endedBy === 'phone' ? ' on the phone' : g.endedBy === 'app' ? ' in the app' : g.endedBy === 'restart' ? ' (Dreamshift restarted)' : ''}`;
   activity(g.taskId, 'access', line);
-  // A failed approval on the phone: not a denial.
-  if (!grantWaited(g.id) && g.state === 'ended' && g.endedBy === 'error') {
-    void send(g.taskId, `[Dreamshift: ${name} approved access to ${acc?.connector ?? 'the connector'} on the phone, but the phone could not make it: ${g.error ?? 'unknown error'} This is not a denial: you may ask again (protected_access, or call its tool again).]`, 'continue', 'system');
-    return;
-  }
-  // Nobody waits on this decision any more (the agent ended its turn): tell the agent.
-  if (!grantWaited(g.id) && (g.state === 'active' || g.state === 'denied')) {
-    const msg = g.state === 'active' ? `[Dreamshift: ${name} approved ${how} access to ${acc?.connector ?? 'the connector'} until ${hhmm(g.until, task.owner)}. Call its tools again now.]` : `[Dreamshift: ${name} denied the access to ${acc?.connector ?? 'the connector'}. Do not try another way to reach ${acc?.email || 'it'}.]`;
-    void send(g.taskId, msg, 'continue', 'system');
-  }
+  // Nobody waits on this request any more (the agent ended its turn): one message, the text a waiting call gets.
+  const said = grantText(g, conn, { email: acc?.email, until: hhmm(g.until, task.owner) });
+  if (!grantWaited(g.id) && said.tell) void send(g.taskId, `[Dreamshift: ${said.text}]`, 'continue', 'system');
 });
 
 /** `protected_access` (code name): ask ahead, with a reason, for one of the task's connectors at "Asks you": the person's own, and for
@@ -1761,13 +1756,9 @@ function vaultTools(taskId: string, n: string): ToolDef[] {
           return text((e as Error).message, true);
         }
         const c = r.vault.name;
-        const who = nameOf(r.vault.person);
         if (r.already) return text(`Approved already until ${hhmm(r.grant.until, task?.owner)}: use ${c}'s tools.`);
-        const after = await waitFor(r.grant.id, 90_000);
-        if (after?.state === 'active') return text(`Approved: ${c}, ${after.mode === 'write' ? 'read and write' : 'read only'}, until ${hhmm(after.until, task?.owner)}. Use its tools now.`);
-        if (after?.state === 'denied') return text(`${who} denied this request on the phone. Accept it; do not try another way to reach ${r.account.email || c}.`);
-        if (after?.state === 'ended' && after.endedBy === 'error') return text(`${who} approved, but the phone could not make the access: ${after.error ?? 'unknown error'} This is not a denial: you may ask again.`, true);
-        return text(`Waiting for ${who}'s approval on ${who}'s phone. End your turn now with one short line saying so; Dreamshift sends you a message when ${who} decides.`);
+        const after = (await waitFor(r.grant.id, 90_000)) ?? r.grant;
+        return text(grantText(after, c, { email: r.account.email, until: hhmm(after.until, task?.owner) }).text, after.state === 'ended');
       },
     ),
   ];
@@ -1836,6 +1827,8 @@ onLoginGrantChange((g, change) => {
           ? `Login request for ${sitesText(g)} closed`
           : `Logins for ${sitesText(g)} ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'phone' || g.endedBy === 'mac' || g.endedBy === 'app' ? on(g.endedBy) : g.endedBy === 'restart' ? ' (Dreamshift restarted)' : g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : g.endedBy === 'vault' ? VAULT_GONE : ''}`;
   activity(g.taskId, 'access', line);
+  // A connector's key request (connseal.ts): its connector request tells the agent (onGrantChange).
+  if (grantOfLogin(g.person, g.id)) return;
   // A failed approval (Face ID passed, the device could not fetch it): not a denial, the agent may ask again.
   if (!loginWaited(g.id) && g.state === 'ended' && g.failedOn) {
     void send(g.taskId, `[Dreamshift: ${endedText({ name }, g, g.kind === 'card' ? 'card_fill' : 'login_fill')}]`, 'continue', 'system');

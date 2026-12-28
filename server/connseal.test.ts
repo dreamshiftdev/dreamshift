@@ -14,7 +14,7 @@ import { createECDH } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 // The person's gateway: what Dreamshift hands it (the approval's credential) and the calls.
-type Seen = { url: string; body: Record<string, unknown> & { method?: string; cred?: { minted?: { accessToken: string; account?: string }; keys?: Record<string, string>; def?: string } } };
+type Seen = { url: string; headers: http.IncomingHttpHeaders; body: Record<string, unknown> & { method?: string; cred?: { minted?: { accessToken: string; account?: string }; keys?: Record<string, string>; def?: string } } };
 const seen: Seen[] = [];
 let restarted = false;
 /** The gateway says the approval's access token ends (kit/lib/gateway.mjs MINT_NEEDED), once. */
@@ -24,7 +24,7 @@ const gw = http.createServer((req, res) => {
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
-    seen.push({ url: req.url ?? '', body });
+    seen.push({ url: req.url ?? '', headers: req.headers, body });
     res.writeHead(200, { 'content-type': 'application/json' });
     if (req.url?.endsWith('/grant')) return res.end('{"ok":true}');
     // A gateway that restarted has lost the credential: it says so once (kit/lib/gateway.mjs CRED_MISSING).
@@ -64,6 +64,7 @@ const { until } = await import('./testuntil.ts');
 const { handleVaultMcp, _gatewayKey } = await import('./vaultmcp.ts');
 const { getPerson } = await import('./people.ts');
 const { liveAccesses, endLiveAccess } = await import('./liveaccess.ts');
+await import('./tools.ts'); // its listeners tell the chat of a decision nobody waits for
 for (const p of ['ann', 'bea', 'cid']) _gatewayKey(p, `Bearer ${p}-gateway`);
 
 // The person's kit, in memory: each connector's sign-in in the clear (or none), its level, its keys.
@@ -352,6 +353,26 @@ test('a denial on the device denies the task request; closing the task request c
   assert.equal(open.state, 'pending');
   assert.ok(cm.readMint(open.mint), 'the open one: the boxes the phone reads');
   for (const x of view) if (x.mint) for (const k of ['vault', 'item', 'name', 'box', 'keep']) assert.ok(k in x.mint, `every mint the phone gets has ${k}`);
+});
+
+test('a level change while a call waits ends the wait with its text, and the call again goes by the new level; a chat that no longer waits gets it once', async (t) => {
+  t.after(() => v.setKitAsk('ann', 'gmail', true));
+  const owned = () => store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const told = (id: string) => store.getEvents(id).flatMap((e) => (e.kind === 'user' && e.by === 'system' ? [e.text] : []));
+  const search = (taskId: string, id: number) => handleVaultMcp(taskId, 'gmail', { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'search_mail', arguments: {} } });
+  const waits = owned();
+  const call = search(waits.id, 1);
+  await until('the request', () => v.grantsOf('ann').find((x) => x.taskId === waits.id && x.state === 'pending'), 5000);
+  const later = owned();
+  v.request({ person: 'ann', taskId: later.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((a) => a.connector === 'gmail')!, reason: 'read mail' });
+  v.setKitAsk('ann', 'gmail', false);
+  assert.match(JSON.stringify(await call), /ann changed the level of gmail, so this request closed without a decision/);
+  assert.deepEqual(await search(waits.id, 2), { jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: 'ran' }] } });
+  assert.equal(seen.findLast((x) => x.body.method === 'tools/call')!.headers['x-taskdesk-grant'], undefined, 'by the new level, without an approval');
+  await until('the message', () => told(later.id).length > 0, 5000);
+  assert.equal(told(later.id).length, 1);
+  assert.match(told(later.id)[0], /changed the level of gmail/);
+  assert.deepEqual(told(waits.id), []);
 });
 
 test('the computer approves the same way; a rotated refresh token is sealed again on the device, in place, without history', async () => {

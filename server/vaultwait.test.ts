@@ -1,5 +1,5 @@
 // "Asks you" (vaultmcp.ts, tools.ts): a decision on the phone while a tool call waits for it comes back as that call's
-// result, and only then. The message to the agent ("… approved … Call its tools again now.", "… denied …") is for a
+// result, and only then. The message to the agent ("… approved … Call its tools now.", "… denied …") is for a
 // decision nobody waits for any more; sent while the call waits, it tells the agent to run a call again that already ran.
 // No Claude Code runs: a message to the agent shows as a chat row of Dreamshift's.
 import { test, after } from 'node:test';
@@ -55,6 +55,6 @@ test('a decision while the tool call waits is only its result: no message to cal
   // Asked ahead and approved after: nobody waits, so the agent hears it (and by then the call above had its turn).
   const later = task();
   v.approve('ann', askAhead(later.id, 'linear', 'Create the release issue', { write: true }).grant.id, undefined, undefined);
-  await until('the message for the request nobody waits for', () => told(later.id).some((t) => t.includes('Call its tools again now')), 5000);
+  await until('the message for the request nobody waits for', () => told(later.id).some((t) => t.includes('Call its tools now')), 5000);
   assert.deepEqual(told(a.id), []);
 });

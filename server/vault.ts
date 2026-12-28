@@ -440,6 +440,10 @@ export function grantsOf(person: string): Grant[] {
   return mine.filter((g) => g.state === 'pending' || g.state === 'active' || over.has(g)).reverse();
 }
 
+/** Whether a level change took this kit connector out of "Asks you" while the task had a request or an access of it:
+ *  its session still reaches it here (vaultmcp.ts), by its new level. */
+export const leftAsks = (taskId: string, person: string, connector: string) => load().grants.some((g) => g.taskId === taskId && g.person === person && g.account === kitAccountId(connector) && g.endedBy === 'level');
+
 /** The newest connector request that waited for this key request. */
 export const grantOfLogin = (person: string, loginId: string) => load().grants.findLast((g) => g.person === person && g.linked === loginId);
 
