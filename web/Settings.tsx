@@ -6,6 +6,7 @@ import { PHONE_QUERY, useMedia } from "./useMedia.ts";
 import { ariaKeys, keyText, onlyModKey } from "./keys.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { t as tt, useT } from "./i18n.ts";
+import { undoable } from "./undo.ts";
 import { api, type ProfilePicture } from "./api.ts";
 import { Avatar } from "./Team.tsx";
 import { firstChar, isMultiplayer, myId, personColor } from "./team.ts";
@@ -837,14 +838,14 @@ export function WebPushKinds({ endpoint }: { endpoint: string }) {
       live = false;
     };
   }, [endpoint]);
-  const flip = (id: string, on: boolean) => {
+  const flip = (id: string, on: boolean, title: string) => {
     if (!off) return;
     const before = off;
     const next = withKind(off, id, on);
     setOff(next);
     setError(null);
-    api
-      .webPushKinds(endpoint, next)
+    // Z puts back the kinds this browser had before.
+    undoable(tr(on ? "{name} on" : "{name} off", { name: tr(title) }), () => api.webPushKinds(endpoint, next), () => api.webPushKinds(endpoint, before).then((r) => setOff(r.off)))
       .then((r) => setOff(r.off))
       .catch((e) => {
         setOff(before);
@@ -854,7 +855,7 @@ export function WebPushKinds({ endpoint }: { endpoint: string }) {
   return (
     <SetGroup title={tr("What reaches this device")} foot={error ?? tr("What you turn off still waits in the app. This browser only.")}>
       {NOTIFY_KINDS.map((k) => (
-        <SetSwitch key={k.id} icon={KIND_MARK[k.id]} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
+        <SetSwitch key={k.id} icon={KIND_MARK[k.id]} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on, k.title)} />
       ))}
     </SetGroup>
   );

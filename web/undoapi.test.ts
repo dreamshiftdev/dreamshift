@@ -52,6 +52,23 @@ test("withUndo: a model change is one step: Z puts back the model and the option
   assert.deepEqual(calls, ["model t1 claude/sonnet", "model t1 codex/gpt-5.5", 'traits t1 {"reasoningEffort":"high"}']);
 });
 
+test("withUndo: Z unpins a chat and brings a forgotten memory note back; a new note goes again", async () => {
+  history.clear();
+  calls.length = 0;
+  const notes = withUndo({
+    ...raw,
+    setPinned: async (id: string, on: boolean) => void calls.push(`pin ${id} ${on}`),
+    forgetMemoryNote: async (name: string) => (calls.push(`forget ${name}`), { name }),
+    restoreMemoryNote: async (name: string) => (calls.push(`restore ${name}`), { name }),
+    saveMemoryNote: async (_n: { type: string; description: string; body: string }) => ({ name: "new_note", created: true }),
+  });
+  await notes.setPinned("t1", true);
+  await notes.forgetMemoryNote("role");
+  await notes.saveMemoryNote({ type: "user", description: "d", body: "b" });
+  for (let i = 0; i < 3; i++) assert.equal((await undoLast()).ok, true);
+  assert.deepEqual(calls, ["pin t1 true", "forget role", "forget new_note", "restore role", "pin t1 false"]);
+});
+
 test("withUndo: a place updated by id (a rename) records no step here; the click records its own", async () => {
   history.clear();
   const renamed = withUndo({ ...raw, addPlace: async (b: { id?: string; name: string }) => ({ id: b.id ?? "p1", name: b.name }) });
@@ -135,12 +152,19 @@ test("withUndo: every entry names a call that exists", async () => {
 test("every change call the web makes has an undo step", () => {
   const dir = fileURLToPath(new URL(".", import.meta.url));
   const apiSrc = readFileSync(`${dir}api.ts`, "utf8");
-  const changes = new Set([...apiSrc.matchAll(/^\s{2}(\w+):\s*\([^\n]*?call(?:<[^\n]*?>)?\(\s*["'](?:POST|DELETE|PUT|PATCH)/gm)].map((m) => m[1]));
+  // Each call of the api object is its own entry (`  name: …` up to the next one), also when its call() is on the next
+  // line or its type holds parentheses (`import('./x.ts').T`).
+  const changes = new Set<string>();
+  for (const m of apiSrc.matchAll(/^ {2}(\w+):([\s\S]*?)(?=^ {2}\w+:|^\S)/gm)) {
+    if (/\bcall(?:<[\s\S]*?>)?\(\s*["'](?:POST|DELETE|PUT|PATCH)["']/.test(m[2])) changes.add(m[1]);
+  }
   const used = new Set<string>();
   for (const f of readdirSync(dir)) {
     if (!/\.tsx?$/.test(f) || f.includes(".test.") || f === "api.ts") continue;
-    for (const m of readFileSync(`${dir}${f}`, "utf8").matchAll(/\bapi\.(\w+)\(/g)) used.add(m[1]);
+    // `api\n  .foo(` (a chain over lines) counts like `api.foo(`.
+    for (const m of readFileSync(`${dir}${f}`, "utf8").matchAll(/\bapi\s*\.\s*(\w+)\s*\(/g)) used.add(m[1]);
   }
+  assert.ok(changes.size > 200 && used.size > 200, "the scan found the api's calls"); // a broken pattern never passes quietly
   const known = new Set([...Object.keys(UNDO_TABLE), ...AT_CLICK, ...NO_STEP]);
   const missing = [...used].filter((n) => changes.has(n) && !known.has(n));
   assert.deepEqual(missing, [], `no undo step for: ${missing.join(", ")} (add it to UNDO_TABLE, AT_CLICK or NO_STEP in undoapi.ts)`);

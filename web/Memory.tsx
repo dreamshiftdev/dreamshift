@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping, escUsed } from "./typing.ts";
+import { UNDONE_EVENT } from "./undo.ts";
 import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
 import { uiLocale, useT } from "./i18n.ts";
@@ -61,6 +62,10 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .catch((e) => setError((e as Error).message));
   useEffect(() => {
     void load();
+    // Z on a note (forget, restore, a new one; undoapi.ts) changes the list: read it again.
+    const undone = () => (setGone(null), void load());
+    window.addEventListener(UNDONE_EVENT, undone);
+    return () => window.removeEventListener(UNDONE_EVENT, undone);
   }, []);
   // "/" searches the notes while this page is open (the app's own "/" is the task search).
   useEffect(() => {

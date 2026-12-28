@@ -10,6 +10,9 @@ import { t as tr } from './i18n.ts';
 import { clipDots } from '../shared/text/clip.ts';
 
 export const UNDO_MAX = 100;
+/** Sent on window after a step was taken back (App.tsx), so a page that shows the service's list reloads it
+ *  (Settings › Memory after Z on a note). */
+export const UNDONE_EVENT = "taskdesk:undone";
 
 export type UndoStep = {
   /** What was done, in the person's words: "Archived “Fix login”". Shown as "Undone: …" or "Can't undo: …". */
