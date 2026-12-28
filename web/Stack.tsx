@@ -123,6 +123,11 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
     () => ({ ...stack, cards: applyPendingPicks(stack.cards, pendingPicks) }),
     [stack, pendingPicks],
   );
+  // Read by `ask`, which runs from the reply box's target (a closure of an earlier render): the stack as it is now.
+  const stackRef = useRef(stack);
+  stackRef.current = stack;
+  const effectiveRef = useRef(effectiveStack);
+  effectiveRef.current = effectiveStack;
   const allDecided = !effectiveStack.cards.some(waitingCard);
   const anyInFlight = inFlightIds.size > 0;
   const unsent = useMemo(() => unsentCards(effectiveStack.cards), [effectiveStack.cards]);
@@ -208,7 +213,9 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
   /** A question or instructions on the card or one of its options: it goes to the agent, and the person goes on with
    *  the next card; a question comes back with the answer (web/stack.ts queueOf). Instructions on the whole card the
    *  server decides it with (`decided`, Skip with the text as its note): like a pick, with Undo. */
-  const ask = async (asked: StackCard, text: string, index?: number) => {
+  const ask = async (target: StackCard, text: string, index?: number) => {
+    // The card as it is now (another device may have decided or changed it since the reply box was pointed here).
+    const asked = stackRef.current.cards.find((c) => c.id === target.id) ?? target;
     const wasWaiting = waitingCard(asked);
     const onScreen = lastShown.current.id === asked.id;
     // The card's left-out items when the text goes: a failed text brings the card back with them, not the next card's.
@@ -226,7 +233,8 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
       setCardInFlight(asked.id, true);
     }
     const ahead = { ...pendingRef.current, ...(entry ? { [asked.id]: entry } : {}) };
-    const next = whole ? nextAfter({ ...stack, cards: applyPendingPicks(stack.cards, ahead) }, [], asked.id) : null;
+    const now = stackRef.current;
+    const next = whole ? nextAfter({ ...now, cards: applyPendingPicks(now.cards, ahead) }, [], asked.id) : null;
     const moved = whole && (likelyDecides || (!!next && next !== asked.id));
     if (moved) {
       setInfo(likelyDecides ? null : { card: asked.id, text: tr("The agent’s reply will appear on the card.") });
@@ -249,7 +257,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
           return true;
         }
         setInfo(null);
-        if (lastShown.current.id === asked.id) advanceTo(nextAfter(res.stack ?? effectiveStack, [], asked.id));
+        if (lastShown.current.id === asked.id) advanceTo(nextAfter(res.stack ?? effectiveRef.current, [], asked.id));
         return true;
       }
       // The server read it as a question: the card waits again and gets the agent's answer.
@@ -258,7 +266,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
         return true;
       }
       if (lastShown.current.id !== asked.id) return true;
-      const later = wasWaiting ? nextAfter(effectiveStack, [], asked.id) : null;
+      const later = wasWaiting ? nextAfter(effectiveRef.current, [], asked.id) : null;
       if (later && later !== asked.id) {
         setInfo({ card: asked.id, text: tr("The agent’s reply will appear on the card.") });
         advanceTo(later);
