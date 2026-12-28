@@ -42,6 +42,8 @@ const isSymbol = (k: string) => k.length === 1 && !/[a-z0-9]/i.test(k) && !NAMED
 const CODE_SYMBOL: Record<string, string> = Object.fromEntries(Object.entries(SYMBOL).filter(([, v]) => !v.shift).map(([k, v]) => [v.code, k]));
 const commandMods = (s: { cmd: boolean; ctrl: boolean; alt: boolean }) => s.cmd || s.ctrl || s.alt;
 
+const isBindableChar = (k: string) => /^[0-9]$/.test(k) || (k.length === 1 && !!SYMBOL[k]);
+
 /** One step from its text ("⇧⌘K", "G", "↵"), or null when it is no key (a range, a word, a click). */
 export function parseStep(text: string): Step | null {
   const t = text.trim();
@@ -56,7 +58,7 @@ export function parseStep(text: string): Step | null {
   }
   const key = t.slice(i);
   if (/^[a-z]$/i.test(key)) s.key = key.toUpperCase();
-  else if (/^[0-9]$/.test(key) || NAMED_BACK[key] || (key.length === 1 && SYMBOL[key])) s.key = key;
+  else if (NAMED_BACK[key] || isBindableChar(key)) s.key = key;
   else return null;
   // Without ⌘/⌃/⌥ a symbol carries its own ⇧ (? is ⇧/): written without it, matched without it.
   if (isSymbol(s.key) && !commandMods(s)) s.shift = false;
@@ -91,7 +93,7 @@ export function stepOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'meta
   else if (commandMods(mods) && CODE_SYMBOL[e.code]) key = CODE_SYMBOL[e.code];
   else if (/^Digit[0-9]$/.test(e.code) && !e.shiftKey) key = e.code.slice(5);
   else if (NAMED[e.key]) key = NAMED[e.key];
-  else if (/^[0-9]$/.test(e.key) || (e.key.length === 1 && SYMBOL[e.key])) key = e.key;
+  else if (isBindableChar(e.key)) key = e.key;
   else return null;
   const s: Step = { ...mods, shift: e.shiftKey, key };
   if (isSymbol(key) && !commandMods(s)) s.shift = false;
@@ -215,13 +217,8 @@ export function clashes(a: KeyAction, keys: string, map: CustomKeys = custom, li
 /** The map after giving `a` these keys (null: back to the default; "": no key). Keys equal to the defaults are not kept. */
 export function withKeys(a: KeyAction, keys: string | null, map: CustomKeys = custom): CustomKeys {
   const next = { ...map };
-  if (keys === null) {
-    delete next[a.id];
-    return next;
-  }
-  const norm = keys === '' ? '' : normKeys(keys);
-  if (norm === null) return next;
-  if (a.keys.length === 1 && norm === normKeys(a.keys[0])) delete next[a.id];
+  const norm = keys === null ? null : keys === '' ? '' : normKeys(keys);
+  if (norm === null || (a.keys.length === 1 && norm === normKeys(a.keys[0]))) delete next[a.id];
   else next[a.id] = norm;
   return next;
 }

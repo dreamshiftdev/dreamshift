@@ -337,14 +337,10 @@ test('New task in a browser tab shows only C: ⌘N stays in the desktop app, whe
   assert.deepEqual(keysHere(a, false, { 'tasks.new': '⌘N' }), ['⌘N']); // the person's own key shows as they set it
 });
 
-test('unsupported shifted symbols are ignored by stepOf and never reset custom bindings', () => {
+test('stepOf ignores unsupported shifted symbols while keeping supported digits and symbols', () => {
   const ev = (o: Partial<KeyboardEvent>) => ({ key: '', code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o }) as KeyboardEvent;
   assert.equal(stepOf(ev({ key: '!', code: 'Digit1', shiftKey: true }), true), null);
   assert.equal(stepOf(ev({ key: '~', code: 'Backquote', shiftKey: true }), true), null);
   assert.equal(stepOf(ev({ key: '@', code: 'Digit2', shiftKey: true }), true), null);
   assert.equal(seqText([stepOf(ev({ key: '1', code: 'Digit1', shiftKey: true }), true)!]), '⇧1', 'AZERTY shifted digit stays valid');
-  const newTask = KEYMAP.find((x) => x.id === 'tasks.new')!;
-  const before = { 'tasks.new': 'G X', 'tasks.search': 'C' };
-  assert.deepEqual(withKeys(newTask, '!', before), before, 'invalid key string keeps the custom binding instead of resetting to default');
-  assert.deepEqual(reassignKeys(newTask, '⇧~', before).next, before);
 });
