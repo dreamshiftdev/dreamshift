@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { brandAppName, brandBeforeKnown, brandState, brandTitle, parseBrandOverride, type Brand, type BrandOverride } from './brand.ts';
+import { DREAMSHIFT_TOUCH_ICON, brandAppName, brandBeforeKnown, brandState, brandTitle, parseBrandOverride, type Brand, type BrandOverride } from './brand.ts';
 
 type Case = {
   name: string;
@@ -53,4 +53,10 @@ test('index.html paints the Dreamshift icon by default and Taskdesk only for a s
   assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/brand\/dreamshift-icon\.svg" \/>/);
   assert.match(html, /<link rel="apple-touch-icon" href="\/brand\/dreamshift-icon-square\.png" \/>/);
   assert.match(html, /if \(b === 'taskdesk'\) \{[^}]*taskdesk-icon\.svg/);
+});
+
+test('the installed web app and its notifications show the Dreamshift icon', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('./public/manifest.webmanifest', import.meta.url), 'utf8')) as { icons: { src: string }[] };
+  assert.deepEqual(manifest.icons.map((i) => i.src), [DREAMSHIFT_TOUCH_ICON]);
+  assert.ok(fs.readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8').includes(`icon: '${DREAMSHIFT_TOUCH_ICON}'`));
 });

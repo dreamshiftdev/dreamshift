@@ -17,7 +17,7 @@ self.addEventListener('push', (e) => {
       // The same tag as the open tab's own notification (web/notify.ts): one notification per task, the newest.
       tag,
       renotify: !!tag,
-      icon: '/icon-512.png',
+      icon: '/brand/dreamshift-icon-square.png',
       requireInteraction: !!n.urgent,
       actions: n.actions?.slice(0, self.Notification?.maxActions ?? 3),
       data: { taskId: n.taskId || null, url: n.url || (n.taskId ? `/?task=${encodeURIComponent(n.taskId)}` : '/'),
