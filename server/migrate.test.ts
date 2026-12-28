@@ -15,7 +15,8 @@ fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ name: 'Sam' }
 
 import type { ChatEvent } from './store.ts';
 const store = await import('./store.ts');
-const { runMigrations } = await import('./migrate.ts');
+const { markLocalOnboarded, onlyLocalMark, runMigrations } = await import('./migrate.ts');
+const settings = await import('./settings.ts');
 const { reloadPeople, listPeople } = await import('./people.ts');
 const listPeopleIds = () => listPeople().map((p) => p.id);
 
@@ -49,6 +50,31 @@ test('single-user mode: no people.json, nothing changes', async () => {
   assert.ok(!fs.existsSync(path.join(dir, 'people')));
   assert.ok(!fs.existsSync(path.join(dir, 'migrations.json')));
   assert.deepEqual(store.getEvents('a1').map((e) => e.kind === 'user' && e.by), ['person']);
+});
+
+test('a computer with chats but no finished tour is marked as set up once, at the first start with this code (#7567)', () => {
+  const state = path.join(dir, 'migrations.json');
+  // A server never takes the mark (its people go through their own first start) and writes nothing.
+  if (process.env.TASKDESK_MODE === 'server') {
+    assert.equal(markLocalOnboarded(4), false);
+    assert.ok(!fs.existsSync(state));
+    return;
+  }
+  // A new install (no chats of its own) is not marked, and never later: the check ran once.
+  // (set in memory only: the later tests check the tasks' saved times)
+  for (const id of ['a1', 'b2']) store.getTask(id)!.quiet = true;
+  assert.equal(markLocalOnboarded(4), false);
+  for (const id of ['a1', 'b2']) delete store.getTask(id)!.quiet;
+  assert.equal(markLocalOnboarded(5), false);
+  assert.equal(settings.getSettings(null).onboardedAt, null);
+  // A computer with chats at its first start with this code: marked, and a move to a server still runs its tour.
+  fs.rmSync(state);
+  assert.equal(markLocalOnboarded(6), true);
+  assert.equal(settings.getSettings(null).onboardedAt, 6);
+  assert.equal(onlyLocalMark(6), true);
+  assert.equal(onlyLocalMark(7), false);
+  settings.saveSettings({ onboardedAt: null }, null);
+  fs.rmSync(state);
 });
 
 test('multiplayer: backup once, owners to the first admin, settings copied', async () => {

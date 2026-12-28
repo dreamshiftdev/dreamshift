@@ -7,6 +7,7 @@
 //                                    → MoveResult; the same bundle twice gives the first answer again
 //   GET  /api/join-handover          (the server) the last move's result, or null
 // Who: the person's own app only. Agents (also the person's own, through `api`) get 403: the bundle carries keys.
+import { onlyLocalMark } from '../migrate.ts';
 import { execFile } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
@@ -71,7 +72,8 @@ export async function buildBundle(): Promise<Bundle> {
     name: userName(null),
     settings: movedSettings(s),
     tour: { marks: tour.marks, ...(tour.finishedAt ? { finishedAt: tour.finishedAt, finishedBy: tour.finishedBy } : {}) },
-    onboardedAt: getSettings(null).onboardedAt,
+    // A computer only marked as set up (migrate.ts, #7567) never ran a tour: the server runs its own.
+    onboardedAt: onlyLocalMark(getSettings(null).onboardedAt) ? null : getSettings(null).onboardedAt,
     items: { done: stored.done, skipped: stored.skipped, declined: stored.declined ?? {} },
     task: t && t.status !== 'archived' ? { title: t.title, events: movedEvents(getEvents(t.id)) } : null,
     logins: { claude: claude.loggedIn ? (claude.email ?? 'signed in') : null, github: await githubLoginSettled(undefined) },

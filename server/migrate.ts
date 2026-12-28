@@ -5,11 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMultiplayer, listPeople } from './people.ts';
-import { DATA_DIR, migrateTasks, type Task, type Undo } from './store.ts';
+import { DATA_DIR, listTasks, migrateTasks, type Task, type Undo } from './store.ts';
+import { isServer } from './mode.ts';
+import { getSettings, saveSettings } from './settings.ts';
 import { setAside } from './setaside.ts';
 
 const STATE_FILE = () => path.join(DATA_DIR, 'migrations.json');
-type State = { multiplayer?: { backup: string; at: number } };
+type State = { multiplayer?: { backup: string; at: number }; localOnboarded?: number };
 
 function readState(): State {
   try {
@@ -108,3 +110,24 @@ export function migrateUndoFields(): number {
     return true;
   });
 }
+
+/** A computer that ran Dreamshift on its own before the desktop app's first setup became server-only (0.6.2, #7567):
+ *  with chats but no finished welcome tour, the app opened the server setup and never got past it. Such a computer is
+ *  marked as set up once, at the first start with this code (`localOnboarded` in migrations.json); a new install and
+ *  every later start never are. Remove after 2027-06-30. */
+export function markLocalOnboarded(now = Date.now()): boolean {
+  if (isServer() || isMultiplayer()) return false;
+  const state = readState();
+  if (state.localOnboarded) return false;
+  state.localOnboarded = now;
+  writeState(state);
+  if (getSettings(null).onboardedAt) return false;
+  // Chats of its own: Bots and quiet runs (the nightly care) do not count.
+  if (!listTasks().some((t) => !t.bot && !t.quiet)) return false;
+  saveSettings({ onboardedAt: now, brandRevealed: true }, null);
+  return true;
+}
+
+/** Whether `onboardedAt` is only this mark (no welcome tour ran): a move to a new server then runs the server's own
+ *  tour (routes/joinhandover.ts). Remove with `markLocalOnboarded`. */
+export const onlyLocalMark = (onboardedAt: number | null) => onboardedAt !== null && readState().localOnboarded === onboardedAt;
