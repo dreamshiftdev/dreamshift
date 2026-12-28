@@ -697,7 +697,7 @@ class MainActivity : ComponentActivity() {
                         newTask && (!frame || tab == Store.Tab.TASKS) -> {
                             val close = { newTask = false; newTaskRepeat = false; store.shared.value = null }
                             // Back without Start (New task's own Back handler): a waiting draft it took waits again.
-                            val back = { text: String, files: List<android.net.Uri>, folder: String?, place: String? -> newTask = false; newTaskRepeat = false; store.closeNewTask(text, files, folder, place) }
+                            val back = { box: NewTaskRules.Box -> newTask = false; newTaskRepeat = false; store.closeNewTask(box) }
                             NewTaskRoute(
                                 offline, voiceOn, shared,
                                 incognitoOn = me?.incognito == true,
@@ -1016,7 +1016,7 @@ class MainActivity : ComponentActivity() {
         shared: Store.Shared?,
         incognitoOn: Boolean,
         developer: Boolean,
-        onBack: (String, List<android.net.Uri>, String?, String?) -> Unit,
+        onBack: (NewTaskRules.Box) -> Unit,
         onDictate: (ByteArray, (String) -> Unit) -> Unit,
         hireApi: Api?,
         onStart: (dev.taskdesk.mobile.ui.NewTask) -> Unit,

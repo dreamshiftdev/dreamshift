@@ -1,5 +1,5 @@
 {
-  "about": "Where a New chat runs (web/newdraft.ts draftPlace, iPhone DraftPlace.pick, Android NewTaskRules.place): the draft's place, else the last chat's, while it is in the list; while the list is not loaded (or empty) the draft's own; else the default place, else the first. null: none, each app's own default (the web 'mac', the phones none). `back`: Back without Start keeps only the person's pick (`picked`), never the place New chat worked out (`opened`), so the draft reopened after another chat (`later` is then the last place) runs where the rule says. `undo`: Undo of a new chat gives its draft back with the place it `started` on (incognito: none) as the draft's own pick (`want`), so it opens there again (`opens`) even after a newer last chat (`later`).",
+  "about": "Where a New chat runs (web/newdraft.ts draftPlace, iPhone DraftPlace.pick, Android NewTaskRules.place): the draft's place, else the last chat's, while it is in the list; while the list is not loaded (or empty) the draft's own; else the default place, else the first. null: none, each app's own default (the web 'mac', the phones none). `undo`: Undo of a new chat gives its draft back with the place it `started` on (incognito: none) as the draft's own pick (`want`), so it opens there again (`opens`) even after a newer last chat (`later`).",
   "places": [{ "id": "mac" }, { "id": "office", "default": true }, { "id": "build-box" }],
   "cases": [
     { "name": "the draft's place while it is in the list", "picked": "build-box", "last": "mac", "want": "build-box" },
@@ -11,10 +11,6 @@
     { "name": "an empty list keeps the draft's own", "picked": "gone", "last": null, "places": [], "want": "gone" },
     { "name": "the list did not load, no pick: none", "picked": null, "last": "mac", "places": null, "want": null },
     { "name": "no default: the first place", "picked": null, "last": null, "places": [{ "id": "mac" }, { "id": "office" }], "want": "mac" }
-  ],
-  "back": [
-    { "name": "Back keeps only the pick: a draft without one follows a newer last chat", "picked": null, "last": "mac", "opened": "mac", "later": "build-box", "want": "build-box" },
-    { "name": "Back keeps a real pick over a newer last chat", "picked": "office", "last": "mac", "opened": "office", "later": "build-box", "want": "office" }
   ],
   "undo": [
     { "name": "Undo keeps the place the chat started on, over a newer last chat", "started": "build-box", "incognito": false, "want": "build-box", "later": "mac", "opens": "build-box" },

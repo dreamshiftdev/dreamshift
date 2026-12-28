@@ -20,13 +20,19 @@ struct WaitingDraft: Equatable {
         return list.remove(at: i)
     }
 
-    /// New task closed without Start (Cancel, a swipe down) after it took this draft: what waits again, first in the
-    /// list, with the text, folder and place New task holds now (#3123). A cleared box drops it. Changed text gets
-    /// `newId`: the old id is the old text's, and the same id with another text would be a different request (#984).
-    func back(text: String, folder: String?, place: String?, newId: String) -> WaitingDraft? {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// New chat closed without Start (Cancel, a swipe down) after it took this draft: what waits again, first in the list
+    /// (#3123). One rule on every app, web/draftback.cases.json (web backDraft, Android NewTaskRules.back): a blank box
+    /// keeps nothing; else the words, the folder picked (not Automatic, none while Developer is off or incognito), the
+    /// place picked (never the one New chat worked out, none incognito), never the failed start's error. Changed words
+    /// get `newId`: the old id is the old words', and the same id with other words would be a different request (#984).
+    func back(text: String, folder: String?, place: String?, incognito: Bool, developer: Bool, newId: String) -> WaitingDraft? {
+        let ws = CharacterSet.whitespacesAndNewlines
+        let t = text.trimmingCharacters(in: ws)
         if t.isEmpty { return nil }
-        return WaitingDraft(text: t, id: t == self.text ? id : newId, projectId: projectId, error: error, folder: folder, place: place)
+        let keptFolder = incognito || !developer ? nil : folder.flatMap { f -> String? in f.isEmpty || f == "auto" ? nil : f }
+        let keptPlace = incognito ? nil : place.flatMap { p -> String? in p.isEmpty ? nil : p }
+        return WaitingDraft(text: t, id: t == self.text.trimmingCharacters(in: ws) ? id : newId, projectId: projectId, error: nil,
+                            folder: keptFolder, place: keptPlace)
     }
 
     /// New task takes this draft: its files (the list at the end of `text`) go back into `files`, the words into the box.
@@ -34,8 +40,9 @@ struct WaitingDraft: Equatable {
 
     /// New task closed without Start after it took this draft: what waits again, with the words in the box and the
     /// files uploaded in it (a draft that Undo of a new chat gave back keeps its files).
-    @MainActor func back(words: String, files: AttachmentDraft, folder: String?, place: String?, newId: String) -> WaitingDraft? {
-        back(text: files.compose(words), folder: folder, place: place, newId: newId)
+    @MainActor func back(words: String, files: AttachmentDraft, folder: String?, place: String?, incognito: Bool, developer: Bool,
+                         newId: String) -> WaitingDraft? {
+        back(text: files.compose(words), folder: folder, place: place, incognito: incognito, developer: developer, newId: newId)
     }
 }
 

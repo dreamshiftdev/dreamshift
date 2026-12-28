@@ -93,14 +93,23 @@ class BotsTodosTest {
         assertEquals(listOf("Write the release notes" to null), rest)
     }
 
-    /** New task closed without Start puts the draft it took back (#3123, iPhone NewTaskDraftsTests): with the box's text
-     *  now and the folder and computer picked, its error and project kept; a cleared box drops it. */
-    @Test fun cancelledNewTaskPutsTheDraftBack() {
-        val took = Store.Shared("Check the totals", emptyList(), "Offline", "reports")
-        assertEquals(took, NewTaskRules.back(took, "Check the totals\n", emptyList(), null, null))
-        assertEquals(Store.Shared("Check the totals twice", emptyList(), "Offline", "reports", "/srv/reports", "office"),
-            NewTaskRules.back(took, "Check the totals twice", emptyList(), "/srv/reports", "office"))
-        assertNull(NewTaskRules.back(took, "  ", emptyList(), "/srv/reports", "office"))
+    /** What a draft keeps when New chat closes without Start: every case of web/draftback.cases.json (the test resources
+     *  include web/), the cases web/newdraft.test.ts and the iPhone's NewTaskDraftsTests run too. `sameId` is not
+     *  checked here: Android keeps the id by the words in Store's `keptIds`, outside `back`. */
+    @Test fun draftBackCases() {
+        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("draftback.cases.json")!!.readText()).jsonObject
+        val took = file["took"]!!.jsonObject.let { Store.Shared(it["text"]!!.jsonPrimitive.content, emptyList(), it["error"]!!.jsonPrimitive.content, "reports") }
+        val cases = file["cases"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.size > 5)
+        for (c in cases) {
+            val name = c["name"]!!.jsonPrimitive.content
+            val b = c["box"]!!.jsonObject
+            fun s(o: kotlinx.serialization.json.JsonObject, k: String) = o[k]?.jsonPrimitive?.contentOrNull
+            val kept = NewTaskRules.back(took, NewTaskRules.Box(s(b, "text")!!, emptyList(), s(b, "folder"), s(b, "place"),
+                b["incognito"]!!.jsonPrimitive.boolean, b["developer"]!!.jsonPrimitive.boolean))
+            val want = c["want"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.jsonObject
+            assertEquals(name, want?.let { Store.Shared(s(it, "text")!!, emptyList(), null, "reports", s(it, "folder"), s(it, "place")) }, kept)
+        }
     }
 
     /** Where a New chat runs: every case of web/draftplace.cases.json (the test resources include web/), the cases
@@ -116,13 +125,7 @@ class BotsTodosTest {
             assertEquals(c["name"]!!.jsonPrimitive.content, c["want"]?.jsonPrimitive?.contentOrNull,
                 NewTaskRules.place(c["picked"]?.jsonPrimitive?.contentOrNull, c["last"]?.jsonPrimitive?.contentOrNull, places))
         }
-        // Back keeps only the pick (NewTaskScreen's `picked`): the reopened draft follows the rule.
         val all = list(file["places"]!!)
-        for (b in file["back"]!!.jsonArray.map { it.jsonObject }) {
-            fun s(k: String) = b[k]?.jsonPrimitive?.contentOrNull
-            assertEquals(s("name"), s("opened"), NewTaskRules.place(s("picked"), s("last"), all))
-            assertEquals(s("name"), s("want"), NewTaskRules.place(s("picked"), s("later"), all))
-        }
         // Undo gives the draft back with the place it started on (Store.newTask): it opens there again.
         val undo = file["undo"]!!.jsonArray.map { it.jsonObject }
         assertTrue(undo.isNotEmpty())

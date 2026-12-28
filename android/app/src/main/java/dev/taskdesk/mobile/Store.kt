@@ -2779,12 +2779,11 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** The place of the last chat started here (NewTaskRules.place's `last`). */
     fun lastPlace(): String? = prefs.getString(LAST_PLACE, null)
-    /** New task closed without Start (Back): the waiting draft it took waits again, first in the list, with the text and
-     *  files the box holds now (iPhone WaitingDraft.back, #3123). A cleared box drops it. The same text keeps its task id
-     *  through `keptIds` (#984). The folder and computer picked then stay with it. */
-    fun closeNewTask(text: String, files: List<Uri>, folder: String?, place: String?) {
+    /** New task closed without Start (Back): the waiting draft it took waits again, first in the list, as
+     *  NewTaskRules.back keeps it (web/draftback.cases.json, #3123). The same text keeps its task id through `keptIds` (#984). */
+    fun closeNewTask(box: NewTaskRules.Box) {
         val t = took
-        if (t != null && shared.value === t) NewTaskRules.back(t, text, files, folder, place)?.let { waitingDrafts.value = listOf(it) + waitingDrafts.value }
+        if (t != null && shared.value === t) NewTaskRules.back(t, box)?.let { waitingDrafts.value = listOf(it) + waitingDrafts.value }
         took = null
         shared.value = null
     }

@@ -102,7 +102,7 @@ fun NewTaskScreen(
      *  NewSession `developer`). */
     developer: Boolean = true,
     /** Back without Start, with the text and files the box holds then (a waiting draft it took waits again with them). */
-    onBack: (text: String, files: List<android.net.Uri>, folder: String?, place: String?) -> Unit,
+    onBack: (NewTaskRules.Box) -> Unit,
     onDictate: (ByteArray, (String) -> Unit) -> Unit,
     onStart: (NewTask) -> Unit,
     /** A voice task that went out after a retry here: open it. */
@@ -174,8 +174,8 @@ fun NewTaskScreen(
     val isIncognito = incognito && incognitoOn
     // The draft's place, else the last chat's, else the default (NewTaskRules.place, web/draftplace.cases.json).
     LaunchedEffect(places) { place = NewTaskRules.place(picked, lastPlace, places.map { it.id to it.default }) }
-    // Back keeps the folder and computer picked here with the draft (iPhone WaitingDraft.back); incognito keeps none.
-    val leave = { onBack(prompt, files, cwd.takeIf { !isIncognito }, picked.takeIf { !isIncognito }) }
+    // Back: what the box holds goes to the draft's rule (NewTaskRules.back, web/draftback.cases.json).
+    val leave = { onBack(NewTaskRules.Box(prompt, files, cwd, picked, isIncognito, developer)) }
     androidx.activity.compose.BackHandler { leave() }
     var hire by rememberSaveable { mutableStateOf(false) }
     if (hire && hireApi != null) HireBot(hireApi, bots, prompt, { hire = false }) { hire = false; onOpenTask(it) }

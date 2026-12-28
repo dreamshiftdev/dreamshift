@@ -14,14 +14,25 @@ final class NewTaskDraftsTests: XCTestCase {
         XCTAssertTrue(list.isEmpty)
     }
 
-    /// New task closed without Start puts the draft it took back (#3123): the same text keeps its id, changed text
-    /// gets a new one, a cleared box drops it. The folder and place picked now go with it (web/newdraft.ts).
-    func testCancelledNewTaskPutsTheDraftBack() {
-        let w = WaitingDraft(text: "Check the totals", id: "a1", projectId: "reports", error: "Offline", folder: "~/books", place: "build-box")
-        XCTAssertEqual(w.back(text: "Check the totals\n", folder: "~/books", place: "build-box", newId: "n1"), w)
-        XCTAssertEqual(w.back(text: "Check the totals twice", folder: "auto", place: "mac", newId: "n1"),
-                       WaitingDraft(text: "Check the totals twice", id: "n1", projectId: "reports", error: "Offline", folder: "auto", place: "mac"))
-        XCTAssertNil(w.back(text: "  ", folder: nil, place: nil, newId: "n1"))
+    /// What a draft keeps when New chat closes without Start: every case of web/draftback.cases.json (web/newdraft.test.ts
+    /// and Android run them too).
+    func testDraftBackCases() throws {
+        struct Took: Decodable { var text: String; var id: String; var error: String }
+        struct Box: Decodable { var text: String; var folder: String; var place: String?; var incognito: Bool; var developer: Bool }
+        struct Want: Decodable, Equatable { var text: String; var folder: String?; var place: String?; var sameId: Bool }
+        struct C: Decodable { var name: String; var box: Box; var want: Want? }
+        struct F: Decodable { var took: Took; var cases: [C] }
+        let url = try XCTUnwrap(Bundle(for: NewTaskDraftsTests.self).url(forResource: "draftback.cases", withExtension: "json"))
+        let f = try JSONDecoder().decode(F.self, from: Data(contentsOf: url))
+        XCTAssertGreaterThan(f.cases.count, 5)
+        let took = WaitingDraft(text: f.took.text, id: f.took.id, projectId: "reports", error: f.took.error)
+        for c in f.cases {
+            let kept = took.back(text: c.box.text, folder: c.box.folder, place: c.box.place, incognito: c.box.incognito,
+                                 developer: c.box.developer, newId: "n1")
+            XCTAssertEqual(kept.map { Want(text: $0.text, folder: $0.folder, place: $0.place, sameId: $0.id == took.id) }, c.want, c.name)
+            XCTAssertNil(kept?.error, c.name)
+            if let kept { XCTAssertEqual(kept.projectId, "reports", c.name) }
+        }
     }
 
     /// Undo of a new chat gives its words and files back (Store.undoNewChat keeps the message as it was sent): New
@@ -32,7 +43,8 @@ final class NewTaskDraftsTests: XCTestCase {
         let files = AttachmentDraft()
         XCTAssertEqual(w.open(into: files, api: nil), "Plan the trip")
         XCTAssertEqual(files.ready.compactMap(\.path), ["/u/map.png", "/u/notes.txt"])
-        let again = try XCTUnwrap(w.back(words: "Plan the trip", files: files, folder: nil, place: nil, newId: "n1"))
+        let again = try XCTUnwrap(w.back(words: "Plan the trip", files: files, folder: nil, place: nil, incognito: false, developer: true,
+                                         newId: "n1"))
         let next = AttachmentDraft()
         XCTAssertEqual(again.open(into: next, api: nil), "Plan the trip")
         XCTAssertEqual(next.ready.compactMap(\.path), ["/u/map.png", "/u/notes.txt"])
@@ -55,9 +67,8 @@ final class NewTaskDraftsTests: XCTestCase {
                 places = c.contains(.places) ? .some(try c.decodeIfPresent([P].self, forKey: .places)) : nil
             }
         }
-        struct B: Decodable { var name: String; var picked: String?; var last: String; var opened: String; var later: String; var want: String }
         struct U: Decodable { var name: String; var started: String?; var incognito: Bool; var want: String?; var later: String; var opens: String }
-        struct F: Decodable { var places: [P]; var cases: [C]; var back: [B]; var undo: [U] }
+        struct F: Decodable { var places: [P]; var cases: [C]; var undo: [U] }
         let url = try XCTUnwrap(Bundle(for: NewTaskDraftsTests.self).url(forResource: "draftplace.cases", withExtension: "json"))
         let f = try JSONDecoder().decode(F.self, from: Data(contentsOf: url))
         XCTAssertGreaterThan(f.cases.count, 5)
@@ -66,12 +77,7 @@ final class NewTaskDraftsTests: XCTestCase {
             let list = (c.places ?? f.places) ?? []
             XCTAssertEqual(DraftPlace.pick(c.picked, last: c.last, places: list.map { ($0.id, $0.default == true) }), c.want, c.name)
         }
-        // Back keeps only the pick (NewTaskView's pickedPlace): the reopened draft follows the rule.
         let all = f.places.map { ($0.id, $0.default == true) }
-        for b in f.back {
-            XCTAssertEqual(DraftPlace.pick(b.picked, last: b.last, places: all), b.opened, b.name)
-            XCTAssertEqual(DraftPlace.pick(b.picked, last: b.later, places: all), b.want, b.name)
-        }
         // Undo gives the draft back with the place it started on (NewTaskView's create): it opens there again.
         XCTAssertFalse(f.undo.isEmpty)
         for u in f.undo {

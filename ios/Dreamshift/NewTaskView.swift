@@ -390,14 +390,15 @@ struct NewTaskView: View {
                                     places: store.places.map { ($0.id, $0.default) }) ?? ""
         }
         // New chat closed without Start (Cancel, a swipe down): the draft it took waits again, with the words, the box's
-        // uploaded files (as Undo of a new chat gave them back), the folder and the person's own pick of the place. On the
+        // uploaded files (as Undo of a new chat gave them back), the folder and the person's own pick of the place
+        // (WaitingDraft.back, web/draftback.cases.json). On the
         // sheet, not its form: "Runs on" and Folder push a page over the form, which ends the form's appearance but not
         // New chat; there the draft went back to Waiting before the pick was made. The camera's cover ends the sheet's
         // appearance too (`files.covered`).
         .onDisappear {
             if files.covered { return }
-            if let w = took?.back(words: prompt, files: files, folder: incognito ? nil : cwd, place: incognito ? nil : pickedPlace,
-                                  newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
+            if let w = took?.back(words: prompt, files: files, folder: cwd, place: pickedPlace, incognito: incognito,
+                                  developer: store.developer, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
                 store.waitingDrafts.insert(w, at: 0)
             }
             took = nil
