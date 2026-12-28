@@ -484,4 +484,7 @@ test('a leading "the" and the German counterparts of the number and part-of-day 
     assert.notEqual(parseWhen(english, NOW), null, english);
     assert.equal(parseWhen(german, NOW), parseWhen(english, NOW), german);
   }
+  // The rows offered while typing know the same number words.
+  for (const [typed, row] of [['in einer st', 'In 1 hour'], ['zwei w', 'In 2 weeks'], ['acht', 'In 8 hours'], ['a w', 'In a week']])
+    assert.equal(suggestWhen(typed, NOW)[0]?.label, row, typed);
 });

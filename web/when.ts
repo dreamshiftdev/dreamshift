@@ -62,6 +62,10 @@ function vocabulary(now: Date): string[] {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const hourLabel = (h: number, ap: 'am' | 'pm') => `${h} ${ap.toUpperCase()}`;
 
+// A number, written out in the reader's words (NUMBERS, longest first: "acht" is no "a" plus "cht") or in digits, and maybe
+// the start of a unit.
+const relStart = new RegExp(String.raw`^(?:in )?(\d+(?:[.,]\d+)?|${Object.keys(NUMBERS).sort((a, b) => b.length - a.length).join('|')}) ?(\p{L}*)$`, 'u');
+
 /** What the person may mean, best first; empty when nothing fits. */
 export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggestion[] {
   const s = text.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -76,11 +80,12 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggesti
   const exact = resolveReminder(intent, nowMs);
 
   // 1. A number and maybe the start of a unit: "2", "2d", "2 da", "in 3 w", "a w".
-  const rel = s.match(/^(?:in )?(\d+(?:[.,]\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten) ?([a-z]*)$/);
+  const rel = s.match(relStart);
   if (rel) {
     const n = NUMBERS[rel[1]] ?? Number(rel[1].replace(',', '.'));
     const prefix = rel[2];
-    const word = rel[1] === 'an' ? 'a' : rel[1].replace(',', '.');
+    // The row is English until it is translated (#6128): "a" stays, any other number word becomes its digits.
+    const word = rel[1] === 'a' || rel[1] === 'an' ? 'a' : Object.hasOwn(NUMBERS, rel[1]) ? String(n) : rel[1].replace(',', '.');
     // Two digits after a dot are a time first: "17.30" is 17:30, then 17.3 hours.
     if (/[.,]\d\d$/.test(s) && exact !== null) add(labelFor(s, exact, now), exact);
     // A unit typed in full or as its short form comes first: "2 m" → minutes, then months.
