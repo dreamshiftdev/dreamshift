@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { closeTab, crumbs, humanSize, openTab, splitDiff, statusWord, toggleTab, tabLabel, parentOf, viewText, withLineEnds } from './sidepane.ts';
+import { closeTab, crumbs, humanSize, openTab, queueSave, splitDiff, statusWord, toggleTab, tabLabel, parentOf, viewText, withLineEnds } from './sidepane.ts';
 
 test('tabs: open focuses an open tab, adds a new one after the active one', () => {
   let p = openTab(null, { kind: 'changes' });
@@ -92,6 +92,20 @@ test('unmerged paths show Conflict, including both-added and both-deleted paths'
   }
   assert.equal(statusWord('AM'), 'Added');
   assert.equal(statusWord('MD'), 'Deleted');
+});
+
+test('reopening a file waits for the last edit to save with the new disk time', async () => {
+  const saves = new Map<string, Promise<void>>();
+  let mtime = 1;
+  let disk = 'first';
+  queueSave(saves, 'a', async () => { mtime = await Promise.resolve(2); });
+  queueSave(saves, 'a', async () => {
+    assert.equal(mtime, 2);
+    disk = 'last';
+  });
+  await saves.get('a');
+  assert.equal(disk, 'last');
+  assert.equal(saves.size, 0);
 });
 
 test('withLineEnds: a CRLF file stays CRLF after an edit in a textarea', () => {

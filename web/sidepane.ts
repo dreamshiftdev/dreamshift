@@ -103,6 +103,15 @@ export function splitDiff(diff: string): FileDiff[] {
   return files;
 }
 
+/** Only the last save can clear the promise that a reopened file waits for. */
+export function queueSave(saves: Map<string, Promise<void>>, key: string, write: () => Promise<void>) {
+  const save = (saves.get(key) ?? Promise.resolve()).then(write).finally(() => {
+    if (saves.get(key) === save) saves.delete(key);
+  });
+  saves.set(key, save);
+  return save;
+}
+
 /** The editor's text with the file's own line ends: a textarea turns every CRLF into LF. */
 export function withLineEnds(edited: string, loaded: string): string {
   const crlf = loaded.split('\r\n').length - 1;

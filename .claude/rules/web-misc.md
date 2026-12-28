@@ -1,6 +1,9 @@
 ---
 paths:
   - "web/api.ts"
+  - "web/SidePane.tsx"
+  - "web/sidepane.ts"
+  - "web/sidepane.test.ts"
   - "web/optimistic.ts"
   - "web/tasksync.ts"
   - "web/Connectors.tsx"
@@ -35,6 +38,8 @@ A chat's links in lists (L, ⌘K "Open a link…": `taskLinks` in `web/LinkPicke
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `web-push`, `server-mode-install`, `media-images`, `first-start-tour`, `setup-checklist`, `task-list-sync`, `bots`.
 
 The local browser pane shows a centered loading shimmer over its content during navigation. It clears when the frame or desktop webview finishes, and the error or stopped-server state takes precedence.
+
+The Files editor (`FileView` in `web/SidePane.tsx`) saves in order per task and path, using the disk time returned by the previous write. Reopening a file waits for its last save.
 
 Identical GETs at the same time share one request (`call` in `web/api.ts`, `inFlightGets`). A failed shared GET rejects only for its callers (never as an unhandled rejection that `web/errors.ts` would report), and any write empties the map when it starts and ends, so a reload after a save never gets the answer of a read started before it. Tests `web/api.test.ts`.
 

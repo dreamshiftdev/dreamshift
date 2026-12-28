@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
-import { baseName, crumbs, humanSize, isMarkdown, joinPath, splitDiff, statusWord, viewText, withLineEnds, type FileDiff } from "./sidepane.ts";
+import { baseName, crumbs, humanSize, isMarkdown, joinPath, queueSave, splitDiff, statusWord, viewText, withLineEnds, type FileDiff } from "./sidepane.ts";
 import { Button, CloseX, IconButton, Segmented, Shimmer } from "./ui.tsx";
 import { ChangesSkeleton, FileCodeSkeleton } from "./skeletons.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -539,6 +539,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
 }
 
 type Save = "idle" | "saving" | "saved" | "error";
+const savingFiles = new Map<string, Promise<void>>();
 
 export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
   taskId: string;
@@ -549,7 +550,11 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
   onFolder: (p: string) => void;
 }) {
   const tr = useT();
-  const { data, error, reload } = useLoad<FileList | FileText>(() => api.files(taskId, path), [taskId, path]);
+  const key = JSON.stringify([taskId, path]);
+  const { data, error, reload } = useLoad<FileList | FileText>(async () => {
+    await savingFiles.get(key);
+    return api.files(taskId, path);
+  }, [taskId, path]);
   const file = data?.kind === "file" ? data : null;
   const md = isMarkdown(path);
   const [mode, setMode] = useState<"view" | "source" | "edit">(md && !line ? "view" : "source");
@@ -581,20 +586,25 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    const body = pending.current;
-    if (body === null) return;
+    if (pending.current === null) return;
     setSave("saving");
     try {
-      const r = await api.saveFile(taskId, path, body, base.current);
-      base.current = r.mtime;
-      if (pending.current === body) pending.current = null;
-      setSave("saved");
-      setSaveError("");
+      await queueSave(savingFiles, key, async () => {
+        // Blur and close can both flush the same draft while an earlier save is still running.
+        const body = pending.current;
+        if (body === null) return;
+        base.current = (await api.saveFile(taskId, path, body, base.current)).mtime;
+        if (pending.current === body) {
+          pending.current = null;
+          setSave("saved");
+          setSaveError("");
+        }
+      });
     } catch (e) {
       setSave("error");
       setSaveError(e instanceof Error ? e.message : String(e));
     }
-  }, [taskId, path]);
+  }, [taskId, path, key]);
   // Leaving the file (another tab, closing the pane) saves what is still waiting.
   useEffect(() => () => void flush(), [flush]);
 
