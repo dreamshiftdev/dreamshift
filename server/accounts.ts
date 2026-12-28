@@ -300,10 +300,10 @@ export function serverLimitHit(account: string | null, resetsAt: number | null, 
   return next ? { email: next.email } : null;
 }
 
-/** Claude rejected the token of `account` (expired or revoked). Returns the account new sessions use now when it changed. */
-export function serverTokenRejected(account: string | null, person: string | null = null): { email: string } | null {
+/** Claude rejected the token of `account` (expired or revoked; `failedToken`: the tokenId the turn ran with). Returns the account new sessions use now when it changed. */
+export function serverTokenRejected(account: string | null, person: string | null = null, failedToken?: string | null): { email: string } | null {
   if (!isServer() || !account) return null;
-  if (mp()) return mpTokenRejected(account, person);
+  if (mp()) return mpTokenRejected(account, person, false, failedToken);
   const { accounts, state } = srv();
   if (state.rejected[account]) return null;
   const next = markRejected(accounts, state, account, autoSwitchOn());
@@ -1149,13 +1149,13 @@ function rejected(a: { id: string; email: string; owner: string }, person: strin
   }
 }
 
-function mpTokenRejected(account: string, person: string | null, confirmed = false): null {
+function mpTokenRejected(account: string, person: string | null, confirmed = false, failedToken?: string | null): null {
   const r = registry();
   const a = r.accounts.find((x) => x.id === account);
   if (!a || a.rejected) return null;
   // A full login's token may only have run out: renewed in the background; refused for good, it is marked then.
   if (a.full && !confirmed) {
-    void renewRefused(a.id).catch((e: Error & { terminal?: boolean }) => {
+    void renewRefused(a.id, failedToken).catch((e: Error & { terminal?: boolean }) => {
       console.error(`taskdesk: could not renew the full login of account ${a.id} (${e.message})`);
       if (e.terminal) mpTokenRejected(a.id, person, true);
     });

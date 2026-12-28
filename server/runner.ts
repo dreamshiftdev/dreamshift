@@ -6377,7 +6377,7 @@ async function settleTurn(taskId: string, run: Run) {
   // "the login expired" (loginfail.ts).
   const failure = !accountHandled && loginFailed ? loginFailure(onServerClaude, claudeConfigured(task.owner ?? null)) : null;
   if (failure) {
-    if (failure.login && onServerClaude) serverTokenRejected(run.account ?? null, task.owner ?? null);
+    if (failure.login && onServerClaude) serverTokenRejected(run.account ?? null, task.owner ?? null, run.tokenId);
     outcome.limit = { text: failure.text, resetsAt: null };
   }
   // Another machine's setup says nothing about the server's account or quota, and moving could leave unpushed work.
@@ -8163,6 +8163,8 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
 /** The turn's state a detach keeps in `Task.relay.run`, for the reattach after the restart. */
 type RunSnap = {
   mode: Mode;
+  /** Run.tokenId: after the restart a refusal of an older token still renews nothing. */
+  tokenId?: string | null;
   lastUuid: string | null | undefined;
   firstUuid?: string | null;
   tools: string[];
@@ -8197,6 +8199,7 @@ export function snapshotRun(taskId: string, run: Run): RunSnap {
     live: [...run.live],
     idle: run.idle,
     account: run.account ?? null,
+    tokenId: run.tokenId ?? null,
     outcome: { ...run.outcome, shellCalls: run.outcome.shellCalls && [...run.outcome.shellCalls] },
     toolEvents: [...(run.toolEvents ?? new Map<string, string>())],
     unread: [...run.inbox.unread],
@@ -8227,6 +8230,7 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     idle: s.idle,
     session: new SessionState(),
     account: s.account,
+    tokenId: s.tokenId ?? null,
     lastUuid: s.lastUuid,
     firstUuid: s.firstUuid ?? null,
     tools: new Set(s.tools),
