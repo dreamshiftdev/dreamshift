@@ -504,6 +504,14 @@ jobs:
           key: mesh-android-${{ runner.os }}-${{ hashFiles('mesh/**/*.go', 'mesh/go.mod', 'mesh/go.sum', 'scripts/mesh-go.sh', 'scripts/mesh-android.sh') }}
       - name: Dreamshift network (gomobile .aar)
         run: ../scripts/mesh-android.sh
+      - name: Robolectric's Android jars from the cache
+        # The android-all jars Robolectric fetches from Maven Central at test time (not through Gradle); android.yml
+        # saves them on master. Without them a throttled Maven Central (429) failed most tests of a run.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('android/gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

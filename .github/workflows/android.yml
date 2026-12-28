@@ -119,10 +119,27 @@ jobs:
         with:
           path: android/app/build/mesh
           key: ${{ steps.meshcache.outputs.cache-primary-key }}
+      - name: Robolectric's Android jars from the cache
+        # The android-all jars Robolectric fetches from Maven Central at test time; saved below from master, so ci.yml's
+        # Android unit tests on pull requests find them too.
+        if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true'
+        id: robocache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('android/gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - name: Build and unit tests
         if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true'
         # The runner image has the Android SDK (ANDROID_HOME); AGP fetches the platform it needs.
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
+      - name: Robolectric's Android jars into the cache
+        if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true' && steps.robocache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robocache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.latest.outputs.superseded != 'true' && steps.new.outputs.go == 'true' && always()
         with:
