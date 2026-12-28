@@ -1,6 +1,6 @@
 import { Camera } from "./Camera.tsx";
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
-import { type Draft, type startFiles, draftPlace, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
+import { type Draft, type startFiles, AUTO_FOLDER, backDraft, draftPlace, keptId, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { keptKey, RefChips, useAttachments } from './Attach.tsx';
 import { dropRef, goneRefs, plainRefs, promptFirstLine } from './imagerefs.ts';
@@ -62,7 +62,6 @@ export function openRepeat() {
   window.dispatchEvent(new Event(NEW_TASK_REPEAT));
 }
 
-export const AUTO_FOLDER = 'auto';
 /** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
 export const newTaskId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
 const AUTO_HINT = 'Picks the folder from the chat, or makes one';
@@ -279,8 +278,11 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     void syncDefaultModel();
   }, []);
   // A draft that waits from a start that may have gone through keeps its task id while its text is unchanged.
-  const sameStart = draft.id && prompt.trim() === draft.text.trim() ? draft.id : undefined;
-  useEffect(() => saveDraft(prompt, project, folder, sameStart, incognito ? undefined : repeat, incognito ? undefined : place), [prompt, project, folder, sameStart, incognito, repeat, place]);
+  const sameStart = keptId(draft, prompt);
+  useEffect(() => {
+    const kept = backDraft(draft, { text: prompt, folder: cwdPicked, place, incognito, developer });
+    saveDraft(kept?.text, project, kept?.folder, kept?.id, incognito ? undefined : repeat, kept?.place);
+  }, [draft, prompt, project, cwdPicked, place, incognito, developer, repeat]);
   useEffect(() => {
     if (waiting.includes(draft)) onTake(draft);
   }, [draft, waiting, onTake]);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { draftPlace, undoPlace, interruptedStart, notStarted, startDraft, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError } from './newdraft.ts';
+import { backDraft, draftPlace, undoPlace, interruptedStart, notStarted, startDraft, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError } from './newdraft.ts';
 import { onViewOnly, setViewOnly, VIEW_ONLY } from './api.ts';
 
 test('a failed start waits across a reopen and further edits to another draft', () => {
@@ -136,15 +136,23 @@ test('startDraft: a start back under New task keeps only what came with it', () 
 test('where a New chat runs: every case of web/draftplace.cases.json (the phones run them too)', () => {
   const file = JSON.parse(readFileSync(new URL('./draftplace.cases.json', import.meta.url), 'utf8')) as { places: { id: string; default?: boolean }[]; cases: { name: string; picked: string | null; last: string | null; places?: { id: string; default?: boolean }[] | null; want: string | null }[] };
   for (const c of file.cases) assert.equal(draftPlace(c.picked, c.last, c.places === undefined ? file.places : c.places), c.want, c.name);
-  // Back keeps the pick (NewSession saves its `place` state, never `placeId`): the reopened draft follows the rule.
-  for (const c of (file as unknown as { back: { name: string; picked: string | null; last: string; opened: string; later: string; want: string }[] }).back) {
-    assert.equal(draftPlace(c.picked, c.last, file.places), c.opened, c.name);
-    assert.equal(draftPlace(c.picked, c.later, file.places), c.want, c.name);
-  }
   // Undo gives the draft back with the place it started on (App.tsx startTask, through startDraft).
   for (const c of (file as unknown as { undo: { name: string; started: string | null; incognito: boolean; want: string | null; later: string; opens: string }[] }).undo) {
     const back = startDraft('Run tests', { place: undoPlace(c.started, c.incognito) });
     assert.equal(back.place ?? null, c.want, c.name);
     assert.equal(draftPlace(back.place, c.later, file.places), c.opens, c.name);
+  }
+});
+
+test('what a draft keeps when New chat closes: every case of web/draftback.cases.json (the phones run them too)', () => {
+  type Want = { text: string; folder: string | null; place: string | null; sameId: boolean } | null;
+  const file = JSON.parse(readFileSync(new URL('./draftback.cases.json', import.meta.url), 'utf8')) as { took: { text: string; id: string; error: string }; cases: { name: string; box: { text: string; folder: string; place: string | null; incognito: boolean; developer: boolean }; want: Want }[] };
+  assert.ok(file.cases.length > 5);
+  for (const c of file.cases) {
+    const kept = backDraft(file.took, c.box);
+    // The web keeps the words as typed while the box is open; the phones trim them.
+    const got: Want = kept && { text: kept.text.trim(), folder: kept.folder ?? null, place: kept.place ?? null, sameId: kept.id === file.took.id };
+    assert.deepEqual(got, c.want, c.name);
+    assert.ok(!kept || !('error' in kept), c.name);
   }
 });

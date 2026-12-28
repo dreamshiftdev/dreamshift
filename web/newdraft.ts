@@ -6,6 +6,8 @@ import { type Repeat } from './repeat.ts';
 // `files`: its uploaded files (useAttachments' `restore`), so the "[image #n]" in the text still has its file.
 // `repeat`: the chosen schedule, so retrying a refused start does not silently run just once.
 export type DraftFile = { path: string; image: boolean };
+/** Automatic: Dreamshift picks the folder from the chat, or makes a new one. A draft keeps no folder for it. */
+export const AUTO_FOLDER = 'auto';
 export type Draft = { text: string; project: string | null; folder?: string; place?: string; files?: DraftFile[]; repeat?: Repeat; error?: string; id?: string };
 
 // pagehide cannot wait for a batch of uploads. Keep the completed files in their original order
@@ -85,6 +87,25 @@ export const saveDraft = (text = '', project: string | null = null, folder?: str
   write('new-draft:id', text && id ? id : null);
   write('new-draft:repeat', text && repeat && repeat.kind !== 'off' ? JSON.stringify(repeat) : null);
 };
+
+/** The id a start whose answer may have been lost keeps (`id`, #2973): only while the words are unchanged. Changed
+ *  words are a new request and get a new id at Start. */
+export function keptId(took: { text: string; id?: string }, text: string): string | undefined {
+  return took.id && text.trim() === took.text.trim() ? took.id : undefined;
+}
+
+/** What New chat keeps as its draft (saved on every change, so it is what waits when New chat closes without Start):
+ *  a blank box keeps nothing; else the words, the folder the person picked (not Automatic, none while Developer is off
+ *  or incognito), the place the person picked (never the one New chat worked out, none incognito) and `keptId`; never
+ *  the failed start's error. The web keeps the words as typed; the phones trim them. One rule on every app:
+ *  web/draftback.cases.json (iPhone WaitingDraft.back, Android NewTaskRules.back). */
+export function backDraft(took: { text: string; id?: string }, box: { text: string; folder: string; place?: string | null; incognito: boolean; developer: boolean }): { text: string; folder?: string; place?: string; id?: string } | null {
+  if (!box.text.trim()) return null;
+  const folder = !box.incognito && box.developer && box.folder !== AUTO_FOLDER ? box.folder : undefined;
+  const place = !box.incognito && box.place ? box.place : undefined;
+  const id = keptId(took, box.text);
+  return { text: box.text, ...(folder ? { folder } : {}), ...(place ? { place } : {}), ...(id ? { id } : {}) };
+}
 
 /** Where a New chat runs: the draft's place, else the last chat's, while it is in the list; while the list is not
  *  loaded (or empty) the draft's own; else the default place, else the first. `null`: none (the caller's default).
