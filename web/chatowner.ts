@@ -68,9 +68,10 @@ export function giveSideInput() {
   changed();
 }
 
-/** A task was opened: the input starts where `sideFirst` says, not where it was in the task before. */
+/** A task was opened: the input starts where `sideFirst` says, not where it was in the task before. Only a side chat on
+ *  screen takes it: one opened later (its tab) waits for the person's click. */
 export function startInput(side: boolean) {
-  wanted = side && !root;
+  wanted = false;
   lastInside = side && !!root;
   changed();
 }

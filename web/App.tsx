@@ -3270,14 +3270,22 @@ export function App() {
   }, []);
   const closeSideComposer = useCallback(() => setSideComposing(false), []);
   // A task opened with a side chat beside it: the keys start in the chat that waits for the person (the main chat unless
-  // only the side chat does), and the side chat's reply box is folded, so it cannot take the cursor when it mounts.
+  // only the side chat does), and the side chat's reply box is folded, so it cannot take the cursor when it mounts. Once
+  // per opened task, as soon as it is loaded (after a reload the list comes later); a side chat opened itself (a link, a
+  // notification, its row) keeps the keys (`sideAsked`, set where it moves into the side panel below).
   const sideChatNow = useRef({ task, sideChat });
   sideChatNow.current = { task, sideChat };
+  const startedFor = useRef<string | null>(null);
+  const sideAsked = useRef(false);
   useEffect(() => {
     const { task: t, sideChat: s } = sideChatNow.current;
+    if (!t || startedFor.current === selected) return;
+    startedFor.current = selected;
     setSideComposing(false);
-    startInput(!!t && sideFirst(t, s));
-  }, [selected]);
+    if (sideAsked.current) giveSideInput();
+    else startInput(sideFirst(t, s));
+    sideAsked.current = false;
+  }, [selected, !!task]);
   // The embedded chat's root (chatowner.ts: the app's chat keys go to it while the person works in it).
   const sideRootRef = useCallback((el: HTMLDivElement | null) => setSideRoot(el), []);
   // Which of the two chats on screen gets the keys and the typing (chatowner.ts): the other one fades a little.
@@ -3288,6 +3296,7 @@ export function App() {
     pickSide(sideMove.main.id, sideMove.side.id);
     changePanel(sideMove.main.id, (s) => openTab(s, "chat"));
     setSide(false);
+    sideAsked.current = true;
     setSelected(sideMove.main.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sideMoveId]);
