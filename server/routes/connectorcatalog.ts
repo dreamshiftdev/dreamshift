@@ -66,7 +66,7 @@ function whoOf(ctx: Ctx): Who | null {
 
 // --- The kit's part, per person, for a minute -----------------------------------------------------------------
 
-type Inputs = { at: number; kit: KitEntry[]; mine: MyConnector[]; warning?: string; rows?: { version: string; catalog: Catalog } };
+type Inputs = { at: number; kit: KitEntry[]; mine: MyConnector[]; waiting: string[]; warning?: string; rows?: { version: string; catalog: Catalog } };
 const CACHE_MS = 60_000;
 const inputs = new Map<string, Promise<Inputs>>();
 
@@ -85,8 +85,11 @@ async function readInputs(w: Who): Promise<Inputs> {
           .map((c) => ({ name: c.name as string, ...(typeof c.registryName === 'string' ? { registryName: c.registryName } : {}), ...(typeof c.url === 'string' ? { url: c.url } : {}) }))
       : [];
   const warning = cat.status === 'rejected' ? `Dreamshift's setups and the team's connectors could not be read: ${(cat.reason as Error).message}` : undefined;
-  return { at: Date.now(), kit, mine, ...(warning ? { warning } : {}) };
+  return { at: Date.now(), kit, mine, waiting: list.status === 'fulfilled' ? waitingIn(list.value) : [], ...(warning ? { warning } : {}) };
 }
+
+/** The connectors of `taskdesk list --json` that wait for a key or a program (the kit's one rule, connectorState). */
+const waitingIn = (list: unknown) => objects(list, 'connectors').filter((c) => typeof c.name === 'string' && c.state === 'waiting').map((c) => c.name as string);
 
 function inputsOf(w: Who): Promise<Inputs> {
   const have = inputs.get(w.key);
@@ -235,7 +238,7 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   // account of a connected service needs a name of its own. Without one, the 400's `missing.account` names the
   // accounts it has, so every app's form asks for the name (web, iPhone, Android alike). A connector of exactly this
   // name that waits for the person is finished instead (its sign-in or key).
-  const needs = await needsOf(w);
+  const needs = await needsOf(w, true);
   const working = plan.accounts.filter((n) => !needs.has(n));
   if (account && working.includes(plan.name)) throw new Bad(`You have an account named “${account}” of it already (${plan.name}): pick another name.`);
   if (!account && (working.includes(plan.name) || (plan.accounts.length > 0 && !plan.accounts.includes(plan.name)))) {
@@ -334,9 +337,14 @@ async function catalogOf(w: Who): Promise<{ catalog: Catalog; indexing: boolean;
   return { catalog: inp.rows.catalog, indexing: index.indexing(), ...(inp.warning ? { warning: inp.warning } : {}) };
 }
 
-/** The person's connectors that need them (logins.ts needsYou), from the last read; none when it cannot be read. */
-async function needsOf(w: Who): Promise<Set<string>> {
-  if (!w.person) return new Set();
+/**
+ * The person's connectors that need them; none when it cannot be read. On a server Settings › Connectors' "Needs you"
+ * (logins.ts needsYou, from the last read). On a computer for one person the kit's own rule (connectorState: waits for
+ * a key or a program; its sign-ins are Claude Code's, not the gateway's), read now when `fresh` (Connect: a key removed
+ * in a terminal a moment ago).
+ */
+async function needsOf(w: Who, fresh = false): Promise<Set<string>> {
+  if (!w.person) return new Set(fresh ? await kitJson(w.kit, ['list']).then(waitingIn, () => []) : ((await inputsOf(w).catch(() => null))?.waiting ?? []));
   const l = lastLogins(w.person.id) ?? (await refreshLogins(w.person, { notify: false }).catch(() => null));
   return l ? needsYou(l) : new Set();
 }
