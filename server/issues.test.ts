@@ -410,9 +410,19 @@ test("a done card the orchestrator still decides on or turned back lists no to-d
   const next = store.addEvent(task.id, { kind: 'done', summary: 'Second', links: [], deciding: true, todos: [{ text: 'Order the sign' }] } as never);
   assert.equal(issues.findIssue('ann', lease.id)!.status, 'todo', 'the deciding card closes nothing');
   assert.equal(issues.listIssues('ann').issues.some((i) => i.text === 'Order the sign'), false);
-  store.patchEvent(task.id, next.id, { closed: 'Not done yet.', deciding: false } as never);
+  store.patchEvent(task.id, next.id, { closed: 'Not done yet.', turnedBack: true, deciding: false } as never);
   assert.equal(issues.listIssues('ann').issues.some((i) => i.text === 'Order the sign'), false, 'a turned-back card makes none');
   assert.equal(issues.issueOfCard(task.id, 0)?.id, lease.id);
+});
+
+test("Back to Bots closes the done card but keeps its to-dos", () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Office', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  store.addEvent(task.id, { kind: 'done', summary: 'Set up', links: [], todos: [{ text: 'Sign the contract' }] } as never);
+  const sign = issues.issueOfCard(task.id, 0)!;
+  assert.ok(store.closeOpenDone(task.id, 'Back to Bots'));
+  assert.equal(issues.findIssue('ann', sign.id)!.status, 'todo');
+  assert.equal(issues.issueOfCard(task.id, 0)?.id, sign.id);
 });
 
 test('a newer done card fills in a due date and group missing on the existing to-do without overwriting set ones', () => {

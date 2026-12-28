@@ -93,12 +93,20 @@ final class DockTests: XCTestCase {
     }
 
     /// A done card the orchestrator still decides on (report_done's `deciding`) is not the open done card yet.
-    func testDoneCardTheOrchestratorDecidesOnIsNotOpen() throws {
-        let deciding = try event(#"{"id":"d","at":1,"kind":"done","summary":"Done.","links":[],"deciding":true}"#)
-        XCTAssertNil(ChatModel.compute([deciding], ChatInput(), quotable: [:]).d.dockDone)
-        var shown = deciding
-        shown.deciding = false
-        XCTAssertEqual(ChatModel.compute([shown], ChatInput(), quotable: [:]).d.dockDone?.id, "d")
+    /// Every case of web/opendone.cases.json, like the web (dock.test.ts) and Android. The iPhone gets no hidden events
+    /// (server/mobile.ts drops them), so the hidden ones go before the rule runs, as there.
+    func testOpenDoneCardSharedCases() throws {
+        let url = try XCTUnwrap(Bundle(for: DockTests.self).url(forResource: "opendone.cases", withExtension: "json"))
+        let file = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let cases = try XCTUnwrap(file["cases"] as? [[String: Any]])
+        XCTAssertGreaterThan(cases.count, 10)
+        for c in cases {
+            let name = c["name"] as? String ?? ""
+            let raw = (c["events"] as? [[String: Any]] ?? []).filter { $0["hidden"] == nil }
+            let events = try JSONDecoder().decode([ChatEvent].self, from: JSONSerialization.data(withJSONObject: raw))
+            XCTAssertEqual(DockRules.openDone(events)?.id, c["open"] as? String, name)
+            XCTAssertEqual(ChatModel.compute(events, ChatInput(), quotable: [:]).d.dockDone?.id, c["open"] as? String, name)
+        }
     }
 
     /// A folded card's one-line question: every line without its marks, joined by spaces.

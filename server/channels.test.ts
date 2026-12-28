@@ -209,6 +209,22 @@ test('a done card goes out once the orchestrator lets it open, and not when it s
   assert.equal(sent.length, 1, 'a card the orchestrator turned back never goes out');
 });
 
+test('an open card goes out once: a later update (a ticked to-do, a question on it) never sends it again', async () => {
+  sent.length = 0;
+  const done = store.addEvent(task.id, { kind: 'done', summary: 'Booked.', links: [], todos: [{ text: 'Pay' }] } as never);
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }], links: [], commands: [] } as never);
+  await settle();
+  const once = sent.length;
+  assert.ok(once >= 1);
+  ch.forgetSent(); // a restart
+  store.patchEvent(task.id, done.id, { todos: [{ text: 'Pay', done: true }] });
+  store.patchEvent(task.id, ask.id, { qa: [{ q: 'Why?', a: 'Because.' }] });
+  await settle();
+  assert.equal(sent.length, once);
+  store.patchEvent(task.id, ask.id, { answered: 'A' });
+  store.patchEvent(task.id, done.id, { chosen: 0 });
+});
+
 test('outgoingMd: a card goes out in the language it is given', () => {
   const ev = askEv({ id: 'm', question: 'Welche?', options: [{ label: 'A' }, { label: 'B' }], multi: true });
   assert.match(ch.outgoingMd(ev, false, 'de')!.text, /Antworte mit einer oder mehreren Zahlen/);

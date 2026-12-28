@@ -742,7 +742,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           more = await orchestrate(taskId, 'done');
         } finally {
           // "Not done yet" closes the card before it leaves deciding, so it never shows as open in between.
-          if (more) closeOpenDone(taskId, 'Not done yet.');
+          if (more) closeOpenDone(taskId, 'Not done yet.', { turnedBack: true });
           patchEvent(taskId, ev.id, { deciding: false });
         }
         if (more) return text(`Not done yet. The orchestrator says:\n${more}\nContinue the work.`);

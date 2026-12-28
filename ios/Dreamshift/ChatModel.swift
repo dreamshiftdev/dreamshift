@@ -1031,16 +1031,8 @@ final class ChatModel {
         let dockAsks = heldMsg != nil ? [] : openAsks.filter { $0.proposal == nil && $0.closed == nil && $0.deciding != true }
         out.focusedAsk = dockAsks.last
         out.dockProposal = heldMsg ?? openAsks.last { $0.proposal != nil && $0.closed == nil && $0.deciding != true }
-        // The open done card: the newest done card that no person message came after (other than a question only,
-        // mode "wait", an Explain, a question the agent only answered: `asks`, or a voice message in which nothing
-        // was said: `DockRules.movesOn`) and whose next step was not chosen (web/dock.ts `openDoneOf`).
-        if let i = events.lastIndex(where: { $0.kind == "done" }) {
-            let d = events[i]
-            if d.chosen == nil, d.closed == nil, d.deciding != true, !replied.contains(d.id) {
-                let after = events[(i + 1)...].contains { DockRules.movesOn($0) }
-                if !after { out.dockDone = d }
-            }
-        }
+        // The open done card (`DockRules.openDone`, the rule of web/dock.ts `openDoneOf`), unless a reply to it is on its way.
+        if let d = DockRules.openDone(events), !replied.contains(d.id) { out.dockDone = d }
         if dockAsks.isEmpty, heldMsg == nil {
             out.dockStack = Stacks.openStack(events)
             if out.dockStack == nil, out.dockProposal == nil, out.dockDone == nil {

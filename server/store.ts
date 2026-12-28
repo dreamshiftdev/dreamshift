@@ -414,7 +414,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** A decision stack (stack.ts, docs/cards.md "Decision stack"): many prepared decisions the person goes through one after the other. */
   | ({ kind: 'stack' } & Stack)
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the card and their answers (cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person (they never saw it): the card says "Answered by Dreamshift" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; /** Dreamshift checks by itself whether the step worked and then answers the card (cardwatch.ts) */ watch?: CardWatch; proposal?: Proposal; /** A proposal's option the person picked (its index): the folded card shows its label (web/dock.ts foldLine) */ chosen?: number; /** A tickbox under the options (a blocked-site card's Report to Dreamshift, siteblock.ts): the person's own click sets it (`card-tick`) */ tick?: { label: string; on: boolean; hint?: string }; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Dreamshift answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Dreamshift itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
-  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; /** questions on the next steps and their answers (cardqa.ts) */ qa?: CardQuestion[]; nextSteps?: NextStep[]; /** The next steps are alternatives (report_done `one_of`): no tick boxes, one is started. */ oneOf?: true; todos?: Todo[]; chosen?: number; /** Remind steps (indices) already set from this card: they are not offered again and a second click makes no second reminder. */ reminded?: number[]; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string; /** The person sent the Bot back to Bots without picking a step: the card is no longer open (why) */ closed?: string; /** report_done: the orchestrator still decides whether the work is done; not shown as open yet */ deciding?: boolean }
+  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; /** questions on the next steps and their answers (cardqa.ts) */ qa?: CardQuestion[]; nextSteps?: NextStep[]; /** The next steps are alternatives (report_done `one_of`): no tick boxes, one is started. */ oneOf?: true; todos?: Todo[]; chosen?: number; /** Remind steps (indices) already set from this card: they are not offered again and a second click makes no second reminder. */ reminded?: number[]; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string; /** The person sent the Bot back to Bots without picking a step: the card is no longer open (why) */ closed?: string; /** report_done: the orchestrator still decides whether the work is done; not shown as open yet */ deciding?: boolean; /** The orchestrator said the work is not done (closed "Not done yet."): its to-dos never become issues */ turnedBack?: true }
   | ({ kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string } & StepNoteFields)
   /** `askId`/`index`: the question card and the command on it that this run belongs to. */
   | ({ kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string } & StepNoteFields)
@@ -1450,10 +1450,10 @@ export function eventsSince(taskId: string, since: string): { events: ChatEvent[
 
 /** Back to Bots leaves the Bot idle, not archived, so its open done card must close itself: the newest done card that no
  *  step was picked on gets `closed`. Returns whether a card was open (a second click then has nothing to do). */
-export function closeOpenDone(taskId: string, why: string): boolean {
+export function closeOpenDone(taskId: string, why: string, extra: { turnedBack?: true } = {}): boolean {
   const done = [...getEvents(taskId)].reverse().find((e) => e.kind === 'done' && !e.hidden);
   if (!done || done.kind !== 'done' || done.closed || done.chosen !== undefined || done.chosenMany?.length) return false;
-  patchEvent(taskId, done.id, { closed: why });
+  patchEvent(taskId, done.id, { closed: why, ...extra });
   return true;
 }
 
@@ -1503,7 +1503,7 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   syncPrs(taskId, JSON.stringify(fields));
   if (AGENT_KINDS.has(ev.kind)) syncLinks(taskId, JSON.stringify(fields));
   // `patch`: an update of an event already sent (a card answered or closed), not a new one (channels.ts sends only new ones).
-  emit({ type: 'event', taskId, event: ev, patch: true, rev: eventsVersion(taskId) });
+  emit({ type: 'event', taskId, event: ev, patch: true, fields, rev: eventsVersion(taskId) });
   if (ev.kind === 'ask' || ev.kind === 'stack') syncAsking(taskId);
   if (ev.kind === 'done' || 'hidden' in fields) syncTodos(taskId);
   if ((ev.kind === 'tool' && isPlanTool(ev.name)) || 'hidden' in fields) {
@@ -1674,7 +1674,8 @@ function lastLineAt(text: string): number {
 
 function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>, newest: { at: number }) {
   if (!line) return;
-  if (!line.includes('"ask"') && !line.includes('"stack"') && !line.includes('"voice"') && !line.includes('"patch"')) return;
+  // Cards, voice messages, their updates, and a done card the orchestrator still decided on (it opens after a restart).
+  if (!line.includes('"ask"') && !line.includes('"stack"') && !line.includes('"voice"') && !line.includes('"patch"') && !line.includes('"deciding":true')) return;
   let rec: Record<string, unknown>;
   try {
     rec = JSON.parse(line) as Record<string, unknown>;
@@ -1686,7 +1687,7 @@ function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>, newest: {
     const ev = seen.get(rec.patch);
     if (ev && rec.fields && typeof rec.fields === 'object') Object.assign(ev, rec.fields);
     if (ev && Array.isArray(rec.unset)) for (const k of rec.unset) delete (ev as unknown as Record<string, unknown>)[String(k)];
-  } else if ((rec.kind === 'ask' || rec.kind === 'stack' || (rec.kind === 'user' && rec.voice)) && typeof rec.id === 'string' && !seen.has(rec.id)) {
+  } else if ((rec.kind === 'ask' || rec.kind === 'stack' || (rec.kind === 'user' && rec.voice) || (rec.kind === 'done' && rec.deciding === true)) && typeof rec.id === 'string' && !seen.has(rec.id)) {
     seen.set(rec.id, rec as unknown as ChatEvent);
   }
 }

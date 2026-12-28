@@ -1475,7 +1475,18 @@ struct FoldedOpenCard: View {
 /// gives it to nobody). The phone's events leave out rewound ones.
 enum DockRules {
     static func movesOn(_ e: ChatEvent) -> Bool {
-        e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
+        e.kind == "user" && (e.by == "person" || e.by == "coordinator" || e.handover == true) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
+    }
+
+    /// The open done card: the newest done card that no person message moved on after (`movesOn`), with no next step
+    /// chosen, not closed and not still deciding. The rule of `openDoneAt` in shared/items/chatitem.ts; all three apps run
+    /// web/opendone.cases.json. The events come without hidden ones (server/mobile.ts drops them).
+    static func openDone(_ events: [ChatEvent]) -> ChatEvent? {
+        for e in events.reversed() {
+            if movesOn(e) { return nil }
+            if e.kind == "done" { return e.chosen == nil && (e.chosenMany ?? []).isEmpty && e.closed == nil && e.deciding != true ? e : nil }
+        }
+        return nil
     }
 
     /// A person's message below an open card closes it (web/dock.ts `closesCard`): any message, also a question the

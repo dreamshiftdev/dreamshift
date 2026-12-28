@@ -922,6 +922,8 @@ export async function sendText(person: string | null, text: unknown, files: unkn
 let typing: NodeJS.Timeout | null = null;
 /** Events already sent (by id). */
 const sentEvents = new Set<string>();
+/** Tests: what a restart forgets (the list of sent events is in memory only). */
+export const forgetSent = () => sentEvents.clear();
 let started = false;
 
 /** Sends the chat tasks' messages to the messengers (once, at startup). */
@@ -929,12 +931,13 @@ export function startChannels() {
   if (started) return;
   started = true;
   onChange((msg) => {
-    const m = msg as { type?: string; taskId?: string; event?: ChatEvent; patch?: boolean };
+    const m = msg as { type?: string; taskId?: string; event?: ChatEvent; patch?: boolean; fields?: Record<string, unknown> };
     if (m.type !== 'event' || !m.taskId || !m.event) return;
     // Only new events go out, and a card when it opens: ask_user and report_done make it "deciding" (the orchestrator
-    // may answer it or say the work is not done) and open it with an update. Other updates (a card answered or closed)
-    // never go out again, also after a restart, when the list of sent events is empty.
-    if (m.patch && !(m.event.kind === 'ask' ? openAsk([m.event])?.id === m.event.id : m.event.kind === 'done' && !m.event.deciding && !m.event.closed && m.event.chosen === undefined)) return;
+    // may answer it or say the work is not done) and open it with the update that ends `deciding`. Every other update
+    // (a card answered, closed, a to-do ticked, a question on it) never sends it again, also after a restart, when the
+    // list of sent events is empty.
+    if (m.patch && !(m.fields?.deciding === false && (m.event.kind === 'ask' ? openAsk([m.event])?.id === m.event.id : m.event.kind === 'done' && !m.event.closed && m.event.chosen === undefined))) return;
     const task = getTask(m.taskId);
     if (!isChatTask(task)) return;
     // An event goes out once (a second emit of the same event, e.g. from a resumed turn).
