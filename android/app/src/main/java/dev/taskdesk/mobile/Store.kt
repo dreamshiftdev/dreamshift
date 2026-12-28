@@ -2628,6 +2628,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         // has: one it does not have may well be on.
         if (!on && known != null && !Priority.isOn(was, System.currentTimeMillis().toDouble())) { toast.value = Toast(Priority.toast(false, null)); return }
         action(id, "priority", priorityBody(on, minutes)) {
+            // A chat the list does not have: its priority before is not known here, so no Undo rather than a wrong one.
+            if (known == null) { toast.value = Toast(Priority.toast(on, minutes)); return@action }
             toast.value = undoToast(Priority.toast(on, minutes)) { api ->
                 val b = Priority.back(was, System.currentTimeMillis().toDouble())
                 api.action(id, "priority", priorityBody(b.on, b.minutes))
@@ -2641,13 +2643,15 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  and the web's Z), never the plain error. */
     private fun undoToast(what: String, back: suspend (Api) -> Unit) = Toast(what, undo = {
         viewModelScope.launch {
-            val p = pairing.value ?: return@launch
+            val cant = { why: String -> toast.value = Toast(tr("Can't undo: {what}. {why}", "what" to what, "why" to why)) }
+            val p = pairing.value ?: return@launch cant(tr("Not connected."))
             runCatching { back(Api(p)) }
                 .onSuccess { refreshNow() }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException && !kotlinx.coroutines.currentCoroutineContext().isActive) throw it
                     refresh()
-                    toast.value = Toast(tr("Can't undo: {what}. {why}", "what" to what, "why" to (it.message ?: tr("Did not work"))))
+                    // A call stopped on the way (a timeout) says so, not the coroutine's own message (the iPhone's undoable).
+                    cant(if (it is kotlinx.coroutines.CancellationException) tr("Cancelled.") else it.message ?: tr("Did not work"))
                 }
         }
     })

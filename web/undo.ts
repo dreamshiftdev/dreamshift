@@ -159,7 +159,7 @@ async function runStep(h: History, step: UndoStep | undefined): Promise<UndoOutc
 
 /** A setting picked with the value it has already (each field the change sends is the same now): no call, no step.
  *  Missing values count as null, so a cap that is off equals one that was never set. */
-export function sameValue(now: Record<string, unknown> | null | undefined, next: Record<string, unknown>): boolean {
+export function samePick(now: Record<string, unknown> | null | undefined, next: Record<string, unknown>): boolean {
   return !!now && Object.entries(next).every(([k, v]) => (now[k] ?? null) === (v ?? null));
 }
 

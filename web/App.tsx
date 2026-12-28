@@ -179,7 +179,7 @@ import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfileP
 import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream, replaceStreams } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
-import { history as undoHistory, isMuted, quote, record, recordCant, undoable, undoLast, undoNewChat, UNDONE_EVENT, type Undone, sameValue } from "./undo.ts";
+import { history as undoHistory, isMuted, quote, record, recordCant, samePick, undoable, undoLast, undoNewChat, UNDONE_EVENT, type Undone } from "./undo.ts";
 import { startChatWithUndo } from "./undoapi.ts";
 import { drawerShown, readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, canStop, KeptUnsent, patches, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -2388,7 +2388,7 @@ export function App() {
       // The field this sends, and its value now (Z puts it back).
       const back = care && (body.nightly !== undefined ? { nightly: care.nightly.on } : body.repair !== undefined ? { repair: care.settings.repair } : { reports: care.settings.reports });
       // The value it already has: nothing to send, no step.
-      if (sameValue(back, body)) return;
+      if (samePick(back, body)) return;
       const on = body.nightly ?? body.repair;
       const what =
         on === undefined

@@ -73,4 +73,27 @@ class StoreUndoTest {
         waitFor("the toast says why") { store.toast.value?.text?.startsWith("Can't undo") == true }
         assertTrue(store.toast.value!!.text, store.toast.value!!.text.startsWith("Can't undo: Opened a side chat. "))
     }
+
+    @Test fun anUndoWithNoServerSaysNotConnected() {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val store = store("/none", asked)
+        store.refresh()
+        waitFor("the list") { store.tasks.value.any { it.id == "t1" } }
+        store.setPin(store.tasks.value.first { it.id == "t1" }, true)
+        waitFor("the toast") { store.toast.value?.undo != null }
+        store.pairing.value = null
+        store.toast.value!!.undo!!()
+        waitFor("the toast says why") { store.toast.value?.text?.startsWith("Can't undo") == true }
+        assertEquals("Can't undo: Pinned. Not connected.", store.toast.value!!.text)
+    }
+
+    @Test fun priorityOfAChatTheListDoesNotHaveOffersNoUndo() {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val store = store("/none", asked)
+        // Not in the list: whether it had a priority before is not known here, so an Undo would put back a guess.
+        store.setPriority("x9", false)
+        waitFor("the call") { "/api/tasks/x9/priority" in asked }
+        waitFor("the toast") { store.toast.value != null }
+        assertEquals(null, store.toast.value!!.undo)
+    }
 }

@@ -347,8 +347,8 @@ final class Store: ObservableObject {
         show(what, undo: { [weak self] in
             Task {
                 do { try await back() } catch is CancellationError {
-                    // Nothing to undo against (no server, or the chat went): say so, never nothing.
-                    self?.show(tr("Can't undo: {what}. {why}", ["what": what, "why": tr("The chat is gone already.")]), undo: nil, reopen: nil, icon: "exclamationmark.circle")
+                    // The call was stopped on the way (the steps say why themselves with UndoFailed): say so, never nothing.
+                    self?.show(tr("Can't undo: {what}. {why}", ["what": what, "why": tr("Cancelled.")]), undo: nil, reopen: nil, icon: "exclamationmark.circle")
                 } catch {
                     self?.show(tr("Can't undo: {what}. {why}", ["what": what, "why": error.localizedDescription]), undo: nil, reopen: nil, icon: "exclamationmark.circle")
                 }
@@ -372,6 +372,8 @@ final class Store: ObservableObject {
         // has: one it does not have may well be on.
         if minutes == nil && known != nil && was == nil { return show(tr("Priority off"), undo: nil, reopen: nil, icon: icon) }
         guard await run(id, "priority", body: Self.priorityBody(minutes)) else { return }
+        // A chat the list does not have: its priority before is not known here, so no Undo rather than a wrong one.
+        guard known != nil else { return show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: icon) }
         undoable(minutes == nil ? tr("Priority off") : tr("Priority on"), icon: icon) { [weak self] in
             let b = TaskItem.priorityBack(was, now: Date().timeIntervalSince1970 * 1000)
             try await self?.perform(id, "priority", body: Self.priorityBody(b.on ? b.minutes : nil))
@@ -1359,7 +1361,7 @@ final class Store: ObservableObject {
         guard await run(t.id, "pin", body: ["on": on], patch: pinPatch(t, on)) else { return }
         let id = t.id
         undoable(on ? tr("Pinned") : tr("Unpinned"), icon: on ? "pin.fill" : "pin.slash") { [weak self] in
-            guard let self, let now = self.tasks.first(where: { $0.id == id }) else { throw CancellationError() }
+            guard let self, let now = self.tasks.first(where: { $0.id == id }) else { throw UndoFailed(tr("The chat is gone already.")) }
             try await self.perform(id, "pin", body: ["on": !on], patch: self.pinPatch(now, !on))
         }
     }
@@ -1583,6 +1585,8 @@ final class Store: ObservableObject {
     /// false: the call did not go through (the caller puts back what it took, e.g. the reply box's text).
     @discardableResult
     func run(_ id: String, _ action: String, body: [String: Any] = [:], patch: TaskPatch? = nil) async -> Bool {
+        // No server yet: nothing to show (the app asks to pair); an Undo through `perform` says "Not connected."
+        guard api != nil else { return false }
         do {
             try await perform(id, action, body: body, patch: patch)
             return true
@@ -1600,7 +1604,7 @@ final class Store: ObservableObject {
     }
     /// `run` that throws instead of showing the error: an Undo says "Can't undo: …" with it (`undoable`).
     func perform(_ id: String, _ action: String, body: [String: Any] = [:], patch: TaskPatch? = nil) async throws {
-        guard let api else { throw CancellationError() }
+        guard let api else { throw UndoFailed(tr("Not connected.")) }
         try await mutate(id, patch ?? TaskPatch.of(action, task: task(id), body: body)) {
             try await api.action(id, action, body: body)
         }
