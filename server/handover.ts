@@ -230,6 +230,58 @@ function moveSides(mainId: string, from: string, to: string, ctx: Ctx | null) {
   }
 }
 
+/** What a chat holds for its owner alone: ownerLeaves clears it. */
+const OWNER_ONLY = {
+  macWait: null,
+  // Sessions live in the old owner's home: the next turn and every scheduled run start new ones.
+  sessionId: null,
+  lastUuid: null,
+  resumeAt: null,
+  freshRun: null,
+  freshCards: null,
+  runOn: null,
+  accountPin: null,
+  // A relay snapshot holds the old sessions' connector token (runner.ts restoreMcpToken): never restored after a move.
+  relay: null,
+  remindThen: null,
+  undo: undefined,
+  wakeups: null,
+  limitResetsAt: null,
+  limitFrom: null,
+  limitLogin: null,
+  limitSignedOut: null,
+  limitNoModel: null,
+  googleVerificationAt: null,
+} as const satisfies Partial<Task>;
+
+/** The chat still holds something for its owner alone (a field of OWNER_ONLY, a wait at a usage limit). */
+export const holdsForOwner = (t: Task): boolean => (Object.keys(OWNER_ONLY) as (keyof typeof OWNER_ONLY)[]).some((k) => t[k] != null) || t.pending === 'limit';
+
+/**
+ * A chat leaves its owner (a handover here, the owner removed from the server in removeperson.ts): what it held for them
+ * alone ends, in one place for both ways. Their sessions and what would start a turn by itself (the wait for their Mac,
+ * a resume, a scheduled run's fresh session, a reminder's follow-up, the wake-ups and the wait at a usage limit or
+ * sign-in, also the way back to the provider it left) never go on unseen; a chat whose wait ends shows as stopped. The reminder itself stays: it only
+ * brings the chat back to Needs you. What they approved for it (logins, cards, protected connectors, SMS codes, the
+ * Mac guard) ends and their open requests close, its connector token is made new, and its terminals and dev servers
+ * stop. `patch`: the caller's own changes, in the same write. The session units that still run as the old owner the
+ * caller stops: moveTask for its one chat, and for a removed person remove-person.sh ends all that runs as their user.
+ */
+export function ownerLeaves(task: Task, patch: Partial<Task> = {}): void {
+  // A wait it ends (at a usage limit or sign-in, for the old owner's Mac, for a crash retry: Working without a run) and
+  // a turn the service lost (busy without a run, after a restart) leave the chat stopped, never stuck or resumed: an
+  // open question keeps its card.
+  const live = isRunning(task.id);
+  const ended = !live && (task.pending === 'limit' || task.status === 'working' || (!!task.busy && task.pending !== 'ask'));
+  updateTask(task.id, { ...OWNER_ONLY, ...(ended ? { status: 'input' as const, pending: 'stopped' as const } : {}), ...(!live && task.busy ? { busy: false } : {}), ...patch });
+  endTaskApprovals(task.id);
+  // The task's connector token (/mcp, /vaultmcp; authz.ts mcpTokenFor) was in the old owner's sessions: a new one is
+  // made for the next turn, so a process of the old owner that kept it can no longer act as the task.
+  dropMcpToken(task.id);
+  killTaskTerminals(task.id);
+  void stopTaskDevServers(task.id).catch((e) => console.error(String(e)));
+}
+
 /** Moves one task to another person: their folder, their user's new sessions; what the old owner approved ends. */
 function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string {
   const oldCwd = task.cwd;
@@ -238,6 +290,8 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   // start a turn, so it comes to the new owner's Needs you (below). The step the old owner's message started does not go
   // on as the new owner unseen.
   const waited = !!task.macWait && task.status !== 'archived';
+  // Any other wait the move ends (a usage limit, a crash retry): the new owner sees why it stopped (ownerLeaves).
+  const stalled = !waited && (task.pending === 'limit' || (task.status === 'working' && !isRunning(task.id)));
   // Its scheduled jobs pause: a job or gate set up before (or while the offer waited) never runs as the new owner unseen.
   // The new owner resumes them after a look.
   const at = Date.now();
@@ -253,28 +307,13 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   // owner approves optimization themselves.
   const goals = metrics(task.bot);
   const clearGoals = goals.some((g) => g.remaining > 0 || g.paused);
-  updateTask(task.id, {
+  ownerLeaves(task, {
     owner: to,
     cwd,
     place,
-    macWait: null,
     ownerOffer: null,
     ownerFrom: { person: from, cwd: oldCwd },
     pastOwners: [...(task.pastOwners ?? []), { person: from, until: at }].slice(-20),
-    // Sessions live in the old owner's home: the next turn and every scheduled run start new ones.
-    sessionId: null,
-    lastUuid: null,
-    resumeAt: null,
-    freshRun: null,
-    freshCards: null,
-    runOn: null,
-    accountPin: null,
-    // A relay snapshot holds the old sessions' connector token (runner.ts restoreMcpToken): never restored after a move.
-    relay: null,
-    // A reminder's follow-up was written by or for the old owner: it would start a turn as the new owner unseen. The
-    // reminder itself stays (the task only comes back to Needs input).
-    remindThen: null,
-    undo: undefined,
     ...(clearGoals ? { bot: { ...task.bot!, ...metricFields(goals.map((g) => ({ ...g, remaining: 0, paused: false }))) } } : {}),
     ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
     ...(archived ? { status: 'input' as const, pending: 'reply' as const, remindAt: null } : {}),
@@ -286,16 +325,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   syncOfferCard(task.id);
   // Open cards of a scheduled run point at its session: an answer goes to the task's new session instead.
   for (const e of getEvents(task.id)) if (e.kind === 'ask' && e.freshSession) patchEvent(task.id, e.id, { freshSession: undefined });
-  // What the old owner approved for it (logins, cards, protected connectors, SMS codes, the Mac guard) ends now, and
-  // their open requests close.
-  endTaskApprovals(task.id);
-  // The task's connector token (/mcp, /vaultmcp; authz.ts mcpTokenFor) was in the old owner's sessions: a new one is
-  // made for the new owner's next turn, so a process of the old owner that kept it can no longer act as the task.
-  dropMcpToken(task.id);
-  // And what still runs for the task as the old owner ends: a session's unit Claude Code left alive, its rewind unit,
-  // the task's terminals and dev servers.
-  killTaskTerminals(task.id);
-  void stopTaskDevServers(task.id).catch((e) => console.error(String(e)));
+  // A session's unit Claude Code left alive and its rewind unit still run as the old owner.
   const unit = unitForTask(task.id);
   for (const u of [unit, `${unit}-ctl`]) void stopRunAs(u).catch(() => {});
   const paused = jobs?.some((j) => !j.paused) ? '; its scheduled jobs are paused until they review them' : '';
@@ -304,6 +334,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${agent}${paused}${reminder}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);
+  if (stalled) addEvent(task.id, { kind: 'status', text: `This chat waited to go on for ${getPerson(from)?.name ?? from} (a usage limit or a retry), so it stopped there. Check where it stopped and continue.` });
   if (waited) {
     addEvent(task.id, { kind: 'status', text: `This task waited for ${getPerson(from)?.name ?? from}’s computer to connect again, so its last step there stopped. Check where it stopped and continue. Files that were not committed and pushed there are not here.` });
     const now = getTask(task.id);
