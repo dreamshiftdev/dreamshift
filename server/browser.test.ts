@@ -527,6 +527,11 @@ test('live view: a still page shows at once, also for a second viewer; clicks an
   // Scroll steps in a burst (a zoomed-in pan): waiting steps add up into one, none is lost.
   // One step first: the viewer's pixels are scaled to the page's, so the burst is measured in steps.
   const settled = async () => { let last = -1; for (let i = 0; i < 40; i++) { const y = await evalNum('scrollY'); if (y === last) return y; last = y; await new Promise((r) => setTimeout(r, 250)); } return last; };
+  // The touch drag can keep coasting to the bottom on some platforms. Let it settle, then start the wheel checks
+  // from the top so there is room to scroll.
+  await settled();
+  await evalNum('(window.scrollTo(0, 0), 0)');
+  assert.ok(await until(async () => (await evalNum('scrollY')) === 0), `scroll is back at the top before the wheel checks: ${await evalNum('scrollY')}`);
   const top0 = await settled();
   v2.send({ t: 'wheel', x: 200, y: 300, dx: 0, dy: 50 });
   assert.ok(await until(async () => (await evalNum('scrollY')) > top0), 'one wheel step scrolls');
