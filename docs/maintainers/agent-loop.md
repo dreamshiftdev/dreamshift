@@ -156,7 +156,8 @@ a cut file says so and names the file to read for the rest.
   tenth of the window (also after a summary that came back empty or cut at its output limit, which never
   replaces the conversation): the older part (up to the current turn's person message)
   is summarized by one call without tools and without an output limit of its own (a reasoning model's thinking would use it
-  up); the session becomes the summary note + the current turn. When the current
+  up; longer than half the window, the call gets its first message, which is the goal or the earlier summary, and the
+  newest part); the session becomes the summary note + the current turn. When the current
   turn alone is the bulk, all is summarized and the agent is told to go on. A `compact` chat row with both sizes and the
   summary; a manual `/compact` is only that.
 

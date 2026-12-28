@@ -851,16 +851,18 @@ function startSize(s: Session, fixed: number): number {
   return Math.max(all, s.counted.tokens + estimate(s.messages.slice(s.counted.messages)));
 }
 
-/** Messages as text for the summary, the oldest cut first when it does not fit. */
+/** Messages as text for the summary. Too long, it keeps the first message (the goal, or the summary of an earlier
+ *  compaction) and the newest part. */
 function asText(messages: Msg[], max: number): string {
   const parts = messages.map((m) => {
     if (m.role === 'tool') return `[tool result] ${cut(m.content, 2000)}`;
     if (m.role === 'assistant') return `[agent] ${m.content ?? ''}${m.tool_calls?.length ? ` ${m.tool_calls.map((c) => `[calls ${c.function.name} ${cut(c.function.arguments, 600)}]`).join(' ')}` : ''}`;
     return `[${m.role === 'user' ? 'person' : m.role}] ${m.content}`;
   });
-  let text = parts.join('\n\n');
-  if (text.length > max) text = `[… earlier part cut …]\n${clipEnd(text, max)}`;
-  return text;
+  const text = parts.join('\n\n');
+  if (text.length <= max) return text;
+  const first = cut(parts[0], Math.floor(max / 3));
+  return `${first}\n\n[… earlier part cut …]\n${clipEnd(text, max - first.length)}`;
 }
 
 /**
