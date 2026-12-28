@@ -13,17 +13,6 @@ import { serverText, uiLocale, t, useT, useTN } from "./i18n.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { QrCode } from "./QrCode.tsx";
 
-/** A phone number as WhatsApp keys it (the server's normalizeNumber): digits with the country code, else null. */
-export function waNumber(raw: string): string | null {
-  let d = raw.trim();
-  if (/^(\+|00)/.test(d)) d = d.replace(/\(\s*0\s*\)/, "");
-  d = d.replace(/[^\d+]/g, "");
-  if (d.startsWith("+")) d = d.slice(1);
-  else if (d.startsWith("00")) d = d.slice(2);
-  d = d.replace(/\D/g, "");
-  return /^[1-9]\d{6,14}$/.test(d) ? d : null;
-}
-
 /** The words for a state: linked and up, linked but down, or not linked. */
 export function waStateText(s: { linked?: boolean; state: WhatsAppStatus["state"]; number?: string | null }): { text: string; tone: "ok" | "bad" | "" } {
   if (s.state === "connected") return { text: t("Linked"), tone: "ok" };
@@ -101,17 +90,10 @@ export function WhatsAppPage({ onChanged, flash, inboxOn }: { onChanged: () => v
       })
       .finally(() => setBusy(false));
   };
-  const link = () => {
-    // The person's own WhatsApp (the number they write from) can never be the linked one; the server refuses it too.
-    const n = byCode ? waNumber(phone) : null;
-    if (n && st?.allow.includes(n)) return void setError(tr("That is your own WhatsApp number. Link the second WhatsApp with its own number instead."));
-    void run(api.whatsappLink(byCode ? phone : undefined));
-  };
-  const saveMine = () => {
-    const n = waNumber(mine);
-    if (!n) return void setError(tr("Write your number with its country code, e.g. +1 555 0100."));
-    void saveAllow([n]).then((ok) => ok && setMine(""));
-  };
+  // Numbers go as typed: the server keeps them in the one form (server/phonenumber.ts), refuses a wrong one or the own
+  // number as the linked one, and the page shows what it answers.
+  const link = () => void run(api.whatsappLink(byCode ? phone : undefined));
+  const saveMine = () => void saveAllow([mine]).then((ok) => ok && setMine(""));
   const unlink = async () => {
     if (!(await ask({ title: tr("Unlink WhatsApp?"), body: tr("Dreamshift logs out as a linked device of that number. Link it again any time."), action: tr("Unlink") }))) return;
     void run(api.whatsappUnlink(), tr("WhatsApp unlinked."));

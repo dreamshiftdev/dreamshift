@@ -17,16 +17,6 @@ const ch = await import('./channels.ts');
 type Ev = Parameters<typeof wa.outgoing>[0];
 const ev = (e: Record<string, unknown>): Ev => ({ id: String(e.id ?? Math.random()), at: 1, ...e }) as Ev;
 
-test('numbers: country code kept, formats normalized, junk refused', () => {
-  assert.equal(wa.normalizeNumber('+1 555 0123'), '15550123');
-  assert.equal(wa.normalizeNumber('001 555 0123'), '15550123');
-  assert.equal(wa.normalizeNumber('15550123'), '15550123');
-  assert.equal(wa.normalizeNumber('+49 (0) 170 1234567'), '491701234567'); // private-scan: allow made-up number
-  assert.equal(wa.normalizeNumber('0049 (0)170 1234567'), '491701234567');
-  assert.equal(wa.normalizeNumber('12'), null);
-  assert.equal(wa.normalizeNumber('abc'), null);
-});
-
 test('sender: phone jid, LID with its phone twin, LID mapped, groups and own messages not direct', async () => {
   assert.equal(await wa.senderNumber({ remoteJid: '15550123@s.whatsapp.net' }), '15550123');
   assert.equal(await wa.senderNumber({ remoteJid: '1234567@lid', remoteJidAlt: '15550123@s.whatsapp.net' }), '15550123');

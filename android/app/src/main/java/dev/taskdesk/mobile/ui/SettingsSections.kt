@@ -503,14 +503,6 @@ private fun waStateText(state: String, linked: Boolean, number: String?): Pair<S
     else -> tr("Not linked") to false
 }
 
-/** A phone number as WhatsApp keys it (web waNumber, the server's normalizeNumber): digits with the country code, else null. */
-internal fun waNumber(raw: String): String? {
-    var d = raw.filter { it in '0'..'9' || it == '+' }
-    d = if (d.startsWith("+")) d.drop(1) else if (d.startsWith("00")) d.drop(2) else d
-    d = d.filter { it in '0'..'9' }
-    return d.takeIf { Regex("^[1-9][0-9]{6,14}$").matches(it) }
-}
-
 /** What Messenger apps shows: whether the personal assistant is on, and the messengers the server offers while it is. */
 internal data class ChatApps(val assistant: Boolean, val apps: List<ChatApp>)
 
@@ -806,17 +798,10 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
         }
     }
     fun saveAllow(list: List<String>, after: () -> Unit = {}) = run("/api/whatsapp/allow", mapOf("numbers" to list), tr("Saved who may write to the assistant."), after)
-    fun saveMine() {
-        val n = waNumber(mine)
-        if (n == null) { note = Note(false, tr("Write your number with its country code, e.g. +1 555 0100.")); return }
-        saveAllow(listOf(n)) { mine = "" }
-    }
-    // The person's own WhatsApp (the number they write from) can never be the linked one; the server refuses it too.
-    fun link(allow: List<String>) {
-        val n = if (byCode) waNumber(phone) else null
-        if (n != null && n in allow) { note = Note(false, tr("That is your own WhatsApp number. Link the second WhatsApp with its own number instead.")); return }
-        run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null))
-    }
+    // Numbers go as typed: the server keeps them in the one form (server/phonenumber.ts), refuses a wrong one or the own
+    // number as the linked one, and the page shows what it answers.
+    fun saveMine() = saveAllow(listOf(mine)) { mine = "" }
+    fun link() = run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null))
     ColumnPage(SettingsTree.Chats.WHATSAPP, onBack) {
         val s = st ?: run { NoteRow(note); if (note == null) SkeletonRows(3); return@ColumnPage }
         val linked = s.state == "connected" || s.number != null
@@ -871,7 +856,7 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
                         PickRow(tr("How"), if (byCode) "code" else "qr", listOf("qr" to tr("QR code"), "code" to tr("Code by phone number"))) { byCode = it == "code" }
                         if (byCode) Field(phone, { phone = it }, tr("The second number"), "+1 555 0100", keyboard = KeyboardType.Phone)
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            Button(onClick = { link(s.allow) }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
+                            Button(onClick = { link() }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
                                 Text(if (busy) tr("Starting…") else if (byCode) tr("Get the code") else tr("Show the QR code"))
                             }
                         }

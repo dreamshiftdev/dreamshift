@@ -613,6 +613,8 @@ export const ES_SERVER: Record<string, string> = {
   "🔑 {name}: {reason} (and {n} more). Sign in again in Settings › Connectors: {url}": "🔑 {name}: {reason} (y {n} más). Vuelve a iniciar sesión en Ajustes › Conectores: {url}",
   "That is your own WhatsApp number. Dreamshift needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.": "Ese es tu propio número de WhatsApp. Dreamshift necesita una cuenta de WhatsApp propia con un segundo número: tú le escribes desde tu propio WhatsApp. Instala WhatsApp Business como segunda app, regístrala con un segundo número y vincula esa cuenta en su lugar.",
   "That is the number Dreamshift is linked to. Add the number you write from, your own WhatsApp.": "Ese es el número al que está vinculado Dreamshift. Añade el número desde el que escribes, tu propio WhatsApp.",
+  "Write each number with its country code, e.g. +1 555 0100.": "Escribe cada número con el prefijo del país, p. ej. +1 555 0100.",
+  "Write the agent number with its country code, e.g. +1 555 0100.": "Escribe el número del agente con el prefijo del país, p. ej. +1 555 0100.",
   "Another person is being added. Wait until it is done.": "Se está añadiendo a otra persona. Espera a que termine.",
   "Another change to the people on this server is running. Wait until it is done.": "Ya hay otro cambio en curso sobre las personas de este servidor. Espera a que termine.",
   "This server cannot add people from the app yet: an admin runs scripts/install-server.sh once.": "Este servidor aún no puede añadir personas desde la app: un administrador debe ejecutar scripts/install-server.sh una vez.",

@@ -31,6 +31,7 @@ import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
 import { isInside } from './safefile.ts';
 import { writeFileAtomic, writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
+import { normalizeNumber } from './phonenumber.ts';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -74,17 +75,8 @@ const configFile = (person: string | null) => path.join(dirOf(person), 'config.j
 
 // ---------- pure helpers (tested in whatsapp.test.ts) ----------
 
-/** A phone number as WhatsApp keys it: digits with the country code ("+1 555 …" and "001555…" → "1555…"). */
-export function normalizeNumber(raw: unknown): string | null {
-  let d = String(raw ?? '').trim();
-  // "+49 (0) 170": the zero in brackets is dialled inside the country only.
-  if (/^(\+|00)/.test(d)) d = d.replace(/\(\s*0\s*\)/, '');
-  d = d.replace(/[^\d+]/g, '');
-  if (d.startsWith('+')) d = d.slice(1);
-  else if (d.startsWith('00')) d = d.slice(2);
-  d = d.replace(/\D/g, '');
-  return /^[1-9]\d{6,14}$/.test(d) ? d : null;
-}
+/** The one number rule (server/phonenumber.ts), here too for the callers and tests of this file. */
+export { normalizeNumber };
 
 /** The phone number of a personal jid ("1555…@s.whatsapp.net", also with a device ":3"), else null (a group, a LID). */
 export function numberOfJid(jid: string | null | undefined): string | null {

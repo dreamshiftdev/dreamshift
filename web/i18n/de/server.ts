@@ -670,6 +670,8 @@ export const DE_SERVER: Record<string, string> = {
   '🔑 {name}: {reason} (and {n} more). Sign in again in Settings › Connectors: {url}': '🔑 {name}: {reason} (und {n} weitere). Melde dich unter Einstellungen › Konnektoren erneut an: {url}',
   "That is your own WhatsApp number. Dreamshift needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.": "Das ist deine eigene WhatsApp-Nummer. Dreamshift braucht ein eigenes WhatsApp-Konto mit einer zweiten Nummer: Du schreibst ihm von deinem eigenen WhatsApp. Lade WhatsApp Business als zweite App, registriere es mit einer zweiten Nummer und verknüpfe stattdessen dieses Konto.",
   "That is the number Dreamshift is linked to. Add the number you write from, your own WhatsApp.": "Das ist die Nummer, mit der Dreamshift verknüpft ist. Füge die Nummer hinzu, von der du schreibst: dein eigenes WhatsApp.",
+  "Write each number with its country code, e.g. +1 555 0100.": "Schreib jede Nummer mit Ländervorwahl, z. B. +1 555 0100.",
+  "Write the agent number with its country code, e.g. +1 555 0100.": "Schreib die Nummer des Agenten mit Ländervorwahl, z. B. +1 555 0100.",
 
   // Settings › Team: adding, inviting, changing and removing people (server/routes/peopleadmin.ts, addperson.ts,
   // removeperson.ts, mesh.ts)
