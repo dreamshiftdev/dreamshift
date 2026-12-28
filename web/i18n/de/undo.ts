@@ -265,6 +265,8 @@ export const DE_UNDO: Record<string, string> = {
   "{name} on": "{name}: an",
   "{name} off": "{name}: aus",
   "Started the new chat {title}": "Neuer Chat {title} gestartet",
+  "Started the setup chat": "Einrichtungs-Chat gestartet",
+  "Started a chat to connect {name}": "Chat zum Verbinden von {name} gestartet",
   "Forked {title}": "{title} abgezweigt",
   "Open the next chat after a decision": "Nach einer Entscheidung den nächsten Chat öffnen",
   "Bug report offers": "Angebote für Fehlerberichte",

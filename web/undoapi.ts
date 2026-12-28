@@ -84,6 +84,13 @@ export const UNDO_TABLE: Record<string, Entry> = {
   replyBugCard: { what: () => t("Answered the bug report card"), why: () => t("The answer is already sent.") },
   bugSend: { what: () => t("Sent a bug report"), why: () => t("The report is already sent.") },
   bugGithub: { what: () => t("Took a bug report to GitHub"), why: () => t("A chat already started on it; stop it with X.") },
+  setupAgent: {
+    what: () => t("Started the setup chat"),
+    inverse: (api, _a, task) => {
+      const id = (task as { id?: string } | null)?.id;
+      return id ? () => undoNewChat(id, api) : null;
+    },
+  },
   fixSystem: {
     what: () => t("Started an agent to free up this computer"),
     inverse: (api, _a, task) => {

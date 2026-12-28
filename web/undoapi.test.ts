@@ -89,6 +89,15 @@ test("Z keeps the chat of the computer's fix once it has an answer", async () =>
   assert.deepEqual(calls, ["stop f1", "delete f1"]);
 });
 
+test("Z on the setup chat just started deletes it", async () => {
+  history.clear();
+  calls.length = 0;
+  const setupApi = withUndo({ ...raw, setupAgent: async () => ({ id: "s1" }), events: async () => [{ kind: "user" }] });
+  await setupApi.setupAgent();
+  assert.equal((await undoLast()).ok, true);
+  assert.deepEqual(calls, ["stop s1", "delete s1"]);
+});
+
 test("withUndo: every entry names a call that exists", async () => {
   const { api: real } = await import("./api.ts").catch(() => ({ api: null }));
   if (!real) return; // api.ts needs a browser-ish global in some runs

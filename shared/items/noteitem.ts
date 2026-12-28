@@ -36,10 +36,7 @@ type Def = [key: string, tone: NoteTone, icon: NoteIcon, displayKey?: string];
 export const FORKED_FROM = 'Forked from “{title}” before “{text}”.';
 /** The first line of a forked chat. The key is set here, not matched from the English text, so a fork of a chat with no
  *  title or of a message with no text (an image only) still has it (web/undo.ts chatWentOn finds the fork by it). */
-export function forkedFromNote(title: string, text: string): { kind: 'status'; text: string; labelKey: string; labelVars: Record<string, string> } {
-  const labelVars = { title, text };
-  return { kind: 'status', text: fillNoteEnglish(FORKED_FROM, labelVars), labelKey: FORKED_FROM, labelVars };
-}
+export const forkedFromNote = (title: string, text: string) => ({ kind: 'status' as const, ...noteByKey(FORKED_FROM, { title, text }) });
 
 /** Status lines (server/runner.ts, server/routes/tasks.ts, server/streams.ts, server/placement.ts, server/places.ts,
  *  server/macplace.ts). */
