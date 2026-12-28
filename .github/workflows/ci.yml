@@ -231,7 +231,8 @@ jobs:
       - name: Compat paths within their end date
         # The compat markers (scripts/compat-until.mjs): this step fails once a date has passed; `pnpm typecheck` only
         # warns, so a passed date shows here by name and never as a type error. On release/* "today" is the day the
-        # branch left master.
+        # branch left master: on a push the pushed branch, in a pull request the branch it goes into (GITHUB_BASE_REF),
+        # so a hotfix pull request into release/X.Y is measured like the branch (needs fetch-depth 0 above).
         run: node scripts/compat-until.mjs
       - name: Shell scripts
         # Every tracked *.sh, plus the shell scripts without the extension (a sh/bash shebang: deploy/taskdesk-as,

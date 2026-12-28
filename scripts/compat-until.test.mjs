@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { annotation, markers, parse, problems, todayFor } from './compat-until.mjs';
+import { annotation, branchFor, commitDayOf, markers, parse, problems, todayFor, utcDay } from './compat-until.mjs';
 
 const ok = { date: '2027-07-05', why: 'older apps' }; // a Monday
 
@@ -69,6 +69,48 @@ test('today: the UTC day, on a release branch the day it left master', () => {
   assert.equal(todayFor({ branch: 'master', commitDay: '2027-06-01', now }), '2027-07-20');
   assert.equal(todayFor({ branch: 'release/0.6', commitDay: '2027-06-01', now }), '2027-06-01');
   assert.equal(todayFor({ branch: 'release/0.6', commitDay: '', now }), '2027-07-20', 'no commit day: the real day');
+});
+
+test('the branch: a push its own, a pull request or queue run the branch it goes into, locally the checked-out one', () => {
+  const gh = (env) => branchFor({ GITHUB_ACTIONS: 'true', ...env }, () => assert.fail('no git branch in GitHub Actions'));
+  assert.deepEqual(gh({ GITHUB_EVENT_NAME: 'push', GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: 'master' }), { branch: 'master', ref: 'HEAD' });
+  assert.deepEqual(gh({ GITHUB_EVENT_NAME: 'push', GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: 'release/0.6' }), { branch: 'release/0.6', ref: 'HEAD' });
+  assert.deepEqual(gh({ GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF_NAME: '8484/merge', GITHUB_BASE_REF: 'master' }), { branch: 'master', ref: 'origin/master' });
+  assert.deepEqual(gh({ GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF_NAME: '8501/merge', GITHUB_BASE_REF: 'release/0.6' }), { branch: 'release/0.6', ref: 'origin/release/0.6' });
+  assert.deepEqual(gh({ GITHUB_EVENT_NAME: 'merge_group', GITHUB_REF_NAME: 'gh-readonly-queue/release/0.6/pr-12-0123abcd' }), { branch: 'release/0.6', ref: 'origin/release/0.6' });
+  assert.deepEqual(gh({ GITHUB_EVENT_NAME: 'merge_group', GITHUB_REF_NAME: 'gh-readonly-queue/master/pr-12-0123abcd' }), { branch: 'master', ref: 'origin/master' });
+  assert.deepEqual(gh({ GITHUB_EVENT_NAME: 'push', GITHUB_REF_TYPE: 'tag', GITHUB_REF_NAME: 'v0.6.1' }), { branch: '', ref: 'HEAD' });
+  assert.deepEqual(branchFor({}, () => 'release/0.6'), { branch: 'release/0.6', ref: 'HEAD' }, 'a local run');
+  // The day it gives: a hotfix pull request into release/0.6 counts the branch's day, one into master the real one.
+  const now = new Date('2027-07-20T12:00:00Z');
+  const day = (env) => { const { branch } = gh(env); return todayFor({ branch, commitDay: branch.startsWith('release/') ? '2027-06-01' : '', now }); };
+  assert.equal(day({ GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF_NAME: '8501/merge', GITHUB_BASE_REF: 'release/0.6' }), '2027-06-01');
+  assert.equal(day({ GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF_NAME: '8484/merge', GITHUB_BASE_REF: 'master' }), '2027-07-20');
+});
+
+test('the commit day: UTC, where the branch left origin/master', () => {
+  assert.equal(utcDay('1811804400'), '2027-05-31', '2027-06-01 01:00 in Central Europe is still May 31 in UTC');
+  assert.equal(utcDay(''), '');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compat-until-day-'));
+  try {
+    const git = (date, ...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
+    const commit = (date) => git(date, 'commit', '-q', '--allow-empty', '-m', date);
+    git('', 'init', '-q', '-b', 'master');
+    commit('2027-06-01T23:30:00+02:00');
+    git('', 'branch', 'release/0.6');
+    commit('2027-07-20T10:00:00Z');
+    git('', 'update-ref', 'refs/remotes/origin/master', 'master');
+    git('', 'switch', '-q', 'release/0.6');
+    commit('2027-07-21T10:00:00Z');
+    git('', 'update-ref', 'refs/remotes/origin/release/0.6', 'release/0.6');
+    git('', 'switch', '-q', '--detach', 'master');
+    assert.equal(commitDayOf(dir, 'origin/release/0.6'), '2027-06-01', 'the fork, in UTC (the commit says June 2 in its own zone)');
+    assert.equal(commitDayOf(dir, 'origin/release/9.9'), '2027-07-20', 'no such branch: HEAD');
+    git('', 'update-ref', '-d', 'refs/remotes/origin/master');
+    assert.equal(commitDayOf(dir, 'release/0.6'), '2027-07-21', 'no origin/master: the newest commit');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('--warn (pnpm typecheck) never fails on a passed date; without it the check fails', () => {

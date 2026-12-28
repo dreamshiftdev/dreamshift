@@ -28,9 +28,12 @@
 // CI runs it in a step of its own (ci.yml, "Compat paths within their end date"): exit 0 when every marker is valid and
 // not past (warnings included), 1 when one is not. `pnpm typecheck` runs it with --warn: there every problem is only a
 // warning and the exit is 0, so a date that passes never turns a typecheck red, locally or in unrelated work. On a
-// release/* branch "today" is the commit day where the branch left master (`git log -1 --format=%cs` of
-// `git merge-base HEAD origin/master`; without origin/master its newest commit's day): its code is that day's, so a
-// hotfix cherry-picked onto it after a date does not turn it red.
+// release/* branch "today" is the UTC day of the commit where the branch left master (`git merge-base <branch>
+// origin/master`; without origin/master its newest commit's day): its code is that day's, so a hotfix cherry-picked
+// onto it after a date does not turn it red. Which branch that is (`branchFor`): on a push the pushed branch
+// (GITHUB_REF_NAME); on a pull request the branch it goes into (GITHUB_BASE_REF; GITHUB_REF_NAME is `<n>/merge` there),
+// so a hotfix pull request into release/X.Y counts that branch's day, the one way onto it; in a merge queue run the
+// branch in its `gh-readonly-queue/<branch>/…` name; outside GitHub Actions the checked-out branch.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,25 +126,37 @@ export function todayFor({ branch = '', commitDay = '', now = new Date() } = {})
   return now.toISOString().slice(0, 10);
 }
 
-/** The branch checked out under `root` (GitHub Actions: the pushed branch), '' when none. */
-function branchOf(root = ROOT) {
-  if (process.env.GITHUB_ACTIONS && process.env.GITHUB_REF_TYPE === 'branch' && process.env.GITHUB_REF_NAME) return process.env.GITHUB_REF_NAME;
-  return spawnSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).stdout?.trim() ?? '';
+/** The branch the check runs for and the ref whose fork from master is a release branch's day, from the GitHub
+ *  Actions `env` (GITHUB_EVENT_NAME, GITHUB_BASE_REF, GITHUB_REF_NAME, GITHUB_REF_TYPE); `local()` gives the
+ *  checked-out branch outside GitHub Actions. A pull request or queue run counts the branch it goes into, measured on
+ *  that branch itself (`origin/<branch>`), never on the change it brings; a push its own HEAD. `branch` '' when none. */
+export function branchFor(env = {}, local = () => '') {
+  if (!env.GITHUB_ACTIONS) return { branch: local(), ref: 'HEAD' };
+  const into = (branch) => (branch ? { branch, ref: `origin/${branch}` } : { branch: '', ref: 'HEAD' });
+  if (env.GITHUB_EVENT_NAME === 'pull_request' || env.GITHUB_EVENT_NAME === 'pull_request_target') return into(env.GITHUB_BASE_REF ?? '');
+  if (env.GITHUB_EVENT_NAME === 'merge_group') return into(/^gh-readonly-queue\/(.+)\/pr-\d+-[0-9a-f]+$/.exec(env.GITHUB_REF_NAME ?? '')?.[1] ?? '');
+  return { branch: env.GITHUB_REF_TYPE === 'branch' ? env.GITHUB_REF_NAME ?? '' : '', ref: 'HEAD' };
 }
 
-/** The commit day (YYYY-MM-DD) where the branch under `root` left master, else of its newest commit; '' when git
- *  cannot say. */
-function commitDayOf(root = ROOT) {
+/** The UTC day (YYYY-MM-DD) of a commit time in seconds (`git log --format=%ct`); '' when it is none. */
+export function utcDay(seconds) {
+  return /^\d+$/.test(String(seconds ?? '').trim()) ? new Date(+seconds * 1000).toISOString().slice(0, 10) : '';
+}
+
+/** The commit day (UTC) where `ref` under `root` left origin/master, else (no origin/master) of its newest commit;
+ *  HEAD when `ref` is not there; '' when git cannot say. */
+export function commitDayOf(root = ROOT, ref = 'HEAD') {
   const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }).stdout?.trim() ?? '';
-  const base = git('merge-base', 'HEAD', 'origin/master');
-  return git('log', '-1', '--format=%cs', ...(base ? [base] : []));
+  const at = git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`) ? ref : 'HEAD';
+  const base = git('merge-base', at, 'origin/master');
+  return utcDay(git('log', '-1', '--format=%ct', base || at));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const i = process.argv.indexOf('--today');
   const warnOnly = process.argv.includes('--warn');
-  const branch = branchOf();
-  const today = i > 0 ? process.argv[i + 1] : todayFor({ branch, commitDay: branch.startsWith('release/') ? commitDayOf() : '' });
+  const { branch, ref } = branchFor(process.env, () => spawnSync('git', ['branch', '--show-current'], { cwd: ROOT, encoding: 'utf8' }).stdout?.trim() ?? '');
+  const today = i > 0 ? process.argv[i + 1] : todayFor({ branch, commitDay: branch.startsWith('release/') ? commitDayOf(ROOT, ref) : '' });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today ?? '')) {
     console.error('usage: compat-until.mjs [--today YYYY-MM-DD] [--warn]');
     process.exit(2);
