@@ -108,6 +108,8 @@ export function reviews(exceptions, diff) {
 
 // A review holds the latest finding only (replaced, never appended to): the earlier ones are in git log.
 export const REVIEW_MAX = 400;
+/** The start of one finding: its date and topic, "2026-12-27 (App.tsx audit cleanup): …". */
+const FINDING = /\b\d{4}-\d{2}-\d{2} \(/g;
 
 // Look at the previous watch list too. A PR cannot silence its own review by deleting a keyword.
 // A change of approval scope needs a new, item-specific decision. Technical rechecks keep the
@@ -119,6 +121,8 @@ export function reviewChanges(previous, exceptions, diff, entries, base, trusted
     const old = previous[id];
     if ((e.review?.length ?? 0) > REVIEW_MAX)
       errors.push(id + ' review is longer than ' + REVIEW_MAX + ' characters. Replace it with the latest finding; git log keeps the earlier ones.');
+    if ((e.review?.match(FINDING)?.length ?? 0) > 1)
+      errors.push(id + ' review holds more than one finding. Keep only the latest; git log keeps the earlier ones.');
     if (!e.decision?.trim() || !e.why?.trim()) errors.push(id + ' lacks an individual decision reference');
     if (!old || old.decision !== e.decision || old.why !== e.why || !isDeepStrictEqual(sorted(old.on), sorted(e.on))) {
       if (!trusted) errors.push(id + ' needs the maintainer to record this decision');

@@ -61,7 +61,7 @@
       "ShareLink"
     ],
     "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share",
-    "review": "2026-12-19 (#5491): only how the phone's local browser loads pages changed; the share sheet, the system share targets and what the desktop does are unchanged."
+    "review": "2026-12-19 (phone local browser): only how the phone's local browser loads pages changed; the share sheet, the system share targets and what the desktop does are unchanged."
   },
   "interface.approval.connector": {
     "on": [
@@ -80,7 +80,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-28 (#8514, one holder per sign-in): a claim takes a sealed sign-in over and the older approval's device is never asked to refresh again, on the desktop app, iPhone and Android alike; both phones ask remint-start before a later refresh; unlinked grants and which devices approve sealed credentials are unchanged."
+    "review": "2026-12-28 (one holder per sign-in): a claim takes a sealed sign-in over and the older approval's device is never asked to refresh again, on the desktop app, iPhone and Android alike; both phones ask remint-start before a later refresh; unlinked grants and which devices approve sealed credentials are unchanged."
   },
   "interface.approval.sms": {
     "on": [
@@ -96,7 +96,7 @@
       "SmsRetriever"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.sms",
-    "review": "2026-12-19 (#5612): SmsConsent on Android rebinds its launcher across MainActivity recreation; which devices receive, sign or approve SMS codes is unchanged."
+    "review": "2026-12-19 (Android SMS consent): SmsConsent on Android rebinds its launcher across MainActivity recreation; which devices receive, sign or approve SMS codes is unchanged."
   },
   "interface.approval.mac": {
     "on": [
@@ -111,7 +111,7 @@
       "Pending.Mac"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.mac",
-    "review": "2026-12-28 (#4461 removed server data): the iPhone keeps the Mac guard's settings per server and deletes them with a removed server, as Android; which devices offer, sign or approve a guard grant is unchanged."
+    "review": "2026-12-28 (removed server data): the iPhone keeps the Mac guard's settings per server and deletes them with a removed server, as Android; which devices offer, sign or approve a guard grant is unchanged."
   },
   "interface.approval.ask-phone": {
     "on": [
@@ -153,7 +153,7 @@
       "todosBeside"
     ],
     "decision": "Parity closeout 2026-12-17, exc-todos-beside",
-    "review": "2026-12-27 (App.tsx audit cleanup): only the comment on reopenSettings, which now also covers the account dialog and the Models page, says the page never closes beside the chat; no to-do split view changed on any client. 2026-12-20 (open-path): a file path in the chat opens in the local browser beside the chat on web, iPhone and Android alike; no to-do split view changed on any client."
+    "review": "2026-12-27 (App.tsx audit cleanup): only the comment on reopenSettings, which now also covers the account dialog and the Models page, says the page never closes beside the chat; no to-do split view changed on any client."
   },
   "settings.passwords.bind-key": {
     "on": [
@@ -210,7 +210,7 @@
       "Disconnect from server"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-28 (#4461 removed server data): removing a server on the desktop app and iPhone now also deletes what its page or the app kept for it, as Android; a plain browser still shows its own server origin and has nothing to forget."
+    "review": "2026-12-28 (removed server data): removing a server on the desktop app and iPhone now also deletes what its page or the app kept for it, as Android; a plain browser still shows its own server origin and has nothing to forget."
   },
   "settings.places.share-sheet": {
     "on": [
@@ -226,7 +226,7 @@
       "ActivityView"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-19 (#5491): only how the phone's local browser loads pages changed; the share sheet, the system share targets and the computer's copy are unchanged."
+    "review": "2026-12-19 (phone local browser): only how the phone's local browser loads pages changed; the share sheet, the system share targets and the computer's copy are unchanged."
   },
   "settings.places.leave-demo": {
     "on": [
