@@ -85,7 +85,7 @@ export function WhatsAppPage({ onChanged, flash, inboxOn }: { onChanged: () => v
         return true;
       })
       .catch((e) => {
-        setError((e as Error).message);
+        setError(serverText((e as Error).message));
         return false;
       })
       .finally(() => setBusy(false));

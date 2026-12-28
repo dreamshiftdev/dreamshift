@@ -390,7 +390,7 @@ struct WhatsAppView: View {
             st = try await api.whatsappStatus()
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = tr(error.localizedDescription)
         }
     }
 
@@ -404,7 +404,7 @@ struct WhatsAppView: View {
             if let done { store.show(done, undo: nil, reopen: nil) }
             return true
         } catch {
-            self.error = error.localizedDescription
+            self.error = tr(error.localizedDescription)
             return false
         }
     }

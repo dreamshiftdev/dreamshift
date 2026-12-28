@@ -75,9 +75,6 @@ const configFile = (person: string | null) => path.join(dirOf(person), 'config.j
 
 // ---------- pure helpers (tested in whatsapp.test.ts) ----------
 
-/** The one number rule (server/phonenumber.ts), here too for the callers and tests of this file. */
-export { normalizeNumber };
-
 /** The phone number of a personal jid ("1555…@s.whatsapp.net", also with a device ":3"), else null (a group, a LID). */
 export function numberOfJid(jid: string | null | undefined): string | null {
   const m = /^(\d+)(?::\d+)?@s\.whatsapp\.net$/.exec(jid ?? '');
@@ -141,7 +138,7 @@ export function readConfig(person: string | null): WaConfig {
   try {
     const c = JSON.parse(fs.readFileSync(file, 'utf8')) as WaConfig;
     if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('not an object');
-    return { allow: Array.isArray(c.allow) ? c.allow.map(normalizeNumber).filter((x): x is string => !!x) : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
+    return { allow: Array.isArray(c.allow) ? [...new Set(c.allow.map(normalizeNumber).filter((x): x is string => !!x))] : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
   } catch (e) {
     // Only a missing file is a first start; a file that does not read is kept aside, not saved over.
     setAside(file, e);

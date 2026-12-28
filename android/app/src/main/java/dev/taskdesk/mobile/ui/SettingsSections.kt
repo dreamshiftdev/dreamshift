@@ -122,7 +122,8 @@ internal suspend inline fun <reified T> SettingsCall.send(path: String, body: Ma
 private const val PERSONAL = "/api/settings/personal"
 
 private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-private fun failed(e: Throwable) = Note(false, e.message ?: tr("Failed."))
+/** A failed call: the server's error in the app's language (its texts are in the server dictionaries), else a plain "Failed.". */
+private fun failed(e: Throwable) = Note(false, e.message?.let { tr(it) } ?: tr("Failed."))
 
 // ---- Shared bits ----
 
