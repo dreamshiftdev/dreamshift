@@ -7,7 +7,7 @@ import type { ToolCall } from './toolcalls.ts';
 import { EDIT_TOOLS } from './gitplace.ts';
 import { clip } from '../web/imagerefs.ts';
 import { scrubSecrets } from './secretmask.ts';
-import { botOf } from './bots.ts';
+import { botOf, standingBot } from './bots.ts';
 
 type UserEv = Extract<ChatEvent, { kind: 'user' }>;
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
@@ -253,7 +253,8 @@ export function handoverSummary(opts: HandoverSummaryOpts): string {
   const headerLines = [`Title: ${task.title}`];
   if (firstGoal) headerLines.push(`Goal: ${firstGoal}`);
   if (task.brief?.trim()) headerLines.push(`Brief: ${task.brief.trim()}`);
-  const bot = botOf(task);
+  // Only a standing Bot has a folder; a fixed Bot (a messenger chat) has none.
+  const bot = standingBot(task) ? botOf(task) : null;
   if (bot) {
     headerLines.push(`Bot: ${bot.name} | Folder: ${bot.dir} (bot.md, memory.md, threads.md, journal.md)`);
   }
@@ -331,7 +332,7 @@ export function handoverInstructions(task: Task, hasStack: boolean): string {
   } else {
     steps.push('Check any open or decided cards in the summary so you do not repeat answered questions.');
   }
-  if (task.bot) {
+  if (task.bot && standingBot(task)) {
     steps.push(`Re-read your bot folder files in ${task.bot.dir} (bot.md, memory.md, threads.md, journal.md) before continuing.`);
   }
   steps.push('If earlier messages, cards, or tool outputs were cut from the transcript below, call `read_history` to search or paginate through this chat\'s full history.');
