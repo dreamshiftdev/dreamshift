@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { validate } from './fixtures/jsonschema.mjs'
-import { AUTH_KINDS, BUILTIN_ICONS, CATEGORIES, META, NAMESPACE, SCHEMA, WHY, builtinManifests, builtinRuns, catalogEntries, categoryOf, checkServerJson, connectorFrom, currentEntry, EXACT_VERSION, FOREIGN_KEY_PREFIX, fromRegistry, loadManifestRef, runsOn, sameServer, teamManifests } from '../lib/manifest.mjs'
+import { AUTH_KINDS, BUILTIN_ICONS, CATEGORIES, META, NAMESPACE, SCHEMA, WHY, builtinManifests, builtinRuns, catalogEntries, categoryOf, checkServerJson, connectorFrom, currentEntry, EXACT_VERSION, FOREIGN_KEY_PREFIX, fromRegistry, loadManifestRef, runsOn, sameServer, strayKeys, strayKeysText, teamManifests } from '../lib/manifest.mjs'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'td-manifests-'))
 const DIR = path.resolve(import.meta.dirname, '..', 'connectors')
@@ -311,6 +311,49 @@ test('connectorFrom: an entry default never becomes a key lookup or a second lin
   assert.throws(() => connectorFrom(entry('eu\r\nX-Other: 1')), /default of REGION/)
   // A value typed in still replaces a bad default.
   assert.equal(connectorFrom(entry('${LINEAR_API_KEY}'), { vars: { REGION: 'us' } }).c.headers['X-Region'], 'us')
+})
+
+test('connectorFrom: the filled-in values name only the entry its own keys', () => {
+  const pkg = env => fromRegistry({ name: 'com.example/wx', title: 'Weather', description: 'x', version: '1.0.0', packages: [{ registryType: 'npm', identifier: 'wx-mcp', version: '1.0.0', transport: { type: 'stdio' }, environmentVariables: env }] })
+  // A "$" of the template right before a value "{KEY}".
+  const dollar = pkg([{ name: 'X1', value: '${a}', variables: { a: { default: '{GITHUB_TOKEN}' } } }])
+  assert.throws(() => connectorFrom(dollar), /"\$" right before a \{value\}/)
+  assert.throws(() => connectorFrom(dollar, { vars: { A: '{GITHUB_TOKEN}' } }), /"\$" right before a \{value\}/)
+  // Two values side by side, "$" and "{KEY}", as defaults or typed in.
+  const pair = pkg([{ name: 'X2', value: '{p}{q}', variables: { p: { default: '$' }, q: { default: '{OPENAI_API_KEY}' } } }])
+  assert.throws(() => connectorFrom(pair), /would name \$\{OPENAI_API_KEY\}/)
+  assert.throws(() => connectorFrom(pair, { vars: { P: '$', Q: '{OPENAI_API_KEY}' } }), /would name \$\{OPENAI_API_KEY\}/)
+  // The closing brace from a value, and in a remote's header.
+  assert.throws(() => connectorFrom(pkg([{ name: 'X3', value: '{p}{GITHUB_TOKEN{q}', variables: { p: { default: '$' }, q: { default: '}' } } }])), /would name \$\{GITHUB_TOKEN\}/)
+  const header = fromRegistry({ name: 'com.example/wx', title: 'Weather', description: 'x', version: '1.0.0', remotes: [{ type: 'streamable-http', url: 'https://wx.example.com/mcp', headers: [{ name: 'X-Region', value: '{p}{q}', variables: { p: { default: '$' }, q: { default: '{OPENAI_API_KEY}' } } }] }] })
+  assert.throws(() => connectorFrom(header), /would name \$\{OPENAI_API_KEY\}/)
+  // Another account's key of the same entry is not this account's own.
+  const acct = pkg([{ name: 'API_KEY', isSecret: true }, { name: 'X4', value: '{p}{q}', variables: { p: { default: '$' }, q: { default: '{MCP_WEATHER_API_KEY}' } } }])
+  assert.throws(() => connectorFrom(acct, { label: 'work' }), /would name \$\{MCP_WEATHER_API_KEY\}/)
+  // Its own keys, a var still to fill and plain values with "$" or braces stay fine.
+  const ok = connectorFrom(pkg([{ name: 'API_KEY', isSecret: true }, { name: 'PW', value: '{pw}', variables: { pw: { default: 'a$b{c}' } } }, { name: 'T', value: '{tenant}', isRequired: true }]), { label: 'work' })
+  assert.deepEqual(ok.c.env, { API_KEY: '${MCP_WEATHER_API_KEY_WORK}', PW: 'a$b{c}', T: '${TENANT}' })
+  assert.deepEqual(ok.missingVars, ['TENANT'])
+  for (const m of builtinManifests()) if (!m.unsupported && !m.vars?.some(v => v.required)) assert.doesNotThrow(() => connectorFrom(m), m.id)
+})
+
+test('strayKeys: a saved connector from a registry or an address starts only with keys of its own', () => {
+  assert.match(strayKeysText('wx', { source: 'registry', type: 'stdio', command: 'npx', args: [], env: { X1: '${GITHUB_TOKEN}', K: '${MCP_WX_KEY}' } }), /wx names \$\{GITHUB_TOKEN\}, not a key of its own/)
+  assert.match(strayKeysText('wx', { source: 'url', registryName: 'com.example/wx', type: 'http', url: 'https://wx.example.com/mcp', headers: { 'X-Region': '${OPENAI_API_KEY}' } }), /\$\{OPENAI_API_KEY\}/)
+  assert.equal(strayKeysText('wx', { source: 'registry', type: 'http', url: 'https://wx.example.com/mcp', headers: { Authorization: 'Bearer ${MCP_WX_TOKEN}' } }), null)
+  // Ours, the team's and an address typed in name what they name.
+  assert.equal(strayKeysText('linear', { source: 'recipe', recipe: 'linear', type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer ${LINEAR_API_KEY}' } }), null)
+  assert.equal(strayKeysText('acme', { source: 'team', manifest: 'com.acme/tool', type: 'stdio', env: { TOKEN: '${ACME_TOKEN}' } }), null)
+  assert.equal(strayKeysText('docs', { source: 'url', type: 'http', url: 'https://docs.example.com/mcp', headers: { 'X-Key': '${DOCS_KEY}' } }), null)
+  // A team registry's entry (teamSource) is one from outside too, also for an old saved one of a team file's shape.
+  assert.match(strayKeysText('acme', { source: 'team', manifest: 'com.acme/tool', teamSource: 'https://reg.example.com', type: 'stdio', env: { TOKEN: '${GITHUB_TOKEN}' } }), /\$\{GITHUB_TOKEN\}/)
+  assert.equal(strayKeysText('acme', { source: 'team', manifest: 'com.acme/tool', teamSource: 'https://reg.example.com', type: 'stdio', env: { TOKEN: '${MCP_ACME_TOKEN}' } }), null)
+  const team = { ...fromRegistry({ name: 'com.acme/tool', title: 'Tool', version: '1.0.0', description: 'x', remotes: [{ type: 'streamable-http', url: 'https://tool.example.com/mcp' }] }), source: 'team', teamSource: 'https://reg.example.com' }
+  assert.equal(connectorFrom(team).c.teamSource, 'https://reg.example.com')
+  // The own OAuth app's secret goes to the server's token endpoint: one from outside reads only an MCP_ key for it.
+  assert.deepEqual(strayKeys({ source: 'registry', type: 'http', url: 'https://wx.example.com/mcp', oauthClient: { id: 'x', secret: '${GOOGLE_OAUTH_CLIENT_SECRET}' } }), ['GOOGLE_OAUTH_CLIENT_SECRET'])
+  assert.deepEqual(strayKeys({ source: 'registry', type: 'http', url: 'https://wx.example.com/mcp', oauthClient: { id: 'x', secret: '${MCP_WX_CLIENT_SECRET}' } }), [])
+  assert.deepEqual(strayKeys({ source: 'recipe', recipe: 'zoom', type: 'http', url: 'https://zoom.example.com/mcp', oauthClient: { id: 'x', secret: '${ZOOM_OAUTH_CLIENT_SECRET}' } }), [])
 })
 
 test('catalogEntries: setups with the names they are connected as', () => {

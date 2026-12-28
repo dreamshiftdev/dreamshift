@@ -48,6 +48,38 @@ const strings = x => Array.isArray(x) && x.every(s => typeof s === 'string')
 const placeholdersIn = s => [...String(s).matchAll(/\$\{([A-Za-z0-9_]+)\}/g)].map(m => m[1])
 const bare = u => (u ?? '').replace(/\/+$/, '')
 
+/**
+ * The ${NAME}s of a connector (as connectors.json keeps it) that are not its own, so nothing may fill them with a
+ * stored key ([] when every one is its own). Only the address, arguments, env and headers count: what `fill`
+ * (lib/util.mjs) fills when the connector starts or is called. It reads the filled-in values, not each part: two
+ * values side by side ("$" and "{KEY}", or a template's own "$" and a value "{KEY}") make a lookup that neither has
+ * alone. own: the names the connector's entry gave it (connectorFrom). Without it, a saved connector, checked again
+ * where it starts: one from a registry or an address only names keys with FOREIGN_KEY_PREFIX, the only ones its
+ * entry can give it; one of our setups or a team file names what its file names.
+ */
+export function strayKeys(c, own) {
+  const values = [c?.url, ...(c?.args ?? []), ...Object.values(c?.env ?? {}), ...Object.values(c?.headers ?? {})]
+  const names = [...new Set(values.filter(x => typeof x === 'string').flatMap(placeholdersIn))]
+  if (own) return names.filter(n => !own.has(n))
+  // An own OAuth app's secret goes to the connector's token endpoint too (clientSecretKey in lib/letters.mjs).
+  const secret = typeof c?.oauthClient?.secret === 'string' ? placeholdersIn(c.oauthClient.secret) : []
+  return foreignMade(c) ? [...new Set([...names, ...secret])].filter(n => !n.startsWith(FOREIGN_KEY_PREFIX)) : []
+}
+
+/**
+ * A saved connector made from an entry from outside: the MCP Registry, an address, or a registry a person added as
+ * the team's (`teamSource`, lib/sources.mjs). Its key names all start with FOREIGN_KEY_PREFIX.
+ */
+export function foreignMade(c) {
+  return c?.source === 'registry' || (c?.source === 'url' && !!c.registryName) || (c?.source === 'team' && !!c.teamSource)
+}
+
+/** Why a saved connector may not start (strayKeys), or null when it may. */
+export function strayKeysText(name, c) {
+  const stray = strayKeys(c)
+  return stray.length ? `${name} names ${stray.map(n => `\${${n}}`).join(', ')}, not a key of its own: remove it and connect it again` : null
+}
+
 // ---------- Checking a server.json of ours or a team's ----------
 
 /**
@@ -359,11 +391,16 @@ export function connectorFrom(m, { label = null, email, vars = {}, lenient = fal
   }
   const sfx = suffixOf(label)
   const own = new Set((m.auth.keys ?? []).filter(k => !k.shared).map(k => k.name))
-  const sub = t => (typeof t === 'string' ? t.replace(/\$\{([A-Za-z0-9_]+)\}/g, (all, n) => (n in values ? values[n] : own.has(n) && sfx ? `\${${n}${sfx}}` : all)) : t)
+  const sub = t => {
+    if (typeof t !== 'string') return t
+    // "$" right before a template ("${region}" in a server.json) turns into "${" once the value is in.
+    if (t.includes('$${')) throw new Error(`${m.id}: a "$" right before a {value} in its server.json; Dreamshift does not take that`)
+    return t.replace(/\$\{([A-Za-z0-9_]+)\}/g, (all, n) => (n in values ? values[n] : own.has(n) && sfx ? `\${${n}${sfx}}` : all))
+  }
   const subMap = o => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k, sub(v)]))
   const s = m.server
   const origin =
-    m.source === 'dreamshift' ? { source: 'recipe', recipe: m.id } : m.source === 'team' ? { source: 'team', manifest: m.registryName, title: m.title } : m.source === 'url' ? { source: 'url', title: m.title } : { source: 'registry', registryName: m.registryName, title: m.title }
+    m.source === 'dreamshift' ? { source: 'recipe', recipe: m.id } : m.source === 'team' ? { source: 'team', manifest: m.registryName, title: m.title, ...(m.teamSource ? { teamSource: m.teamSource } : {}) } : m.source === 'url' ? { source: 'url', title: m.title } : { source: 'registry', registryName: m.registryName, title: m.title }
   if (m.source !== 'dreamshift' && m.registryName && !origin.registryName) origin.registryName = m.registryName
   let c
   if (s.url) {
@@ -382,6 +419,15 @@ export function connectorFrom(m, { label = null, email, vars = {}, lenient = fal
     if (label && !email) throw new Error(`${m.id} --account ${label} also needs --email <the address to log in with>`)
     if (email) c.env = { ...c.env, [m.account.env]: email }
   }
+  // The values are in: every ${NAME} left must be one the entry gave itself (its keys, a var still to fill, and in our
+  // setups the kit's own paths). A value that only names another stored key once it stands next to the rest is refused.
+  const ownNames = new Set([
+    ...(m.auth.keys ?? []).map(k => (own.has(k.name) ? `${k.name}${sfx}` : k.name)),
+    ...defs.filter(v => !(v.name in values)).map(v => v.name),
+    ...(m.source === 'dreamshift' ? BUILTIN_PLACEHOLDERS : []),
+  ])
+  const stray = strayKeys(c, ownNames)
+  if (stray.length) throw new Error(`${m.id}: its values would name ${stray.map(n => `\${${n}}`).join(', ')}, not a key of its own; give other values with --var`)
   if (m.thisMachine) c.thisMachine = true
   const help = {}
   for (const k of m.auth.keys ?? []) {

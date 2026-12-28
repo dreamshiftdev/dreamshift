@@ -35,3 +35,12 @@ export const accountName = s =>
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
+
+/** The key an own OAuth app's client secret is kept under for the connector `name` (`taskdesk add --client-secret-key`,
+ *  the web's Connect, the agent's brief): MCP_<NAME>_CLIENT_SECRET, a second account's name with its suffix
+ *  (linear-acme: MCP_LINEAR_ACME_CLIENT_SECRET). The only key `add` takes for it: the secret goes to the connector's
+ *  token endpoint. MCP_ like a registry entry's keys, so it is never a key Dreamshift keeps for itself or a setup
+ *  (a connector named google-oauth never reads GOOGLE_OAUTH_CLIENT_SECRET). */
+export function clientSecretKey(name) {
+  return `MCP_${String(name).toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_CLIENT_SECRET`.slice(0, 100)
+}

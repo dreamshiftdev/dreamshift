@@ -4,3 +4,5 @@ export function spellLetters(s: string): string;
 export function asciiFold(s: string): string;
 /** A connector account name as the kit takes it: folded, lower case, dashes, at most 40; '' when nothing is left. */
 export function accountName(s: string): string;
+/** The key an own OAuth app's client secret is kept under for the connector `name`: <NAME>_CLIENT_SECRET. */
+export function clientSecretKey(name: string): string;

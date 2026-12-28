@@ -3,6 +3,7 @@
 // step it can itself (the server browser, the person's saved logins), so the person does as little as possible.
 // Moved here from web/connectorCatalog.ts so the server builds it from the catalog (connectorpicks.ts), not a fixed list.
 import type { Pick } from "./connectorpicks.ts";
+import { clientSecretKey } from "../kit/lib/letters.mjs";
 
 /**
  * Google: the open connector (workspace-mcp) needs a Google OAuth client, and a self-hosted install ships none
@@ -63,9 +64,8 @@ export function connectPrompt(
   // How the new connector is named: the service's own name, or a second account's `--account` (the kit names it
   // <service>-<short name> and gives its keys that suffix).
   const naming = another ? "--account <short name>" : `--name ${name}`;
-  const secretKey = another
-    ? `${e.id.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_<SHORT_NAME>_OAUTH_CLIENT_SECRET`
-    : `${name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_OAUTH_CLIENT_SECRET`;
+  // The kit takes only the connector's own key for it (kit/lib/letters.mjs clientSecretKey).
+  const secretKey = another ? clientSecretKey(`${e.id}-SHORT-NAME`).replace("SHORT_NAME", "<SHORT_NAME>") : clientSecretKey(name);
   // On a shared server Dreamshift's own sign-in (its link comes back to the server); on a computer on its own the kit's,
   // which comes back to localhost.
   const kitSignIn = (n: string, browser: string) =>

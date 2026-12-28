@@ -44,7 +44,7 @@ import { setKitAsk } from '../vault.ts';
 import { hasDevice } from '../pwstore.ts';
 import { NO_DEVICE, sealConnector } from '../connseal.ts';
 import { kitCommandLine } from '../kitcmd.ts';
-import { accountName as foldAccount } from '../../kit/lib/letters.mjs';
+import { accountName as foldAccount, clientSecretKey } from '../../kit/lib/letters.mjs';
 import { clip } from '../../web/imagerefs.ts';
 
 /** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
@@ -171,11 +171,8 @@ function planOf(j: unknown): Plan {
   return { name, kind: typeof o.kind === 'string' ? o.kind : 'none', keys: names(o.keys), vars: names(o.vars), accounts: names(o.accounts), missing: { keys: names(m.keys), vars: names(m.vars) } };
 }
 
-/** The vault name of an OAuth app's client secret for a connector (`--client-secret-key`). */
-export function clientSecretKey(connector: string): string {
-  const base = connector.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-  return `${/^[A-Z]/.test(base) ? '' : 'MCP_'}${base}_CLIENT_SECRET`.slice(0, 100);
-}
+/** The vault name of an OAuth app's client secret for a connector (`--client-secret-key`): the kit's one rule. */
+export { clientSecretKey };
 
 /** A typed account name as the kit takes it (kit/lib/letters.mjs accountName, the web form's rule too); a name with
  *  nothing left stays as typed and is refused below. */

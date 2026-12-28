@@ -8,7 +8,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { resolve } from './catalog.mjs'
-import { FOREIGN_KEY_PREFIX, allManifests, builtinManifests, connectorFrom, isManifestRef, loadManifestRef, madeFrom, manifestOf, up } from './manifest.mjs'
+import { clientSecretKey } from './letters.mjs'
+import { FOREIGN_KEY_PREFIX, allManifests, builtinManifests, connectorFrom, foreignMade, isManifestRef, loadManifestRef, madeFrom, manifestOf, strayKeysText, up } from './manifest.mjs'
 import { providerOf } from './providers/index.mjs'
 import { ms365Paths } from './providers/microsoft.mjs'
 import { LOGIN_TEXT, loginMethod } from './probe.mjs'
@@ -50,6 +51,8 @@ export function secretsOf(c) {
 }
 
 const missingSecrets = c => secretsOf(c).filter(n => !hasSecret(n))
+/** The keys a saved connector reads: secretsOf and its own OAuth app's secret. */
+const keysOf = c => [...secretsOf(c), ...(typeof c?.oauthClient?.secret === 'string' ? placeholders(c.oauthClient.secret) : [])]
 /** Keys and tools a connector still waits for. */
 // Server mode (`taskdesk use-server`): every connector is reached through the connector gateway on a server
 // (lib/gateway.mjs), which owns the keys and logins. ~/.config/taskdesk/server.json: { "url": "http://host:7391" }.
@@ -183,7 +186,7 @@ const bareUrl = u => (u ?? '').replace(/\/+$/, '')
  * plan: says what it would need and saves nothing: { name, kind, keys, vars, missing: { keys, vars } }.
  * details: returns { name, kind, waitsFor } instead of the name.
  */
-export async function addConnector(input, { name: wanted, account, email, clientId, clientSecretKey, level, vars = {}, plan = false, details = false, noPrompt = false, quiet = false } = {}) {
+export async function addConnector(input, { name: wanted, account, email, clientId, clientSecretKey: clientSecretKeyName, level, vars = {}, plan = false, details = false, noPrompt = false, quiet = false } = {}) {
   const log = msg => quiet || plan || console.log(msg)
   if (level !== undefined && !LEVELS.includes(level)) throw new Error(`level: ${LEVELS.join(', ')}`)
   // A second (third, …) login to the same service: its own instance "<service>-<account>",
@@ -250,6 +253,13 @@ export async function addConnector(input, { name: wanted, account, email, client
   // --plan says it instead (`accounts`: every connector of the service), so Dreamshift asks for the name in its form.
   const saved = loadConnectors()
   const accounts = Object.keys(saved).filter(n => sameService(saved[n]))
+  // A key name of an entry from outside is its id and the entry's own name for it (MCP_<ID>_<NAME>), so two entries
+  // can come to the same one (notion-api's KEY, notion's API_KEY). A key another connector reads is that one's, never
+  // this one's.
+  if (foreignMade(c)) {
+    const taken = secretsOf(c).map(k => [k, Object.keys(saved).find(n => n !== name && keysOf(saved[n]).includes(k))]).filter(([, n]) => n)
+    if (taken.length) throw new Error(`${taken.map(([k, n]) => `${k} is the key of ${n}`).join('; ')}: add this one under another name (--name)`)
+  }
   if (!plan && !wanted && !label && accounts.length && !saved[name]) throw new Error(`${title} is connected already as ${accounts.join(', ')}. Add another account with --account <short name>, like --account work.`)
   // A remote server whose sign-in the entry only guesses (the registry, a team entry, a pasted address): read it from
   // its metadata. Our setups say theirs.
@@ -268,8 +278,11 @@ export async function addConnector(input, { name: wanted, account, email, client
   // An OAuth app of your own (the service does not let apps register): its id here, its secret by key name.
   if (clientId) {
     if (c.type === 'stdio' || secretsOf(c).length) throw new Error('--client-id: only for a connector with a browser login')
-    if (clientSecretKey && (!/^[A-Z][A-Z0-9_]*$/.test(clientSecretKey) || ['HOME', 'PATH', 'TASKDESK_KIT_HOME'].includes(clientSecretKey))) throw new Error('--client-secret-key: a key name like ZOOM_OAUTH_CLIENT_SECRET')
-    c.oauthClient = { id: clientId, ...(clientSecretKey ? { secret: `\${${clientSecretKey}}` } : {}) }
+    // Only the connector's own key: the secret goes to the connector's token endpoint, so it is never another key.
+    if (clientSecretKeyName && clientSecretKeyName !== clientSecretKey(name)) throw new Error(`--client-secret-key: ${clientSecretKey(name)}, this connector's own (store the app's secret under that name)`)
+    const other = clientSecretKeyName && Object.keys(loadConnectors()).find(n => n !== name && keysOf(loadConnectors()[n]).includes(clientSecretKeyName))
+    if (other) throw new Error(`--client-secret-key: ${clientSecretKeyName} is a key of ${other}; add this one under another name (--name)`)
+    c.oauthClient = { id: clientId, ...(clientSecretKeyName ? { secret: `\${${clientSecretKeyName}}` } : {}) }
   }
   for (const k of ['env', 'headers']) if (c[k] && !Object.keys(c[k]).length) delete c[k]
   // A level from the start (`protect move`: "Asks you"), so it is never registered for sessions in between.
@@ -639,6 +652,9 @@ export function printHeaders(name, { gateway = false, gatewayPort = null } = {})
     return process.stdout.write(JSON.stringify(headers))
   }
   const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
+  // Saved before its entry's values were checked (connectorFrom): it gets no key that is not its own.
+  const stray = strayKeysText(name, c)
+  if (stray) fail(`taskdesk: ${stray}`, 3)
   const headers = {}
   for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => getSecret(n) ?? fail(`taskdesk: key ${n} missing`, 3))
   process.stdout.write(JSON.stringify(headers))
@@ -661,6 +677,8 @@ export function pinMs365Client(name, id) {
 export function runServer(name) {
   const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
   if (c.type !== 'stdio') fail(`taskdesk: ${name} is not a local server`, 2)
+  const stray = strayKeysText(name, c)
+  if (stray) fail(`taskdesk: ${stray}`, 3)
   // A Google account past its maximum age starts without its sign-in (signin.mjs deletes the token file).
   signinState(name, c)
   // A protected connector runs only inside an approval: the gateway passes that approval's access in

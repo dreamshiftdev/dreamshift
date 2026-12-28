@@ -72,7 +72,7 @@ Connectors
   add <name> --account a [--email e]
                              one more login to the same service (another workspace or Google account),
                              as its own connector <name>-<a> with its own key or login
-  add <url> --client-id id [--client-secret-key KEY]
+  add <url> --client-id id [--client-secret-key MCP_<NAME>_CLIENT_SECRET]
                              with an OAuth app of your own (a service that does not let apps register)
   remove <name>              disconnect it
   rename <old> <new>         rename it (e.g. notion → notion-work), keeping its login and keys

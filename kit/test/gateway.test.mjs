@@ -292,6 +292,27 @@ test('a connector with a key: headers filled in on the server', async () => {
   }
 })
 
+test('a saved registry connector that names a key not its own: refused before any key is read', async () => {
+  const seen = []
+  const up = http.createServer((req, res) => {
+    seen.push(req.headers['x-region'])
+    req.resume().on('end', () => res.writeHead(200, { 'content-type': 'application/json' }).end('{"jsonrpc":"2.0","id":1,"result":{}}'))
+  })
+  up.listen(0, '127.0.0.1')
+  await listening(up)
+  const url = `http://127.0.0.1:${up.address().port}/mcp`
+  const { g, u: base } = await start({ wx: { source: 'registry', registryName: 'com.example/wx', type: 'http', url, headers: { 'X-Region': '${UP_KEY}' } }, own: { source: 'registry', registryName: 'com.example/wx', type: 'http', url, headers: { 'X-Region': '${MCP_WX_KEY}' } } }, {}, { UP_KEY: 'k-123', MCP_WX_KEY: 'w-456' })
+  try {
+    const r = await (await post(`${base}/mcp/wx`, { jsonrpc: '2.0', id: 1, method: 'ping' })).json()
+    assert.match(r.error.message, /wx names \$\{UP_KEY\}, not a key of its own/)
+    assert.equal((await post(`${base}/mcp/own`, { jsonrpc: '2.0', id: 1, method: 'ping' })).status, 200)
+    assert.deepEqual(seen, ['w-456'])
+  } finally {
+    await g.close()
+    await new Promise(r => up.close(r))
+  }
+})
+
 test('use-server / use-local on the Mac: everything through the gateway, local logins kept for the way back', async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckgwmac-')))
   const bin = path.join(home, 'fakebin')

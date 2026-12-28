@@ -258,8 +258,8 @@ test('connect: an OAuth app needs its client id; the secret goes into the vault,
   assert.equal(ok.json.next, 'signin');
   const c = state('td-alice').connectors['acme-app'];
   assert.equal(c.clientId, 'cid-123');
-  assert.equal(c.clientSecretKey, 'ACME_APP_CLIENT_SECRET');
-  assert.equal(state('td-alice').values.ACME_APP_CLIENT_SECRET, secret);
+  assert.equal(c.clientSecretKey, 'MCP_ACME_APP_CLIENT_SECRET');
+  assert.equal(state('td-alice').values.MCP_ACME_APP_CLIENT_SECRET, secret);
   assert.doesNotMatch(argvLog(), /client-SECRET/);
   assert.doesNotMatch(ok.text, /client-SECRET/);
 });

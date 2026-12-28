@@ -32,6 +32,7 @@ import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
 import tokenretry from './tokenretry.cjs'
 import { fromServiceUser, systemdFd } from './loopowner.mjs'
 import { clip } from './clip.mjs'
+import { strayKeysText } from './manifest.mjs'
 
 const { retryToken, tokenFailure } = tokenretry
 
@@ -1002,6 +1003,9 @@ export function serve({ hosts, port = gatewayPort(), fd = null, single, runComma
     const name = m[3]
     const c = store.connectors()[name]
     if (!c) return send(res, 404, rpcError(null, `no connector ${name} on the server`))
+    // Saved before its entry's values were checked (manifest.mjs connectorFrom): no key that is not its own goes out.
+    const stray = strayKeysText(name, c)
+    if (stray) return send(res, 200, rpcError(null, stray))
     if (offForAgents(c)) return send(res, 200, rpcError(null, `${name} is turned off for agents (level "Never for agents"). Only the person can change that, in Dreamshift › Connectors.`))
     const chunks = []
     for await (const ch of req) chunks.push(ch)

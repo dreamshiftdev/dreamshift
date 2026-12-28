@@ -166,6 +166,29 @@ test('secret set --stdin, headers and run read the file store', () => {
   assert.equal(kit(['run', 's']).stdout, 'v-123|v-123')
 })
 
+test('headers and run: a saved registry connector gets no key that is not its own', () => {
+  const { home, kit } = server()
+  assert.equal(kit(['secret', 'set', 'MY_KEY', '--stdin'], 'v-123\n').status, 0)
+  assert.equal(kit(['secret', 'set', 'MCP_WX_KEY', '--stdin'], 'w-456\n').status, 0)
+  fs.writeFileSync(
+    path.join(home, '.config', 'taskdesk', 'connectors.json'),
+    JSON.stringify({
+      connectors: {
+        h: { source: 'registry', registryName: 'com.example/wx', type: 'http', url: 'https://x.example/mcp', headers: { 'X-Region': '${MY_KEY}' } },
+        s: { source: 'registry', registryName: 'com.example/wx', type: 'stdio', command: process.execPath, args: ['-e', 'process.stdout.write(String(process.env.T))'], env: { T: '${MY_KEY}' } },
+        ok: { source: 'registry', registryName: 'com.example/wx', type: 'http', url: 'https://x.example/mcp', headers: { 'X-Key': '${MCP_WX_KEY}' } },
+      },
+    }),
+  )
+  for (const args of [['headers', 'h'], ['run', 's']]) {
+    const r = kit(args)
+    assert.equal(r.status, 3, args.join(' '))
+    assert.equal(r.stdout, '', args.join(' '))
+    assert.match(r.stderr, /names \$\{MY_KEY\}, not a key of its own/)
+  }
+  assert.equal(kit(['headers', 'ok']).stdout, '{"X-Key":"w-456"}')
+})
+
 test('headers --gateway: the gateway key also for a connector this kit runs itself (a fresh run on a server)', () => {
   const { home, kit } = server()
   assert.equal(kit(['secret', 'set', 'TASKDESK_KIT_GATEWAY_TOKEN', '--stdin'], 'gw-1\n').status, 0)

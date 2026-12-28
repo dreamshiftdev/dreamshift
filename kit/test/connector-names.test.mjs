@@ -57,3 +57,53 @@ test('a plain name stays unquoted in the helper, and a saved odd name is quoted 
   spawnSync('/bin/sh', ['-c', reg[odd].headersHelper], { env: process.env, encoding: 'utf8' })
   assert.equal(fs.existsSync(path.join(root, 'pwned')), false)
 })
+
+test('an own OAuth app keeps its secret only under the connector\'s own key, never another key', async () => {
+  const http = await import('node:http')
+  const srv = http.createServer((req, res) => res.writeHead(401, { 'www-authenticate': 'Bearer' }).end())
+  await new Promise(r => srv.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${srv.address().port}/mcp`
+  try {
+    saveConnectors({})
+    for (const other of ['GITHUB_TOKEN', 'LINEAR_API_KEY', 'ACME_OAUTH_CLIENT_SECRET', 'ACME_CLIENT_SECRET', 'MCP_OTHER_CLIENT_SECRET'])
+      await assert.rejects(addConnector(url, { name: 'acme', clientId: 'app', clientSecretKey: other, noPrompt: true, quiet: true }), /--client-secret-key: MCP_ACME_CLIENT_SECRET, this connector's own/, other)
+    assert.deepEqual(loadConnectors(), {})
+    await addConnector(url, { name: 'acme', clientId: 'app', clientSecretKey: 'MCP_ACME_CLIENT_SECRET', noPrompt: true, quiet: true })
+    assert.deepEqual(loadConnectors().acme.oauthClient, { id: 'app', secret: '${MCP_ACME_CLIENT_SECRET}' })
+    // A second account: its name, its key.
+    await addConnector(url, { account: 'work', name: 'acme-work', clientId: 'app2', clientSecretKey: 'MCP_ACME_WORK_CLIENT_SECRET', noPrompt: true, quiet: true })
+    assert.equal(loadConnectors()['acme-work'].oauthClient.secret, '${MCP_ACME_WORK_CLIENT_SECRET}')
+    // Without a secret (an app that has none) as before.
+    await addConnector(url, { name: 'plain', clientId: 'app3', noPrompt: true, quiet: true })
+    assert.deepEqual(loadConnectors().plain.oauthClient, { id: 'app3' })
+    // A key another connector reads is never this one's secret.
+    saveConnectors({ ...loadConnectors(), other: { source: 'registry', registryName: 'io.example/other', type: 'http', url, headers: { 'X-Key': '${MCP_SHOP_CLIENT_SECRET}' } } })
+    await assert.rejects(addConnector(url, { name: 'shop', clientId: 'app4', clientSecretKey: 'MCP_SHOP_CLIENT_SECRET', noPrompt: true, quiet: true }), /MCP_SHOP_CLIENT_SECRET is a key of other/)
+    assert.equal(loadConnectors().shop, undefined)
+  } finally {
+    srv.close()
+  }
+})
+
+test('two entries from outside whose key names meet: the second never reads the first one\'s key', async () => {
+  const entry = (name, title, key) => ({ name, title, version: '1.0.0', description: 'x', remotes: [{ type: 'streamable-http', url: `https://mcp.${title.toLowerCase().replace(/\W/g, '')}.example.com/mcp`, headers: [{ name: 'X-Key', value: `{${key}}`, isSecret: true }] }] })
+  const files = { '/notion.json': entry('io.example/notion', 'Notion', 'API_KEY'), '/notion-api.json': entry('io.example/notion-api', 'Notion API', 'KEY') }
+  const real = globalThis.fetch
+  globalThis.fetch = async u => (files[new URL(u).pathname] ? new Response(JSON.stringify(files[new URL(u).pathname])) : new Response('', { status: 404 }))
+  const at = p => `https://reg.example.com${p}`
+  try {
+    saveConnectors({})
+    assert.equal(await addConnector(at('/notion.json'), { noPrompt: true, quiet: true }), 'notion')
+    assert.deepEqual(loadConnectors().notion.headers, { 'X-Key': '${MCP_NOTION_API_KEY}' })
+    await assert.rejects(addConnector(at('/notion-api.json'), { noPrompt: true, quiet: true }), /MCP_NOTION_API_KEY is the key of notion: add this one under another name/)
+    await assert.rejects(addConnector(at('/notion-api.json'), { plan: true }), /MCP_NOTION_API_KEY is the key of notion/)
+    assert.deepEqual(Object.keys(loadConnectors()), ['notion'])
+    // Under a name of its own it gets a key of its own.
+    assert.equal(await addConnector(at('/notion-api.json'), { name: 'napi', noPrompt: true, quiet: true }), 'napi')
+    assert.deepEqual(loadConnectors().napi.headers, { 'X-Key': '${MCP_NAPI_KEY}' })
+    // Added again under its own name, it keeps its key.
+    assert.equal(await addConnector(at('/notion.json'), { name: 'notion', noPrompt: true, quiet: true }), 'notion')
+  } finally {
+    globalThis.fetch = real
+  }
+})
