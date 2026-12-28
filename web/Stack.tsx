@@ -214,8 +214,9 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
    *  the next card; a question comes back with the answer (web/stack.ts queueOf). Instructions on the whole card the
    *  server decides it with (`decided`, Skip with the text as its note): like a pick, with Undo. */
   const ask = async (target: StackCard, text: string, index?: number) => {
-    // The card as it is now (another device may have decided or changed it since the reply box was pointed here).
-    const asked = stackRef.current.cards.find((c) => c.id === target.id) ?? target;
+    // The card as it is now, with a pick on its way applied (another device may have decided or changed it since the
+    // reply box was pointed here; a pick of this person may still be in flight).
+    const asked = effectiveRef.current.cards.find((c) => c.id === target.id) ?? target;
     const wasWaiting = waitingCard(asked);
     const onScreen = lastShown.current.id === asked.id;
     // The card's left-out items when the text goes: a failed text brings the card back with them, not the next card's.
@@ -303,7 +304,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
         card: `${stack.id}:`,
         label: tr("Question on the stack · {title}", { title: stack.title }),
         send: async (text) => {
-          const last = [...effectiveStack.cards].reverse().find((c) => c.state !== "withdrawn");
+          const last = [...effectiveRef.current.cards].reverse().find((c) => c.state !== "withdrawn");
           return last ? ask(last, text) : false;
         },
       });
