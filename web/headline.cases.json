@@ -22,6 +22,11 @@
       "want": "Delete *.tmp and *.bak files?\nKeep src/**/*.ts\nGrant s3:* and run 0 9 * * 1-5?\nYes or not now"
     },
     {
+      "name": "emphasis goes around code, inside a word and nested",
+      "text": "**`npm test`** passes, **3**x faster, the **PR**s, *a **b** c*, 2 * 3",
+      "want": "npm test passes, 3x faster, the PRs, a b c, 2 * 3"
+    },
+    {
       "name": "inline code keeps its signs, only its backticks go",
       "text": "Fixed `__init__.py` and `**kwargs`",
       "want": "Fixed __init__.py and **kwargs"
