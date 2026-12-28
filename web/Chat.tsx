@@ -1,3 +1,4 @@
+import { escUsed } from "./typing.ts";
 import { Camera } from "./Camera.tsx";
 // The conversation of one task, laid out like Claude Code desktop.
 import { expression } from "./botface.ts";
@@ -1536,7 +1537,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     e.stopPropagation();
     if (e.key === "Escape") {
-      e.preventDefault();
+      escUsed(e);
       if (picked && !start) setPicked(null);
       else onClose();
       return;
@@ -3228,7 +3229,7 @@ export const Chat = memo(function Chat(props: {
                   actions.rename(task, e.currentTarget.value);
                   setRenaming(false);
                 }
-                if (e.key === "Escape") setRenaming(false);
+                if (e.key === "Escape") (escUsed(e), setRenaming(false));
               }}
             />
           ) : (
@@ -3580,8 +3581,7 @@ export const Chat = memo(function Chat(props: {
               if (slashItems && !e.altKey && !e.metaKey && !e.ctrlKey) {
                 const n = slashItems.length;
                 if (e.key === "Escape") {
-                  e.preventDefault();
-                  e.stopPropagation();
+                  escUsed(e);
                   setSlashOff(draft);
                   return;
                 }

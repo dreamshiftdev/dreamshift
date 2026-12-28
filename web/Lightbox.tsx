@@ -1,3 +1,4 @@
+import { escUsed } from "./typing.ts";
 import { useEffect, useRef, useState } from "react";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
@@ -59,7 +60,7 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       e.stopImmediatePropagation();
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") (escUsed(e), onClose());
       else if (e.key === "ArrowRight" && many) go(1);
       else if (e.key === "ArrowLeft" && many) go(-1);
       else if (e.key === "+" || e.key === "=") zoomTo(zoom * 1.5);

@@ -1,3 +1,4 @@
+import { escUsed } from "./typing.ts";
 import { Camera } from "./Camera.tsx";
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
 import { type Draft, type startFiles, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
@@ -109,8 +110,7 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
             const r = rows[active];
             if (r) onPick(r.path);
           } else if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
+            escUsed(e);
             onClose();
           }
         }}
@@ -494,7 +494,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       onKeyDown={(e) => {
         if (mode === 'bot') return;
         if (e.key === 'Escape') {
-          e.stopPropagation();
+          escUsed(e);
           if (picker) closePicker();
           else onCancel();
         } else if (modKey(e) && e.key.toLowerCase() === 'o') {
@@ -647,7 +647,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                   onBlur={() => setNewProject(null)}
                   onKeyDown={(e) => {
                     e.stopPropagation();
-                    if (e.key === 'Escape') setNewProject(null);
+                    if (e.key === 'Escape') (escUsed(e), setNewProject(null));
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       const n = newProject.trim();

@@ -1,3 +1,4 @@
+import { escUsed } from "./typing.ts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEventHandler } from "react";
 import { api, type Bot, type Task } from "./api.ts";
 import { isGoalTrackingActive } from "./botlist.ts";
@@ -552,7 +553,7 @@ function MetricCard({ task, goal, ask, onClose }: { task: Task; goal: Goal; ask:
     <Dialog ref={dialog} className="goal-card" aria-label={goal.metric} onClose={onClose}
       onKeyDown={(e) => {
         if (e.key === "Escape" && !editing && !trackingPreview) {
-          e.stopPropagation();
+          escUsed(e);
           onClose();
         }
       }}>
@@ -570,7 +571,7 @@ function MetricCard({ task, goal, ask, onClose }: { task: Task; goal: Goal; ask:
         </Card>
         {editing && (
           <Dialog className="goal-editor" aria-label={tr("Edit goal")} onClose={cancelEdit}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelEdit(); } }}>
+            onKeyDown={(e) => { if (e.key === "Escape") { escUsed(e); cancelEdit(); } }}>
             <form className="bot-form" onSubmit={(e) => {
               e.preventDefault();
               if (!busy && description.trim()) void act("configure");
@@ -608,7 +609,7 @@ function MetricCard({ task, goal, ask, onClose }: { task: Task; goal: Goal; ask:
         )}
         {trackingPreview && (
           <Dialog className="goal-editor" aria-label={tr("Start tracking?")} onClose={cancelTracking}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelTracking(); } }}>
+            onKeyDown={(e) => { if (e.key === "Escape") { escUsed(e); cancelTracking(); } }}>
             <h2>{tr("Start tracking?")}</h2>
             <dl className="goal-tracking-facts">
               <dt>{tr("Metric")}</dt><dd>{goal.metric}</dd>

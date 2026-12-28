@@ -1,3 +1,4 @@
+import { escUsed } from "./typing.ts";
 import {
   useCallback,
   useEffect,
@@ -2113,7 +2114,7 @@ export function BotDetails({ task, stats, sheet, onClose, ask, onChannelSettings
     if (!stack.length) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        e.stopPropagation();
+        escUsed(e);
         goBack();
       }
     };
@@ -2730,7 +2731,7 @@ export function BotDetails({ task, stats, sheet, onClose, ask, onChannelSettings
       onClose={onClose}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
-          e.stopPropagation();
+          escUsed(e);
           if (stack.length > 0) goBack();
           else onClose();
         }

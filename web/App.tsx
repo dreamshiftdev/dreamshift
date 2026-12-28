@@ -240,7 +240,7 @@ import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, sharedChatsNotice, updateBadge, updateLabel, updateNowLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerLabel, computerName } from "./device.ts";
-import { isTyping, inOverlay } from "./typing.ts";
+import { isTyping, inOverlay, escUsed } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { calmState, lastRestart, noteRestart } from "./restartnotice.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
@@ -4956,8 +4956,7 @@ export function App() {
         e.stopImmediatePropagation();
         setPanelFull((f) => !f);
       } else if (e.key === "Escape" && panelFull && !document.querySelector("dialog[open], .modal, .palette")) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        escUsed(e);
         setPanelFull(false);
       }
     };
@@ -7114,7 +7113,7 @@ export function App() {
       if (e.key === "Escape") {
         if (browserOpen && !browserDockMode) return; // the full-screen browser handles its own Escape
         // An Escape that closed something here is used up: without preventDefault Safari also leaves full screen.
-        if (escapeCloses()) e.preventDefault();
+        if (escapeCloses()) escUsed(e);
         return;
       }
       function escapeCloses(): boolean {

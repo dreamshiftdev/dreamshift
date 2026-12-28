@@ -51,7 +51,7 @@ import {
   type InboxThread,
   type InboxView,
 } from "./inbox-rules.ts";
-import { isTyping, inOverlay } from "./typing.ts";
+import { isTyping, inOverlay, escUsed } from "./typing.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { inboxLoaded } from "./inbox.ts";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
@@ -572,7 +572,7 @@ export function InboxList(props: {
   );
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const take = () => (e.preventDefault(), e.stopPropagation());
-    if (e.key === "Escape" && !query) return take(), closeSearch();
+    if (e.key === "Escape" && !query) return escUsed(e), closeSearch();
     if (e.key === "ArrowDown") return take(), stepSearch(1);
     if (e.key === "ArrowUp") return take(), stepSearch(-1);
     // Enter: the mailbox's own search now, and the keys go to the results (J/K, ↵ opens, E, H).
@@ -1762,14 +1762,14 @@ export function InboxThreadPane(props: {
       // In the draft: ⌘↵ sends, Esc leaves the box (and saves).
       if (document.activeElement === toBox.current || (document.activeElement as HTMLElement | null)?.classList.contains("ib-cc-in")) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return take(), sendIt();
-        if (e.key === "Escape") return take(), (document.activeElement as HTMLElement).blur();
+        if (e.key === "Escape") return escUsed(e), (document.activeElement as HTMLElement).blur();
         return;
       }
       if (document.activeElement === box.current) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return take(), sendIt();
         // Esc with the people to mention open (SlackCompose) closes only that list.
         if (e.key === "Escape" && document.querySelector(".sl-mentions")) return;
-        if (e.key === "Escape") return take(), saveDraft(), box.current?.blur();
+        if (e.key === "Escape") return escUsed(e), saveDraft(), box.current?.blur();
         return;
       }
       // ⌘↵ sends from anywhere in the thread; a plain ↵ never sends (one ↵ opens the thread, a second must not send it).
