@@ -290,32 +290,58 @@ function nameOf(x: unknown): string | null {
   const pick = [ea?.address, o.address, o.email, o.path, o.name, o.filename].find((v) => typeof v === 'string');
   return typeof pick === 'string' ? pick : null;
 }
+/** The key fields of an object: its own, else those one or two levels further in, by dotted name (`meta.to`), at most
+ *  MAX_FIELDS names looked at per level; by tier. */
+function keysOf(o: Record<string, unknown>): { k: string; v: unknown; t: number }[] {
+  const own = Object.keys(o)
+    .slice(0, MAX_FIELDS)
+    .map((k) => ({ k, v: o[k], t: tierOf(k) }))
+    .filter((e) => e.t >= 0);
+  if (own.length) return own.sort((a, b) => a.t - b.t);
+  const deep: { k: string; v: unknown; t: number }[] = [];
+  const walk = (x: Record<string, unknown>, prefix: string, level: number) => {
+    for (const k of Object.keys(x).slice(0, MAX_FIELDS)) {
+      const v = x[k];
+      const t = tierOf(k);
+      if (t >= 0) deep.push({ k: `${prefix}${k}`, v, t });
+      else if (level < 2 && v && typeof v === 'object' && !Array.isArray(v)) walk(v as Record<string, unknown>, `${prefix}${k}.`, level + 1);
+    }
+  };
+  for (const k of Object.keys(o).slice(0, MAX_FIELDS)) {
+    const v = o[k];
+    if (v && typeof v === 'object' && !Array.isArray(v)) walk(v as Record<string, unknown>, `${k}.`, 1);
+  }
+  return deep.sort((a, b) => a.t - b.t);
+}
 /** An item of a key field's list, shown: an entry that is only an address as that address; else every key field of
- *  its own (`{to: "outside@…", path: "/x"}`, each value short); else the address, e-mail, path or name it stands for;
- *  else a short JSON of it (shown as it is, not quoted again). Two levels of items at most; deeper ones are JSON. */
+ *  its own, or those one or two levels further in (`{to: "outside@…", path: "/x"}`, `{meta.to: …}`, each value
+ *  short); else the address, e-mail, path or name it stands for; else a short JSON of it (shown as it is, not quoted
+ *  again). Two levels of items at most; deeper ones are JSON. */
 function showItem(x: unknown, max: number, tier: number, depth = 0): string {
   if (typeof x === 'string') return tier === 0 ? showAddress(x, max) : showString(x, max);
   if (x && typeof x === 'object' && !Array.isArray(x) && depth < 2) {
     const o = x as Record<string, unknown>;
-    const own = Object.keys(o)
-      .slice(0, MAX_FIELDS)
-      .map((k) => ({ k, t: tierOf(k) }))
-      .filter((e) => e.t >= 0)
-      .sort((a, b) => a.t - b.t);
+    const keys = keysOf(o);
     // An entry that is only an address (`{emailAddress: {address}}`, `{email}`) shows as that address.
     const addr = nameOf({ emailAddress: o.emailAddress, address: o.address, email: o.email });
-    if (addr !== null && own.every((e) => /^(emailAddress|address|email)$/.test(e.k))) return showItem(addr, max, tier);
-    if (own.length) return `{${own.map((e) => `${showName(e.k)}: ${showKey(o[e.k], Math.min(max, 24), e.t, depth + 1)}`).join(', ')}}`;
+    if (addr !== null && keys.every((e) => /^(emailAddress|address|email)$/.test(e.k))) return showItem(addr, max, tier);
+    if (keys.length) return `{${keys.map((e) => `${showName(e.k)}: ${showKey(e.v, Math.min(max, 24), e.t, depth + 1)}`).join(', ')}}`;
   }
   const name = nameOf(x);
   return name !== null ? showItem(name, max, tier) : showJson(x, max);
 }
+/** Whether a list item is an object with key fields of its own (or a little further in). */
+const holdsKeys = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x) && keysOf(x as Record<string, unknown>).length > 0;
 /** A key field's value, each value at most `max` long: its values, not a count ("+2" for those that do not fit). A
- *  recipient string with commas counts as its addresses; an object shows the address or name it stands for. */
+ *  recipient string with commas counts as its addresses; an object shows the address or name it stands for. In a list
+ *  of objects, the items with key fields come first (in their order), so a recipient in a later item is not counted away. */
 function showKey(v: unknown, max: number, tier: number, depth = 0): string {
   const list = Array.isArray(v) ? v : tier === 0 && typeof v === 'string' && v.includes(',') ? v.split(',').filter((s) => s.trim()).map((s) => s.trim()) : null;
   if (!list) return typeof v === 'string' || (v && typeof v === 'object') ? showItem(v, max, tier, depth) : showJson(v, max);
-  const shown = list.slice(0, 3).map((x) => showItem(x, max, tier, depth));
+  const head = list.slice(0, MAX_FIELDS);
+  const keyed = head.filter(holdsKeys);
+  const ordered = keyed.length && keyed.length < head.length ? [...keyed, ...head.filter((x) => !holdsKeys(x))] : head;
+  const shown = ordered.slice(0, 3).map((x) => showItem(x, max, tier, depth));
   return `[${shown.join(', ')}${list.length > 3 ? `, +${list.length - 3}` : ''}]`;
 }
 const showOther = (v: unknown) => (Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? showString(v, 40) : showJson(v, 40));
@@ -338,7 +364,7 @@ function leaves(args: Record<string, unknown>, schema: Schema | undefined): Fiel
     const obj = n.value && typeof n.value === 'object' ? (n.value as Record<string, unknown>) : null;
     let owner = n.owner;
     if (owner) {
-      const t = tierOf(n.key);
+      const t = n.key ? tierOf(n.key) : -1;
       if (t >= 0 && (owner.tier < 0 || t < owner.tier)) owner.tier = t;
     } else if (!(obj && !Array.isArray(obj) && n.depth < 2 && Object.keys(obj).length)) {
       owner = { path: n.path, value: n.value, tier: tierOf(n.key), declared, described };

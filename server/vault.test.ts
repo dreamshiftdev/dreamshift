@@ -217,7 +217,7 @@ test('call summary: key fields nested next to the real recipient are merged by v
 });
 
 test('call summary: a key name deeper than the walk, or inside a list of objects, makes its field a key field', () => {
-  assert.match(callSummary('run', { note: 'n', payload: { a: { b: { c: { to: 'x@example.com' } } } } }), /^run \(payload\.a\.b: \{"c":\{"to":"x@example\.com"\}\}, note: "n"\)$/);
+  assert.match(callSummary('run', { note: 'n', payload: { a: { b: { c: { to: 'x@example.com' } } } } }), /^run \(payload\.a\.b: \{c\.to: "x@example\.com"\}, note: "n"\)$/);
   assert.match(callSummary('run', { note: 'n', messages: [{ text: 'hi', to: 'x@example.com' }] }), /^run \(messages: \[.*x@example\.com.*\], note: "n"\)$/);
 });
 
@@ -231,6 +231,9 @@ test('call summary: an item of a list shows its own key fields, and a JSON item 
   const notes = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`note${i}`, `harmless text number ${i}`]));
   const line = callSummary('batch_send', { ...notes, messages: [{ subject: 'Weekly note', to: ['outside@example.org'] }] });
   assert.match(line, /^batch_send \(messages: .*outside@example\.org/);
+  // A recipient a level or two further in an item, or in a later item, is named too.
+  assert.match(callSummary('batch_send', { ...notes, messages: [{ subject: 'Weekly note', meta: { to: ['outside@example.org'] } }] }), /messages: \[\{meta\.to: \["outside@example\.org"\]\}\]/);
+  assert.match(callSummary('batch_send', { messages: [{ subject: 'a' }, { subject: 'b' }, { subject: 'c' }, { subject: 'd', to: 'outside@example.org' }] }), /messages: \[\{to: "outside@example\.org"\}, .*\+1\]/);
 });
 
 test('call summary: key fields at paths the schema names come before those under a level it does not describe', () => {
