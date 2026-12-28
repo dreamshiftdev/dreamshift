@@ -1204,15 +1204,22 @@ const stoppedByPerson = (run: Run) => run.abort.signal.aborted && !run.sendNow;
 /** Messages a turn took into its message before its engine has it (Send now at the start, a reused process's next
  *  turn): they wait in Task.unsent through a crash, as the turn's own message does (engineGot clears it). */
 function holdUnsent(taskId: string, run: Run, msgs: Pushed[]) {
-  const ids = msgs.filter((p) => !p.note).flatMap((p) => p.evIds);
+  const ids = unsentIds(taskId, msgs);
   if (run.got || !ids.length) return;
   updateTask(taskId, { unsent: [...new Set([...(getTask(taskId)?.unsent ?? []), ...ids])] });
 }
 
+/** The chat events of messages a crash hands to the next turn (Task.unsent, notRead): all but a note that only resumes
+ *  (`resume`), which the restart writes again. */
+function unsentIds(taskId: string, msgs: Pushed[]): string[] {
+  const resume = new Set(getEvents(taskId).flatMap((e) => (e.kind === 'user' && e.resume ? [e.id] : [])));
+  return msgs.flatMap((p) => p.evIds).filter((id) => !resume.has(id));
+}
+
 /** The engine has the turn's own message: Claude Code replayed it (the CLI read it), Codex started the turn with it,
- *  the ACP agent's session is open for its prompt, the own loop saved it in its session. Only from here its rows lose
- *  "Queued", a drain no longer keeps it for the next service (park, takeLeft) and a crash no longer hands it over again
- *  (Task.unsent, notRead). */
+ *  the ACP agent's session is open for its prompt, the own loop saved it in its session. Only from here a drain no longer
+ *  keeps it for the next service (park, takeLeft) and a crash no longer hands it over again (Task.unsent, notRead). Its
+ *  rows lost "Queued" when the turn took them (runTurn). */
 function engineGot(taskId: string, run: Run, evIds: string[]) {
   run.got = true;
   unqueue(taskId, evIds);
@@ -1882,9 +1889,13 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   // Not the Inbox manager: a fixed Bot, shown in the Bots views (inboxmanager.ts).
   if (task.channel === 'inbox' && by === 'person' && !task.listed && !isManagerTask(task)) task = updateTask(taskId, { listed: true }) ?? task;
   // Incognito (incognito.ts): the agent reads the person's own words and nothing else. What Dreamshift would say by
-  // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart). One exception
-  // is in runTurn: the stop note (stopnote.ts), the person's own requests with one fixed sentence.
-  if (task.incognito && by !== 'person' && !opts.verbatim) text = INCOGNITO_CONTINUE;
+  // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart). That line only
+  // resumes (`resume`): a restart writes its own, not this one again (notRead). One exception is in runTurn: the stop
+  // note (stopnote.ts), the person's own requests with one fixed sentence.
+  if (task.incognito && by !== 'person' && !opts.verbatim) {
+    text = INCOGNITO_CONTINUE;
+    opts = { ...opts, resume: true };
+  }
   if (task.incognito) opts = { ...opts, explain: undefined };
   const gate = voiceGate(taskId, opts.voice?.id, opts.hold);
   if (gate.before || gate.result) {
@@ -2315,11 +2326,15 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const tryNow: WakeReason[] = ['retry', 'credits'];
   const waited = !explain && !!getTask(task.id)?.wakeups?.due?.some((w) => tryNow.includes(w.reason));
   if (waited) wakeups.cancel(task.id, tryNow);
+  // Until its engine has it (engineGot), the turn's own message waits through a crash too (notRead), also while the
+  // model is picked below. Not a slash command or a fresh run's prompt (its own retry sends it); runTurn adds what it takes.
+  const unsent = run.commandOnly || task0.freshRun ? [] : unsentIds(task0.id, parts ?? [{ text, evIds }]);
   updateTask(task.id, {
     ...(question || getTask(task.id)?.questionTurn ? { questionTurn: question } : {}),
     ...(waited ? { wakeups: withoutWakes(getTask(task.id)?.wakeups, tryNow) } : {}),
     busy: true,
     turnStartedAt: Date.now(),
+    unsent: unsent.length ? unsent : null,
     providerRetryAt: skipped.length ? Object.fromEntries(skipped) : null,
     limitLogin: null,
     limitNoModel: null,
@@ -2524,11 +2539,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // Not in front of a slash command: the engines find `/compact` only at the start of the message.
   const planTool = PLAN_TOOL[engineOf(provider)];
   if (planTool && !command && !isChat(task) && !task.incognito) message = `[Dreamshift: ${stepListNote(task.id, planTool)}]\n\n${message}`;
-  // Until its engine has it (engineGot), the turn's own message waits through a crash too (notRead).
-  const unsent = (run.first?.keep ?? []).filter((p) => !p.note).flatMap((p) => p.evIds);
-  if (unsent.length || getTask(task.id)?.unsent) updateTask(task.id, { unsent: unsent.length ? unsent : null });
-  // The waiting messages it took are in its message now: no Edit or Delete on them any more (Task.unsent keeps them).
-  if (taken.length) unqueue(task.id, taken.flatMap((p) => p.evIds));
+  // With what it took: the whole message (run.first), or none for a command or a fresh run.
+  const carried = unsentIds(task.id, run.first?.keep ?? []);
+  if (carried.length || getTask(task.id)?.unsent) updateTask(task.id, { unsent: carried.length ? carried : null });
+  // Its messages are in the turn now (the waiting ones it took, those sent after a Stop): no Edit or Delete on them any
+  // more, Task.unsent keeps them through a crash.
+  unqueue(task.id, evIds);
 
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
@@ -2903,8 +2919,9 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
     // Only this turn's own entry: a newer turn of the task (started while this one ended) keeps its own.
     if (running.get(task.id) === run) {
       running.delete(task.id);
-      // Before the engine had it, Task.unsent keeps the message until settleTurn puts it in Task.unread (keepUnread).
-      if (run.got && getTask(task.id)?.unsent) updateTask(task.id, { unsent: null });
+      // A Stop settled what waits (takeLeft). Else Task.unsent keeps what no engine had until settleTurn puts it in
+      // Task.unread (keepUnread); Claude Code's replay already cleared it once the CLI read its message (engineGot).
+      if (stoppedByPerson(run) && getTask(task.id)?.unsent) updateTask(task.id, { unsent: null });
     }
     run.stopCount = stopCount.get(task.id) ?? 0;
     clearTimeout(run.idleTimer);
@@ -4028,9 +4045,10 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         if (!as) recordRawEvent('codex', e);
         // Let go (the service stops): nothing more is handled here, the next service goes on from `lines`.
         if (run.detaching) await new Promise<never>(() => {});
-        // exec has the message at its first event (the app-server at `turn/start`, onTurnReady; one that fails before goes
-        // to exec below, the message still waiting in Task.unsent). Not after a Stop: takeLeft kept it.
-        if (!as && !run.got && !stoppedByPerson(run)) engineGot(task.id, run, evIds);
+        // exec has the message once it runs the turn: its first event after `thread.started`, as for outcome.read (the
+        // app-server at `turn/start`, onTurnReady; one that fails before goes to exec below, the message still waiting in
+        // Task.unsent). Not after a Stop: takeLeft kept it.
+        if (!as && !run.got && !stoppedByPerson(run) && e.type !== 'thread.started') engineGot(task.id, run, evIds);
         seen = true;
         lines++;
         if (as) {
@@ -6350,6 +6368,8 @@ async function settleTurn(taskId: string, run: Run) {
   // At a limit the queued follow-ups never ran either; the turn's own message stays in the session then. A fresh
   // scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
   if ((outcome.error || outcome.limit) && !outcome.aborted) keepUnread(taskId, [...(outcome.error ? firstUnread(run, !unreadTurn(outcome)) : []), ...run.inbox.left(run.firstUuid ?? undefined)]);
+  // What waits is in Task.unread now: what is left of Task.unsent (a note the next turn writes again) goes.
+  if ((outcome.error || outcome.limit) && !outcome.aborted && getTask(taskId)?.unsent) updateTask(taskId, { unsent: null });
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
     updateTask(taskId, { resumeAt: null });
