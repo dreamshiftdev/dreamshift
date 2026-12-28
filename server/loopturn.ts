@@ -47,6 +47,16 @@ export function loopHttpText(provider: Pick<Provider, 'name'>, status: number, w
   return local ? `${said} Check that ${provider.name} runs and has the memory for the model, press Resume to try again, or pick another model: ⌘⇧M (⌘K → Model…).` : said;
 }
 
+/** The context LM Studio runs `model` with, from its `/api/v1/models` (`loaded_instances`), or null while it is not
+ *  loaded. The person picks it when they load the model; `max_context_length` is only the most it could have. */
+export function lmStudioWindow(list: unknown, model: string): number | null {
+  const models = (list as { models?: { key?: string; loaded_instances?: { id?: string; config?: { context_length?: number } }[] }[] } | null)?.models;
+  if (!Array.isArray(models)) return null;
+  const loaded = models.flatMap((m) => (m.loaded_instances ?? []).map((i) => ({ id: i.id, key: m.key, n: i.config?.context_length ?? 0 })));
+  const hit = loaded.find((i) => i.id === model) ?? loaded.find((i) => i.key === model);
+  return hit && hit.n > 0 ? hit.n : null;
+}
+
 const WINDOW_TTL = 12 * 3_600_000;
 /** Short cooldown after a failed lookup so a hanging endpoint does not add a 5-15 s timeout to every turn start,
  *  while an overestimated fallback (e.g. Ollama's 32k guess vs an 8k num_ctx) recovers quickly. */
@@ -66,7 +76,8 @@ export function _resetLoopWindowCache(): void {
 
 /**
  * The model's context window in tokens: TASKDESK_LOOP_CONTEXT, else OpenRouter's model list, else the context
- * Dreamshift asks Ollama for (ollamaWindow), else 32k for LM Studio and 128k for other endpoints.
+ * Dreamshift asks Ollama for (ollamaWindow), else the one LM Studio loaded the model with (lmStudioWindow, asked every
+ * time: the person can load it again with another one; 32k until it was seen loaded), else 128k for other endpoints.
  */
 export async function loopWindow(p: Provider, model: string, key: string | null, f: typeof fetch = fetch): Promise<number> {
   const env = Number(process.env.TASKDESK_LOOP_CONTEXT);
@@ -76,7 +87,9 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
   const hit = windows.get(id);
   if (hit && now < hit.until) return hit.value;
   let value = p.kind === 'ollama' || p.kind === 'lmstudio' ? 32_768 : 128_000;
-  let ok = true;
+  // LM Studio unloads an idle model: with 32k then, a long chat would be compacted for good on its next message.
+  if (p.kind === 'lmstudio' && hit) value = hit.value;
+  let ttl = WINDOW_TTL;
   try {
     if (p.kind === 'openrouter') {
       if (!routerList || now - routerList.at >= WINDOW_TTL) {
@@ -94,13 +107,18 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const j = (await r.json()) as { model_info?: Record<string, unknown>; parameters?: string };
       value = ollamaWindow(j);
+    } else if (p.kind === 'lmstudio') {
+      const r = await f(`${(p.baseUrl ?? KINDS.lmstudio.baseUrl)!.replace(/\/+$/, '')}/api/v1/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      value = lmStudioWindow(await r.json(), model) ?? value;
+      ttl = 0;
     }
   } catch {
-    ok = false;
+    ttl = WINDOW_FAIL_TTL;
     if (p.kind === 'openrouter') value = routerWindow(model) ?? value;
     /* the default (or a stale OpenRouter entry) */
   }
-  windows.set(id, { until: Date.now() + (ok ? WINDOW_TTL : WINDOW_FAIL_TTL), value });
+  windows.set(id, { until: Date.now() + ttl, value });
   return value;
 }
 
