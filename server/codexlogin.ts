@@ -16,7 +16,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
-import readline from 'node:readline';
+import { jsonLines, type JsonLines } from '../kit/lib/jsonlines.mjs';
 import { personHome } from './authz.ts';
 import { cleanEnv, codexTelemetryArgs } from './env.ts';
 import { getPerson } from './people.ts';
@@ -149,7 +149,7 @@ type Flow = CodexLoginView & {
   oauthState: string | null;
   callbackPath: string | null;
   child: SpawnChild | null;
-  rl: readline.Interface | null;
+  rl: JsonLines | null;
   killTimer: NodeJS.Timeout | null;
   exited: Promise<void>;
   markExited: () => void;
@@ -375,7 +375,7 @@ export async function startCodexLogin(opts: { provider: Provider; person: string
     f.markExited();
   });
 
-  const rl = readline.createInterface({ input: stdout, crlfDelay: Infinity });
+  const rl = jsonLines(stdout);
   f.rl = rl;
   rl.on('error', () => {});
   rl.on('line', (line) => {

@@ -111,7 +111,7 @@
       "Pending.Mac"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.mac",
-    "review": "2026-12-22: a one-job approval is bound to the job it showed (the computer checks the grant against the job it receives); the phones sign the same request text, so which devices offer, sign or approve a guard grant is unchanged."
+    "review": "2026-12-28 (#4461 removed server data): the iPhone keeps the Mac guard's settings per server and deletes them with a removed server, as Android; which devices offer, sign or approve a guard grant is unchanged."
   },
   "interface.approval.ask-phone": {
     "on": [
@@ -210,7 +210,7 @@
       "Disconnect from server"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-26 (sign out for real): the desktop app's Sign out leaves the current server for real and the phones' Disconnect takes their device off the server's network; a plain browser shows its own server origin and has nothing to sign out of or forget."
+    "review": "2026-12-28 (#4461 removed server data): removing a server on the desktop app and iPhone now also deletes what its page or the app kept for it, as Android; a plain browser still shows its own server origin and has nothing to forget."
   },
   "settings.places.share-sheet": {
     "on": [

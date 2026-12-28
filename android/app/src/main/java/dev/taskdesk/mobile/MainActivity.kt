@@ -1475,6 +1475,11 @@ class MainActivity : ComponentActivity() {
             store.loadTeam()
         }
         val task = intent?.getStringExtra(EXTRA_TASK)?.takeIf { it.isNotBlank() }
+        // `--ez demo true --es taskId t4 --es demoStreaming "<text>"` (CI screenshots): that text on its way in the
+        // opened chat (AgentText.demo; `\n` in it is a new line). The iPhone's `-demoStreaming`.
+        if (task != null && intent?.getBooleanExtra("demo", false) == true) {
+            intent?.getStringExtra("demoStreaming")?.takeIf { it.isNotEmpty() }?.let { AgentText.demo(task, it.replace("\\n", "\n")) }
+        }
         intent?.getStringExtra(EXTRA_BRAND)?.let { raw -> brandOverride.value = BrandRules.parseOverride(raw) }
         val page = intent?.getStringExtra(EXTRA_OPEN)
         val sid = intent?.getStringExtra(EXTRA_SID)

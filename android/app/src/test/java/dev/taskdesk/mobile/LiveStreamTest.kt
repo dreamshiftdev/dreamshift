@@ -45,8 +45,10 @@ class LiveStreamTest {
         assertEquals(StreamEvent.Replaced, StreamEvent.parse(SSEParser.Event("replaced", "{}")))
         assertEquals(StreamEvent.Restart(true), StreamEvent.parse(SSEParser.Event("restart", "{\"update\":true}")))
         assertEquals(StreamEvent.Restart(false), StreamEvent.parse(SSEParser.Event("restart", "{\"update\":false}")))
-        // The agent's text is not asked for; newer kinds are for a newer app.
-        assertNull(StreamEvent.parse(SSEParser.Event("delta", "{\"id\":\"t1\",\"at\":0,\"text\":\"x\"}")))
+        // The open chat's agent text (`?task=`); newer kinds are for a newer app.
+        assertEquals(StreamEvent.Delta("t1", 0, "x"), StreamEvent.parse(SSEParser.Event("delta", "{\"id\":\"t1\",\"at\":0,\"text\":\"x\"}")))
+        assertEquals(StreamEvent.DeltaEnd("t1"), StreamEvent.parse(SSEParser.Event("delta-end", "{\"id\":\"t1\"}")))
+        assertNull(StreamEvent.parse(SSEParser.Event("delta-end", "{}")))
         assertNull(StreamEvent.parse(SSEParser.Event("something-new", "{}")))
     }
 
@@ -83,8 +85,62 @@ class LiveStreamTest {
         assertEquals(50_000L, LiveStream.idleWait(20_000))
         assertEquals(45_000L, LiveStream.idleWait(10_000))
         assertEquals(75_000L, LiveStream.idleWait(30_000))
-        assertEquals("/api/stream", LiveStream.path(null))
-        assertEquals("/api/stream?list=W%2F%22a%22", LiveStream.path("W/\"a\""))
+        assertEquals("/api/stream", LiveStream.path(null, null))
+        assertEquals("/api/stream?list=W%2F%22a%22", LiveStream.path(null, "W/\"a\""))
+        // The open chat goes along as `?task=`, encoded as on the iPhone (everything but letters and digits).
+        assertEquals("/api/stream?task=t%2D1&list=W%2F%22a%22", LiveStream.path("t-1", "W/\"a\""))
+        assertEquals("/api/stream?task=t1", LiveStream.path("t1", ""))
+    }
+
+    @Test
+    fun theEventsInOrder() {
+        val got = events(*"event: hello\ndata: {\"hb\":20000}\n\nevent: task\ndata: {\"id\":\"t1\"}\n\nevent: delta\ndata: {\"id\":\"t1\",\"at\":0,\"text\":\"Hi\"}\n\nevent: delta-end\ndata: {\"id\":\"t1\"}\n\nevent: replaced\ndata: {}\n\nevent: tasks\ndata: {}\n\nevent: future\ndata: {}\n\n".split("\n").toTypedArray())
+            .mapNotNull { StreamEvent.parse(it) }
+        assertEquals(listOf(StreamEvent.Hello(20_000), StreamEvent.Task("t1"), StreamEvent.Delta("t1", 0, "Hi"), StreamEvent.DeltaEnd("t1"), StreamEvent.Replaced, StreamEvent.Tasks(null)), got)
+    }
+
+    /** Applying what the queue lets out, in order, gives the same text as applying every piece. */
+    private fun merged(pieces: List<Triple<String, Int, String>>, queued: Boolean): Map<String, String> {
+        val texts = HashMap<String, DeltaMerge>()
+        fun apply(id: String, at: Int, text: String) { texts.getOrPut(id) { DeltaMerge() }.apply(at, text) }
+        if (queued) {
+            val q = DeltaQueue()
+            for ((id, at, text) in pieces) for (p in q.add(id, at, text)) apply(p.id, p.at, p.text)
+            for (p in q.take()) apply(p.id, p.at, p.text)
+            assertEquals(emptyList<DeltaQueue.Piece>(), q.waiting)
+        } else {
+            for ((id, at, text) in pieces) apply(id, at, text)
+        }
+        return texts.mapValues { it.value.text }
+    }
+
+    @Test
+    fun queuedPiecesJoinAndGiveTheSameText() {
+        val q = DeltaQueue()
+        assertEquals(emptyList<DeltaQueue.Piece>(), q.add("t", 0, "Hel"))
+        assertEquals(emptyList<DeltaQueue.Piece>(), q.add("t", 3, "lo \uD83D\uDE00"))
+        assertEquals("UTF-16 offsets: the emoji is two units", emptyList<DeltaQueue.Piece>(), q.add("t", 8, "!"))
+        assertEquals(listOf(DeltaQueue.Piece("t", 0, "Hello \uD83D\uDE00!", 9)), q.take())
+
+        val cases = listOf(
+            listOf(Triple("t", 0, "a"), Triple("t", 1, "b"), Triple("t", 2, "c")),
+            listOf(Triple("t", 0, "old"), Triple("t", 3, " text"), Triple("t", 0, "new"), Triple("t", 3, "er")),
+            listOf(Triple("t", 0, "abc"), Triple("t", 9, "missed"), Triple("t", 3, "d")),
+            listOf(Triple("a", 0, "one"), Triple("b", 0, "two"), Triple("a", 3, "!"), Triple("b", 3, "?")),
+            listOf(Triple("t", 5, "late"), Triple("t", 0, "start")),
+            // A surrogate pair split across two pieces still adds up (each half is one unit).
+            listOf(Triple("t", 0, "x\uD83D"), Triple("t", 2, "\uDE00y"), Triple("t", 4, "z")),
+        )
+        for (c in cases) assertEquals("$c", merged(c, queued = false), merged(c, queued = true))
+        assertEquals("x\uD83D\uDE00yz", merged(cases.last(), queued = true)["t"])
+    }
+
+    @Test
+    fun aPieceThatCannotJoinSendsTheWaitingOneFirst() {
+        val q = DeltaQueue()
+        q.add("t", 0, "abc")
+        assertEquals(listOf(DeltaQueue.Piece("t", 0, "abc", 3)), q.add("t", 9, "x"))
+        assertEquals(listOf(DeltaQueue.Piece("t", 9, "x", 1)), q.take())
     }
 
     @Test
@@ -162,6 +218,40 @@ class LiveStreamTest {
         s.stop()
         scope.cancel()
         server.socket.close()
+    }
+
+    @Test
+    fun theOpenChatsTextComesOnTheStream() = runBlocking {
+        // Two pieces (the second joins the first in the queue) and the end; then, on the next connection, nothing.
+        val server = Server { i ->
+            if (i > 0) "event: hello\ndata: {}\n\n" else "event: hello\ndata: {}\n\n" +
+                "event: delta\ndata: {\"id\":\"ls-t1\",\"at\":0,\"text\":\"Hel\"}\n\n" +
+                "event: delta\ndata: {\"id\":\"ls-t1\",\"at\":3,\"text\":\"lo \\ud83d\\ude00\"}\n\n" +
+                "event: delta-end\ndata: {\"id\":\"ls-t1\"}\n\n"
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val s = LiveStream(scope, opener(server.port))
+        val box = AgentText.of("ls-t1")
+        var ends = 0
+        box.onEnd = { ends++ }
+        s.watch("ls-t1", pairing)
+        s.start(pairing)
+        withTimeout(5_000) { while (box.shown.value != "Hello \uD83D\uDE00") delay(10) }
+        assertEquals("/api/stream?task=ls%2Dt1", server.paths[0])
+        // The end came after its last piece (it sent the waiting piece first).
+        withTimeout(5_000) { while (ends < 1) delay(10) }
+        assertTrue(box.active.value)
+        // Another chat: a new connection for it at once (the same one again changes nothing).
+        withTimeout(5_000) { while (server.paths.size < 2) delay(10) }
+        val before = server.paths.size
+        s.watch("ls-t2", pairing)
+        withTimeout(5_000) { while (server.paths.none { it.startsWith("/api/stream?task=ls%2Dt2") }) delay(10) }
+        assertEquals("ls-t2", s.watching)
+        assertTrue(server.paths.size > before)
+        s.stop()
+        scope.cancel()
+        server.socket.close()
+        AgentText.resetAll()
     }
 
     @Test

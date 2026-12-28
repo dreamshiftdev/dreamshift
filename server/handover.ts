@@ -3,7 +3,7 @@
 // approvals end and scheduled jobs pause for review. Never an agent: a text an agent reads must not transfer ownership.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Ctx } from './ctx.ts';
+import { byAgent, byHand, type Ctx } from './ctx.ts';
 import { addEvent, getEvents, getTask, listTasks, patchEvent, updateTask, type Task } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { dropMcpToken, insideHome, isAdmin, personHome } from './authz.ts';
@@ -28,7 +28,6 @@ const busyNow = (t: Pick<Task, 'id' | 'busy'>) => !!t.busy || isRunning(t.id) ||
 type Fail = { error: string; status: number };
 const fail = (status: number, error: string): Fail => ({ status, error });
 /** Only a person's own click (the app, the phone): no agent, also not one acting for the person. */
-const byHand = (ctx: Ctx) => ctx.actor.kind === 'person' && !ctx.via;
 /** The recipient's own click, or an agent of one of the recipient's own tasks in a turn their own message started (they
  *  asked it to take the offer). Teammates may write in each other's tasks, so a turn a teammate's message, a card of
  *  another task, a reminder or a scheduled run started never takes an offer: else a teammate could offer a task and
@@ -301,7 +300,7 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   for (const u of [unit, `${unit}-ctl`]) void stopRunAs(u).catch(() => {});
   const paused = jobs?.some((j) => !j.paused) ? '; its scheduled jobs are paused until they review them' : '';
   const reminder = followUp ? `; ${getPerson(from)?.name ?? from}'s reminder only brings it back to Needs you` : '';
-  const agent = ctx?.actor.kind === 'agent' ? ` (asked their agent to)` : '';
+  const agent = ctx && byAgent(ctx) ? ` (asked their agent to)` : '';
   const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${agent}${paused}${reminder}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);

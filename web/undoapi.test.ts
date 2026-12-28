@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { history, undoLast } from "./undo.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { AT_CLICK, NO_STEP, SNIPPETS_CHANGED, UNDO_TABLE, withUndo } from "./undoapi.ts";
+import { AT_CLICK, NO_STEP, SNIPPETS_CHANGED, UNDO_TABLE, startChatWithUndo, withUndo } from "./undoapi.ts";
 
 const calls: string[] = [];
 const raw = {
@@ -83,35 +83,44 @@ test("Z keeps the chat of the computer's fix once it has an answer", async () =>
   history.clear();
   calls.length = 0;
   let evs: { kind: string }[] = [{ kind: "user" }, { kind: "assistant" }];
-  const fixApi = withUndo({
+  const fixApi = {
     ...raw,
     fixSystem: async () => ({ id: "f1" }),
     events: async () => evs,
+  };
+  const run = () => startChatWithUndo("Started an agent to free up this computer", fixApi.fixSystem, fixApi, async (id, call) => {
+    calls.push(`remove ${id}`);
+    await call();
   });
-  await fixApi.fixSystem();
+  await run();
   const kept = await undoLast();
   assert.equal(kept.ok, false);
   assert.match(kept.text, /The chat has work in it now/);
   assert.deepEqual(calls, []);
 
   evs = [{ kind: "user" }];
-  await fixApi.fixSystem();
+  await run();
   assert.equal((await undoLast()).ok, true);
-  assert.deepEqual(calls, ["stop f1", "delete f1"]);
+  assert.deepEqual(calls, ["remove f1", "stop f1", "delete f1"]);
 });
 
 test("Z on the setup chat just started deletes it", async () => {
   history.clear();
   calls.length = 0;
-  const setupApi = withUndo({ ...raw, setupAgent: async () => ({ id: "s1" }), events: async () => [{ kind: "user" }] });
-  await setupApi.setupAgent();
+  const setupCalls = { ...raw, events: async () => [{ kind: "user" }] };
+  const removeChat = async (id: string, call: () => Promise<void>) => {
+    calls.push(`remove ${id}`);
+    await call();
+  };
+  await startChatWithUndo("Opened the setup chat", async () => ({ id: "s1" }), setupCalls, removeChat);
   assert.equal((await undoLast()).ok, true);
-  assert.deepEqual(calls, ["stop s1", "delete s1"]);
+  assert.deepEqual(calls, ["remove s1", "stop s1", "delete s1"]);
   // The setup chat that was already working (no new one) is never deleted.
   calls.length = 0;
-  const opened = withUndo({ ...raw, setupAgent: async () => ({ id: "s0", reused: true }), events: async () => [{ kind: "user" }] });
-  await opened.setupAgent();
-  assert.equal((await undoLast()).ok, false);
+  await startChatWithUndo("Opened the setup chat", async () => ({ id: "s0", reused: true }), setupCalls, removeChat);
+  const kept = await undoLast();
+  assert.equal(kept.ok, false);
+  assert.match(kept.text, /It was already working/);
   assert.deepEqual(calls, []);
 });
 

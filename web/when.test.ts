@@ -31,6 +31,8 @@ test('as a Chinese or Japanese keyboard types it: full-width digits, signs and t
   assert.equal(parseWhen('2 days　9am', NOW), d(2026, 11, 22, 9));
   assert.equal(parseWhen('2 days ９：００', NOW), parseWhen('2 days 9:00', NOW));
   assert.equal(parseWhen('2 days １７．３０', NOW), parseWhen('2 days 17.30', NOW));
+  assert.deepEqual(suggestWhen('tomorrow ３', NOW), suggestWhen('tomorrow 3', NOW));
+  assert.deepEqual(suggestWhen('tomorrow ３：３０', NOW), suggestWhen('tomorrow 3:30', NOW));
 });
 
 test('hours and minutes together, and half hours', () => {

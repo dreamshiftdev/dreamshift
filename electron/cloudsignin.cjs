@@ -21,6 +21,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { clip } = require('./clip.cjs');
+const { isLoopbackName } = require('./thismachine.cjs');
 
 /** Dreamshift Cloud's own address. TASKDESK_CLOUD_URL overrides it for tests and local runs (http only on localhost). */
 const CLOUD_URL = 'https://app.dreamshift.dev';
@@ -46,7 +47,7 @@ function cloudBase(env = process.env) {
   if (!raw) return CLOUD_URL;
   try {
     const u = new URL(raw);
-    const loop = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    const loop = isLoopbackName(u.hostname);
     if (u.protocol === 'https:' || (u.protocol === 'http:' && loop)) return u.origin;
   } catch {}
   return CLOUD_URL;

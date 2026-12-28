@@ -18,6 +18,7 @@ import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
 import { LINK_SCHEME, canonicalLink } from '../web/deeplink.ts';
 import { clip } from '../web/imagerefs.ts';
+import { isLoopbackName } from '../kit/lib/localaddr.mjs';
 
 export const SHARE_PREFIX = '/s/';
 const SHARE_ID_RE = /^[a-f0-9]{12,32}$/;
@@ -488,7 +489,7 @@ const ORIGIN_WIDE = ['set-cookie', 'clear-site-data', 'strict-transport-security
 function shareRedirect(location: string, port: number): string {
   if (!URL.canParse(location, 'http://share.invalid')) return location;
   const u = new URL(location, 'http://share.invalid');
-  const own = u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) && Number(u.port || 80) === port;
+  const own = u.protocol === 'http:' && isLoopbackName(u.hostname) && Number(u.port || 80) === port;
   return own && !u.pathname.startsWith('//') ? `${u.pathname}${u.search}${u.hash}` : location;
 }
 

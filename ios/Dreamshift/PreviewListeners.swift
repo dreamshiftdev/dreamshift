@@ -139,7 +139,7 @@ enum PreviewListeners {
         if ports.owner(of: url) != nil { return .allow }
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss" else { return .allow }
         guard let h = url.host?.lowercased() else { return .allow }
-        return PreviewLink.isLocal(h) ? .block : .allow
+        return ThisMachine.host(h) ? .block : .allow
     }
 
     /// Why a main-frame answer of a listener is no page: the node answers 502 with `X-Taskdesk-Net-Error`

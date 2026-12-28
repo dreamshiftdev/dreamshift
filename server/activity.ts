@@ -1,6 +1,6 @@
 // Activity rows: what changed a task without a chat message (a split, a merge, a closed card, an account or place
 // switch, a schedule, a reminder, archive, another task's agent acting on it). One quiet line in the chat, web and iPhone.
-import { LOCAL_AGENT, type Ctx } from './ctx.ts';
+import { LOCAL_AGENT, agentTask, type Ctx } from './ctx.ts';
 import { type Act, addEvent, getTask } from './store.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 
@@ -11,7 +11,7 @@ export type By = { who?: string; ref?: Ref; foreign: boolean };
  *  the task's own agent / the person in single-user mode (nobody named: the chat already says whose it is). */
 export function byOf(ctx: Ctx, taskId: string): By {
   const a = ctx.actor;
-  const agent = a.kind === 'agent' ? a.taskId : ctx.via;
+  const agent = agentTask(ctx);
   // A local process found to be an agent without a known task (identity.ts): no task to link.
   if (agent === LOCAL_AGENT) return { who: 'by an agent', foreign: false };
   if (agent && agent !== taskId) return { ref: refOf(agent), foreign: true };

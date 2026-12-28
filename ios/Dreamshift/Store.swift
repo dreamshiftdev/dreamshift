@@ -118,6 +118,7 @@ final class Store: ObservableObject {
 
     init() {
         Store.live = self
+        ServerFiles.started(on: pairing)
         MessageOutbox.shared.watch()
         loadSaved()
         removedObserver = NotificationCenter.default.addObserver(forName: MeshNet.removed, object: nil, queue: .main) { [weak self] note in
@@ -458,6 +459,8 @@ final class Store: ObservableObject {
     /// The app is on `p` from now on: everything shown of the server before goes (the list, its saved copy, the chats,
     /// who the phone is), and the polls read the new one.
     private func connect(_ p: Pairing) {
+        // What the phone keeps per server follows the switch (ServerFiles).
+        if pairing?.id != p.id { ServerFiles.switched(from: pairing, to: p) }
         pairing = p
         wipe()
         reportedTimeZone = nil
@@ -510,12 +513,20 @@ final class Store: ObservableObject {
         // the push farewell, which waits on the old node), so a later clean-up of the old pairing never deletes the new
         // node's keys.
         // With several saved servers: the saved server of the same network (its id is the control host), current or not.
-        if Servers.all.contains(where: { $0.id == m.serverId }) { removeServer(m.serverId, tellServer: false) }
+        // What the phone kept for it stays, as on Android and the desktop app (the same server comes back).
+        if Servers.all.contains(where: { $0.id == m.serverId }) { removeServer(m.serverId, tellServer: false, keepData: true) }
         MeshNet.saveKey(key, for: m)
         let reply: PhoneJoin.Reply
         do { reply = try await PhoneJoin.token(m) } catch {
             // The key is used or bad: nothing of this join stays (another network's pairing keeps its own folder).
-            if !Servers.all.contains(where: { $0.id == m.serverId }) { MeshNet.forget(m) }
+            // What the phone kept for a server it left for this join goes with it too.
+            if !Servers.all.contains(where: { $0.id == m.serverId }) {
+                MeshNet.forget(m)
+                ServerFiles.drop(m.serverId)
+                MessageOutbox.shared.forget(sid: m.serverId)
+                VoiceOutbox.shared.forget(sid: m.serverId)
+                PwShared.forget(sid: m.serverId)
+            }
             throw error
         }
         let server = MeshServer(control: m.control, target: reply.target)
@@ -534,11 +545,22 @@ final class Store: ObservableObject {
     /// the next saved server becomes current; the last one removed: the pairing screen, as before.
     /// `tellServer: false`: the server is not told to stop its notifications (a join with a computer's code of the same
     /// network, Store.join: the farewell would wait on the node the join replaces).
-    func removeServer(_ id: String, tellServer: Bool = true) {
+    /// What the phone kept for the server goes with it (ServerFiles, its outbox items and waiting password saves, as
+    /// Android's removeServer), so the same server added again starts empty; `keepData`: a join of the same network.
+    func removeServer(_ id: String, tellServer: Bool = true, keepData: Bool = false) {
         let p = Pairing.load(id: id)
         let wasCurrent = pairing?.id == id
         let next = Servers.drop(id)
         servers = Servers.all
+        // After the switch below, which first puts the current server's state into its folder.
+        // With no switch (no server was loaded), the removed server's state is still in place: it goes too.
+        defer { if !keepData { if ServerFiles.live == id { ServerFiles.clearLive() }; ServerFiles.drop(id) } }
+        if !keepData {
+            let all: String? = servers.isEmpty ? nil : id
+            MessageOutbox.shared.forget(sid: all)
+            VoiceOutbox.shared.forget(sid: all)
+            PwShared.forget(sid: id)
+        }
         let told = tellServer ? p.flatMap { $0.isDemo ? nil : Push.shared.unregister($0) } : nil
         if let m = p?.mesh { MeshNet.forget(m, after: told) }
         let badge = PushBadges.remove(id)
@@ -556,6 +578,7 @@ final class Store: ObservableObject {
             pairing = nil
             stream.stop()
             wipe()
+            if keepData { ServerFiles.stash(id) } else { ServerFiles.clearLive(); ServerFiles.dropAll() }
             return
         }
         // The others are told again (one server left: it sends its badge as before, no sum).

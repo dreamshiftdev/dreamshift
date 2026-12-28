@@ -14,7 +14,7 @@ import { activity, backToBotsRow, type By as ActBy } from './activity.ts';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import readline from 'node:readline';
+import { jsonLines } from '../kit/lib/jsonlines.mjs';
 import { randomUUID } from 'node:crypto';
 import { tokenId } from './claudelogin.ts';
 import { fileURLToPath } from 'node:url';
@@ -130,7 +130,7 @@ import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, dropModelNotice, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { freshAgyBeforeCopy, freshAgyBeforeTurn } from './agyfresh.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner } from './relogin.ts';
-import { LimitBook, firstLive, replacementsFor, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
+import { LimitBook, firstLive, replacementsFor, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, limitOf, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
@@ -654,7 +654,7 @@ const KEY_REFUSED =
 export function keyRefused(texts: (string | null | undefined)[]): string | null {
   for (const t of texts) {
     const line = t?.trim().split('\n')[0]?.trim();
-    if (line && KEY_ERROR_START.test(line) && KEY_REFUSED.test(line)) return line.slice(0, 200);
+    if (line && KEY_ERROR_START.test(line) && KEY_REFUSED.test(line)) return clip(line, 200);
   }
   return null;
 }
@@ -1696,7 +1696,7 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
   const pick = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : '');
   const s =
     pick('description') || pick('command') || pick('file_path') || pick('pattern') || pick('url') || pick('query') || pick('prompt') || pick('skill');
-  if (s) return s.split('\n')[0].slice(0, 160);
+  if (s) return clip(s.split('\n')[0], 160);
   // No field says it: the item model's label (web/toolitem.ts), never the input as JSON (older phone apps show this).
   return toolItem({ name, input }).label;
 }
@@ -2126,7 +2126,7 @@ const ownText = (taskId: string, evIds: string[], fallback: string): string => {
 export function closeAsk(taskId: string, askId: string, reason: string) {
   const ev = closableAsks(taskId).find((e) => e.id === askId);
   if (!ev) return false;
-  patchEvent(taskId, ev.id, { answered: true, closed: reason.trim().slice(0, 300) || 'No longer needed.', mac: {} });
+  patchEvent(taskId, ev.id, { answered: true, closed: clip(reason.trim(), 300) || 'No longer needed.', mac: {} });
   return true;
 }
 
@@ -3106,7 +3106,8 @@ function shareUploads(owner: Person, cwd: string, taskId: string, message: strin
       child.once('error', () => resolve(false));
       child.once('exit', (code) => resolve(code === 0));
       child.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
-      fs.createReadStream(from).on('error', () => child.stdin?.end()).pipe(child.stdin!);
+      // A file that cannot be read keeps its path (never an empty copy that the message names).
+      fs.createReadStream(from).on('error', () => { child.kill('SIGKILL'); resolve(false); }).pipe(child.stdin!);
     }).catch(() => false);
     if (!ok) throw new Error('the copy failed');
   });
@@ -3685,8 +3686,7 @@ export const codexSignedOutThere = (placeName: string) => `Codex is not signed i
 export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'failure' | 'codexSignedOut'>, text: string, info?: unknown, tz?: string) {
   const failure = info === undefined ? null : codexFailure(info, text);
   if (failure ? failure.kind === 'quota' : LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text)) {
-    const ms = resetsIn(text, tz);
-    outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+    outcome.limit = limitOf(text, { tz });
     outcome.error = null;
     delete outcome.failure;
   } else if (!outcome.limit) {
@@ -4318,7 +4318,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
     await engineServers(task, run);
     if (run.abort.signal.aborted) throw new Error('aborted');
     let stderr = '';
-    const child = engineRelay(taskOwner(task), 'codex', [], { cwd: task.cwd, unit: snap.unit, attach: { from: 0 }, onStderr: (d) => (stderr = (stderr + d).slice(-4000)) });
+    const child = engineRelay(taskOwner(task), 'codex', [], { cwd: task.cwd, unit: snap.unit, attach: { from: 0 }, onStderr: (d) => (stderr = clipEnd(stderr + d, 4000)) });
     run.relay = child;
     const ended = new Promise<number | null>((r) => child.once('exit', (code: number | null) => r(code)));
     child.on('error', (e: Error) => console.error(`[${task.id}] codex reattach: ${e.message}`));
@@ -4341,7 +4341,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
     const live = mapper ? codexLive(task.id) : undefined;
     const turnIds: string[] = [];
     try {
-      for await (const line of readline.createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+      for await (const line of jsonLines(child.stdout)) {
         run.lastMsgAt = Date.now();
         // A detach of this turn (the next restart): wait; once let go, nothing more is handled here.
         while (run.detaching && !run.parked) await wait(50);
@@ -4580,9 +4580,9 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
           kind: 'tool' as const,
           name: display,
           summary: summarizeInput(display, input),
-          input: JSON.stringify(input, null, 2).slice(0, display === 'TodoWrite' ? 20000 : 4000),
+          input: clip(JSON.stringify(input, null, 2), display === 'TodoWrite' ? 20000 : 4000),
           ...toolStats(display, input),
-          ...(result ? { result: result.text.slice(0, 4000), isError: !!result.isError, status: result.isError ? ('failed' as const) : ('completed' as const), ...(result.exitCode !== undefined ? { exitCode: result.exitCode } : {}) } : { status: 'running' as const }),
+          ...(result ? { result: clip(result.text, 4000), isError: !!result.isError, status: result.isError ? ('failed' as const) : ('completed' as const), ...(result.exitCode !== undefined ? { exitCode: result.exitCode } : {}) } : { status: 'running' as const }),
         };
         const known = toolEvents.get(id);
         if (known) patchEvent(task.id, known, ev);
@@ -4620,15 +4620,14 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     // The API's status says what failed; a 429 is a pause on the same provider, not an hour-long quota (turnfailure.ts).
     let failure = e instanceof LoopHttpError ? httpFailure(e.status, e.body, e.retryAfterMs) : (localFailure(e, text) ?? failureFromText(text));
     if (failure.kind === 'quota') {
-      const ms = resetsIn(text);
-      run.outcome.limit = { text: `${provider.name}: ${text}`.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+      run.outcome.limit = limitOf(`${provider.name}: ${text}`);
     } else {
       // A local server's 5xx (a model that does not fit, a load timeout, a crashed runner) does not pass by itself:
       // the chat shows it at once with the server's words, no silent retries (#5784).
       const onLocal = provider.kind === 'ollama' || provider.kind === 'lmstudio';
       const local = e instanceof LoopHttpError && e.status >= 500 && onLocal;
       if (local) failure = { ...failure, kind: 'request' };
-      run.outcome.error = failure.kind === 'auth' && e instanceof LoopHttpError ? keyRefusedText(provider.name, `HTTP ${e.status}: ${apiMessage(e.body)}`.slice(0, 200))
+      run.outcome.error = failure.kind === 'auth' && e instanceof LoopHttpError ? keyRefusedText(provider.name, clip(`HTTP ${e.status}: ${apiMessage(e.body)}`, 200))
         : e instanceof LoopHttpError && onLocal ? loopHttpText(provider, e.status, apiMessage(e.body), local)
         : text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
       run.outcome.failure = failure;
@@ -4764,7 +4763,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         kind: 'tool',
         name: 'Bash',
         summary: clip(item.command.split('\n')[0], 160),
-        input: JSON.stringify({ command: item.command }, null, 2).slice(0, 4000),
+        input: clip(JSON.stringify({ command: item.command }, null, 2), 4000),
         // The kept tail never starts on the second half of an emoji (as in engines/codex/items.ts).
         ...(done ? { result: clipEnd(item.aggregated_output, 4000), isError: item.status === 'failed' || (item.exit_code ?? 0) !== 0 } : {}),
         // The item's status and exit code as Codex says them (shared/items/chatitem.ts).
@@ -4776,8 +4775,8 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
       upsert({
         kind: 'tool',
         name: 'Edit',
-        summary: item.changes.map((c) => `${c.kind} ${c.path}`).join(', ').slice(0, 160),
-        input: JSON.stringify(item.changes, null, 2).slice(0, 4000),
+        summary: clip(item.changes.map((c) => `${c.kind} ${c.path}`).join(', '), 160),
+        input: clip(JSON.stringify(item.changes, null, 2), 4000),
         file: item.changes[0]?.path,
         isError: failed,
         // The SDK's file_change status has no "running": the event stage says whether the patch is still applying.
@@ -4798,15 +4797,15 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         kind: 'tool',
         name: `mcp__${item.server}__${item.tool}`,
         summary: summarizeInput(item.tool, input),
-        input: JSON.stringify(input, null, 2).slice(0, 4000),
-        ...(done ? { result: item.error?.message ?? toolResultText(item.result?.content).slice(0, 4000), isError: item.status === 'failed' } : {}),
+        input: clip(JSON.stringify(input, null, 2), 4000),
+        ...(done ? { result: item.error?.message ?? clip(toolResultText(item.result?.content), 4000), isError: item.status === 'failed' } : {}),
         ...codexStatus(item.status, done),
       });
       return;
     }
     case 'web_search':
       // Codex says nothing of a search's result: done when it is (else it would read as running).
-      if (!known) upsert({ kind: 'tool', name: 'WebSearch', summary: item.query.slice(0, 160), input: JSON.stringify({ query: item.query }), status: done ? 'completed' : 'running' });
+      if (!known) upsert({ kind: 'tool', name: 'WebSearch', summary: clip(item.query, 160), input: JSON.stringify({ query: item.query }), status: done ? 'completed' : 'running' });
       else if (done) patchEvent(taskId, known, { status: 'completed' });
       return;
     case 'reasoning': {
@@ -4851,14 +4850,14 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         kind: 'tool',
         name: 'TodoWrite',
         summary: `${item.items.filter((t) => t.completed).length}/${item.items.length} done`,
-        input: JSON.stringify({ todos: item.items.map((t) => ({ content: t.text, status: t.completed ? 'completed' : 'pending' })) }, null, 2).slice(0, 20000),
+        input: clip(JSON.stringify({ todos: item.items.map((t) => ({ content: t.text, status: t.completed ? 'completed' : 'pending' })) }, null, 2), 20000),
       });
       return;
     case 'error':
       if (CODEX_SIGNED_OUT.test(item.message)) outcome.codexSignedOut = true;
       // Codex's error item: an error row, never a quiet status line that folds away. Its warning about the hook-trust
       // flag Dreamshift itself sets (codexhooks.ts) says nothing to the person: no row (shared/items/hiddenrows.ts).
-      if (done && !isOwnFlagNotice(item.message)) addEvent(taskId, { kind: 'error', text: item.message.slice(0, 500) });
+      if (done && !isOwnFlagNotice(item.message)) addEvent(taskId, { kind: 'error', text: clip(item.message, 500) });
       return;
     default:
       return;
@@ -5088,7 +5087,7 @@ function acpGuard(task: Task, away: boolean): AcpGuard {
   const level = botLevelEnv(task).TASKDESK_BOT_LEVEL;
   const own = !isMultiplayer() && !away && !task.incognito;
   const check = loopGuard({ cwd: task.cwd, env: { ...cleanEnv(), ...botLevelEnv(task) }, sessionId: task.sessionId ?? task.id, botLevel: level, ...(own ? {} : { hooks: [] }) });
-  return { check, onBlock: (tool, why) => void addEvent(task.id, { kind: 'status', text: `Refused ${tool}: ${why.slice(0, 600)}` }) };
+  return { check, onBlock: (tool, why) => void addEvent(task.id, { kind: 'status', text: `Refused ${tool}: ${clip(why, 600)}` }) };
 }
 
 /** An agent's answer that it has no sign-in for the task's owner. */
@@ -5125,8 +5124,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     }
     else if (warn && !run.outcome.ask && !run.outcome.done) {
       if (warn.kind === 'limit') {
-        const ms = resetsIn(warn.message);
-        run.outcome.limit = { text: warn.message.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+        run.outcome.limit = limitOf(warn.message);
       } else if (warn.kind === 'verification' || warn.kind === 'signed_out') {
         const place = placeOf(task);
         if (isMacPlace(place) || isRemote(place)) {
@@ -5156,7 +5154,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     const err = e as Error & { code?: unknown; data?: unknown };
     // Only the agent process ending names its cause in its stderr. A JSON-RPC error answer names its own: a line a
     // connector or tool logged there ("rate limit", "log in") says nothing about the provider.
-    const text = acpExited(err) && acp.stderr ? `${err.message} ${acp.stderr.slice(-300)}` : err.message;
+    const text = acpExited(err) && acp.stderr ? `${err.message} ${clipEnd(acp.stderr, 300)}` : err.message;
     const failure = acpFailure(err, text);
     const place = placeOf(task);
     const signedOut = failure.kind === 'auth' || (flavor === AGY && GOOGLE_VERIFICATION.test(text));
@@ -5171,8 +5169,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
       run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));
     }
     else if (failure.kind === 'quota') {
-      const ms = resetsIn(text);
-      run.outcome.limit = { text: text.slice(0, 300), resetsAt: failure.resetsAt ?? (ms ? Date.now() + ms : null) };
+      run.outcome.limit = limitOf(text, { resetsAt: failure.resetsAt });
     } else {
       run.outcome.error = err.message;
       run.outcome.failure = localFailure(err, err.message) ?? failure;
@@ -5935,7 +5932,7 @@ function trackSubagents(taskId: string, m: SDKMessage, run: Run) {
       status: m.status,
       endedAt: Date.now(),
       ...(m.usage ? { toolUses: m.usage.tool_uses, tokens: m.usage.total_tokens } : {}),
-      ...(m.summary ? { summary: m.summary.slice(0, 400) } : {}),
+      ...(m.summary ? { summary: clip(m.summary, 400) } : {}),
     }, run.toolEvents);
     settleLive(run, m.task_id);
     return;
@@ -6069,7 +6066,7 @@ export function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvent
           kind: 'tool',
           name: block.name,
           summary: summarizeInput(block.name, input),
-          input: JSON.stringify(input, null, 2).slice(0, block.name === 'TodoWrite' ? 20000 : 4000),
+          input: clip(JSON.stringify(input, null, 2), block.name === 'TodoWrite' ? 20000 : 4000),
           ...toolStats(block.name, input),
         });
         toolEvents.set(block.id, ev.id);
@@ -6095,7 +6092,7 @@ export function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvent
       const evId = toolEvents.get(block.tool_use_id);
       if (!evId) continue;
       // Its status, and a failed shell command's exit code (Claude Code writes "Exit code N" first), for the item.
-      const result = toolResultText(block.content).slice(0, 4000);
+      const result = clip(toolResultText(block.content), 4000);
       const failed = block.is_error === true;
       const code = failed && outcome.shellCalls?.has(block.tool_use_id) ? exitCodeOf(result) : null;
       patchEvent(taskId, evId, { result, isError: failed, status: failed ? 'failed' : 'completed', ...(code !== null ? { exitCode: code } : {}) });
@@ -6272,19 +6269,15 @@ async function settleTurn(taskId: string, run: Run) {
   // Other providers say "no credits / quota" as an error: the task waits like at a usage limit.
   // Claude Code shows the API error as the last text ("API Error: 402 …") and then exits with code 1.
   // Only the API error Claude Code gives up with counts (it retries a 429 by itself before), not text of the work.
-  const stop = outcome.aborted ? null : stopReason(getProvider(task.provider), outcome);
-  const apiError = stop?.reason === 'credits' ? stop.text : undefined;
-  if (!outcome.limit && apiError) {
-    const ms = resetsIn(apiError);
-    outcome.limit = { text: apiError.replace(/^API Error:\s*/, '').slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
-  }
+  // Read once for the whole settle: what follows changes the error only in ways stopReason does not read (the compact
+  // error and a refused model's text are none of its kinds; an account problem sets a limit, which every use checks).
+  const stop = stopReason(getProvider(task.provider), outcome);
+  const apiError = !outcome.aborted && stop?.reason === 'credits' ? stop.text : undefined;
+  if (!outcome.limit && apiError) outcome.limit = limitOf(apiError.replace(/^API Error:\s*/, ''));
   // Some agents say it only in the chat and end the turn normally ("⚠ Third-party quota reached. … Resets in 4h55m16s.").
   const mark = limitMarkOf(engineOf(getProvider(task.provider)), getProvider(task.provider).agent);
   const note = !outcome.aborted && !outcome.limit && !outcome.error && !outcome.ask && !outcome.done ? limitNote(outcome.lastText, mark) : null;
-  if (note) {
-    const ms = resetsIn(note);
-    outcome.limit = { text: note.replace(/^⚠\s*/, '').slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
-  }
+  if (note) outcome.limit = limitOf(note.replace(/^⚠\s*/, ''));
   // A turn that was only the person's /compact and wrote no compaction (Claude Code's "not enough messages", an empty
   // summary, an engine that ignored it): one error for every engine, so it never ends as if it had worked.
   if (run.compactOnly && !run.compact && !outcome.error && !outcome.aborted && !outcome.limit && !sentNow) {
@@ -6367,7 +6360,7 @@ async function settleTurn(taskId: string, run: Run) {
   // Server mode: Claude rejected this account's token. Like a limit: the task waits, or goes on with another account.
   // On the Mac: the Claude login expired and Claude Code could not renew it ("Failed to authenticate: OAuth session
   // expired and could not be refreshed"). The task waits with a "Sign in again" banner instead of a bare error.
-  const loginFailed = !outcome.limit && stopReason(getProvider(task.provider), outcome)?.reason === 'login';
+  const loginFailed = !outcome.limit && stop?.reason === 'login';
   // No Claude login at all (a fresh install or server before the tour's model step): "no model connected", never
   // "the login expired" (loginfail.ts).
   const failure = !accountHandled && loginFailed ? loginFailure(onServerClaude, claudeConfigured(task.owner ?? null)) : null;
@@ -6392,8 +6385,7 @@ async function settleTurn(taskId: string, run: Run) {
   // Another provider refused its key (a custom endpoint, OpenRouter, …): no crash to retry and no Dreamshift bug.
   // Say so at once and where to fix it, like Dreamshift's own agent loop does for a 401/403 (runLoopTurn).
   if (!outcome.limit && !outcome.aborted) {
-    const stopped = stopReason(getProvider(task.provider), outcome);
-    const refused = stopped?.reason === 'key' ? stopped.text : null;
+    const refused = stop?.reason === 'key' ? stop.text : null;
     if (refused) {
       setTries(taskId, 'crash', null);
       outcome.error = keyRefusedText(getProvider(task.provider).name, refused);
@@ -7618,7 +7610,7 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
     }
     const n = files?.filesChanged?.length ?? 0;
     const code = files ? (n ? `restored ${n} ${n === 1 ? 'file' : 'files'} (+${files.insertions ?? 0} −${files.deletions ?? 0})` : 'no file changed since then') : '';
-    const first = ev.text.split('\n')[0].slice(0, 80);
+    const first = clip(ev.text.split('\n')[0], 80);
     if (!opts.conversation) {
       addEvent(taskId, { kind: 'status', text: `Restored the code to before “${first}”: ${code}. The conversation stays.` });
       updateTask(taskId, { status: 'input', pending: 'reply', autoTurns: 0 });
@@ -7674,7 +7666,7 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
   }
   const n = files?.filesChanged?.length ?? 0;
   const code = opts.code ? (n ? `restored ${n} ${n === 1 ? 'file' : 'files'} (+${files?.insertions ?? 0} −${files?.deletions ?? 0})` : 'no file changed since then') : '';
-  const first = ev.text.split('\n')[0].slice(0, 80);
+  const first = clip(ev.text.split('\n')[0], 80);
   const text = opts.conversation
     ? `Rewound to before “${first}”${code ? `; ${code}` : '; the code stays as it is'}.`
     : `Restored the code to before “${first}”: ${code}. The conversation stays.`;
@@ -8543,8 +8535,9 @@ const loopSessionMissing = (id: string | null | undefined) => !!id?.startsWith('
 
 /** The person's message a turn on Dreamshift's own loop never sent to the model: the turn names its session first
  *  (runLoopTurn), then waits for the tools and the model's window (loopWindow: OpenRouter's model list, Ollama's
- *  /api/show) before the session file is written. A restart in between leaves a session id without a file, so the
- *  agent has not read the message; "continue" would reach it without the task. Null in every other case. */
+ *  /api/show, LM Studio's /api/v1/models) before the session file is written. A restart in between leaves a session id
+ *  without a file, so the agent has not read the message; "continue" would reach it without the task. Null in every
+ *  other case. */
 export function unsentLoopMessage(t: Pick<Task, 'id' | 'sessionId' | 'incognito'>): Extract<ChatEvent, { kind: 'user' }> | null {
   if (t.incognito || !loopSessionMissing(t.sessionId)) return null;
   const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
@@ -9130,7 +9123,7 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
   const d = gateDecision(result);
   // Care (care.ts): a gate that errors or times out is a failure (the run still starts with a note).
   const gf = gateFailure(result);
-  if (gf) careFailure(t, { kind: gf, job: job.id, cron: job.cron, text: `${gf === 'gate-timeout' ? 'The gate did not finish in time' : `The gate exited with ${result.code}`}: ${(result.err || result.out).trim().slice(-800) || '(no output)'}` });
+  if (gf) careFailure(t, { kind: gf, job: job.id, cron: job.cron, text: `${gf === 'gate-timeout' ? 'The gate did not finish in time' : `The gate exited with ${result.code}`}: ${clipEnd((result.err || result.out).trim(), 800) || '(no output)'}` });
   bumpTally(t.id, job.id, 'checks');
   const at = Date.now();
   const patchJob = (p: Partial<WorkflowJob>) => {
@@ -9169,7 +9162,7 @@ function gateAway(t: Task): typeof runGate | null {
       const child = sshGate(place, dir, cmd, { TASKDESK_TASK: taskId, TASKDESK_JOB: jobId });
       const r = await gateResult(child, timeout, () => child.kill('SIGKILL'));
       // 255 is ssh's own failure (no connection, a refused key): the gate did not run.
-      return r.code === 255 && !r.timedOut ? unreachable(`SSH failed (${r.err.trim().slice(-200) || 'exit 255'})`) : r;
+      return r.code === 255 && !r.timedOut ? unreachable(`SSH failed (${clipEnd(r.err.trim(), 200) || 'exit 255'})`) : r;
     };
   }
   if (isMacPlace(place)) {
@@ -9182,7 +9175,7 @@ function gateAway(t: Task): typeof runGate | null {
       }
       // The channel passes no TASKDESK_* env (macagent.ts): the script sets them. bash, as here.
       const vars = `TASKDESK_TASK=${sq(taskId)} TASKDESK_JOB=${sq(jobId)}`;
-      const proc = spawnOnMac(person, { argv: [], script: `cd ${sq(dir)} 2>/dev/null || cd; ${vars} exec /bin/bash -c ${sq(cmd)}`, cwd: '~', taskId, label: `Gate of a scheduled run: ${cmd}`.slice(0, 300) });
+      const proc = spawnOnMac(person, { argv: [], script: `cd ${sq(dir)} 2>/dev/null || cd; ${vars} exec /bin/bash -c ${sq(cmd)}`, cwd: '~', taskId, label: clip(`Gate of a scheduled run: ${cmd}`, 300) });
       // It could not start or the computer went away (offline, the Computer guard not approved): it ends with exit 1
       // and an error, which is no answer of the gate.
       let lost = '';
@@ -9301,7 +9294,7 @@ export function countFailure(taskId: string, jobId: string, lastText: string): b
   const t0 = getTask(taskId)!;
   if (failed) careFailure(t0, { kind: 'run-failed', job: job.id, cron: job.cron, text: lastText.trim() });
   else careFine(t0, job.id);
-  if (r.pause) careFailure(t0, { kind: 'paused', job: job.id, cron: job.cron, text: `Paused after ${r.failures} failed runs in a row: ${lastText.trim().replace(/^failed:\s*/i, '').slice(0, 500)}` });
+  if (r.pause) careFailure(t0, { kind: 'paused', job: job.id, cron: job.cron, text: `Paused after ${r.failures} failed runs in a row: ${clip(lastText.trim().replace(/^failed:\s*/i, ''), 500)}` });
   if (r.failures === (job.failures ?? 0) && !r.pause) return false;
   updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, failures: r.failures, ...(r.pause ? { paused: Date.now() } : {}) } : j)) } });
   if (!r.pause) return false;
@@ -9309,7 +9302,7 @@ export function countFailure(taskId: string, jobId: string, lastText: string): b
   addEvent(taskId, {
     kind: 'ask',
     question: `The schedule \`${job.cron}\` failed ${r.failures} times in a row. It is paused now. What should happen?`,
-    context: `Last run: ${lastText.trim().replace(/^failed:\s*/i, '').slice(0, 500)}\n\nWhile it is paused, it does not run and costs nothing. The chat's other schedules go on.`,
+    context: `Last run: ${clip(lastText.trim().replace(/^failed:\s*/i, ''), 500)}\n\nWhile it is paused, it does not run and costs nothing. The chat's other schedules go on.`,
     options: [
       { label: 'Find the cause, then resume', reply: `Find out why the paused schedule (cron "${job.cron}") fails and fix what you can. Then resume it: call schedule again with the same cron, prompt and settings. If only I can fix it, ask me once.` },
       { label: 'Resume as it is', reply: `Resume the paused schedule (cron "${job.cron}"): call schedule again with the same cron, prompt and settings.` },

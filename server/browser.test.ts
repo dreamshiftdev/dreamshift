@@ -1242,6 +1242,26 @@ test('address bar: ↵ opens or searches as the list under it shows (looksLikeUr
   await assert.rejects(go('chrome://settings'), /web address/);
 });
 
+test('live view: a restart Chrome refuses (the tab moves to another process) is tried again, the pictures come back', async () => {
+  const view = new LiveView('default', () => null) as any;
+  let starts = 0;
+  view.client = { closed: false };
+  view.session = 's1';
+  view.casting = true;
+  view.cdp = {
+    call: async (method: string) => {
+      if (method === 'Page.startScreencast' && ++starts === 1) throw new Error('Not attached to an active page');
+      return {};
+    },
+  };
+  const v = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: null };
+  view.viewers.add(v);
+  // The viewer zooms in: the screencast stops and starts again at the new size.
+  await view.input(v, { t: 'size', w: 800, h: 600, dpr: 2, zoom: 2 });
+  assert.ok(await until(() => view.casting, 3_000), 'the live view stays frozen');
+  assert.equal(starts, 2);
+});
+
 test('live view snapshot: a pending initial snapshot does not block pointer input', async () => {
   const view = new LiveView('default', () => null) as any;
   const clicks: string[] = [];

@@ -1594,9 +1594,11 @@ test('mailParts and readMail: uppercase CID: scheme renders inline', async () =>
   assert.equal(r.messages[0].html, '<img src="data:image/png;base64,aGk=">')
 })
 
-test('HTML mail keeps an amount separate from the paragraph that follows it', () => {
+test('HTML mail keeps an amount separate from a following paragraph, table or heading', () => {
   for (const html of [
     'Balance: $120<div>30 days left</div>',
+    'Balance: <b>$120</b><table><tr><td>30 days left</td></tr></table>',
+    'Balance: $120<H2 class="due">30 days left</H2>',
     'Balance: <b>$120</b><P class="due">30 days left</P>',
     '<p>Balance: $120</p><div>30 days left</div>',
   ]) {

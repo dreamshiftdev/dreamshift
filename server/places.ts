@@ -549,7 +549,8 @@ export async function sendUploadsTo(
   folder: () => Promise<string | null | undefined>,
   copy: (script: string, from: string, to: string) => Promise<void>,
 ): Promise<string> {
-  const files = uploadsIn(message, taskId, writers);
+  // Longest first: a path that starts another (a.pdf, a.pdf.zip) never cuts that one apart.
+  const files = uploadsIn(message, taskId, writers).sort((a, b) => b.length - a.length);
   if (!files.length) return message;
   let out = message;
   try {

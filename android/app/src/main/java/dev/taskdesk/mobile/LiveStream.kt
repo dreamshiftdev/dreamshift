@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -66,12 +68,16 @@ data class ListChange(val etag: String, val from: String, val changed: List<Task
 }
 
 /** One event of the push stream, its data already read (off the main thread). null from `parse`: an event this app does
- *  not take (a newer server's, or the agent's text, `delta`, which this app does not ask for). iPhone `StreamEvent`. */
+ *  not know (a newer server's), or data it cannot read. iPhone `StreamEvent`. */
 sealed class StreamEvent {
     data class Hello(val heartbeatMs: Long?) : StreamEvent()
     /** The list changed; with the change itself when the stream knows the list the app has (`?list=`). */
     data class Tasks(val change: ListChange?) : StreamEvent()
     data class Task(val id: String) : StreamEvent()
+    /** The open chat's agent text (`?task=`): `text` goes at UTF-16 offset `at` (0 starts a new text). */
+    data class Delta(val id: String, val at: Int, val text: String) : StreamEvent()
+    /** That text is done (it is a message now, or the turn ended). */
+    data class DeltaEnd(val id: String) : StreamEvent()
     object Replaced : StreamEvent()
     /** The service stops in a moment: an update installs (`update`) or it restarts (RestartNotice). */
     data class Restart(val update: Boolean) : StreamEvent()
@@ -80,13 +86,68 @@ sealed class StreamEvent {
         fun parse(ev: SSEParser.Event): StreamEvent? = when (ev.event) {
             "hello" -> Hello(obj(ev.data)?.get("hb")?.jsonPrimitive?.longOrNull?.takeIf { it > 0 })
             "tasks" -> Tasks(ListChange.parse(ev.data))
-            "task" -> obj(ev.data)?.get("id")?.jsonPrimitive?.content?.let { Task(it) }
+            "task" -> taskId(ev.data)?.let { Task(it) }
+            "delta" -> delta(ev.data)
+            "delta-end" -> taskId(ev.data)?.let { DeltaEnd(it) }
             "replaced" -> Replaced
             "restart" -> Restart(obj(ev.data)?.get("update")?.jsonPrimitive?.booleanOrNull == true)
-            else -> null // `delta`, `delta-end` and newer kinds
+            else -> null // newer kinds are for a newer app
         }
 
+        /** The task id of an `event: task` or `delta-end` (`{"id":"…"}`). */
+        fun taskId(data: String): String? = runCatching { obj(data)?.get("id")?.jsonPrimitive?.takeIf { it.isString }?.contentOrNull }.getOrNull()
+
+        /** An `event: delta` (`{"id":…,"at":n,"text":…}`); null without an id, a text or an offset of 0 or more. */
+        fun delta(data: String): Delta? = runCatching {
+            val o = obj(data) ?: return null
+            val id = o["id"]?.jsonPrimitive?.takeIf { it.isString }?.contentOrNull ?: return null
+            val at = o["at"]?.jsonPrimitive?.takeIf { !it.isString }?.intOrNull?.takeIf { it >= 0 } ?: return null
+            val text = o["text"]?.jsonPrimitive?.takeIf { it.isString }?.contentOrNull ?: return null
+            Delta(id, at, text)
+        }.getOrNull()
+
         private fun obj(data: String): JsonObject? = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull()
+    }
+}
+
+/** The agent text's pieces from the stream, joined while they wait to be applied ([LiveStream]: at most once per
+ *  [LiveStream.DELTA_FRAME_MS] per task, not once per piece). A piece that goes on where the waiting one of its task
+ *  ends joins it; one at 0 (a new text, or the whole text again after a reconnect) replaces it; any other sends the
+ *  waiting one out first. Applying what comes out, in order, gives [DeltaMerge] the same text as applying every piece.
+ *  The iPhone's `DeltaQueue`; pure, tested in LiveStreamTest. */
+class DeltaQueue {
+    /** `units`: `text`'s length in UTF-16 units (the server's offsets). */
+    data class Piece(val id: String, val at: Int, val text: String, val units: Int = text.length)
+
+    private val _waiting = ArrayList<Piece>()
+    val waiting: List<Piece> get() = _waiting.toList()
+
+    /** Adds a piece. Returns the pieces to apply now, before the rest waits (a waiting piece this one cannot join). */
+    fun add(id: String, at: Int, text: String): List<Piece> {
+        val piece = Piece(id, at, text)
+        val i = _waiting.indexOfFirst { it.id == id }
+        if (i < 0) {
+            _waiting.add(piece)
+            return emptyList()
+        }
+        val w = _waiting[i]
+        if (at == 0) {
+            _waiting[i] = piece
+            return emptyList()
+        }
+        if (at == w.at + w.units) {
+            _waiting[i] = w.copy(text = w.text + text, units = w.units + piece.units)
+            return emptyList()
+        }
+        _waiting[i] = piece
+        return listOf(w)
+    }
+
+    /** Everything waiting, in order (the queue is empty after). */
+    fun take(): List<Piece> {
+        val out = _waiting.toList()
+        _waiting.clear()
+        return out
     }
 }
 
@@ -101,7 +162,10 @@ sealed class StreamEvent {
  * (`?list=` names the list the app has, `listEtag`), `task` makes the open chat load at once (`onTask`; null on `hello`:
  * it may have missed changes while it was down). Pauses (the polls run meanwhile): an older server without the route
  * (404) or a token it refuses (401) for an hour, `replaced` (a newer stream of the same person took its place) for 5
- * minutes; coming back to the front ends a pause. The agent's text as it writes it (`?task=`, `delta`) is not asked for.
+ * minutes; coming back to the front ends a pause. The open chat's task goes along as `?task=` ([watch]): the server
+ * then sends that chat's agent text as it writes it (`delta`, `delta-end`, into [AgentText], joined in a [DeltaQueue]
+ * and applied at most every [DELTA_FRAME_MS] per task; any other event sends the waiting pieces first). Another chat
+ * opening starts a new stream for it.
  */
 class LiveStream(
     private val scope: CoroutineScope,
@@ -128,6 +192,16 @@ class LiveStream(
     private var paused: Pair<Pairing, Long>? = null
     /** The server's heartbeat (its `hello`), for the next connection's idle wait. */
     @Volatile private var heartbeatMs = 20_000L
+    /** The open chat (`?task=`): its agent's text comes on this stream. */
+    @Volatile var watching: String? = null
+        private set
+
+    /** The agent text's pieces not applied yet, whether a flush is on its way, and when the last one went (guarded by
+     *  [deltaLock]; the pieces go into AgentText under it, so a flush and the stream's thread never swap their order). */
+    private val deltaLock = Any()
+    private var deltas = DeltaQueue()
+    private var flushing = false
+    private var flushedAt = 0L
 
     /** Starts the stream for this pairing (nothing when it already runs, for the demo, or while paused). `front`: the
      *  app just came to the front, which ends a pause. */
@@ -145,6 +219,19 @@ class LiveStream(
         call?.cancel()
         call = null
         connected = false
+        // Pieces of the old stream: a new one starts its texts from 0 again.
+        synchronized(deltaLock) { deltas = DeltaQueue() }
+    }
+
+    /** A chat opened: a running stream starts again for it (a stopped or paused one takes it along when it starts).
+     *  The same chat again, or going back to the list, changes nothing (no new connection for that). */
+    fun watch(taskId: String, p: Pairing?) {
+        val running = synchronized(lock) {
+            if (taskId == watching) return
+            watching = taskId
+            job != null
+        }
+        if (running) restart(p)
     }
 
     /** A new network (MeshNode.changed) or another server: the old connection may be dead; a new one at once. */
@@ -179,7 +266,7 @@ class LiveStream(
     private suspend fun once(p: Pairing, g: Int): End {
         var said = false
         try {
-            val c = open(p, path(listEtag()), idleWait(heartbeatMs))
+            val c = open(p, path(watching, listEtag()), idleWait(heartbeatMs))
             synchronized(lock) { if (g != gen) { c.cancel(); return End.FAILED }; call = c }
             c.execute().use { res ->
                 RestartNotice.noteHeader(res.header(RestartNotice.HEADER))
@@ -232,18 +319,50 @@ class LiveStream(
     }
 
     private fun take(ev: StreamEvent) {
+        if (ev is StreamEvent.Delta) {
+            queue(ev.id, ev.at, ev.text)
+            return
+        }
+        // Everything else comes after the text before it (an end after its last piece).
+        flushDeltas()
         when (ev) {
             is StreamEvent.Hello -> {
                 connected = true
                 ev.heartbeatMs?.let { heartbeatMs = it }
                 onList(null)
+                AgentText.staleAll()
                 onTask(null)
             }
             is StreamEvent.Tasks -> onList(ev.change)
             is StreamEvent.Task -> onTask(ev.id)
+            is StreamEvent.DeltaEnd -> AgentText.end(ev.id)
             is StreamEvent.Restart -> RestartNotice.noteHeader(if (ev.update) "update" else "restart")
-            StreamEvent.Replaced -> {}
+            StreamEvent.Replaced, is StreamEvent.Delta -> {}
         }
+    }
+
+    /** A piece of agent text: it waits (joined with the next ones) and goes into AgentText at most every
+     *  [DELTA_FRAME_MS]. */
+    private fun queue(id: String, at: Int, text: String) {
+        val wait = synchronized(deltaLock) {
+            for (piece in deltas.add(id, at, text)) AgentText.apply(piece.id, piece.at, piece.text)
+            if (flushing) return
+            flushing = true
+            maxOf(0L, flushedAt + DELTA_FRAME_MS - System.currentTimeMillis())
+        }
+        val g = gen
+        scope.launch {
+            if (wait > 0) delay(wait)
+            synchronized(deltaLock) { flushing = false }
+            if (g == gen) flushDeltas()
+        }
+    }
+
+    private fun flushDeltas() = synchronized(deltaLock) {
+        val pieces = deltas.take()
+        if (pieces.isEmpty()) return@synchronized
+        flushedAt = System.currentTimeMillis()
+        for (piece in pieces) AgentText.apply(piece.id, piece.at, piece.text)
     }
 
     /** What the loop does after a connection ended: a pause (ms), or the wait before the next try and the tries count. */
@@ -267,9 +386,23 @@ class LiveStream(
         /** The longest quiet on the stream before it counts as dead: 2.5 heartbeats, at least 45 s. */
         fun idleWait(heartbeatMs: Long): Long = maxOf(45_000L, heartbeatMs * 5 / 2)
 
-        /** The stream's address with the ETag of the list the app has (`?list=`). */
-        fun path(list: String?): String =
-            if (list.isNullOrEmpty()) "/api/stream" else "/api/stream?list=" + java.net.URLEncoder.encode(list, "UTF-8").replace("+", "%20")
+        /** The agent text goes into AgentText at most this often per task (pieces in between are joined). */
+        const val DELTA_FRAME_MS = 16L
+
+        /** The stream's address: the open chat (`?task=`) and the ETag of the list the app has (`?list=`). Everything
+         *  but letters and digits percent-encoded, as on the iPhone. */
+        fun path(watching: String?, list: String?): String {
+            val q = listOfNotNull(watching?.let { "task=" + encode(it) }, list?.takeIf { it.isNotEmpty() }?.let { "list=" + encode(it) })
+            return if (q.isEmpty()) "/api/stream" else "/api/stream?" + q.joinToString("&")
+        }
+
+        private fun encode(s: String): String = buildString {
+            for (b in s.toByteArray(Charsets.UTF_8)) {
+                val c = b.toInt() and 0xff
+                if (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code || c in '0'.code..'9'.code) append(c.toChar())
+                else append('%').append("0123456789ABCDEF"[c shr 4]).append("0123456789ABCDEF"[c and 15])
+            }
+        }
 
         /** After a connection ended (pure, tested): 404 and 401 pause for an hour, `replaced` for 5 minutes; else the
          *  next try after the backoff, from 1 s again when the stream that broke lived [LIVED_LONG_MS]. */

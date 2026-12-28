@@ -2681,13 +2681,17 @@ struct TaskChat: View {
         if let n = noteText { body["note"] = n; draft = "" }
         repliedCards.insert(done.id)
         Haptics.decide()
+        let sid = st.pairing?.id
         Task {
             if await st.run(id, "next", body: body, patch: s.kind == "new" ? TaskPatch() : .reply("continue")) {
                 if body["note"] != nil { files.clear() }
             } else {
                 Haptics.error()
                 repliedCards.remove(done.id)
-                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                if body["note"] != nil {
+                    Drafts.restore(id, box, sid: sid)
+                    if sid == ServerFiles.live { draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                }
             }
             await load()
         }
@@ -2710,13 +2714,17 @@ struct TaskChat: View {
         if let n = given { body["note"] = n } else if let n = noteText { body["note"] = n; draft = "" }
         repliedCards.insert(done.id)
         Haptics.decide()
+        let sid = st.pairing?.id
         Task {
             if await st.run(id, "next", body: body, patch: allNew ? TaskPatch() : .reply("continue")) {
                 if body["note"] != nil, given == nil { files.clear() }
             } else {
                 Haptics.error()
                 repliedCards.remove(done.id)
-                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                if body["note"] != nil {
+                    Drafts.restore(id, box, sid: sid)
+                    if sid == ServerFiles.live { draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                }
             }
             await load()
         }
@@ -3007,9 +3015,11 @@ struct TaskChat: View {
                 repliedCards.subtract(answers)
                 // Not sent: the text goes back into the box, in front of what was typed since (also when this
                 // screen is gone: the saved draft gets it).
-                if fromBox { Drafts.restore(id, boxText); draft = draft.isEmpty ? boxText : draft.contains(boxText) ? draft : boxText + "\n\n" + draft }
+                // Sent on a server that no longer shows: only its kept drafts get the text (Drafts.restore).
+                let here = kept.sid == ServerFiles.live
+                if fromBox { Drafts.restore(id, boxText, sid: kept.sid); if here { draft = draft.isEmpty ? boxText : draft.contains(boxText) ? draft : boxText + "\n\n" + draft } }
                 // Its quote comes back above the box too, unless another one is there by now.
-                if let sentQuote, quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) }
+                if let sentQuote { if !here { QuoteDrafts.keep(id, sentQuote, sid: kept.sid) } else if quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) } }
                 files.putBack(takenFiles)
                 Haptics.error()
                 self.error = error.localizedDescription
@@ -3065,7 +3075,7 @@ struct CompactRow: View {
 
     private func size(_ n: Int?) -> String {
         guard let n else { return "?" }
-        return n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1_000_000) : "\(Int((Double(n) / 1000).rounded()))k"
+        return ShortCount.text(Double(n), sep: ".")
     }
 
     private var line: some View {
@@ -4061,10 +4071,15 @@ enum Drafts {
     private static func key(_ taskId: String) -> String { "draft.\(taskId)" }
     static func get(_ taskId: String) -> String { UserDefaults.standard.string(forKey: key(taskId)) ?? "" }
     /// Text that was not sent goes back into the saved draft, in front of what is there (the task's screen may be closed).
-    static func restore(_ taskId: String, _ text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines), now = get(taskId)
+    /// `sid`: the server it was sent on. Another server shows now (a switch meanwhile): it goes into that server's kept
+    /// drafts (ServerFiles), never this one's, and nowhere once that server was removed (as Android's restoreReply).
+    static func restore(_ taskId: String, _ text: String, sid: String? = nil) {
+        let elsewhere = sid.flatMap { $0 == ServerFiles.live ? nil : $0 }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let now = elsewhere.map { ServerFiles.kept($0, key(taskId)) as? String ?? "" } ?? get(taskId)
         guard !t.isEmpty, !now.contains(t) else { return }
-        set(taskId, now.isEmpty ? text : text + "\n\n" + now)
+        let merged = now.isEmpty ? text : text + "\n\n" + now
+        if let elsewhere { ServerFiles.keep(elsewhere, key(taskId), merged) } else { set(taskId, merged) }
     }
     static func set(_ taskId: String, _ text: String) {
         if text.isEmpty { UserDefaults.standard.removeObject(forKey: key(taskId)) } else { UserDefaults.standard.set(text, forKey: key(taskId)) }

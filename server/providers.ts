@@ -41,7 +41,7 @@ import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type 
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe, recheckProbe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
-import { isLocalHost } from './localhosts.ts';
+import { isLocalNetwork } from '../kit/lib/localaddr.mjs';
 export type { Engine } from './engines.ts';
 export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
 export type Provider = {
@@ -257,26 +257,11 @@ export function inferProvider(model: unknown, fallback: string, providers: Provi
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/;
 const HTTPS = /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
 
-/** A host on this computer or the person's own networks: what the server browser keeps local (isLocalHost in
- *  localhosts.ts: loopback, private ranges, 100.64.0.0/10, localhost, .local), also written IPv4-mapped, and besides
- *  link-local 169.254.0.0/16, IPv6 unique local and link-local, .lan, .internal, .home.arpa names, and *.ts.net (a VPN of
- *  the person's own, e.g. a model server on their tailnet; not how Dreamshift is reached). */
+/** A host on this computer or the person's own networks: isLocalNetwork (kit/lib/localaddr.mjs), and besides *.ts.net
+ *  (a VPN of the person's own, e.g. a model server on their tailnet; not how Dreamshift is reached, and not a local
+ *  network for the server browser or a webhook: a tailnet name can be public through Funnel). */
 export function nearHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  const v4 = mappedV4(h) ?? h;
-  if (isLocalHost(v4) || /^[a-z0-9.-]+\.(lan|internal|home\.arpa|ts\.net)$/.test(h) || /^169\.254\.\d{1,3}\.\d{1,3}$/.test(v4)) return true;
-  // Unique local fc00::/7, link-local fe80::/10.
-  return /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
-}
-
-/** The IPv4 address of an IPv4-mapped IPv6 one: ::ffff:a.b.c.d, or as the URL parser writes it, ::ffff:7f00:1. */
-function mappedV4(h: string): string | null {
-  const dotted = h.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
-  if (dotted) return dotted[1];
-  const hex = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (!hex) return null;
-  const [hi, lo] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
-  return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  return isLocalNetwork(host) || /^[a-z0-9.-]+\.ts\.net$/.test(host.toLowerCase().replace(/\.$/, ''));
 }
 /** Is this address on this computer or the person's own networks? Only there a custom endpoint goes without a key by itself. */
 export function nearAddress(url: string): boolean {

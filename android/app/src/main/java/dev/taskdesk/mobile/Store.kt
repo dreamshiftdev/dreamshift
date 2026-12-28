@@ -766,6 +766,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             TextOutbox.reload(ctx)
             chatReadAt.clear()
             keptChats.clear()
+            // The agent texts streamed from the old server (or person).
+            AgentText.resetAll()
             vault.switched()
             // The node of another network stops when the next one starts (MeshNode.ensure); without one it stops here.
             if (stopMesh && old?.mesh != null && next?.mesh == null) viewModelScope.launch { MeshNode.stop() }
@@ -818,6 +820,13 @@ class Store(app: Application) : AndroidViewModel(app) {
         id?.takeIf { it !in starting }?.let { i -> tasks.value.firstOrNull { it.id == i }?.let { markSeen(it, false) } }
         if (id != null && headsUp.value?.id == id) headsUp.value = null
         localEvents(id?.let { applyingStackLocal(it, cache.events(it)) }.orEmpty())
+        if (id != null) {
+            // The agent's text as it writes (the push stream's `?task=`, AgentText): an end that comes after the load
+            // with the message checks the chat's events at once.
+            val live = AgentText.of(id)
+            live.onEnd = { viewModelScope.launch { if (openTask.value == id) live.settle(events.value) } }
+            stream.watch(id, pairing.value)
+        }
         refresh()
     }
 
@@ -1282,6 +1291,9 @@ class Store(app: Application) : AndroidViewModel(app) {
                         saveEventsOffMain(p, id, ev)
                     }
                 }
+                // The agent's text on its way goes once the chat shows its message (or this load began after its end);
+                // in the same pass as the events, so the message takes the bubble's place without a flash.
+                if (got != null && pairing.value == p && gen == chatLoadGen && openTask.value == id) AgentText.of(id).settle(events.value, chatAt)
             }
             // The reads worked: an error line an earlier read left goes (it stayed until the app restarted, #1106).
             error.value = NewTaskRules.afterGoodRead(error.value, readError)

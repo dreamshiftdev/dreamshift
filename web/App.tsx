@@ -30,7 +30,7 @@ import {
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { clip, keepMessage, messageBody, takeBackSent } from "./imagerefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
-import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, loadedVersion, olderOf, setChat as storeChat, setOlder, startSync, updateChat, versionOf } from "./eventstore.ts";
+import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, loadedVersion, olderOf, onOverCap, setChat as storeChat, setOlder, startSync, updateChat, versionOf } from "./eventstore.ts";
 import { chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
 import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
@@ -180,6 +180,7 @@ import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream, replaceStreams } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast, undoNewChat } from "./undo.ts";
+import { startChatWithUndo } from "./undoapi.ts";
 import { drawerShown, readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, canStop, KeptUnsent, patches, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { setTasks, useSharedList, useTaskList } from "./taskstore.ts";
@@ -387,6 +388,21 @@ function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | 
 /** The project of Dreamshift's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
 const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
 
+/** Fallback Bot profile for Dreamshift's fixed Bots when GET /api/bots does not list them (e.g. an old assistant chat after /new). */
+function fixedBotFallback(t: Pick<Task, "channel" | "createdAt">): BotStats["bot"] {
+  const def = fixedBotDefault(t.channel ?? "");
+  return {
+    name: tr(def.name),
+    face: def.face,
+    job: tr(def.job),
+    budget: 0,
+    level: 1 as const,
+    dir: "",
+    since: t.createdAt,
+    spends: [],
+  };
+}
+
 declare global {
   interface Window {
     dreamshiftFirstList?: { at: number; me: Promise<unknown>; tasks: Promise<unknown> };
@@ -398,7 +414,7 @@ export function App() {
   // task draws again (the memoized sidebar rows, the open chat).
   const serverTasks = useTaskList();
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
-  const { tasks: tasksAll, mutate, add: addNow, pending: pendingTasks } = useOptimisticTasks(serverTasks);
+  const { tasks: tasksAll, mutate, add: addNow, pending: pendingTasks, removeChat, deletingIds, fullLoaded } = useOptimisticTasks(serverTasks);
   const pendingTasksRef = useRef(pendingTasks);
   pendingTasksRef.current = pendingTasks;
   // The newest mutate for undo steps that run long after the click (undo.ts).
@@ -410,19 +426,22 @@ export function App() {
   // Side chats (web/sidechats.ts) are tabs of their main task: its row stands for them.
   // GET /api/bots: every Bot's stats, Dreamshift's fixed Bots (the assistant, the Inbox manager) with `channel`.
   const [bots, setBots] = useState<BotStats[]>([]);
+  // The UI language (web/i18n.ts): English or German, each person's own.
+  const [lang] = useLang();
   // Dreamshift's fixed Bots have a row only while they work or need the person, like every Bot (web/view.ts
-  // fixedBotListed), with the name and face Bots shows; their chats are hidden tasks otherwise.
+  // fixedBotListed), with the name and face Bots shows; their chats are hidden tasks otherwise. An old assistant
+  // chat after /new is no longer in GET /api/bots, so it falls back to the assistant's default name and face.
   const tasks = useSharedList(useMemo(() => {
     const fixed = new Map(bots.filter((b) => b.channel).map((b) => [b.id, b]));
     const now = Date.now();
     return forLists(
       tasksAll.flatMap((t) => {
         if (!t.channel || (t.channel === "inbox" && t.listed)) return [t];
-        const b = fixed.get(t.id);
-        return b && t.status !== "archived" && fixedBotListed(t, now) ? [{ ...t, bot: { ...b.bot, company: "Personal" } }] : []; // i18n-ignore: a project id
+        const b = fixed.get(t.id)?.bot ?? (t.channel === "whatsapp" ? { ...fixedBotFallback(t), ...(t.bot ?? {}) } : undefined);
+        return b && t.status !== "archived" && fixedBotListed(t, now) ? [{ ...t, bot: { ...b, company: "Personal" } }] : []; // i18n-ignore: a project id
       }),
     );
-  }, [tasksAll, bots]));
+  }, [tasksAll, bots, lang]));
   const countSides = useMemo(() => sideChatCounts(tasksAll), [tasksAll]);
   const allById = useMemo(() => new Map(tasksAll.map((t) => [t.id, t])), [tasksAll]);
   // An Inbox row's mark (InboxList `markOf`): the session's own row mark once the person wrote to it (`listed`), the same
@@ -648,6 +667,8 @@ export function App() {
       partialRef.current.add(id);
     }
   };
+  // Live events take the loaded chats past the cap too, also while no chat loads (eventstore.ts onOverCap).
+  useEffect(() => onOverCap(CHAT_CAP, () => trimRef.current()), []);
   // The agents' streamed text lives in web/streamstore.ts: only the open chat's stream bubble draws it.
   const [info, setInfo] = useState<Record<string, GitInfo>>({});
   const [creating, setCreating] = useState(false);
@@ -838,8 +859,6 @@ export function App() {
   const [brandRevealed, setBrandRevealed] = useState<boolean | null>(null);
   const [brandOverride, setBrandOverride] = useState<BrandOverride | null>(() => parseBrandOverride(window.location.search));
   const [setupForced, setSetupForced] = useState(false);
-  // The UI language (web/i18n.ts): English or German, each person's own.
-  const [lang] = useLang();
   const themeChoice = useThemePref();
   const changeLanguage = useCallback((next: Lang) => {
     const was = getLang();
@@ -2067,8 +2086,7 @@ export function App() {
   const [fixing, setFixing] = useState(false);
   const fixSystem = useCallback(() => {
     setFixing(true);
-    api
-      .fixSystem()
+    startChatWithUndo(tr("Started an agent to free up this computer"), () => api.fixSystem(), api, removeChat)
       .then((t) => {
         setCreating(false);
         setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
@@ -2077,7 +2095,7 @@ export function App() {
       })
       .catch((e) => flash((e as Error).message))
       .finally(() => setFixing(false));
-  }, [flash]);
+  }, [flash, removeChat]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
     ({ task: t, text, create, voice, project, projectId, folder, files, repeat }: NewTask) => {
@@ -2105,9 +2123,10 @@ export function App() {
       record(tr("Started the new chat {title}", { title: quote(t.title || text) }), async () => {
         await made.catch(() => {});
         if (!tasksRef.current.some((x) => x.id === t.id)) throw new Error(tr("The chat is gone already."));
-        await undoNewChat(t.id, api);
-        setTasks((l) => l.filter((x) => x.id !== t.id));
-        setSelected((s) => (s === t.id ? null : s));
+        await undoNewChat(t.id, api, (id, call) => removeChat(id, async () => {
+          await call();
+          setSelected((s) => (s === id ? null : s));
+        }));
         if (text.trim()) await bringBack();
       });
       made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
@@ -2135,7 +2154,7 @@ export function App() {
         .finally(() => starting.current.delete(t.id));
       return made;
     },
-    [sendNow, addNow, forgetUnsent, flash],
+    [sendNow, addNow, forgetUnsent, flash, removeChat],
   );
   // Fork: the new task (chat up to the message, the message in its reply box) shows and opens at once.
   const forkTask = useCallback(
@@ -2171,9 +2190,10 @@ export function App() {
       record(tr("Forked {title}", { title: quote(from.title) }), async () => {
         await made.catch(() => {});
         if (!tasksRef.current.some((x) => x.id === id)) throw new Error(tr("The chat is gone already."));
-        await undoNewChat(id, api);
-        setTasks((l) => l.filter((x) => x.id !== id));
-        setSelected((s) => (s === id ? from.id : s));
+        await undoNewChat(id, api, (id, call) => removeChat(id, async () => {
+          await call();
+          setSelected((s) => (s === id ? from.id : s));
+        }));
       });
       made = addNow(t, async () => {
         await api.fork(from.id, evId, id);
@@ -2185,7 +2205,7 @@ export function App() {
         flash(e.message);
       });
     },
-    [events, flash, addNow, loadEvents],
+    [events, flash, addNow, loadEvents, removeChat],
   );
   // Export as Markdown (M, the ⋯ menu, ⌘K): the server renders the chat (GET /api/tasks/:id/export.md), as for the phone apps.
   const exportMarkdown = useCallback(
@@ -3213,17 +3233,7 @@ export function App() {
     if (!task) return null;
     if (!isFixedBot) return task;
     // The server's (GET /api/bots); until it answers, the same default (task.bot holds only what the person changed).
-    const def = fixedBotDefault(task.channel ?? "");
-    const baseBot = fixedBotStats?.bot ?? {
-      name: tr(def.name),
-      face: def.face,
-      job: tr(def.job),
-      budget: 0,
-      level: 1 as const,
-      dir: "",
-      since: task.createdAt,
-      spends: [],
-    };
+    const baseBot = fixedBotStats?.bot ?? fixedBotFallback(task);
     return { ...task, bot: { ...baseBot, ...(task.bot ?? {}) } };
   }, [task, isFixedBot, fixedBotStats, tr]);
   const botId = botTask?.bot ? botTask.id : null;
@@ -3389,18 +3399,20 @@ export function App() {
   // The open task in full (the list leaves out its session details: slash commands, connectors, subagents), and a
   // task the list does not have (a link to an archived one) loaded on its own. Once per task and page load.
   // Wait while a newly started task is still being created on the server (no 404 before POST /api/tasks finishes).
-  const fullLoaded = useRef(new Set<string>());
   useEffect(() => {
-    if (!loaded || !selected || inboxThread || fullLoaded.current.has(selected) || pendingTasks.has(selected)) return;
+    if (!loaded || !selected || inboxThread || fullLoaded.current.has(selected) || pendingTasks.has(selected) || deletingIds.has(selected)) return;
     const have = tasksAll.find((t) => t.id === selected);
     if (!have && starting.current.has(selected)) return;
     if (have && "commands" in have) return;
-    fullLoaded.current.add(selected);
+    const load = Symbol();
+    fullLoaded.current.set(selected, load);
     api
       .task(selected)
-      .then((t) => setTasks((live) => mergeSome(live, [t])))
+      .then((t) => {
+        if (fullLoaded.current.get(selected) === load) setTasks((live) => mergeSome(live, [t]));
+      })
       .catch(() => {});
-  }, [loaded, selected, inboxThread, tasksAll, pendingTasks]);
+  }, [loaded, selected, inboxThread, tasksAll, pendingTasks, deletingIds, fullLoaded]);
   // A task opens on the chat that was open in it last (like Conductor's tabs).
   const lastChat = useRef<Record<string, string>>({});
   if (task && mainTask) lastChat.current[mainTask.id] = task.id;
@@ -3579,7 +3591,7 @@ export function App() {
     });
     // Z: the new Bot's task stops and goes (like a new task's, startTask).
     if (!hasChat(t.id)) storeChat(t.id, []);
-    record(tr("Hired a Bot"), () => undoNewChat(t.id, api));
+    record(tr("Hired a Bot"), () => undoNewChat(t.id, api, removeChat));
     setCreating(false);
     go({ page: "home" }, true);
     setSideMode("bots");
@@ -3609,8 +3621,7 @@ export function App() {
     };
     const have = setupList?.setupTask ? tasks.find((x) => x.id === setupList.setupTask) : undefined;
     if (have && have.status !== "archived") return show(have.id);
-    api
-      .setupAgent()
+    startChatWithUndo(tr("Opened the setup chat"), () => api.setupAgent(), api, removeChat)
       .then((t) => {
         window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
         show(t.id);
@@ -3626,8 +3637,7 @@ export function App() {
   };
   // The apps box's Install (and ⌘K): a setup chat for the Mac app alone; its agent installs and opens the app.
   const installMacApp = () => {
-    api
-      .setupAgent(["desktop"])
+    startChatWithUndo(tr("Opened the setup chat"), () => api.setupAgent(["desktop"]), api, removeChat)
       .then((t) => {
         window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
         setTab(viewFor(t, isMultiplayer() ? myId() : null, Date.now()));
@@ -3835,6 +3845,7 @@ export function App() {
   // Right-hand columns of the rows line up even when some project groups are collapsed.
   const anyTimerRow = visibleRows.some((t) => !!(t.busy && t.turnStartedAt && !t.placeWait));
   const selectedStarting = !!selected && starting.current.has(selected);
+  const selectedDeleting = !!selected && deletingIds.has(selected);
 
   useEffect(() => {
     if (!loaded) return; // keep the saved selection until the tasks are there
@@ -3843,12 +3854,12 @@ export function App() {
       lastIndex.current = i;
       return;
     }
-    // Keep the selection through start recovery, and leave the restored composer without a selected chat.
-    if (selectedStarting || (creating && !selected)) return;
+    // Let start recovery and deletion settle before choosing a fallback row.
+    if (selectedStarting || selectedDeleting || (creating && !selected)) return;
     if (selected && tasksAll.some((t) => t.id === selected)) return;
     const next = visibleRows[Math.min(lastIndex.current, visibleRows.length - 1)];
     setSelected(next?.id ?? null);
-  }, [visibleRows, selected, rowSel, tasksAll, loaded, selectedStarting, creating]);
+  }, [visibleRows, selected, rowSel, tasksAll, loaded, selectedStarting, selectedDeleting, creating]);
 
   // Keep the selected row in view: after a reload (it may be far down the list) and when j/k or the arrow keys
   // move the selection past the visible part of the list (in the main list or an open bottom drawer).
@@ -4534,18 +4545,17 @@ export function App() {
       if (denied(t, "delete")) return;
       try {
         // The row goes at once (the agent stops first, which can take a moment); a refusal brings it back.
-        await mutate(t.id, patches.delete(), async () => {
+        await removeChat(t.id, async () => {
           await api.action(t.id, "stop").catch(() => {});
           await api.action(t.id, "delete");
+          setSelected((s) => (s === t.id ? null : s));
         });
-        setTasks((l) => l.filter((x) => x.id !== t.id));
-        setSelected((s) => (s === t.id ? null : s));
         flash(tr("Deleted"));
       } catch (e) {
         flash((e as Error).message);
       }
     },
-    [denied, flash, mutate],
+    [denied, flash, removeChat],
   );
   // N: a new side chat in the open task (web/sidechats.ts). It opens empty, with the reply box ready.
   const newSideChat = useCallback(async () => {
@@ -7443,7 +7453,7 @@ export function App() {
       .connectPrompt(e.id, failed)
       .then(({ prompt }) => api.create({ prompt, cwd: "~", model: "" }))
       .then((t) => {
-        record(tr("Started a chat to connect {name}", { name: e.title }), () => undoNewChat(t.id, api));
+        record(tr("Started a chat to connect {name}", { name: e.title }), () => undoNewChat(t.id, api, removeChat));
         leaveForTask();
         setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
         setTab("working");
@@ -8337,7 +8347,7 @@ export function App() {
       markOf={inboxMark}
     />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
-    <IssuesPage tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
+    <IssuesPage tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} removeChat={removeChat} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
       remember(t, "Brought back {title}");
@@ -9726,7 +9736,7 @@ export function App() {
 
       {sideSplit && (
         <SidePane count={sideCount} onPage={showTodos} onClose={() => setSide(false)} onShare={setSideShare}>
-          <IssuesPage side tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => setSide(false)} />
+          <IssuesPage side tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} removeChat={removeChat} flash={flash} onBack={() => setSide(false)} />
         </SidePane>
       )}
       {addingProvider && <ProviderWizard onClose={() => (setAddingProvider(false), void refreshModels())} />}
@@ -9946,7 +9956,7 @@ export function App() {
       )}
       {/* Last in the window: the dividers' no-drag strips must come after the headers' window-drag areas, or the
           desktop app (Windows above all) gives their top part to moving the window instead of the drag (#1822). */}
-      <Dividers />
+      <Dividers onSideClick={chromeOn.toggleSide} />
     </div>
     </TaskActions.Provider>
   );

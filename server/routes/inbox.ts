@@ -44,7 +44,7 @@
 //   DELETE /api/inbox/threads/:id
 import { byAgent } from '../ctx.ts';
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, readBody, readOptionalBody, route } from './router.ts';
 import { setTaskModel } from './tasks.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, archiveSession, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, unarchiveSession, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, restoreHeldDraft, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, snoozeSession, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
@@ -557,7 +557,7 @@ export function register(router: Router) {
         if (parts[4] === 'session' && method === 'POST') {
           const t = findThread(person, id);
           if (!t) return json(res, 404, { error: 'No such thread' });
-          const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+          const body = await readOptionalBody(req);
           const text = typeof body.text === 'string' ? body.text.trim() : '';
           if (text) return json(res, 200, { task: await chatMessage(person, t, text) });
           const cur = live(t.task);

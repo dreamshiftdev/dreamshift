@@ -20,6 +20,7 @@ import { clip } from '../web/imagerefs.ts';
 import { DATA_DIR, broadcast } from './store.ts';
 import { macAgentFilter } from './macrules.ts';
 import { TabClaims } from './tabclaims.ts';
+import { readCapped } from './routes/router.ts';
 import { CHROME_BETA_ID, CHROME_STORE_ID, LEGACY_STORE_ID, type StoreChannel } from './chromestore.ts';
 import { CdpCaller, Redactor, USES_TAB } from './cdpmux.ts';
 import { fillTab, type FillRequest, type FillResult } from './loginfill.ts';
@@ -1212,19 +1213,21 @@ export async function handleChromeBridgePair(req: http.IncomingMessage, res: htt
   const origin = String(req.headers.origin ?? '');
   const ext = /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
   // The extension has no host permissions, so it reads the answer through CORS: allowed for that extension origin only.
+  if (ext) {
+    res.setHeader('access-control-allow-origin', origin);
+    res.setHeader('vary', 'Origin');
+  }
   const send = (code: number, body: unknown) => {
-    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(ext ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) });
+    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify(body));
   };
   if (req.method !== 'POST' || !ext) return send(403, { error: 'Only the Dreamshift Chrome extension can pair.' });
-  let body = '';
-  for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 4096) return send(413, { error: 'too large' });
-  }
+  // Over 4 KB: a 413 the extension can read (the CORS headers above), the connection not cut under it.
+  const body = await readCapped(req, res, 4096, 'too large');
+  if (!body) return;
   let code = '';
   try {
-    code = String((JSON.parse(body) as { code?: unknown }).code ?? '');
+    code = String((JSON.parse(body.toString('utf8')) as { code?: unknown }).code ?? '');
   } catch {
     return send(400, { error: 'bad request' });
   }

@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { jsonLines } from '../kit/lib/jsonlines.mjs';
 import { endProcess } from './capout.ts';
 import { type CodexLogin, isTokenRefresh, codexLoginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { commandText } from '../web/slash.ts';
@@ -69,7 +69,7 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     child.kill();
     return;
   }
-  const lines = createInterface({ input: stdout, crlfDelay: Infinity });
+  const lines = jsonLines(stdout);
   stderr?.resume();
   return new Promise((resolve) => {
     let finished = false;

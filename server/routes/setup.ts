@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Router } from './router.ts';
-import { DEMO, json, readBody, route } from './router.ts';
+import { DEMO, json, readBody, readOptionalBody, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { canAttachTerminal, ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { githubDeviceOf } from '../ghdevice.ts';
@@ -474,7 +474,7 @@ export function register(router: Router) {
     const who = isMultiplayer() ? (me ?? undefined) : undefined;
     // `star`: the "Star Dreamshift on GitHub" tickbox next to the button (ticked by default, the person can untick it):
     // once the sign-in worked, that new login stars the repository, like the star prompt's own button.
-    const star = (await readBody(req).catch(() => ({} as Record<string, unknown>))).star === true;
+    const star = (await readOptionalBody(req)).star === true;
     const person = ctx.person ?? null;
     forgetGithubLogin(who);
     const id = openTerminal({ cwd: homeOf(ctx), command: ghLoginCommand(), person: !byAgent(ctx), onExit: (code) => {
@@ -563,7 +563,7 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'setup' || parts[2] !== 'create-server' || parts.length !== 3 || method !== 'POST') return false;
-    const body = await readBody(req).catch(() => ({} as Record<string, unknown>));
+    const body = await readOptionalBody(req);
     const preset = createServerPreset(body);
     const person = ctx.person ?? null;
     if (!desktopOpen(person)) return json(res, 409, { error: NO_DESKTOP, fallback: 'docs/deploy.md' });

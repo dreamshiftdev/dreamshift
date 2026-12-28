@@ -115,8 +115,32 @@ function load(): File {
     return load();
   }
   cache = { version: 1, issues: Array.isArray(raw.issues) ? raw.issues : [], groups: Array.isArray(raw.groups) ? raw.groups : [], labels: Array.isArray(raw.labels) ? raw.labels : [], seq: raw.seq ?? {} };
-  if (adoptSingle(cache)) write(cache);
+  const adopted = adoptSingle(cache);
+  if (canonLabels(cache) || adopted) write(cache);
   return cache;
+}
+
+/** A file from before #8607 can hold one tag in several cases: the tag list keeps its first entry (as adding a tag
+ *  picks it) and every to-do takes that name, once, so every app matches tags exactly. Remove after 2027-06-30 (each
+ *  install has loaded and saved it by then). */
+function canonLabels(f: File): boolean {
+  const names = new Map<string, StoredLabel>();
+  let changed = false;
+  for (const l of [...f.labels]) {
+    const first = names.get(l.name.toLowerCase());
+    if (!first) { names.set(l.name.toLowerCase(), l); continue; }
+    for (const id of l.savedFor ?? []) if (!first.savedFor?.includes(id)) (first.savedFor ??= []).push(id);
+    f.labels.splice(f.labels.indexOf(l), 1);
+    changed = true;
+  }
+  for (const i of f.issues) {
+    if (!Array.isArray(i.labels)) continue;
+    const seen = new Map<string, string>();
+    for (const n of i.labels) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), names.get(n.toLowerCase())?.name ?? n);
+    const next = [...seen.values()];
+    if (next.join('\n') !== i.labels.join('\n')) (i.labels = next), (changed = true);
+  }
+  return changed;
 }
 
 /** A single-person install that became a shared server: its issues and groups ('me') go to the first admin. */
@@ -248,13 +272,24 @@ function groupOf(f: File, me: string, v: unknown): { id: string | null } | { err
   return { id: g.id };
 }
 
-/** Adds the labels not known yet; `colors` (by name, "#rrggbb") gives a new label the color it had where it came from. */
-function ensureLabels(f: File, names: string[], colors: Record<string, string> = {}) {
+/** Adds the labels not known yet and returns each name in its canonical casing, deduplicated case-insensitively.
+ *  `colors` (by name, "#rrggbb") gives a new label the color it had where it came from. */
+function ensureLabels(f: File, names: string[], colors: Record<string, string> = {}): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
   for (const n of names) {
-    if (f.labels.some((l) => l.name.toLowerCase() === n.toLowerCase())) continue;
-    const c = cleanColor(colors[n]);
-    f.labels.push({ name: n, color: c ?? nextColor(f.labels.map((l) => l.color)) });
+    const key = n.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let existing = f.labels.find((l) => l.name.toLowerCase() === key);
+    if (!existing) {
+      const c = cleanColor(colors[n]);
+      existing = { name: n, color: c ?? nextColor(f.labels.map((l) => l.color)) };
+      f.labels.push(existing);
+    }
+    out.push(existing.name);
   }
+  return out;
 }
 
 /** "#d73a4a" or "d73a4a" (GitHub) as "#d73a4a"; anything else null. */
@@ -275,9 +310,9 @@ export function listIssues(person: string | null, opts: { task?: string; open?: 
   // `open=mine`: the person's own open to-dos (what an agent checks before it ticks one it finished).
   if (opts.open === 'mine') issues = issues.filter((i) => i.assignee === me && !closed(i.status));
   const people = isMultiplayer() ? listPeople().map((p) => ({ id: p.id, name: p.name })) : [{ id: 'me', name: 'You' }];
-  const used = new Set(issues.flatMap((i) => i.labels));
+  const used = new Set(issues.flatMap((i) => i.labels.map((l) => l.toLowerCase())));
   const all = !opts.task && !opts.open;
-  const labels = f.labels.filter((l) => used.has(l.name) || (all && l.savedFor?.includes(me))).map(publicLabel);
+  const labels = f.labels.filter((l) => used.has(l.name.toLowerCase()) || (all && l.savedFor?.includes(me))).map(publicLabel);
   return { issues, groups: f.groups.filter((g) => seesGroup(me, g)), labels, people, me };
 }
 
@@ -332,7 +367,18 @@ function fieldsOf(f: File, me: string, body: Record<string, unknown>, was?: Issu
   }
   if ('labels' in body) {
     if (!Array.isArray(body.labels)) return { error: 'labels is a list of names.', set };
-    set.labels = [...new Set(body.labels.map(cleanLabel).filter((x): x is string => !!x))].slice(0, 12);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of body.labels) {
+      const name = cleanLabel(raw);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+      if (out.length === 12) break;
+    }
+    set.labels = out;
   }
   // The editors send the group back unchanged, also one the person does not see.
   if ('group' in body && body.group !== was?.group) {
@@ -436,9 +482,9 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
   }
   if ('agentWhenReady' in set && !!set.agentWhenReady !== !!i.agentWhenReady) log(i, by, set.agentWhenReady ? 'gave it to an agent once the rest is done' : 'took it off the agent');
   if (set.labels) {
-    ensureLabels(f, set.labels);
-    if (set.labels.join('\n') !== i.labels.join('\n')) log(i, by, set.labels.length ? `tagged it ${set.labels.join(', ')}` : 'removed the tags');
-    i.labels = set.labels;
+    const labels = ensureLabels(f, set.labels);
+    if (labels.join('\n') !== i.labels.join('\n')) log(i, by, labels.length ? `tagged it ${labels.join(', ')}` : 'removed the tags');
+    i.labels = labels;
   }
   const timing = ('due' in set && set.due !== i.due) || ('remind' in set && JSON.stringify(set.remind ?? []) !== JSON.stringify(i.remind ?? []));
   for (const k of ['notes', 'due', 'remind', 'taskId', 'agentTask', 'order', 'blockedBy', 'agentWhenReady'] as const) {
@@ -716,6 +762,8 @@ export function setLabel(actor: Actor, body: Record<string, unknown>): Label {
   const free = was && !hiddenUse(f, me, was);
   const same = f.labels.find((x) => x.name.toLowerCase() === n.toLowerCase());
   let l = same && (same !== was || free || was.name === n) ? same : free ? was : undefined;
+  // One stored label per name in any case: a change of case alone happens in place, so not while others use it.
+  if (was && same === was && was.name !== n && !free) throw new Error(`"${was.name}" is also in use by someone else, so its spelling stays.`);
   if (l && color && color !== l.color && hiddenUse(f, me, l)) {
     throw new Error(`"${l.name}" is also in use by someone else, so its colour stays.`);
   }
@@ -1194,9 +1242,9 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     let key = `${g.key}-${num}`;
     if (!Number.isInteger(num) || num <= 0 || keys.has(key)) key = nextKey(f, g.id);
     else f.seq[g.key] = Math.max(f.seq[g.key] ?? 0, num);
-    ensureLabels(f, x.labels, x.labelColors);
+    const labels = ensureLabels(f, x.labels, x.labelColors);
     const from = x.key ? `${sourceName(x.ext)} (${x.key})` : sourceName(x.ext);
-    const i: Issue = { id: randomUUID().slice(0, 8), key, text: clip(x.text, 500), status: x.status, priority: x.priority, labels: x.labels, group: g.id, assignee: x.assignee, creator: me, order: 0, ext: { ...x.ext, state: x.status }, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from ${from}` }] };
+    const i: Issue = { id: randomUUID().slice(0, 8), key, text: clip(x.text, 500), status: x.status, priority: x.priority, labels, group: g.id, assignee: x.assignee, creator: me, order: 0, ext: { ...x.ext, state: x.status }, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from ${from}` }] };
     // Its key there still finds it (LIN-12 in a group with another key); a GitHub "owner/repo#12" is no key.
     if (/^[A-Z][A-Z0-9]*-\d+$/.test(x.key) && x.key !== key) i.aliases = [x.key];
     if (x.notes) i.notes = clip(x.notes, 20_000);

@@ -644,6 +644,35 @@ test("loopWindow: an OpenRouter routing variant (:nitro) has its plain model's w
   assert.equal(await loopWindow(or, 'acme/m:free', 'k', f), 8_192);
 });
 
+test('loopWindow: LM Studio chats get the context their model is loaded with, else 32k', async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(() => {
+    _resetLoopWindowCache();
+    if (prevEnv !== undefined) process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00Z') });
+  const lm = { id: 'lm-window', kind: 'lmstudio', baseUrl: 'http://127.0.0.1:1234' } as never;
+  let loaded: { id: string; config: { context_length: number } }[] = [];
+  let status = 200;
+  const f = (async (url: string) => {
+    assert.equal(url, 'http://127.0.0.1:1234/api/v1/models');
+    return new Response(JSON.stringify({ models: [{ key: 'acme/m', loaded_instances: loaded, max_context_length: 262_144 }] }), { status });
+  }) as unknown as typeof fetch;
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'not loaded yet: the default, never the longest it could have');
+  loaded = [{ id: 'acme/m', config: { context_length: 131_072 } }];
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 131_072);
+  loaded = [];
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'unloaded while idle: the default');
+  status = 500;
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'no answer: the default');
+  status = 200;
+  loaded = [{ id: 'acme/m', config: { context_length: 16_384 } }];
+  t.mock.timers.tick(60_000);
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 16_384);
+});
+
 test('the loop prompt names today where the person is, not the UTC date', () => {
   const evening = Date.parse('2026-12-13T04:14:00Z'); // 20:14 on 12 Dec in Los Angeles
   assert.match(loopIntro('/w', 'Alex', 'America/Los_Angeles', evening), /Today is 2026-12-12\.\n$/);

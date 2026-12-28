@@ -268,13 +268,17 @@ test('a voice message whose transcription failed: its audio goes to the Mac too,
   assert.equal(await mp.sendUploadsToMac('ann', 't9', said), said, 'another task keeps the path');
 });
 
-test('a server-browser download sent to the agent goes to the Mac like an upload', async () => {
+test('a server-browser download sent to the agent goes to the Mac like an upload, only from the person\'s own profile', async () => {
   const dl = path.join(data, 'browser', 'downloads', 'ann', 'report.pdf');
-  fs.mkdirSync(path.dirname(dl), { recursive: true });
-  fs.writeFileSync(dl, 'pdf');
+  const theirs = path.join(data, 'browser', 'downloads', 'bob', 'report.pdf');
+  for (const f of [dl, theirs]) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, 'pdf');
+  }
   const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(dl));
-  assert.equal(await mp.sendUploadsToMac('ann', 't10', `use ${dl}`), `use ${onMac}`);
+  assert.equal(await mp.sendUploadsToMac('ann', 't10', `use ${dl}\nand ${theirs}`), `use ${onMac}\nand ${theirs}`, "another person's download keeps its path");
   assert.equal(fs.readFileSync(onMac, 'utf8'), 'pdf');
+  assert.ok(!fs.existsSync(path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(theirs))));
 });
 
 test('an agent asks with a card; it is shown once', () => {

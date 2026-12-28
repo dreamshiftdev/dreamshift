@@ -761,3 +761,42 @@ test('import: a long description or body is cut to the store\'s limits at whole 
   assert.ok(!store.notes().some((n) => lone.test(n.description + n.body)))
   assert.deepEqual(store.lint({ home }).tooLong, [])
 })
+
+test('import: one naming rule for every import; items of one name, or one 60-character beginning, keep their own notes (#6155, #7787)', () => {
+  const { home, store } = fresh()
+  const t0 = Date.parse('2026-12-01T00:00:00Z')
+  const put = (p, text) => {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, text)
+    fs.utimesSync(p, new Date(t0), new Date(t0))
+  }
+  const group = (folder, fact) => [`# Task Group: Deployment`, `scope: How ${folder} is deployed`, `applies_to: cwd=${home}/Source/${folder}; reuse_rule=same repo`, '## Reusable knowledge', `- ${fact}`].join('\n')
+  put(path.join(home, '.codex', 'memories_v2', 'MEMORY.md'), `${group('shop', 'shop deploys with fly')}\n${group('blog', 'blog deploys with pages')}\n`)
+  for (const id of ['ki-shop', 'ki-blog']) {
+    put(path.join(home, '.gemini', 'antigravity', 'knowledge', id, 'metadata.json'), JSON.stringify({ title: 'Deployment', summary: `How ${id} is deployed` }))
+    put(path.join(home, '.gemini', 'antigravity', 'knowledge', id, 'artifacts', 'a.md'), `${id} facts`)
+  }
+  const claude = (project) => put(path.join(home, '.claude', 'projects', project, 'memory', 'build.md'), `---\nname: build\ndescription: Build steps of ${project}\ntype: project\n---\n${project}\n`)
+  for (const p of ['first', `${'a'.repeat(61)}-blue`, `${'a'.repeat(61)}-green`]) claude(p)
+  const r = importAll({ home, store })
+  assert.equal(r.imported.length, 7, JSON.stringify(r))
+  const names = store.notes().map((x) => x.name).sort()
+  assert.deepEqual(names.filter((x) => x.startsWith('codex-')), ['codex-deployment', 'codex-deployment--blog'])
+  assert.deepEqual(names.filter((x) => x.startsWith('antigravity-')), ['antigravity-deployment', 'antigravity-deployment--ki-shop'])
+  assert.equal(names.filter((x) => x.startsWith('build')).length, 3, 'two projects whose names share 60 characters too')
+  assert.deepEqual(new Set(store.notes().map((x) => x.body.split('\n')[0])).size, 7, 'every item kept its own text')
+  const again = importAll({ home, store })
+  assert.deepEqual([again.imported, again.updated], [[], []], 'the next import gives every item the same note')
+})
+
+test('save: two long names with the same first 60 characters stay two notes; the same name again updates its note (#7841)', () => {
+  const { store } = fresh()
+  const prefix = 'When working in the taskdesk repository on anything under server/routes, '
+  const a = store.save({ name: `${prefix}run pnpm typecheck before every commit`, type: 'user', description: 'Run typecheck before commits', body: 'Run pnpm typecheck.' })
+  const b = store.save({ name: `${prefix}add a test for every new endpoint`, type: 'user', description: 'Add a test for every endpoint', body: 'Every endpoint gets a test.' })
+  assert.notEqual(a.name, b.name)
+  assert.deepEqual([a.created, b.created], [true, true])
+  const again = store.save({ name: `${prefix}add a test for every new endpoint`, type: 'user', description: 'Add a test for each endpoint', body: 'Every new endpoint gets a test.' })
+  assert.deepEqual([again.name, again.updated], [b.name, true])
+  assert.equal(store.notes().length, 2)
+})

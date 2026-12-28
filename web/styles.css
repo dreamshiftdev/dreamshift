@@ -3015,9 +3015,10 @@ a.ib-at:hover { text-decoration: underline; }
 :root[data-dev="0"] .dev-only { display: none !important; }
 /* Right-click menu of a session row (web/RowMenu.tsx). */
 .row-menu-form { display: flex; flex-direction: column; gap: 2px; }
-/* Unread (web/unread.ts): the title in bold, like a WhatsApp chat with news. */
-.srow.unread .srow-title { font-weight: 700; }
-.phone .srow.unread .srow-title { font-weight: 800; }
+/* Unread (web/unread.ts): a dot at the row's end like the Inbox's (.ib-udot); the title keeps its weight, so a medium title
+   only ever means the open chat. The hover actions take its place. */
+.srow-dot { flex: none; margin: 0 2px 0 4px; }
+.srow:hover .srow-dot { visibility: hidden; }
 
 /* Import from your computer (web/ImportComputer.tsx): the tick box with its key, and the bar under the list. */
 .import-tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

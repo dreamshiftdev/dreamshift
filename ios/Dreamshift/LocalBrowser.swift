@@ -269,14 +269,8 @@ enum PreviewLink: Equatable {
         }
         guard let u = URL(string: s), let scheme = u.scheme?.lowercased(), scheme == "https" || scheme == "http",
               let host = u.host?.lowercased(), !host.isEmpty else { return .note(unknown) }
-        if isLocal(host) { return .note(onComputer) }
+        if ThisMachine.host(host) { return .note(onComputer) }
         return .web(u)
-    }
-
-    /// The person's own computer: loopback names and addresses.
-    static func isLocal(_ host: String) -> Bool {
-        let h = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        return h == "localhost" || h.hasSuffix(".localhost") || h == "::1" || h == "0.0.0.0" || h.hasPrefix("127.")
     }
 
     /// What a row says: the agent's label, else the page's host and path (web/previews.ts previewName).
@@ -1033,7 +1027,7 @@ private struct PreviewLoadError: LocalizedError {
 
     /// A page on a loopback port that no listener of this web view has (any more).
     private func isStale(_ u: URL) -> Bool {
-        guard let h = u.host?.lowercased(), PreviewLink.isLocal(h) else { return false }
+        guard let h = u.host?.lowercased(), ThisMachine.host(h) else { return false }
         return ports.owner(of: u) == nil && !isDirect(u)
     }
 

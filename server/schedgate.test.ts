@@ -340,3 +340,13 @@ test('a pending gate cannot start a paused or deleted routine, or one with a new
     store.deleteTask(task.id);
   }
 });
+
+test('a gate\'s output and error tails never start with half an emoji', () => {
+  // An odd number of units after the cut point: a plain slice of the last 4000 (1000) starts with a pair's low half.
+  const out = `${'😀'.repeat(2500)}z`;
+  const err = `${'😀'.repeat(600)}z`;
+  const d = gateDecision(r(2, out, err));
+  assert.equal(d.run, true);
+  const note = d.run ? d.note : '';
+  assert.ok(!/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(note), 'no lone low surrogate');
+});

@@ -22,6 +22,7 @@ const os = require('node:os');
 const path = require('node:path');
 const chromeSession = require('./chrome-session.cjs');
 const connect = require('./connect.cjs');
+const thisMachine = require('./thismachine.cjs');
 const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
 const lifecycle = require('./lifecycle.cjs');
@@ -142,7 +143,7 @@ const BUNDLE = process.env.TASKDESK_LOCAL_SERVICE === '0' ? null : localService.
 // No server set (the address is this computer's): the app starts its own service and shows it. The Mac runs it also
 // while the app shows a server: it carries the server's link to this Mac (server/macagent.ts).
 // A port below 1024 is no service of ours (a person cannot bind it; the checks use 127.0.0.1:9 for "no server").
-const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && connect.isLocal(URL) && localService.portOf(URL) >= 1024;
+const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && thisMachine.isLoopbackUrl(URL) && localService.portOf(URL) >= 1024;
 // The saved servers (servers.cjs, File › Server): "This computer" is one of them wherever the app carries its own
 // service (Mac, Linux), so one can always go back to it. The first start with the list brings the server of before
 // into it (server.migrate), so nobody loses theirs.
@@ -2811,7 +2812,9 @@ async function signedOutByServer(id = null) {
 /**
  * Forget a saved server after the person's yes (servers.ts removeServer rule: the current one hands over to the next,
  * the last one leaves the start page). A server on the Dreamshift network: this computer's node leaves that network and
- * its folder goes (best effort). This computer's own entry stays (the app carries that service).
+ * its folder goes (best effort). What its page stored in the app goes too (drafts, an unsent mail, layout, as the phones'
+ * per-server state), so the same address added again starts empty. This computer's own entry stays (the app carries
+ * that service).
  */
 async function removeSavedServer(id, { signOut = false, removed = false } = {}) {
   const saved = server.savedServers(SERVER_FILE, serversOpts());
@@ -2847,6 +2850,14 @@ async function removeSavedServer(id, { signOut = false, removed = false } = {}) 
     try {
       mesh.removeDir(state);
     } catch {}
+  }
+  if (r.origin) {
+    // The open page writes unsent messages back into its drafts as it leaves (pagehide): it goes before the clear.
+    if (s.current) await win?.loadURL('about:blank').catch(() => {});
+    // Cookies stay: they belong to the host, not the port, and every server on the Dreamshift network is at 127.0.0.1.
+    await session.defaultSession
+      .clearStorageData({ origin: r.origin, storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'filesystem'] })
+      .catch((err) => console.log('[servers] page storage not cleared:', err?.message || err));
   }
   if (r.switched) {
     leaving = true;

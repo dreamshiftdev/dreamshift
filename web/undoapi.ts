@@ -6,13 +6,12 @@
 // entry here. Tested in undoapi.test.ts.
 // The texts are thunks (`() => t("…")`): translated at the click in the person's language, never at import time.
 
-import { recordCant, record, history, pendingWhile, undoNewChat, type UndoStep } from "./undo.ts";
+import { recordCant, record, history, pendingWhile, undoable, undoNewChat, type NewChatCalls, type RemoveChat, type UndoStep } from "./undo.ts";
 import { t } from "./i18n.ts";
 import type { plainApi } from "./api.ts";
 
 type Fn = (...a: never[]) => Promise<unknown>;
-/** What an inverse calls: api.ts without the undo wrapper. Loose for the spread calls of the table, typed where a
- *  helper needs the real calls (undoNewChat). */
+/** What an inverse calls: api.ts without the undo wrapper. */
 type Calls = Record<string, Fn> & Pick<typeof plainApi, "events" | "action">;
 type Entry = {
   /** What was done, for the toast. */
@@ -35,6 +34,19 @@ export const SNIPPETS_CHANGED = "taskdesk:snippets";
 const notifySnippets = () => {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(SNIPPETS_CHANGED));
 };
+
+/** Record creation at the click, where the app's optimistic removal is available. */
+export function startChatWithUndo<T extends { id: string; reused?: true }>(
+  what: string,
+  start: () => Promise<T>,
+  calls: NewChatCalls,
+  removeChat: RemoveChat,
+): Promise<T> {
+  return undoable(what, start, ({ id, reused }) => {
+    if (reused) throw new Error(t("It was already working; it stays."));
+    return undoNewChat(id, calls, removeChat);
+  });
+}
 
 export const UNDO_TABLE: Record<string, Entry> = {
   // Tasks and the agent. Archive, unarchive and reminders record at the click (App.tsx remember).
@@ -100,22 +112,6 @@ export const UNDO_TABLE: Record<string, Entry> = {
   replyBugCard: { what: () => t("Answered the bug report card"), why: () => t("The answer is already sent.") },
   bugSend: { what: () => t("Sent a bug report"), why: () => t("The report is already sent.") },
   bugGithub: { what: () => t("Took a bug report to GitHub"), why: () => t("A chat already started on it; stop it with X.") },
-  setupAgent: {
-    // "Opened": a new chat, or the setup chat that was already working (`reused`, nothing to take back then).
-    what: () => t("Opened the setup chat"),
-    why: () => t("It was already working; it stays."),
-    inverse: (api, _a, task) => {
-      const made = task as { id?: string; reused?: true } | null;
-      return made?.id && !made.reused ? () => undoNewChat(made.id!, api) : null;
-    },
-  },
-  fixSystem: {
-    what: () => t("Started an agent to free up this computer"),
-    inverse: (api, _a, task) => {
-      const id = (task as { id?: string } | null)?.id;
-      return id ? () => undoNewChat(id, api) : null;
-    },
-  },
   // Bots and workflows
   handoverTask: { what: () => t("Changed the handover offer"), why: () => t("Take an offer back with Hand over to… (⇧L).") },
   takeBot: { what: () => t("Answered the Bot offer"), why: () => t("The answer is already sent.") },
@@ -341,7 +337,7 @@ export const AT_CLICK = [
   // "Use for new chats" (ModelsPage.tsx, dialogs.tsx useForNew): its undo puts back the default, the order and the account.
   "useForNew",
   "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
-  "remind", "fork", "setBot", "archiveBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
+  "fixSystem", "setupAgent", "remind", "fork", "setBot", "archiveBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup", "setIssueLabel", "deleteIssueLabel",
   "speechPrefs", "speechMachine",

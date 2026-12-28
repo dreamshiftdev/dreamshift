@@ -11,6 +11,7 @@ import type { Engine } from './engines.ts';
 import type { Kind } from './providers.ts';
 import { providerRank } from '../web/vendors.ts';
 import { instantOf, wallOf } from '../web/wallclock.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /** How the next provider is picked: the person's own order, or the one with the most room left. */
 export type FallbackBy = 'order' | 'room';
@@ -215,6 +216,14 @@ export function resetsIn(text: string, tz?: string, now = Date.now()): number | 
     ms += Number(n) * { ms: 1, d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 }[unit];
   }
   return Math.round(ms) || null;
+}
+
+/** A usage limit as a turn's outcome holds it (`TurnOutcome.limit`): the provider's words cut to 300 (`clip`), and when
+ *  it resets, the time the engine gave (`resetsAt`, ms) or else the one its words name (`resetsIn`, in `tz` for a clock
+ *  time). The one rule for every engine and the settle (runner.ts). */
+export function limitOf(text: string, o: { tz?: string; resetsAt?: number } = {}, now = Date.now()): { text: string; resetsAt: number | null } {
+  const ms = o.resetsAt === undefined ? resetsIn(text, o.tz, now) : null;
+  return { text: clip(text, 300), resetsAt: o.resetsAt ?? (ms ? now + ms : null) };
 }
 
 /** A short text that says a quota or the credits are gone. The same words can be an agent's answer about something else

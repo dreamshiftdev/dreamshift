@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { keptAnswersFile, loadConnectors, saveConnectors } from './connectors.mjs'
 import { readJson, writeJson } from './util.mjs'
+import { isThisMachine } from './localaddr.mjs'
 import { GOOGLE_KEYS } from './googleclient.mjs'
 import { emailOf } from './signin.mjs'
 
@@ -94,10 +95,8 @@ export function readOnlyTool(cache, tool) {
   return cache?.tools?.find(t => t.name === tool)?.annotations?.readOnlyHint === true
 }
 
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-
 /** Only loopback requests come from Dreamshift itself; remote clients (another machine) cannot send approvals. */
-export const isLoopback = req => LOOPBACK.has(req?.socket?.remoteAddress)
+export const isLoopback = req => isThisMachine(req?.socket?.remoteAddress ?? '')
 
 /** The approval headers Dreamshift sends with a call, or null. */
 export function grantOf(req) {

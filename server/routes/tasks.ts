@@ -45,7 +45,7 @@ import { openTerminal, phoneSession, phoneIO, plainTail } from '../terminal.ts';
 import { botsShown, currentPerson, getSettings, noteGitFolder, saveSettings, userName } from '../settings.ts';
 import { getPlace, isRemote, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
-import { byAgent, type Ctx } from '../ctx.ts';
+import { agentTask, byAgent, type Ctx } from '../ctx.ts';
 import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, isAdmin, personHome, trackTerminal, type Action } from '../authz.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { eventsToMarkdown, exportDisposition } from '../../web/exportmd.ts';
@@ -55,7 +55,7 @@ import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
 import { linkPeers, tell } from '../overlap.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
-import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
+import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, isExistingDir, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../slashout.ts';
@@ -1201,7 +1201,7 @@ export function register(router: Router) {
           return json(res, 200, task);
         }
         if (me && cwd && !insideHome(me, cwd)) return json(res, 400, { error: 'Pick a folder in your home folder.' });
-        if (!cwd || !fs.existsSync(cwd)) return json(res, 400, { error: 'This folder does not exist.' });
+        if (!cwd || !isExistingDir(cwd)) return json(res, 400, { error: 'This folder does not exist.' });
         const use = getSettings().use;
         const def = defaultProvider(currentPerson());
         // Automatic (modelroute.ts): asked for, or the default (no saved default, no model or provider given). It starts
@@ -1283,7 +1283,7 @@ export function register(router: Router) {
           }
         }
         // A chat spawned by another chat's agent can coordinate directly with its parent (both single-user and multiplayer).
-        const parentAgent = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
+        const parentAgent = agentTask(ctx);
         if (parentAgent) linkPeers(parentAgent, task.id);
         // A task that runs in a git folder turns Developer on for its person (web/features.ts); off the request's path.
         if (!body.channel) void gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd).then((g) => g.branch && noteGitFolder(task.owner ?? null), () => {});
@@ -1292,7 +1292,7 @@ export function register(router: Router) {
           if (fromTodo.from) activity(task.id, 'split', 'To-do handed over from', { ref: refOf(fromTodo.from.id) });
         }
         // A task a person starts is an issue too (issues.ts): its agent does it; not the WhatsApp chat, not a task an agent starts.
-        else if (body.channel !== 'whatsapp' && ctx.actor.kind !== 'agent' && !ctx.via) {
+        else if (body.channel !== 'whatsapp' && !byAgent(ctx)) {
           try {
             issueForTask(ctx.person, task);
           } catch (e) {
@@ -2321,8 +2321,8 @@ export function register(router: Router) {
             const me = ctx.person ?? null;
             // Local single-user agents act for their task only; another task's agent is foreign even though both
             // have person null.
-            const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
-            const foreignLocal = ctx.person === null && byAgent(ctx) && agentTask !== task.id;
+            const asker = agentTask(ctx);
+            const foreignLocal = ctx.person === null && !!asker && asker !== task.id;
             const allowed = !foreignLocal && (owner === me || (!!me && qev.person === me));
             if (!allowed) return json(res, 403, { error: `Only ${qev.person ?? 'the person'} or the chat's owner can take this message back.` });
           }

@@ -27,7 +27,6 @@ import {
   sourceKeys,
   sourceLabel,
   sourceOf,
-  starsText,
   startLevel,
   toggleFilter,
   whereItRuns,
@@ -87,8 +86,6 @@ test("groups: everything in the server's order (connected in its place), then th
   ]);
   assert.equal(groupResults([item()], false)[0].title, "Popular");
   assert.deepEqual(appendPage([item({ id: "a" })], [item({ id: "a" }), item({ id: "z" })]).map((e) => e.id), ["a", "z"]);
-  assert.equal(starsText(950, "en"), "950");
-  assert.equal(starsText(12345, "en"), "12.3K");
 });
 
 test("one click only when nothing is asked and it is set up by Dreamshift or the team", () => {

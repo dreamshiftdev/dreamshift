@@ -551,7 +551,16 @@ export function AccountSwitch({
   };
 
   useEffect(() => {
-    if (googleLogin.dialog || codexLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
+    if (googleLogin.dialog || codexLogin.dialog || emailFor || adding || keyFor || newEmail !== null) return;
+    if (choose) {
+      const onEsc = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || keyAway() || inOverlay(e)) return;
+        escUsed(e);
+        setChoose(null);
+      };
+      window.addEventListener('keydown', onEsc, true);
+      return () => window.removeEventListener('keydown', onEsc, true);
+    }
     const onKey = (e: KeyboardEvent) => {
       if (keyAway() || rowMenuOpen() || inOverlay(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -972,7 +981,7 @@ export function AccountSwitch({
         <CloseButton onClose={() => !busy && onClose()} />
       </div>
         {choose && (
-          <div className="acct-models">
+          <div className="acct-models" onMouseDown={(e) => e.target === e.currentTarget && setChoose(null)}>
             <ModelPicker
               className="pick"
               models={models}

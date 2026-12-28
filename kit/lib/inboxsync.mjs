@@ -284,7 +284,7 @@ function htmlToText(h) {
     .replace(/<(?:br|hr)(?:[\t\n\f\r ][^<>]*)?\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
     .replace(/<\/t[dh]>/gi, ' ')
-  // An opening paragraph or list item breaks a line after inline text, but adds no blank line after another block.
+  // A block opening tag breaks a line after inline text, but adds no blank line after another block.
   let end = 0, hasText = false
   // The open link: its target as written (decoded once with the rest) and the text it shows so far.
   let href = null, label = ''
@@ -306,7 +306,7 @@ function htmlToText(h) {
       href = null
       return shown
     }
-    if (!hasText || !/^<(?:p|div|li)(?:[\t\n\f\r >])/i.test(tag)) return ''
+    if (!hasText || !/^<(?:p|div|li|table|h[1-6])(?:[\t\n\f\r >])/i.test(tag)) return ''
     hasText = false
     return '\n'
   }))
@@ -1091,13 +1091,14 @@ export function forwardBlock(m) {
  * the newest from someone else). "Re: " subject, In-Reply-To and References keep it in the same thread for everyone.
  * `to` / `cc` (recipients the person typed) replace the ones worked out. Pure, tested.
  */
-/** A forward copies the selected mail and its files. Never substitute another mail when that one is gone. */
+/** A reply or forward that names a message must use that message's recipients and headers. */
 export function pickMessage(th, me, msg, mode) {
   const msgs = sentOf(th)
   if (msg) {
     const picked = msgs.find(m => m.id === msg)
     if (picked) return picked
     if (mode === 'forward') throw new Error('The message you chose to forward is no longer in this conversation.')
+    throw new Error('The message you chose to reply to is no longer in this conversation.')
   }
   const mine = m => sentByMe(m, me)
   return [...msgs].reverse().find(m => !mine(m)) || msgs.at(-1)

@@ -174,11 +174,15 @@ export type NewChatCalls = {
   action(id: string, action: "stop" | "delete"): Promise<unknown>;
 };
 
+export type RemoveChat = (id: string, call: () => Promise<void>) => Promise<void>;
+
 /** Z on a chat just made (New chat, a fork, a hired Bot, a to-do handed to an agent, an agent that frees up the
  *  computer): deletes it while it has no work in it yet (`chatWentOn`, on the service's copy of the chat). Stop and
  *  delete record no steps of their own: Z only mutes the synchronous part of a step, and this runs after awaits. */
-export async function undoNewChat(id: string, calls: NewChatCalls): Promise<void> {
+export async function undoNewChat(id: string, calls: NewChatCalls, removeChat: RemoveChat): Promise<void> {
   if (chatWentOn(await calls.events(id))) throw new Error(tr("The chat has work in it now. Delete it from its menu."));
-  await quiet(() => calls.action(id, "stop")).catch(() => {});
-  await quiet(() => calls.action(id, "delete"));
+  await removeChat(id, async () => {
+    await quiet(() => calls.action(id, "stop")).catch(() => {});
+    await quiet(() => calls.action(id, "delete"));
+  });
 }

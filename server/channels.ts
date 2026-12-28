@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { openDoneAt } from '../shared/items/chatitem.ts';
 import type { Ctx } from './ctx.ts';
+import { pagesOf } from '../web/multiask.ts';
 import { routeLink, shareLink } from '../web/netlinks.ts';
 import { publicHosts } from './mode.ts';
 import { meshName } from './routes/router.ts';
@@ -485,18 +486,21 @@ export const ownWords = (person: string | null, text: string): string => serverT
 export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repeat = false): string {
   const tr = (s: string) => serverTextIn(lang, s);
   // Bold only a plain question: markdown inside it would break the outer ** ("**a **b** c**").
-  const lines = repeat ? [] : [`❓ ${/[*_`]/.test(ev.question) ? ev.question : `**${ev.question}**`}`];
+  const head = (q: string) => `❓ ${/[*_`]/.test(q) ? q : `**${q}**`}`;
+  const lines = repeat ? [] : [head(ev.question)];
   // A callout's marker ("> [!WARNING]", web/cardparts.ts) reads as a sign here.
   const signs: Record<string, string> = { NOTE: 'ℹ️', TIP: '💡', IMPORTANT: '❗', WARNING: '⚠️', CAUTION: '⛔' };
   if (ev.context && !repeat) lines.push('', ev.context.replace(/\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, (_, k: string) => signs[k.toUpperCase()]));
   if (ev.fields?.length) lines.push('', `✏️ ${tr('Reply with one line each:')}`, ...ev.fields.map((f) => `${f.label}: ${f.value ?? (f.placeholder ? tr(`(e.g. ${f.placeholder})`) : '…')}`));
-  const opts = ev.options.filter((o) => o.kind !== 'remind');
-  if (opts.length) {
-    if (!repeat) lines.push('', ...opts.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
+  const [{ options: opts }, ...more] = pagesOf(ev);
+  const list = (os: typeof opts) => os.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`);
+  if (opts.length && !repeat) lines.push('', ...list(opts));
+  for (const q of more) lines.push('', head(q.question), '', ...list(q.options));
+  if (opts.length || more.length) {
     const how = buttons ? 'Tap a choice' : 'Answer with a number';
     // A GitHub card is approved right here: the person's pick is the Send.
     const viaEmail = ev.options.some((o) => o.reply === 'report-email');
-    const hint = isDraftCard(ev) ? (buttons ? 'Tap how to report it or Not now, or write what to change.' : viaEmail ? 'Answer 1 for GitHub, 2 for email, 3 to drop it, or write what to change.' : 'Answer 1 to send it, 2 to drop it, or write what to change.') : ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
+    const hint = more.length ? 'Answer each question on its own line, with numbers or in words.' : isDraftCard(ev) ? (buttons ? 'Tap how to report it or Not now, or write what to change.' : viaEmail ? 'Answer 1 for GitHub, 2 for email, 3 to drop it, or write what to change.' : 'Answer 1 to send it, 2 to drop it, or write what to change.') : ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
     lines.push('', `_${tr(hint)}_`);
   }
   for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```\n' + c.command + '\n```');
@@ -555,8 +559,10 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
   if (ev.kind === 'assistant') return ev.text.trim() ? { text: ev.text, media: [] } : null;
   if (ev.kind === 'ask') {
     if (ev.deciding || ev.proposal) return null;
-    const opts = ev.options.filter((o) => o.kind !== 'remind');
-    return { text: cardAsk(ev, buttons, lang, !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
+    // Several questions: no buttons, since one tap would close the card, and never shortened, since only its text shows the choices.
+    const several = !!ev.more?.length;
+    const opts = several ? [] : ev.options.filter((o) => o.kind !== 'remind');
+    return { text: cardAsk(ev, buttons, lang, !several && !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'done') {
     if (ev.deciding) return null;
@@ -629,7 +635,7 @@ export function routeReply(events: ChatEvent[], text: string, voice?: string): {
   const ask = openAsk(events);
   if (ask) {
     const opts = ask.options.filter((o) => o.kind !== 'remind');
-    const nums = !voice ? picks(text, opts.length) : null;
+    const nums = !voice && !ask.more?.length ? picks(text, opts.length) : null;
     if (nums && (ask.multi || nums.length === 1)) {
       const chosen = nums.map((i) => opts[i - 1].reply ?? opts[i - 1].label);
       return { action: 'reply', body: { text: chosen.join('\n'), askId: ask.id } };

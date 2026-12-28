@@ -96,6 +96,24 @@ test('restore keeps ignored files after the agent removes the ignore rules', () 
   assert.equal(fs.existsSync(path.join(dir, 'made.ts')), false);
 });
 
+test('restore stops before overwriting a file that became ignored after the snapshot', () => {
+  const dir = repo();
+  const db = path.join(dir, 'local.db');
+  fs.writeFileSync(db, 'original');
+  const snap = parseSnapshot(sh(snapshotScript(dir, 'local', 1)))!;
+  fs.appendFileSync(path.join(dir, '.gitignore'), 'local.db\n');
+  fs.writeFileSync(db, 'new data');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'other edit');
+
+  for (const dry of [true, false]) {
+    const result = parseRestore(sh(restoreScript(dir, snap.commit, dry)));
+    assert.equal(result.canRewind, false);
+    assert.match(result.error!, /local\.db/);
+    assert.equal(fs.readFileSync(db, 'utf8'), 'new data');
+    assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'other edit');
+  }
+});
+
 test('restore refuses to replace a folder containing ignored work before changing any files', () => {
   const dir = repo();
   const config = path.join(dir, 'config');

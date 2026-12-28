@@ -108,7 +108,7 @@ export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) 
 
 /** "+ tag" in a to-do's details: type to filter the tags, ↑ ↓ and Enter or a click pick one; a new name makes the tag.
  *  Our own list (no browser datalist), each tag with its colour. */
-function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (v: string) => void; tags: { name: string; color: string }[]; onPick: (t: string) => void }) {
+function TagPick({ value, onChange, tags, taken = [], onPick }: { value: string; onChange: (v: string) => void; tags: { name: string; color: string }[]; taken?: string[]; onPick: (t: string) => void }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -116,7 +116,7 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
   const cancelled = useRef(false);
   const q = fold(value.trim());
   const shown = tags.filter((t) => hasFolded(t.name, q)).slice(0, 12);
-  const fresh = q && !tags.some((t) => fold(t.name) === q) ? value.trim() : null;
+  const fresh = q && !tags.some((t) => fold(t.name) === q) && !taken.some((t) => fold(t) === q) ? value.trim() : null;
   const rows: { name: string; color?: string; fresh?: boolean }[] = [...shown, ...(fresh ? [{ name: fresh, fresh: true }] : [])];
   const pick = (n: string) => {
     onPick(n);
@@ -215,6 +215,7 @@ type Props = {
   tasksLoaded?: boolean;
   multi: boolean;
   onOpenTask: (t: Task) => void;
+  removeChat: (id: string, call: () => Promise<void>) => Promise<void>;
   flash: (m: string, o?: { undo?: boolean }) => void;
   onBack: () => void;
   /** Beside a task (web/side.ts, the split version): always the list, the page keys only after a click into it. */
@@ -226,7 +227,7 @@ type Props = {
 /** The groups made with + since the app was opened: Mine shows them while they are still empty. */
 let madeGroups: string[] = [];
 
-export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash, onBack, side = false, onBeside }: Props) {
+export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, removeChat, flash, onBack, side = false, onBeside }: Props) {
   const tr = useT();
   const [data, setData] = useState<IssueList | null>(null);
   // Advanced's layout (this device): the list by default, the board when picked (V, Display).
@@ -443,7 +444,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         tr("Handed “{text}” to an agent", { text: clip(i.text, 40) }),
         () => api.todoTask({ id: i.id }),
         async (t) => {
-          await undoNewChat(t.id, api);
+          await undoNewChat(t.id, api, removeChat);
           reloadTodos();
         },
       )
@@ -454,7 +455,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         .catch((e: Error) => flash(e.message))
         .finally(() => setHanding(null));
     },
-    [handing, flash, load, onOpenTask, tr, waiting, edit, blocking],
+    [handing, flash, load, onOpenTask, removeChat, tr, waiting, edit, blocking],
   );
   /** The agent's task of a to-do while it still runs (not archived). */
   const liveAgent = (i: Issue) => {
@@ -1823,10 +1824,11 @@ function Detail({
             <TagPick
               value={label}
               onChange={setLabel}
-              tags={data.labels.filter((l) => !i.labels.includes(l.name))}
+              tags={data.labels.filter((l) => !i.labels.some((x) => x.toLowerCase() === l.name.toLowerCase()))}
+              taken={i.labels}
               onPick={(l) => {
                 setLabel("");
-                if (l && !i.labels.includes(l)) void onEdit({ labels: [...i.labels, l] });
+                if (l && !i.labels.some((x) => x.toLowerCase() === l.toLowerCase())) void onEdit({ labels: [...i.labels, l] });
               }}
             />
           </Prop>}

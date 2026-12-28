@@ -6,8 +6,10 @@
 import Foundation
 
 /// One row of the chat (the event's `item`). An item of a type this app does not know, or one that does not read,
-/// is `.unknown`: skip it.
-enum ChatItem: Codable, Equatable {
+/// is `.unknown`: skip it. `indirect`: every case is boxed, so `ChatItem?` is one pointer in each `ChatEvent`.
+/// Inline it took the size of the largest item, and every copy of an event in `ChatModel.compute` took that much of
+/// a worker thread's 512 KB stack (ChatStackTests).
+indirect enum ChatItem: Codable, Equatable {
     case userMessage(UserMessageItem)
     case assistantMessage(AssistantMessageItem)
     case reasoning(ReasoningItem)

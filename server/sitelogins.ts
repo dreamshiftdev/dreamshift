@@ -29,6 +29,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
 import { registrable } from './sitefilter.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, runOp, sameVaultName, slugOf } from './onepass.ts';
 import { type ManagerId, ITEM_ID, isManagerId, managerFor, managerOfToken } from './pwmanagers.ts';
 import { type Sealed, isMacKeyText, isSealed, keyCode } from './sealed.ts';
@@ -276,8 +277,8 @@ export const idpOf = (host: string) => {
   return IDPS.find((p) => p.hosts.includes(h)) ?? null;
 };
 
-/** localhost and IP addresses: never filled (any local user can listen on a port of the shared server). */
-const isLocal = (h: string) => h === 'localhost' || h.endsWith('.localhost') || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':');
+/** This machine and IP addresses: never filled (any local user can listen on a port of the shared server). */
+const isLocal = (h: string) => isThisMachine(h) || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':');
 
 /** The items for a tab's host, best match first (only items with a matching host). */
 export function matchItems<T extends { hosts: string[] }>(items: T[], tabHost: string): T[] {

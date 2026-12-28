@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { siteHost } from './browserproxy.ts';
-import { localPacFunction } from './localhosts.ts';
+import { localPacFunction } from '../kit/lib/localaddr.mjs';
 import { homeData } from './datahome.ts';
 
 // A proxy may carry a login (`user:pass@`): the residential IP set up in the app (homeip.ts). Only the local proxy

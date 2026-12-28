@@ -25,7 +25,7 @@ import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto'
 import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
-import { chatLive } from './channels.ts';
+import { chatLive, isChatTask } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { notifyBrowsers, type WebNote, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
@@ -303,6 +303,19 @@ export function shouldNotify(before: View | undefined, after: View, pending: Tas
 /** A task left Needs input: its notification on the phones is stale. */
 export function shouldRetract(before: View | undefined, after: View): boolean {
   return before === 'input' && after !== 'input';
+}
+
+/** Whether a task now in Needs input gets a push notification (called after the debounce in startPush). */
+export function shouldPushTask(now: Task): boolean {
+  if (viewOf(now) !== 'input') return false;
+  // The assistant chat (channels.ts): the current chat already reached the person when a messenger is up; an old chat
+  // after /new notifies only when the shared list rule shows it in Needs you (fixedBotShown).
+  if (now.channel === 'whatsapp' && (isChatTask(now) ? chatLive(now.owner ?? null) : !fixedBotShown(now))) return false;
+  // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
+  if (now.channel === 'inbox') return false;
+  // The nightly care task (retro.ts): only an open card or a failure is worth a notification.
+  if (quietAway(now, 'input')) return false;
+  return true;
 }
 
 const WHY: Record<string, string> = {
@@ -828,13 +841,7 @@ export function startPush() {
       setTimeout(() => {
         due.delete(t.id);
         const now = getTask(t.id);
-        if (!now || viewOf(now) !== 'input') return;
-        // The assistant chat (channels.ts) already reached the person in their messenger: no second notification.
-        if (now.channel === 'whatsapp' && chatLive(now.owner ?? null)) return;
-        // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
-        if (now.channel === 'inbox') return;
-        // The nightly care task (retro.ts): only an open card or a failure is worth a notification.
-        if (quietAway(now, 'input')) return;
+        if (!now || !shouldPushTask(now)) return;
         notifyTask(now, from).catch((e) => console.error(`[push] ${(e as Error).message}`));
       }, 2000).unref(),
     );

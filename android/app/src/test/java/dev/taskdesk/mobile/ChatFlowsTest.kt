@@ -18,7 +18,8 @@ import org.robolectric.annotation.Config
 /**
  * The app's real screen (MainActivity in the demo) and how much of it a change redraws (ChatPerf's counts, written by
  * a SideEffect of the root, the task list and the chat): every screen collects its own flows, so a live event in the
- * open chat recomposes the chat only, a change of another chat in the list the list only, and typing neither
+ * open chat recomposes the chat only, a change of another chat in the list the list only, a piece of the agent's text
+ * on its way its bubble only, and typing neither
  * (.claude/rules/mobile-smooth.md, "Android").
  */
 @RunWith(RobolectricTestRunner::class)
@@ -29,14 +30,15 @@ class ChatFlowsTest {
 
     private val store: Store get() = ViewModelProvider(compose.activity)[Store::class.java]
 
-    /** The demo with its first chat open and loaded, and a chat of the list that is not one of its tabs. */
-    private fun openDemoChat(): Pair<String, String> {
+    /** The demo with its first chat (or the one `pick` chooses) open and loaded, and a chat of the list that is not
+     *  one of its tabs. */
+    private fun openDemoChat(pick: (List<dev.taskdesk.mobile.api.TaskItem>) -> dev.taskdesk.mobile.api.TaskItem? = { all -> all.firstOrNull { it.status != "archived" } }): Pair<String, String> {
         compose.mainClock.autoAdvance = false
         compose.runOnUiThread { store.tryDemo() }
         // The demo's list loads off the main thread: frames until it is there.
         repeat(50) { if (store.tasks.value.count { it.status != "archived" } < 2) settle() }
         val all = store.tasks.value
-        val open = all.firstOrNull { it.status != "archived" }
+        val open = pick(all)
         assertTrue("the demo has a chat", open != null)
         val tabs = ChatHistory.tabs(open!!, all).mapTo(mutableSetOf()) { it.id }
         val other = all.firstOrNull { it.status != "archived" && it.id !in tabs }
@@ -95,6 +97,33 @@ class ChatFlowsTest {
         assertEquals("the open chat does not recompose", 0, ChatPerf.composes(ChatPerf.Scope.CHAT))
         assertEquals("no derive of the open chat", 0, ChatPerf.derives.get())
         assertEquals("the root does not recompose", 0, ChatPerf.composes(ChatPerf.Scope.ROOT))
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h700dp")
+    fun agentTextOnItsWayRecomposesOnlyItsBubble() {
+        // A chat at work without an open card (the card stays the chat's last row, below the text).
+        val (open, _) = openDemoChat { all -> all.firstOrNull { it.status == "working" } }
+        val bubble = androidx.compose.ui.test.hasTestTag("streaming-bubble")
+        // The text's frames run on the main thread's clock: a few of them, then the frames of the screen.
+        fun frames() { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(AgentText.FRAME_MS * 2)); settle() }
+        // A text starts (the push stream's `delta`, AgentText): its row comes once, at the chat's end.
+        AgentText.apply(open, 0, "Looking at the failing test first.")
+        repeat(20) { if (compose.onAllNodes(bubble).fetchSemanticsNodes().isEmpty()) frames() }
+        compose.onNode(bubble).assertExists()
+        quiesce()
+        // The next pieces: the bubble recomposes, the chat, the list and the root do not.
+        AgentText.apply(open, 34, " The fixture")
+        AgentText.apply(open, 46, " is shared.")
+        repeat(20) { if (!AgentText.of(open).shown.value.endsWith("shared.")) frames() }
+        settle()
+        assertEquals("Looking at the failing test first. The fixture is shared.", AgentText.of(open).shown.value)
+        assertTrue("the bubble shows the new text", ChatPerf.composes(ChatPerf.Scope.STREAM) >= 1)
+        assertEquals("the chat does not recompose", 0, ChatPerf.composes(ChatPerf.Scope.CHAT))
+        assertEquals("no derive of the chat", 0, ChatPerf.derives.get())
+        assertEquals("the task list does not recompose", 0, ChatPerf.composes(ChatPerf.Scope.LIST))
+        assertEquals("the root does not recompose", 0, ChatPerf.composes(ChatPerf.Scope.ROOT))
+        compose.runOnUiThread { AgentText.resetAll() }
     }
 
     @Test

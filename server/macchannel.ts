@@ -16,7 +16,6 @@
 // the output). A command while the Mac is away waits on its card and runs when the Mac comes back.
 import { type ComputerPlatform, cleanLabel, computerLabel, computerName, normPlatform } from '../web/device.ts';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -44,6 +43,8 @@ import { computerUseOn } from '../web/features.ts';
 import { clip, clipEnd } from '../web/imagerefs.ts';
 import { noteDevice, seenDevices } from './devices.ts';
 import { type ComputerFeed, type UpdateAnswer, answerOf, cleanFeed, shownFeed } from './computerupdate.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
+import { ownAddresses } from './netaddr.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -312,8 +313,7 @@ export function setSelfNode(fn: (() => Promise<string | null>) | null) {
 }
 /** The connection comes from this machine: one of its own addresses, or its own network node. */
 async function isSelf(ip: string, nodeId: string): Promise<boolean> {
-  const own = Object.values(os.networkInterfaces()).flat().map((a) => a?.address);
-  if (own.includes(ip)) return true;
+  if (ownAddresses(true).has(ip.toLowerCase().replace(/^::ffff:(?=\d+\.)/, ''))) return true;
   const self = await selfId();
   return !!self && self === nodeId;
 }
@@ -331,7 +331,7 @@ export function forwardedFor(req: http.IncomingMessage): string | null {
  * named "test-mac", so the flow can be tried without a Mac; a real server never sets that.
  */
 export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<MacNode | string> {
-  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) {
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && isThisMachine(req.socket.remoteAddress ?? '')) {
     return { id: 'test-mac', name: process.env.TASKDESK_DEMO_MAC_NAME || 'test-mac' };
   }
   // Only serve's socket (TASKDESK_SOCKET): there X-Forwarded-For is serve's. Not the TCP port, not the admin socket.
@@ -367,7 +367,7 @@ export async function callerComputer(req: http.IncomingMessage, person: string |
   };
   // A request made in process (an agent's `api` call) has no socket: no device.
   if (!req.socket) return { known: false, ids: [] };
-  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && isThisMachine(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
   if (!viaServe(req) || agentPeer(req.socket)) return { known: false, ids: [] };
   const ip = forwardedFor(req);
   const w = ip ? await whois(ip) : null;

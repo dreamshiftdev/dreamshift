@@ -105,6 +105,59 @@ test('the page script is one expression that calls the function with its options
   assert.doesNotMatch(s, /\bclipDots\b/);
 });
 
+/** Runs the page script on a page with one button that carries `marks` (what a framework's dev build leaves on an element), clicks it and gives what it says. */
+async function pickButton(marks: object, files: Record<string, string> = {}): Promise<Picked> {
+  const on: Record<string, (e: unknown) => void> = {};
+  const el = (tagName: string) => ({
+    tagName, nodeType: 1, id: '', classList: [], children: [], style: {}, outerHTML: `<${tagName}>`, textContent: 'Buy', parentElement: null,
+    attachShadow: () => ({ append() {} }), append() {}, remove() {}, getAttribute: () => null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 50, height: 20 }),
+    getRootNode: () => ({ querySelectorAll: () => [1] }),
+  });
+  const button = Object.assign(el('BUTTON'), marks);
+  const page: Record<string, unknown> = {
+    document: { title: 'Shop', createElement: el, documentElement: el('HTML'), elementFromPoint: () => button },
+    window: { frames: [], addEventListener: (type: string, fn: (e: unknown) => void) => (on[type] = fn), removeEventListener() {} },
+    location: { href: 'http://localhost:3000/' }, innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
+    getComputedStyle: () => ({ getPropertyValue: () => '' }), HTMLIFrameElement: class {}, HTMLFrameElement: class {},
+    fetch: async (url: string) => new Response(files[url]),
+  };
+  const picked = new Function(...Object.keys(page), `return ${pickScript()}`)(...Object.values(page)) as Promise<Picked>;
+  on.click({ button: 0, clientX: 5, clientY: 5, preventDefault() {}, stopImmediatePropagation() {} });
+  return picked;
+}
+
+/** The marks of React 19 on an element that BuyButton made at `stack`. */
+const reactMarks = (stack: string) => ({ __reactFiber$x: { return: { type: function BuyButton() {} }, _debugStack: { stack } } });
+
+test('Next.js: the place is where the component writes the element, not a line of React or of the chunk', async () => {
+  // Turbopack puts React and the component in one chunk; its source map has one map per module (`sections`).
+  const chunk = 'http://localhost:3000/_next/static/chunks/_1mj1._.js';
+  const react = { version: 3, sources: ['file:///shop/node_modules/next/dist/compiled/react/cjs/react-jsx-dev-runtime.development.js'], mappings: 'AAAA' };
+  const own = { version: 3, sources: ['file:///shop/components/BuyButton.tsx'], mappings: ';;IASM' };
+  const turbopack = await pickButton(
+    reactMarks(`Error: react-stack-top-frame\n    at exports.jsxDEV (${chunk}:51:33)\n    at BuyButton (${chunk}:6:20)\n    at Object.react_stack_bottom_frame (http://localhost:3000/_next/static/chunks/react-dom.js:9:1)`),
+    {
+      [chunk]: 'code\n//# sourceMappingURL=_1mj1._.js.map',
+      [`${chunk}.map`]: JSON.stringify({ version: 3, sources: [], sections: [{ offset: { line: 3, column: 0 }, map: own }, { offset: { line: 46, column: 0 }, map: react }] }),
+    },
+  );
+  assert.deepEqual(turbopack.component, { framework: 'react', chain: ['BuyButton'], file: '/shop/components/BuyButton.tsx', line: 10, column: 7 });
+
+  // webpack names a module with its layer in brackets.
+  const webpack = await pickButton(
+    reactMarks('Error: react-stack-top-frame\n    at exports.jsxDEV (webpack-internal:///(app-pages-browser)/./node_modules/next/dist/compiled/react/jsx-dev-runtime.js:333:29)\n    at BuyButton (webpack-internal:///(app-pages-browser)/./components/BuyButton.tsx:15:94)'),
+  );
+  assert.equal(webpack.component?.file, 'components/BuyButton.tsx');
+});
+
+test('Vue: an element in a slot is written in the component that fills the slot, not in the one around it', async () => {
+  const app = { type: { __name: 'App', __file: '/shop/src/App.vue' } };
+  const card = { type: { __name: 'BaseCard', __file: '/shop/src/BaseCard.vue' }, parent: app };
+  const slotted = await pickButton({ __vueParentComponent: card, __vnode: { ctx: app } });
+  assert.deepEqual(slotted.component, { framework: 'vue', chain: ['BaseCard', 'App'], file: '/shop/src/App.vue' });
+});
+
 // The same cases the phone apps read back (ios/DreamshiftTests/PicksTests.swift): change them together.
 test('the shared cases of web/picker.cases.json', () => {
   const { cases } = JSON.parse(fs.readFileSync(new URL('./picker.cases.json', import.meta.url), 'utf8')) as {

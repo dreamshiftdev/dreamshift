@@ -13,6 +13,7 @@ import { isTyping } from "./typing.ts";
 import { I } from "./icons.tsx";
 import { t, uiLocale, useT } from "./i18n.ts";
 import { loc, money } from "./aicost.ts";
+import { decimalSep, shortCount } from "../kit/lib/count.mjs";
 import { agoText } from "./ago.ts";
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
@@ -25,8 +26,8 @@ const shiftMonth = (m: string, by: number) => {
   return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`;
 };
 const monthName = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString(loc(), { month: "long", year: "numeric", timeZone: "UTC" });
-/** Tokens short: 950, 12K, 3.4M, 1.2B. */
-const tokens = (n: number) => (n < 1000 ? String(Math.round(n)) : n.toLocaleString(loc(), { notation: "compact", maximumFractionDigits: n < 10_000 || (n >= 1e6 && n < 1e7) || (n >= 1e9 && n < 1e10) ? 1 : 0 }));
+/** Tokens short, the one rule of every count (kit/lib/count.mjs): 950, 12k, 3.4M, 1.2B. */
+const tokens = (n: number) => shortCount(n, { sep: decimalSep(loc()) });
 const weekDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(loc(), { weekday: "short", timeZone: "UTC" });
 const dayName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(loc(), { day: "numeric", month: "short", timeZone: "UTC" });
 

@@ -374,10 +374,10 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
   // An agent's recipient is never used for a send in code.
   const mail = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'once@example.com', connector: 'google-once' })).body.source;
   assert.equal('to' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x'), false);
-  // The person's own compose: mode, a message of this thread only, typed recipients on one line.
+  // The person's own compose: mode, a message Gmail will check in the full thread, typed recipients on one line.
   const own = sync.sendInput({ ext: 'g1', messages: [{ id: 'm9', from: 'A', at: 1, text: 'x' }] }, mail, 'x', { mode: 'forward', msg: 'm9', to: 'boss@example.com\r\nBcc: evil@example.com', cc: ' ' });
   assert.deepEqual([own.mode, own.msg, own.to, 'cc' in own], ['forward', 'm9', 'boss@example.com Bcc: evil@example.com', false]);
-  assert.equal('msg' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { msg: 'elsewhere' }), false);
+  assert.equal(sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { msg: 'older' }).msg, 'older');
   // A forward's kept attachments: whole numbers only, once each; not for a reply.
   assert.deepEqual(sync.sendInput({ ext: 'g1', messages: [] }, mail, '', { mode: 'forward', to: 'b@example.com', files: [2, 0, 2, -1, 1.5, '3', 500] }).files, [2, 0]);
   assert.equal('files' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { mode: 'reply', files: [0] }), false);

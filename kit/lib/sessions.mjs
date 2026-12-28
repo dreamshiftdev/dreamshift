@@ -22,7 +22,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import readline from 'node:readline'
+import { jsonLines } from './jsonlines.mjs'
 import zlib from 'node:zlib'
 import { clipDots } from './clip.mjs'
 
@@ -383,7 +383,7 @@ async function codexEntries(file) {
   const out = []
   let last = null
   try {
-    for await (const line of readline.createInterface({ input: stream, crlfDelay: Infinity })) {
+    for await (const line of jsonLines(stream)) {
       const e = parse(line)
       if (!e) continue
       if (typeof e.timestamp === 'string') last = e.timestamp

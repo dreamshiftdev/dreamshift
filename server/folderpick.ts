@@ -105,7 +105,7 @@ export function homeRelative(p: string, home: string): string {
   return abs.startsWith(`${h}${path.sep}`) ? `~/${abs.slice(h.length + 1)}` : abs;
 }
 
-function isExistingDir(p: string): boolean {
+export function isExistingDir(p: string): boolean {
   try {
     return fs.statSync(p).isDirectory();
   } catch {

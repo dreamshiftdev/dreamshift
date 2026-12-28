@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CdpCaller, CdpMux, PipeTransport, SocketTransport, webUrl, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, siteOf, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
-import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
+import { adminOnServer, isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import { byAgent, type Ctx } from './ctx.ts';
 import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
@@ -832,6 +832,9 @@ const STILL_MAX = 2560;
 /** After a sharp capture Chrome repaints (two frames); they are held back this long and dropped if nothing changed. */
 const STILL_SETTLE_MS = 700;
 
+/** A screencast start Chrome refused (the tab was moving to another process) is tried again this soon. */
+const CAST_RETRY_MS = 250;
+
 /** The longest one live-view step may hold the others back. */
 const QUEUE_STEP_MS = 8_000;
 /** Input goes to a page that answers in milliseconds; one that does not is dropped, not waited for. */
@@ -1027,6 +1030,8 @@ export class LiveView {
   private viewers = new Set<Viewer>();
   private lastFrame: Frame | null = null;
   private casting = false;
+  /** A screencast start Chrome refused, tried again soon (startCast). */
+  private castRetry: NodeJS.Timeout | null = null;
   private manualPause = false;
   /** The task whose agent the person took the tab from (Take over); its agent hears when they hand it back. */
   private takenFrom: string | null = null;
@@ -1413,12 +1418,7 @@ export class LiveView {
     // A new pixel ratio stops Chrome's screencast frames: start it again at the new size.
     if (metrics !== this.metricsKey) {
       this.metricsKey = metrics;
-      if (this.casting && this.session === s) {
-        await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
-        this.casting = false;
-        this.lastFrame = null;
-        void this.startCast().catch(() => {});
-      }
+      if (this.casting) void this.restartCast(s, true);
     }
     const mobile = !!f?.mobile;
     if (mobile === (this.uaMobile ?? false) && this.uaMobile !== null) return false;
@@ -1432,12 +1432,36 @@ export class LiveView {
     return true;
   }
 
+  /**
+   * Stop Chrome's screencast and start it again (a new picture size or pixel ratio): the one place that restarts it.
+   * fresh: the last picture is of the old layout. Started again only while someone watches (a parked view stays off).
+   */
+  private async restartCast(s: string | null, fresh = false) {
+    if (!this.cdp || !s || this.session !== s) return;
+    if (this.casting) await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
+    this.casting = false;
+    if (fresh) this.lastFrame = null;
+    if (this.session === s && this.watching()) await this.startCast();
+  }
+
   private async startCast() {
     if (!this.cdp || !this.session) return;
     if (!this.casting) {
+      const s = this.session;
       const max = this.castMax();
       this.castSize = max;
-      await this.cdp.call('Page.startScreencast', { format: 'jpeg', quality: FRAME_QUALITY, maxWidth: max, maxHeight: max, everyNthFrame: 1 }, this.session, 6_000);
+      try {
+        await this.cdp.call('Page.startScreencast', { format: 'jpeg', quality: FRAME_QUALITY, maxWidth: max, maxHeight: max, everyNthFrame: 1 }, s, 6_000);
+      } catch {
+        // Chrome refuses a start while the tab moves to another process for a new address ("Not attached to an active
+        // page"). Nothing else starts it again (size and layout messages restart only a view that casts): try again
+        // shortly while someone watches, one try pending at a time (for the tab shown then: a switch starts anew).
+        this.castRetry ??= setTimeout(() => {
+          this.castRetry = null;
+          void this.queue(async () => (!this.casting && this.watching() ? this.startCast() : undefined)).catch(() => {});
+        }, CAST_RETRY_MS).unref();
+        return;
+      }
       this.casting = true;
     }
     // The screencast sends frames only when the page changes: a new viewer of a still page would see nothing.
@@ -2411,10 +2435,8 @@ export class LiveView {
         // A new zoom or screen size: the sharp picture follows at the new size.
         if (this.lastFrame) this.scheduleStill();
         const want = this.castMax();
-        if (!s || !this.casting || Math.abs(want - this.castSize) < this.castSize * 0.15) return;
-        await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
-        this.casting = false;
-        return this.startCast();
+        if (!this.casting || Math.abs(want - this.castSize) < this.castSize * 0.15) return;
+        return this.restartCast(s);
       }
       case 'viewport': {
         // "Fit": lay the page out for this screen (the phone's size and pixel ratio, so the picture is sharp).
@@ -2432,12 +2454,7 @@ export class LiveView {
         }
         // The keyboard came up or went (the phone's area changed): the field being typed into stays in sight.
         if (s && v.fit) await this.cdp.call('Runtime.evaluate', { expression: `(() => { const r = ${FOCUS_JS}; if (r.editable) { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; e && e.scrollIntoView && e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } })()` }, s, 1_000).catch(() => {});
-        if (s && this.casting) {
-          await this.cdp.call('Page.stopScreencast', {}, s).catch(() => {});
-          this.casting = false;
-        }
-        this.lastFrame = null;
-        return this.startCast();
+        return this.restartCast(s, true);
       }
       case 'rtc-start': {
         // The viewer can play video: a peer connection from the tab's capture to it (offer and candidates follow).
@@ -3606,7 +3623,7 @@ async function wipeNow(name: string, reason: WipeReason) {
 
 /** The list (GET /api/browser/sensitive). Always on for every profile. */
 export function sensitiveStatus(ctx: Ctx | undefined) {
-  return { sites: loadSensitive().sites, canEditSites: !isMultiplayer() || !!listPeople().find((x) => x.id === ctx?.person)?.admin };
+  return { sites: loadSensitive().sites, canEditSites: adminOnServer(ctx?.person) };
 }
 
 /** Changes the list (admins only in multiplayer). */

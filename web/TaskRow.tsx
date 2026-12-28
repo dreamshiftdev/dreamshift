@@ -23,8 +23,8 @@ import { NO_FOLDER } from "./sidesort.ts";
 import { OFFER_HEAD, offeredToMe } from "./takeover.ts";
 import { isMine, myId, personName, showRowOwner, useMe, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
-import { Highlight, Kbd, StatusMark } from "./ui.tsx";
-import { boldRow } from "./unread.ts";
+import { Dot, Highlight, Kbd, StatusMark } from "./ui.tsx";
+import { unreadRow } from "./unread.ts";
 import { needsYou, viewOf, type View } from "./view.ts";
 import { whenText } from "./when.ts";
 
@@ -246,7 +246,7 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
         onPointerMove={t.bot ? followBotPointer : undefined}
         onPointerLeave={t.bot ? stopBotRowHover : undefined}
         onPointerCancel={t.bot ? stopBotRowHover : undefined}
-        className={`srow ${boldRow(t, pinWho(), p.selected) ? "unread" : ""} ${t.bot ? "bot" : ""} ${prio ? "prio" : ""} ${offered ? "offer" : ""} ${p.current ? "sel" : ""} ${!drawer && !botsMode && v !== p.listTab && !(p.listTab === "input" && v === "working" && !p.workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
+        className={`srow ${unreadRow(t, pinWho(), p.selected) ? "unread" : ""} ${t.bot ? "bot" : ""} ${prio ? "prio" : ""} ${offered ? "offer" : ""} ${p.current ? "sel" : ""} ${!drawer && !botsMode && v !== p.listTab && !(p.listTab === "input" && v === "working" && !p.workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
         aria-current={p.current ? "true" : undefined}
         aria-keyshortcuts={jumpN ? ariaKeys(`⌘${jumpN}`) : undefined}
         data-k={rowKind(t, v, needsYou(t))}
@@ -285,6 +285,8 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
             );
           })()}
         </span>
+        {/* Unread: a dot after the title like the Inbox's, before the fixed columns so timers line up; the title keeps its weight. */}
+        {unreadRow(t, pinWho(), p.selected) && <Dot size="sm" tone="info" className="srow-dot" label={tr("Unread")} />}
         {showRowOwner(t, p.who, botsMode) && (
           <span className="srow-col srow-own">
             <Avatar person={t.owner!} size={18} title={theirs ? personName(t.owner) : tr("You")} />

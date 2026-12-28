@@ -245,6 +245,13 @@ enum PwShared {
         get("pending").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
     }
 
+    /// A removed server's waiting saves go.
+    static func forget(sid: String) {
+        let all = pending()
+        let kept = all.filter { ($0[sidField] as? String) != sid }
+        if kept.count != all.count { setPending(kept) }
+    }
+
     static func setPending(_ all: [[String: Any]]) {
         if all.isEmpty { if let q = query("pending") { SecItemDelete(q as CFDictionary) }; return }
         if let d = try? JSONSerialization.data(withJSONObject: all) { put("pending", d) }

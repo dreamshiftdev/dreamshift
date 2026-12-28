@@ -1783,7 +1783,7 @@ struct TaskRow: View, Equatable {
     let task: TaskItem
     /// A shared server: whose task it is (every row while Everyone is picked, else a teammate's).
     var owner: PersonItem?
-    /// News the person has not seen (web/unread.ts): the title is heavier.
+    /// News the person has not seen (web/unread.ts): a dot at the row's end, like the web's; the title keeps its weight.
     var unread = false
     /// A handover offered to me: who hands it over (web/takeover.ts offeredToMe). The row gets the handover mark and
     /// a second line "From Alice · take it over?".
@@ -1808,6 +1808,7 @@ struct TaskRow: View, Equatable {
         if priority { parts.append(tr("Priority")) }
         parts.append(task.rowTitle)
         parts.append(task.rowText)
+        if unread { parts.append(tr("Unread")) }
         if task.bot != nil { parts.append("Bot") }
         return parts.joined(separator: ", ")
     }
@@ -1831,14 +1832,15 @@ struct TaskRow: View, Equatable {
             }
             if let offerFrom {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(title, highlighting: searchQuery).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Text(tr("From {name} · take it over?", ["name": offerFrom]))
                         .font(.footnote.weight(.semibold)).foregroundStyle(Palette.info).lineLimit(1)
                 }
             } else {
-                Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Text(title, highlighting: searchQuery).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             }
             Spacer(minLength: 4)
+            if unread { Dot(tone: .info, size: .sm) }
             if task.priority?.until != nil { PriorityLeft(task: task) }
             if let since {
                 RunTime(since: since).frame(width: 58, alignment: .trailing)

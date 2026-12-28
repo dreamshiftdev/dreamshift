@@ -270,7 +270,8 @@ function mdHtml(text: string, runs: boolean, card: boolean | undefined): string 
   return box.innerHTML;
 }
 
-export function Md({ text, className, onRun, card }: { text: string; className?: string; onRun?: (command: string) => void; card?: boolean }) {
+/** `heading`: a card's question, one heading for screen readers, so their heading keys jump to the open card. */
+export function Md({ text, className, onRun, card, heading }: { text: string; className?: string; onRun?: (command: string) => void; card?: boolean; heading?: boolean }) {
   const runs = !!onRun;
   const [lang] = useLang();
   const html = useMemo(
@@ -279,7 +280,7 @@ export function Md({ text, className, onRun, card }: { text: string; className?:
     [text, runs, lang, card],
   );
   // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized above
-  return <div className={`md ${className ?? ''}`} onClick={(e) => onCodeCopy(e, onRun)} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={`md ${className ?? ''}`} role={heading ? 'heading' : undefined} aria-level={heading ? 2 : undefined} onClick={(e) => onCodeCopy(e, onRun)} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 /** The agent's text while it writes (Chat.tsx StreamBubble): drawn on each frame, so only the paragraph being written
@@ -310,6 +311,4 @@ export const folderName = (p: string) => p.split('/').filter(Boolean).slice(-1)[
 // The home folder as ~ on a Mac and on a Linux server alike (/Users/<name>, /home/<name>, /root): one rule with the steps.
 export { tildify } from './toolitem.ts';
 
-/** Token counts (the panel's Context row, a compaction row): 412k, 1.0M. */
-export { tokens as kTok } from './stepnote.ts';
 
