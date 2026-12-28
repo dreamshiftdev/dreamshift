@@ -3099,7 +3099,8 @@ function shareUploads(owner: Person, cwd: string, taskId: string, message: strin
       child.once('error', () => resolve(false));
       child.once('exit', (code) => resolve(code === 0));
       child.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
-      fs.createReadStream(from).on('error', () => child.stdin?.end()).pipe(child.stdin!);
+      // A file that cannot be read keeps its path (never an empty copy that the message names).
+      fs.createReadStream(from).on('error', () => { child.kill('SIGKILL'); resolve(false); }).pipe(child.stdin!);
     }).catch(() => false);
     if (!ok) throw new Error('the copy failed');
   });
