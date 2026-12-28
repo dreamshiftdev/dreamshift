@@ -32,5 +32,11 @@ test('a <title> or <script> in a message shows as written and takes no text alon
     ['<script> is old.\n\nRemove **it**', '<p>&lt;script> is old.</p>\n<p>Remove <strong>it</strong></p>'],
     ['<div>\n<textarea>a</textarea> <b>b</b>\n</div>', '<div>\n&lt;textarea>a&lt;/textarea> <b>b</b>\n</div>'],
     ['`<title>` and <kbd>K</kbd>', '<p><code>&lt;title&gt;</code> and <kbd>K</kbd></p>'],
+    // After an inline <script> or <code>, marked passes the paragraph's text on as it is.
+    ['<script> and <title then more\n\nNext para', '<p>&lt;script> and &lt;title then more</p>\n<p>Next para</p>'],
+    ['a <code>x and <title y\n\nNext', '<p>a <code>x and &lt;title y</p>\n<p>Next</p>'],
+    // An unclosed comment or processing instruction stays text; a closed comment stays markup.
+    ['<?php echo 1;\n\nNext para', '&lt;?php echo 1;\n\nNext para'],
+    ['<!-- hidden -->\nShown', '<!-- hidden -->\n<p>Shown</p>'],
   ]) assert.equal(md.parse(text, { async: false }).trim(), html, text);
 });
