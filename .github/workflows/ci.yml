@@ -601,6 +601,13 @@ jobs:
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          IOS_UNIT: ${{ needs.ios-unit.result }}
         run: |
           echo "$RESULTS"
+          # GitHub cancels a macOS job that no runner took (its capacity, "not acquired by Runner"): the iPhone unit tests
+          # then do not hold the pull request, their failure does. Every other cancelled job still counts.
+          if [ "$IOS_UNIT" = cancelled ]; then
+            echo "::warning::iPhone unit tests got no macOS runner and were not counted; run them again when the runners are free."
+            RESULTS="${RESULTS/cancelled/skipped}"
+          fi
           case " $RESULTS " in *" failure "*|*" cancelled "*) echo "A job of CI failed or was cancelled." >&2; exit 1;; esac
