@@ -281,7 +281,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
   } catch {
     return { kind: 'missing' };
   }
-  if (!inside(realRoot, file)) return { kind: 'missing' };
+  if (!servableInside(realRoot, file)) return { kind: 'missing' };
   let fd: number;
   try {
     // O_NONBLOCK: a named pipe (FIFO) would block the open, and with it the whole service, until something writes to it;
@@ -297,7 +297,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
     const st = fs.fstatSync(fd);
     const opened = process.platform === 'linux' ? fs.readlinkSync(`/proc/self/fd/${fd}`) : file;
     if (!ownedByOwner(st, opened, root)) return { kind: 'missing' };
-    if (!inside(realRoot, opened)) return { kind: 'missing' };
+    if (!servableInside(realRoot, opened)) return { kind: 'missing' };
     if (st.isDirectory()) return { kind: 'dir', dir: opened, root, rel };
     if (!st.isFile()) return { kind: 'missing' };
     keep = true;
@@ -311,7 +311,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
 
 /** Whether `file` is the root or below it, and no part of it below the root (or the root's own name, when the root is
  *  a single file) looks like a secret. */
-function inside(realRoot: string, file: string): boolean {
+function servableInside(realRoot: string, file: string): boolean {
   if (file !== realRoot && !file.startsWith(realRoot + path.sep)) return false;
   const rel = file === realRoot ? path.basename(file) : path.relative(realRoot, file).split(path.sep).join('/');
   return !secretName(rel);

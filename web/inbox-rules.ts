@@ -138,7 +138,7 @@ export type InboxData = { /** 2: conversations from before the Inbox manager are
 
 /** The cheaper model of a provider for drafts: Sonnet on Claude, a mini/flash/haiku-class model elsewhere, else the
  *  provider's first model. `cheapOpen` is OpenRouter's current cheap open model (openmodels.ts). */
-export function cheapModelOf(kind: string, models: string[], cheapOpen?: string): string | null {
+export function draftModelOf(kind: string, models: string[], cheapOpen?: string): string | null {
   if (kind === "claude") return "sonnet";
   if (kind === "openrouter" && cheapOpen) return cheapOpen;
   const pick = models.find((m) => /(^|[-_./])(mini|flash|haiku|small|lite|nano)([-_./]|$)/i.test(m));

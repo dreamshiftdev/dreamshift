@@ -62,7 +62,7 @@ export function resetIn(at: number | null, now: number): string | null {
   return `resets in ${Math.round(h / 24)} days`;
 }
 
-const ago = (t: number, now: number) => {
+const elapsed = (t: number, now: number) => {
   if (now - t < 60_000) return `${Math.max(1, Math.round((now - t) / 1000))} s`;
   const min = Math.max(0, Math.round((now - t) / 60_000));
   if (min < 60) return `${min} min`;
@@ -87,7 +87,7 @@ function contextText(d: SlashData, now: number): string {
     ['Free', `${shortCount(Math.max(0, d.window - used))} tokens`],
   ]));
   const last = d.compactions?.at(-1);
-  if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${ago(last.at, now)} ago (${shortCount(last.before)}${last.after ? ` → ${shortCount(last.after)}` : ''})`);
+  if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${elapsed(last.at, now)} ago (${shortCount(last.before)}${last.after ? ` → ${shortCount(last.after)}` : ''})`);
   if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › AI providers › Advanced · ⇧K changes this chat');
   return out.join('\n');
 }
@@ -149,7 +149,7 @@ function agentsText(d: SlashData, now: number): string {
   if (!list.length) return 'No subagents in this chat.';
   const out: string[] = [];
   for (const a of list) {
-    const how = a.status === 'running' ? `running ${ago(a.startedAt, now)}` : `${a.status}${a.endedAt ? ` · took ${ago(a.startedAt, a.endedAt)}` : ''}`;
+    const how = a.status === 'running' ? `running ${elapsed(a.startedAt, now)}` : `${a.status}${a.endedAt ? ` · took ${elapsed(a.startedAt, a.endedAt)}` : ''}`;
     const extra = [a.toolUses ? `${a.toolUses} tool${a.toolUses === 1 ? '' : 's'}` : '', a.tokens ? `${shortCount(a.tokens)} tokens` : ''].filter(Boolean).join(' · ');
     out.push(`${a.status === 'running' ? '●' : '○'} ${a.description}${a.type ? ` (${a.type})` : ''}`, `  ${how}${extra ? ` · ${extra}` : ''}`);
   }
