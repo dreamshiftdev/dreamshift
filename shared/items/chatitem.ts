@@ -421,7 +421,10 @@ export type WithItemsOptions = ToItemOptions & {
 
 const isVoiceEmpty = (ev: ItemEvent) => isObj(ev.voice) && ev.voice.state === 'empty';
 const closesCard = (ev: ItemEvent) => ev.kind === 'user' && !ev.hidden && !ev.explain && ev.by === 'person' && !isVoiceEmpty(ev);
-const movesOn = (ev: ItemEvent) =>
+/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not an
+ *  Explain, not a question the agent only answered (`asks`), not a voice message in which nothing was said. Dreamshift's
+ *  note of a person's act (`handover`: a merge) counts as theirs. */
+export const movesOn = (ev: ItemEvent) =>
   ev.kind === 'user' && !ev.hidden && (ev.by === 'person' || ev.by === 'coordinator' || !!ev.handover) && !ev.explain && !ev.asks && ev.mode !== 'wait' && !isVoiceEmpty(ev);
 
 /** Whether an event (or its item) is a running subagent that stays visible when its turn folds. */
@@ -450,6 +453,19 @@ export function editedFilesOf(ev: ItemEvent, item?: ChatItem | null): string[] {
 const doneChosen = (ev: ItemEvent) =>
   num(ev.chosen) !== undefined || (Array.isArray(ev.chosenMany) && ev.chosenMany.length > 0) || !!str(ev.newTaskId) || (Array.isArray(ev.newTaskIds) && ev.newTaskIds.length > 0);
 
+/** The open done card: the newest done event that no person message moved on after (`movesOn`), with no next step
+ *  chosen, not closed and not still deciding (report_done while the orchestrator decides). Its index, or -1. One rule
+ *  for the chat items, the web's dock (web/dock.ts openDoneOf) and the messengers (server/channels.ts openDone). */
+export function openDoneAt(list: readonly ItemEvent[]): number {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const ev = list[i];
+    if (ev.hidden) continue;
+    if (movesOn(ev)) return -1;
+    if (ev.kind === 'done') return !doneChosen(ev) && !str(ev.closed) && ev.deciding !== true ? i : -1;
+  }
+  return -1;
+}
+
 /** Refine `requestStatus` on every `Request` item using the full event list and task state (matching web/dock.ts). */
 function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archived: boolean) {
   let lastClose = -1;
@@ -468,18 +484,7 @@ function applyRequestStatus(list: ItemEvent[], items: (ChatItem | null)[], archi
       break;
     }
   }
-  let openDone = -1;
-  if (!archived) {
-    for (let i = list.length - 1; i >= 0; i--) {
-      const ev = list[i];
-      if (ev.hidden) continue;
-      if (movesOn(ev)) break;
-      if (ev.kind === 'done') {
-        if (!doneChosen(ev) && !str(ev.closed) && ev.deciding !== true) openDone = i;
-        break;
-      }
-    }
-  }
+  const openDone = archived ? -1 : openDoneAt(list);
   for (let i = 0; i < list.length; i++) {
     const it = items[i];
     if (!it || it.type !== 'request') continue;

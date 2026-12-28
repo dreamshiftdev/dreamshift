@@ -402,6 +402,19 @@ test("a done card's to-do with a due date, reminder or notes stays when a newer 
   assert.equal(issues.findIssue('ann', pack.id)!.status, 'canceled', "one nobody touched is still won't do");
 });
 
+test("a done card the orchestrator still decides on or turned back lists no to-dos; the card before keeps its own", () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Launch', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  store.addEvent(task.id, { kind: 'done', summary: 'First', links: [], todos: [{ text: 'Sign the lease' }] } as never);
+  const lease = issues.issueOfCard(task.id, 0)!;
+  const next = store.addEvent(task.id, { kind: 'done', summary: 'Second', links: [], deciding: true, todos: [{ text: 'Order the sign' }] } as never);
+  assert.equal(issues.findIssue('ann', lease.id)!.status, 'todo', 'the deciding card closes nothing');
+  assert.equal(issues.listIssues('ann').issues.some((i) => i.text === 'Order the sign'), false);
+  store.patchEvent(task.id, next.id, { closed: 'Not done yet.', deciding: false } as never);
+  assert.equal(issues.listIssues('ann').issues.some((i) => i.text === 'Order the sign'), false, 'a turned-back card makes none');
+  assert.equal(issues.issueOfCard(task.id, 0)?.id, lease.id);
+});
+
 test('a newer done card fills in a due date and group missing on the existing to-do without overwriting set ones', () => {
   issues.watchTasks();
   const task = store.createTask({ prompt: 'Contract', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);

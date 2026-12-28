@@ -956,11 +956,14 @@ export function watchTasks() {
 
 type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
 const newestDone = (taskId: string): DoneEv | undefined => getEvents(taskId).findLast((e): e is DoneEv => e.kind === 'done' && !(e as { hidden?: boolean }).hidden);
+/** The done card whose to-dos are issues: the newest one that stands. One the orchestrator still decides on
+ *  (`deciding`) or turned back (`closed`, "Not done yet") lists none yet; the card before it keeps its issues. */
+const todoCard = (taskId: string): DoneEv | undefined => getEvents(taskId).findLast((e): e is DoneEv => e.kind === 'done' && !(e as { hidden?: boolean }).hidden && !e.deciding && !e.closed);
 const cardText = (v: string) => text(v, 500).replace(/\n+/g, ' ');
 
 /** The issue of a done card's to-do (its task's newest card, `index` on it), if there is one. */
 export function issueOfCard(taskId: string, index: number): Issue | undefined {
-  const card = newestDone(taskId);
+  const card = todoCard(taskId);
   return card ? load().issues.find((i) => i.card?.task === taskId && i.card.event === card.id && i.card.i === index) : undefined;
 }
 
@@ -985,7 +988,7 @@ export function moveCardTodos(taskId: string, from: string, to: string): number 
 export function syncCardTodos(taskId: string): boolean {
   const task = getTask(taskId);
   if (!task || task.incognito) return false;
-  const card = newestDone(taskId);
+  const card = todoCard(taskId);
   if (!eventsLoaded(taskId)) return false; // A failed history read leaves the existing card links alone.
   const f = load();
   const todos = card?.todos ?? [];

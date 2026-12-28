@@ -1,5 +1,7 @@
 // The open cards (docs/cards.md §1): what in a task needs the person. They show at the end of the chat's stream, right
 // above the reply box. Which ones, given the task's events. Pure, tested in dock.test.ts.
+import { movesOn, openDoneAt } from '../shared/items/chatitem.ts';
+export { movesOn };
 import { perList } from './evcache.ts';
 import type { ChatEvent, NextStep } from './api.ts';
 import { plainLines } from './headline.ts';
@@ -27,23 +29,11 @@ export type Dock = {
 export const isOpenAsk = (e: ChatEvent): e is AskEv => e.kind === 'ask' && askIsOpen(e);
 export const askIsOpen = (e: AskEv): boolean => !e.answered && !e.closed && !e.hidden && !(e as { deciding?: boolean }).deciding;
 
-/** A person's message that moves the work on (the done card is then no longer open): not a question only (wait), not
- *  an Explain, not a question the agent only answered, and not a voice message in which nothing was said (the service
- *  gives it to nobody, as for the open question card: `closesCard`). Dreamshift's note of a person's act (`handover`: a
- *  merge) counts as theirs (`asks`, stamped by the service when the turn ends: the task went back to its done card,
- *  server runner.ts). */
-export const movesOn = (e: ChatEvent): boolean =>
-  e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator' || !!e.handover) && !e.explain && !e.asks && e.mode !== 'wait' && e.voice?.state !== 'empty';
-
-/** The newest done card when no person message moved on after it and none of its next steps was chosen. */
+/** The newest done card when no person message moved on after it and none of its next steps was chosen
+ *  (`openDoneAt`, the one rule of shared/items/chatitem.ts). */
 export function openDoneOf(events: ChatEvent[]): DoneEv | null {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (e.hidden) continue;
-    if (movesOn(e)) return null;
-    if (e.kind === 'done') return e.chosen === undefined && !e.chosenMany?.length && !e.closed && !e.deciding ? e : null;
-  }
-  return null;
+  const i = openDoneAt(events);
+  return i < 0 ? null : (events[i] as DoneEv);
 }
 
 /** A person's message below an open card: it closes the card (server runner.ts `markAnswered`, any message, also a

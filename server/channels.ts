@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { openDoneAt } from '../shared/items/chatitem.ts';
 import type { Ctx } from './ctx.ts';
 import { routeLink, shareLink } from '../web/netlinks.ts';
 import { publicHosts } from './mode.ts';
@@ -604,10 +605,11 @@ export function openAsk(events: ChatEvent[]): AskEv | undefined {
   return ev && !ev.answered && !ev.closed && !ev.deciding && !ev.proposal ? ev : undefined;
 }
 
-/** The newest done card while its next steps are still open, if any. */
+/** The open done card (the apps' rule, `openDoneAt`) while it has next steps to pick by number, if any. */
 export function openDone(events: ChatEvent[]): DoneEv | undefined {
-  const last = [...events].reverse().find((e) => (e.kind === 'done' || e.kind === 'user' || e.kind === 'ask') && !e.hidden);
-  return last?.kind === 'done' && last.chosen === undefined && last.nextSteps?.some((s) => s.kind !== 'remind') ? last : undefined;
+  const i = openDoneAt(events);
+  const done = i < 0 ? undefined : (events[i] as DoneEv);
+  return done?.nextSteps?.some((s) => s.kind !== 'remind') ? done : undefined;
 }
 
 /** How a message goes into the chat task: an API call (path below /api/tasks/<id>/) and its body. */
