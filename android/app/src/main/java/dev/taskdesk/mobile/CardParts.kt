@@ -115,11 +115,8 @@ object CardParts {
      *  space in the address, an open title) is kept as written. Last: a U+0001 of the text itself waits too. */
     private val INNER = """(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*"""
     private val LABEL = """(?:\\.|[^\[\]`\n\\]|`[^`\n]*`|!\[$INNER\]\([^()\n]*\)|\[$INNER\](?!\())*"""
-    private fun nested(c: String): String {
-        val one = """\($c*\)"""
-        val two = """\((?:$c|$one)*\)"""
-        return """(?:$c|$one|$two|\((?:$c|$one|$two)*\))*"""
-    }
+    /** Up to three levels of brackets, each level read one way only (no backtracking that grows with the text). */
+    private fun nested(c: String): String = """(?:$c|\((?:$c|\((?:$c|\($c*\))*\))*\))*"""
     private val QUOTE_PARTS = Regex("""(`[^`\n]*`)|!?\[$LABEL\]\([ \t\n]*(?:<([^<>\n]*)>|(${nested("""[^()\x00-\x20]""")}))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?://${UrlFind.char("<>`")}+)>|((?:[hH][tT][tT][pP][sS]?://|[wW][wW][wW]\.)${UrlFind.char("<>`")}+)|\\([!-/:-@\[-`{-~])|(!?\[$LABEL\]\(${nested("""[^()\n]""")}\))|(\x01)""")
     /** What the chat would take into an address right after one. */
     private val URL_RUN = Regex("""^${UrlFind.char("<>`")}+""")

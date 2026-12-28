@@ -140,11 +140,8 @@ enum CardParts {
     /// space in the address, an open title) is kept as written. Last: a U+0001 of the text itself waits too.
     private static let inner = #"(?:\\.|[^\[\]`\n\\]|`[^`\n]*`)*"#
     private static let label = #"(?:\\.|[^\[\]`\n\\]|`[^`\n]*`|!\[\#(inner)\]\([^()\n]*\)|\[\#(inner)\](?!\())*"#
-    private static func nested(_ c: String) -> String {
-        let one = #"\(\#(c)*\)"#
-        let two = #"\((?:\#(c)|\#(one))*\)"#
-        return #"(?:\#(c)|\#(one)|\#(two)|\((?:\#(c)|\#(one)|\#(two))*\))*"#
-    }
+    /// Up to three levels of brackets, each level read one way only (no backtracking that grows with the text).
+    private static func nested(_ c: String) -> String { #"(?:\#(c)|\((?:\#(c)|\((?:\#(c)|\(\#(c)*\))*\))*\))*"# }
     private static let dest = nested(#"[^()\x{00}-\x{20}]"#)
     private static let loose = nested(#"[^()\n]"#)
     private static let quoteParts = try! NSRegularExpression(pattern: #"(`[^`\n]*`)|!?\[\#(label)\]\([ \t\n]*(?:<([^<>\n]*)>|(\#(dest)))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?://"# + UrlFind.char("<>`") + #"+)>|((?:[hH][tT][tT][pP][sS]?://|[wW][wW][wW]\.)"# + UrlFind.char("<>`") + #"+)|\\([!-/:-@\[-`{-~])|(!?\[\#(label)\]\(\#(loose)\))|(\x{01})"#)

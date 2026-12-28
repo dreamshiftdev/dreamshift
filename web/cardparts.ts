@@ -46,11 +46,8 @@ export function linkLine(src: string): LinkLine | null {
 // it is never read as a placeholder.
 const INNER = String.raw`(?:\\.|[^\[\]\x60\n\\]|\x60[^\x60\n]*\x60)*`;
 const LABEL = String.raw`(?:\\.|[^\[\]\x60\n\\]|\x60[^\x60\n]*\x60|!\[${INNER}\]\([^()\n]*\)|\[${INNER}\](?!\())*`;
-const nested = (c: string) => {
-  const one = String.raw`\(${c}*\)`;
-  const two = String.raw`\((?:${c}|${one})*\)`;
-  return String.raw`(?:${c}|${one}|${two}|\((?:${c}|${one}|${two})*\))*`;
-};
+// Up to three levels of brackets, each level read one way only (no backtracking that grows with the text).
+const nested = (c: string) => String.raw`(?:${c}|\((?:${c}|\((?:${c}|\(${c}*\))*\))*\))*`;
 const QUOTE_PARTS = new RegExp(
   String.raw`(\x60[^\x60\n]*\x60)|!?\[${LABEL}\]\([ \t\n]*(?:<([^<>\n]*)>|(${nested(String.raw`[^()\x00-\x20]`)}))(?:[ \t\n]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\([^()\n]*\)))?[ \t\n]*\)|<([hH][tT][tT][pP][sS]?:\/\/${urlChar('<>\\x60')}+)>|((?:[hH][tT][tT][pP][sS]?:\/\/|[wW][wW][wW]\.)${urlChar('<>\\x60')}+)|\\([!-\/:-@\[-\x60{-~])|(!?\[${LABEL}\]\(${nested(String.raw`[^()\n]`)}\))|(\x01)`,
   'gu',

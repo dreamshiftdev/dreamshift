@@ -83,7 +83,8 @@
     {"name": "a link around an image copies the link's address", "md": "[![badge](https://img.example/b.svg)](https://ci.example/run) and [a [b] c](https://x.example/a)", "copy": "https://ci.example/run and https://x.example/a"},
     {"name": "brackets in an address, three levels deep", "md": "[a](https://x.example/(b(c)))", "copy": "https://x.example/(b(c))"},
     {"name": "addresses next to each other stay apart", "md": "[a](https://x.example/a)[b](https://y.example/b) <https://x.example/a>s [a](https://x.example/a), [b](https://y.example/b)", "copy": "https://x.example/a https://y.example/b https://x.example/a s https://x.example/a, https://y.example/b"},
-    {"name": "an escaped sign in an address is the sign, a U+0001 of the text stays", "md": "[a](https://x.example/a\\_b) \u00010\u0001 https://x.example", "copy": "https://x.example/a_b \u00010\u0001 https://x.example"}
+    {"name": "an escaped sign in an address is the sign, a U+0001 of the text stays", "md": "[a](https://x.example/a\\_b) \u00010\u0001 https://x.example", "copy": "https://x.example/a_b \u00010\u0001 https://x.example"},
+    {"name": "a link left open with many brackets stays as written, at once", "md": "Siehe [a](https://x.example/a (0) (1) (2) (3) (4) (5) (6) (7) (8) (9) (10) (11) (12) (13) (14) (15) (16) (17) (18) (19) (20) (21) (22) (23) (24) (25) (26) (27) (28) (29)", "copy": "Siehe [a](https://x.example/a (0) (1) (2) (3) (4) (5) (6) (7) (8) (9) (10) (11) (12) (13) (14) (15) (16) (17) (18) (19) (20) (21) (22) (23) (24) (25) (26) (27) (28) (29)"}
   ],
   "quoteSources": [
     {"name": "indent and code inside a quote stay, a nested quote keeps its inner mark", "md": "> - a\n>   - b\n> ```\n>     x = 1\n> ```\n\ntext\n\n>> nested\n> outer", "sources": ["- a\n  - b\n```\n    x = 1\n```", "> nested\nouter"]},
