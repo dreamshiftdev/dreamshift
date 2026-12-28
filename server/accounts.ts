@@ -1001,7 +1001,7 @@ async function fullLoginFor(a: RegAccount, person: string): Promise<{ accountId:
     token = await freshToken(a.id);
   } catch (e) {
     console.error(`taskdesk: could not renew the full login of account ${a.id} (${(e as Error).message})`);
-    if ((e as { grant?: boolean }).grant) {
+    if ((e as { terminal?: boolean }).terminal) {
       mpTokenRejected(a.id, person, true);
       const next = accountFor(person);
       return next ? loginFor(person, { accountPin: next.id }) : null;
@@ -1170,20 +1170,20 @@ function mpTokenRejected(account: string, person: string | null, confirmed = fal
 }
 
 /**
- * Multiplayer: a turn failed because of the account itself (see accountProblem). The account is skipped from now on
+ * Multiplayer: a turn failed because of the account itself (see accountProblem). `failedToken`: the tokenId the turn ran with. The account is skipped from now on
  * (with the reason in ⇧A) until a turn on it works or someone checks it again. Returns the names of the account and of
  * the one this person's tasks use next (null when they have none left).
  * A full login's refused token is renewed first, and the caller waits for that one renewal (the refresh service): the
  * next turn gets the new token. Refused again right after it, the service ends the login and the account is rejected;
  * a renewal that fails for a passing reason marks the account's problem without rejecting it.
  */
-export async function accountProblemHit(account: string, problem: { reason: string; auth: boolean }, person: string | null): Promise<{ from: string; next: string | null } | null> {
+export async function accountProblemHit(account: string, problem: { reason: string; auth: boolean }, person: string | null, failedToken?: string | null): Promise<{ from: string; next: string | null } | null> {
   if (!mp()) return null;
   const was = registry().accounts.find((x) => x.id === account);
   let reject = problem.auth;
   if (problem.auth && was?.full && !was.rejected) {
     try {
-      await renewRefused(account);
+      await renewRefused(account, failedToken);
       const next = accountFor(person);
       return { from: accountName(was), next: next ? accountName(next) : null };
     } catch (e) {
@@ -1313,7 +1313,7 @@ async function checkAccount(a: RegAccount): Promise<CheckResult> {
   if (running) return running;
   const p = (async (): Promise<CheckResult> => {
     if (a.full) {
-      const ended = await freshToken(a.id).then(() => null, (e: Error & { grant?: boolean }) => (e.grant ? e.message : null));
+      const ended = await freshToken(a.id).then(() => null, (e: Error & { terminal?: boolean }) => (e.terminal ? e.message : null));
       if (ended) return { kind: 'problem', auth: true, reason: `The claude.ai login has ended (${ended}). Sign it in again.` };
     }
     const token = tokenOf(a);

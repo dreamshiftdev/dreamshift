@@ -128,8 +128,8 @@ export function createRefreshService(deps: ServiceDeps = { now: Date.now, deadli
       try {
         const out = await withDeadline(raw, `Renewing the ${l.provider} login`, () => ctrl.abort());
         backoff.delete(key);
-        if (why.refused) renewedAfterRefusal.set(key, a.fingerprint?.(l) ?? null);
-        else renewedAfterRefusal.delete(key);
+        // Only a working token ends it (`worked`): a due renewal in between carries it to the new fingerprint.
+        if (why.refused || renewedAfterRefusal.has(key)) renewedAfterRefusal.set(key, a.fingerprint?.(l) ?? null);
         deps.log({ provider: l.provider, account: l.account, person: l.person, kind: 'renewed', detail: detailOf() });
         return out;
       } catch (e) {

@@ -316,12 +316,17 @@ test('a full login Claude refuses again right after its renewal is rejected, not
   let renewals = 0;
   login._setLoginFetch((async () => (renewals++, new Response(JSON.stringify(grant('loop@example.com')().body), { status: 200 }))) as unknown as typeof fetch);
   const refused = { reason: 'OAuth authentication is currently not allowed for this organization', auth: true };
+  const first = login.tokenId(store.readToken(id));
   // The first refusal: renewed once, waited for, the account stays.
-  await accounts.accountProblemHit(id, refused, 'sam');
+  await accounts.accountProblemHit(id, refused, 'sam', first);
+  assert.equal(renewals, 1);
+  assert.ok(!accounts.accountByKeyMp(id)!.rejected);
+  // Another task still ran on the old token: its refusal renews nothing and rejects nothing.
+  await accounts.accountProblemHit(id, refused, 'sam', first);
   assert.equal(renewals, 1);
   assert.ok(!accounts.accountByKeyMp(id)!.rejected);
   // Refused again with the renewed token, no working turn between: rejected, no second renewal.
-  await accounts.accountProblemHit(id, refused, 'sam');
+  await accounts.accountProblemHit(id, refused, 'sam', login.tokenId(store.readToken(id)));
   assert.equal(renewals, 1);
   assert.ok(accounts.accountByKeyMp(id)!.rejected);
 });
