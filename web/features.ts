@@ -36,7 +36,7 @@ export const computerUseOn = (set: FeatureSettings | undefined): boolean => set?
 export function featureOfSection(id: string): Feature | null {
   if (id === 'passwords') return 'passwords';
   if (id === 'inbox') return 'inbox';
-  if (['whatsapp', 'telegram', 'slack', 'discord', 'email'].includes(id)) return 'assistant';
+  if (['whatsapp', 'telegram', 'slack', 'discord', 'email', 'imessage'].includes(id)) return 'assistant';
   return null;
 }
 

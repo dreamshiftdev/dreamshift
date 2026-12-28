@@ -1,11 +1,14 @@
 package dev.taskdesk.mobile
 
+import dev.taskdesk.mobile.api.ChatSummary
+import dev.taskdesk.mobile.ui.chatAppsFor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -60,5 +63,24 @@ class SettingsTreeTest {
         // Names stay as written in every language.
         val missing = SettingsTree.keys.filter { it !in german && it !in setOf("GitHub", "Dreamshift") }
         assertEquals("German missing for", emptyList<String>(), missing)
+    }
+
+    @Test
+    fun imessageAvailabilityInMessengerSettings() {
+        val reason = "iMessage requires Dreamshift to be running on a Mac."
+        val linux = Json.decodeFromString(ChatSummary.serializer(), """
+            {"channels":[{"id":"telegram","label":"Telegram","linked":false},
+                         {"id":"imessage","label":"iMessage","linked":false,"reason":"$reason"}]}
+        """.trimIndent())
+        val unavailable = chatAppsFor(false, null, linux).apps
+        assertEquals(listOf("imessage"), unavailable.map { it.id })
+        assertEquals(reason, unavailable.single().reason)
+
+        val mac = Json.decodeFromString(ChatSummary.serializer(), """
+            {"channels":[{"id":"imessage","label":"iMessage","linked":true}]}
+        """.trimIndent())
+        val available = chatAppsFor(true, null, mac).apps
+        assertEquals(listOf("imessage"), available.map { it.id })
+        assertNull(available.single().reason)
     }
 }

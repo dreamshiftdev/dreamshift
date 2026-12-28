@@ -58,4 +58,24 @@ final class SettingsTreeTests: XCTestCase {
             }
         }
     }
+
+    func testIMessageAvailabilityInMessengerSettings() throws {
+        let reason = "iMessage requires Dreamshift to be running on a Mac."
+        let linux = Data("""
+            {"channels":[{"id":"telegram","label":"Telegram","linked":false},
+                         {"id":"imessage","label":"iMessage","linked":false,"reason":"\(reason)"}]}
+            """.utf8)
+        var facts = FeatureFacts()
+        facts.chat = try JSONDecoder().decode(ChatSummary.self, from: linux)
+        XCTAssertEqual(ChatApp.list(facts).map(\.id), ["imessage"])
+        XCTAssertEqual(ChatApp.list(facts).first?.reason, reason)
+
+        let mac = Data("""
+            {"channels":[{"id":"imessage","label":"iMessage","linked":true}]}
+            """.utf8)
+        facts.chat = try JSONDecoder().decode(ChatSummary.self, from: mac)
+        facts.assistantUsed = true
+        XCTAssertEqual(ChatApp.list(facts).map(\.id), ["imessage"])
+        XCTAssertNil(ChatApp.list(facts).first?.reason)
+    }
 }

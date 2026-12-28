@@ -667,7 +667,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // unlinking, who may write and a code for another person of the server. The route refuses agents for the allowlist
   // and the invite; the phone's bearer token is the person's own.
   if (parts[1] === 'whatsapp') return (method === 'GET' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'status'))) || (method === 'POST' && parts.length === 3 && ['link', 'unlink', 'allow', 'invite'].includes(parts[2]));
-  // Settings › Messenger apps › Telegram, Slack, Discord, Email (routes/channels.ts): the state, connecting the bot (its
+  // Settings › Messenger apps › Telegram, Slack, Discord, Email and iMessage (routes/channels.ts): the state, connecting the bot (its
   // key goes to the server, never back), a link code, who may write, Disconnect. Person only in the route.
   if (parts[1] === 'channels') return (parts.length === 3 && method === 'GET') || (parts.length === 4 && method === 'POST' && ['setup', 'link', 'allow', 'unlink'].includes(parts[3]));
   // Settings › Passwords and keys › Keys (routes/secrets.ts): the keys with their state (names, levels, checks), a new

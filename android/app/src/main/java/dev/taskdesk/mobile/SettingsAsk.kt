@@ -23,7 +23,7 @@ object SettingsAsk {
         "features" to "app", "reports" to "care",
         "phone" to "places", "add-phone" to "places", "network" to "places", "load" to "places",
         "logins" to "connectors", "folders" to "connectors", "providers" to "accounts", "import" to "mac",
-        "whatsapp" to "chats", "telegram" to "chats", "slack" to "chats", "discord" to "chats", "email" to "chats",
+        "whatsapp" to "chats", "telegram" to "chats", "slack" to "chats", "discord" to "chats", "email" to "chats", "imessage" to "chats",
         "residential-ip" to "browser", "browser-signout" to "browser",
     )
 

@@ -384,6 +384,8 @@ The welcome tour starts on the first open, the same on every computer: in the de
 
 Check: the tour's agent connection screen says "Your agents can think." Then start one small chat (for example "Tell me which git repos are in ~/Source") and see that it ends with a done card.
 
+If the person chooses iMessage for the personal assistant, open **Settings › Messenger apps › iMessage** and follow the [iMessage setup](docs/channels.md#imessage). The person turns it on and grants Full Disk Access and Automation on the Mac running the server.
+
 ## 8. Hand over
 
 Tell the person:

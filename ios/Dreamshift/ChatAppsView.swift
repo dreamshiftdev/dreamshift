@@ -1,14 +1,14 @@
 import SwiftUI
 
 /// Settings › Messenger apps, as the web's (App.tsx `chats`, web/WhatsApp.tsx, web/Messenger.tsx): the personal assistant's
-/// own accounts on the messengers. The list (WhatsApp, Telegram, Slack, Discord, Email: the ones this server offers) and
+/// own accounts on the messengers. The list (WhatsApp, Telegram, Slack, Discord, Email, iMessage: the ones this server offers) and
 /// each messenger's page as a child page: connect the bot or link the number, link your own account with a one-time
 /// code, and who may write. The same calls as the web (server/routes/whatsapp.ts, server/routes/channels.ts); keys go to
 /// the server and never come back. docs/channels.md, docs/whatsapp.md.
 
 /// GET /api/chat: the messengers this server offers (WhatsApp has its own state below).
 struct ChatSummary: Decodable, Equatable {
-    struct Channel: Decodable, Equatable { var id: String; var label: String; var linked: Bool }
+    struct Channel: Decodable, Equatable { var id: String; var label: String; var linked: Bool; var reason: String? }
     var channels: [Channel]
 }
 /// GET /api/whatsapp: the cheap state (the own number masked).
@@ -30,10 +30,13 @@ struct WhatsAppStatus: Decodable, Equatable {
     var code: String?
     var error: String?
 }
-/// GET /api/channels/<id>: a messenger's state; `bot` the account Dreamshift writes as, `code`/`link`/`until` only right
-/// after a link request.
+/// GET /api/channels/<id>: a messenger's state. Only a link request returns the code. iMessage also returns its
+/// expiry on a poll so the app can tell when another device replaced it.
 struct ChannelStatus: Decodable, Equatable {
     var available: Bool
+    var reason: String?
+    var enabled: Bool?
+    var linkPending: Bool?
     var state: String
     var bot: String?
     var team: String?
@@ -87,18 +90,19 @@ struct ChatApp: Identifiable, Equatable {
     /// "Linked", a WhatsApp state, or nil (not set up).
     let state: String?
     let warn: Bool
+    var reason: String?
 
     /// The rows the web shows: WhatsApp when the server runs it, then the other messengers it offers. Empty while the
-    /// personal assistant is off (its switch on top of Settings › Messenger apps).
+    /// personal assistant is off, except a visible reason why iMessage is unavailable on this server.
     static func list(_ f: FeatureFacts) -> [ChatApp] {
-        guard f.on("assistant") else { return [] }
+        let assistant = f.on("assistant")
         var out: [ChatApp] = []
-        if let wa = f.whatsapp, wa.available {
+        if assistant, let wa = f.whatsapp, wa.available {
             out.append(ChatApp(id: "whatsapp", label: "WhatsApp", state: WhatsAppWords.state(linked: wa.linked, state: wa.state, number: wa.number).text, warn: wa.linked && wa.state != "connected" && wa.state != "connecting"))
         }
-        for id in ["telegram", "slack", "discord", "email"] {
-            guard let c = f.chat?.channels.first(where: { $0.id == id }) else { continue }
-            out.append(ChatApp(id: id, label: Messengers.spec(id).label, state: c.linked ? tr("Linked") : nil, warn: false))
+        for id in ["telegram", "slack", "discord", "email", "imessage"] {
+            guard let c = f.chat?.channels.first(where: { $0.id == id }), assistant || (id == "imessage" && c.reason != nil) else { continue }
+            out.append(ChatApp(id: id, label: Messengers.spec(id).label, state: c.linked ? tr("Linked") : nil, warn: false, reason: c.reason))
         }
         return out
     }
@@ -143,7 +147,12 @@ struct ChatAppsView: View {
                             if app.id == "whatsapp" { WhatsAppView() } else { MessengerView(id: app.id) }
                         } label: {
                             HStack {
-                                Text(tr(app.label))
+                                VStack(alignment: .leading) {
+                                    Text(tr(app.label))
+                                    if let reason = app.reason {
+                                        Text(tr(reason)).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
                                 Spacer()
                                 if let s = app.state, s != tr("Not linked") {
                                     Text(s).font(.caption.weight(.semibold)).foregroundStyle(app.warn ? Color.orange : s == tr("Linked") ? Palette.live : .secondary)
@@ -444,7 +453,7 @@ struct WhatsAppView: View {
     }
 }
 
-// MARK: - Telegram, Slack, Discord, Email
+// MARK: - Telegram, Slack, Discord, Email, iMessage
 
 /// What differs per messenger (web/Messenger.tsx MESSENGERS): the words, the key fields and the steps to get them.
 struct MessengerSpec {
@@ -497,6 +506,22 @@ enum Messengers {
                 botWord: { "@" + $0 },
                 idWord: "Discord user ID", idPlaceholder: "123456789012345678", // i18n-ignore: tr() where shown
                 connectTitle: "Connect a Discord bot", botTitle: "Bot") // i18n-ignore: tr() where shown
+        case "imessage":
+            return MessengerSpec(
+                label: "iMessage", // i18n-ignore: translated at render
+                intro: "Talk to your personal assistant in a one-to-one iMessage chat. Use a separate Apple Account in Messages on the Mac running Dreamshift.",
+                keys: [],
+                keySteps: { _ in [
+                    tr("Full Disk Access lets Dreamshift read incoming messages on the Mac. In System Settings › Privacy & Security › Full Disk Access, turn it on for the app running Dreamshift."),
+                    tr("Automation lets Dreamshift send replies through Messages. Choose Allow when macOS asks on the Mac."),
+                ] },
+                linkTaps: false,
+                commands: tr("{new} starts a fresh chat, {stop} stops the agent, {help} lists them", ["new": "/new", "stop": "/stop", "help": "/help"]),
+                botWord: { $0 },
+                idWord: "iMessage phone number or Apple Account email address", idPlaceholder: "you@example.com",
+                connectTitle: "Messages permissions", botTitle: "Messages",
+                points: "Photos and files can be sent and received (up to 20 MB each). Answer questions with the number or in your own words."
+            )
         case "email":
             return MessengerSpec(
                 label: "Email",
@@ -553,21 +578,30 @@ struct MessengerView: View {
 
     private var spec: MessengerSpec { Messengers.spec(id) }
     private var name: String { tr(spec.label) }
+    private var local: Bool { id == "imessage" }
+    private var addresses: Bool { local || spec.email }
     private var kind: String { spec.email ? "mailbox" : spec.botTitle == "App" ? "app" : "bot" } // i18n-ignore: ids
     private var filled: Bool { spec.keys.allSatisfy { $0.optional || !(keys[$0.name] ?? "").trimmingCharacters(in: .whitespaces).isEmpty } }
 
     var body: some View {
         Form {
-            if let st {
+            if let st, !st.available, let reason = st.reason {
+                Section { Text(tr(reason)).foregroundStyle(.secondary) }
+            } else if let st {
                 let state = stateText(st)
+                let configured = st.bot != nil || st.enabled == true
                 Section {
                     LabeledContent(tr("State")) { Text(state.text).foregroundStyle(state.ok ? Palette.live : state.bad ? Color.red : .secondary) }
                 } footer: {
-                    md(tr(spec.intro) + " " + (spec.email ? tr("Only the addresses you link or allow below reach the assistant. Every other mail is ignored.") : tr("Only the accounts you link or allow below reach the assistant. Every other chat is ignored.")) + " " + (spec.points.map { tr($0) } ?? tr("Voice notes work (Dreamshift writes them down), and so do photos and files. Questions come with buttons.")) + " " + tr("Commands: {list}.", ["list": spec.commands]))
+                    md(tr(spec.intro) + " " + (local ? tr("Only allowed one-to-one iMessage chats reach the assistant.") : spec.email ? tr("Only the addresses you link or allow below reach the assistant. Every other mail is ignored.") : tr("Only the accounts you link or allow below reach the assistant. Every other chat is ignored.")) + " " + (spec.points.map { tr($0) } ?? tr("Voice notes work (Dreamshift writes them down), and so do photos and files. Questions come with buttons.")) + " " + tr("Commands: {list}.", ["list": spec.commands]))
                 }
-                AssistantNote(mail: spec.email)
-                if st.bot == nil { connectSection(st) } else { botSection(st) }
-                if st.bot != nil {
+                if local {
+                    messagesSection(st)
+                } else {
+                    AssistantNote(mail: spec.email)
+                    if st.bot == nil { connectSection(st) } else { botSection(st) }
+                }
+                if configured {
                     linkSection(st)
                     allowSection(st)
                 }
@@ -575,22 +609,25 @@ struct MessengerView: View {
                 Section { SkeletonRows(count: 3) }
             }
             if let error { Section { Text(error).foregroundStyle(.red) } }
-            Section {
-                EmptyView()
-            } footer: {
-                Text(tr("Privacy") + ": " + privacy)
+            if st?.reason == nil {
+                Section {
+                    EmptyView()
+                } footer: {
+                    Text(tr("Privacy") + ": " + privacy)
+                }
             }
         }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .onReceive(timer) { _ in if let st, st.code != nil || (st.bot != nil && st.state == "connecting") { Task { await load(poll: true) } } }
-        .confirmationDialog(tr("Disconnect {name}? Dreamshift forgets {what} and who may write. Connect it again any time.", ["name": name, "what": kind == "mailbox" ? tr("the mailbox's app password") : kind == "app" ? tr("the app's token") : tr("the bot's token")]), isPresented: $confirmUnlink, titleVisibility: .visible) {
+        .onReceive(timer) { _ in if let st, st.code != nil || ((st.bot != nil || st.enabled == true) && st.state == "connecting") { Task { await load(poll: true) } } }
+        .confirmationDialog(local ? tr("Disconnect {name}?", ["name": name]) + " " + tr("Dreamshift stops reading Messages and forgets who may write.") : tr("Disconnect {name}? Dreamshift forgets {what} and who may write. Connect it again any time.", ["name": name, "what": kind == "mailbox" ? tr("the mailbox's app password") : kind == "app" ? tr("the app's token") : tr("the bot's token")]), isPresented: $confirmUnlink, titleVisibility: .visible) {
             Button(tr("Disconnect"), role: .destructive) { Task { await run({ try await $0.channelUnlink(id) }, done: tr("{name} disconnected.", ["name": name])) } }
         }
     }
 
     private var privacy: String {
+        if local { return tr("Dreamshift reads the local Messages database in place. Only allowed direct chats reach the assistant, and replies use the Messages account on the Mac.") }
         let env = "TASKDESK_\(id.uppercased())=off"
         switch kind {
         case "mailbox": return tr("Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", ["name": name, "env": env])
@@ -601,10 +638,26 @@ struct MessengerView: View {
 
     /// The words for a messenger's state (web/Messenger.tsx channelStateText).
     private func stateText(_ s: ChannelStatus) -> (text: String, ok: Bool, bad: Bool) {
-        if s.bot == nil { return (tr("Not set up"), false, false) }
-        if s.state == "error" { return (tr("Problem"), false, true) }
+        if s.state == "error", s.bot != nil || local { return (tr("Problem"), false, true) }
+        if s.bot == nil, s.enabled != true { return (tr("Not set up"), false, false) }
         if s.state != "connected" { return (tr("Connecting…"), false, false) }
         return s.linked ? (tr("Linked"), true, false) : (tr("Not linked yet"), false, false)
+    }
+
+    @ViewBuilder private func messagesSection(_ st: ChannelStatus) -> some View {
+        Section {
+            if st.enabled != true || st.state == "error" {
+                ForEach(spec.keySteps(st), id: \.self) { step in Text(step) }
+                if let error = st.error { Text(tr(error)).foregroundStyle(.red) }
+                Button(busy ? tr("Connecting…") : st.state == "error" ? tr("Try again") : tr("Turn on iMessage")) {
+                    Task { await run({ try await $0.channelSetup(id, [:]) }) }
+                }
+                .disabled(busy)
+            }
+            if st.enabled == true {
+                Button(tr("Disconnect"), role: .destructive) { confirmUnlink = true }.disabled(busy)
+            }
+        } header: { Text(tr(spec.connectTitle)) }
     }
 
     @ViewBuilder private func connectSection(_ st: ChannelStatus) -> some View {
@@ -661,18 +714,19 @@ struct MessengerView: View {
                 Text(code).font(.title2.monospaced().weight(.semibold)).textSelection(.enabled)
                 Text(tr("This page shows “Linked” by itself. The code works for {n} min.", ["n": max(1, Int(((st.until ?? 0) / 1000 - Date().timeIntervalSince1970) / 60 + 0.5))])).font(.caption).foregroundStyle(.secondary)
             } else {
-                Button(st.allow.isEmpty ? (spec.email ? tr("Link my address") : tr("Link my {name}", ["name": name])) : (spec.email ? tr("Link another address") : tr("Link another account"))) {
+                Button(st.allow.isEmpty ? (addresses ? tr("Link my address") : tr("Link my {name}", ["name": name])) : (addresses ? tr("Link another address") : tr("Link another account"))) {
                     Task { await run({ try await $0.channelLink(id) }) }
                 }
                 .disabled(busy || st.state != "connected")
             }
-        } header: { Text(spec.email ? tr("Link your address") : tr("Link your account")) } footer: {
-            if st.code == nil { Text(spec.email ? tr("Links the address you send the code from. Do it once per address.") : tr("Links the {name} account you send the code from. Do it once per account.", ["name": name])) }
+        } header: { Text(addresses ? tr("Link your address") : tr("Link your account")) } footer: {
+            if st.code == nil { Text(addresses ? tr("Links the address you send the code from. Do it once per address.") : tr("Links the {name} account you send the code from. Do it once per account.", ["name": name])) }
         }
     }
 
     /// The link step's first line (web/Messenger.tsx): a mail with the code, or send the code.
     private func linkStep(_ st: ChannelStatus) -> String {
+        if local { return tr("Send this code from your iMessage address in a one-to-one chat to the Apple Account signed in on the Mac:") }
         let botText = spec.botWord(st.bot ?? "")
         let bot = st.link.map { "[" + botText + "](" + $0 + ")" } ?? botText
         if spec.email { return tr("From your own address, write a mail to {address} with this code (as the subject or the text):", ["address": bot]) }
@@ -691,7 +745,7 @@ struct MessengerView: View {
                 .contextMenu { Button(tr("Remove"), systemImage: "trash", role: .destructive) { Task { await saveAllow(st.allow.filter { $0 != n }) } } }
             }
             HStack {
-                TextField(spec.email ? tr("Add an address") : tr("Add an account by ID"), text: $add)
+                TextField(addresses ? tr("Add an address") : tr("Add an account by ID"), text: $add)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced())
                 Button(tr("Add")) { Task { if await saveAllow(st.allow + [add.trimmingCharacters(in: .whitespaces)]) { add = "" } } }
                     .disabled(busy || add.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -715,7 +769,7 @@ struct MessengerView: View {
                 if s.allow.count > old.allow.count {
                     store.show(tr("{name} linked.", ["name": name]), undo: nil, reopen: nil)
                     st = s
-                } else if (old.until ?? 0) / 1000 > Date().timeIntervalSince1970 {
+                } else if s.linkPending != false, s.until == nil || s.until == old.until, (old.until ?? 0) / 1000 > Date().timeIntervalSince1970 {
                     var keep = s
                     keep.code = old.code
                     keep.link = old.link

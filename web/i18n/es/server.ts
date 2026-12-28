@@ -726,5 +726,14 @@ export const ES_SERVER: Record<string, string> = {
   "Dreamshift turns off Grok Build’s telemetry, error reports and auto-updates.": "Dreamshift desactiva la telemetría, los informes de errores y las actualizaciones automáticas de Grok Build.",
   "Dreamshift turns off Muse Code’s contributor mode, which trains on what you send.": "Dreamshift desactiva el modo colaborador de Muse Code, que entrena con lo que envías.",
   "Dreamshift turns off goose’s telemetry.": "Dreamshift desactiva la telemetría de goose.",
-  "Dreamshift turns off Qwen Code’s usage statistics.": "Dreamshift desactiva las estadísticas de uso de Qwen Code."
+  "Dreamshift turns off Qwen Code’s usage statistics.": "Dreamshift desactiva las estadísticas de uso de Qwen Code.",
+  "Linked. Write here any time to talk to your Dreamshift agent.": "Vinculado. Escribe aquí cuando quieras hablar con tu agente de Dreamshift.",
+  "⚠️ Dreamshift could not load a file from your message (files up to 20 MB).": "⚠️ Dreamshift no pudo cargar un archivo de tu mensaje (archivos de hasta 20 MB).",
+  "iMessage needs an incoming message from an allowed conversation before it can reply.": "iMessage necesita recibir un mensaje de una conversación autorizada antes de poder responder.",
+  "iMessage has reached its send limit for this conversation. Try again in 10 minutes.": "iMessage ha alcanzado el límite de envío para esta conversación. Inténtalo de nuevo en 10 minutos.",
+  "Turn on iMessage first.": "Activa iMessage primero.",
+  "Remove an allowed iMessage address before linking another.": "Elimina una dirección de iMessage autorizada antes de vincular otra.",
+  "Provide up to 50 iMessage addresses.": "Introduce hasta 50 direcciones de iMessage.",
+  "Enter an iMessage phone number or Apple Account email address.": "Introduce un número de teléfono de iMessage o la dirección de correo de una cuenta de Apple.",
+  "Wait for iMessage setup to finish.": "Espera a que termine la configuración de iMessage.",
 };

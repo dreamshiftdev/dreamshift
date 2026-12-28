@@ -58,6 +58,15 @@ test('serviceEnv: the app’s Node and kit first, ~/.local/bin for Claude Code, 
   assert.ok(!linux.PATH.includes('homebrew'));
 });
 
+test('the desktop service keeps the iMessage opt-out under either environment name', () => {
+  for (const name of ['TASKDESK_IMESSAGE', 'DREAMSHIFT_IMESSAGE']) {
+    const base = { [name]: 'off' };
+    require('./envalias.cjs').mirrorEnv(base); // main.cjs
+    const env = L.serviceEnv({ bundle, base, home: '/Users/alice', platform: 'darwin' });
+    assert.equal(env.TASKDESK_IMESSAGE, 'off');
+  }
+});
+
 test('launchdPlist: install.sh’s job, run by the app’s own Node, marked as the app’s', () => {
   const env = L.serviceEnv({ bundle, home: '/Users/alice', version: '1.2.3', platform: 'darwin' });
   const p = L.launchdPlist({ bundle, env, home: '/Users/alice' });

@@ -114,6 +114,7 @@ import * as issuesRoutes from './routes/issues.ts';
 import * as whatsappRoutes from './routes/whatsapp.ts';
 import * as channelRoutes from './routes/channels.ts';
 import { startTelegram } from './telegram.ts';
+import { startIMessage } from './imessage.ts';
 import { startSlack } from './slack.ts';
 import { startDiscord } from './discord.ts';
 import { startEmail } from './email.ts';
@@ -924,6 +925,7 @@ const onListening = () => {
     startSlack();
     startDiscord();
     startEmail();
+    void startIMessage();
   }
   // Scheduled jobs without a title get one (a small-model call each, once).
   if (!DEMO) setTimeout(() => void nameJobs().catch(() => {}), 30_000).unref();

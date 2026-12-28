@@ -431,6 +431,8 @@ test('Settings › Messenger apps on the phone: WhatsApp and the other messenger
     ['POST', '/api/whatsapp/allow'],
     ['POST', '/api/whatsapp/invite'],
     ['GET', '/api/channels/telegram'],
+    ['GET', '/api/channels/imessage'],
+    ...['setup', 'link', 'allow', 'unlink'].map((action) => ['POST', `/api/channels/imessage/${action}`]),
     ['POST', '/api/channels/telegram/setup'],
     ['POST', '/api/channels/slack/link'],
     ['POST', '/api/channels/discord/allow'],

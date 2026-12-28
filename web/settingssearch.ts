@@ -48,7 +48,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   "connector-github": "github git gh sign in sign out log out logout repositories repos app",
   mac: "computer mac laptop desktop pc pair run commands keep awake sleep computer use",
   phone: "iphone android mobile phone app pair qr",
-  chats: "personal assistant chats chat apps messenger apps messengers whatsapp telegram slack discord email channel",
+  chats: "personal assistant chats chat apps messenger apps messengers whatsapp telegram slack discord email imessage channel",
   whatsapp: "whatsapp chat messages number assistant",
   telegram: "telegram bot chat messages messenger assistant botfather",
   slack: "slack app workspace direct message chat messenger assistant",
@@ -351,14 +351,21 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "email", label: "Who may write to the assistant", group: "Email", words: "allowlist allow email address sender" }, // i18n-ignore
   { section: "email", label: "Add an address", group: "Advanced", words: "email address allow sender" }, // i18n-ignore
   { section: "email", label: "Privacy", group: "Email", words: "data privacy password log off", find: "Email" }, // i18n-ignore
+  // iMessage (Messenger.tsx)
+  { section: "imessage", label: "Messages permissions", words: "mac macos full disk access automation apple events", find: "Messages permissions" }, // i18n-ignore
+  { section: "imessage", label: "Link your address", words: "link code imessage apple account phone number" }, // i18n-ignore
+  { section: "imessage", label: "Who may write to the assistant", words: "allowlist allow sender imessage apple account" }, // i18n-ignore
+  { section: "imessage", label: "Add an address", group: "Advanced", words: "allow sender imessage email phone number" }, // i18n-ignore
+  { section: "imessage", label: "Privacy", words: "local data privacy messages database" }, // i18n-ignore
   // Personal assistant
-  { section: "chats", label: "Messenger apps", words: "personal assistant chat apps messengers whatsapp telegram slack discord email" }, // i18n-ignore
-  { section: "chats", label: "Personal assistant", words: "whatsapp telegram slack discord email messenger chat" }, // i18n-ignore
+  { section: "chats", label: "Messenger apps", words: "personal assistant chat apps messengers whatsapp telegram slack discord email imessage" }, // i18n-ignore
+  { section: "chats", label: "Personal assistant", words: "whatsapp telegram slack discord email imessage messenger chat" }, // i18n-ignore
   { section: "chats", label: "WhatsApp", find: "WhatsApp" }, // i18n-ignore
   { section: "chats", label: "Telegram", find: "Telegram" }, // i18n-ignore
   { section: "chats", label: "Slack", find: "Slack" }, // i18n-ignore
   { section: "chats", label: "Discord", find: "Discord" }, // i18n-ignore
   { section: "chats", label: "Email", find: "Email" }, // i18n-ignore
+  { section: "chats", label: "iMessage", words: "apple messages mac", find: "iMessage" }, // i18n-ignore
   // WhatsApp
   { section: "whatsapp", label: "Step 1: Your own WhatsApp number", words: "own personal number my whatsapp", find: "Step 1: Your own WhatsApp number" }, // i18n-ignore
   { section: "whatsapp", label: "Your WhatsApp number", group: "Step 1: Your own WhatsApp number", words: "own personal phone number" }, // i18n-ignore

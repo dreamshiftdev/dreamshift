@@ -8,11 +8,12 @@ const empty: Stored = { skipped: {}, done: {} };
 test('the messenger item: any messenger linked with someone allowed counts, not only WhatsApp', () => {
   const off = { available: true, linked: false, allowed: 0, connected: false };
   const all = (over: Record<string, Partial<typeof off>>) =>
-    ['WhatsApp', 'Telegram', 'Slack', 'Discord', 'Email'].map((label) => ({ label, ...off, ...(over[label] ?? {}) }));
+    ['WhatsApp', 'Telegram', 'Slack', 'Discord', 'Email', 'iMessage'].map((label) => ({ label, ...off, ...(over[label] ?? {}) }));
   // A fresh setup: nothing linked.
   assert.deepEqual(messengerState(all({})), { ok: false });
   // Telegram alone, with the person allowed: done, WhatsApp never linked.
   assert.deepEqual(messengerState(all({ Telegram: { linked: true, allowed: 1, connected: true } })), { ok: true, detail: 'Telegram' });
+  assert.deepEqual(messengerState(all({ iMessage: { linked: true, allowed: 1, connected: true } })), { ok: true, detail: 'iMessage' });
   // Linked but nobody may write yet: not done (no one can reach an agent).
   assert.deepEqual(messengerState(all({ WhatsApp: { linked: true, allowed: 0, connected: true } })), { ok: false });
   // Two ready, one offline right now.

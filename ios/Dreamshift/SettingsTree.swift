@@ -418,7 +418,7 @@ enum SettingsTree {
     /// that opens its page.
     enum Chats {
         static let assistant = "Personal assistant" // i18n-ignore
-        static let rows = ["WhatsApp", "Telegram", "Slack", "Discord", "Email"] // i18n-ignore
+        static let rows = ["WhatsApp", "Telegram", "Slack", "Discord", "Email", "iMessage"] // i18n-ignore
         static let groups = [Group(title: "", rows: [assistant] + rows)]
     }
 

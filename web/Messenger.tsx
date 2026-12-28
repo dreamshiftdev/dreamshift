@@ -180,12 +180,30 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
     secretWord: "app password",
     email: true,
   },
+  imessage: {
+    label: "iMessage", // i18n-ignore: translated at render
+    intro: "Talk to your personal assistant in a one-to-one iMessage chat. Use a separate Apple Account in Messages on the Mac running Dreamshift.",
+    keys: [],
+    linkTaps: false,
+    commands: () => tNodes("{new} starts a fresh chat, {stop} stops the agent, {help} lists them", { new: <b>/new</b>, stop: <b>/stop</b>, help: <b>/help</b> }),
+    keySteps: () => [
+      t("Full Disk Access lets Dreamshift read incoming messages on the Mac. In System Settings › Privacy & Security › Full Disk Access, turn it on for the app running Dreamshift."),
+      t("Automation lets Dreamshift send replies through Messages. Choose Allow when macOS asks on the Mac."),
+    ],
+    botWord: (b) => b,
+    idWord: "iMessage phone number or Apple Account email address",
+    idPlaceholder: "you@example.com",
+    connectTitle: "Messages permissions",
+    botTitle: "Messages",
+    points: "Photos and files can be sent and received (up to 20 MB each). Answer questions with the number or in your own words.",
+    linkStep: () => t("Send this code from your iMessage address in a one-to-one chat to the Apple Account signed in on the Mac:"),
+  },
 };
 
 /** The words for a messenger's state. */
-export function channelStateText(s: Pick<ChannelStatus, "state" | "bot" | "linked">): { text: string; tone: "ok" | "bad" | "" } {
-  if (!s.bot) return { text: t("Not set up"), tone: "" };
-  if (s.state === "error") return { text: t("Problem"), tone: "bad" };
+export function channelStateText(s: Pick<ChannelStatus, "state" | "bot" | "linked" | "enabled">): { text: string; tone: "ok" | "bad" | "" } {
+  if (s.state === "error" && (s.bot || s.enabled !== undefined)) return { text: t("Problem"), tone: "bad" };
+  if (!s.bot && !s.enabled) return { text: t("Not set up"), tone: "" };
   if (s.state !== "connected") return { text: t("Connecting…"), tone: "" };
   return s.linked ? { text: t("Linked"), tone: "ok" } : { text: t("Not linked yet"), tone: "" };
 }
@@ -215,6 +233,8 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
   const tn = useTN();
   const spec = MESSENGERS[id]!;
   const name = tr(spec.label);
+  const local = id === "imessage";
+  const addresses = local || spec.email;
   // What the person links: an address (Email) or an account; what Dreamshift writes as: a bot, an app (Slack) or a mailbox.
   const kind = spec.email ? "mailbox" : spec.botTitle === "App" ? "app" : "bot";
   const [st, setSt] = useState<ChannelStatus | null>(null);
@@ -244,7 +264,7 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
               return s;
             }
             // The code is only in the answer to the link request: keep showing it while it is valid.
-            return old?.code && (old.until ?? 0) > Date.now() ? { ...s, code: old.code, link: old.link, until: old.until } : s;
+            return old?.code && s.linkPending !== false && (s.until == null || s.until === old.until) && (old.until ?? 0) > Date.now() ? { ...s, code: old.code, link: old.link, until: old.until } : s;
           });
         })
         .catch((e) => live.current && seq === reqSeq.current && setError((e as Error).message))
@@ -263,7 +283,7 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
     };
   }, [load]);
   // While a link code waits (or the bot connects), look again every 2 s.
-  const polling = Boolean(st && (st.code || (st.bot && st.state === "connecting")));
+  const polling = Boolean(st && (st.code || ((st.bot || st.enabled) && st.state === "connecting")));
   useEffect(() => {
     if (!polling) return;
     const t = setInterval(() => void load(false), 2000);
@@ -288,11 +308,15 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
       .finally(() => setBusy(false));
   };
   const connect = async () => {
+    if (local) {
+      await run(api.channelSetup(id, {}));
+      return;
+    }
     if (await run(api.channelSetup(id, Object.fromEntries(spec.keys.map((k) => [k.name, (keys[k.name] ?? "").trim()]))), tr("{name} connected.", { name }))) setKeys({});
   };
   const unlink = async () => {
     const what = kind === "mailbox" ? tr("the mailbox's app password") : kind === "app" ? tr("the app's token") : tr("the bot's token");
-    if (!(await ask({ title: tr("Disconnect {name}?", { name }), body: tr("Dreamshift forgets {what} and who may write. Connect it again any time.", { what }), action: tr("Disconnect") }))) return;
+    if (!(await ask({ title: tr("Disconnect {name}?", { name }), body: local ? tr("Dreamshift stops reading Messages and forgets who may write.") : tr("Dreamshift forgets {what} and who may write. Connect it again any time.", { what }), action: tr("Disconnect") }))) return;
     void run(api.channelUnlink(id), tr("{name} disconnected.", { name }));
   };
   const saveAllow = (list: string[]) => run(api.channelAllow(id, list), tr("Saved who may write to the assistant."));
@@ -311,6 +335,10 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
       </>
     );
   }
+  if (!st.available && st.reason) {
+    return <><SetTitle title={name} /><SetFoot>{tr(st.reason)}</SetFoot></>;
+  }
+  const configured = Boolean(st.bot || st.enabled);
   const state = channelStateText(st);
   const minutes = st.until ? Math.max(1, Math.round((st.until - Date.now()) / 60000)) : 0;
   const botLink = (
@@ -333,7 +361,7 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
           <>
             <p>{tr(spec.intro)}</p>
             <ul className="wa-points">
-              <li>{spec.email ? tr("Only the addresses you link or allow below reach the assistant. Every other mail is ignored.") : tr("Only the accounts you link or allow below reach the assistant. Every other chat is ignored.")}</li>
+              <li>{local ? tr("Only allowed one-to-one iMessage chats reach the assistant.") : spec.email ? tr("Only the addresses you link or allow below reach the assistant. Every other mail is ignored.") : tr("Only the accounts you link or allow below reach the assistant. Every other chat is ignored.")}</li>
               <li>{tr(spec.points ?? "Voice notes work (Dreamshift writes them down), and so do photos and files. Questions come with buttons.")}</li>
               <li>{tn("Commands: {list}.", { list: spec.commands() })}</li>
             </ul>
@@ -344,9 +372,25 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
           <Badge tone={state.tone || "neutral"}>{state.text.endsWith("…") ? <Shimmer>{state.text}</Shimmer> : state.text}</Badge>
         </span>
       </SetTitle>
-      <AssistantNote mail={spec.email} inboxOn={inboxOn} />
+      {!local && <AssistantNote mail={spec.email} inboxOn={inboxOn} />}
 
-      {!st.bot ? (
+      {local ? (
+        <SetGroup title={tr(spec.connectTitle)}>
+          {(!configured || st.state === "error") && (
+            <div className="mrow"><ol className="wa-steps ch-steps">{spec.keySteps(st).map((step, i) => <li key={i}>{step}</li>)}</ol></div>
+          )}
+          {st.error && <Notice tone="danger" inline as="p" className="mrow">{tr(st.error)}</Notice>}
+          <SetRow label="">
+            {(!configured || st.state === "error") && (
+              <Button busy={busy} variant="primary" size="sm" onClick={() => void connect()} disabled={busy} data-testid="ch-connect">
+                {busy ? tr("Connecting…") : st.state === "error" ? tr("Try again") : tr("Turn on iMessage")}
+              </Button>
+            )}
+            {configured && <Button size="sm" onClick={() => void unlink()} disabled={busy}>{tr("Disconnect")}</Button>}
+            {confirmUi}
+          </SetRow>
+        </SetGroup>
+      ) : !st.bot ? (
         <SetGroup title={tr(spec.connectTitle)}>
           <div className="mrow">
             <ol className="wa-steps ch-steps">
@@ -392,8 +436,8 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
         </SetGroup>
       )}
 
-      {st.bot && (
-        <SetGroup title={spec.email ? tr("Link your address") : tr("Link your account")} note={st.code ? undefined : spec.email ? tr("Links the address you send the code from. Do it once per address.") : tr("Links the {name} account you send the code from. Do it once per account.", { name })}>
+      {configured && (
+        <SetGroup title={addresses ? tr("Link your address") : tr("Link your account")} note={st.code ? undefined : addresses ? tr("Links the address you send the code from. Do it once per address.") : tr("Links the {name} account you send the code from. Do it once per account.", { name })}>
           {st.code ? (
             <div className="mrow wa-code-box">
               <ol className="wa-steps">
@@ -412,14 +456,14 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
           ) : (
             <SetRow label="">
               <Button variant={st.allow.length ? "outline" : "primary"} size="sm" onClick={() => void run(api.channelLink(id))} disabled={busy || st.state !== "connected"} data-testid="ch-link">
-                {st.allow.length ? (spec.email ? tr("Link another address") : tr("Link another account")) : spec.email ? tr("Link my address") : tr("Link my {name}", { name })}
+                {st.allow.length ? (addresses ? tr("Link another address") : tr("Link another account")) : addresses ? tr("Link my address") : tr("Link my {name}", { name })}
               </Button>
             </SetRow>
           )}
         </SetGroup>
       )}
 
-      {st.bot && (
+      {configured && (
         <SetGroup title={tr("Who may write to the assistant")}>
           {st.allow.length === 0 && <SetRow label={tr("Nobody yet: link your account above.")} />}
           {st.allow.map((n) => (
@@ -433,16 +477,16 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
               }
               tip={tr(spec.idWord)}
             >
-              <Button variant="ghost" size="sm" onClick={() => void saveAllow(st.allow.filter((x) => x !== n))} disabled={busy} tip={spec.email ? tr("Remove this address") : tr("Remove this account")}>
+              <Button variant="ghost" size="sm" onClick={() => void saveAllow(st.allow.filter((x) => x !== n))} disabled={busy} tip={addresses ? tr("Remove this address") : tr("Remove this account")}>
                 {tr("Remove")}
               </Button>
             </SetRow>
           ))}
         </SetGroup>
       )}
-      {st.bot && (
+      {configured && (
         <SetAdvanced>
-          <SetRow label={spec.email ? tr("Add an address") : tr("Add an account by ID")} tip={tr("A {id}; linking with a code is easier", { id: tr(spec.idWord) })}>
+          <SetRow label={addresses ? tr("Add an address") : tr("Add an account by ID")} tip={tr("A {id}; linking with a code is easier", { id: tr(spec.idWord) })}>
             <Input
               className="set-input mono"
               value={add}
@@ -451,7 +495,7 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
                 if (e.key === "Enter" && add.trim()) void saveAllow([...st.allow, add.trim()]).then((ok) => ok && setAdd(""));
               }}
               placeholder={spec.idPlaceholder}
-              aria-label={spec.email ? tr("Add an address") : tr("Add an account by ID")}
+              aria-label={addresses ? tr("Add an address") : tr("Add an account by ID")}
               spellCheck={false}
             />
             <Button size="sm" onClick={() => void saveAllow([...st.allow, add.trim()]).then((ok) => ok && setAdd(""))} disabled={busy || !add.trim()}>
@@ -463,7 +507,7 @@ export function MessengerPage({ id, onChanged, flash, inboxOn }: { id: ChannelId
       {error && <Notice tone="danger" inline as="p" className="mrow">{error}</Notice>}
       <SetFoot>
         <b>{tr("Privacy")}</b>{" "}
-        {tn(
+        {local ? tr("Dreamshift reads the local Messages database in place. Only allowed direct chats reach the assistant, and replies use the Messages account on the Mac.") : tn(
           kind === "mailbox"
             ? "Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}."
             : kind === "app"

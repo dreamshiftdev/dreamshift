@@ -32,7 +32,7 @@ enum SettingsAsk {
         "features": "app", "reports": "care",
         "phone": "places", "add-phone": "places", "network": "places", "load": "places",
         "logins": "connectors", "folders": "connectors", "providers": "accounts", "import": "mac",
-        "whatsapp": "chats", "telegram": "chats", "slack": "chats", "discord": "chats", "email": "chats",
+        "whatsapp": "chats", "telegram": "chats", "slack": "chats", "discord": "chats", "email": "chats", "imessage": "chats",
         "residential-ip": "browser", "browser-signout": "browser",
     ]
 

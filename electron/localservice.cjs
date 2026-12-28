@@ -220,7 +220,7 @@ function ownsListener(port, uid, read = fs.readFileSync) {
 // What the service takes over from the app's environment: the person's session (display, D-Bus, language), nothing of
 // Electron's or of a terminal the app was started from (never TASKDESK_SOCKET / TASKDESK_ADMIN_SOCKET: those belong to
 // another service; CLAUDE.md "A test instance must never use the service's unix sockets").
-const PASS = ['USER', 'LOGNAME', 'LANG', 'LC_ALL', 'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'XDG_CURRENT_DESKTOP', 'DBUS_SESSION_BUS_ADDRESS', 'TMPDIR', 'TASKDESK_DATA', 'TASKDESK_MOBILE_PORT', 'TASKDESK_REPORT_URL'];
+const PASS = ['USER', 'LOGNAME', 'LANG', 'LC_ALL', 'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'XDG_CURRENT_DESKTOP', 'DBUS_SESSION_BUS_ADDRESS', 'TMPDIR', 'TASKDESK_DATA', 'TASKDESK_MOBILE_PORT', 'TASKDESK_REPORT_URL', 'TASKDESK_IMESSAGE'];
 
 /**
  * The service's environment. PATH: the app's Node (node, npm, npx for connectors) and `taskdesk` first, then the

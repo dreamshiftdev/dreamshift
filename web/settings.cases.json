@@ -212,7 +212,8 @@
         { "label": "Telegram" },
         { "label": "Slack" },
         { "label": "Discord" },
-        { "label": "Email" }
+        { "label": "Email" },
+        { "label": "iMessage" }
       ] }
     ],
     "connector-github": [

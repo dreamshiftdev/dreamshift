@@ -689,5 +689,14 @@
   "Dreamshift turns off Grok Build’s telemetry, error reports and auto-updates.": "Dreamshift désactive la télémétrie, les rapports d’erreurs et les mises à jour automatiques de Grok Build.",
   "Dreamshift turns off Muse Code’s contributor mode, which trains on what you send.": "Dreamshift désactive le mode contributeur de Muse Code, qui s’entraîne sur ce que tu envoies.",
   "Dreamshift turns off goose’s telemetry.": "Dreamshift désactive la télémétrie de goose.",
-  "Dreamshift turns off Qwen Code’s usage statistics.": "Dreamshift désactive les statistiques d’utilisation de Qwen Code."
+  "Dreamshift turns off Qwen Code’s usage statistics.": "Dreamshift désactive les statistiques d’utilisation de Qwen Code.",
+  "Linked. Write here any time to talk to your Dreamshift agent.": "Associé. Écrivez ici à tout moment pour parler à votre agent Dreamshift.",
+  "⚠️ Dreamshift could not load a file from your message (files up to 20 MB).": "⚠️ Dreamshift n’a pas pu charger un fichier de votre message (fichiers jusqu’à 20 Mo).",
+  "iMessage needs an incoming message from an allowed conversation before it can reply.": "iMessage doit recevoir un message d’une conversation autorisée avant de pouvoir répondre.",
+  "iMessage has reached its send limit for this conversation. Try again in 10 minutes.": "iMessage a atteint sa limite d’envoi pour cette conversation. Réessayez dans 10 minutes.",
+  "Turn on iMessage first.": "Activez d’abord iMessage.",
+  "Remove an allowed iMessage address before linking another.": "Retirez une adresse iMessage autorisée avant d’en associer une autre.",
+  "Provide up to 50 iMessage addresses.": "Indiquez jusqu’à 50 adresses iMessage.",
+  "Enter an iMessage phone number or Apple Account email address.": "Saisissez un numéro de téléphone iMessage ou l’adresse e-mail d’un compte Apple.",
+  "Wait for iMessage setup to finish.": "Attendez la fin de la configuration d’iMessage."
 }

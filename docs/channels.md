@@ -11,6 +11,7 @@ These are the personal assistant's own channels: it has the bot, the number or t
 | Slack | A Slack app of your own in your workspace, Socket Mode, no public address needed | below |
 | Discord | A Discord bot of your own, the Gateway WebSocket, no public address needed | below |
 | Email | A mailbox of its own with an app password, IMAP and SMTP, no public address needed | below |
+| iMessage | Messages on the Mac that runs your single-user Dreamshift server | below |
 
 ## Telegram
 
@@ -165,9 +166,34 @@ Mails go through your mail provider's servers to the agent's mailbox and from th
 
 - `TASKDESK_EMAIL=off` turns Email off for the whole server.
 
+## iMessage
+
+### Set it up
+
+1. On the Mac that runs your single-user Dreamshift server, open Messages and sign in to iMessage. Use an Apple Account separate from the one you will write from, and leave Messages open while the channel is in use.
+2. In Dreamshift, open **Settings › Messenger apps**, turn on **Personal assistant**, and open **iMessage**. On the Mac, grant **Full Disk Access** to the app that runs the Dreamshift service, such as Dreamshift or your terminal. This lets it read incoming messages. Restart that app if macOS asks.
+3. Select **Turn on iMessage** in Dreamshift. On the Mac, allow Automation for Messages so Dreamshift can send replies. If you denied permission, open **System Settings › Privacy & Security › Automation**, allow the app running Dreamshift to control Messages, then select **Try again** in Dreamshift.
+4. Select **Link my address**. From your own iMessage address, send the one-time code in a direct chat to the Apple Account signed in on the Mac. The code expires after 30 minutes. You can also add a phone number or Apple Account email address under **Who may write to the assistant**. That address must send an iMessage before Dreamshift can reply.
+
+Web, desktop, iPhone and Android show the same settings. The selected server determines availability. Every client shows the reason when connected to a Linux server.
+
+### What works
+
+- Text in one-to-one iMessage chats, with numbered choices and `/new`, `/stop` and `/help`.
+- Photos and files up to 20 MB each when Messages can access them. The Mac must have downloaded an incoming attachment before Dreamshift can read it.
+- Up to 20 outgoing messages per conversation per 10 minutes. Each text part and each attachment counts separately.
+
+Group chats, SMS, voice transcription, typing indicators, Tapbacks and native quotes are outside this version.
+
+### Privacy and availability
+
+Dreamshift opens `~/Library/Messages/chat.db` read-only on the same Mac and reads new messages as they arrive. It leaves the database in place and uses the Apple Account already signed in to Messages. Only allowed direct chats reach the assistant. **Disconnect** stops the adapter and clears the allowlist. You can revoke the macOS permissions in System Settings.
+
+Demo mode disables iMessage. Set `TASKDESK_IMESSAGE=off` or `DREAMSHIFT_IMESSAGE=off` to disable it for the whole server.
+
 ## How it works (for developers)
 
 - `server/channels.ts` is the core: the one chat per person (`<data>/assistant/<person>.json`: its chat, the messenger it answers on, the last message number), cards as numbered text (`cardAsk`, `cardDone`, `outgoingMd`), typed or tapped numbers as picks (`routeReply`), a GitHub card (`/api/bug-reports/offer`, `isDraftCard`) says to answer 1 to send it, commands, link codes (`linkCode`, `claimCode`), the dispatcher that sends the chat's new events to the messenger (`startChannels`).
-- Each messenger is an adapter (`Channel`: `send`, `typing`, `react`, `format`, `maxLen`, `buttons`) that calls `inbound()` for every message it lets in. WhatsApp is `server/whatsapp.ts`, Telegram `server/telegram.ts` (plain `fetch` to the Bot API, no library), Slack `server/slack.ts` (the Web API with plain `fetch`, Socket Mode over Node's own WebSocket, the app made from `SLACK_MANIFEST`), Discord `server/discord.ts` (the REST API with plain `fetch`, the Gateway over Node's own WebSocket with resume, slash commands registered for direct messages), Email `server/email.ts` (IMAP with `imapflow`, SMTP with `nodemailer`, mails read with `mailparser`).
-- The API: `GET /api/chat` (which messengers, which are linked), `POST /api/chat/send|react|new` for the agent; `GET /api/channels/<id>` and `POST /api/channels/<id>/setup|link|allow|unlink` for the Settings page (`server/routes/channels.ts`, `web/Messenger.tsx`).
-- Tests: `server/telegram.test.ts` runs the adapter against a fake Bot API (`TASKDESK_TELEGRAM_API`), `server/slack.test.ts` against a fake Slack with a Socket Mode WebSocket (`TASKDESK_SLACK_API`), `server/discord.test.ts` against a fake Discord REST API and Gateway (`TASKDESK_DISCORD_API`, `TASKDESK_DISCORD_GATEWAY`), `server/channels.test.ts` the core with a fake messenger.
+- Each messenger is an adapter (`Channel`: `send`, `typing`, `react`, `format`, `maxLen`, `buttons`) that calls `inbound()` for every message it lets in. WhatsApp is `server/whatsapp.ts`, Telegram `server/telegram.ts` (plain `fetch` to the Bot API, no library), Slack `server/slack.ts` (the Web API with plain `fetch`, Socket Mode over Node's own WebSocket, the app made from `SLACK_MANIFEST`), Discord `server/discord.ts` (the REST API with plain `fetch`, the Gateway over Node's own WebSocket with resume, slash commands registered for direct messages), Email `server/email.ts` (IMAP with `imapflow`, SMTP with `nodemailer`, mails read with `mailparser`), and iMessage `server/imessage.ts` (read-only SQLite and Messages Apple Events through JXA).
+- The API: `GET /api/chat` (which messengers, which are linked), `POST /api/chat/send|react|new` for the agent; `GET /api/channels/<id>` and `POST /api/channels/<id>/setup|link|allow|unlink` for the Settings page (`server/routes/channels.ts`, `web/Messenger.tsx`). An unavailable iMessage adapter returns a status with `available: false` and a `reason`; the chat summary carries the same reason for the settings row.
+- Tests: `server/telegram.test.ts` runs the adapter against a fake Bot API (`TASKDESK_TELEGRAM_API`), `server/slack.test.ts` against a fake Slack with a Socket Mode WebSocket (`TASKDESK_SLACK_API`), `server/discord.test.ts` against a fake Discord REST API and Gateway (`TASKDESK_DISCORD_API`, `TASKDESK_DISCORD_GATEWAY`), `server/imessage.test.ts` with a fixture database and a fake command executor, and `server/channels.test.ts` the core with a fake messenger.

@@ -1,6 +1,6 @@
 // The messengers of the assistant chat besides WhatsApp (channels.ts; WhatsApp keeps routes/whatsapp.ts).
-//   GET  /api/channels/<id>            the state: { available, state, linked, allow, … (no secret) }
-//   POST /api/channels/<id>/setup      { … } the messenger's keys (a bot token, a mailbox) → state
+//   GET  /api/channels/<id>            the state: { available, reason?, state, linked, allow, … (no secret) }
+//   POST /api/channels/<id>/setup      the messenger's keys, or {} to enable local Messages → state
 //   POST /api/channels/<id>/link       a one-time code (30 min) to send to the bot once → state + { code, link?, until }
 //   POST /api/channels/<id>/allow      { ids: [...] } who may write → state
 //   POST /api/channels/<id>/unlink     forgets the keys and stops → state
@@ -13,6 +13,7 @@ import { byAgent, type Ctx } from '../ctx.ts';
 /** One messenger's API (each adapter fills it). */
 export type ChannelApi = {
   available(): boolean;
+  unavailableReason?(): string | undefined;
   status(person: string | null): unknown;
   setup(person: string | null, body: Record<string, unknown>): Promise<unknown>;
   link(person: string | null): unknown;
@@ -40,10 +41,11 @@ export function register(router: Router) {
     // The adapters register themselves when their module loads (index.ts imports them all).
     const a = apis.get(parts[2]);
     if (!a) return json(res, 404, { error: `No messenger "${parts[2]}".` });
-    if (!a.available()) return json(res, 404, { error: `This messenger is off on this server.` });
     const person = ctx.person;
+    const available = a.available();
     try {
-      if (parts.length === 3 && method === 'GET') return json(res, 200, a.status(person));
+      if (parts.length === 3 && method === 'GET' && (available || a.unavailableReason?.())) return json(res, 200, a.status(person));
+      if (!available) return json(res, 404, { error: a.unavailableReason?.() ?? 'This messenger is off on this server.' });
       if (parts.length === 4 && method === 'POST') {
         const body = await readBody(req);
         if (['setup', 'link', 'allow', 'unlink'].includes(parts[3]) && byAgent(ctx)) return json(res, 403, { error: 'Only the person can do this, in Settings › Messenger apps.' });

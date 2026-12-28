@@ -493,7 +493,7 @@ private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, 
 // ---- Messenger apps ----
 
 /** One messenger of Messenger apps: its page id, name, state ("Linked", …) and whether it needs the person. */
-internal data class ChatApp(val id: String, val label: String, val state: String?, val warn: Boolean)
+internal data class ChatApp(val id: String, val label: String, val state: String?, val warn: Boolean, val reason: String? = null)
 
 /** The words for WhatsApp's state (web waStateText). */
 private fun waStateText(state: String, linked: Boolean, number: String?): Pair<String, Boolean> = when {
@@ -523,15 +523,26 @@ internal suspend fun loadChatApps(call: SettingsCall): ChatApps? {
     val features = runCatching { call.read<FeatureSettingsView>(PERSONAL) }.getOrNull() ?: return null
     val wa = runCatching { call.read<WhatsAppSummary>("/api/whatsapp") }.getOrNull()
     val chat = runCatching { call.read<ChatSummary>("/api/chat") }.getOrNull()
-    if (!(features.features["assistant"] ?: assistantInUse(wa, chat))) return ChatApps(false, emptyList())
+    return chatAppsFor(features.features["assistant"] ?: assistantInUse(wa, chat), wa, chat)
+}
+
+internal fun chatAppsFor(assistant: Boolean, wa: WhatsAppSummary?, chat: ChatSummary?): ChatApps {
     val out = mutableListOf<ChatApp>()
-    if (wa?.available == true) {
+    if (assistant && wa?.available == true) {
         val (text, bad) = waStateText(wa.state, wa.linked, wa.number)
         out += ChatApp("whatsapp", SettingsTree.Chats.WHATSAPP, text, wa.linked && bad)
     }
-    val names = mapOf("telegram" to SettingsTree.Chats.TELEGRAM, "slack" to SettingsTree.Chats.SLACK, "discord" to SettingsTree.Chats.DISCORD, "email" to SettingsTree.Chats.EMAIL)
-    names.forEach { (id, label) -> chat?.channels?.firstOrNull { it.id == id }?.let { c -> out += ChatApp(id, label, if (c.linked) tr("Linked") else null, false) } }
-    return ChatApps(true, out)
+    val names = mapOf(
+        "telegram" to SettingsTree.Chats.TELEGRAM, "slack" to SettingsTree.Chats.SLACK,
+        "discord" to SettingsTree.Chats.DISCORD, "email" to SettingsTree.Chats.EMAIL, "imessage" to SettingsTree.Chats.IMESSAGE,
+    )
+    names.forEach { (id, label) ->
+        val c = chat?.channels?.firstOrNull { it.id == id } ?: return@forEach
+        if (assistant || (id == "imessage" && c.reason != null)) {
+            out += ChatApp(id, label, if (c.linked) tr("Linked") else null, false, c.reason)
+        }
+    }
+    return ChatApps(assistant, out)
 }
 
 /** Settings › Messenger apps: the Personal assistant switch on top, then one row per messenger, each opening its page (setup,
@@ -542,7 +553,10 @@ internal fun ChatAppsPage(call: SettingsCall, apps: List<ChatApp>, offline: Bool
         SetFoot(tr("Its own accounts on your messengers. It answers where you wrote last."))
         Block("")
         FeatureSwitch(call, "assistant", offline) { onChanged() }
-        apps.forEach { a -> SettingsRow(tr(a.label), value = a.state?.takeIf { it != tr("Not linked") } ?: tr("Set up")) { onOpen(a.id) } }
+        apps.forEach { a ->
+            val reason = a.reason?.let { tr(it) }
+            SettingsRow(tr(a.label), value = if (reason == null) a.state?.takeIf { it != tr("Not linked") } ?: tr("Set up") else null, subtitle = reason) { onOpen(a.id) }
+        }
     }
 }
 
@@ -610,6 +624,18 @@ private fun messenger(id: String): MessengerSpec? = when (id) {
         connectTitle = tr("Connect a Discord bot"), botTitle = tr("Bot"),
         linkFirst = { st -> st.invite?.let { Step(tr("{link} (Discord lets you write to a bot only when you share a server),", "link" to tr("Add the bot to one of your servers")), listOf(tr("Add the bot to one of your servers") to it)) } },
     )
+    "imessage" -> MessengerSpec(
+        label = SettingsTree.Chats.IMESSAGE,
+        intro = tr("Talk to your personal assistant in a one-to-one iMessage chat. Use a separate Apple Account in Messages on the Mac running Dreamshift."),
+        keys = emptyList(),
+        steps = { listOf(
+            Step(tr("Full Disk Access lets Dreamshift read incoming messages on the Mac. In System Settings › Privacy & Security › Full Disk Access, turn it on for the app running Dreamshift.")),
+            Step(tr("Automation lets Dreamshift send replies through Messages. Choose Allow when macOS asks on the Mac.")),
+        ) },
+        linkTaps = false, botWord = { it },
+        idWord = tr("iMessage phone number or Apple Account email address"), idPlaceholder = "you@example.com",
+        connectTitle = tr("Messages permissions"), botTitle = tr("Messages"),
+    )
     "email" -> MessengerSpec(
         label = SettingsTree.Chats.EMAIL,
         intro = tr("Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your chats."),
@@ -633,8 +659,8 @@ private fun messenger(id: String): MessengerSpec? = when (id) {
 
 /** The words for a messenger's state (web channelStateText). */
 private fun channelStateText(s: ChannelStatus): String = when {
-    s.bot == null -> tr("Not set up")
-    s.state == "error" -> tr("Problem")
+    s.state == "error" && (s.bot != null || s.enabled != null) -> tr("Problem")
+    s.bot == null && s.enabled != true -> tr("Not set up")
     s.state != "connected" -> tr("Connecting…")
     s.linked -> tr("Linked")
     else -> tr("Not linked yet")
@@ -650,6 +676,8 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
     val scope = rememberCoroutineScope()
     val clip = LocalClipboardManager.current
     val name = tr(spec.label)
+    val local = id == "imessage"
+    val addresses = local || spec.email
     var st by remember { mutableStateOf<ChannelStatus?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -662,13 +690,13 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
             st = when {
                 old?.code != null && s.allow.size > old.allow.size -> { onChanged(); note = Note(true, tr("{name} linked.", "name" to name)); s }
                 // The code is only in the answer to Link: keep it while it is valid.
-                old?.code != null && (old.until ?: 0.0) > System.currentTimeMillis() -> s.copy(code = old.code, link = old.link, until = old.until)
+                old?.code != null && s.linkPending != false && (s.until == null || s.until == old.until) && (old.until ?: 0.0) > System.currentTimeMillis() -> s.copy(code = old.code, link = old.link, until = old.until)
                 else -> s
             }
         }.onFailure { note = failed(it) }
     }
     LaunchedEffect(id) { load() }
-    val polling = st?.let { it.code != null || (it.bot != null && it.state == "connecting") } == true
+    val polling = st?.let { it.code != null || ((it.bot != null || it.enabled == true) && it.state == "connecting") } == true
     LaunchedEffect(polling) { while (polling) { delay(2000); load() } }
     fun run(path: String, body: Map<String, Any?>? = emptyMap(), done: String? = null, after: () -> Unit = {}) {
         busy = true; note = null
@@ -683,10 +711,34 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
     val kind = if (spec.email) "mailbox" else if (id == "slack") "app" else "bot"
     ColumnPage(name, onBack) {
         val s = st ?: run { NoteRow(note); if (note == null) SkeletonRows(3); return@ColumnPage }
+        if (!s.available && s.reason != null) {
+            SetFoot(tr(s.reason))
+            return@ColumnPage
+        }
+        val configured = s.bot != null || s.enabled == true
         InfoRow(name, channelStateText(s))
         SetFoot(spec.intro)
-        AssistantNote(spec.email)
-        if (s.bot == null) {
+        if (local) {
+            SetFoot(tr("Only allowed one-to-one iMessage chats reach the assistant."))
+            SetFoot(tr("Photos and files can be sent and received (up to 20 MB each). Answer questions with the number or in your own words."))
+            SetFoot(tr("Commands: {list}.", "list" to tr("{new} starts a fresh chat, {stop} stops the agent, {help} lists them", "new" to "/new", "stop" to "/stop", "help" to "/help")))
+            Head(spec.connectTitle)
+            if (!configured || s.state == "error") {
+                Steps(spec.steps(s), openUrl)
+                s.error?.let { NoteRow(Note(false, tr(it))) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                    Button(onClick = { run("/api/channels/$id/setup") }, enabled = !busy && !offline) {
+                        Text(if (busy) tr("Connecting…") else if (s.state == "error") tr("Try again") else tr("Turn on iMessage"))
+                    }
+                }
+            }
+            if (configured) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    TextButton(onClick = { confirm = true }, enabled = !busy && !offline) { Text(tr("Disconnect")) }
+                }
+            }
+        } else if (s.bot == null) {
+            AssistantNote(spec.email)
             Head(spec.connectTitle)
             Steps(spec.steps(s), openUrl)
             spec.keys.forEach { k ->
@@ -700,17 +752,21 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
                 }
             }
         } else {
+            AssistantNote(spec.email)
             Head(spec.botTitle)
             LabeledRow(spec.botWord(s.bot) + (s.team?.let { " · $it" } ?: ""), mono = true, sub = if (s.state == "connected") tr("Connected") else if (s.state == "error") tr("Problem") else tr("Connecting…")) {
                 TextButton(onClick = { confirm = true }, enabled = !busy && !offline) { Text(tr("Disconnect")) }
             }
             s.error?.let { NoteRow(Note(false, it)) }
+        }
 
-            Head(if (spec.email) tr("Link your address") else tr("Link your account"))
+        if (configured) {
+            Head(if (addresses) tr("Link your address") else tr("Link your account"))
             if (s.code != null) {
                 val minutes = s.until?.let { maxOf(1, Math.round((it - System.currentTimeMillis()) / 60000).toInt()) } ?: 0
-                val bot = spec.botWord(s.bot)
+                val bot = spec.botWord(s.bot.orEmpty())
                 val first = when {
+                    local -> tr("Send this code from your iMessage address in a one-to-one chat to the Apple Account signed in on the Mac:")
                     spec.email -> tr("From your own address, write a mail to {address} with this code (as the subject or the text):", "address" to bot)
                     else -> tr("Open {bot} in {name} and send it this code in a direct message:", "bot" to bot, "name" to name)
                 }
@@ -721,9 +777,9 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
                 ), openUrl)
                 CodeBox(s.code) { clip.setText(AnnotatedString(s.code)) }
             } else {
-                SetFoot(if (spec.email) tr("Links the address you send the code from. Do it once per address.") else tr("Links the {name} account you send the code from. Do it once per account.", "name" to name))
+                SetFoot(if (addresses) tr("Links the address you send the code from. Do it once per address.") else tr("Links the {name} account you send the code from. Do it once per account.", "name" to name))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    val label = if (s.allow.isNotEmpty()) (if (spec.email) tr("Link another address") else tr("Link another account")) else if (spec.email) tr("Link my address") else tr("Link my {name}", "name" to name)
+                    val label = if (s.allow.isNotEmpty()) (if (addresses) tr("Link another address") else tr("Link another account")) else if (addresses) tr("Link my address") else tr("Link my {name}", "name" to name)
                     Button(onClick = { run("/api/channels/$id/link") }, enabled = !busy && s.state == "connected" && !offline) { Text(label) }
                 }
             }
@@ -737,7 +793,7 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
             }
 
             Head(tr("Advanced"))
-            Field(add, { add = it }, if (spec.email) tr("Add an address") else tr("Add an account by ID"), spec.idPlaceholder, mono = true, onDone = { if (add.isNotBlank()) saveAllow(s.allow + add.trim()) { add = "" } })
+            Field(add, { add = it }, if (addresses) tr("Add an address") else tr("Add an account by ID"), spec.idPlaceholder, mono = true, onDone = { if (add.isNotBlank()) saveAllow(s.allow + add.trim()) { add = "" } })
             SetFoot(tr("A {id}; linking with a code is easier", "id" to spec.idWord))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
                 OutlinedButton(onClick = { saveAllow(s.allow + add.trim()) { add = "" } }, enabled = add.isNotBlank() && !busy && !offline) { Text(tr("Add")) }
@@ -746,9 +802,10 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
         NoteRow(note)
         Head(tr("Privacy"))
         val env = "TASKDESK_${id.uppercase()}=off"
-        SetFoot(when (kind) {
-            "mailbox" -> tr("Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
-            "app" -> tr("Messages go through {name}'s servers to your app, and from there to this server; its tokens and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
+        SetFoot(when {
+            local -> tr("Dreamshift reads the local Messages database in place. Only allowed direct chats reach the assistant, and replies use the Messages account on the Mac.")
+            kind == "mailbox" -> tr("Messages go through your mail provider's servers to your mailbox, and from there to this server; its app password and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
+            kind == "app" -> tr("Messages go through {name}'s servers to your app, and from there to this server; its tokens and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
             else -> tr("Messages go through {name}'s servers to your bot, and from there to this server; its token and the chat log stay in Dreamshift's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An admin turns {name} off for the whole server with {env}.", "name" to name, "env" to env)
         })
     }
@@ -756,7 +813,7 @@ internal fun MessengerPage(call: SettingsCall, id: String, offline: Boolean, ope
         val what = when (kind) { "mailbox" -> tr("the mailbox's app password"); "app" -> tr("the app's token"); else -> tr("the bot's token") }
         AlertDialog(
             onDismissRequest = { confirm = false },
-            text = { Text(tr("Disconnect {name}? Dreamshift forgets {what} and who may write. Connect it again any time.", "name" to name, "what" to what)) },
+            text = { Text(if (local) tr("Disconnect {name}?", "name" to name) + " " + tr("Dreamshift stops reading Messages and forgets who may write.") else tr("Disconnect {name}? Dreamshift forgets {what} and who may write. Connect it again any time.", "name" to name, "what" to what)) },
             confirmButton = { TextButton(onClick = { confirm = false; run("/api/channels/$id/unlink", done = tr("{name} disconnected.", "name" to name)) }) { Text(tr("Disconnect")) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel")) } },
         )

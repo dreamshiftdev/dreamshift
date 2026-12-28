@@ -48,6 +48,7 @@
     { "name": "Slack: Messenger apps", "url": "#/settings/slack", "section": "slack", "page": "chats" },
     { "name": "Discord: Messenger apps", "url": "#/settings/discord", "section": "discord", "page": "chats" },
     { "name": "Email: Messenger apps", "url": "#/settings/email", "section": "email", "page": "chats" },
+    { "name": "iMessage: Messenger apps", "url": "#/settings/imessage", "section": "imessage", "page": "chats" },
     { "name": "Residential IP: Agent browser", "url": "#/settings/residential-ip", "section": "residential-ip", "page": "browser" },
     { "name": "its old id", "url": "#/settings/home-ip", "section": "residential-ip", "page": "browser" },
     { "name": "its other old id", "url": "#/settings/browser-sites", "section": "residential-ip", "page": "browser" },

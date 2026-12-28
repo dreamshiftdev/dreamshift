@@ -213,7 +213,7 @@ fun SettingsScreen(
             "memory" -> actions.call?.let { MemoryPage(it, offline, close) } ?: close()
             "chats" -> actions.call?.let { ChatAppsPage(it, chatApps?.apps.orEmpty(), offline, onChanged = { chatAppsSeq++ }, onOpen = { id -> SettingsNav.page = "chats/$id" }, onBack = close) } ?: close()
             "chats/whatsapp" -> actions.call?.let { WhatsAppPage(it, me, offline, onChanged = { chatAppsSeq++ }) { SettingsNav.page = "chats" } } ?: close()
-            "chats/telegram", "chats/slack", "chats/discord", "chats/email" -> actions.call?.let { MessengerPage(it, page.removePrefix("chats/"), offline, actions.openUrl, onChanged = { chatAppsSeq++ }) { SettingsNav.page = "chats" } } ?: close()
+            "chats/telegram", "chats/slack", "chats/discord", "chats/email", "chats/imessage" -> actions.call?.let { MessengerPage(it, page.removePrefix("chats/"), offline, actions.openUrl, onChanged = { chatAppsSeq++ }) { SettingsNav.page = "chats" } } ?: close()
             "secrets" -> actions.call?.let { SecretsPage(it, offline, close) } ?: close()
             "webhooks" -> actions.call?.let { WebhooksPage(it, offline, close) } ?: close()
             "connector-github" -> actions.call?.let { GithubPage(it, offline, actions.openUrl, close) } ?: close()
@@ -367,13 +367,21 @@ internal fun Plain(text: String) {
 
 /** A row that opens something: its title, a short state on the right (`value`) and a chevron. */
 @Composable
-internal fun SettingsRow(title: String, value: String? = null, danger: Boolean = false, chevron: Boolean = true, enabled: Boolean = true, loading: Boolean = false, onClick: () -> Unit) {
+internal fun SettingsRow(title: String, value: String? = null, danger: Boolean = false, chevron: Boolean = true, enabled: Boolean = true, loading: Boolean = false, subtitle: String? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, color = if (danger) p.danger else if (enabled) p.ink else p.inkFaint, modifier = if (value == null) Modifier.weight(1f) else Modifier)
+        val titleColor = if (danger) p.danger else if (enabled) p.ink else p.inkFaint
+        if (subtitle == null) {
+            Text(title, color = titleColor, modifier = if (value == null) Modifier.weight(1f) else Modifier)
+        } else {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = titleColor)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            }
+        }
         if (value != null) Text(
             value, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
             modifier = Modifier.weight(1f).padding(start = 12.dp).shimmer(loading),

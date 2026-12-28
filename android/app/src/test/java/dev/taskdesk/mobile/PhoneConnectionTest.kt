@@ -50,6 +50,13 @@ class PhoneConnectionTest {
     }
 
     @Test
+    fun onlyIMessageSetupWaitsForMacAutomation() {
+        assertEquals(45_000, Api.callClient("/api/channels/imessage/setup", false).readTimeoutMillis)
+        assertEquals(15_000, Api.callClient("/api/channels/imessage", false).readTimeoutMillis)
+        assertEquals(15_000, Api.callClient("/api/channels/telegram/setup", false).readTimeoutMillis)
+    }
+
+    @Test
     fun pairingAndTasksLoadWithBearerTokenAndEtag() = runBlocking {
         val token = "a".repeat(32)
         assertNull(Pairing.parseJoin("taskdesk://pair?host=100.64.0.10&port=5272&token=$token"))

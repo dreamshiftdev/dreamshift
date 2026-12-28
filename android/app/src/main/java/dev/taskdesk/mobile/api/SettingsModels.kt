@@ -39,7 +39,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class NameAnswer(val name: String = "", val created: Boolean = false)
 
 /** Settings › Messenger apps: the assistant chat's messengers (GET /api/chat) and WhatsApp's short state (GET /api/whatsapp). */
-@Serializable data class ChatChannel(val id: String = "", val label: String = "", val linked: Boolean = false, val live: Boolean = false)
+@Serializable data class ChatChannel(val id: String = "", val label: String = "", val linked: Boolean = false, val live: Boolean = false, val reason: String? = null)
 @Serializable data class ChatSummary(val taskId: String? = null, val channels: List<ChatChannel> = emptyList())
 @Serializable data class WhatsAppSummary(val available: Boolean = false, val linked: Boolean = false, val state: String = "off", val number: String? = null)
 
@@ -49,6 +49,7 @@ import kotlinx.serialization.Serializable
     val manifest: String? = null, val invite: String? = null, val allow: List<String> = emptyList(),
     val names: Map<String, String>? = null, val linked: Boolean = false, val error: String? = null,
     val code: String? = null, val link: String? = null, val until: Double? = null,
+    val reason: String? = null, val enabled: Boolean? = null, val linkPending: Boolean? = null,
 )
 
 /** WhatsApp's page (GET /api/whatsapp/status). `qr`: a data: URL of the QR code while it waits for the scan. */

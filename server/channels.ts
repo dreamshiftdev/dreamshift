@@ -62,6 +62,8 @@ export interface Channel {
   label: string;
   /** Whether this server runs the adapter at all. */
   available(): boolean;
+  /** When present, keep the settings row visible while unavailable and explain why. */
+  unavailableReason?(): string | undefined;
   /** Whether the person's link is up: their messages arrive and Dreamshift can answer. */
   live(person: string | null): boolean;
   /** Whether the person set this messenger up (also while it reconnects). */
@@ -1015,7 +1017,10 @@ export function chatSummary(person: string | null) {
     taskId: st.taskId,
     via: replyChannel(person)?.id ?? null,
     channels: channels()
-      .filter((c) => c.available())
-      .map((c) => ({ id: c.id, label: c.label, linked: c.linked(person), live: c.live(person) })),
+      .flatMap((c) => {
+        if (c.available()) return [{ id: c.id, label: c.label, linked: c.linked(person), live: c.live(person) }];
+        const reason = c.unavailableReason?.();
+        return reason ? [{ id: c.id, label: c.label, linked: false, live: false, reason }] : [];
+      }),
   };
 }

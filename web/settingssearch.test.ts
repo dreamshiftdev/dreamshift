@@ -26,6 +26,7 @@ const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "chats", label: "Messenger apps" },
   { id: "whatsapp", label: "WhatsApp" },
   { id: "telegram", label: "Telegram" },
+  { id: "imessage", label: "iMessage" },
   { id: "browser", label: "Agent browser" },
   { id: "people", label: "Team" },
 ];
@@ -66,6 +67,14 @@ test("other words people type find the row", () => {
   assert.equal(first("bitwarden")?.section, "passwords");
   assert.ok(searchSettings("touch id", rows).slice(0, 2).some((h) => h.label === "Approve commands first"));
   assert.equal(first("computer guard")?.label, "Approve commands first");
+});
+
+test("iMessage is found under Messenger apps and its permission result opens the iMessage page", () => {
+  assert.ok(searchSettings("imessage", rows).some((h) => h.section === "chats" && h.find === "iMessage"));
+  const permissions = searchSettings("imessage automation", rows).find((h) => h.section === "imessage");
+  assert.equal(permissions?.find, "Messages permissions");
+  const withoutPage = settingsRows(SECTIONS.filter((s) => s.id !== "imessage"), SERVER);
+  assert.ok(searchSettings("imessage", withoutPage).some((h) => h.section === "chats"));
 });
 
 test("typos still find it", () => {

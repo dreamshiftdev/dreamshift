@@ -68,7 +68,7 @@ import { personServerNames } from '../mcp.ts';
 
 /** The messenger item (id 'whatsapp'): WhatsApp's cheap summary of `GET /api/whatsapp` and every other messenger's
  *  `GET /api/channels/<id>`; done once any of them is linked with someone allowed. */
-const MESSENGER_LABELS: Record<string, string> = { telegram: 'Telegram', slack: 'Slack', discord: 'Discord', email: 'Email' };
+const MESSENGER_LABELS: Record<string, string> = { telegram: 'Telegram', slack: 'Slack', discord: 'Discord', email: 'Email', imessage: 'iMessage' };
 function messengersState(person: string | null): Detected {
   const wa = whatsappAvailable() ? summary(person) : null;
   return messengerState([

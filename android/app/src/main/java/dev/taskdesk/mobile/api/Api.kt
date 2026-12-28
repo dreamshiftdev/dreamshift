@@ -47,6 +47,13 @@ class Api(private val pairing: Pairing) {
         val http: OkHttpClient get() = client
         /** The Mac guard pairing waits for the person's click on the computer (up to 5 minutes). */
         private val pairClient = client.newBuilder().readTimeout(340, TimeUnit.SECONDS).build()
+        /** iMessage setup waits up to 40 seconds for the Mac's Automation prompt. */
+        private val messagesClient = client.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
+        internal fun callClient(path: String, long: Boolean) = when {
+            long -> pairClient
+            path == "/api/channels/imessage/setup" -> messagesClient
+            else -> client
+        }
         /** The Dreamshift network's proxy says why it answered 502 (meshclient ErrorHeader): "unreachable" or "broken". */
         const val NET_ERROR_HEADER = "X-Taskdesk-Net-Error"
         /** The phone listener dedups sends with an Idempotency-Key (server/idempotency.ts). */
@@ -63,7 +70,7 @@ class Api(private val pairing: Pairing) {
      * computer (pairing, a grant it checks).
      */
     suspend fun call(path: String, method: String = "GET", body: Map<String, Any?>? = null, long: Boolean = false): String =
-        sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) } ?: if (method == "POST") "{}".toRequestBody(JSON_TYPE) else null, client = if (long) pairClient else null)
+        sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) } ?: if (method == "POST") "{}".toRequestBody(JSON_TYPE) else null, client = callClient(path, long))
 
     /** The authorized request for a file the agent made or saved (`/media?path=`) or a voice recording (`/media?voice=`). */
     suspend fun mediaRequest(query: String, value: String): Request =
