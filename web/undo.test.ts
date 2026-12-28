@@ -105,12 +105,17 @@ test("undoNewChat: Z on a new chat deletes it without new steps, and refuses onc
       done.push(`${a} ${id}`);
     },
   });
+  const removeChat = async (id: string, call: () => Promise<void>) => {
+    done.push(`remove ${id}`);
+    await call();
+  };
   record("Started the new chat", async () => {
     await Promise.resolve();
-    await undoNewChat("t1", calls([{ kind: "user" }]));
+    await undoNewChat("t1", calls([{ kind: "user" }]), removeChat);
   });
   assert.equal((await undoLast()).ok, true);
-  assert.deepEqual(done, ["stop t1", "delete t1"]);
+  assert.deepEqual(done, ["remove t1", "stop t1", "delete t1"]);
   assert.equal(history.size(), 0, "no Stopped the agent or Deleted a chat step");
-  await assert.rejects(undoNewChat("t2", calls([{ kind: "user" }, { kind: "assistant" }])), /has work in it now/);
+  await assert.rejects(undoNewChat("t2", calls([{ kind: "user" }, { kind: "assistant" }]), removeChat), /has work in it now/);
+  assert.deepEqual(done, ["remove t1", "stop t1", "delete t1"]);
 });

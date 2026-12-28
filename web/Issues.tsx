@@ -215,6 +215,7 @@ type Props = {
   tasksLoaded?: boolean;
   multi: boolean;
   onOpenTask: (t: Task) => void;
+  removeChat: (id: string, call: () => Promise<void>) => Promise<void>;
   flash: (m: string, o?: { undo?: boolean }) => void;
   onBack: () => void;
   /** Beside a task (web/side.ts, the split version): always the list, the page keys only after a click into it. */
@@ -226,7 +227,7 @@ type Props = {
 /** The groups made with + since the app was opened: Mine shows them while they are still empty. */
 let madeGroups: string[] = [];
 
-export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash, onBack, side = false, onBeside }: Props) {
+export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, removeChat, flash, onBack, side = false, onBeside }: Props) {
   const tr = useT();
   const [data, setData] = useState<IssueList | null>(null);
   // Advanced's layout (this device): the list by default, the board when picked (V, Display).
@@ -443,7 +444,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         tr("Handed “{text}” to an agent", { text: clip(i.text, 40) }),
         () => api.todoTask({ id: i.id }),
         async (t) => {
-          await undoNewChat(t.id, api);
+          await undoNewChat(t.id, api, removeChat);
           reloadTodos();
         },
       )
@@ -454,7 +455,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         .catch((e: Error) => flash(e.message))
         .finally(() => setHanding(null));
     },
-    [handing, flash, load, onOpenTask, tr, waiting, edit, blocking],
+    [handing, flash, load, onOpenTask, removeChat, tr, waiting, edit, blocking],
   );
   /** The agent's task of a to-do while it still runs (not archived). */
   const liveAgent = (i: Issue) => {
