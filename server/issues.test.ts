@@ -734,3 +734,15 @@ test('labels: tagging in another case reuses canonical casing, avoids duplicates
   assert.ok(issues.listIssues('ann').labels.some((l) => l.name === 'CaseBug'));
   issues.removeIssue('ann', second.id);
 });
+
+test('labels: an older file with a tag in another case gets the tag list\'s case once, when it loads', () => {
+  const i = issues.addIssue(ann, { title: 'Old tag case', labels: ['OldTag'] });
+  const file = path.join(data, 'issues.json');
+  const old = JSON.parse(fs.readFileSync(file, 'utf8'));
+  old.issues.find((x: { id: string }) => x.id === i.id).labels = ['oldtag', 'OLDTAG', 'Other'];
+  fs.writeFileSync(file, JSON.stringify(old));
+  issues.resetIssuesCache();
+  assert.deepEqual(issues.findIssue('ann', i.id)!.labels, ['OldTag', 'Other']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).issues.find((x: { id: string }) => x.id === i.id).labels, ['OldTag', 'Other']);
+  issues.removeIssue('ann', i.id);
+});

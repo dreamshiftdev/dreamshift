@@ -115,8 +115,24 @@ function load(): File {
     return load();
   }
   cache = { version: 1, issues: Array.isArray(raw.issues) ? raw.issues : [], groups: Array.isArray(raw.groups) ? raw.groups : [], labels: Array.isArray(raw.labels) ? raw.labels : [], seq: raw.seq ?? {} };
-  if (adoptSingle(cache)) write(cache);
+  const adopted = adoptSingle(cache);
+  if (canonLabels(cache) || adopted) write(cache);
   return cache;
+}
+
+/** A file from before #8607 can hold a to-do's tag in another case than the tag list: each takes the list's name, once
+ *  per to-do, so every app matches tags exactly. Remove after 2027-06-30 (each install has loaded and saved it by then). */
+function canonLabels(f: File): boolean {
+  const names = new Map(f.labels.map((l) => [l.name.toLowerCase(), l.name]));
+  let changed = false;
+  for (const i of f.issues) {
+    if (!Array.isArray(i.labels)) continue;
+    const seen = new Map<string, string>();
+    for (const n of i.labels) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), names.get(n.toLowerCase()) ?? n);
+    const next = [...seen.values()];
+    if (next.join('\n') !== i.labels.join('\n')) (i.labels = next), (changed = true);
+  }
+  return changed;
 }
 
 /** A single-person install that became a shared server: its issues and groups ('me') go to the first admin. */
