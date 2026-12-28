@@ -30,7 +30,7 @@ import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
 import { isInside } from './safefile.ts';
-import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
+import { writeFileAtomic, writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -352,8 +352,10 @@ export async function status(person: string | null): Promise<WaStatus> {
     const png = await QRCode.toBuffer(c.qr, { errorCorrectionLevel: 'L', margin: 4, width: 480, type: 'png' });
     // The link may have ended while it was drawn: then the file must not come back.
     if (c.qrFile === target) {
-      writeFileAtomic(target, png);
-      out.qrFile = target;
+      await writeFileAtomicAsync(target, png);
+      // Or while it was written.
+      if (c.qrFile === target) out.qrFile = target;
+      else fs.rmSync(target, { force: true });
     }
   }
   if (c?.state === 'linking' && c.code) out.code = c.code;

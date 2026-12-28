@@ -58,7 +58,7 @@ class ChatCache(ctx: Context) {
     private fun <T> read(name: String, parse: (String) -> T): T? = runCatching { File(dir, name).takeIf { it.exists() }?.readText()?.let(parse) }.getOrNull()
     private fun write(name: String, text: String): Boolean =
         // The folder moves away while another server is current (ServerFiles): made again when it is not there.
-        runCatching { dir.mkdirs(); val tmp = File(dir, "$name.tmp"); tmp.writeText(text); tmp.renameTo(File(dir, name)) }.getOrDefault(false)
+        runCatching { WholeFile.writeText(File(dir, name), text) }.getOrDefault(false)
 
     companion object {
         /** The saved list's ETag, next to tasks.json. */

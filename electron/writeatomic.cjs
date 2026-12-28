@@ -5,12 +5,13 @@
 //
 // - The data goes into a temp file of its own beside the target (parallel writers never share one; the same folder, so
 //   the rename never crosses a file system), is flushed to disk, then renamed over the target, and the folder is
-//   flushed too where the system allows it (not on Windows). A failure removes the temp file and leaves the target as
-//   it was.
+//   flushed too where the system allows it (not on Windows; there a rename that a scanner blocks for a moment is tried
+//   again). A failure removes the temp file and leaves the target as it was.
 // - A link (a settings file or MEMORY.md kept in a dotfiles repo) stays a link: the new content goes to the file it
 //   points at, also when that file is not there yet.
 // - Rights: `mode` gives the file exactly that mode (0o600 for keys and tokens). Without it a file that is there keeps
-//   its mode, and its owner when root writes it; a new one gets the usual mode (0o666 less the umask).
+//   its mode, and its owner when root writes it (on a file system without modes that part is skipped); a new one gets
+//   the usual mode (0o666 less the umask).
 // - The whole content is in memory. A download or another stream writes its own part file and renames it when done.
 //
 // One copy for the kit, the service and the scripts (kit/lib) and one for the desktop app (electron/writeatomic.cjs,
@@ -53,15 +54,64 @@ async function targetOfAsync(file) {
   return file
 }
 
+/** At most this many bytes of the file's name go into the temp name, so a name near the system's 255 still fits. */
+const NAME_BYTES = 100
+
+function shortName(name) {
+  const chars = [...name]
+  while (Buffer.byteLength(chars.join('')) > NAME_BYTES) chars.pop()
+  return chars.join('')
+}
+
 /** A temp name beside `file` that no other write uses at the same time (another call, another process). */
-const tmpOf = file => path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`)
+function tmpOf(file) {
+  const name = `.${shortName(path.basename(file))}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+  return path.join(path.dirname(file), name)
+}
 
 /** Mode and owner the new file gets: the mode asked for, else the file's own mode and owner, else nothing to change. */
 function rightsOf(st, mode) {
   const root = process.getuid?.() === 0
   return {
     mode: mode ?? (st ? st.mode & 0o7777 : undefined),
+    asked: mode !== undefined,
     owner: root && st && (st.uid !== 0 || st.gid !== 0) ? [st.uid, st.gid] : null,
+  }
+}
+
+/**
+ * A file system without POSIX modes or owners (SMB, exFAT, some FUSE) refuses to set them. A mode or owner that is only
+ * kept does not stop the write there; a mode asked for does.
+ */
+const NO_MODES = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL'])
+const keepOnly = (err, asked) => {
+  if (asked || !NO_MODES.has(err.code)) throw err
+}
+
+/** Windows: a virus scanner or the indexer holding the file for a moment makes the rename fail; it is tried again. */
+const RENAME_TRIES = 3
+const RENAME_WAIT_MS = 50
+const BUSY = new Set(['EPERM', 'EBUSY'])
+
+function renameOver(from, to, { platform = process.platform, rename = fs.renameSync } = {}) {
+  for (let i = 1; ; i++) {
+    try {
+      return rename(from, to)
+    } catch (err) {
+      if (platform !== 'win32' || !BUSY.has(err.code) || i >= RENAME_TRIES) throw err
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_WAIT_MS)
+    }
+  }
+}
+
+async function renameOverAsync(from, to, { platform = process.platform, rename = fs.promises.rename } = {}) {
+  for (let i = 1; ; i++) {
+    try {
+      return await rename(from, to)
+    } catch (err) {
+      if (platform !== 'win32' || !BUSY.has(err.code) || i >= RENAME_TRIES) throw err
+      await new Promise(resolve => setTimeout(resolve, RENAME_WAIT_MS))
+    }
   }
 }
 
@@ -108,14 +158,26 @@ function writeFileAtomic(file, data, { mode, dirMode, mtimeMs } = {}) {
     const fd = fs.openSync(tmp, 'wx', rights.mode === undefined ? 0o666 : 0o600)
     try {
       fs.writeFileSync(fd, data)
-      if (rights.owner) fs.fchownSync(fd, ...rights.owner)
-      if (rights.mode !== undefined) fs.fchmodSync(fd, rights.mode)
+      if (rights.owner) {
+        try {
+          fs.fchownSync(fd, ...rights.owner)
+        } catch (err) {
+          keepOnly(err, false)
+        }
+      }
+      if (rights.mode !== undefined && (fs.fstatSync(fd).mode & 0o7777) !== rights.mode) {
+        try {
+          fs.fchmodSync(fd, rights.mode)
+        } catch (err) {
+          keepOnly(err, rights.asked)
+        }
+      }
       if (mtimeMs) fs.futimesSync(fd, new Date(mtimeMs), new Date(mtimeMs))
       fs.fsyncSync(fd)
     } finally {
       fs.closeSync(fd)
     }
-    fs.renameSync(tmp, file)
+    renameOver(tmp, file)
   } catch (err) {
     fs.rmSync(tmp, { force: true })
     throw err
@@ -134,14 +196,16 @@ async function writeFileAtomicAsync(file, data, { mode, dirMode, mtimeMs } = {})
     const fh = await fs.promises.open(tmp, 'wx', rights.mode === undefined ? 0o666 : 0o600)
     try {
       await fh.writeFile(data)
-      if (rights.owner) await fh.chown(...rights.owner)
-      if (rights.mode !== undefined) await fh.chmod(rights.mode)
+      if (rights.owner) await fh.chown(...rights.owner).catch(err => keepOnly(err, false))
+      if (rights.mode !== undefined && ((await fh.stat()).mode & 0o7777) !== rights.mode) {
+        await fh.chmod(rights.mode).catch(err => keepOnly(err, rights.asked))
+      }
       if (mtimeMs) await fh.utimes(new Date(mtimeMs), new Date(mtimeMs))
       await fh.sync()
     } finally {
       await fh.close()
     }
-    await fs.promises.rename(tmp, file)
+    await renameOverAsync(tmp, file)
   } catch (err) {
     await fs.promises.rm(tmp, { force: true })
     throw err
@@ -149,4 +213,4 @@ async function writeFileAtomicAsync(file, data, { mode, dirMode, mtimeMs } = {})
   await syncDirAsync(path.dirname(file))
 }
 
-module.exports = { writeFileAtomic, writeFileAtomicAsync }
+module.exports = { writeFileAtomic, writeFileAtomicAsync, renameOver, renameOverAsync }

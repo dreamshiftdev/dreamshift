@@ -1,12 +1,13 @@
-// The one whole-file write (lib/writeatomic.cjs): a link is followed, the file's mode stays, a failure leaves the old
-// content and no temp file, and the desktop app carries the same file.
+// The one whole-file write (lib/writeatomic.cjs): a link is followed, the file's mode stays (also where modes cannot be
+// set), a long name fits, a failure leaves the old content and no temp file, a rename Windows blocks for a moment is
+// tried again, and the desktop app carries the same file.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { writeFileAtomic, writeFileAtomicAsync } from '../lib/writeatomic.cjs'
+import { renameOver, renameOverAsync, writeFileAtomic, writeFileAtomicAsync } from '../lib/writeatomic.cjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const tmpDir = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-writeatomic-')))
@@ -57,6 +58,52 @@ test('async: parallel writes never share a temp file, the last one wins, a failu
   fs.mkdirSync(path.join(dir, 'taken', 'inside'), { recursive: true })
   await assert.rejects(writeFileAtomicAsync(path.join(dir, 'taken'), 'x'))
   assert.deepEqual(fs.readdirSync(dir).sort(), ['b.txt', 'taken'])
+})
+
+test('a name near the system limit fits: the temp name takes only the start of it', () => {
+  const dir = tmpDir()
+  const file = path.join(dir, `${'ä'.repeat(120)}.md`) // 243 bytes
+  writeFileAtomic(file, 'long')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'long')
+  assert.deepEqual(fs.readdirSync(dir), [path.basename(file)])
+})
+
+test('a file system without modes: a mode only kept is skipped, a mode asked for still fails the write', posix, t => {
+  const dir = tmpDir()
+  const file = path.join(dir, 'hooks.json')
+  fs.writeFileSync(file, 'old')
+  fs.chmodSync(file, 0o640)
+  t.mock.method(fs, 'fchmodSync', () => {
+    throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+  })
+  writeFileAtomic(file, 'kept')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'kept')
+  assert.throws(() => writeFileAtomic(file, 'asked', { mode: 0o644 }), { code: 'EPERM' })
+  assert.equal(fs.readFileSync(file, 'utf8'), 'kept')
+  assert.deepEqual(fs.readdirSync(dir), ['hooks.json'])
+})
+
+test('Windows: a rename a scanner blocks is tried again (3 tries), elsewhere it fails at once', async () => {
+  const busy = n => {
+    let calls = 0
+    const rename = () => {
+      calls++
+      if (calls <= n) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' })
+    }
+    return { rename, calls: () => calls }
+  }
+  let r = busy(2)
+  renameOver('a', 'b', { platform: 'win32', rename: r.rename })
+  assert.equal(r.calls(), 3)
+  r = busy(5)
+  assert.throws(() => renameOver('a', 'b', { platform: 'win32', rename: r.rename }), { code: 'EBUSY' })
+  assert.equal(r.calls(), 3)
+  r = busy(1)
+  assert.throws(() => renameOver('a', 'b', { platform: 'linux', rename: r.rename }), { code: 'EBUSY' })
+  assert.equal(r.calls(), 1)
+  r = busy(2)
+  await renameOverAsync('a', 'b', { platform: 'win32', rename: async (...a) => r.rename(...a) })
+  assert.equal(r.calls(), 3)
 })
 
 test('the desktop app carries the same file, byte for byte', () => {

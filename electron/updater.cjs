@@ -503,7 +503,7 @@ function updateExe(execPath = process.execPath) {
  * there when the file there differs. Only in a Squirrel install; returns true when it wrote the file; never throws.
  * Remove after 2027-06-30 with legacyShortcuts.
  */
-function refreshInstalledIcon(iconFile, { execPath = process.execPath, exists = fs.existsSync, fsx = fs, reg = regDisplayIcon } = {}) {
+function refreshInstalledIcon(iconFile, { execPath = process.execPath, exists = fs.existsSync, reg = regDisplayIcon } = {}) {
   try {
     if (!windowsIdentity(execPath, exists).installed) return false;
     const target = path.join(path.dirname(updateExe(execPath)), 'app.ico');
@@ -513,10 +513,10 @@ function refreshInstalledIcon(iconFile, { execPath = process.execPath, exists = 
     try {
       reg(target);
     } catch {}
-    const want = fsx.readFileSync(iconFile);
+    const want = fs.readFileSync(iconFile);
     let have = null;
     try {
-      have = fsx.readFileSync(target);
+      have = fs.readFileSync(target);
     } catch {}
     if (have && Buffer.compare(have, want) === 0) return false;
     // Whole or not at all, so a crash mid-write never leaves Installed apps a broken icon.
