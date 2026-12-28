@@ -112,6 +112,7 @@ if [ "$MODE" = local ] || [ "$MODE" = rename ]; then
     rel="$srv/download/desktop-v$ver"
     mkdir -p "$rel"
     cp "$dir/taskdesk_$DEBARCH.deb" "$dir/taskdesk-$RPMARCH.rpm" "$rel/"
+    # COMPAT-UNTIL 2027-04-01: the transitional taskdesk .deb for apt upgrades from the old package name (electron/linux.cjs OLD_NAMES_UNTIL)
     # The transitional taskdesk .deb, while the build makes one (until 2027-03-31).
     [ -f "$dir/taskdesk-transitional_$DEBARCH.deb" ] && cp "$dir/taskdesk-transitional_$DEBARCH.deb" "$rel/"
     node "$HERE/scripts/linux-repo.mjs" sign-rpm --key "$KEY" "$rel/taskdesk-$RPMARCH.rpm"

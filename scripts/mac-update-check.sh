@@ -75,6 +75,7 @@ pick() {
       console.log([t.tag, t.technical, t.kind, p?.tag ?? "", p?.technical ?? "", p?.kind ?? ""].join(" "));
     })'
 }
+# COMPAT-UNTIL 2027-04-01: apps before 0.5.0-beta.1 that read desktop-v<version> and the pointer releases (electron/updater.cjs LEGACY_UNTIL)
 # The old way, for an app from before (the releases list and the pointers, as its updater.cjs read them).
 tagOf() {
   gh release view "$1" -R "$REPO" --json body -q .body | sed -n 's/.*<!-- desktop: \(desktop-v[0-9.]*\) -->.*/\1/p' | head -1

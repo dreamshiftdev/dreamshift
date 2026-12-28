@@ -477,6 +477,7 @@ if (args.includes('--linux')) {
   try {
     built.push(await L.appImage({ app: out, outRoot, icon }));
     built.push(L.deb({ app: out, outRoot, icon, version }));
+    // COMPAT-UNTIL 2027-04-01: the transitional taskdesk .deb for apt upgrades from the old package name (electron/linux.cjs OLD_NAMES_UNTIL)
     // The transitional taskdesk .deb (apt upgrade from the old package name), until linux.OLD_NAMES_UNTIL.
     const t = L.debTransitional({ outRoot, version });
     if (t) built.push(t);

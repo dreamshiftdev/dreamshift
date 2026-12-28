@@ -35,6 +35,7 @@ export const ARTIFACT = 'desktop-build';
 // and the pointer releases desktop-beta / desktop-stable; electron/updater.cjs LEGACY_UNTIL, the same date). Until
 // then desktop-channel.yml keeps one release desktop-v<version> (the bridge) and the pointers' build lines. After it:
 // remove the bridge and pointer steps of desktop-channel.yml and this constant.
+// COMPAT-UNTIL 2027-04-01: apps before 0.5.0-beta.1 that read desktop-v<version> and the pointer releases (electron/updater.cjs LEGACY_UNTIL)
 export const LEGACY_UNTIL = '2027-03-31';
 
 // The files of one build, by platform. The macOS feeds are made per release (feedsFor), not listed here.
