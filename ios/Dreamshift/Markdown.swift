@@ -176,7 +176,8 @@ struct Markdown: View {
     private static let tilde = try! NSRegularExpression(pattern: #"((?<!`)(`+)(?!`)[\s\S]+?(?<!`)\2(?!`)|(?:https?://|www\.)\S+|\\.|~~+)|~"#)
 
     /// Only `~~two tildes~~` cross text out, as on the web (web/strike.ts): Apple's parser also takes single ones, so
-    /// "3~5 days, 10~20 dollars" lost both. A single `~` is escaped here.
+    /// "3~5 days, 10~20 dollars" lost both. A single `~` is escaped here. AttachmentsTests runs the cases of
+    /// web/strike.cases.json.
     static func twoTildes(_ s: String) -> String {
         guard s.contains("~") else { return s }
         let out = NSMutableString(string: s)

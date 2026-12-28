@@ -98,7 +98,7 @@ object Md {
     fun headingScale(level: Int): Float = HeadingScale.ratio(level)
 
     // The last one: only `~~two tildes~~` cross text out, as on the web (web/strike.ts) and the iPhone, so "3~5 days,
-    // 10~20 dollars" stays as written.
+    // 10~20 dollars" stays as written. MarkdownTest runs the cases of web/strike.cases.json.
     private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)]\(((?:https?://|/(?!/))[^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)|(?<!~)~~(?=[^\s~])(.*?[^\s~])~~(?!~)""")
 
     /** Inline marks: **bold**, *italic*, ~~struck~~, `code`, [links](https://…) and [server files](/path); headings bold,

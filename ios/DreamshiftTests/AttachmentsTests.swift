@@ -18,16 +18,20 @@ final class AttachmentsTests: XCTestCase {
         XCTAssertEqual(a.runs.compactMap(\.link).map(\.absoluteString), ["taskdesk-image://2"])
     }
 
-    /// The cases of web/strike.test.ts, and a link and a code span that keep their `~`.
-    func testOnlyTwoTildesStrike() {
-        for s in ["It takes 3~5 days and costs 10~20 dollars.", "PATH=~/bin:~/go/bin", "https://x.com/~u/~v"] {
-            let a = Markdown.inline(s)
-            XCTAssertEqual(String(a.characters), s)
-            XCTAssertFalse(a.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true }, s)
+    struct StrikeCases: Decodable { var cases: [StrikeCase] }
+    struct StrikeCase: Decodable { var md: String; var text: String; var struck: [String] }
+
+    /// The strikethrough rule (Markdown.twoTildes): every case of web/strike.cases.json, the same cases
+    /// web/strike.test.ts and Android's MarkdownTest run.
+    func testStrikeCases() throws {
+        let url = try XCTUnwrap(Bundle(for: AttachmentsTests.self).url(forResource: "strike.cases", withExtension: "json"))
+        let cases = try JSONDecoder().decode(StrikeCases.self, from: Data(contentsOf: url)).cases
+        XCTAssertGreaterThan(cases.count, 0)
+        for c in cases {
+            let a = Markdown.inline(c.md)
+            XCTAssertEqual(String(a.characters), c.text, c.md)
+            XCTAssertEqual(a.runs.filter { $0.inlinePresentationIntent?.contains(.strikethrough) == true }.map { String(a[$0.range].characters) }, c.struck, c.md)
         }
-        XCTAssertEqual(String(Markdown.inline("`3~5` and `10~20`").characters), "3~5 and 10~20")
-        let old = Markdown.inline("~~3~5~~ 4 days")
-        XCTAssertEqual(old.runs.filter { $0.inlinePresentationIntent?.contains(.strikethrough) == true }.map { String(old[$0.range].characters) }, ["3~5"])
     }
 
     /// The cases of web/mdurl.test.ts: a bare address ends at punctuation outside ASCII; no link takes the Chinese comma

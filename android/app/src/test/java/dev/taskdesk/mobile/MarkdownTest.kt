@@ -31,16 +31,21 @@ class MarkdownTest {
         assertEquals(emptyList<Any>(), text.getLinkAnnotations(0, text.length))
     }
 
-    /** Only ~~two tildes~~ cross text out (web/strike.test.ts, the iPhone's AttachmentsTests): a range with one ~ stays. */
+    /** The strikethrough rule: every case of web/strike.cases.json, the same cases web/strike.test.ts and the iPhone's
+     *  AttachmentsTests run. Only ~~two tildes~~ cross text out, a single ~ stays text. */
     @Test
-    fun strikethroughNeedsTwoTildes() {
-        fun struck(s: String) = Md.inline(s, Color.Blue).let { a -> a.spanStyles.filter { it.item.textDecoration == TextDecoration.LineThrough }.map { a.text.substring(it.start, it.end) } }
-        assertEquals("It takes 3~5 days and costs 10~20 dollars.", Md.inline("It takes 3~5 days and costs 10~20 dollars.", Color.Blue).text)
-        assertEquals(emptyList<String>(), struck("It takes 3~5 days and costs 10~20 dollars."))
-        assertEquals("PATH=~/bin:~/go/bin", Md.inline("PATH=~/bin:~/go/bin", Color.Blue).text)
-        assertEquals("3~5 4 days", Md.inline("~~3~5~~ 4 days", Color.Blue).text)
-        assertEquals(listOf("3~5"), struck("~~3~5~~ 4 days"))
-        assertEquals(listOf("wrong"), struck("Was ~~wrong~~ right"))
+    fun strikethroughCases() {
+        val text = javaClass.classLoader!!.getResource("strike.cases.json")!!.readText()
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(text).jsonObject["cases"]!!.jsonArray
+        org.junit.Assert.assertTrue(cases.size > 0)
+        for (c in cases) {
+            val o = c.jsonObject
+            val md = o["md"]!!.jsonPrimitive.content
+            val a = Md.inline(md, Color.Blue)
+            assertEquals(md, o["text"]!!.jsonPrimitive.content, a.text)
+            val struck = a.spanStyles.filter { it.item.textDecoration == TextDecoration.LineThrough }.map { a.text.substring(it.start, it.end) }
+            assertEquals(md, o["struck"]!!.jsonArray.map { it.jsonPrimitive.content }, struck)
+        }
     }
 
     @Test
