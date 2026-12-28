@@ -97,7 +97,7 @@ The nightly retro (server mode, `kit/retro/NIGHTLY.md` step 5) works on the memo
 
 ## Sync between the person's computer and the server
 
-`taskdesk memory sync` (kit, every 10 minutes from the computer's sync job; `kit/docs/server.md` "Memory") keeps the computer's store and the server's the same: the newer file wins, `MEMORY.md` is merged, and a forgotten note goes to the trash on the other side too (its tombstone).
+`taskdesk memory sync` (kit, every 10 minutes from the computer's sync job; `kit/docs/server.md` "Memory") keeps the computer's store and the server's the same: the newer file wins, `MEMORY.md` is merged, and a forgotten note goes to the trash on the other side too (its tombstone, with the time of the forget, not of the sync, so a note restored or saved again since then stays).
 
 ## Where it is in the code
 
