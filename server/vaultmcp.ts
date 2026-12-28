@@ -143,12 +143,20 @@ setTimeout(() => {
   }
 }, 20_000).unref();
 
+/** The tools of a tools/list answer when it is the whole list: not a page asked with a cursor, not one with more pages
+ *  after it, not empty and not an error. Only such a list is kept: a tool missing from it is really not there. */
+function wholeList(asked: Msg, r: Msg & { result?: unknown; error?: unknown }): Tool[] | null {
+  const res = r.result as { tools?: Tool[]; nextCursor?: unknown } | undefined;
+  if (r.error || asked.params?.cursor !== undefined || res?.nextCursor || !Array.isArray(res?.tools) || !res.tools.length) return null;
+  return res.tools;
+}
+
 /** Primes the gateway's kept answers of a connector before its sign-in is sealed (connseal.ts): initialize and the tool
  *  list, while it can still answer them itself. */
 export async function primeTools(personId: string, connector: string): Promise<void> {
   await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } } });
-  const r = await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-list', method: 'tools/list' });
-  const tools = (r.result as { tools?: Tool[] } | undefined)?.tools;
+  const ask: Msg = { jsonrpc: '2.0', id: 'prime-list', method: 'tools/list' };
+  const tools = wholeList(ask, await toGateway(personId, connector, ask));
   if (tools) toolLists.set(`${personId}/${connector}`, tools);
 }
 
@@ -274,48 +282,57 @@ function brief(v: unknown, depth = 0): string {
   return `{${keys.slice(0, 4).map((k) => `${JSON.stringify(k)}:${brief((v as Record<string, unknown>)[k], depth + 1)}`).join(',')}${more(keys.length)}}`;
 }
 const showJson = (v: unknown, max: number) => clipDots(plain(brief(v)), max);
-/** What an item of a key field's list names: the address, e-mail, path or name of an object, else its JSON. */
-function itemText(x: unknown): string {
-  if (typeof x === 'string') return x;
-  if (x && typeof x === 'object') {
+/** What an item of a key field's list names, shown: its own key fields first (`to`, then a file, …), then its address,
+ *  e-mail, path or name, else a short JSON of it (shown as it is, not quoted again). */
+function showItem(x: unknown, max: number, tier: number): string {
+  const one = (t: string) => (tier === 0 ? showAddress(t, max) : showString(t, max));
+  if (typeof x === 'string') return one(x);
+  if (x && typeof x === 'object' && !Array.isArray(x)) {
     const o = x as Record<string, unknown>;
+    const own = Object.keys(o)
+      .slice(0, MAX_FIELDS)
+      .map((k) => ({ k, t: tierOf(k) }))
+      .filter((e) => e.t >= 0 && typeof o[e.k] === 'string')
+      .sort((a, b) => a.t - b.t)[0];
+    if (own) return own.t === 0 ? showAddress(o[own.k] as string, max) : showString(o[own.k] as string, max);
     const ea = o.emailAddress as Record<string, unknown> | undefined;
     const pick = [ea?.address, o.address, o.email, o.path, o.name, o.filename].find((v) => typeof v === 'string');
-    if (typeof pick === 'string') return pick;
+    if (typeof pick === 'string') return one(pick);
   }
-  return showJson(x, 80);
+  return showJson(x, max);
 }
 /** A key field's value, each value at most `max` long: its values, not a count ("+2" for those that do not fit). A
  *  recipient string with commas counts as its addresses. */
 function showKey(v: unknown, max: number, tier: number): string {
   const list = Array.isArray(v) ? v : tier === 0 && typeof v === 'string' && v.includes(',') ? v.split(',').filter((s) => s.trim()).map((s) => s.trim()) : null;
-  const one = (x: string) => (tier === 0 ? showAddress(x, max) : showString(x, max));
-  if (!list) return typeof v === 'string' ? one(v) : showJson(v, max);
-  const shown = list.slice(0, 3).map((x) => one(itemText(x)));
+  if (!list) return typeof v === 'string' ? showItem(v, max, tier) : showJson(v, max);
+  const shown = list.slice(0, 3).map((x) => showItem(x, max, tier));
   return `[${shown.join(', ')}${list.length > 3 ? `, +${list.length - 3}` : ''}]`;
 }
 const showOther = (v: unknown) => (Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? showString(v, 40) : showJson(v, 40));
 
-type Field = { path: string; value: unknown; tier: number; declared: boolean };
+type Field = { path: string; value: unknown; tier: number; declared: boolean; described: boolean };
 /** A call's fields as leaves, in one pass over the call: objects are walked three levels deep
  *  (`body.Message.toRecipients`); a deeper object or a list of objects is one field, a key field when a key name is
  *  anywhere inside it. `declared`: the tool's inputSchema has the path, where it names fields at that level. */
 function leaves(args: Record<string, unknown>, schema: Schema | undefined): Field[] {
   const out: Field[] = [];
-  type Node = { value: unknown; path: string; key: string; depth: number; schema: Schema | undefined; declared: boolean; owner?: Field };
-  const stack: Node[] = Object.entries(args).reverse().map(([k, v]) => ({ value: v, path: k, key: k, depth: 0, schema, declared: true }));
+  type Node = { value: unknown; path: string; key: string; depth: number; schema: Schema | undefined; declared: boolean; described: boolean; owner?: Field };
+  const stack: Node[] = Object.entries(args).reverse().map(([k, v]) => ({ value: v, path: k, key: k, depth: 0, schema, declared: true, described: true }));
   while (stack.length) {
     const n = stack.pop()!;
     const props = n.owner ? undefined : n.schema?.properties;
     const declared = n.owner ? true : n.declared && (!props || Object.hasOwn(props, n.key));
     const below = props && Object.hasOwn(props, n.key) ? props[n.key] : undefined;
+    // Described: the schema names every level of the path (a level it says nothing about only declares).
+    const described = n.described && !!below;
     const obj = n.value && typeof n.value === 'object' ? (n.value as Record<string, unknown>) : null;
     let owner = n.owner;
     if (owner) {
       const t = Array.isArray(n.value) ? -1 : tierOf(n.key);
       if (t >= 0 && (owner.tier < 0 || t < owner.tier)) owner.tier = t;
     } else if (!(obj && !Array.isArray(obj) && n.depth < 2 && Object.keys(obj).length)) {
-      owner = { path: n.path, value: n.value, tier: tierOf(n.key), declared };
+      owner = { path: n.path, value: n.value, tier: tierOf(n.key), declared, described };
       out.push(owner);
     }
     if (!obj) continue;
@@ -324,7 +341,7 @@ function leaves(args: Record<string, unknown>, schema: Schema | undefined): Fiel
       const [k, v] = kids[i];
       // Items of a list carry no name of their own: only names inside them count.
       if (owner && Array.isArray(obj) && !(v && typeof v === 'object')) continue;
-      stack.push({ value: v, path: owner ? '' : `${n.path}.${k}`, key: Array.isArray(obj) ? '' : k, depth: n.depth + 1, schema: below, declared, owner });
+      stack.push({ value: v, path: owner ? '' : `${n.path}.${k}`, key: Array.isArray(obj) ? '' : k, depth: n.depth + 1, schema: below, declared, described, owner });
     }
   }
   return out;
@@ -349,18 +366,19 @@ function fitting(lengths: number[], room: number): number {
 export function callSummary(tool: string, args: unknown, opts: { schema?: Schema; unlisted?: boolean } = {}): string {
   const top = Object.fromEntries(Object.entries((args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Record<string, unknown>).filter(([k]) => !/^user_google_email$|^account$/.test(k)));
   const all = leaves(top, opts.schema?.properties ? opts.schema : undefined);
-  // Key fields of the same last name and value once, with how often; by tier, then names of fewer words first (a plain
-  // `bcc` before any number of `r1_to`, `r2_to` put ahead of it).
+  // Key fields of the same last name and value once, with how often; by tier, then those at paths the schema names
+  // before those under a level it does not describe, then names of fewer words first (a plain `bcc` before any number
+  // of `r1_to`, `r2_to` put ahead of it).
   const groups = new Map<string, Field & { count: number }>();
   for (const f of all) {
     if (f.tier < 0) continue;
-    const id = `${f.tier}\u0000${f.declared}\u0000${f.path.split('.').at(-1)}\u0000${showJson(f.value, 200)}`;
+    const id = `${f.tier}\u0000${f.declared}\u0000${f.described}\u0000${f.path.split('.').at(-1)}\u0000${showJson(f.value, 200)}`;
     const g = groups.get(id);
     if (g) g.count++;
     else groups.set(id, { ...f, count: 1 });
   }
   const words = (f: Field) => snake(f.path.split('.').at(-1) ?? '').split('_').length;
-  const keyed = [...groups.values()].sort((a, b) => a.tier - b.tier || words(a) - words(b));
+  const keyed = [...groups.values()].sort((a, b) => a.tier - b.tier || Number(b.described) - Number(a.described) || words(a) - words(b));
   const keys = keyed.filter((f) => f.declared).slice(0, MAX_FIELDS);
   const undeclaredKeys = keyed.filter((f) => !f.declared);
   const others = all.filter((f) => f.tier < 0 && f.declared);
@@ -417,20 +435,24 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
   try {
     if (msg.method !== 'tools/call') {
       const r = await toGateway(personId, connector, msg);
-      const tools = (r.result as { tools?: Tool[] } | undefined)?.tools;
-      if (msg.method === 'tools/list' && tools) toolLists.set(listKey, tools);
+      const tools = msg.method === 'tools/list' ? wholeList(msg, r) : null;
+      if (tools) toolLists.set(listKey, tools);
       return r;
     }
     const tool = String(msg.params?.name ?? '');
     let list = toolLists.get(listKey);
+    let whole = !!list;
     if (!list) {
-      const r = await toGateway(personId, connector, { jsonrpc: '2.0', id: 'list', method: 'tools/list' });
-      list = (r.result as { tools?: Tool[] } | undefined)?.tools ?? [];
-      toolLists.set(listKey, list);
+      const ask: Msg = { jsonrpc: '2.0', id: 'list', method: 'tools/list' };
+      const r = await toGateway(personId, connector, ask);
+      const got = wholeList(ask, r);
+      if (got) toolLists.set(listKey, got);
+      whole = !!got;
+      list = got ?? (r.result as { tools?: Tool[] } | undefined)?.tools ?? [];
     }
-    // A tool the saved list does not have goes on as one that writes; its line says it is not in the list.
+    // A tool the list does not have goes on as one that writes; when the list is whole, its line says it is not in it.
     const def = list.find((t) => t.name === tool);
-    const summary = callSummary(tool, msg.params?.arguments, { schema: def?.inputSchema, unlisted: !def });
+    const summary = callSummary(tool, msg.params?.arguments, { schema: def?.inputSchema, unlisted: !def && whole });
     const mode = toolMode(account, tool, def?.annotations?.readOnlyHint === true);
     if (mode === 'write' && !account.write) {
       return toolError(msg.id, `${tool} changes data in ${accountLabel(account)}, which may only be read (writing was not allowed when it was added on the phone). Use read-only tools, or ask the person to add the account again on the phone with writing on.`);

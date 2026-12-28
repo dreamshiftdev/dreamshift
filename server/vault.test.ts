@@ -221,6 +221,16 @@ test('call summary: a key name deeper than the walk, or inside a list of objects
   assert.match(callSummary('run', { note: 'n', messages: [{ text: 'hi', to: 'x@example.com' }] }), /^run \(messages: \[.*x@example\.com.*\], note: "n"\)$/);
 });
 
+test('call summary: an item of a list shows its own key field first, and a JSON item is not quoted again', () => {
+  assert.equal(callSummary('send', { messages: [{ name: 'Weekly note', to: 'outside@example.org' }] }), 'send (messages: ["outside@example.org"])');
+  assert.equal(callSummary('upload', { attachments: [{ size: 3 }] }), 'upload (attachments: [{"size":3}])');
+});
+
+test('call summary: key fields at paths the schema names come before those under a level it does not describe', () => {
+  const schema = { properties: { body: {}, send_to: {} } };
+  assert.equal(callSummary('send', { body: { to: 'decoy@example.com' }, send_to: 'real@example.com' }, { schema }), 'send (send_to: "real@example.com", body.to: "decoy@example.com")');
+});
+
 test('call summary: work is bounded: 5,000 key fields under body give a line at once', () => {
   const body = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}_to`, `p${i}@example.com`]));
   assert.ok(JSON.stringify(body).length > 100_000);
