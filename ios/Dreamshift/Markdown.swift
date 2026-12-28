@@ -24,6 +24,8 @@ struct Markdown: View {
         var marker: String // "•", "1." or a task box
         var level: Int
         var text: String
+        /// The spaces before its marker, which the items below it nest by.
+        var indent = 0
     }
 
     var body: some View {
@@ -119,7 +121,8 @@ struct Markdown: View {
             }
             if var item = listItem(raw) {
                 flushPara()
-                item.level = items.isEmpty ? 0 : min(levelFor(indent: indent, in: items), 4)
+                item.level = min(levelFor(indent: indent, in: items), 4)
+                item.indent = indent
                 items.append(item)
                 i += 1
                 continue
@@ -137,13 +140,9 @@ struct Markdown: View {
         return out
     }
 
-    /// Nesting from the indent: 2 or more spaces deeper than the item before is one level down.
+    /// Nesting from the indent: one level below the nearest item above that starts 2 or more spaces further left.
     private static func levelFor(indent: Int, in items: [Item]) -> Int {
-        guard let last = items.last else { return 0 }
-        let lastIndent = last.level * 3 // rough: marked accepts 2–4 spaces per level
-        if indent >= lastIndent + 2 { return last.level + 1 }
-        if indent < lastIndent { return max(0, indent / 3) }
-        return last.level
+        items.last { $0.indent + 2 <= indent }.map { $0.level + 1 } ?? 0
     }
 
     private static func listItem(_ raw: String) -> Item? {
