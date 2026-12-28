@@ -33,6 +33,6 @@ export function loginParams(t: CodexTokens) {
 }
 
 /** The params of `account/login/start` for a login: the key, or a shared sign-in's current tokens. */
-export async function loginStart(login: CodexLogin, signal?: AbortSignal) {
+export async function codexLoginParams(login: CodexLogin, signal?: AbortSignal) {
   return 'apiKey' in login ? { type: 'apiKey', apiKey: login.apiKey } : loginParams(await login.tokens(signal));
 }

@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { endProcess } from './capout.ts';
-import { type CodexLogin, isTokenRefresh, loginStart, tokenRefreshAnswer } from './codexauth.ts';
+import { type CodexLogin, isTokenRefresh, codexLoginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { commandText } from '../web/slash.ts';
 
 export type ContextUsage = { used: number; capacity: number };
@@ -104,7 +104,7 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
         } else if (m.id === 1 && m.result && auth) {
           // A login (the owner's token or the key): Codex takes it first (account/login/start), then the operation goes on.
           send({ method: 'initialized' });
-          loginStart(auth, compact).then((params) => !finished && send({ id: 9, method: 'account/login/start', params }), () => finish());
+          codexLoginParams(auth, compact).then((params) => !finished && send({ id: 9, method: 'account/login/start', params }), () => finish());
         } else if ((m.id === 1 && m.result && !auth) || (m.id === 9 && m.result)) {
           if (m.id === 1) send({ method: 'initialized' });
           if (operation.kind === 'fork') {
@@ -147,7 +147,7 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     });
     compact?.addEventListener('abort', abort, { once: true });
     if (compact?.aborted) return finish();
-    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '1' }, capabilities: auth ? { experimentalApi: true } : null } });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '1' }, capabilities: auth && 'refresh' in auth ? { experimentalApi: true } : null } });
   });
 }
 
