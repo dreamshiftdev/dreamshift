@@ -85,8 +85,9 @@ export const UNDO_TABLE: Record<string, Entry> = {
   bugSend: { what: () => t("Sent a bug report"), why: () => t("The report is already sent.") },
   bugGithub: { what: () => t("Took a bug report to GitHub"), why: () => t("A chat already started on it; stop it with X.") },
   setupAgent: {
-    what: () => t("Started the setup chat"),
-    why: () => t("It opened the setup chat you already had."),
+    // "Opened": a new chat, or the setup chat that was already working (`reused`, nothing to take back then).
+    what: () => t("Opened the setup chat"),
+    why: () => t("It was already working; it stays."),
     inverse: (api, _a, task) => {
       const made = task as { id?: string; reused?: true } | null;
       return made?.id && !made.reused ? () => undoNewChat(made.id!, api) : null;
