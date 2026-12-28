@@ -117,8 +117,7 @@ export function statusCommand(args, o) {
       const sec = section(words[0])
       const title = words.slice(1).join(' ').trim()
       if (!title) throw new Error('taskdesk status add <section> <title> [--note n] [--where w] [--url u] [--pr n] [--repo owner/name]')
-      const entry = item(title, { ...o, section: sec })
-      changeStatus(o.by, s => (s[sec] ??= []).push(entry))
+      changeStatus(o.by, s => (s[sec] ??= []).push(item(title, { ...o, section: sec })))
       return console.log(`+ ${LABEL[sec]}: ${title}`)
     }
     case 'done':
