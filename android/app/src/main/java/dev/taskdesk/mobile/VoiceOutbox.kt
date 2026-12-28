@@ -73,7 +73,13 @@ object VoiceOutbox {
         val triedAt: Long = 0,
         /** When it last became "Not sent" (this phone's clock): on that connection it does not go again by itself. */
         val failedAt: Long = 0,
-    )
+        /** A message of mine pressed after it went through (OutboxRules.overtaken, #7396): it waits for Retry. */
+        val overtaken: Boolean = false,
+    ) {
+        /** As the order rule reads it: on its way, sent, or "Not sent". */
+        val mine: OutboxRules.Mine get() = OutboxRules.Mine(
+            at, if (sent) OutboxRules.State.SENT else if (failed == null) OutboxRules.State.SENDING else OutboxRules.State.FAILED, overtaken)
+    }
 
     val items = MutableStateFlow<List<Item>>(emptyList())
     /** Reads the list again after a message went out (the Store sets it). */
@@ -126,7 +132,8 @@ object VoiceOutbox {
     fun retry(ctx: Context, id: String, auto: Boolean = false, done: (String?) -> Unit = {}) {
         val it = items.value.firstOrNull { it.id == id } ?: return
         if (it.failed == null) return
-        change(id) { i -> i.copy(failed = null, network = false, triedAt = if (auto) System.currentTimeMillis() else i.triedAt) }
+        // Retry by the person sends it even when a later message went through (#7396).
+        change(id) { i -> i.copy(failed = null, network = false, triedAt = if (auto) System.currentTimeMillis() else i.triedAt, overtaken = if (auto) i.overtaken else false) }
         scope.launch { run(ctx, id, done) }
     }
 
@@ -171,6 +178,9 @@ object VoiceOutbox {
             // Dreamshift has the recording and the message: the local copy of the audio is no longer needed.
             dir?.let { d -> File(d, it.file).delete() }
             change(id) { i -> i.copy(sent = true) }
+            // A later message of mine went through: older "Not sent" ones of this task wait for Retry (#7396).
+            wentThrough(it.taskId, it.at)
+            TextOutbox.wentThrough(it.taskId, it.at)
             done(null)
             onSent()
             // The chat normally shows it within seconds (settle); this is only for a screen that was closed.
@@ -217,6 +227,12 @@ object VoiceOutbox {
     }
 
     private fun change(id: String, f: (Item) -> Item) = update { l -> l.map { if (it.id == id) f(it) else it } }
+
+    /** A message of mine in `taskId` pressed at `pressed` went through: the "Not sent" voice messages pressed before it
+     *  wait for Retry now (OutboxRules.overtaken). */
+    fun wentThrough(taskId: String, pressed: Long) = update { l ->
+        l.map { if (it.taskId == taskId && it.newTask == null && !it.overtaken && OutboxRules.overtakenBy(it.mine, pressed)) it.copy(overtaken = true) else it }
+    }
 
     private fun update(f: (List<Item>) -> List<Item>) {
         val next = f(items.value)

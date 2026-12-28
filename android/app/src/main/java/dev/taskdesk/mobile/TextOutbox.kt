@@ -48,9 +48,13 @@ object TextOutbox {
         val failedAt: Long = 0,
         /** The saved server it was written for (SavedServers): it only ever goes there. */
         val server: String? = null,
+        /** A message of mine pressed after it went through (OutboxRules.overtaken, #7396): it no longer goes out by
+         *  itself and waits for Retry, also after an app restart. Retry clears it. */
+        val overtaken: Boolean = false,
     ) {
         val failed: Boolean get() = state == OutboxRules.State.FAILED.id
         val msg: OutboxRules.Msg get() = OutboxRules.Msg(text, person, after)
+        val mine: OutboxRules.Mine get() = OutboxRules.Mine(at, OutboxRules.State.of(state), overtaken)
     }
 
     val items = MutableStateFlow<List<Item>>(emptyList())
@@ -112,6 +116,13 @@ object TextOutbox {
 
     /** A try is on its way now: the phone does not switch servers until it is through. */
     fun onItsWay(): Boolean = items.value.any { !it.failed }
+
+    /** A message of mine in `taskId` pressed at `pressed` went through: the "Not sent" ones pressed before it wait for
+     *  Retry now (OutboxRules.overtaken). Pure part `overtook`, tested through the shared cases. */
+    fun wentThrough(taskId: String, pressed: Long) = update { overtook(it, taskId, pressed) }
+
+    fun overtook(list: List<Item>, taskId: String, pressed: Long): List<Item> =
+        list.map { if (it.taskId == taskId && !it.overtaken && OutboxRules.overtakenBy(it.mine, pressed)) it.copy(overtaken = true) else it }
 
     fun add(item: Item) = update { it + item }
     fun change(id: String, f: (Item) -> Item) = update { l -> l.map { if (it.id == id) f(it) else it } }

@@ -848,6 +848,15 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** A polled end page of the open chat (`key`: "<id>|<folded>"): what the chat shows of the server's events. With
      *  older pages loaded the page joins onto them (ChatPaging.join); when it cannot (a gap, a carried card finished)
      *  the older pages go and the chat starts again from the page alone. */
+    /** Where the open chat's loaded run starts (the time of its first event), null when the whole chat is loaded: a
+     *  kept message older than it may have a copy further up (OutboxRules.reachesBack). An unknown start reaches
+     *  nothing. */
+    private fun openChatFrom(): Double? {
+        if (chatOlder.value == 0) return null
+        val from = chatEarlierFrom ?: return Double.MAX_VALUE
+        return chatServer.firstOrNull { it.id == from }?.at ?: Double.MAX_VALUE
+    }
+
     private fun takePage(key: String, page: List<ChatEvent>, older: Int, from: String?): List<ChatEvent> {
         // Another chat or fold mode: its pages start again (an older page still on its way is for the one before).
         if (chatPagingKey != key) {
@@ -1264,6 +1273,10 @@ class Store(app: Application) : AndroidViewModel(app) {
                 }
                 refreshNow()
                 kept?.let { TextOutbox.remove(it.id) }
+                // A later message of mine went through: older "Not sent" ones of this task wait for Retry (#7396).
+                val pressed = kept?.at ?: System.currentTimeMillis()
+                TextOutbox.wentThrough(id, pressed)
+                VoiceOutbox.wentThrough(id, pressed)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 if (e !is ApiException) ErrorLog.add("Reply failed", e)
@@ -1302,12 +1315,15 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  reply box with the server's words, as for a new reply. */
     private fun sendKept(p: Pairing, item: TextOutbox.Item, auto: Boolean) {
         val now = System.currentTimeMillis()
-        TextOutbox.change(item.id) { it.copy(state = OutboxRules.State.SENDING.id, error = null, triedAt = if (auto) now else it.triedAt) }
+        // Retry by the person sends it even when a later message went through (#7396).
+        TextOutbox.change(item.id) { it.copy(state = OutboxRules.State.SENDING.id, error = null, triedAt = if (auto) now else it.triedAt, overtaken = if (auto) it.overtaken else false) }
         viewModelScope.launch {
             try {
                 inOrder(item.taskId) { Api(p).reply(item.taskId, item.text, mode = item.mode, askId = item.askId, note = item.note, key = item.key) }
                 refreshNow()
                 TextOutbox.remove(item.id)
+                TextOutbox.wentThrough(item.taskId, item.at)
+                VoiceOutbox.wentThrough(item.taskId, item.at)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 if (e !is ApiException) ErrorLog.add("Kept reply failed", e)
@@ -1366,8 +1382,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         texts().map { it.taskId }.distinct().forEach { t ->
             (if (t == openTask.value && chatLoaded.value) events.value else keptChats[t])?.let { TextOutbox.settle(t, it) }
         }
-        for (item in texts()) if (OutboxRules.resendNow(item.at, OutboxRules.State.of(item.state), conn(item.taskId, item.triedAt, item.failedAt))) sendKept(p, item, auto = true)
-        for (item in voices()) if (OutboxRules.resendNow(item.at, OutboxRules.State.FAILED, conn(item.taskId, item.triedAt, item.failedAt))) VoiceOutbox.retry(ctx, item.id, auto = true)
+        // Never one that a later message of mine went past or is on its way ahead of (OutboxRules.newerWent, #7396),
+        // and a text only when the chat it was settled against reaches back to it (OutboxRules.reachesBack): the open
+        // chat may hold only its end, a chat read here is read whole.
+        val mayGo = HashSet<String>()
+        (texts().map { it.taskId } + voices().map { it.taskId }).distinct().forEach { t ->
+            val mine = TextOutbox.forTask(t).filter { it.server == server }.map { it.id to it.mine } +
+                VoiceOutbox.forTask(t).filter { it.server == server }.map { it.id to it.mine }
+            val all = mine.map { it.second }
+            mine.forEach { (id, m) -> if (m.state == OutboxRules.State.FAILED && !OutboxRules.newerWent(m, all)) mayGo += id }
+        }
+        fun reaches(item: TextOutbox.Item) = OutboxRules.reachesBack(item.after, if (item.taskId == openTask.value && chatLoaded.value) openChatFrom() else null)
+        for (item in texts()) if (item.id in mayGo && reaches(item) && OutboxRules.resendNow(item.at, OutboxRules.State.of(item.state), conn(item.taskId, item.triedAt, item.failedAt))) sendKept(p, item, auto = true)
+        for (item in voices()) if (item.id in mayGo && OutboxRules.resendNow(item.at, OutboxRules.State.FAILED, conn(item.taskId, item.triedAt, item.failedAt))) VoiceOutbox.retry(ctx, item.id, auto = true)
     }
 
     /** One task's sends, one after the other (a fair Mutex: in the order they were sent), voice messages too (VoiceOutbox). */
