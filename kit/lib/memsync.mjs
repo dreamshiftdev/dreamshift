@@ -3,7 +3,7 @@
 //   - Per file, the newer one wins (mtime; a tie goes to the server). The one it replaces is copied to
 //     ~/.claude/backups/memory-sync/<time>/ on that side first.
 //   - MEMORY.md (the index) is merged instead: the server's lines in the server's order, a line for the same file
-//     from the newer side, then the lines only the Mac has, appended.
+//     from the newer side, then the lines only the Mac has, appended; no line for a forgotten note (forgottenNames).
 //   - A deletion is never copied: a file that was on both sides at the last sync and is now gone on one side is
 //     logged once and left alone on the other (delete it there by hand, or copy it back). A file changed on the other
 //     side after the last sync is copied back, so no edit is lost.
