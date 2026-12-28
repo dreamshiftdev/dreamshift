@@ -22,7 +22,7 @@ export const NO_GUARANTEE = "No guarantee: Server Security lowers the risk, it d
 export function scanLine(s: NonNullable<ServerSecurityState["guard"]>["scan"], tr: (k: string, v?: Record<string, string | number>) => string): string {
   if (!s) return tr("No scan yet: the first runs within the hour");
   const parts = [tr("checked {t} ago", { t: ago(s.at) })];
-  parts.push(s.counts.act ? plural("{n} needs action", "{n} need action", s.counts.act) : tr("nothing needs action"));
+  parts.push(s.counts.act ? plural("{n} needs action", "{n} need action", s.counts.act, undefined, tr) : tr("nothing needs action"));
   if (s.counts.watch) parts.push(tr("{n} to watch", { n: s.counts.watch }));
   return parts.join(" · ");
 }

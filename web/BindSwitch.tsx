@@ -24,7 +24,7 @@ export const BIND_SWITCH_CLOSED = "taskdesk:bind-switch-closed";
 export const openBindSwitch = (c: { mac: string | null; host: string; label?: string }) => window.dispatchEvent(new CustomEvent(BIND_SWITCH, { detail: { mac: c.mac, host: c.host, label: c.label } }));
 
 function stepTitle(tr: Tr, s: Step): string {
-  if (s.id === "give") return plural("Copy the vault only this Mac holds to your phone", "Copy the {n} vaults only this Mac holds to your phone", s.n ?? 0);
+  if (s.id === "give") return plural("Copy the vault only this Mac holds to your phone", "Copy the {n} vaults only this Mac holds to your phone", s.n ?? 0, undefined, tr);
   if (s.id === "bind") return tr("Touch ID on this Mac");
   return tr("Confirm on your phone");
 }
