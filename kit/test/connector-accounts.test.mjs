@@ -95,3 +95,10 @@ test('rename by account: the name and the account follow, the keys stay as they 
   assert.equal(serviceOf('docs-a', { source: 'url', account: 'a' }), 'docs')
   assert.equal(serviceOf('weather-2', { source: 'registry' }), 'weather-2')
 })
+
+test('a new account never takes the key a renamed account still reads (#6852)', async () => {
+  const beta = { source: 'recipe', recipe: 'linear', type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer ${LINEAR_API_KEY_ACME}' }, account: 'beta' }
+  saveConnectors({ 'linear-beta': beta })
+  for (const plan of [true, false]) await assert.rejects(addConnector('linear', { account: 'acme', plan, noPrompt: true, quiet: true }), /^Error: LINEAR_API_KEY_ACME is the key of linear-beta: add this account under another name\.$/)
+  assert.deepEqual(loadConnectors(), { 'linear-beta': beta })
+})

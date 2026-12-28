@@ -231,27 +231,35 @@ export async function addConnector(input, { name: wanted, account, email, client
     name = named(m.id)
     sameService = o => madeFrom(m, o)
     title = m.title ?? m.id
-    // A name nobody typed never takes the place of another service's connector: a registry server named like a
-    // built-in (search lists it by its registry name, io.github.alice/slack-mcp → slack) gets the next free name.
-    if (!wanted && !label) {
-      const saved = loadConnectors()
-      const same = o => (!!c.recipe && o.recipe === c.recipe) || (!!c.manifest && o.source === 'team' && o.manifest === c.manifest) || (!!m.registryName && o.registryName === m.registryName) || (!!m.server.url && !!o.url && bareUrl(o.url) === bareUrl(c.url))
-      for (let n = 2; saved[name] && !same(saved[name]); n++) name = `${m.id}-${n}`
-    }
+  } else if (Object.keys(vars).length) throw new Error('--var: only for a connector from the catalog (a server.json)')
+  const saved = loadConnectors()
+  // A name nobody typed never takes the place of another service's connector: a registry server named like a built-in
+  // (search lists it by its registry name, io.github.alice/slack-mcp → slack) or a second address on one host (two
+  // projects at mcp.supabase.com) gets the next free name.
+  if (!wanted && !label) for (let n = 2, base = name; saved[name] && !sameService(saved[name]); n++) name = `${base}-${n}`
+  if (m) {
     // A registry entry's keys carry the connector's own name (a second "Weather" saved as weather-2 reads
     // MCP_WEATHER_2_TOKEN, not MCP_WEATHER_TOKEN): two servers whose titles give the same id never share a key name,
     // and the second asks for its own. A label replaces the connector of that name, so its keys stay as connectorFrom
     // names them.
     if (!label && name !== m.id) ({ c, help } = renameKeys(c, help, `${FOREIGN_KEY_PREFIX}${up(m.id)}_`, `${FOREIGN_KEY_PREFIX}${up(name)}_`))
-    provider?.planAdd?.(c, { name })
-  } else if (Object.keys(vars).length) throw new Error('--var: only for a connector from the catalog (a server.json)')
+    providerOf(m)?.planAdd?.(c, { name })
+  }
   // One service, several accounts, the same rule for every connector: a service connected already under other names
   // takes another account only with a name of its own (--account), never by taking the plain name the first one left.
   // The connector of exactly this name is the same account added again (its sign-in or key replaced), as before.
   // --plan says it instead (`accounts`: every connector of the service), so Dreamshift asks for the name in its form.
-  const saved = loadConnectors()
   const accounts = Object.keys(saved).filter(n => sameService(saved[n]))
-  if (!plan && !wanted && !label && accounts.length && !saved[name]) throw new Error(`${title} is connected already as ${accounts.join(', ')}. Add another account with --account <short name>, like --account work.`)
+  const needsAccount = !wanted && !label && accounts.length > 0 && !saved[name]
+  if (needsAccount && !plan) throw new Error(`${title} is connected already as ${accounts.join(', ')}. Add another account with --account <short name>, like --account work.`)
+  // A key is one account's: an add never writes a key another account of the service still reads (an account renamed
+  // away from this name keeps LINEAR_API_KEY_ACME), only one the entry shares between its accounts by design (`shared`).
+  // Other services may read one key on purpose (two team servers with the company's token).
+  const shared = new Set((m?.auth.keys ?? []).filter(k => k.shared).map(k => k.name))
+  for (const k of needsAccount ? [] : secretsOf(c).filter(k => !shared.has(k))) {
+    const other = accounts.find(n => n !== name && secretsOf(saved[n]).includes(k))
+    if (other) throw new Error(`${k} is the key of ${other}: add this account under another name.`)
+  }
   // A remote server whose sign-in the entry only guesses (the registry, a team entry, a pasted address): read it from
   // its metadata. Our setups say theirs.
   const guessed = !m || (m.source !== 'dreamshift' && m.auth.kind === 'oauth')
