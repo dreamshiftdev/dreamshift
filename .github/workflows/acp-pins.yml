@@ -49,6 +49,7 @@ jobs:
       - name: Open or update the pull request
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          CHECK_NOTE: 'Check before the merge: each moved agent still honors its update and telemetry switches (server/acpagents.test.ts `UPDATE_SWITCHES`, server/telemetry.test.ts `ACP`, read in its docs for the new version), and its install runs (`sudo scripts/install-acp-agent.sh <id>` on a test server).'
         run: |
           if git diff --quiet -- deploy/acp-agents.json; then echo "No pin moved."; exit 0; fi
           git config user.name 'github-actions[bot]'
@@ -59,9 +60,7 @@ jobs:
           {
             cat "$RUNNER_TEMP/pins.md"
             echo
-            cat <<'NOTE'
-          Check before the merge: each moved agent still honors its update and telemetry switches (server/acpagents.test.ts `UPDATE_SWITCHES`, server/telemetry.test.ts `ACP`, read in its docs for the new version), and its install runs (`sudo scripts/install-acp-agent.sh <id>` on a test server).
-          NOTE
+            echo "$CHECK_NOTE"
           } > "$RUNNER_TEMP/body.md"
           if gh pr view bot/acp-pins --json state -q .state 2>/dev/null | grep -q OPEN; then
             gh pr edit bot/acp-pins --body-file "$RUNNER_TEMP/body.md"
