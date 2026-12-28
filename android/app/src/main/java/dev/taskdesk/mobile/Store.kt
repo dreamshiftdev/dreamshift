@@ -1814,7 +1814,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (issues.value != null) readIssues(api)
                 setTab(Tab.TASKS)
                 open(t.id)
-                newChatMade(tr("Handed “{text}” to an agent", "text" to NewChatUndo.clip(text, 40)), t.id) {
+                newChatMade(tr("Handed “{text}” to an agent", "text" to UndoText.clip(text, 40)), t.id) {
                     viewModelScope.launch { runCatching { todos.value = api.todos() }; if (issues.value != null) readIssues(api) }
                 }
             } catch (ex: Exception) {
@@ -2553,7 +2553,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Undo of a fork (the web's Z): the fork goes and the chat it came from opens again.
             if (eventId != null) {
                 val from = tasks.value.firstOrNull { it.id == id }?.title
-                newChatMade(tr("Forked {title}", "title" to NewChatUndo.quote(from)), chat.newTaskId) { if (openTask.value == null) open(id) }
+                newChatMade(tr("Forked {title}", "title" to UndoText.quote(from)), chat.newTaskId) { if (openTask.value == null) open(id) }
             } else {
                 // Undo of a side chat (the web's Z): it is archived and the chat it came from opens again.
                 val side = chat.newTaskId
@@ -2617,17 +2617,35 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
 
     /** Priority on for `minutes` (null: until turned off), or off (POST /api/tasks/<id>/priority). */
-    fun setPriority(id: String, on: Boolean, minutes: Int? = null, undo: Boolean = true) {
-        val body: Map<String, Any?> = if (!on) mapOf("on" to false) else buildMap { put("on", true); if (minutes != null && minutes > 0) put("minutes", minutes) }
+    fun setPriority(id: String, on: Boolean, minutes: Int? = null) {
         // Undo (the web's Z) puts back the priority before, with the time it had left (Priority.back).
         val was = tasks.value.firstOrNull { it.id == id }?.priority
-        action(id, "priority", body) {
-            toast.value = Toast(Priority.toast(on, minutes), undo = if (!undo) null else ({
+        // Off while it is off already changes nothing: no call, no Undo (the web's setPriority).
+        if (!on && !Priority.isOn(was, System.currentTimeMillis().toDouble())) { toast.value = Toast(Priority.toast(false, null)); return }
+        action(id, "priority", priorityBody(on, minutes)) {
+            toast.value = undoToast(Priority.toast(on, minutes)) { api ->
                 val b = Priority.back(was, System.currentTimeMillis().toDouble())
-                setPriority(id, b.on, b.minutes, undo = false)
-            }))
+                api.action(id, "priority", priorityBody(b.on, b.minutes))
+            }
         }
     }
+    private fun priorityBody(on: Boolean, minutes: Int?): Map<String, Any?> =
+        if (!on) mapOf("on" to false) else buildMap { put("on", true); if (minutes != null && minutes > 0) put("minutes", minutes) }
+
+    /** The toast of a change with Undo: Undo runs `back`; a failed one says "Can't undo: …" (like SettingsUndo's toast
+     *  and the web's Z), never the plain error. */
+    private fun undoToast(what: String, back: suspend (Api) -> Unit) = Toast(what, undo = {
+        viewModelScope.launch {
+            val p = pairing.value ?: return@launch
+            runCatching { back(Api(p)) }
+                .onSuccess { refreshNow() }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException && !kotlinx.coroutines.currentCoroutineContext().isActive) throw it
+                    refresh()
+                    toast.value = Toast(tr("Can't undo: {what}. {why}", "what" to what, "why" to (it.message ?: tr("Did not work"))))
+                }
+        }
+    })
 
     /** The banner's Later: hidden for this card; the task stays in Needs you. */
     fun laterHeadsUp() {
@@ -2845,7 +2863,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 val made = api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito, traits = traits, projectId = project, repeatCron = if (incognito) null else repeatCron, tz = if (incognito || repeatCron.isNullOrBlank()) null else tz)
                 starting.remove(id)
                 // Undo (the web's Z): the chat goes, its text and files come back into New chat.
-                newChatMade(tr("Started the new chat {title}", "title" to NewChatUndo.quote(made.title.ifBlank { text })), id) {
+                newChatMade(tr("Started the new chat {title}", "title" to UndoText.quote(made.title.ifBlank { text })), id) {
                     if (text.isEmpty() && files.isEmpty()) return@newChatMade
                     waitingDrafts.value = listOf(Shared(prompt, files, null, project)) + waitingDrafts.value
                     newChatAgain.trySend(Unit)
@@ -2930,15 +2948,21 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /** Pin or unpin a task for me (POST /api/tasks/<id>/pin {on}); the list moves it at once. */
-    fun setPin(t: TaskItem, on: Boolean, undo: Boolean = true) {
-        val who = viewer.person ?: ""
-        val pins = Pins.after(t, who, on, System.currentTimeMillis().toDouble())
-        tasks.value = tasks.value.map { if (it.id == t.id) it.copy(pins = pins, pinned = null) else it }
+    fun setPin(t: TaskItem, on: Boolean) {
+        pinHere(t, on)
         // Undo (the web's Z) pins or unpins it again.
         act(t.id, "pin", mapOf("on" to on)) { ok ->
             if (!ok) return@act refresh()
-            toast.value = Toast(if (on) tr("Pinned") else tr("Unpinned"), undo = if (!undo) null else ({ tasks.value.firstOrNull { it.id == t.id }?.let { setPin(it, !on, undo = false) } }))
+            toast.value = undoToast(if (on) tr("Pinned") else tr("Unpinned")) { api ->
+                tasks.value.firstOrNull { it.id == t.id }?.let { pinHere(it, !on) }
+                api.action(t.id, "pin", mapOf("on" to !on))
+            }
         }
+    }
+    /** The pin shows at once; the next list load confirms it. */
+    private fun pinHere(t: TaskItem, on: Boolean) {
+        val pins = Pins.after(t, viewer.person ?: "", on, System.currentTimeMillis().toDouble())
+        tasks.value = tasks.value.map { if (it.id == t.id) it.copy(pins = pins, pinned = null) else it }
     }
 
     /** Read marks on top of the server's list until it shows them, or for 15 s (ReadMark, markSeen). */

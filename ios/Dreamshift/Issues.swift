@@ -486,7 +486,7 @@ extension Store {
         do {
             let t = try await api.todoTask(["id": i.id], note: note)
             await refresh()
-            newChatMade(tr("Handed “{text}” to an agent", ["text": NewChatUndo.clip(i.text, 40)]), t.id) { [weak self] in Task { await self?.loadIssues() } }
+            newChatMade(tr("Handed “{text}” to an agent", ["text": UndoText.clip(i.text, 40)]), t.id) { [weak self] in Task { await self?.loadIssues() } }
             return t.id
         } catch {
             notice = error.localizedDescription

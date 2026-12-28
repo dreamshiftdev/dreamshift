@@ -207,9 +207,16 @@ class MainActivity : ComponentActivity() {
                 // A settings change with Undo (SettingsUndo.kt), in the same toast as a decision's.
                 val undoScope = androidx.compose.runtime.rememberCoroutineScope()
                 androidx.compose.runtime.DisposableEffect(Unit) {
-                    val post: (String, suspend () -> Unit) -> Unit = { text, back -> store.toast.value = Store.Toast(text, undo = { undoScope.launch { runCatching { back() }.onFailure { store.toast.value = Store.Toast(tr("Can't undo: {what}. {why}", "what" to text, "why" to (it.message ?: tr("Did not work")))) } } }) }
+                    var topicToast: Pair<String, Store.Toast>? = null
+                    val post: (String, String?, suspend () -> Unit) -> Unit = { text, topic, back ->
+                        val t = Store.Toast(text, undo = { undoScope.launch { runCatching { back() }.onFailure { store.toast.value = Store.Toast(tr("Can't undo: {what}. {why}", "what" to text, "why" to (it.message ?: tr("Did not work")))) } } })
+                        store.toast.value = t
+                        topicToast = topic?.let { it to t }
+                    }
+                    val take: (String) -> Unit = { topic -> topicToast?.let { (k, t) -> if (k == topic && store.toast.value === t) store.toast.value = null } }
                     SettingsUndo.post = post
-                    onDispose { if (SettingsUndo.post === post) SettingsUndo.post = null }
+                    SettingsUndo.take = take
+                    onDispose { if (SettingsUndo.post === post) SettingsUndo.post = null; if (SettingsUndo.take === take) SettingsUndo.take = null }
                 }
                 // A chat a screen made (a hired Bot, a connector's agent chat) with Undo (NewChatUndo.kt).
                 androidx.compose.runtime.DisposableEffect(Unit) {

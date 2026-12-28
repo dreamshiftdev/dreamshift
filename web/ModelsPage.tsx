@@ -610,6 +610,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setCapFor(null);
     // Like saveProviderCap: Z puts the cap before back.
     const before = { fiveHour: a.cap?.fiveHour ?? null, sevenDay: a.cap?.sevenDay ?? null };
+    // The cap it has already: nothing to save, no step.
+    if (before.fiveHour === cap.fiveHour && before.sevenDay === cap.sevenDay) return;
     undoable(tr('Changed the usage cap of {name}', { name: a.name }), () => api.accountCap(a.id, cap), () => api.accountCap(a.id, before).then(() => load()))
       .then((r) => {
         load();
@@ -623,8 +625,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setCapFor(null);
     const name = accountLabel(a);
     const before = { fiveHour: a.cap?.fiveHour ?? null, sevenDay: a.cap?.sevenDay ?? null };
-    record(tr('Changed the usage cap of {name}', { name }), () => api.providerCap(a.id, before).then(() => providersChanged()));
-    api.providerCap(a.id, cap).then((r) => {
+    if (before.fiveHour === cap.fiveHour && before.sevenDay === cap.sevenDay) return;
+    undoable(tr('Changed the usage cap of {name}', { name }), () => api.providerCap(a.id, cap), () => api.providerCap(a.id, before).then(() => providersChanged())).then((r) => {
       providersChanged();
       onSaved(r.cap ? tr('{name}: chats stop using it at {cap}', { name, cap: capText(r.cap) }) : tr('{name}: no usage cap', { name }));
     }, fail);

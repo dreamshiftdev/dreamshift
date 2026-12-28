@@ -532,7 +532,7 @@ struct PwVaultView: View {
                         if await s.renameVault(store.api, vault: v, name: n), !n.isEmpty, n != v.name {
                             var renamed = v
                             renamed.name = n
-                            store.undoable(tr("Renamed {old} to {title}", ["old": NewChatUndo.quote(v.name), "title": NewChatUndo.quote(n)])) {
+                            store.undoable(tr("Renamed {old} to {title}", ["old": UndoText.quote(v.name), "title": UndoText.quote(n)])) {
                                 guard await s.renameVault(store.api, vault: renamed, name: v.name) else { throw Store.UndoFailed(s.error ?? "") }
                             }
                         }

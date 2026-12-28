@@ -162,7 +162,7 @@ struct MemoryView: View {
                         HStack {
                             Text(tr("Forgot “{name}”.", ["name": gone]))
                             Spacer()
-                            Button(tr("Undo")) { Task { await restore(gone, undo: false) } }
+                            Button(tr("Undo")) { store.dropUndo("memory:forget:" + gone); Task { await restore(gone, undo: false) } }
                         }
                     }
                     if shown.isEmpty {
@@ -175,7 +175,7 @@ struct MemoryView: View {
                                 Task { await load() }
                                 // Undo (the web's Z): the note comes back from the trash.
                                 if let api = store.api {
-                                    store.undoable(tr("Forgot a memory note")) {
+                                    store.undoable(tr("Forgot a memory note"), topic: "memory:forget:" + name) {
                                         try await api.restoreMemoryNote(name)
                                         if gone == name { gone = nil }
                                         await load()

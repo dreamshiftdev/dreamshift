@@ -837,6 +837,8 @@ struct AIModelsView: View {
     private func saveProviderCap(_ p: ProviderUsage, _ five: Int?, _ week: Int?) {
         guard let api = store.api else { return }
         capFor = nil
+        // The cap it has already: nothing to save, no Undo (the web's saveProviderCap).
+        if five == p.cap?.fiveHour && week == p.cap?.sevenDay { return }
         let name = p.email.flatMap { $0.isEmpty ? nil : $0 } ?? p.name
         Task {
             do {
@@ -1065,6 +1067,7 @@ struct AIModelsView: View {
     private func saveCap(_ a: AccountUsage, _ five: Int?, _ week: Int?) {
         guard let api = store.api else { return }
         capFor = nil
+        if five == a.cap?.fiveHour && week == a.cap?.sevenDay { return }
         Task {
             do {
                 let cap = try await api.accountCap(a.id, fiveHour: five, sevenDay: week)

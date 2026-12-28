@@ -4383,7 +4383,7 @@ private extension TaskChat {
                 // came from opens again only while the new one is still on screen (the person may be in another by now).
                 let from = taskId, open = openTask, made = result.newTaskId, st = store
                 if eventId != nil {
-                    store.newChatMade(tr("Forked {title}", ["title": NewChatUndo.quote(store.task(from)?.title)]), made) { if st.shownChat == made { open(from) } }
+                    store.newChatMade(tr("Forked {title}", ["title": UndoText.quote(store.task(from)?.title)]), made) { if st.shownChat == made { open(from) } }
                 } else {
                     store.show(tr("Opened a side chat"), undo: { Task { if await st.run(made, "archive"), current == st.pairing, st.shownChat == made { open(from) } } }, reopen: nil)
                 }

@@ -536,7 +536,7 @@ struct NewTaskView: View {
                 // Undo (the web's Z): the chat goes, its text and files come back into New chat (a fresh id: this one
                 // is deleted). `full` carries the uploaded files; New chat takes them back out (AttachmentDraft.restore).
                 let st = store
-                st.newChatMade(tr("Started the new chat {title}", ["title": NewChatUndo.quote(created.title.isEmpty ? text : created.title)]), id) {
+                st.newChatMade(tr("Started the new chat {title}", ["title": UndoText.quote(created.title.isEmpty ? text : created.title)]), id) {
                     guard !full.isEmpty else { return }
                     st.waitingDrafts.insert(WaitingDraft(text: full, id: String(format: "%08x", UInt32.random(in: .min ... .max)), projectId: projectId), at: 0)
                     st.reopenNewChat += 1

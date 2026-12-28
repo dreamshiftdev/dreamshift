@@ -824,7 +824,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 runCatching { Passwords.refresh(app, a) }
                 note.value = Note(true, tr("{old} is now {name}.", "old" to v.name, "name" to n))
                 // Undo (the web's Z) gives the vault its old name again.
-                dev.taskdesk.mobile.SettingsUndo.record(tr("Renamed {old} to {title}", "old" to dev.taskdesk.mobile.NewChatUndo.quote(v.name), "title" to dev.taskdesk.mobile.NewChatUndo.quote(n))) {
+                dev.taskdesk.mobile.SettingsUndo.record(tr("Renamed {old} to {title}", "old" to dev.taskdesk.mobile.UndoText.quote(v.name), "title" to dev.taskdesk.mobile.UndoText.quote(n))) {
                     a.call("/api/passwords/rename", "POST", mapOf("slug" to v.slug, "name" to v.name))
                     runCatching { Passwords.refresh(app, a) }
                 }

@@ -362,7 +362,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         SetFoot("${s.lint.notes} · ${kb(s.lint.bytes)} · ${tr("index {size}", "size" to kb(s.lint.indexBytes))} · ${s.dir}") // i18n-ignore: sizes and a path
         gone?.let { g ->
             LabeledRow(tr("Forgot “{name}”.", "name" to g)) {
-                TextButton(onClick = { gone = null; act { call("/api/memory/notes/${enc(g)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to g)) } }) { Text(tr("Undo")) }
+                TextButton(onClick = { gone = null; dev.taskdesk.mobile.SettingsUndo.drop("memory:forget:$g"); act { call("/api/memory/notes/${enc(g)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to g)) } }) { Text(tr("Undo")) }
             }
         }
         if (shown.isEmpty()) Plain(if (s.notes.isNotEmpty()) tr("No note matches.") else tr("No notes yet. Agents save what you tell them to remember, and the nightly run adds what the day taught."))
@@ -372,7 +372,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
                     act {
                         call("/api/memory/notes/${enc(n.name)}", "DELETE", null); open = null; gone = n.name; load()
                         // Undo (the web's Z): the note comes back from the trash.
-                        dev.taskdesk.mobile.SettingsUndo.record(tr("Forgot a memory note")) { call("/api/memory/notes/${enc(n.name)}/restore", "POST", emptyMap()); gone = null; load() }
+                        dev.taskdesk.mobile.SettingsUndo.record(tr("Forgot a memory note"), "memory:forget:${n.name}") { call("/api/memory/notes/${enc(n.name)}/restore", "POST", emptyMap()); gone = null; load() }
                     }
                 },
                 onSaved = { scope.launch { load() }; note = Note(true, tr("Saved \"{name}\".", "name" to n.name)) })

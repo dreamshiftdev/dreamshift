@@ -2456,14 +2456,15 @@ export function App() {
   // Show working chats separately (`workingChip`, each person's own, on every device): off by default, Working below Needs you.
   const toggleWorkingTab = useCallback(() => {
     const on = !workingTab;
-    record(tr(on ? "{name} on" : "{name} off", { name: tr("Show working chats separately") }), () => togglesRef.current.toggleWorkingTab());
     const say: typeof flash = isMuted() ? () => {} : flash;
-    setMeState((m) => (m ? { ...m, workingChip: on } : m));
-    api
-      .setWorkingChip(on)
+    const chip = (v: boolean) => setMeState((m) => (m ? { ...m, workingChip: v } : m));
+    chip(on);
+    undoable(tr(on ? "{name} on" : "{name} off", { name: tr("Show working chats separately") }), () => api.setWorkingChip(on), () =>
+      api.setWorkingChip(!on).then(() => chip(!on)),
+    )
       .then(() => say(on ? tr("Working chats show separately again.") : tr("Working chats are back below Needs you.")))
       .catch((e) => {
-        setMeState((m) => (m ? { ...m, workingChip: !on } : m));
+        chip(!on);
         flash((e as Error).message);
       });
   }, [workingTab, flash]);
@@ -2605,6 +2606,8 @@ export function App() {
       if (denied(t, "remind")) return Promise.resolve();
       // Z puts back the priority before, with the time it had left (priorityBack).
       const was = isPriority(t) ? t.priority : null;
+      // Off while it is off already changes nothing: no call, no step.
+      if (!on && !was) return Promise.resolve(flash(tr("Priority off.")));
       return undoable(tr(on ? "Priority on for {title}" : "Priority off for {title}", { title: quote(t.title) }), () => api.setPriority(t.id, on, minutes), () => {
         const back = priorityBack(was);
         return api.setPriority(t.id, back.on, back.minutes);

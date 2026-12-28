@@ -73,6 +73,14 @@ test("withUndo: Z unpins a chat and brings a forgotten memory note back; a new n
   await merged.updateComputer("m1");
   assert.equal(history.size(), 1);
   assert.match((await undoLast()).text, /^Can't undo: Changed a memory note\./);
+  // An update that does something says so only once its answer is in: a Z before it has nothing to say yet.
+  let answer: (r: { state: string }) => void = () => {};
+  const update = withUndo({ ...raw, updateComputer: (_m: string) => new Promise<{ state: string }>((r) => (answer = r)) });
+  const call = update.updateComputer("m1");
+  assert.equal(history.size(), 0);
+  answer({ state: "updating" });
+  await call;
+  assert.match((await undoLast()).text, /^Can't undo: Updated Dreamshift on a computer\./);
 });
 
 test("undoTopic: a page's own Undo runs that step, not the newest, and leaves no step for it", async () => {

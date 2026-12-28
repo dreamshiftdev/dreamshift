@@ -22,7 +22,8 @@ type Entry = {
   skip?: (args: unknown[]) => boolean;
   /** The inverse from the call's arguments and answer; null: this call cannot be taken back (then `why`). */
   inverse?: (api: Calls, args: unknown[], result: unknown) => (() => unknown) | null;
-  /** The answer says nothing changed: the step goes again. */
+  /** The answer says nothing changed: no step. A step without an inverse is then recorded only after the answer, so a Z
+   *  before it never says something could not be undone that did not happen. */
   none?: (result: unknown) => boolean;
   /** What was done, once the answer says it (it replaces `what`). */
   done?: (args: unknown[], result: unknown) => string;
@@ -489,16 +490,21 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
       let inv: (() => unknown) | null = null;
       let done = false;
       const topic = e.topic?.(args);
+      const later = !e.inverse && !!e.none;
+      const mute = isMuted();
       const step: UndoStep | null = e.inverse
         ? record(what, () => {
             if (!done) throw new Error(t("It has not finished yet."));
             if (!inv) throw new Error(why);
             return inv();
           }, topic)
-        : recordCant(what, why, topic);
+        : later
+          ? null
+          : recordCant(what, why, topic);
       const run = (fn as (...a: unknown[]) => Promise<unknown>)(...args).then(
         (r) => {
           done = true;
+          if (later && !mute && !e.none?.(r)) history.push({ what: e.done ? e.done(args, r) : what, cant: why, ...(topic ? { topic } : {}) });
           if (step && e.none?.(r)) history.drop(step);
           if (step && e.done) step.what = e.done(args, r);
           if (e.inverse) inv = e.inverse(raw as unknown as Calls, args, r);
