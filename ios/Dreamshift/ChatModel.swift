@@ -556,6 +556,7 @@ final class ChatModel {
     /// is replaced, so there is never more than one (#1322).
     func startPoll() {
         draftBox.live = true
+        store.shownChat = taskId
         // The push stream brings this chat's agent text as it writes it.
         store.watchChat(taskId)
         pollTask?.cancel()
@@ -593,6 +594,8 @@ final class ChatModel {
         live.slow = false
         links.handler = nil
         draftBox.live = false
+        // Another chat that came on screen first keeps its mark.
+        if store.shownChat == taskId { store.shownChat = nil }
     }
 
     /// Server-folded turns loaded on demand (`GET /api/tasks/:id/events?fold=<foldId>`).

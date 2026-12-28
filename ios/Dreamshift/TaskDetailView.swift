@@ -4370,14 +4370,13 @@ private extension TaskChat {
                 guard current == store.pairing else { return }
                 store.add(try JSONDecoder().decode(TaskItem.self, from: data))
                 if visible { openTask(result.newTaskId) }
-                // Undo of a fork (the web's Z): the fork goes and the chat it came from opens again.
+                // Undo of a fork or a side chat (the web's Z): the fork goes, the side chat is archived; the chat they
+                // came from opens again only while the new one is still on screen (the person may be in another by now).
+                let from = taskId, open = openTask, made = result.newTaskId, st = store
                 if eventId != nil {
-                    let from = taskId, open = openTask
-                    store.newChatMade(tr("Forked {title}", ["title": NewChatUndo.quote(store.task(from)?.title)]), result.newTaskId) { open(from) }
+                    store.newChatMade(tr("Forked {title}", ["title": NewChatUndo.quote(store.task(from)?.title)]), made) { if st.shownChat == made { open(from) } }
                 } else {
-                    // Undo of a side chat (the web's Z): it is archived and the chat it came from opens again.
-                    let from = taskId, open = openTask, side = result.newTaskId, st = store
-                    store.show(tr("Opened a side chat"), undo: { Task { if await st.run(side, "archive"), current == st.pairing { open(from) } } }, reopen: nil)
+                    store.show(tr("Opened a side chat"), undo: { Task { if await st.run(made, "archive"), current == st.pairing, st.shownChat == made { open(from) } } }, reopen: nil)
                 }
             } catch { self.error = error.localizedDescription }
         }

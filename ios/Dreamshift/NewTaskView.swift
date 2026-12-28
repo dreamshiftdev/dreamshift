@@ -321,7 +321,8 @@ struct NewTaskView: View {
             .onDisappear {
                 DictationJobs.shared.hide(DictationJobs.newTask)
                 VoiceRecorder.shared.hide(DictationJobs.newTask)
-                if let w = took?.back(text: prompt, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
+                // With the box's uploaded files (as Undo of a new chat gave them back): they wait with the words.
+                if let w = took?.back(words: prompt, files: files, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
                     store.waitingDrafts.insert(w, at: 0)
                 }
                 took = nil
@@ -333,7 +334,7 @@ struct NewTaskView: View {
                         prompt = d
                         store.newTaskDraft = nil
                     } else if let w = WaitingDraft.take(&store.waitingDrafts, project: project?.id) {
-                        prompt = files.restore(w.text, api: store.api)
+                        prompt = w.open(into: files, api: store.api)
                         kept = (w.id, w.text)
                         draftProject = w.projectId
                         if pickedProjectId == nil { pickedProjectId = w.projectId }

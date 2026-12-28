@@ -25,4 +25,13 @@ struct WaitingDraft: Equatable {
         if t.isEmpty { return nil }
         return WaitingDraft(text: t, id: t == self.text ? id : newId, projectId: projectId, error: error)
     }
+
+    /// New task takes this draft: its files (the list at the end of `text`) go back into `files`, the words into the box.
+    @MainActor func open(into files: AttachmentDraft, api: API?) -> String { files.restore(text, api: api) }
+
+    /// New task closed without Start after it took this draft: what waits again, with the words in the box and the
+    /// files uploaded in it (a draft that Undo of a new chat gave back keeps its files).
+    @MainActor func back(words: String, files: AttachmentDraft, newId: String) -> WaitingDraft? {
+        back(text: files.compose(words), newId: newId)
+    }
 }

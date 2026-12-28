@@ -360,6 +360,9 @@ final class Store: ObservableObject {
     }
     /// New chat opens again (TaskListView): Undo of a new chat gave its text back (`waitingDrafts`).
     @Published var reopenNewChat = 0
+    /// The chat on screen now (ChatModel's poll runs while it shows; nil: none). Undo of a fork or a side chat goes back
+    /// to the chat it came from only while that one is still the chat on screen (Android: `openTask`).
+    var shownChat: String?
 
     private var timer: Timer?
     private var network: NSObjectProtocol?
