@@ -116,6 +116,25 @@ test('install-server.sh: only a person left to move stops the service and that p
   }
 });
 
+test('install-server.sh: the move stops the service\'s sockets (web and phone port) first and starts them again', () => {
+  const t = setup({ active: ['taskdesk.socket', 'taskdesk-phone.socket', 'taskdesk', 'taskdesk-browser'] });
+  try {
+    const out = t.run();
+    assert.equal(out.status, 0, out.stderr + out.stdout);
+    const calls = t.calls();
+    const at = (c) => calls.indexOf(c);
+    // Stopped before the service, so a phone's connection cannot start it again in the middle of the move.
+    for (const s of ['taskdesk.socket', 'taskdesk-phone.socket']) {
+      assert.ok(at(`systemctl stop ${s}`) >= 0 && at(`systemctl stop ${s}`) < at('systemctl stop taskdesk'), s);
+      assert.ok(at(`systemctl start ${s}`) > at('systemctl stop taskdesk'), s);
+    }
+    assert.equal(at('systemctl start taskdesk'), -1, 'the install restarts the service itself');
+    assert.deepEqual(t.active().sort(), ['taskdesk-browser', 'taskdesk-phone.socket', 'taskdesk.socket']);
+  } finally {
+    fs.rmSync(t.tmp, { recursive: true, force: true });
+  }
+});
+
 test('install-server.sh: TASKDESK_MOVE_PATHS=0 moves and stops nothing', () => {
   const t = setup();
   try {

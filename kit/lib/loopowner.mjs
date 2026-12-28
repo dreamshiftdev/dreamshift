@@ -82,12 +82,37 @@ export function fromServiceUser(sock, { user = process.env.TASKDESK_SERVICE_USER
 }
 
 /**
- * The listening socket systemd hands over (socket activation, deploy/taskdesk.socket and taskdesk-gateway@.socket):
- * fd 3 when it is meant for this process, else null. systemd keeps the port while the process restarts, so no other
- * user can take it in between. Clears the variables, so the processes this one starts never take them for their own.
+ * The listening sockets systemd hands over (socket activation: deploy/taskdesk.socket and deploy/taskdesk-phone.socket
+ * for the service, taskdesk-gateway@.socket for a gateway), by name: `{name: fd}`, fd 3 on, when they are meant for this
+ * process, else `{}`. A socket's name is its FileDescriptorName= or else its unit's name (`taskdesk.socket`), as systemd
+ * writes it to LISTEN_FDNAMES. systemd keeps the ports while the process restarts, so no other user can take one in
+ * between. Clears the variables, so the processes this one starts never take them for their own; the answer for this
+ * process is kept, so every listener of it (the web port, the phone port) asks the same.
  */
-export function systemdFd(env = process.env, pid = process.pid) {
-  const mine = Number(env.LISTEN_PID) === pid && Number(env.LISTEN_FDS) >= 1
+let handed = null
+export function systemdFds(env = process.env, pid = process.pid) {
+  const own = env === process.env && pid === process.pid
+  if (own && handed) return handed
+  const count = Number(env.LISTEN_PID) === pid ? Number(env.LISTEN_FDS) : 0
+  const names = String(env.LISTEN_FDNAMES ?? '').split(':')
   for (const k of ['LISTEN_PID', 'LISTEN_FDS', 'LISTEN_FDNAMES']) delete env[k]
-  return mine ? 3 : null
+  const fds = {}
+  const n = Number.isInteger(count) && count > 0 ? Math.min(count, 64) : 0
+  for (let i = 0; i < n; i++) {
+    const name = names[i] || 'unknown'
+    if (!(name in fds)) fds[name] = 3 + i
+  }
+  if (own) handed = fds
+  return fds
+}
+
+/**
+ * One listening socket systemd hands over: the one named `name` (see systemdFds), or without a name the first one (a
+ * gateway has only its own), else null.
+ */
+export function systemdFd(env = process.env, pid = process.pid, name = null) {
+  const fds = systemdFds(env, pid)
+  if (name) return fds[name] ?? null
+  const all = Object.values(fds)
+  return all.length ? Math.min(...all) : null
 }

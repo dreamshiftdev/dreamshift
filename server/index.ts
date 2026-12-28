@@ -29,7 +29,7 @@ import { MAC_PLACE } from './macplace.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
-import { systemdFd } from '../kit/lib/loopowner.mjs';
+import { systemdFds } from '../kit/lib/loopowner.mjs';
 import { serverMcp, startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import { assetEncodings } from './assetencoding.ts';
@@ -853,7 +853,10 @@ server.once('error', (e: NodeJS.ErrnoException) => {
 });
 // A server's systemd socket (deploy/taskdesk.socket) holds the port while the service restarts, so no other Linux user
 // can take it and collect the keys the kits send (kit/lib/loopowner.mjs); without one (a computer, a test instance) as before.
-const sdFd = systemdFd();
+// The phone port comes as a second socket (deploy/taskdesk-phone.socket, named `phone`), which mobile.ts takes; a single
+// socket without a name is the web port, as before.
+const sdFds = systemdFds();
+const sdFd = sdFds['taskdesk.socket'] ?? (Object.keys(sdFds).join() === 'unknown' ? sdFds.unknown : null);
 const onListening = () => {
   console.log(`Dreamshift on http://127.0.0.1:${PORT}${sdFd === null ? '' : ' (systemd socket)'}`);
   // What 1Password's op left behind in an earlier run of the service (op daemon, dbus-daemon; issue #249).

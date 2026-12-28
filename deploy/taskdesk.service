@@ -13,10 +13,12 @@
 [Unit]
 Description=Dreamshift (background Claude Code agents)
 Documentation=https://github.com/dreamshiftdev/dreamshift/blob/master/SETUP.md
-After=network-online.target docker.service taskdesk-browser.service taskdesk.socket
+After=network-online.target docker.service taskdesk-browser.service taskdesk.socket taskdesk-phone.socket
 Wants=network-online.target taskdesk-browser.service
 # Its port, held by systemd also while it restarts (deploy/taskdesk.socket); without it (it failed) the service binds the port itself.
-Wants=taskdesk.socket
+# The phone listener's port the same way (deploy/taskdesk-phone.socket); without it the service binds that port itself
+# and logs who holds it when another process does (server/mobile.ts).
+Wants=taskdesk.socket taskdesk-phone.socket
 
 [Service]
 Type=simple

@@ -73,6 +73,9 @@ td_roots
 UNIT=/etc/systemd/system/taskdesk.service
 DROPIN=/etc/systemd/system/taskdesk.service.d/multiplayer.conf
 PORT="${TASKDESK_PORT:-5270}"
+# The phone port: from this shell, else from the env file (what the service and scripts/server/mesh.sh read), else 5272.
+PHONE_PORT="${TASKDESK_MOBILE_PORT:-$([ -r "$ENV_FILE" ] && sed -n 's/^TASKDESK_MOBILE_PORT=["'"'"']\{0,1\}\([0-9]*\).*/\1/p' "$ENV_FILE" | tail -n 1)}"
+case "$PHONE_PORT" in '' | *[!0-9]*) PHONE_PORT=5272 ;; esac
 NODE_MAJOR=22
 export DEBIAN_FRONTEND=noninteractive
 # Ubuntu's needrestart would list services after every apt run; the unit is restarted below anyway.
@@ -713,16 +716,20 @@ dreamshift_move() {
   fi
   # A unit's systemd socket goes too (first, and it starts again first), else a connection starts the unit again in
   # the middle of the move.
+  # More sockets of the same unit come after its name (taskdesk: its phone port, deploy/taskdesk-phone.socket).
   stop_unit() {
-    local sock="${1%.service}.socket"
-    if systemctl is-active --quiet "$sock"; then systemctl stop "$sock" && stopped=("$sock" ${stopped[@]+"${stopped[@]}"}); fi
-    if systemctl is-active --quiet "$1"; then systemctl stop "$1" && stopped+=("$1"); fi
+    local unit="$1" sock
+    shift
+    for sock in "${unit%.service}.socket" "$@"; do
+      if systemctl is-active --quiet "$sock"; then systemctl stop "$sock" && stopped=("$sock" ${stopped[@]+"${stopped[@]}"}); fi
+    done
+    if systemctl is-active --quiet "$unit"; then systemctl stop "$unit" && stopped+=("$unit"); fi
   }
   "$node_bin" "$engine" pending --server --root "${r:-/}" >/dev/null 2>&1 && server=1
   for h in "${homes[@]}"; do "$node_bin" "$engine" pending --home "$h" >/dev/null 2>&1 && pend+=("$h"); done
   if [ "$server" = 1 ] || [ ${#pend[@]} -gt 0 ]; then
     info "moving folders to their Dreamshift names (the old names stay links)"
-    stop_unit taskdesk
+    stop_unit taskdesk taskdesk-phone.socket
     if [ "$server" = 1 ]; then
       # Everything that runs from /srv, /etc or /opt/taskdesk (the server browser's tabs open again after it).
       stop_unit taskdesk-browser
@@ -755,6 +762,12 @@ sed "s/^ListenStream=127\.0\.0\.1:5270$/ListenStream=127.0.0.1:$PORT/" "$APP/dep
 cmp -s "$SOCKET_UNIT.new" "$SOCKET_UNIT" || sock_changed=1
 mv -f "$SOCKET_UNIT.new" "$SOCKET_UNIT"
 chmod 0644 "$SOCKET_UNIT"
+# The phone listener's port the same way (deploy/taskdesk-phone.socket, server/mobile.ts), at the server's phone port.
+PHONE_SOCKET_UNIT=/etc/systemd/system/taskdesk-phone.socket
+sed "s/^ListenStream=127\.0\.0\.1:5272$/ListenStream=127.0.0.1:$PHONE_PORT/" "$APP/deploy/taskdesk-phone.socket" >"$PHONE_SOCKET_UNIT.new"
+cmp -s "$PHONE_SOCKET_UNIT.new" "$PHONE_SOCKET_UNIT" || sock_changed=1
+mv -f "$PHONE_SOCKET_UNIT.new" "$PHONE_SOCKET_UNIT"
+chmod 0644 "$PHONE_SOCKET_UNIT"
 # The unix sockets (TASKDESK_SOCKET for the Dreamshift network node's serve, TASKDESK_ADMIN_SOCKET for scripts). Set once; a value already
 # in the env file stays. The service makes them in /run/taskdesk (RuntimeDirectory, below).
 SOCK_DIR=/run/taskdesk
@@ -891,7 +904,7 @@ if systemd_up; then
     fi
   fi
   systemctl enable taskdesk >/dev/null 2>&1
-  systemctl enable taskdesk.socket >/dev/null 2>&1
+  systemctl enable taskdesk.socket taskdesk-phone.socket >/dev/null 2>&1
   # Restart only when what the service runs changed: server/, the web/ and kit/ files it imports
   # (scripts/service-files.mjs), native/, its packages, the unit and drop-ins. A change to the web UI only needs the new
   # build above: the open web UI reloads itself and working tasks keep running (like `pnpm watch` on a Mac). The stamp
@@ -909,10 +922,12 @@ if systemd_up; then
   [ "$shared_ok" = 1 ] || restart=1
   systemctl is-active --quiet taskdesk || restart=1
   case "${RESTART:-}" in 1) restart=1 ;; 0) restart=0 ;; esac
-  # The socket takes the port (the first time, or a new port): the service lets go of it first, then starts on it.
-  if [ "$sock_changed" = 1 ] || ! systemctl is-active --quiet taskdesk.socket; then
-    systemctl stop taskdesk taskdesk.socket
+  # The sockets take the ports (the first time, or a new port): the service lets go of them first, then starts on them.
+  if [ "$sock_changed" = 1 ] || ! systemctl is-active --quiet taskdesk.socket || ! systemctl is-active --quiet taskdesk-phone.socket; then
+    systemctl stop taskdesk taskdesk.socket taskdesk-phone.socket
     systemctl start taskdesk.socket && ok "taskdesk.socket holds 127.0.0.1:$PORT" || warn "taskdesk.socket could not take 127.0.0.1:$PORT: journalctl -u taskdesk.socket -n 30"
+    # Another process on the phone port: the service binds it itself and logs who holds it (mobile.ts).
+    systemctl start taskdesk-phone.socket && ok "taskdesk-phone.socket holds 127.0.0.1:$PHONE_PORT" || warn "taskdesk-phone.socket could not take 127.0.0.1:$PHONE_PORT (another process holds it?): ss -ltnpe 'sport = :$PHONE_PORT', journalctl -u taskdesk-phone.socket -n 30"
     restart=1
   fi
   if [ "$restart" = 1 ]; then

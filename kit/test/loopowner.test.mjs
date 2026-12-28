@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fromServiceUser, listenerUids, ownListener, systemdFd } from '../lib/loopowner.mjs'
+import { fromServiceUser, listenerUids, ownListener, systemdFd, systemdFds } from '../lib/loopowner.mjs'
 
 // /proc/net/tcp as Linux writes it: 127.0.0.1:7391 listening (0A), and one accepted connection 127.0.0.1:40000 → :7391.
 const head = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n'
@@ -22,4 +22,19 @@ test('a key goes only to a port that root (systemd) or the expected user holds, 
   assert.equal(fromServiceUser(sock, { ...svc, texts: [tcp(0, 1001)] }), false)
   assert.equal(systemdFd({ LISTEN_PID: '7', LISTEN_FDS: '1' }, 7), 3)
   assert.equal(systemdFd({ LISTEN_PID: '7', LISTEN_FDS: '1' }, 8), null)
+})
+
+test('systemd sockets by name: the web port and the phone port of one service, each taken by its own name', () => {
+  const two = () => ({ LISTEN_PID: '7', LISTEN_FDS: '2', LISTEN_FDNAMES: 'phone:taskdesk.socket' })
+  assert.deepEqual(systemdFds(two(), 7), { phone: 3, 'taskdesk.socket': 4 })
+  assert.equal(systemdFd(two(), 7, 'phone'), 3)
+  assert.equal(systemdFd(two(), 7, 'taskdesk.socket'), 4)
+  assert.equal(systemdFd(two(), 7, 'other'), null)
+  assert.equal(systemdFd(two(), 7), 3, 'without a name the first one, as a gateway takes its only socket')
+  assert.deepEqual(systemdFds(two(), 8), {}, 'meant for another process')
+  assert.deepEqual(systemdFds({ LISTEN_PID: '7', LISTEN_FDS: '1' }, 7), { unknown: 3 }, 'no names: systemd calls it unknown')
+  // The variables go at the first read, so the processes this one starts never take the sockets for their own.
+  const env = two()
+  systemdFds(env, 7)
+  assert.deepEqual(env, {})
 })

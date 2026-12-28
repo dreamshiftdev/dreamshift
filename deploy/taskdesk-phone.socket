@@ -1,0 +1,21 @@
+# The phone listener's port (server/mobile.ts, TASKDESK_MOBILE_PORT), held by systemd for taskdesk.service. Installed
+# by scripts/install-server.sh to /etc/systemd/system/taskdesk-phone.socket (with the server's port when
+# TASKDESK_MOBILE_PORT is not 5272). The Dreamshift network's node forwards the phones to 127.0.0.1 on this port
+# (scripts/server/mesh.sh); systemd keeps it while the service restarts, so no other Linux user of the server can take
+# it in that moment and get the phones' requests and tokens. The service takes it as the fd named `phone`
+# (PHONE_FD_NAME). Without the socket it binds the port itself; when another process holds it, it logs who and runs on
+# without its phone listener. A server without a phone listener (TASKDESK_MOBILE=0, no network) answers 503 on it.
+# Going back to a checkout before this socket: `systemctl disable --now taskdesk-phone.socket` first (older services
+# take the first socket they get as their web port).
+[Unit]
+Description=Dreamshift phone port
+
+[Socket]
+ListenStream=127.0.0.1:5272
+FileDescriptorName=phone
+Service=taskdesk.service
+NoDelay=true
+Backlog=4096
+
+[Install]
+WantedBy=sockets.target

@@ -5,4 +5,5 @@ export function ownListener(port: number, opts?: { allow?: number[]; platform?: 
 export function peerUid(sock: Pick<net.Socket, 'remoteAddress' | 'remotePort' | 'localAddress' | 'localPort'> | undefined, opts?: { texts?: string[] }): number | null;
 export function uidOf(user: string | undefined, passwd?: string): number | null;
 export function fromServiceUser(sock: net.Socket | undefined, opts?: { user?: string; platform?: string; uid?: number; passwd?: string; texts?: string[] }): boolean;
-export function systemdFd(env?: Record<string, string | undefined>, pid?: number): number | null;
+export function systemdFds(env?: Record<string, string | undefined>, pid?: number): Record<string, number>;
+export function systemdFd(env?: Record<string, string | undefined>, pid?: number, name?: string | null): number | null;

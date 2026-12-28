@@ -14,6 +14,7 @@ paths:
   - "kit/test/loopowner.test.mjs"
   - "deploy/taskdesk-gateway@.socket"
   - "deploy/taskdesk.socket"
+  - "deploy/taskdesk-phone.socket"
   - "kit/test/gateway-key.test.mjs"
   - "kit/test/gateway-listchanged.test.mjs"
   - "server/mcpproxylistchanged.test.ts"
@@ -44,7 +45,7 @@ Shared server: the connector routes (`routes/connectors.ts`) change a person's c
 
 ## Loopback ports on a shared server
 
-- systemd holds the service's port (`deploy/taskdesk.socket`, installed by `install-server.sh` at the server's port) and each person's gateway port (`deploy/taskdesk-gateway@.socket` plus the drop-in `taskdesk-gateway@<user>.socket.d/port.conf` that `scripts/person-gateway.sh` writes; it refuses the service's port and another person's). The service and the gateway listen on the fd systemd hands over (`systemdFd` in `kit/lib/loopowner.mjs`), else on the port as before (a computer, a test instance). A restart never frees the port.
+- systemd holds the service's port (`deploy/taskdesk.socket`, installed by `install-server.sh` at the server's port), the phone listener's port (`deploy/taskdesk-phone.socket`, `Service=taskdesk.service`, fd name `phone`, installed at `TASKDESK_MOBILE_PORT`) and each person's gateway port (`deploy/taskdesk-gateway@.socket` plus the drop-in `taskdesk-gateway@<user>.socket.d/port.conf` that `scripts/person-gateway.sh` writes; it refuses the service's port and another person's). The service and the gateway listen on the fd systemd hands over (`systemdFds`/`systemdFd` in `kit/lib/loopowner.mjs`, by name: the web port is `taskdesk.socket`, or the one unnamed fd; the phone port `phone`, `phoneBind` in `server/mobile.ts`), else on the port as before (a computer, a test instance). A restart never frees a port. A phone listener that has to bind its port itself and finds it taken logs it (with the `ss` line) and the service runs on. `install-server.sh` installs and enables both service sockets on every run; a new or changed one stops the service and the sockets, starts the sockets and then the service.
 - Before a key goes to a loopback port, the caller checks who holds it (`ownListener`, Linux; a Mac or Windows always passes): root (the socket), its own user, or the expected one. Callers: `callLink` (kit → service), `taskdesk headers --gateway` (sessions → gateway), `gatewayOwned` in `server/gatewayroute.ts` (the device proxy and `vaultmcp.ts` → gateway).
 - The gateway takes approval headers and `/u/<person>/grant` only from the service's own user (`fromServiceUser`, `TASKDESK_SERVICE_USER` in the gateway unit); where the service is this same user (a computer, a server of one person) the loopback check stays the only one.
 
