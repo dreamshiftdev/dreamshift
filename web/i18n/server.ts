@@ -35,11 +35,11 @@ export const possessive = (name: string, lang: Lang = 'en') => (lang === 'de' ? 
 export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; linux: string; android: string; iphone: string; ipad: string; your: string }> = {
   en: { computer: 'computer', windows: 'Windows PC', linux: 'Linux computer', android: 'Android phone', iphone: 'iPhone', ipad: 'iPad', your: 'Your' },
   de: { computer: 'Computer', windows: 'Windows-PC', linux: 'Linux-Computer', android: 'Android-Handy', iphone: 'iPhone', ipad: 'iPad', your: 'Dein' },
-  es: { computer: 'ordenador', windows: 'PC con Windows', linux: 'ordenador Linux', android: 'móvil Android', iphone: 'iPhone', ipad: 'iPad', your: 'Tu' },
+  es: { computer: 'computadora', windows: 'PC con Windows', linux: 'computadora Linux', android: 'teléfono Android', iphone: 'iPhone', ipad: 'iPad', your: 'Tu' },
   fr: { computer: 'ordinateur', windows: 'PC Windows', linux: 'ordinateur Linux', android: 'téléphone Android', iphone: 'iPhone', ipad: 'iPad', your: 'Votre' },
 };
 
-/** Spanish capitalizes the first word ("Ordenador de Alex") but keeps a brand's casing ("iPad de Alex", "iMac de Alex"). */
+/** Spanish capitalizes the first word ("Computadora de Alex") but keeps a brand's casing ("iPad de Alex", "iMac de Alex"). */
 export const capModel = (s: string) => (/^[a-zà-öø-ÿ][a-zà-öø-ÿ]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in German, Spanish or French; null for any other text. */

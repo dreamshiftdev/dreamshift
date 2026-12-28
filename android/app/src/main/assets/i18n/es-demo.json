@@ -58,7 +58,7 @@
   "The middleware is in. Should the limit also apply to the admin keys?": "El middleware ya está. ¿El límite también debe aplicarse a las claves de administrador?",
   "[Replying to the agent's message]\n> The middleware is in. Should the limit also apply to the admin keys?\n\nNo, admin keys stay unlimited.": "[Replying to the agent's message]\n> El middleware ya está. ¿El límite también debe aplicarse a las claves de administrador?\n\nNo, las claves de administrador siguen sin límite.",
   "No updates needed tonight. All 214 packages are current.": "Esta noche no hacen falta actualizaciones. Los 214 paquetes están al día.",
-  "**Done.** This is the demo, so nothing ran. On your own Dreamshift an agent does the work on your computer or server and reports back here.": "**Hecho.** Esto es la demo, así que no se ejecutó nada. En tu propio Dreamshift un agente hace el trabajo en tu ordenador o servidor y te informa aquí.",
+  "**Done.** This is the demo, so nothing ran. On your own Dreamshift an agent does the work on your computer or server and reports back here.": "**Hecho.** Esto es la demo, así que no se ejecutó nada. En tu propio Dreamshift un agente hace el trabajo en tu computadora o servidor y te informa aquí.",
   "Done.": "Listo.",
   "Open a pull request": "Abrir un pull request",
   "Check it again tomorrow": "Volver a comprobarlo mañana",
