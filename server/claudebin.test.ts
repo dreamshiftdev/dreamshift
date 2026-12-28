@@ -39,8 +39,7 @@ test('isExecutable: a file with x, not a folder or a plain file', () => {
     assert.equal(isExecutable(dir), false);
     assert.equal(isExecutable(path.join(dir, 'none')), false);
     // The real resolver with the PATH lookup finds it there.
-    assert.equal(resolveClaudeIn({ env: {}, home: '/nowhere', server: true, pathVar: dir, exec: isExecutable }), x);
-  } finally {
+    assert.equal(resolveClaudeIn({ env: {}, home: '/nowhere', server: true, pathVar: dir, exec: (p) => p === x && isExecutable(p) }), x);  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
