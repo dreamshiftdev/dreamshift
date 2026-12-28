@@ -2,7 +2,7 @@
 // keyed by stable native ids. Process I/O, relay, rate-limit persistence and session storage stay in server/runner.ts.
 import type { AssistantMessageItem, ChatItem, CompactionItem, ItemStatus, SubagentItem } from '../../../shared/contracts/chatitem.gen.ts';
 import { exitCodeOf, toItem } from '../../../shared/items/chatitem.ts';
-import { clip } from '../../../web/imagerefs.ts';
+import { clip, clipJson } from '../../../shared/text/clip.ts';
 import {
   buildReasoningItem,
   editLineStats,
@@ -311,7 +311,7 @@ export const claudeAdapter: EngineAdapter<ClaudeNativeEvent> = {
                 kind: 'tool',
                 name,
                 summary,
-                input: JSON.stringify(input, null, 2).slice(0, name === 'TodoWrite' ? 20000 : 4000),
+                input: clipJson(input, name === 'TodoWrite' ? 20000 : 4000),
                 ...stats,
                 status: 'running',
               });
@@ -358,7 +358,7 @@ export const claudeAdapter: EngineAdapter<ClaudeNativeEvent> = {
               kind: 'tool',
               name: tracked.name,
               summary: tracked.summary,
-              input: JSON.stringify(tracked.input, null, 2).slice(0, tracked.name === 'TodoWrite' ? 20000 : 4000),
+              input: clipJson(tracked.input, tracked.name === 'TodoWrite' ? 20000 : 4000),
               ...tracked.stats,
               result,
               isError: failed,

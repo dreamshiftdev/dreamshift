@@ -36,6 +36,7 @@ import { toWire } from './publictask.ts';
 import { closeStreamsFor, openStream, recheckStreams } from './mobilestream.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
 import { notePhoneOpen } from './clipboard.ts';
+import { clipJson } from '../shared/text/clip.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { quietAway, viewOf } from '../web/view.ts';
 import { allAccountsOf, approve, connectorResults, deny, end, fail as failGrant, grantOfLogin, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
@@ -344,6 +345,18 @@ function sentOnce(item: ChatItem, slim: object): ChatItem {
   for (const k of same) delete rest[k];
   return rest as ChatItem;
 }
+
+/** A plan step's input for the phone apps: whole JSON of at most 4000 characters (an input that is no JSON is cut as text). */
+function planArgs(input: unknown): string {
+  const text = String(input ?? '');
+  if (text.length <= 4000) return text;
+  try {
+    return clipJson(JSON.parse(text), 4000);
+  } catch {
+    return cut(text, 4000);
+  }
+}
+
 /** What a phone gets of one event: a tool's step without its whole input and output. */
 function slimEvent(e: ChatEvent) {
   if (e.kind === 'assistant') {
@@ -376,8 +389,8 @@ function slimEvent(e: ChatEvent) {
     // A subagent's step: its progress (web/stepsub.ts), the summary already cut.
     ...(e.sub ? { sub: e.sub } : {}),
   };
-  // cut, not slice: half an emoji at the end is invalid text for the phone apps' decoders.
-  if (isPlanTool(e.name)) return { ...slim, args: cut(e.input, 4000), ...(typeof e.result === 'string' ? { result: cut(e.result, 300) } : {}) };
+  // The plan's args stay whole JSON (older phone apps parse them), cut inside, never through an emoji.
+  if (isPlanTool(e.name)) return { ...slim, args: planArgs(e.input), ...(typeof e.result === 'string' ? { result: cut(e.result, 300) } : {}) };
   const a = toolArgs(e);
   return {
     ...slim,

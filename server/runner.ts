@@ -73,7 +73,7 @@ import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAway
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd, clipJson } from '../shared/text/clip.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { changeStatsScript, parseRestore, parseSnapshot, restoreScript, snapshotScript } from './gitsnap.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
@@ -4570,7 +4570,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
           kind: 'tool' as const,
           name: display,
           summary: summarizeInput(display, input),
-          input: JSON.stringify(input, null, 2).slice(0, display === 'TodoWrite' ? 20000 : 4000),
+          input: clipJson(input, display === 'TodoWrite' ? 20000 : 4000),
           ...toolStats(display, input),
           ...(result ? { result: result.text.slice(0, 4000), isError: !!result.isError, status: result.isError ? ('failed' as const) : ('completed' as const), ...(result.exitCode !== undefined ? { exitCode: result.exitCode } : {}) } : { status: 'running' as const }),
         };
@@ -4755,7 +4755,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         name: 'Bash',
         // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
         summary: clip(item.command.split('\n')[0], 160),
-        input: JSON.stringify({ command: item.command }, null, 2).slice(0, 4000),
+        input: clipJson({ command: item.command }, 4000),
         // The kept tail never starts on the second half of an emoji (as in engines/codex/items.ts).
         ...(done ? { result: clipEnd(item.aggregated_output, 4000), isError: item.status === 'failed' || (item.exit_code ?? 0) !== 0 } : {}),
         // The item's status and exit code as Codex says them (shared/items/chatitem.ts).
@@ -4768,7 +4768,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         kind: 'tool',
         name: 'Edit',
         summary: item.changes.map((c) => `${c.kind} ${c.path}`).join(', ').slice(0, 160),
-        input: JSON.stringify(item.changes, null, 2).slice(0, 4000),
+        input: clipJson(item.changes, 4000),
         file: item.changes[0]?.path,
         isError: failed,
         // The SDK's file_change status has no "running": the event stage says whether the patch is still applying.
@@ -4789,7 +4789,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         kind: 'tool',
         name: `mcp__${item.server}__${item.tool}`,
         summary: summarizeInput(item.tool, input),
-        input: JSON.stringify(input, null, 2).slice(0, 4000),
+        input: clipJson(input, 4000),
         ...(done ? { result: item.error?.message ?? toolResultText(item.result?.content).slice(0, 4000), isError: item.status === 'failed' } : {}),
         ...codexStatus(item.status, done),
       });
@@ -4842,7 +4842,7 @@ export function handleCodexEvent(taskId: string, provider: Provider, e: CodexTur
         kind: 'tool',
         name: 'TodoWrite',
         summary: `${item.items.filter((t) => t.completed).length}/${item.items.length} done`,
-        input: JSON.stringify({ todos: item.items.map((t) => ({ content: t.text, status: t.completed ? 'completed' : 'pending' })) }, null, 2).slice(0, 20000),
+        input: clipJson({ todos: item.items.map((t) => ({ content: t.text, status: t.completed ? 'completed' : 'pending' })) }, 20000),
       });
       return;
     case 'error':
@@ -6060,7 +6060,7 @@ export function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvent
           kind: 'tool',
           name: block.name,
           summary: summarizeInput(block.name, input),
-          input: JSON.stringify(input, null, 2).slice(0, block.name === 'TodoWrite' ? 20000 : 4000),
+          input: clipJson(input, block.name === 'TodoWrite' ? 20000 : 4000),
           ...toolStats(block.name, input),
         });
         toolEvents.set(block.id, ev.id);

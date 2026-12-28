@@ -4,6 +4,7 @@
 import type { ChatItem, ItemStatus } from '../../../shared/contracts/chatitem.gen.ts';
 import { engineStatus, toItem } from '../../../shared/items/chatitem.ts';
 import { toolEvent } from '../../antigravity.ts';
+import { clipJson } from '../../../shared/text/clip.ts';
 import {
   buildReasoningItem,
   settleOpenItems,
@@ -186,7 +187,7 @@ export const acpAdapter: EngineAdapter<AcpNativeEvent> = {
               kind: 'tool',
               name: 'TodoWrite',
               summary: `${todos.filter((t) => t.status === 'completed').length}/${todos.length} done`,
-              input: JSON.stringify({ todos }, null, 2).slice(0, 20000),
+              input: clipJson({ todos }, 20000),
               status: allDone ? 'completed' : 'running',
             });
             if (item) emitUpsert(out, item);

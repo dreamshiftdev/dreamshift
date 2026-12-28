@@ -2,7 +2,7 @@
 // ids. Keeps process/HTTP I/O in server/agentloop.ts and server/runner.ts.
 import type { ChatItem, Phase, Tone } from '../../../shared/contracts/chatitem.gen.ts';
 import { exitCodeOf, toItem } from '../../../shared/items/chatitem.ts';
-import { clip } from '../../../web/imagerefs.ts';
+import { clip, clipJson } from '../../../shared/text/clip.ts';
 import {
   buildReasoningItem,
   editLineStats,
@@ -137,7 +137,7 @@ export const loopAdapter: EngineAdapter<LoopNativeEvent> = {
               kind: 'tool',
               name: e.name,
               summary,
-              input: JSON.stringify(input, null, 2).slice(0, e.name === 'TodoWrite' ? 20000 : 4000),
+              input: clipJson(input, e.name === 'TodoWrite' ? 20000 : 4000),
               ...stats,
               status: 'running',
             });
@@ -166,7 +166,7 @@ export const loopAdapter: EngineAdapter<LoopNativeEvent> = {
               kind: 'tool',
               name,
               summary,
-              input: JSON.stringify(input, null, 2).slice(0, name === 'TodoWrite' ? 20000 : 4000),
+              input: clipJson(input, name === 'TodoWrite' ? 20000 : 4000),
               ...stats,
               result: resultText,
               isError: failed,

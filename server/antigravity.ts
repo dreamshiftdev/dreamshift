@@ -117,7 +117,7 @@ export const googleUsage = (list: UsageWindow[]): UsageWindow[] => list.filter((
 
 /** agy says it has no sign-in. */
 import { GOOGLE_VERIFICATION } from '../web/tourSignIn.ts';
-import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
+import { clip, clipDots, clipEnd, clipJson } from '../shared/text/clip.ts';
 import { quotaText } from './fallback.ts';
 export { GOOGLE_VERIFICATION };
 
@@ -530,7 +530,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
   const done = status === 'completed' || status === 'failed';
   const exit = (u.rawOutput as { exit_code?: unknown } | undefined)?.exit_code;
   const failed = status === 'failed' || (typeof exit === 'number' && exit !== 0);
-  const json = (v: unknown, max = 4000) => clip(JSON.stringify(v, null, 2), max);
+  const json = (v: unknown, max = 4000) => clipJson(v, max);
   // A finished call: its result, whether it failed, and for the item its status and exit code.
   // The kept tail of a result never starts on the second half of an emoji.
   const finish = (ev: ToolEv): ToolEv => (done ? { ...ev, result: clipEnd(resultText(u), 4000), isError: failed, status: failed ? 'failed' : 'completed', ...(typeof exit === 'number' ? { exitCode: exit } : {}) } : ev);
@@ -710,7 +710,7 @@ export class Updates {
         const todos = entries.map((e) => ({ content: str(e.content), status: e.status === 'completed' ? 'completed' : e.status === 'in_progress' ? 'in_progress' : 'pending', activeForm: str(e.content) }));
         this.flush();
         // clip, not slice: the plan step never holds half an emoji at its cut.
-        this.sink.tool('acp-plan', { kind: 'tool', name: 'TodoWrite', summary: `${todos.filter((t) => t.status === 'completed').length}/${todos.length} done`, input: clip(JSON.stringify({ todos }, null, 2), 20000) }, false);
+        this.sink.tool('acp-plan', { kind: 'tool', name: 'TodoWrite', summary: `${todos.filter((t) => t.status === 'completed').length}/${todos.length} done`, input: clipJson({ todos }, 20000) }, false);
         return;
       }
       case 'usage_update':
