@@ -290,42 +290,54 @@ function nameOf(x: unknown): string | null {
   const pick = [ea?.address, o.address, o.email, o.path, o.name, o.filename].find((v) => typeof v === 'string');
   return typeof pick === 'string' ? pick : null;
 }
-/** The key fields of an object: its own, else those one or two levels further in, by dotted name (`meta.to`), at most
- *  MAX_FIELDS names looked at per level; by tier. */
-function keysOf(o: Record<string, unknown>): { k: string; v: unknown; t: number }[] {
-  const own = Object.keys(o)
-    .slice(0, MAX_FIELDS)
-    .map((k) => ({ k, v: o[k], t: tierOf(k) }))
-    .filter((e) => e.t >= 0);
-  if (own.length) return own.sort((a, b) => a.t - b.t);
-  const deep: { k: string; v: unknown; t: number }[] = [];
-  const walk = (x: Record<string, unknown>, prefix: string, level: number) => {
-    for (const k of Object.keys(x).slice(0, MAX_FIELDS)) {
-      const v = x[k];
-      const t = tierOf(k);
-      if (t >= 0) deep.push({ k: `${prefix}${k}`, v, t });
-      else if (level < 2 && v && typeof v === 'object' && !Array.isArray(v)) walk(v as Record<string, unknown>, `${prefix}${k}.`, level + 1);
+type ItemKey = { label: string; v: unknown; t: number; own: boolean };
+/** keysOf's answers during one callSummary (each item is looked at once, however often the line is fitted). */
+let keyCache: WeakMap<object, ItemKey[]> | null = null;
+/** How many names keysOf looks at in one item at most, all levels together. */
+const ITEM_NAMES = 400;
+/** The key fields of an object: its own and those up to three levels further in, also inside lists of objects (by
+ *  dotted name, `meta.to`, `meta.0.to`; a name of its own holding a `.` is quoted, so it cannot pass for a path), own
+ *  first, by tier. At most ITEM_NAMES names are looked at. */
+function keysOf(o: Record<string, unknown>): ItemKey[] {
+  const hit = keyCache?.get(o);
+  if (hit) return hit;
+  const out: ItemKey[] = [];
+  const seg = (k: string) => (k.includes('.') ? JSON.stringify(clipDots(plain(k), 32)) : showName(k));
+  let budget = ITEM_NAMES;
+  const walk = (x: unknown, prefix: string, level: number) => {
+    if (!x || typeof x !== 'object' || budget <= 0) return;
+    const entries: [string, unknown][] = Array.isArray(x) ? x.slice(0, MAX_FIELDS).map((v, i) => [String(i), v]) : Object.keys(x).slice(0, MAX_FIELDS).map((k) => [k, (x as Record<string, unknown>)[k]]);
+    for (const [k, v] of entries) {
+      if (--budget < 0) return;
+      const t = Array.isArray(x) ? -1 : tierOf(k);
+      const label = `${prefix}${seg(k)}`;
+      if (t >= 0) out.push({ label, v, t, own: level === 0 });
+      else if (level < 3 && v && typeof v === 'object') walk(v, `${label}.`, level + 1);
     }
   };
-  for (const k of Object.keys(o).slice(0, MAX_FIELDS)) {
-    const v = o[k];
-    if (v && typeof v === 'object' && !Array.isArray(v)) walk(v as Record<string, unknown>, `${k}.`, 1);
-  }
-  return deep.sort((a, b) => a.t - b.t);
+  walk(o, '', 0);
+  out.sort((x, y) => x.t - y.t || Number(y.own) - Number(x.own));
+  keyCache?.set(o, out);
+  return out;
 }
+/** At most this many key fields of one list item show ("+N" for the others). */
+const ITEM_KEYS = 3;
 /** An item of a key field's list, shown: an entry that is only an address as that address; else every key field of
- *  its own, or those one or two levels further in (`{to: "outside@…", path: "/x"}`, `{meta.to: …}`, each value
- *  short); else the address, e-mail, path or name it stands for; else a short JSON of it (shown as it is, not quoted
+ *  its own and those further in (`{to: "outside@…", path: "/x"}`, `{meta.to: …}`, each value short, at most
+ *  ITEM_KEYS of them and "+N"); else the address, e-mail, path or name it stands for; else a short JSON of it (shown as it is, not quoted
  *  again). Two levels of items at most; deeper ones are JSON. */
 function showItem(x: unknown, max: number, tier: number, depth = 0): string {
   if (typeof x === 'string') return tier === 0 ? showAddress(x, max) : showString(x, max);
   if (x && typeof x === 'object' && !Array.isArray(x) && depth < 2) {
     const o = x as Record<string, unknown>;
     const keys = keysOf(o);
-    // An entry that is only an address (`{emailAddress: {address}}`, `{email}`) shows as that address.
+    // An entry that is only an address (`{emailAddress: {address}}`, `{email}`, nothing else that counts) shows as it.
     const addr = nameOf({ emailAddress: o.emailAddress, address: o.address, email: o.email });
-    if (addr !== null && keys.every((e) => /^(emailAddress|address|email)$/.test(e.k))) return showItem(addr, max, tier);
-    if (keys.length) return `{${keys.map((e) => `${showName(e.k)}: ${showKey(e.v, Math.min(max, 24), e.t, depth + 1)}`).join(', ')}}`;
+    if (addr !== null && keys.every((e) => /^(emailAddress|address|email)(\.address)?$/.test(e.label))) return showItem(addr, max, tier);
+    if (keys.length) {
+      const shown = keys.slice(0, ITEM_KEYS).map((e) => `${e.label}: ${showKey(e.v, Math.min(max, 24), e.t, depth + 1)}`);
+      return `{${shown.join(', ')}${keys.length > ITEM_KEYS ? `, +${keys.length - ITEM_KEYS}` : ''}}`;
+    }
   }
   const name = nameOf(x);
   return name !== null ? showItem(name, max, tier) : showJson(x, max);
@@ -399,6 +411,15 @@ function fitting(lengths: number[], room: number): number {
  *  declare are named apart (`undeclared: …`); other fields that do not fit are counted (`+2 more`), undeclared ones
  *  apart. `unlisted`: the tool is not in the connector's saved list. The line stays within what the request keeps. */
 export function callSummary(tool: string, args: unknown, opts: { schema?: Schema; unlisted?: boolean } = {}): string {
+  keyCache = new WeakMap();
+  try {
+    return summaryOf(tool, args, opts);
+  } finally {
+    keyCache = null;
+  }
+}
+
+function summaryOf(tool: string, args: unknown, opts: { schema?: Schema; unlisted?: boolean }): string {
   const top = Object.fromEntries(Object.entries((args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Record<string, unknown>).filter(([k]) => !/^user_google_email$|^account$/.test(k)));
   const all = leaves(top, opts.schema?.properties ? opts.schema : undefined);
   // Key fields of the same last name and value once, with how often; by tier, then those at paths the schema names
