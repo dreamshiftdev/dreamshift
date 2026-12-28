@@ -1,7 +1,7 @@
 // write_whole (scripts/server/lib.sh), the shell side of writeFileAtomic: the server scripts' status and settings files
 // are replaced whole (temp file beside the target, owner and mode before the rename), a failure or a stop in the middle
-// leaves the old file and no temp file, a link at the target is replaced, not followed. write_file, set_env and
-// keep_setting write through it.
+// leaves the old file and no temp file, a link at the target (also one to a folder) is replaced, not followed, and the
+// owner reaches chown as an owner or as --reference=FILE. write_file, set_env and keep_setting write through it.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -51,6 +51,64 @@ test('a link at the file is replaced, never followed', () => {
   assert.equal(fs.lstatSync(f).isFile(), true)
   assert.equal(fs.readFileSync(f, 'utf8'), 'new')
   assert.equal(fs.readFileSync(elsewhere, 'utf8'), 'keep')
+})
+
+test('a link to a folder at the file is replaced by the file, the folder stays as it was', () => {
+  const dir = tmpDir()
+  const folder = path.join(dir, 'folder')
+  fs.mkdirSync(folder)
+  const f = path.join(dir, 'status.json')
+  fs.symlinkSync(folder, f)
+  const r = sh('write_whole "$F" 0644', { F: f }, 'new')
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(fs.lstatSync(f).isFile(), true)
+  assert.equal(fs.readFileSync(f, 'utf8'), 'new')
+  assert.deepEqual(fs.readdirSync(folder), [])
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['folder', 'status.json'])
+})
+
+test('the owner as --reference=FILE takes the owner of FILE (mesh.sh gives the service its own file this way)', () => {
+  const dir = tmpDir()
+  const ref = path.join(dir, 'data')
+  fs.mkdirSync(ref)
+  const f = path.join(ref, 'mesh-join-keys.json')
+  const r = sh('write_whole "$F" 0600 "--reference=$R"', { F: f, R: ref }, '{}\n')
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(fs.readFileSync(f, 'utf8'), '{}\n')
+  assert.equal(fs.statSync(f).gid, fs.statSync(ref).gid)
+  assert.equal(mode(f), 0o600)
+})
+
+// What root runs: chown changes the open temp file (/proc/self/fd/3), with OWNER as an owner after `--` or as the
+// option --reference=FILE before it. A stand-in chown keeps the arguments it got; the test needs no root.
+test('as root: the exact chown call for user:group, :group and --reference=FILE; another option is refused', () => {
+  const dir = tmpDir()
+  const bin = path.join(dir, 'bin')
+  fs.mkdirSync(bin)
+  const log = path.join(dir, 'chown.log')
+  fs.writeFileSync(path.join(bin, 'chown'), `#!/usr/bin/env bash\n{ printf '%s\\n' "$@"; echo ---; } >>"$CHOWN_LOG"\n`, { mode: 0o755 })
+  const out = path.join(dir, 'out')
+  fs.mkdirSync(out)
+  const f = path.join(out, 'x.conf')
+  const env = { F: f, CHOWN_LOG: log, PATH: `${bin}:${process.env.PATH}` }
+  for (const [owner, argv] of [
+    ['root:root', ['--', 'root:root', '/proc/self/fd/3']],
+    [':taskdesk', ['--', ':taskdesk', '/proc/self/fd/3']],
+    [`--reference=${dir}`, [`--reference=${dir}`, '--', '/proc/self/fd/3']],
+  ]) {
+    fs.rmSync(log, { force: true })
+    const r = sh('write_whole "$F" 0640 "$O"', { ...env, O: owner }, owner)
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(fs.readFileSync(log, 'utf8'), `${argv.join('\n')}\n---\n`, owner)
+    assert.equal(fs.readFileSync(f, 'utf8'), owner)
+    assert.equal(mode(f), 0o640)
+  }
+  fs.rmSync(log, { force: true })
+  const r = sh('write_whole "$F" 0640 --from=root', env, 'no')
+  assert.notEqual(r.status, 0)
+  assert.equal(fs.existsSync(log), false, 'chown never runs')
+  assert.equal(fs.readFileSync(f, 'utf8'), `--reference=${dir}`)
+  assert.deepEqual(fs.readdirSync(out), ['x.conf'])
 })
 
 test('a write that fails leaves the old file and no temp file', () => {

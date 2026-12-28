@@ -115,17 +115,17 @@ ST_UNTIL=null
 status() {  # status <state> <message> [updated]
   STATE_SET=1
   [ -d "$STATE_DIR" ] || return 0
-  local running prev_updated updated
+  local running prev_updated updated json
   running="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
   prev_updated="$(jq -r '.updatedAt // 0' "$STATUS_FILE" 2>/dev/null || echo 0)"
   updated="$prev_updated"
   [ "${3:-}" = updated ] && updated="$(date +%s)"
-  jq -n --arg running "$running" --arg channel "$CHANNEL_NOW" --argjson auto "$([ "$AUTO_ON" = 1 ] && echo true || echo false)" \
+  json="$(jq -n --arg running "$running" --arg channel "$CHANNEL_NOW" --argjson auto "$([ "$AUTO_ON" = 1 ] && echo true || echo false)" \
     --arg state "$1" --arg message "$2" --argjson checked "$(date +%s)" --argjson updated "${updated:-0}" \
     --argjson working "$ST_WORKING" --argjson until "$ST_UNTIL" \
     '{running: $running, channel: $channel, auto: $auto, state: $state, message: $message, checkedAt: $checked, updatedAt: $updated}
-     + (if $working != null then {working: $working, waitUntil: $until} else {} end)' |
-    write_whole "$STATUS_FILE" 0644
+     + (if $working != null then {working: $working, waitUntil: $until} else {} end)')" || return 1
+  printf '%s\n' "$json" | write_whole "$STATUS_FILE" 0644
 }
 on_exit() {
   local rc=$?

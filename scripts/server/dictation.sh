@@ -175,8 +175,9 @@ take_request() {  # take_request DATA
 # The file for the app (server/serverdictation.ts reads it): state running | done | failed, a message, when.
 status() {  # status STATE MESSAGE
   [ -d "$STATE_DIR" ] || return 0
-  jq -n --arg state "$1" --arg message "$2" --argjson at "$(date +%s)" '{state: $state, message: $message, at: $at}' |
-    write_whole "$STATUS" 0644
+  local json
+  json="$(jq -n --arg state "$1" --arg message "$2" --argjson at "$(date +%s)" '{state: $state, message: $message, at: $at}')" || return 1
+  printf '%s\n' "$json" | write_whole "$STATUS" 0644
 }
 
 [ "${TD_DICTATION_LIB:-0}" = 1 ] && return 0

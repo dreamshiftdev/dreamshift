@@ -75,9 +75,10 @@ why_not() {
 
 result() {  # result <ok true|false> [reason] [detail]
   [ -d "$STATE_DIR" ] || return 0
-  jq -n --argjson ok "$1" --argjson at "$NOW_S" --arg commit "$COMMIT" --arg reason "${2:-}" --arg detail "${3:-}" \
-    '{ok: $ok, at: $at, commit: $commit} + (if $ok then {} else {reason: $reason, detail: $detail} end)' |
-    write_whole "$OUT" 0644
+  local json
+  json="$(jq -n --argjson ok "$1" --argjson at "$NOW_S" --arg commit "$COMMIT" --arg reason "${2:-}" --arg detail "${3:-}" \
+    '{ok: $ok, at: $at, commit: $commit} + (if $ok then {} else {reason: $reason, detail: $detail} end)')" || return 1
+  printf '%s\n' "$json" | write_whole "$OUT" 0644
 }
 
 # The network is there: Headscale's access rule as the repository has it (mesh.sh writes the same file). Only a rule

@@ -358,30 +358,45 @@ run() {
 # write_whole FILE MODE [OWNER] < content: replaces FILE whole, the shell side of writeFileAtomic
 # (kit/lib/writeatomic.cjs), the one way these scripts write a file a reader may look at meanwhile (the service, the
 # app, a timer). The content goes into a temp file of its own beside FILE (the same folder, so the rename never crosses
-# a file system), gets OWNER (anything chown takes: user:group, :group, --reference=FILE) and MODE, is flushed to disk
-# and renamed over FILE, and the folder is flushed too. A reader sees the old or the new content, never a cut-off file.
-# A failure (or an INT, TERM or HUP while it writes) removes the temp file and leaves FILE as it was; it returns 1.
-# A link at FILE is replaced, never followed (root writes into folders other users own). The flush is an fsync of the
-# one file and its folder (sync FILE), not sync -f, which would flush the whole file system. It writes also in a dry
-# run: the caller decides.
+# a file system), gets OWNER (user, user:group or :group, or --reference=FILE) and MODE before it is filled, is flushed
+# to disk and renamed over FILE, and the folder is flushed too. A reader sees the old or the new content, never a
+# cut-off file. A failure (or an INT, TERM or HUP while it writes) removes the temp file and leaves FILE as it was; it
+# returns 1. Root writes into folders other users own, so no step follows a link: the temp file is made new (noclobber
+# opens it O_EXCL, never a file or link someone put at its name) and kept open, owner and mode go to the open file
+# (/proc/self/fd/3), not to whatever has its name by then, and the rename (mv -T) replaces a link at FILE, also one to
+# a folder, instead of moving the file into it. Linux only (GNU mv, /proc), as every script that sources this file. The
+# flush is an fsync of the one file and its folder (sync FILE), not sync -f, which would flush the whole file system.
+# It writes also in a dry run: the caller decides.
 write_whole() {
   local file="$1" mode="$2" own="${3:-}"
   if [ -z "$file" ] || [ -z "$mode" ]; then warn "write_whole FILE MODE [OWNER]" >&2; return 1; fi
+  # OWNER is one argument for chown: an owner, or the one option it may be. Anything else with a dash is refused.
+  case "$own" in --reference=?*) ;; -*) warn "write_whole: not an owner: $own" >&2; return 1 ;; esac
   (
-    # A stop while mktemp runs waits until the temp file has its name, so it is removed too.
+    # A stop while the temp file is made waits until it has its name, so it is removed too.
     stop=""
     trap 'stop=129' HUP
     trap 'stop=130' INT
     trap 'stop=143' TERM
-    tmp="$(mktemp "$(dirname -- "$file")/.$(basename -- "$file").XXXXXX")" || exit 1
+    umask 077
+    tmp="$(mktemp -u "$(dirname -- "$file")/.$(basename -- "$file").XXXXXX")" || exit 1
+    { set -C; exec 3>"$tmp"; } 2>/dev/null || exit 1
     trap 'rm -f -- "$tmp"' EXIT
     [ -z "$stop" ] || exit "$stop"
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    cat >"$tmp" && { [ -z "$own" ] || chown -- "$own" "$tmp"; } && chmod -- "$mode" "$tmp" || exit 1
-    sync -- "$tmp" 2>/dev/null || true
-    mv -f -- "$tmp" "$file" || exit 1
+    fd=/proc/self/fd/3
+    [ -f "$fd" ] || exit 1
+    case "$own" in
+      '') ;;
+      -*) chown "$own" -- "$fd" || exit 1 ;;
+      *) chown -- "$own" "$fd" || exit 1 ;;
+    esac
+    chmod -- "$mode" "$fd" && cat >&3 || exit 1
+    sync -- "$fd" 2>/dev/null || true
+    exec 3>&-
+    mv -fT -- "$tmp" "$file" || exit 1
     sync -- "$(dirname -- "$file")" 2>/dev/null || true
   )
 }
