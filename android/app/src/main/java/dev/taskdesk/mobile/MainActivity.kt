@@ -11,6 +11,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import androidx.compose.ui.graphics.toArgb
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -79,6 +81,9 @@ import dev.taskdesk.mobile.vault.SmsConsent
 
 class MainActivity : ComponentActivity() {
     companion object {
+        /** The navigation bar scrims of enableEdgeToEdge()'s own default (three-button navigation only). */
+        private val LIGHT_SCRIM = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        private val DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
         const val EXTRA_TASK = "taskId"
         const val EXTRA_OPEN = "open"
         const val EXTRA_GRANT = "grant"
@@ -127,6 +132,17 @@ class MainActivity : ComponentActivity() {
         PhoneSetup.resume()
         setContent {
             DreamshiftTheme {
+                // Light/dark no longer restarts the activity (configChanges uiMode), and Settings › App › Appearance can
+                // differ from the system: the bar icons and the window behind Compose follow the look the app draws.
+                val dark = dev.taskdesk.mobile.ui.isAppDark()
+                val bg = dev.taskdesk.mobile.ui.LocalPalette.current.bg.toArgb()
+                LaunchedEffect(dark, bg) {
+                    enableEdgeToEdge(
+                        SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+                        SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+                    )
+                    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
+                }
                 val serverKey by store.currentServer.collectAsStateWithLifecycle()
                 // Another server is current: every screen starts fresh, nothing remembered of the last server shows.
                 androidx.compose.runtime.key(serverKey) {
