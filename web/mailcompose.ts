@@ -21,8 +21,6 @@ export function composePayload(draft: MailDraft) {
   return { body: { to: clean(to), cc: clean(cc), bcc: clean(bcc), subject, text }, remind, snapshot: { ...draft } };
 }
 
-export { isEmail };
-
 /** The people of the synced mail threads, most mailed first: whom the person wrote to (their own mail's To and Cc),
  *  who wrote to them (the sender's address) and who else was on the mail. Never the person's own addresses, and never
  *  one `skip` says no (the server passes the sync's rule for automatic senders: noreply, notifications@, GitHub's). */

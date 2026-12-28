@@ -4,7 +4,7 @@
 
 /** A plain address: something, an @, a domain with a dot; no spaces (also Unicode ones, listed so every
  *  platform's regex reads them the same), control characters or the characters that separate or quote addresses. */
-export const EMAIL = /^[^ @<>",;()\\[\]\u0000-\u001f\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+@[^ @<>",;()\\[\]\u0000-\u001f\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+\.[^ @<>",;()\\[\]\u0000-\u001f\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$/
+const EMAIL = /^[^ @<>",;()\\[\]\u0000-\u001f\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+@[^ @<>",;()\\[\]\u0000-\u001f\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+\.[^ @<>",;()\\[\]\u0000-\u001f\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$/
 
 /** Whether `s` is one plain mail address (EMAIL, at most 254 characters as mail allows). */
 export const isEmail = s => typeof s === 'string' && s.length <= 254 && EMAIL.test(s)

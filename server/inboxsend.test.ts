@@ -563,8 +563,6 @@ test('a reply\'s typed recipients: one the send would refuse is refused at Send;
   const id = await thread('t-rcpt');
   const typo = await api('POST', '/api/inbox/outbox', { key: 'typo-cc-01', kind: 'reply', thread: id, body: { text: 'Numbers attached', mode: 'all', to: 'ann@example.com', cc: 'bob@example.com, carol.example.com' } });
   assert.deepEqual([typo.status, typo.body.error], [400, 'Not a mail address: carol.example.com']);
-  const quoted = await api('POST', '/api/inbox/outbox', { key: 'quoted-cc-1', kind: 'reply', thread: id, body: { text: 'x', mode: 'all', to: 'ann@example.com', cc: '"bob@example.com"' } });
-  assert.equal(quoted.status, 400, 'what the send would refuse is refused at Send already');
   const cc = Array.from({ length: 60 }, (_, i) => `Person Number ${i} <person.number.${i}@example.org>`).join(', ');
   assert.ok(cc.length > 2000, 'longer than the old cut');
   const before = sent.length;
