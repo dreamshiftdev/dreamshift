@@ -207,7 +207,7 @@ class MainActivity : ComponentActivity() {
                 // A settings change with Undo (SettingsUndo.kt), in the same toast as a decision's.
                 val undoScope = androidx.compose.runtime.rememberCoroutineScope()
                 androidx.compose.runtime.DisposableEffect(Unit) {
-                    val post: (String, suspend () -> Unit) -> Unit = { text, back -> store.toast.value = Store.Toast(text, undo = { undoScope.launch { runCatching { back() } } }) }
+                    val post: (String, suspend () -> Unit) -> Unit = { text, back -> store.toast.value = Store.Toast(text, undo = { undoScope.launch { runCatching { back() }.onFailure { store.toast.value = Store.Toast(tr("Can't undo: {what}. {why}", "what" to text, "why" to (it.message ?: tr("Did not work")))) } } }) }
                     SettingsUndo.post = post
                     onDispose { if (SettingsUndo.post === post) SettingsUndo.post = null }
                 }

@@ -447,7 +447,11 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
             "cap" -> CapForm(a.cap, onCancel = { open = null }) { five, week ->
                 open = null
                 act { c ->
-                    val r = c.send<CapReply>("/api/accounts/${encPath(id)}/cap", mapOf("fiveHour" to five, "sevenDay" to week))
+                    val path = "/api/accounts/${encPath(id)}/cap"
+                    val r = c.send<CapReply>(path, mapOf("fiveHour" to five, "sevenDay" to week))
+                    // Undo (the web's Z) puts the cap before back.
+                    val before = mapOf("fiveHour" to a.cap?.fiveHour, "sevenDay" to a.cap?.sevenDay)
+                    dev.taskdesk.mobile.SettingsUndo.record(tr("Changed the usage cap of {name}", "name" to a.title)) { c.send<CapReply>(path, before); actions.loadUsage() }
                     AccountMenu.capSaved(a.title, r.cap)
                 }
             }
@@ -588,8 +592,12 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
             "cap" -> CapForm(pr.cap, onCancel = { open = null }) { five, week ->
                 open = null
                 act { c ->
-                    val r = c.send<CapReply>("/api/providers/${encPath(pr.id)}/cap", mapOf("fiveHour" to five, "sevenDay" to week))
-                    AccountMenu.capSaved(pr.email?.takeIf { it.isNotEmpty() } ?: pr.name, r.cap)
+                    val path = "/api/providers/${encPath(pr.id)}/cap"
+                    val name = pr.email?.takeIf { it.isNotEmpty() } ?: pr.name
+                    val r = c.send<CapReply>(path, mapOf("fiveHour" to five, "sevenDay" to week))
+                    val before = mapOf("fiveHour" to pr.cap?.fiveHour, "sevenDay" to pr.cap?.sevenDay)
+                    dev.taskdesk.mobile.SettingsUndo.record(tr("Changed the usage cap of {name}", "name" to name)) { c.send<CapReply>(path, before); actions.loadUsage() }
+                    AccountMenu.capSaved(name, r.cap)
                 }
             }
             "sharing" -> {

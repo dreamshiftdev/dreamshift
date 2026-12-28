@@ -990,7 +990,13 @@ struct NotificationsView: View {
                 }
                 Section {
                     ForEach(Push.kinds) { k in
-                        Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
+                        Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in
+                            Task {
+                                await push.setKind(k.id, on: on)
+                                // Undo (the web's Z) turns the kind back.
+                                store.undoable(tr(on ? "{name} on" : "{name} off", ["name": k.title])) { await push.setKind(k.id, on: !on) }
+                            }
+                        })) {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 kindMark(k.id)
                                 VStack(alignment: .leading, spacing: 2) {

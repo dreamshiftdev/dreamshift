@@ -524,7 +524,21 @@ struct PwVaultView: View {
         .alert(tr("Rename"), isPresented: $renaming) {
             TextField(tr("New vault name"), text: $newName)
             Button(tr("Cancel"), role: .cancel) {}
-            Button(tr("Rename")) { if let v = vault { Task { _ = await s.renameVault(store.api, vault: v, name: newName) } } }
+            Button(tr("Rename")) {
+                if let v = vault {
+                    let n = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task {
+                        // Undo (the web's Z) gives the vault its old name again.
+                        if await s.renameVault(store.api, vault: v, name: n), !n.isEmpty, n != v.name {
+                            var renamed = v
+                            renamed.name = n
+                            store.undoable(tr("Renamed {old} to {title}", ["old": NewChatUndo.quote(v.name), "title": NewChatUndo.quote(n)])) {
+                                guard await s.renameVault(store.api, vault: renamed, name: v.name) else { throw Store.UndoFailed(s.error ?? "") }
+                            }
+                        }
+                    }
+                }
+            }
         }
         .confirmationDialog(tr("Delete {name} and every item in it? This cannot be undone.", ["name": vault?.name ?? ""]), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button(tr("Delete vault"), role: .destructive) {

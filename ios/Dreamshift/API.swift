@@ -202,6 +202,14 @@ struct TaskItem: Codable, Identifiable, Equatable {
         return p.until.map { $0 > now } ?? true
     }
     var isPriority: Bool { isPriority(now: Date().timeIntervalSince1970 * 1000) }
+    /// What Undo of a priority change calls (web `priorityBack`, every case of web/priority.cases.json): on again with
+    /// the minutes it still has left (rounded up, at least 1; 0: until turned off), or off.
+    static func priorityBack(_ before: Priority?, now: Double) -> (on: Bool, minutes: Int) {
+        guard let before else { return (false, 0) }
+        guard let until = before.until else { return (true, 0) }
+        if until <= now { return (false, 0) }
+        return (true, max(1, Int(((until - now) / 60_000).rounded(.up))))
+    }
     /// A handover offered to `me` that they have not answered yet (web/takeover.ts offeredToMe; takeover.cases.json).
     func offered(to me: String?) -> Bool { Takeover.offered(ownerOffer, status: status, me: me) }
     /// Time left of a priority with an end, for the list: "42 min", "2 h", "2 h 15 min"; nil without an end.

@@ -334,6 +334,36 @@ final class Store: ObservableObject {
         flash = f
         Task { try? await Task.sleep(for: .seconds(6)); if flash?.id == f.id { flash = nil } }
     }
+    /// An Undo that did not go through (`back` of `undoable`): the toast says why.
+    struct UndoFailed: LocalizedError {
+        let why: String
+        init(_ why: String) { self.why = why }
+        var errorDescription: String? { why }
+    }
+    /// A change with Undo, like the web's Z (web/undo.ts record) and Android's SettingsUndo: the toast says what was done,
+    /// its Undo runs `back`; a failed one says "Can't undo: …".
+    func undoable(_ what: String, icon: String = "checkmark", back: @escaping () async throws -> Void) {
+        show(what, undo: { [weak self] in
+            Task {
+                do { try await back() } catch {
+                    self?.show(tr("Can't undo: {what}. {why}", ["what": what, "why": error.localizedDescription]), undo: nil, reopen: nil, icon: "exclamationmark.circle")
+                }
+            }
+        }, reopen: nil, icon: icon)
+    }
+    /// Priority on (`minutes`: 0 = until turned off) or off (nil), from the list's and the open chat's menus. Undo puts
+    /// back the priority before, with the time it had left (TaskItem.priorityBack, the web's priorityBack).
+    func setPriority(_ id: String, _ minutes: Int?, undo: Bool = true) async {
+        let was = tasks.first { $0.id == id }.flatMap { $0.isPriority ? $0.priority : nil }
+        var body: [String: Any] = ["on": minutes != nil]
+        if let minutes, minutes > 0 { body["minutes"] = minutes }
+        guard await run(id, "priority", body: body) else { return }
+        let back: (() -> Void)? = undo ? { [weak self] in
+            let b = TaskItem.priorityBack(was, now: Date().timeIntervalSince1970 * 1000)
+            Task { await self?.setPriority(id, b.on ? b.minutes : nil, undo: false) }
+        } : nil
+        show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: back, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
+    }
     /// A chat just made (New chat, a fork, a hired Bot, a to-do handed to an agent, Fix it, a connector's agent chat):
     /// the toast says so, with Undo (NewChatUndo.swift, the web's undoNewChat). `back`: what Undo gives back once the
     /// chat is gone (New chat's text, the chat a fork came from).
@@ -1306,9 +1336,16 @@ final class Store: ObservableObject {
     var offeredTasks: [TaskItem] { rolledUp.filter { $0.offered(to: me?.person) && shown($0) } }
     func isOffered(_ t: TaskItem) -> Bool { t.offered(to: me?.person) }
     /// Pin or unpin a task for me (anyone who can read it may; it changes only my own pin).
-    func setPin(_ t: TaskItem, _ on: Bool) async {
+    /// Pin or unpin for me; Undo (the web's Z) pins or unpins it again.
+    func setPin(_ t: TaskItem, _ on: Bool, undo: Bool = true) async {
         let patch = TaskPatch(setPins: true, pins: Pins.after(t, pinWho, on: on, now: Date().timeIntervalSince1970 * 1000), pinWho: pinWho)
-        if await run(t.id, "pin", body: ["on": on], patch: patch) { show(on ? tr("Pinned") : tr("Unpinned"), icon: on ? "pin.fill" : "pin.slash") }
+        guard await run(t.id, "pin", body: ["on": on], patch: patch) else { return }
+        let id = t.id
+        let back: (() -> Void)? = undo ? { [weak self] in
+            guard let self, let now = self.tasks.first(where: { $0.id == id }) else { return }
+            Task { await self.setPin(now, !on, undo: false) }
+        } : nil
+        show(on ? tr("Pinned") : tr("Unpinned"), undo: back, reopen: nil, icon: on ? "pin.fill" : "pin.slash")
     }
 
     func isUnread(_ t: TaskItem) -> Bool { Unread.isUnread(t, pinWho) }

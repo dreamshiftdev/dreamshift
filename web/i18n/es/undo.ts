@@ -290,6 +290,12 @@ export const ES_UNDO: Record<string, string> = {
   "Remove it on the project's page.": "Quítalo en la página del proyecto.",
   "Priority on for {title}": "Prioridad activada para {title}",
   "Priority off for {title}": "Prioridad desactivada para {title}",
-  "Changed {name}": "{name} cambiado",
   "Switched to the {channel} channel": "Cambiado al canal {channel}",
+  "Added a sound": "Sonido añadido",
+  "Remove it in Settings › Notifications.": "Quítalo en Ajustes › Notificaciones.",
+  "Removed a sound for everyone": "Sonido quitado para todos",
+  "Add the file again in Settings › Notifications.": "Vuelve a añadir el archivo en Ajustes › Notificaciones.",
+  "Saved a memory note": "Nota de memoria guardada",
+  "Turned off reports to the Dreamshift team": "Informes al equipo de Dreamshift desactivados",
+  "Turned on reports to the Dreamshift team": "Informes al equipo de Dreamshift activados",
 };

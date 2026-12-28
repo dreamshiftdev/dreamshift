@@ -341,9 +341,11 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
 
         if (adding) {
             Block(M.NEW_NOTE)
-            NoteEditor(call, null, offline, onCancel = { adding = false }) { name ->
+            NoteEditor(call, null, offline, onCancel = { adding = false }) { name, created ->
                 adding = false; open = name; note = Note(true, tr("Saved \"{name}\".", "name" to name))
                 scope.launch { load() }
+                // Undo (the web's Z) forgets a new note again; a note that went into one that was there has no old text here.
+                if (created) dev.taskdesk.mobile.SettingsUndo.record(tr("Added a memory note")) { call("/api/memory/notes/${enc(name)}", "DELETE", null); load() }
             }
         }
 
@@ -366,7 +368,13 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         if (shown.isEmpty()) Plain(if (s.notes.isNotEmpty()) tr("No note matches.") else tr("No notes yet. Agents save what you tell them to remember, and the nightly run adds what the day taught."))
         shown.forEach { n ->
             MemoryNoteRow(call, n, open == n.name, offline, onToggle = { open = if (open == n.name) null else n.name }, onNote = { note = it },
-                onForget = { act { call("/api/memory/notes/${enc(n.name)}", "DELETE", null); open = null; gone = n.name; load() } },
+                onForget = {
+                    act {
+                        call("/api/memory/notes/${enc(n.name)}", "DELETE", null); open = null; gone = n.name; load()
+                        // Undo (the web's Z): the note comes back from the trash.
+                        dev.taskdesk.mobile.SettingsUndo.record(tr("Forgot a memory note")) { call("/api/memory/notes/${enc(n.name)}/restore", "POST", emptyMap()); gone = null; load() }
+                    }
+                },
                 onSaved = { scope.launch { load() }; note = Note(true, tr("Saved \"{name}\".", "name" to n.name)) })
         }
 
@@ -395,7 +403,12 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
             LabeledRow(tr(M.TRASH), tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days."))
             s.trash.take(8).forEach { t ->
                 LabeledRow(t.name, dev.taskdesk.mobile.UsageRules.dateText(t.at)) {
-                    if (s.notes.none { it.name == t.name }) TextButton(onClick = { act { call("/api/memory/notes/${enc(t.name)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to t.name)) } }, enabled = !offline) { Text(tr("Restore")) }
+                    if (s.notes.none { it.name == t.name }) TextButton(onClick = {
+                        act {
+                            call("/api/memory/notes/${enc(t.name)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to t.name))
+                            dev.taskdesk.mobile.SettingsUndo.record(tr("Restored a memory note")) { call("/api/memory/notes/${enc(t.name)}", "DELETE", null); load() }
+                        }
+                    }, enabled = !offline) { Text(tr("Restore")) }
                 }
             }
         }
@@ -439,13 +452,13 @@ private fun MemoryNoteRow(call: SettingsCall, n: MemoryNoteMeta, open: Boolean, 
                 }
             }
         }
-        if (open && f != null && editing) NoteEditor(call, f, offline, onCancel = { editing = false }) { editing = false; onSaved() }
+        if (open && f != null && editing) NoteEditor(call, f, offline, onCancel = { editing = false }) { _, _ -> editing = false; onSaved() }
     }
 }
 
 /** The editor of one note (new or existing): type, one-line description, the text (web NoteEditor). */
 @Composable
-private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, onCancel: () -> Unit, onSaved: (String) -> Unit) {
+private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, onCancel: () -> Unit, onSaved: (name: String, created: Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     // Each note under its own key: after a turn the list loads again, and text must not land in another note.
     val key = "note:${note?.name}"
@@ -469,7 +482,7 @@ private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, 
             saving = true
             scope.launch {
                 runCatching { call.send<NameAnswer>("/api/memory/notes", buildMap { note?.name?.let { put("name", it) }; put("type", type); put("description", description); put("body", body); if (similar) put("new", true) }) }
-                    .onSuccess { onSaved(it.name) }
+                    .onSuccess { onSaved(it.name, it.created) }
                     .onFailure { e -> err = e.message; if (e.message?.contains("nearly the same") == true) similar = true }
                 saving = false
             }

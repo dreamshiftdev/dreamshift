@@ -2617,9 +2617,16 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
 
     /** Priority on for `minutes` (null: until turned off), or off (POST /api/tasks/<id>/priority). */
-    fun setPriority(id: String, on: Boolean, minutes: Int? = null) {
+    fun setPriority(id: String, on: Boolean, minutes: Int? = null, undo: Boolean = true) {
         val body: Map<String, Any?> = if (!on) mapOf("on" to false) else buildMap { put("on", true); if (minutes != null && minutes > 0) put("minutes", minutes) }
-        action(id, "priority", body) { toast.value = Toast(Priority.toast(on, minutes)) }
+        // Undo (the web's Z) puts back the priority before, with the time it had left (Priority.back).
+        val was = tasks.value.firstOrNull { it.id == id }?.priority
+        action(id, "priority", body) {
+            toast.value = Toast(Priority.toast(on, minutes), undo = if (!undo) null else ({
+                val b = Priority.back(was, System.currentTimeMillis().toDouble())
+                setPriority(id, b.on, b.minutes, undo = false)
+            }))
+        }
     }
 
     /** The banner's Later: hidden for this card; the task stays in Needs you. */
@@ -2923,11 +2930,15 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /** Pin or unpin a task for me (POST /api/tasks/<id>/pin {on}); the list moves it at once. */
-    fun setPin(t: TaskItem, on: Boolean) {
+    fun setPin(t: TaskItem, on: Boolean, undo: Boolean = true) {
         val who = viewer.person ?: ""
         val pins = Pins.after(t, who, on, System.currentTimeMillis().toDouble())
         tasks.value = tasks.value.map { if (it.id == t.id) it.copy(pins = pins, pinned = null) else it }
-        act(t.id, "pin", mapOf("on" to on)) { ok -> if (ok) toast.value = Toast(if (on) tr("Pinned") else tr("Unpinned")) else refresh() }
+        // Undo (the web's Z) pins or unpins it again.
+        act(t.id, "pin", mapOf("on" to on)) { ok ->
+            if (!ok) return@act refresh()
+            toast.value = Toast(if (on) tr("Pinned") else tr("Unpinned"), undo = if (!undo) null else ({ tasks.value.firstOrNull { it.id == t.id }?.let { setPin(it, !on, undo = false) } }))
+        }
     }
 
     /** Read marks on top of the server's list until it shows them, or for 15 s (ReadMark, markSeen). */

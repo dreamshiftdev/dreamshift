@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping, escUsed } from "./typing.ts";
-import { UNDONE_EVENT } from "./undo.ts";
+import { undoTopic, UNDONE_EVENT, type Undone } from "./undo.ts";
 import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
 import { uiLocale, useT } from "./i18n.ts";
@@ -62,8 +62,12 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .catch((e) => setError((e as Error).message));
   useEffect(() => {
     void load();
-    // Z on a note (forget, restore, a new one; undoapi.ts) changes the list: read it again.
-    const undone = () => (setGone(null), void load());
+    // Z on a note (forget, restore, save; undoapi.ts topics `memory:…`) changes the list: read it again.
+    const undone = (e: Event) => {
+      if (!(e as CustomEvent<Undone>).detail?.topic?.startsWith("memory:")) return;
+      setGone(null);
+      void load();
+    };
     window.addEventListener(UNDONE_EVENT, undone);
     return () => window.removeEventListener(UNDONE_EVENT, undone);
   }, []);
@@ -113,6 +117,13 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         void load();
       })
       .catch((e) => flash((e as Error).message));
+  // The row's Undo is Z's step of that forget (no second step in the history).
+  const undoForget = (name: string) =>
+    void undoTopic(`memory:forget:${name}`).then((r) => {
+      if (r.ok === false) flash(r.text);
+      else if (r.ok === null) return restore(name);
+      return load().then(() => flash(tr('"{name}" is back.', { name })));
+    });
   const restore = (name: string) =>
     void api
       .restoreMemoryNote(name)
@@ -210,7 +221,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
               {tr("Forgot “{name}”.", { name: gone })}
             </span>
             <span className="mrow-fill" />
-            <Button variant="ghost" size="sm" onClick={() => (restore(gone), setGone(null))}>
+            <Button variant="ghost" size="sm" onClick={() => (undoForget(gone), setGone(null))}>
               {tr("Undo")}
             </Button>
           </div>

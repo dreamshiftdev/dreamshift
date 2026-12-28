@@ -13,6 +13,8 @@ export const UNDO_MAX = 100;
 /** Sent on window after a step was taken back (App.tsx), so a page that shows the service's list reloads it
  *  (Settings › Memory after Z on a note). */
 export const UNDONE_EVENT = "taskdesk:undone";
+/** UNDONE_EVENT's detail: the topic of the step taken back, when it has one. */
+export type Undone = { topic?: string };
 
 export type UndoStep = {
   /** What was done, in the person's words: "Archived “Fix login”". Shown as "Undone: …" or "Can't undo: …". */
@@ -21,6 +23,8 @@ export type UndoStep = {
   undo?: () => unknown;
   /** Set when the action cannot be taken back: why, in one short sentence. */
   cant?: string;
+  /** What the step is about, for a page that reacts to it (UNDONE_EVENT, undoTopic): "memory:forget:<name>". */
+  topic?: string;
   at: number;
 };
 
@@ -77,15 +81,15 @@ export function quiet<T>(fn: () => T): T {
 }
 
 /** An action that can be taken back. Returns the step (to drop it when the action fails), or null while muted. */
-export function record(what: string, undo: () => unknown): UndoStep | null {
+export function record(what: string, undo: () => unknown, topic?: string): UndoStep | null {
   if (muted) return null;
-  return history.push({ what, undo });
+  return history.push({ what, undo, ...(topic ? { topic } : {}) });
 }
 
 /** An action that cannot be taken back: Z says why instead of doing nothing. */
-export function recordCant(what: string, why: string): UndoStep | null {
+export function recordCant(what: string, why: string, topic?: string): UndoStep | null {
   if (muted) return null;
-  return history.push({ what, cant: why });
+  return history.push({ what, cant: why, ...(topic ? { topic } : {}) });
 }
 
 /** Runs an action and records its step; the step goes again when the action fails (nothing happened to take back). */
@@ -116,16 +120,25 @@ export function pendingWhile<T>(step: UndoStep | null, run: Promise<T>): Promise
   return run.finally(() => pending.delete(step));
 }
 
-export type UndoOutcome = { ok: true; text: string } | { ok: false; text: string } | { ok: null; text: string };
+export type UndoOutcome = ({ ok: true; text: string } | { ok: false; text: string } | { ok: null; text: string }) & { topic?: string };
 
 /** Z: takes the newest step off and runs it. The text is what the toast says. */
 export async function undoLast(h: History = history): Promise<UndoOutcome> {
-  const step = h.peek();
+  return runStep(h, h.peek());
+}
+
+/** A page's own Undo of one step (Settings › Memory's "Forgot … Undo"): the newest step with this topic, taken off and
+ *  run like Z, so the history keeps no second step for it. */
+export function undoTopic(topic: string, h: History = history): Promise<UndoOutcome> {
+  return runStep(h, [...h.list()].reverse().find((s) => s.topic === topic));
+}
+
+async function runStep(h: History, step: UndoStep | undefined): Promise<UndoOutcome> {
   if (!step) return { ok: null, text: tr("Nothing to undo.") };
   if (pending.has(step)) {
     return { ok: false, text: tr("Can't undo: {what}. {why}", { what: step.what, why: tr("It has not finished yet.") }) };
   }
-  h.pop();
+  h.drop(step);
   if (step.cant || !step.undo) return { ok: false, text: tr("Can't undo: {what}. {why}", { what: step.what, why: step.cant ?? "" }).trim() };
   muted++;
   let p: unknown;
@@ -141,7 +154,7 @@ export async function undoLast(h: History = history): Promise<UndoOutcome> {
   } catch (e) {
     return { ok: false, text: tr("Can't undo: {what}. {why}", { what: step.what, why: (e as Error).message }) };
   }
-  return { ok: true, text: tr("Undone: {what}", { what: step.what }) };
+  return { ok: true, text: tr("Undone: {what}", { what: step.what }), ...(step.topic ? { topic: step.topic } : {}) };
 }
 
 /** A short quote of a title for the toast: “Fix the login page”. */

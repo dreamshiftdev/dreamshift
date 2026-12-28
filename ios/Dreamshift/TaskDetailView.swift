@@ -2599,14 +2599,8 @@ struct TaskChat: View {
     private func setPriority(_ minutes: Int?) {
         let id = taskId
         let st = store
-        var body: [String: Any] = ["on": minutes != nil]
-        if let minutes, minutes > 0 { body["minutes"] = minutes }
         Haptics.selection()
-        Task {
-            if await st.run(id, "priority", body: body) {
-                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
-            }
-        }
+        Task { await st.setPriority(id, minutes) }
     }
 
     /// Moves the task to another place; picking the current one does nothing.

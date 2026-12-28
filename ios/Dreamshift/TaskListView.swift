@@ -1648,14 +1648,8 @@ struct TaskListView: View {
     /// Priority on (`minutes`: 0 = until turned off) or off (nil), as the open chat's menu sets it (TaskDetailView).
     private func setPriority(_ t: TaskItem, _ minutes: Int?) {
         let st = store
-        var body: [String: Any] = ["on": minutes != nil]
-        if let minutes, minutes > 0 { body["minutes"] = minutes }
         Haptics.selection()
-        Task {
-            if await st.run(t.id, "priority", body: body) {
-                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
-            }
-        }
+        Task { await st.setPriority(t.id, minutes) }
     }
 
     private func scheduledRunNow(_ taskId: String, jobId: String) {

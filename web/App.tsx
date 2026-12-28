@@ -179,7 +179,7 @@ import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfileP
 import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream, replaceStreams } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
-import { history as undoHistory, isMuted, quote, record, recordCant, undoLast, undoNewChat, UNDONE_EVENT } from "./undo.ts";
+import { history as undoHistory, isMuted, quote, record, recordCant, undoable, undoLast, undoNewChat, UNDONE_EVENT, type Undone } from "./undo.ts";
 import { startChatWithUndo } from "./undoapi.ts";
 import { drawerShown, readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, canStop, KeptUnsent, patches, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -2385,32 +2385,29 @@ export function App() {
   }, [settings]);
   const changeCare = useCallback(
     (body: { repair?: boolean; reports?: CareReports; nightly?: boolean }, done: string) => {
-      // Z puts the setting back as it was (its own text then, said by Z's toast).
-      let step: ReturnType<typeof record> = null;
-      if (care) {
-        const back = body.nightly !== undefined ? { nightly: care.nightly.on } : body.repair !== undefined ? { repair: care.settings.repair } : { reports: care.settings.reports };
-        const name = tr(body.nightly !== undefined ? "Nightly check-up" : body.repair !== undefined ? "Repair failures at once" : "Send problems to the Dreamshift team");
-        const on = body.nightly ?? body.repair;
-        step = record(on === undefined ? tr("Changed {name}", { name }) : tr(on ? "{name} on" : "{name} off", { name }), () => changeCareRef.current(back, ""));
-      }
-      const say: typeof flash = isMuted() ? () => {} : flash;
+      // The value it already has: nothing to send, no step.
+      if (care && (body.nightly === care.nightly.on || body.repair === care.settings.repair || body.reports === care.settings.reports)) return;
+      const back = care && (body.nightly !== undefined ? { nightly: care.nightly.on } : body.repair !== undefined ? { repair: care.settings.repair } : { reports: care.settings.reports });
+      const on = body.nightly ?? body.repair;
+      const what =
+        on === undefined
+          ? tr(body.reports === "off" ? "Turned off reports to the Dreamshift team" : "Turned on reports to the Dreamshift team")
+          : tr(on ? "{name} on" : "{name} off", { name: tr(body.nightly !== undefined ? "Nightly check-up" : "Repair failures at once") });
       setCare((c) => (c ? { ...c, settings: { ...c.settings, ...(body.repair !== undefined ? { repair: body.repair } : {}), ...(body.reports ? { reports: body.reports } : {}) }, nightly: body.nightly !== undefined ? { ...c.nightly, on: body.nightly } : c.nightly } : c));
-      api
-        .setCare(body)
+      // Z puts the setting back as it was; its failure shows as "Can't undo: …".
+      const run = () => api.setCare(body);
+      (back ? undoable(what, run, () => api.setCare(back).then(setCare)) : run())
         .then((c) => {
           setCare(c);
-          if (done) say(done);
+          flash(done);
         })
         .catch((e) => {
-          if (step) undoHistory.drop(step);
           flash((e as Error).message);
           api.care().then(setCare).catch(() => {});
         });
     },
     [flash, care],
   );
-  const changeCareRef = useRef(changeCare);
-  changeCareRef.current = changeCare;
   const openCareTask = useCallback((id: string) => {
     leaveForTask();
     const t = tasksRef.current.find((x) => x.id === id);
@@ -2608,17 +2605,12 @@ export function App() {
       if (denied(t, "remind")) return Promise.resolve();
       // Z puts back the priority before, with the time it had left (priorityBack).
       const was = isPriority(t) ? t.priority : null;
-      const step = record(tr(on ? "Priority on for {title}" : "Priority off for {title}", { title: quote(t.title) }), () => {
+      return undoable(tr(on ? "Priority on for {title}" : "Priority off for {title}", { title: quote(t.title) }), () => api.setPriority(t.id, on, minutes), () => {
         const back = priorityBack(was);
         return api.setPriority(t.id, back.on, back.minutes);
-      });
-      return api
-        .setPriority(t.id, on, minutes)
+      })
         .then(() => flash(on ? (minutes ? tr("Priority for {time}: pinned at the top, its questions pop up over other chats.", { time: priorityLeft({ priority: { at: 0, until: minutes * 60_000 } }, 0) ?? "" }) : tr("Priority: pinned at the top, its questions pop up over other chats.")) : tr("Priority off.")))
-        .catch((e) => {
-          if (step) undoHistory.drop(step);
-          flash((e as Error).message);
-        });
+        .catch((e) => flash((e as Error).message));
     },
     [flash, denied],
   );
@@ -4191,7 +4183,7 @@ export function App() {
   }, []);
   const undo = useCallback(async () => {
     const r = await undoLast();
-    if (r.ok) window.dispatchEvent(new Event(UNDONE_EVENT));
+    if (r.ok) window.dispatchEvent(new CustomEvent<Undone>(UNDONE_EVENT, { detail: { topic: r.topic } }));
     // More steps left: the toast keeps its Undo button (and stays longer), so the next step is one more Z or click.
     flash(r.text, { undo: undoHistory.size() > 0 });
   }, [flash]);
@@ -7647,21 +7639,24 @@ export function App() {
     const pickLocal = (c: UpdateChannel) => {
       if (desktopChannel) matchDesktop(c, false);
       if (!localVersion?.channel) return flash(tr("Channel: {channel}. This computer follows it from its next update, within 5 minutes (never back to an older version)", { channel: tr(channelName(c)) }));
-      // Z picks the channel before again (a version already in stays: never back to an older one).
+      // Z picks the channel before again (a version already in stays: never back to an older one). The channel it
+      // already has records no step.
       const was = localVersion.channel;
-      const step = was !== c ? record(tr("Switched to the {channel} channel", { channel: tr(channelName(c)) }), () => pickLocal(was)) : null;
-      const say: typeof flash = isMuted() ? () => {} : flash;
-      return api
-        .setUpdateChannel(c)
+      const run = () => api.setUpdateChannel(c);
+      const back = () => {
+        if (desktopChannel) matchDesktop(was, false);
+        return api.setUpdateChannel(was).then((nv) => {
+          setLocalVersion(nv);
+          void reportDesktopRef.current?.();
+        });
+      };
+      return (was !== c ? undoable(tr("Switched to the {channel} channel", { channel: tr(channelName(c)) }), run, back) : run())
         .then((nv) => {
           setLocalVersion(nv);
           void reportDesktopRef.current?.();
-          say(tr("Channel: {channel}. This computer follows it from its next update, within 5 minutes (never back to an older version)", { channel: tr(channelName(c)) }));
+          flash(tr("Channel: {channel}. This computer follows it from its next update, within 5 minutes (never back to an older version)", { channel: tr(channelName(c)) }));
         })
-        .catch((e) => {
-          if (step) undoHistory.drop(step);
-          flash((e as Error).message);
-        });
+        .catch((e) => flash((e as Error).message));
     };
     const macs = server && macPage?.side === "server" ? (macPage.macs ?? []) : [];
     return (
