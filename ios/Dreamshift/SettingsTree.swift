@@ -443,13 +443,14 @@ enum SettingsTree {
         static let newWebhook = "New webhook" // i18n-ignore
         static let create = "Create webhook" // i18n-ignore
         static let name = "Name" // i18n-ignore
+        static let starts = "What it starts" // i18n-ignore
         static let folder = "Default folder" // i18n-ignore
         static let allowReply = "May reply to existing chats" // i18n-ignore
         static let token = "Secret token" // i18n-ignore
         static let groups = [
             Group(title: newURL, rows: []),
             Group(title: active, rows: [newWebhook]),
-            Group(title: create, rows: [name, folder, allowReply, token]),
+            Group(title: create, rows: [name, starts, folder, allowReply, token]),
         ]
     }
 

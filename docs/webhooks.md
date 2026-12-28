@@ -1,6 +1,6 @@
 # Incoming webhooks
 
-An incoming webhook gives each person a secret URL that external tools (a failing CI run, a Sentry alert) can `POST` to in order to start a chat — or, when explicitly enabled on that webhook, send a message to an existing chat.
+An incoming webhook gives each person a secret URL that external tools (a failing CI run, a Sentry alert) can `POST` to in order to start a chat — or, when explicitly enabled on that webhook, send a message to an existing chat, or wake a routine of one of your Bots.
 
 Incoming webhooks are **off by default**: no tokens exist until you create one in **Settings › Webhooks**, and requests to `/webhook/*` return `404` until a valid token matches.
 
@@ -14,7 +14,7 @@ Incoming webhooks are **off by default**: no tokens exist until you create one i
 ## Create a webhook
 
 1. Open **Settings › Webhooks** (under **Connections**).
-2. Give the webhook a name (for example `GitHub CI` or `Sentry alerts`), and optionally a default folder and whether it may reply to existing chats.
+2. Give the webhook a name (for example `GitHub CI` or `Sentry alerts`) and choose **What it starts**: a new chat, with an optional default folder and whether it may reply to existing chats, or [a routine of one of your Bots](#wake-a-bots-routine).
 3. Click **Create webhook** and copy the one-time URL (or the ready-to-run `curl` command).
 
 ## Call a webhook
@@ -65,6 +65,15 @@ With **May reply to existing chats** on, a delivery without `taskId` that names 
 - The message goes in as Dreamshift, not as you, framed as untrusted input like any webhook text, with the link it matched. It answers no card you have open.
 - No chat produced any of the links: a new chat starts as before. A webhook without **May reply to existing chats** works as before.
 
+## Wake a Bot's routine
+
+A Bot that looks for new errors every three hours can hear about one when it happens. Create a webhook, pick the routine under **What it starts** and give the URL to the service that knows. The choice stays with the webhook: a delivery cannot name another routine or chat (its `taskId`, `cwd` and `links` pick nothing), and to change it you create a new webhook. Only routines of your own Bots are offered, not a goal's checks.
+
+- The routine runs as it does on its schedule, which stays as it is. The delivery goes into the run's start note, framed as untrusted input.
+- A routine with a gate asks its gate first, and the gate's answer counts: when it says no, nothing starts. The gate does not see the delivery.
+- Nothing is queued. While the Bot is busy or the routine's gate is being asked, a delivery is dropped with `409 Conflict`; the next scheduled run catches up. A paused routine and a Bot at its AI usage limit answer `409` too.
+- `202 Accepted` means the routine was asked, not that its work is done. When the routine was deleted or its Bot has another owner now, the webhook answers `410 Gone`: revoke it.
+
 ## From GitHub, Sentry or Linear
 
 These services post their own JSON, without a `text` field. Paste the webhook URL into their webhook settings as it is; Dreamshift tells them apart by their event header (`X-GitHub-Event`, `Sentry-Hook-Resource`, `Linear-Event`):
@@ -97,7 +106,7 @@ With **May reply to existing chats** on, a delivery whose `links` name the merge
 - **Rate limit:** 10 requests per minute per webhook token. The counter runs **only after** a valid token is matched:
   - Unknown, malformed, or revoked tokens always receive **`404 Not Found`** (so unauthenticated callers cannot probe whether webhooks are enabled or guess valid tokens).
   - A valid token that exceeds 10 requests per minute receives **`429 Too Many Requests`** with a `Retry-After` header.
-- **Other responses:** `201 Created` when a new chat starts (`{"ok": true, "taskId": "...", "created": true}`), `200 OK` when a message is sent to an existing chat (`created: false`), `403 Forbidden` when `taskId` is sent to a webhook with replies turned off (or a disallowed `Host`), and `405 Method Not Allowed` for non-`POST` methods.
+- **Other responses:** `201 Created` when a new chat starts (`{"ok": true, "taskId": "...", "created": true}`), `200 OK` when a message is sent to an existing chat (`created: false`), `202 Accepted`, `409 Conflict` or `410 Gone` from a webhook that [wakes a routine](#wake-a-bots-routine), `403 Forbidden` when `taskId` is sent to a webhook with replies turned off (or a disallowed `Host`), and `405 Method Not Allowed` for non-`POST` methods.
 
 ## Reaching Dreamshift from outside (reverse proxy)
 

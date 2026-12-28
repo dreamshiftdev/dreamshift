@@ -16,6 +16,8 @@ import path from 'node:path';
 import { DATA_DIR, getTask, lastEventAt, linksIn, producedLinks, tasksFor, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip } from '../web/imagerefs.ts';
+import { metrics } from './goaltypes.ts';
+import { jobLabel } from './straycron.ts';
 
 export const WEBHOOK_PREFIX = '/webhook/';
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
@@ -45,10 +47,16 @@ export type WebhookRecord = {
   cwd?: string;
   /** Whether this webhook may send messages into existing tasks via `taskId` (off by default). */
   allowReply: boolean;
+  /** The Bot routine this webhook wakes instead of starting a chat (chosen when it is made, never by a delivery). */
+  wake?: WebhookWake;
   createdAt: number;
   lastUsedAt?: number;
   useCount: number;
 };
+
+export type WebhookWake = { taskId: string; jobId: string };
+/** A routine Settings › Webhooks offers, with the names it shows. */
+export type WebhookRoutine = WebhookWake & { bot: string; routine: string };
 
 export type PublicWebhook = Omit<WebhookRecord, 'tokenHash'>;
 
@@ -138,7 +146,7 @@ export function listWebhooks(person: string | null): PublicWebhook[] {
 
 export function createWebhook(
   person: string | null,
-  opts: { name: string; cwd?: string; allowReply?: boolean },
+  opts: { name: string; cwd?: string; allowReply?: boolean; wake?: WebhookWake },
   now = Date.now(),
 ): { webhook: PublicWebhook; token: string } {
   const name = clip(opts.name.trim(), WEBHOOK_MAX_NAME);
@@ -161,6 +169,7 @@ export function createWebhook(
     tokenHash: hashToken(token),
     ...(cwd ? { cwd } : {}),
     allowReply: opts.allowReply === true,
+    ...(opts.wake ? { wake: { taskId: opts.wake.taskId, jobId: opts.wake.jobId } } : {}),
     createdAt: now,
     useCount: 0,
   };
@@ -477,6 +486,18 @@ export function taskForLinks(person: string | null, links: string[]): { taskId: 
     }
   }
   return null;
+}
+
+/** The routines a webhook of this person may wake: those of their own Bots, never a teammate's. A goal's checks are no
+ *  routines (botgoal.ts). Asked when a webhook is made and again on every delivery: a Bot can change its owner. */
+export function webhookRoutines(person: string | null): WebhookRoutine[] {
+  return tasksFor(person)
+    .filter((t) => !!t.bot && (t.owner ?? null) === person)
+    .flatMap((t) =>
+      (t.workflow?.jobs ?? [])
+        .filter((j) => !metrics(t.bot).some((g) => g.id === j.id))
+        .map((j) => ({ taskId: t.id, jobId: j.id, bot: t.bot!.name, routine: jobLabel(j) })),
+    );
 }
 
 /** Task note attached to a webhook-started task so the agent remembers its origin across turns. */

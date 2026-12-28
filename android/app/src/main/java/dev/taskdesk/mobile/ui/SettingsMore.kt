@@ -771,7 +771,7 @@ internal fun LazyListScope.copyBlock(vm: VaultModel, web: PwWeb, reload: () -> U
 }
 
 @Composable
-private fun PickRow(label: String, options: List<Pair<String, String>>, value: String, onPick: (String) -> Unit) {
+internal fun PickRow(label: String, options: List<Pair<String, String>>, value: String, onPick: (String) -> Unit) {
     val p = LocalPalette.current
     var open by remember { mutableStateOf(false) }
     Box {

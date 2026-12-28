@@ -69,6 +69,7 @@ import { botDataDirFor } from '../botdatadir.ts';
 import { aiLimitEqual, aiLimitText, backToBots, botFrom, botOf, botTitle, DEFAULT_BOT_FACE, fixedBotOf, fixedBotOwn, LEVELS, raisesBudget, standingBot, type Bot, type Level } from '../bots.ts';
 import { isFixedBot } from '../fixedbots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
+import { webhookRoutines, type WebhookWake } from '../webhooks.ts';
 import { answerTakeover, declineHandover, handoverOffer, syncOfferCard, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
@@ -2580,6 +2581,22 @@ export function replyTaskFromWebhook(
   // As Dreamshift, not as the person: an external tool's text must not answer a card the person has open.
   void send(task.id, opts.prompt, 'continue', 'system');
   return { status: 200, body: { ok: true, taskId: task.id, created: false } };
+}
+
+/** Wakes a Bot's routine for a verified incoming webhook (server/routes/webhooks.ts). Nothing waits: a busy Bot drops
+ *  the event with a 409, and the routine's next scheduled run catches up. */
+export function wakeRoutineFromWebhook(
+  ctx: Ctx,
+  wake: WebhookWake,
+  opts: { prompt: string; webhookName: string },
+): { status: number; body: Record<string, unknown> } {
+  const routine = webhookRoutines(ctx.person).find((r) => r.taskId === wake.taskId && r.jobId === wake.jobId);
+  if (!routine) return { status: 410, body: { error: 'The routine this webhook wakes is gone.' } };
+  const err = runJobNow(wake.taskId, wake.jobId, opts.prompt);
+  if (err) return { status: 409, body: { error: err } };
+  activity(wake.taskId, 'schedule', `Incoming webhook “${opts.webhookName}” asked for ${routine.routine}`);
+  // Accepted, not done: a gate can take a minute and may say no, and senders give up long before that.
+  return { status: 202, body: { ok: true, taskId: wake.taskId, created: false } };
 }
 
 /** Why a message that starts with a command ("/compact", a skill) may not go into this task's session, or ''. Claude

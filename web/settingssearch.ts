@@ -399,6 +399,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "webhooks", label: "No incoming webhooks yet", group: "Active webhooks", words: "empty off" }, // i18n-ignore
   { section: "webhooks", label: "Create webhook", words: "add new incoming webhook token form", find: "Active webhooks" }, // i18n-ignore
   { section: "webhooks", label: "Name", group: "Create webhook", words: "webhook label title", find: "Active webhooks" }, // i18n-ignore
+  { section: "webhooks", label: "What it starts", group: "Create webhook", words: "wake bot routine trigger new chat event", find: "Active webhooks" }, // i18n-ignore
   { section: "webhooks", label: "Default folder", group: "Create webhook", words: "cwd directory path repo", find: "Active webhooks" }, // i18n-ignore
   { section: "webhooks", label: "May reply to existing chats", group: "Create webhook", words: "reply taskId existing task allowReply link pull request deploy route same task", find: "Active webhooks" }, // i18n-ignore
   { section: "webhooks", label: "Secret token", group: "Create webhook", words: "generate create token key", find: "Active webhooks" }, // i18n-ignore

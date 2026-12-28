@@ -26,11 +26,13 @@ import {
   updateWebhook,
   verifyWebhookToken,
   webhookEvent,
+  webhookRoutines,
   webhookTaskNote,
+  type WebhookWake,
 } from '../webhooks.ts';
 import { idempotent } from '../idempotency.ts';
 import { allowedHost, expandHome, json, readBody, readCapped, requestHost, route, type Router } from './router.ts';
-import { replyTaskFromWebhook, startTaskFromWebhook } from './tasks.ts';
+import { replyTaskFromWebhook, startTaskFromWebhook, wakeRoutineFromWebhook } from './tasks.ts';
 
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', 'taskdesk.localhost', 'dreamshift.localhost']);
@@ -87,6 +89,7 @@ export function webhookBase(req: http.IncomingMessage): { url: string; public: b
 export type WebhookDispatchDeps = {
   startTask?: typeof startTaskFromWebhook;
   replyTask?: typeof replyTaskFromWebhook;
+  wakeRoutine?: typeof wakeRoutineFromWebhook;
 };
 
 /** Handles `POST /webhook/<token>` (and `POST /webhook` with `Authorization: Bearer <token>`). */
@@ -160,7 +163,11 @@ export async function handleIncomingWebhook(
     const startTask = deps.startTask ?? startTaskFromWebhook;
     const replyTask = deps.replyTask ?? replyTaskFromWebhook;
 
+    const wakeRoutine = deps.wakeRoutine ?? wakeRoutineFromWebhook;
+
     const result = await asPerson(rec.person, async () => {
+      // The person chose the routine; the delivery's `taskId`, `cwd` and links pick nothing here.
+      if (rec.wake) return wakeRoutine(ctx, rec.wake, { prompt, webhookName: rec.name });
       // With replies allowed, a delivery that names a link one of the person's open tasks produced (its PR, issue,
       // deploy) goes into that task instead of starting one.
       const hit = !payload.taskId && rec.allowReply ? taskForLinks(rec.person, routeLinks(payload)) : null;
@@ -194,7 +201,7 @@ export function register(router: Router) {
     if (parts.length === 2 && method === 'GET') {
       if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can view incoming webhooks (Settings › Webhooks).' });
       const base = webhookBase(req);
-      return json(res, 200, { webhooks: listWebhooks(ctx.person), baseUrl: base.url, basePublic: base.public });
+      return json(res, 200, { webhooks: listWebhooks(ctx.person), routines: webhookRoutines(ctx.person), baseUrl: base.url, basePublic: base.public });
     }
 
     if (parts.length === 2 && method === 'POST') {
@@ -219,8 +226,16 @@ export function register(router: Router) {
         cwd = resolved;
       }
 
+      let wake: WebhookWake | undefined;
+      if (body.wake != null) {
+        const want = body.wake as Partial<WebhookWake>;
+        wake = webhookRoutines(ctx.person).find((r) => r.taskId === want.taskId && r.jobId === want.jobId);
+        if (!wake) return json(res, 400, { error: 'Pick a routine of one of your own Bots.' });
+        if (cwd || body.allowReply === true) return json(res, 400, { error: 'A webhook that wakes a routine takes no folder and no replies.' });
+      }
+
       try {
-        const { webhook, token } = createWebhook(ctx.person, { name, cwd, allowReply: body.allowReply === true });
+        const { webhook, token } = createWebhook(ctx.person, { name, cwd, allowReply: body.allowReply === true, wake });
         const base = webhookBase(req);
         return json(res, 201, { webhook, token, url: `${base.url}${WEBHOOK_PREFIX}${token}`, public: base.public });
       } catch (e) {
@@ -233,6 +248,7 @@ export function register(router: Router) {
       const id = decodeURIComponent(parts[2]);
       const body = await readBody(req);
       if (typeof body.allowReply !== 'boolean') return json(res, 400, { error: 'Field "allowReply" must be true or false.' });
+      if (body.allowReply && listWebhooks(ctx.person).some((w) => w.id === id && w.wake)) return json(res, 400, { error: 'A webhook that wakes a routine takes no replies.' });
       const webhook = updateWebhook(ctx.person, id, { allowReply: body.allowReply });
       if (!webhook) return json(res, 404, { error: 'Webhook not found.' });
       return json(res, 200, { webhook });

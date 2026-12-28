@@ -417,13 +417,14 @@ object SettingsTree {
         const val NEW_WEBHOOK = "New webhook"
         const val CREATE = "Create webhook"
         const val NAME = "Name"
+        const val STARTS = "What it starts"
         const val DEFAULT_FOLDER = "Default folder"
         const val MAY_REPLY = "May reply to existing chats"
         const val SECRET_TOKEN = "Secret token"
         val groups = listOf(
             Group(NEW_URL, emptyList()),
             Group(ACTIVE, listOf(NEW_WEBHOOK)),
-            Group(CREATE, listOf(NAME, DEFAULT_FOLDER, MAY_REPLY, SECRET_TOKEN)),
+            Group(CREATE, listOf(NAME, STARTS, DEFAULT_FOLDER, MAY_REPLY, SECRET_TOKEN)),
         )
     }
 

@@ -3,6 +3,7 @@ paths:
   - "server/webhooks.ts"
   - "server/routes/webhooks.ts"
   - "server/webhooks.test.ts"
+  - "server/webhookwake.test.ts"
   - "web/Webhooks.tsx"
 ---
 
@@ -13,3 +14,5 @@ GitHub, Sentry and Linear post their own JSON: `webhookEvent` reads the sender f
 Any other sender (GitLab with a custom webhook template, any CI) supplies the generic fields, no handler per service: `title`, `text`, `links` (`senderLinks`: one https link or a list, normalized by `linksIn`, at most 50; anything else is a 400; shown as `Links:` in the prompt) and the `Idempotency-Key` header as its delivery id. Deliveries about a task's own work: with `allowReply` and no `taskId`, `taskForLinks` (webhooks.ts) sends a delivery into the person's open task whose agent produced one of its links (`routeLinks`: the sender's `links` first, then `deliveryLinks`: the text's https links, at most 50, most specific first, a link another one extends left out), the newest task first, a side chat for its main task; else a task starts as before. The store keeps the produced links per task in memory (`producedLinks`/`linksIn` in store.ts: assistant text, tool input/result, done card; built on first ask). Webhook replies go in as `system` (`replyTaskFromWebhook`): they answer no card. Test `server/webhooks.test.ts` ("a delivery goes to the open task…").
 
 A sender's own event (GitHub, Sentry, Linear) is routed only by its link fields (`subjectLinks` from `eventPayload`: `html_url`, `web_url`, a CI run's PR web link, Linear's `url`), never by links in its free text: a comment's, review's or issue's body is written by anyone who may comment on a public repository and must not pick the task (with its approvals) it goes into. Test in `server/webhooks.test.ts`.
+
+A webhook can wake a Bot's routine instead of starting a chat (`wake` on the record, set when it is made, never by a delivery; `webhookRoutines` lists the person's own Bots' routines and is asked again on every delivery). It goes through `runJobNow` with a `reason` (runner.ts): unlike "Run now", the pause, the Bot's AI limit and the gate count, and the framed delivery becomes the start note. The gate never gets the delivery. No queue: a busy Bot drops the event (409, which `idempotent` does not keep, so a retry can still land) and the next scheduled run catches up; 202 means asked, since a gate can take a minute. Test: `server/webhookwake.test.ts`.

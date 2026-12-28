@@ -9061,16 +9061,29 @@ export function tick() {
 /**
  * "Run now" for one scheduled job (a Bot's routine on the iPhone or the web): starts its run at once, without the gate
  * (the person asked for it), when the task is free. The job's own schedule stays as it is. Returns an error text.
+ * `reason`: something outside asked, not the person (an incoming webhook), and this is why. Then the job's pause, the
+ * Bot's AI limit and the gate count as for a scheduled run, and the reason goes into the run's start note. With a gate,
+ * null means the gate was asked: it may still say no.
  */
-export function runJobNow(taskId: string, jobId: string): string | null {
+export function runJobNow(taskId: string, jobId: string, reason?: string): string | null {
   const t = getTask(taskId);
   const job = t?.workflow?.jobs.find((j) => j.id === jobId);
   if (!t || !job) return 'No such scheduled run.';
   if (job.paused && metrics(t.bot).some(g => g.id === jobId)) return 'Resume goal checks before running one.';
+  if (reason !== undefined && job.paused) return 'This routine is paused.';
   if (!freeForRun(t) || gating.has(t.id)) return 'It is busy now. Try again when this run has ended.';
+  if (reason !== undefined && t.bot?.aiLimit && botAiLimitReached(t)) {
+    noteAiLimitPaused(t, Date.now());
+    return 'Its AI usage limit is reached.';
+  }
+  if (reason !== undefined && job.gate) {
+    gating.add(t.id);
+    void gated(t, job, runGate, (id, current, note) => startRun(id, current, `${note}\n\n${reason}`)).finally(() => gating.delete(t.id));
+    return null;
+  }
   const cur = t.workflow!.jobs;
   updateTask(t.id, { workflow: { jobs: cur.map((j) => (j.id === job.id ? { ...j, lastRunAt: Date.now() } : j)) } });
-  startRun(t.id, job, `\n\n[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`);
+  startRun(t.id, job, reason !== undefined ? `\n\n${reason}` : `\n\n[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`);
   return null;
 }
 
