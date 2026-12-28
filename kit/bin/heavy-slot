@@ -7,7 +7,8 @@
 #
 # Dreamshift's Bash hook (server/heavy.ts) writes that around a heavy command by itself; an agent never types it.
 # A slot is an flock on <dir>/slot.<n>. td_heavy_release unlocks it even if a background process inherited the
-# descriptor. If the shell exits without releasing it, the lock lasts until the last copy closes.
+# descriptor. A shell that ends without releasing it (`exec` skips the EXIT trap, a SIGKILL everything) is covered by
+# td_heavy_watch, a small process outside the command that unlocks it once the shell's pid is gone.
 # While the shell waits it writes wait.<pid>, while it holds a slot run.<pid> (one line: task, since, label),
 # so Dreamshift can show "Waiting for a heavy-job slot".
 # Several people's Linux users share the folder, so nothing here may follow a file another user planted: the folder
@@ -23,6 +24,31 @@ td_heavy_wait=${2:-480}
 td_heavy_label=${3:-heavy command}
 td_heavy_dir=${TASKDESK_HEAVY_DIR:-/run/lock/taskdesk-heavy}
 td_heavy_fd=
+td_heavy_task_fd=
+td_heavy_watcher=
+
+# Unlocks for a shell that is gone without td_heavy_release. The lock belongs to the open file, not to a process, so
+# this copy of the descriptor frees it whoever else still has one. In its own session (a kill of the command's process
+# group leaves it alone), not a job of the shell (a bare `wait` in the command does not wait for it), and with no output
+# of the command open. `exec` keeps the pid, so a program that replaced the shell keeps the slot until it ends.
+# The command starts only once it runs in its session: $(...) reads until it has written its pid and closed the pipe.
+# It holds a copy itself, so after a plain `exit` in the command the slot stays taken until its next look (0.1 s).
+# The loop is for a tail without --pid; /proc because `kill -0` also fails for another user's program (sudo).
+td_heavy_watch() {
+  command -v setsid >/dev/null 2>&1 || return 0
+  # shellcheck disable=SC2016
+  td_heavy_watcher=$(
+    setsid sh -c '
+      echo "$$"
+      exec >/dev/null
+      tail --pid="$1" -s 0.1 -f /dev/null
+      while kill -0 "$1" 2>/dev/null || [ -e "/proc/$1" ]; do sleep 1; done
+      rm -f "$2/run.$1"
+      flock -u "$3"
+      [ -z "$4" ] || flock -u "$4"
+    ' heavy-slot-watch "$$" "$td_heavy_dir" "$td_heavy_fd" "$td_heavy_task_fd" </dev/null 2>/dev/null &
+  )
+}
 
 td_heavy_release() {
   # A background process can inherit the descriptor. Closing our copy alone would leave the slot locked.
@@ -31,6 +57,13 @@ td_heavy_release() {
     exec {td_heavy_fd}<&-
   fi
   td_heavy_fd=
+  if [ -n "$td_heavy_task_fd" ]; then
+    flock -u "$td_heavy_task_fd" || true
+    exec {td_heavy_task_fd}<&-
+    td_heavy_task_fd=
+  fi
+  if [ -n "$td_heavy_watcher" ]; then kill "$td_heavy_watcher" 2>/dev/null || true; fi
+  td_heavy_watcher=
   rm -f "$td_heavy_dir/run.$$" "$td_heavy_dir/wait.$$" 2>/dev/null
   return 0
 }
@@ -43,7 +76,24 @@ td_heavy_mark() { # kind
   (set -C && umask 022 && printf '%s\t%s\t%s\n' "${TASKDESK_TASK:-}" "$(date +%s)" "${td_heavy_label//[$'\t\n']/ }" >"$f") 2>/dev/null || true
 }
 
+# Take the task lock first. Keep its inode across commands: unlinking it would let a newcomer
+# race a waiter on a different inode. Anonymous commands use only the shared slots.
+td_heavy_task_lock() {
+  case ${TASKDESK_TASK:-} in '' | *[!a-zA-Z0-9_-]*) return 0 ;; esac
+  local f="$td_heavy_dir/task.$UID.$TASKDESK_TASK"
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then
+    (set -C && umask 077 && : >"$f") 2>/dev/null || true
+  fi
+  # The shared directory is sticky. Never open a link or another user's file.
+  [ -O "$f" ] && [ ! -L "$f" ] && [ -f "$f" ] && exec {td_heavy_task_fd}<"$f" || return 1
+}
+
 td_heavy_try() {
+  if [ -n "$td_heavy_task_fd" ] && ! flock -n "$td_heavy_task_fd"; then
+    td_heavy_busy=task
+    return 1
+  fi
+  td_heavy_busy=slots
   local i=1 f
   while [ "$i" -le "$td_heavy_slots" ]; do
     f="$td_heavy_dir/slot.$i"
@@ -55,6 +105,7 @@ td_heavy_try() {
     td_heavy_fd=
     i=$((i + 1))
   done
+  if [ -n "$td_heavy_task_fd" ]; then flock -u "$td_heavy_task_fd"; fi
   return 1
 }
 
@@ -81,14 +132,24 @@ td_heavy_acquire() {
   [ -d "$td_heavy_dir" ] || (umask 077 && mkdir -p "$td_heavy_dir") 2>/dev/null
   [ -d "$td_heavy_dir" ] && [ ! -L "$td_heavy_dir" ] && [ -w "$td_heavy_dir" ] || return 0
   case $td_heavy_slots in '' | *[!0-9]* | 0) return 0 ;; esac
+  local td_heavy_busy
+  if ! td_heavy_task_lock; then
+    echo "Dreamshift: cannot open a safe heavy-job lock for this task." >&2
+    return 75
+  fi
   if td_heavy_try; then
     td_heavy_mark run
+    td_heavy_watch
     return 0
   fi
   local start=$SECONDS
   td_heavy_mark wait
   {
-    echo "Dreamshift: all $td_heavy_slots heavy-job slots of this server are in use, so \"$td_heavy_label\" waits for one (at most ${td_heavy_wait}s). Running now:"
+    if [ "$td_heavy_busy" = task ]; then
+      echo "Dreamshift: this chat already has a heavy job, so \"$td_heavy_label\" waits (at most ${td_heavy_wait}s). Running now:"
+    else
+      echo "Dreamshift: all $td_heavy_slots heavy-job slots of this server are in use, so \"$td_heavy_label\" waits for one (at most ${td_heavy_wait}s). Running now:"
+    fi
     td_heavy_holders
   } >&2
   while [ $((SECONDS - start)) -lt "$td_heavy_wait" ]; do
@@ -96,12 +157,13 @@ td_heavy_acquire() {
     if td_heavy_try; then
       rm -f "$td_heavy_dir/wait.$$" 2>/dev/null
       td_heavy_mark run
+      td_heavy_watch
       echo "Dreamshift: got a heavy-job slot after $((SECONDS - start))s." >&2
       return 0
     fi
   done
   rm -f "$td_heavy_dir/wait.$$" 2>/dev/null
-  echo "Dreamshift: no heavy-job slot became free within ${td_heavy_wait}s, so \"$td_heavy_label\" did not run. Do other work and run it again later (or with run_in_background)." >&2
+  echo "Dreamshift: could not start a heavy job within ${td_heavy_wait}s, so \"$td_heavy_label\" did not run. Do other work and run it again later (or with run_in_background)." >&2
   return 75
 }
 
