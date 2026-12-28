@@ -13,6 +13,7 @@ import { isMultiplayer } from './people.ts';
 import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechModel } from './speech/catalog.ts';
 import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
 import { BENCH_SECONDS, WHISPER_CPP, benchOf, benchWav, isSlow, measure, recordBench, tooSlow } from './speech/bench.ts';
+import { appleSpeechHelper } from './speech/apple.ts';
 import { abortError, engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
 import { autoCleanupModels, providerCleanup } from './speech/llm.ts';
 import { DEFAULT_CLEANUP_PROMPT, allWords, automaticEngines, guessable, languagesOf, speechPrefs, spokenLanguage, type SpeechPrefs } from './speech/prefs.ts';
@@ -141,21 +142,15 @@ function localModelFor(p: SpeechPrefs): SpeechModel | null {
   return SPEECH_MODELS.find((m) => isReady(m) && !isSlow(m.id)) ?? null;
 }
 
-/** Apple's on-device speech on this Mac (speech/apple.ts). Loaded lazily: only a Mac has it. */
+/** Apple's on-device speech on this Mac (speech/apple.ts). Loaded lazily for transcription. */
 async function apple() {
   return import('./speech/apple.ts');
 }
-let appleHere = false;
-/** Whether Apple's speech helper is on this machine (refreshed by each status call; the helper check is a stat). */
-async function refreshApple() {
-  try {
-    appleHere = !!(await apple()).appleSpeechHelper();
-  } catch {
-    appleHere = false;
-  }
-  return appleHere;
+/** Whether Apple's speech helper is on this machine now (the helper check is a stat, looked up at each status call so
+ *  install.sh may build it while the service runs). */
+function appleHere(): boolean {
+  return appleSpeechHelper() !== null;
 }
-void refreshApple();
 
 const APPLE_LABEL = 'Apple Speech (on this computer)';
 
@@ -165,13 +160,13 @@ const APPLE_LABEL = 'Apple Speech (on this computer)';
 export function speechRoute(person?: string | null, opts: { noApple?: boolean } = {}): { engine: 'off' | 'local' | 'apple' | 'cloud' | 'legacy' | 'none'; label: string; model?: SpeechModel; /** too slow here (speech/bench.ts) */ slow?: boolean } {
   const p = speechPrefs(person);
   if (p.engine === 'off') return { engine: 'off', label: 'Off' };
-  if (p.engine === 'apple') return appleHere ? { engine: 'apple', label: APPLE_LABEL } : { engine: 'none', label: 'Apple speech is not available here' };
+  if (p.engine === 'apple') return appleHere() ? { engine: 'apple', label: APPLE_LABEL } : { engine: 'none', label: 'Apple speech is not available here' };
   if (p.engine === 'cloud') return p.cloud && cloudReady(p.cloud, person) ? { engine: 'cloud', label: `${CLOUD_LABELS[p.cloud.provider]} ${p.cloud.model || DEFAULT_MODELS[p.cloud.provider]}` } : { engine: 'none', label: 'The cloud service needs a key' };
   if (p.engine === 'local') {
     const m = localModelFor(p);
     return m ? { engine: 'local', label: m.name, model: m } : { engine: 'none', label: 'Download the model in Settings › Voice' };
   }
-  for (const e of automaticEngines({ apple: appleHere && !opts.noApple })) {
+  for (const e of automaticEngines({ apple: appleHere() && !opts.noApple })) {
     if (e === 'apple') return { engine: 'apple', label: APPLE_LABEL };
     if (e === 'local') {
       const m = localModelFor(p);
