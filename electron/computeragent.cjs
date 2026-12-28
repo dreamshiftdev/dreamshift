@@ -27,13 +27,14 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, execFile, execFileSync } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { t: L } = require('./i18n.cjs');
 const { DEVICE_CAPS } = require('./devicekey.cjs');
 const { createAgentsCheck } = require('./agentsready.cjs');
 const { findChrome } = require('./platform.cjs');
 const { isLoopbackName } = require('./thismachine.cjs');
+const { endProcess, signalGroup } = require('./endprocess.cjs');
 
 const OUTPUT_MAX = 20_000;
 const FILE_MAX = 200_000;
@@ -443,24 +444,6 @@ function openChromeStore(ext, { platform = process.platform, spawnFn = spawn, fi
   return { url, openedChrome: false, hasChrome: !!chrome, openedBrowser: !!openFolder(url, { platform, spawnFn, onError }) };
 }
 
-/** Ends a process and what it started: its group elsewhere, its tree on Windows. */
-function killTree(p, signal = 'SIGTERM') {
-  if (!p || !p.pid) return;
-  if (process.platform === 'win32') {
-    execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true }, () => {});
-    return;
-  }
-  try {
-    process.kill(-p.pid, signal);
-  } catch {
-    try {
-      p.kill(signal);
-    } catch {
-      // gone
-    }
-  }
-}
-
 /**
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
@@ -681,7 +664,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
       p.stderr.setEncoding('utf8').on('data', add);
       const t = setTimeout(() => {
         late = true;
-        killTree(p, 'SIGTERM');
+        signalGroup(p, 'SIGTERM');
       }, timeoutMs);
       p.on('error', (e) => {
         clearTimeout(t);
@@ -767,7 +750,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         if (e.isTool) touchTool(id);
         e.p.stdin.write(Buffer.from(m.d, 'base64'));
       } else if (m.t === 'stdin-end') e.p.stdin.end();
-      else if (m.t === 'kill') killTree(e.p, m.signal === 'SIGKILL' || m.signal === 'SIGINT' ? m.signal : 'SIGTERM');
+      else if (m.t === 'kill') signalGroup(e.p, m.signal === 'SIGKILL' || m.signal === 'SIGINT' ? m.signal : 'SIGTERM');
     };
     if (e.p) act();
     else if (m.t === 'kill') {
@@ -787,8 +770,8 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         procs.delete(id);
         continue;
       }
-      killTree(e.p, 'SIGTERM');
-      setTimeout(() => killTree(e.p, 'SIGKILL'), 5_000).unref?.();
+      // Its group (its tree on Windows): SIGTERM, SIGKILL after 5 s.
+      void endProcess(e.p, { graceMs: 5_000, group: true });
     }
     reportBusy();
   }

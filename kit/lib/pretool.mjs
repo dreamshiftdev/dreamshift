@@ -7,6 +7,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import dreamshiftPaths from './dreamshift-paths.cjs'
 import { OWN_FILE_MAX, readJsonFile, REPO_FILE_MAX } from './safefile.mjs'
+import { signalGroup } from './endprocess.cjs'
 
 /** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from `cwd` up to the
  *  repository root: .taskdesk/ and .claude/ settings.json + settings.local.json); a hook found twice runs once. */
@@ -73,15 +74,6 @@ export function unwrapCallTool(tool, input) {
 /** After the hook's own process exits, how long its pipes may still drain (as agentloop.ts DRAIN_MS). */
 const DRAIN_MS = 200
 
-/** Kills a child spawned `detached` with everything in its process group (a child of it holds its pipes too). */
-function killGroup(child) {
-  try {
-    if (child.pid) process.kill(-child.pid, 'SIGKILL')
-  } catch {
-    child.kill('SIGKILL')
-  }
-}
-
 /** Lets go of a finished hook's output, so a background child it left never keeps this process waiting. */
 function releasePipes(child) {
   for (const p of [child.stdout, child.stderr]) {
@@ -93,14 +85,14 @@ function releasePipes(child) {
 
 /** Runs one hook command: why it refuses the call (`block`), the input it changed (`input`, Claude Code's
  *  `hookSpecificOutput.updatedInput`), or null. A hook that fails otherwise (exit 1, a timeout) lets the call run, as
- *  in Claude Code. The timeout and Stop end its whole process group: a child it started (the test run of a gate)
+ *  in Claude Code. The timeout and Stop end its whole process group (its tree on Windows, signalGroup): a child it started (the test run of a gate)
  *  would else keep the pipes open and the guard waiting. */
 export function runHook(h, payload, o) {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
     const child = spawn('bash', ['-c', h.command], { cwd: o.cwd, env: { ...(o.env ?? process.env), CLAUDE_PROJECT_DIR: o.cwd }, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    const stop = () => killGroup(child);
+    const stop = () => signalGroup(child, 'SIGKILL');
     const timer = setTimeout(stop, h.timeoutMs);
     let drain;
     let settled = false;

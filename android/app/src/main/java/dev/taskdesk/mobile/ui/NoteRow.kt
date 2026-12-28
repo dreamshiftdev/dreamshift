@@ -257,7 +257,7 @@ object JobNames {
     private val titleTail = Regex("""[\s,;:–—-]+$""")
 
     /** The prompt's first sentence, without its final period and, when long, without a trailing "(…)", cut at a word
-     *  (at most `max` characters, "…" when cut). */
+     *  (at most `max` UTF-16 units like the web, "…" when cut; an emoji across the cut goes whole). */
     fun fromPrompt(prompt: String, max: Int = 48): String {
         val flat = prompt.replace(ws, " ").trim()
         val end = sentenceEnd.find(flat)
@@ -265,7 +265,7 @@ object JobNames {
         var name = first.replace(finalPunct, "")
         if (name.length > 40) name = name.replace(trailingParen, "").ifEmpty { name }
         if (name.length <= max) return name
-        val head = name.take(max - 1)
+        val head = name.take(max - 1).let { if (it.lastOrNull()?.isSurrogate() == true) it.dropLast(1) else it }
         val cut = head.replace(partialWord, "").replace(cutTail, "")
         return cut.ifEmpty { head } + "…"
     }

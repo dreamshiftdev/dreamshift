@@ -8,6 +8,7 @@ const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { endProcess } = require('./endprocess.cjs');
 
 const PREPARE_TIMEOUT = 10 * 60_000; // the first time in a language downloads Apple's model
 const TRANSCRIBE_TIMEOUT = 2 * 60_000;
@@ -313,14 +314,9 @@ function create(o = {}) {
           child.stdin.end();
         } catch {}
         stopPromise = (async () => {
-          const killer = setTimeout(() => {
-            try {
-              if (child.exitCode === null) child.kill('SIGKILL');
-            } catch {}
-          }, 600);
-          killer.unref?.();
+          // Closed stdin asks it to finish; one that does not end in 600 ms gets SIGKILL.
+          void endProcess(child, { graceMs: 600, asked: true });
           await exited;
-          clearTimeout(killer);
           if (fallbackInFlight) {
             await Promise.race([fallbackInFlight, new Promise((r) => setTimeout(r, 1500))]);
           }

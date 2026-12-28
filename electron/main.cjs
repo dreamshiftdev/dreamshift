@@ -66,6 +66,7 @@ const createdListMod = require('./createdlist.cjs');
 const localService = require('./localservice.cjs');
 // ~/.dreamshift once the person's folder moved (localService.moveFolders), until then ~/.taskdesk.
 const { homeDataDir } = require('./dreamshift-paths.cjs');
+const { endProcess } = require('./endprocess.cjs');
 const cloudSignIn = require('./cloudsignin.cjs');
 const cloudPage = require('./cloudpage.cjs');
 // L(key, vars): a text of the app's own menus, dialogs and pages in the person's language (i18n.cjs; the page tells it).
@@ -1605,16 +1606,9 @@ async function joinServer(code) {
       joinhandover.disarmHandover();
       console.log(`[move] ${moved.state}${moved.why ? `: ${moved.why}` : ''}${moved.moved?.length ? `: ${moved.moved.join(', ')}` : ''}`);
     }
-    const ended = new Promise((r) => node.child.once('exit', () => r(true)));
     node.stop();
-    // It must be gone before the app starts again on its state and port; a helper that does not end gets killed.
-    if (!(await Promise.race([ended, new Promise((r) => setTimeout(() => r(false), 5000))]))) {
-      console.log('[mesh] the join helper did not end: killing it');
-      try {
-        node.child.kill('SIGKILL');
-      } catch {}
-      await Promise.race([ended, new Promise((r) => setTimeout(r, 2000))]);
-    }
+    // It must be gone before the app starts again on its state and port; a helper that does not end in 5 s gets killed.
+    if ((await endProcess(node.child, { graceMs: 5000, asked: true })) === 'killed') console.log('[mesh] the join helper did not end: killed it');
     // The join worked: now the running helper of the same network ends (its logout below needs its folder).
     if (same) await stopMeshAndWait();
     // The node this computer had on that network (an earlier join, maybe as another person) leaves it, and the new
@@ -2976,15 +2970,10 @@ async function stopWatcher(id) {
   if (slot.starting) await slot.starting.catch(() => {});
   const child = slot.node?.child;
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const ended = new Promise((r) => child.once('exit', () => r(true)));
   slot.node.stop();
   // It must be gone before anything else uses its folder (a join, a switch to that server): a helper that does not end
   // in 5 s gets SIGKILL.
-  if (await Promise.race([ended, new Promise((r) => setTimeout(() => r(false), 5000))])) return;
-  try {
-    child.kill('SIGKILL');
-  } catch {}
-  await Promise.race([ended, new Promise((r) => setTimeout(r, 2000))]);
+  await endProcess(child, { graceMs: 5000, asked: true });
 }
 /** Every watcher stopped and its background node gone (before a switch restarts the app). */
 async function stopAllWatchers() {
