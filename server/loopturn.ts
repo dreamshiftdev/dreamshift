@@ -77,7 +77,7 @@ export function _resetLoopWindowCache(): void {
 /**
  * The model's context window in tokens: TASKDESK_LOOP_CONTEXT, else OpenRouter's model list, else the context
  * Dreamshift asks Ollama for (ollamaWindow), else the one LM Studio loaded the model with (lmStudioWindow, asked every
- * time: the person can load it again with another one; 32k until it was seen loaded), else 128k for other endpoints.
+ * time: the person can load it again with another one; 32k while it is not loaded), else 128k for other endpoints.
  */
 export async function loopWindow(p: Provider, model: string, key: string | null, f: typeof fetch = fetch): Promise<number> {
   const env = Number(process.env.TASKDESK_LOOP_CONTEXT);
@@ -87,8 +87,6 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
   const hit = windows.get(id);
   if (hit && now < hit.until) return hit.value;
   let value = p.kind === 'ollama' || p.kind === 'lmstudio' ? 32_768 : 128_000;
-  // LM Studio unloads an idle model: with 32k then, a long chat would be compacted for good on its next message.
-  if (p.kind === 'lmstudio' && hit) value = hit.value;
   let ttl = WINDOW_TTL;
   try {
     if (p.kind === 'openrouter') {

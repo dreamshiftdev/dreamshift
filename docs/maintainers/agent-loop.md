@@ -141,7 +141,7 @@ a cut file says so and names the file to read for the rest.
   loop asks it for (`ollamaWindow`: at least 32k, `OLLAMA_LOOP_WINDOW`, more when the Modelfile's `num_ctx` in
   `/api/show` says more, never above the trained length), else for LM Studio the context the model is
   loaded with (`lmStudioWindow`: `loaded_instances` in its `/api/v1/models`, asked every turn, since the person can load
-  it again with another one; while it is unloaded the last one seen, else 32k), else 128k for others. A chat's own
+  it again with another one; 32k while it is not loaded), else 128k for others. A chat's own
   smaller window (`Task.contextWindow`) wins, also as Ollama's `num_ctx`. A looked-up window is kept 12 h; a fallback
   after a failed lookup (no answer, an error answer) only a minute.
 - A new turn starts from the size the API counted for the last call (`counted` in the session file) plus an estimate of

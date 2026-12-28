@@ -644,7 +644,7 @@ test("loopWindow: an OpenRouter routing variant (:nitro) has its plain model's w
   assert.equal(await loopWindow(or, 'acme/m:free', 'k', f), 8_192);
 });
 
-test('loopWindow: LM Studio chats get the context their model is loaded with, and keep it while it is unloaded', async (t) => {
+test('loopWindow: LM Studio chats get the context their model is loaded with, else 32k', async (t) => {
   const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
   delete process.env.TASKDESK_LOOP_CONTEXT;
   _resetLoopWindowCache();
@@ -664,9 +664,9 @@ test('loopWindow: LM Studio chats get the context their model is loaded with, an
   loaded = [{ id: 'acme/m', config: { context_length: 131_072 } }];
   assert.equal(await loopWindow(lm, 'acme/m', null, f), 131_072);
   loaded = [];
-  assert.equal(await loopWindow(lm, 'acme/m', null, f), 131_072, 'unloaded while idle: a long chat is not compacted');
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'unloaded while idle: the default');
   status = 500;
-  assert.equal(await loopWindow(lm, 'acme/m', null, f), 131_072, 'no answer: the same');
+  assert.equal(await loopWindow(lm, 'acme/m', null, f), 32_768, 'no answer: the default');
   status = 200;
   loaded = [{ id: 'acme/m', config: { context_length: 16_384 } }];
   t.mock.timers.tick(60_000);
