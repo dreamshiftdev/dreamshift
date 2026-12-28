@@ -961,7 +961,7 @@ const newestDone = (taskId: string): DoneEv | undefined => getEvents(taskId).fin
 const todoCard = (taskId: string): DoneEv | undefined => todoCardOf(getEvents(taskId));
 const cardText = (v: string) => text(v, 500).replace(/\n+/g, ' ');
 
-/** The issue of a done card's to-do (its task's newest card, `index` on it), if there is one. */
+/** The issue of a done card's to-do (the card whose to-dos count, `todoCardOf`; `index` on it), if there is one. */
 export function issueOfCard(taskId: string, index: number): Issue | undefined {
   const card = todoCard(taskId);
   return card ? load().issues.find((i) => i.card?.task === taskId && i.card.event === card.id && i.card.i === index) : undefined;
@@ -981,7 +981,7 @@ export function moveCardTodos(taskId: string, from: string, to: string): number 
   return moved;
 }
 
-/** Makes the open to-dos of a task's newest done card issues of the task's person (assigned to them, `taskId` links
+/** Makes the open to-dos of a task's done card whose to-dos count (`todoCardOf`) issues of the task's person (assigned to them, `taskId` links
  *  the task) and keeps them in step with the card: ticked, text, due date, reminders, group. Idempotent: one issue per
  *  card to-do. A newer card that lists the same open to-do (same text) keeps its issue; an open one it no longer lists
  *  is closed as "won't do" (it left the to-do list before, too), unless an agent or another person took it. */
