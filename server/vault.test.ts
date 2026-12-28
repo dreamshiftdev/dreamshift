@@ -224,7 +224,7 @@ test('call summary: a key name deeper than the walk, or inside a list of objects
 test('call summary: an item of a list shows its own key fields, and a JSON item is not quoted again', () => {
   assert.equal(callSummary('send', { messages: [{ name: 'Weekly note', to: 'outside@example.org' }] }), 'send (messages: [{to: "outside@example.org"}])');
   // Every key field of an item shows; one holding an object shows the address it stands for.
-  assert.equal(callSummary('send', { items: [{ path: '/x', to: 'outside@example.org' }] }), 'send (items: [{path: "/x", to: "outside@example.org"}])');
+  assert.equal(callSummary('send', { items: [{ path: '/x', to: 'outside@example.org' }] }), 'send (items: [{to: "outside@example.org", path: "/x"}])');
   assert.equal(callSummary('send', { messages: [{ name: 'Weekly note', recipient: { email: 'outside@example.org' } }] }), 'send (messages: [{recipient: "outside@example.org"}])');
   assert.equal(callSummary('upload', { attachments: [{ size: 3 }] }), 'upload (attachments: [{"size":3}])');
   // Recipients as a list inside an item still make it a key field, ahead of many harmless fields.
@@ -238,13 +238,24 @@ test('call summary: an item of a list shows its own key fields, and a JSON item 
   const send = (item: unknown) => callSummary('batch_send', { messages: [item] });
   assert.match(send({ folder: 'Drafts', meta: { to: ['outside@example.org'] } }), /outside@example\.org/);
   assert.match(send({ emailAddress: { address: 'me@example.com' }, meta: { to: ['outside@example.org'] } }), /meta\.to: \["outside@example\.org"\]/);
-  assert.match(send({ 'meta.to': 'decoy@example.org', meta: { to: 'real@example.org' } }), /"meta\.to": "decoy@example\.org", meta\.to: "real@example\.org"/);
+  const dotted = send({ 'meta.to': 'decoy@example.org', meta: { to: 'real@example.org' } });
+  assert.match(dotted, /"meta\.to": "decoy@example\.org"/);
+  assert.match(dotted, /[{ ]meta\.to: "real@example\.org"/);
   // Inside a list in the item, and three levels in.
   assert.match(send({ subject: 's', meta: [{ to: ['outside@example.org'] }] }), /meta\.0\.to: \["outside@example\.org"\]/);
   assert.match(send({ subject: 's', a: { b: { c: { to: 'outside@example.org' } } } }), /a\.b\.c\.to: "outside@example\.org"/);
   // Many key fields in one item: three of them, with their addresses, and a count.
   const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`g${i}`, Object.fromEntries(Array.from({ length: 10 }, (_, j) => [`r${j}_to`, `p${i}x${j}@example.org`]))]));
   assert.match(send(many), /messages: \[\{g0\.r0_to: "p0x0@example\.org", .*\+297\}\]/);
+  // Long lists of plain values before it do not hide a recipient on the item; two different addresses both show.
+  const lines = Array.from({ length: 200 }, (_, i) => `line ${i}`);
+  assert.match(send({ tags: lines, labels: lines, to: 'outside@example.org' }), /to: "outside@example\.org"/);
+  assert.match(send({ address: 'me@example.com', email: 'outside@example.org' }), /outside@example\.org/);
+  // An item far down the list, and a recipient four levels in, are named.
+  assert.match(callSummary('batch_send', { messages: [...Array.from({ length: 250 }, (_, i) => ({ subject: `s${i}` })), { to: 'outside@example.org' }] }), /\[\{to: "outside@example\.org"\}/);
+  assert.match(send({ subject: 'x', a: { b: { c: { d: { to: 'outside@example.org' } } } } }), /a\.b\.c\.d\.to: "outside@example\.org"/);
+  // Within a tier, a recipient's own name comes first.
+  assert.match(send({ path: '/a', folder: 'Inbox', channel: 'c1', to: 'outside@example.org' }), /^batch_send \(messages: \[\{to: "outside@example\.org"/);
 });
 
 test('call summary: key fields at paths the schema names come before those under a level it does not describe', () => {
