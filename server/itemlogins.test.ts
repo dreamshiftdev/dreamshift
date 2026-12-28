@@ -537,7 +537,7 @@ test('the Mac\'s on-request dialog shows the slug of the box it opens next to a 
   assert.equal(lm.readAsk({ ...base, vaultNames: {} }), null);
 });
 
-test('server/shown.cases.json (the iPhone draws the same lines in Swift) is current', async () => {
+test('server/shown.cases.json (both phones draw the same lines: ShownTests.swift, ShownTest.kt) is current', async () => {
   const { execFileSync } = await import('node:child_process');
   const out = path.join(dir, 'shown.cases.json');
   execFileSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'shown-cases.ts'), out]);

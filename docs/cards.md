@@ -209,7 +209,8 @@ Every card that asks the person something has the decision stack's look (web `we
   card sends after the last field (and with its Send row, ⌘↵); with options a pick sends the values along. Either way
   the text typed in the reply box for the field goes with it. A message that already waited in the reply box when the
   form came in is no field's value: it stays in the box, no field's value is put over it, and Send sends it as a
-  message (web `fieldText` in `web/cardtarget.ts`, iPhone `CardTarget.fieldText`, Android `ComposerLink.fieldText`).
+  message (web `fieldText` in `web/cardtarget.ts`, iPhone `CardTarget.fieldText`, Android `CardTargetRule.fieldText`;
+the three run the same cases, `web/cardtarget.cases.json`).
 
 ## 1. The dock
 

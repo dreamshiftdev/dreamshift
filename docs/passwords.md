@@ -203,7 +203,8 @@ which gets the passwords), verification codes (iOS 18+, below) and long-press a 
 sheet is on screen (`viewDidAppear`), and a failure never closes the sheet: the list stays with the reason on top, so
 a cancelled Face ID can be tried again. The sheet's view is pinned with constraints (a frame copied before iOS sized
 the sheet left it blank). Passkeys are not in the vaults yet. The crypto is tested on both
-ends with `server/pwfield.cases.json` (`server/pwstore.test.ts`, `ios/DreamshiftTests/PasswordVaultTests.swift`).
+ends with one file, `server/pwstore.cases.json` (made by `scripts/pwstore-cases.ts`; `server/pwstore.test.ts`,
+`ios/DreamshiftTests/PasswordVaultTests.swift` and Android's `PasswordsTest` all open it).
 
 Android (`android/app/src/main/java/dev/taskdesk/mobile/vault/Passwords.kt`, `ui/Passwords.kt`, `autofill/`) reads the
 same `GET /api/vault/passwords` and changes the level with the same `POST /api/vault/passwords/level`:

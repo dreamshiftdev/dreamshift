@@ -321,6 +321,8 @@ targets:
         buildPhase: resources
       - path: ../web/urlfind.cases.json  # where a web address ends (UrlFind.swift), the same cases as web/urlfind.test.ts
         buildPhase: resources
+      - path: ../web/cardtarget.cases.json  # a form's field and the reply box (CardTarget), the same cases as web/cardtarget.test.ts
+        buildPhase: resources
       - path: ../web/omnibox.cases.json  # what an address bar opens, the same cases as web/omnibox.test.ts
         buildPhase: resources
       - path: ../web/serverinfo.cases.json  # the Server page's words, the same cases as web/serverinfo.test.ts
@@ -371,7 +373,7 @@ targets:
         buildPhase: resources
       - path: ../server/sealed.cases.json  # boxes sealed by server/sealed.ts, one per purpose (server/sealed.test.ts)
         buildPhase: resources
-      - path: ../server/pwfield.cases.json  # a vault field the phone opens (server/pwstore.test.ts)
+      - path: ../server/pwstore.cases.json  # a vault as the phone listener hands it over, opened by both phones (scripts/pwstore-cases.ts)
         buildPhase: resources
       - path: ../server/passkey.cases.json  # a passkey and the WebAuthn vectors (server/webauthn.test.ts)
         buildPhase: resources
