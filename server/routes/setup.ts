@@ -63,6 +63,7 @@ import { openTerminal, terminalOutput } from '../terminal.ts';
 import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, localCuaState, loginsState, openItems, phoneState, resolve, saveStored, serverCuaState, messengerState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
 import { kitLink } from '../kitcmd.ts';
+import { personServerNames } from '../mcp.ts';
 
 /** The messenger item (id 'whatsapp'): WhatsApp's cheap summary of `GET /api/whatsapp` and every other messenger's
  *  `GET /api/channels/<id>`; done once any of them is linked with someone allowed. */
@@ -108,7 +109,10 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     ? { ok: true, detail: [login || (server.length ? plural(server.length, 'Claude account') : ''), ...others.map((p) => p.name)].filter(Boolean).join(', ') }
     : { ok: false };
   const places = listPlaces(person).filter((p) => p.id !== 'mac');
-  const conns = s.connections.filter((c) => !/^taskdesk$/i.test(c));
+  // A shared server: the person's own connectors, from their kit (the service's ~/.claude.json holds none of them).
+  const me = isMultiplayer() ? ctxPerson(ctx) : undefined;
+  const names = me ? ((await personServerNames(me)) ?? []) : s.connections;
+  const conns = names.filter((c) => !/^taskdesk$/i.test(c));
   const wa = messengersState(person);
   const phones = phonesOf(person);
   const ui = s.caps;
@@ -122,7 +126,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     iphone: phoneState({ mesh: ui.mesh, phones: phones.map((d) => d.name ?? ''), seen: phoneSeen(person) }),
     whatsapp: wa,
     desktop: stored.desktopAt ? { ok: true, detail: 'Desktop app seen' } : { ok: false },
-    mail: mailState(person, s.connections),
+    mail: mailState(person, names),
   };
   // The GitHub CLI's login (as the person): known within a minute of a sign-in; the app asks again by itself.
   const gh = await githubLoginSettled(isMultiplayer() ? ctxPerson(ctx) : undefined);
@@ -133,7 +137,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   if (platform === 'server') {
     out.logins = loginsState(vaultsOf(isMultiplayer() ? (person ?? '') : ''));
     const sec = serverSecurity();
-    out.security = !sec.installed ? { ok: false, na: 'Comes with the next server update' } : securityDone(sec) ? { ok: true, detail: `Firewall on, SSH ${sec.ssh === 'private' ? 'only over the Dreamshift network' : sec.ssh === 'public' ? 'public' : 'off'}` } : { ok: false };
+    out.security = !sec.installed ? { ok: false, na: 'Comes with the next server update' } : securityDone(sec) ? { ok: true, detail: `Firewall on, SSH ${sec.ssh === 'private' ? 'only over the Dreamshift network' : sec.ssh === 'public' ? 'public' : 'off'}` } : isAdmin(ctx) ? { ok: false } : { ok: false, na: 'An admin of this server sets it up' };
     const mac = macStatus(person);
     out.mac = mac.online ? { ok: true, detail: 'Online' } : mac.macs.length || macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : mac.pending ? { ok: false, detail: `${computerLabel(mac.pending)} waits for your OK (⇧D)` } : { ok: false };
     // Computer use on the person's computer (a yes in the tour comes back here as an open item the agent installs).
@@ -282,7 +286,7 @@ const tourView = (person: string | null) => {
   const firstName = cloud && !finished && !t.marks.hello ? cloudFirstName(person) : undefined;
   return view(t, stepsOf(t), finished, cloud, firstName);
 };
-const whoOf = (ctx: Ctx): Who => (ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person');
+const whoOf = (ctx: Ctx): Who => (byAgent(ctx) ? 'agent' : 'person');
 class Refused extends Error {
   status: number;
   constructor(message: string, status = 409) {
@@ -302,7 +306,7 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (!name) throw new Refused('value: the first name, a non-empty string.', 400);
       // On a shared server a name is how people see each other: only the person gives their own, never an agent (it may
       // mark the step done without a value). A single computer has one person: an outside agent may set it there.
-      if (isMultiplayer() && (ctx.actor.kind === 'agent' || ctx.via)) throw new Refused('Only the person gives their name: mark the step done without a value, or ask them.', 403);
+      if (isMultiplayer() && (byAgent(ctx))) throw new Refused('Only the person gives their name: mark the step done without a value, or ask them.', 403);
       // As POST /api/settings: each person's own name (on a shared server in people.json), shown at once everywhere.
       if (isMultiplayer() ? !!ctxPerson(ctx) : isAdmin(ctx)) {
         if (!setOwnName(name, ctx.person)) throw new Refused(NAME_RULE, 400);
@@ -456,7 +460,7 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'login' || parts.length !== 4 || method !== 'GET') return false;
-    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own.' });
+    if (byAgent(ctx)) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own.' });
     const out = canAttachTerminal(ctx, parts[3]) ? terminalOutput(parts[3]) : null;
     if (!out) return json(res, 404, { error: 'No such sign-in.' });
     res.setHeader('cache-control', 'no-store');
@@ -468,7 +472,7 @@ export function register(router: Router) {
     if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'login' || parts.length !== 3 || method !== 'POST') return false;
     const me = ctxPerson(ctx);
     if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
-    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own: put the command on a card instead.' });
+    if (byAgent(ctx)) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own: put the command on a card instead.' });
     const who = isMultiplayer() ? (me ?? undefined) : undefined;
     // `star`: the "Star Dreamshift on GitHub" tickbox next to the button (ticked by default, the person can untick it):
     // once the sign-in worked, that new login stars the repository, like the star prompt's own button.
@@ -495,7 +499,7 @@ export function register(router: Router) {
     try {
       if (method === 'GET') return json(res, 200, await githubApp(who));
       if (method !== 'POST') return false;
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person changes the GitHub App, in Settings › Connectors › GitHub (it signs them out of GitHub).' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person changes the GitHub App, in Settings › Connectors › GitHub (it signs them out of GitHub).' });
       const body = await readBody(req);
       const app = body.reset === true ? null : { slug: String(body.slug ?? '').trim(), clientId: String(body.clientId ?? '').trim() };
       const bad = app && githubAppProblem(app);
@@ -516,7 +520,7 @@ export function register(router: Router) {
     if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'logout' || parts.length !== 3 || method !== 'POST') return false;
     const me = ctxPerson(ctx);
     if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
-    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person signs out of GitHub, in Settings › Connectors › GitHub (their agents lose GitHub until they sign in again).' });
+    if (byAgent(ctx)) return json(res, 403, { error: 'Only the person signs out of GitHub, in Settings › Connectors › GitHub (their agents lose GitHub until they sign in again).' });
     const who = isMultiplayer() ? (me ?? undefined) : undefined;
     try {
       const r = await githubLogout(who);
@@ -545,7 +549,7 @@ export function register(router: Router) {
         const body = await readBody(req);
         const action = String(body.action ?? 'done') as Action;
         if (!(ACTIONS as string[]).includes(action)) return json(res, 400, { error: `action: ${ACTIONS.join(', ')}` });
-        const by = ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person';
+        const by = byAgent(ctx) ? 'agent' : 'person';
         saveStored(ctx.person, applyAction(loadStored(ctx.person), id, action, by, typeof body.note === 'string' ? body.note : undefined));
         broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
         return json(res, 200, await checklist(ctx));

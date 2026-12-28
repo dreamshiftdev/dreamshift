@@ -26,6 +26,30 @@ final class ComposerExtrasTests: XCTestCase {
         XCTAssertNil(RepeatSchedule.off.toCron())
     }
 
+    /// A voice message cannot start a chat that repeats; one that does not repeat it can (#7521).
+    func testAChatThatRepeatsNeedsWrittenWords() {
+        XCTAssertTrue(RepeatSchedule.weekdayDefault.needsWords)
+        XCTAssertTrue(RepeatSchedule.fromCron("0 9 1 * *").needsWords)
+        XCTAssertFalse(RepeatSchedule.off.needsWords)
+    }
+
+    func testConfirmingUnchangedScheduleDoesNotSupplyANewCron() {
+        for (original, edited) in [
+            ("00 09 * * *", "0 10 * * *"),
+            ("0 9 * * 7", "0 10 * * 0"),
+            ("0 9 * * *", "0 10 * * *")
+        ] {
+            let initial = RepeatSchedule.fromCron(original)
+            XCTAssertNil(initial.changedCron(from: original), original)
+            var custom = initial
+            custom.kind = .cron
+            XCTAssertNil(custom.changedCron(from: original), original)
+            var changed = initial
+            changed.hour = 10
+            XCTAssertEqual(changed.changedCron(from: original), edited)
+        }
+    }
+
     func testCronValidation() {
         XCTAssertNil(RepeatSchedule.cronProblem("0 9 * * 1-5"))
         XCTAssertNotNil(RepeatSchedule.cronProblem("0 9 * *"))
@@ -36,10 +60,12 @@ final class ComposerExtrasTests: XCTestCase {
     func testFolderRefRules() {
         XCTAssertTrue(FolderRefRules.atTrigger("@"))
         XCTAssertTrue(FolderRefRules.atTrigger("check @"))
+        XCTAssertTrue(FolderRefRules.atTrigger("看一下＠"))
         XCTAssertFalse(FolderRefRules.atTrigger("a@"))
         XCTAssertEqual(FolderRefRules.folderLabel("src/ui/"), "@src/ui/")
         XCTAssertEqual(FolderRefRules.homePath("/home/alex/project"), "~/project")
         XCTAssertEqual(FolderRefRules.homePath("/Users/alex/project"), "~/project")
+        XCTAssertEqual(FolderRefRules.homePath("/Users/Shared/projects/site"), "/Users/Shared/projects/site")
         XCTAssertEqual(FolderRefRules.insertFolder("check @", label: "@src/ui/", replaceTrailingAt: true), "check @src/ui/ ")
         XCTAssertEqual(FolderRefRules.insertFolder("check", label: "@src/ui/", replaceTrailingAt: false), "check @src/ui/ ")
         XCTAssertEqual(FolderRefRules.matchFolders(["docs/guide", "src/ui"], query: "ui"), ["src/ui", "docs/guide"])

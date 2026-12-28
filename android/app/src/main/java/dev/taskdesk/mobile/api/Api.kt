@@ -299,25 +299,28 @@ class Api(private val pairing: Pairing) {
     /** Export as Markdown: the chat as the server renders it (GET /api/tasks/:id/export.md, web/exportmd.ts). */
     suspend fun exportMarkdown(id: String): String = send("/api/tasks/$id/export.md")
 
-    /** The whole chat, decoded off the main thread: the poll calls it from the main dispatcher, and a long chat's JSON
-     *  took several frames there on every load (the open chat stuttered while the agent worked). */
-    suspend fun events(id: String, folded: Boolean = false, limit: Int? = null): List<ChatEvent> = events(id, folded, etag = null, limit = limit).first!!
+    /** The chat (its end with `limit`, ChatPage), decoded off the main thread: the poll calls it from the main
+     *  dispatcher, and a long chat's JSON took several frames there on every load (the open chat stuttered while the
+     *  agent worked). */
+    suspend fun events(id: String, folded: Boolean = false, limit: Int? = null): List<ChatEvent> = events(id, folded, etag = null, limit = limit).events!!
     /** The open chat's poll, like the iPhone's `API.events(_:etag:)`: `etag` is the chat the app has, and an unchanged
      *  chat answers 304 (the events routes answer through jsonVersioned, web `routes/tasks.ts` and the phone listener
-     *  `mobile.ts`): null events then, nothing downloaded and nothing decoded. Returns the events (null for a 304) and
-     *  the ETag of what the server has. `limit`: only the chat's end (ChatPage); third: how many events are before it
-     *  (0: the whole chat). */
-    suspend fun events(id: String, folded: Boolean, etag: String?, limit: Int? = null): Triple<List<ChatEvent>?, String?, Int> {
+     *  `mobile.ts`): null events then, nothing downloaded and nothing decoded. `limit`: only the chat's end (ChatPage);
+     *  `before`: the page before that event (an older page as the person scrolls up). */
+    suspend fun events(id: String, folded: Boolean, etag: String?, limit: Int? = null, before: String? = null): ChatPageResult {
         val seen = mutableMapOf<String, String>()
-        val text = sendRaw(ChatPage.path(id, folded, limit), "GET", null, ifNoneMatch = etag, seen = seen)
-        if (seen["status"] == "304") return Triple(null, seen["etag"] ?: etag, 0)
+        val text = sendRaw(ChatPage.path(id, folded, limit, before), "GET", null, ifNoneMatch = etag, seen = seen)
+        if (seen["status"] == "304") return ChatPageResult(null, seen["etag"] ?: etag, 0, null)
         val page = withContext(Dispatchers.Default) { ChatPerf.decode { ChatPage.decode(text) } }
-        return Triple(page.first, seen["etag"], page.second)
+        return ChatPageResult(page.events, seen["etag"], page.older, page.from)
     }
+    /** A read of the chat: its events (null for a 304), the ETag of what the server has, how many events are before
+     *  them (0: the whole chat) and where the page's own run starts (ChatPage; events before it were carried along). */
+    data class ChatPageResult(val events: List<ChatEvent>?, val etag: String?, val older: Int, val from: String?)
     /** The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold). */
     suspend fun foldEvents(id: String, fold: String): List<ChatEvent> {
-        val text = send("/api/tasks/$id/events?fold=" + enc(fold))
-        return withContext(Dispatchers.Default) { ChatPerf.decode { json.decodeFromString(ListSerializer(ChatEvent.serializer()), text) } }
+        val text = send("/api/tasks/$id/events?fold=" + enc(fold) + "&" + ItemFields.SHAPE)
+        return withContext(Dispatchers.Default) { ChatPerf.decode { json.decodeFromString(ListSerializer(ChatEvent.serializer()), text).map(ItemFields::fill) } }
     }
     /** One tool step's raw JSON input for "Copy the input as JSON" (mobile.ts slimEvents omits large inputs). */
     suspend fun toolInput(taskId: String, eventId: String): String {
@@ -355,7 +358,6 @@ class Api(private val pairing: Pairing) {
     /** One track: does this app's build (versionCode) belong on the server's channel (server/track.ts)? */
     suspend fun track(build: Long, version: String? = null): TrackReport {
         // The server's Versions list (Settings › Maintenance on the web, server/devices.ts): this phone's version and model.
-        val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
         val model = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { !it.isNullOrBlank() }.distinct().joinToString(" ").ifBlank { "Android phone" }
         val more = (if (version.isNullOrBlank()) "" else "&version=${enc(version)}") + "&device=${enc("android-" + model.lowercase())}&name=${enc(model)}"
         return json.decodeFromString(TrackReport.serializer(), send("/api/track?platform=android&build=$build$more"))
@@ -369,6 +371,8 @@ class Api(private val pairing: Pairing) {
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
     /** The admin closed the "now uses the Dreamshift network" notice (server/meshswitch.ts): kept per person, gone on every app. */
     suspend fun meshSwitchSeen() { send("/api/mesh/switch-seen", "POST", emptyMap()) }
+    /** Closes a shared server's one-time notice on all the person's devices (GET /api/me `sharedChats`). */
+    suspend fun sharedChatsSeen() { send("/api/me/shared-chats-seen", "POST", emptyMap()) }
     /** A desktop app's "Connect from my phone" QR code (Pairing.parseAddComputer): the server sends that computer a
      *  join code of this person's own, sealed to the computer's public key `key`, which the person confirms there. An
      *  error carries the server's sentence. */

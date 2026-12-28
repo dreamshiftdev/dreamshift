@@ -50,7 +50,8 @@ final class Store: ObservableObject {
     /// Set when a starting task failed to create and was dropped, so an open chat closes instead of showing "No such chat".
     @Published private(set) var droppedTaskId: String?
     private var seq = 0
-    private static let keep: TimeInterval = 15
+    /// How long a local change stays on top of the list at most (web/optimistic.ts KEEP_MS; web/readmark.cases.json keepMs).
+    nonisolated static let keep: TimeInterval = 15
     @Published var error: String?
     /// Shown on the connect screen after the server removed this device from its Dreamshift network.
     @Published var disconnectNotice: String?
@@ -243,9 +244,19 @@ final class Store: ObservableObject {
     /// The admins' Dreamshift network notice closed (ServerInfo.meshNotice): the missing-network one until the app
     /// starts again, the "switched" one for good, on every app (POST /api/mesh/switch-seen).
     @Published var meshNoticeClosed = false
-    var shownMeshNotice: ServerInfo.MeshNotice? { meshNoticeClosed ? nil : ServerInfo.meshNotice(me?.meshSwitch) }
+    /// A shared server's one-time notice closed (ServerInfo.sharedChatsNotice): for good, on every app.
+    @Published var sharedNoticeClosed = false
+    private var meshShown: ServerInfo.MeshNotice? { meshNoticeClosed ? nil : ServerInfo.meshNotice(me?.meshSwitch) }
+    /// The network notice, else a shared server's one-time notice, in the same place (web App.tsx).
+    var shownMeshNotice: ServerInfo.MeshNotice? { meshShown ?? (sharedNoticeClosed ? nil : ServerInfo.sharedChatsNotice(me?.sharedChats)) }
 
     func closeMeshNotice() {
+        if meshShown == nil {
+            sharedNoticeClosed = true
+            guard let api else { return }
+            Task { try? await api.sharedChatsSeen(); await loadMe() }
+            return
+        }
         meshNoticeClosed = true
         guard me?.meshSwitch?.state == "switched", let api else { return }
         Task { try? await api.meshSwitchSeen(); await loadMe() }
@@ -351,7 +362,7 @@ final class Store: ObservableObject {
         Task {
             defer { reportingTimeZone = false }
             do { try await api.setTimeZone(id) }
-            catch APIError.http(404, _) { /* Older servers do not have the route. */ }
+            catch APIError.http(404, _) { /* Older servers do not have the route. Remove after 2027-06-30 (Android Store.kt too). */ }
             catch { if reportedTimeZone?.pairing == p && reportedTimeZone?.id == id { reportedTimeZone = nil } }
         }
     }
@@ -530,9 +541,44 @@ final class Store: ObservableObject {
         removeServer(id, tellServer: tellServer)
     }
 
+    /// The server this phone is signing out of right now (signOut): its own "removed" answers are no surprise.
+    private var signingOut: String?
+
+    /// Disconnect (Settings › Environments): signed out for real. While the phone still reaches the server over its
+    /// Dreamshift network, it stops the pushes and then its own device leaves that network (DELETE
+    /// /api/mesh/devices/<self>, the row marked `self`), so the server lists no phone that can never come back and its
+    /// other devices see it gone at once. Then the server is forgotten here (removeServer). Waits a few seconds at most;
+    /// offline, or without the network, it only forgets.
+    func signOut() async {
+        guard let p = pairing else { return }
+        if !p.isDemo, !offline, let m = p.mesh, MeshNet.isRunning(for: m) {
+            signingOut = p.id
+            defer { signingOut = nil }
+            let api = API(pairing: p)
+            let leave = Task {
+                await Push.shared.unregister(p)?.value
+                guard let page = try? await api.mesh(), let me = page.devices.first(where: { $0.isSelf == true }) else { return }
+                try? await api.meshRemove(me.id)
+            }
+            await withTaskGroup(of: Void.self) { g in
+                g.addTask { await leave.value }
+                g.addTask { try? await Task.sleep(nanoseconds: 8_000_000_000) }
+                await g.next()
+                g.cancelAll()
+            }
+            // Another server became current meanwhile: that one stays.
+            guard pairing?.id == p.id else { return }
+            removeServer(p.id, tellServer: false)
+            return
+        }
+        unpair(tellServer: !offline)
+    }
+
     /// The server's Dreamshift network says this phone was removed: leave that server right away (without waiting on
     /// a dead node for Push.unregister) and tell the person why they are back on the connect screen (or switched server).
     func handleDeviceRemoved(serverId: String) {
+        // This phone is signing out of it (signOut): it left the network on purpose, signOut forgets it.
+        if signingOut == serverId { return }
         guard servers.contains(where: { $0.id == serverId }) || pairing?.id == serverId else { return }
         let labels = Servers.labels(servers)
         let label = servers.firstIndex(where: { $0.id == serverId }).map { labels[$0] }

@@ -15,7 +15,7 @@ import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './spe
 import { BENCH_SECONDS, WHISPER_CPP, benchOf, benchWav, isSlow, measure, recordBench, tooSlow } from './speech/bench.ts';
 import { abortError, engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
 import { autoCleanupModels, providerCleanup } from './speech/llm.ts';
-import { DEFAULT_CLEANUP_PROMPT, allWords, automaticEngines, languagesOf, speechPrefs, spokenLanguage, type SpeechPrefs } from './speech/prefs.ts';
+import { DEFAULT_CLEANUP_PROMPT, allWords, automaticEngines, guessable, languagesOf, speechPrefs, spokenLanguage, type SpeechPrefs } from './speech/prefs.ts';
 import { download, ensureSilero, installedPath, isReady, sileroPath } from './speech/store.ts';
 import { openaiUrl } from './speech/openaibase.ts';
 import { makeSpeechTextCorrector, removeSpeechFillerWords } from './speech/words.ts';
@@ -249,8 +249,7 @@ export function hasSpeech(wav: Buffer): boolean {
  *  ones with skipped sentences had 0.3 to 0.9. Short recordings are left alone (one long word can be a second). */
 export function looksCut(text: string, speech: number | null): boolean {
   if (speech === null || speech < 4) return false;
-  const words = text.split(/\s+/).filter(Boolean).length;
-  return words < 1.2 * speech;
+  return wordCount(text) < 1.2 * speech;
 }
 
 /** `ms`: how long to wait for it. Voxtral sometimes takes 10-50 s; after 20 s the next engine is faster. */
@@ -302,7 +301,10 @@ async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: Abor
   return HALLUCINATIONS.test(text) || text.startsWith('Deutsch und Englisch, oft gemischt') ? '' : text;
 }
 
-const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
+const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
+/** Words by the spaces between them; a part in a script written without spaces (Chinese, Japanese, Thai, …) by its own words. */
+const wordCount = (t: string) =>
+  t.split(/\s+/).filter(Boolean).reduce((n, part) => n + (NO_SPACES.test(part) ? [...WORDS.segment(part)].filter((s) => s.isWordLike).length : 1), 0);
 
 /** Cloud transcript: the first engine that answers. A transcript far too short for the speech goes once more through
  *  the next engine, and the longer one wins: a skipped sentence costs more than a second call. `parallel`: the next
@@ -351,7 +353,8 @@ async function keyCloudTranscribe(wav: Buffer, language: string, list: Engine[],
 
 const MERGE_WAIT_MS = Number(process.env.TASKDESK_VOICE_MERGE_WAIT_MS) || 5000;
 const MERGE_PROMPT = `You get two speech-recognition transcripts of the same short voice message. The speaker may mix languages, often in one sentence (English tech words stay English). Write the one most likely exact transcript: where they differ, take the reading that makes sense in context; fix obviously misheard names using this list: ${VOCAB} Keep every sentence that either transcript has, unless it is clearly noise. Keep the speaker's words; do not summarize, translate or answer. Reply with JSON only, exactly {"text": "<the transcript>"}.`;
-const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').split(/\s+/).filter(Boolean).join(' ');
+// Vowel signs (\p{M}: Hindi, Lao, Thai) count: "दिन" and "दान" are different words.
+const words = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').split(/\s+/).filter(Boolean).join(' ');
 
 /** One transcript from two of the same recording (OpenAI's small model). Falls back to the first one. */
 export async function merge(first: string, second: string): Promise<string> {
@@ -424,8 +427,10 @@ export function stopDictation() {
   llmProc?.kill();
 }
 
-// Whisper says these on silence or noise. Drop them when they are the whole result.
-const HALLUCINATIONS = /^(\[[^\]]*\]|\([^)]*\)|untertitel.*|vielen dank\.?|danke\.?|thank you\.?|thanks for watching.*|bye\.?|tschüss\.?|you|\.+|…)$/i;
+// Whisper says these on silence or noise. Drop them when they are the whole result. The two longer ones must also end
+// like one: a subtitle credit names its community, who ordered it or its year ("Untertitel im Auftrag des ZDF, 2020");
+// "Untertitel bitte einschalten" is a person's sentence.
+const HALLUCINATIONS = /^(\[[^\]]*\]|\([^)]*\)|untertitel(?:ung)?\b.*(?:\bamara\.org-community|\bim auftrag d\w+ \S+|,? \d{4})\.?|vielen dank\.?|danke\.?|thank you\.?|thanks for watching(?: this video)?(?:(?:[,.!]| and\b).*\b(?:watching|subscribe|channel|bye|later|next (?:video|time|one)))?[.!…]*|bye\.?|tschüss\.?|you|\.+|…)$/i;
 
 /** Transcribes a WAV with the person's engine (Settings › Voice). `language` is "auto" or a code; "auto" takes the
  *  person's own language setting. `voice`: a voice message (Automatic then takes the most accurate cloud engine). */
@@ -468,7 +473,7 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
     if (p.filterSilence && !hasSpeech(wav)) return '';
     text = await cloudTranscribe(p.cloud, opts.person, wav, lang, words, { removeFillers: p.removeFillers, filterSilence: p.filterSilence, signal: opts.signal });
   } else text = await legacyTranscribe(wav, legacyLanguage(lang), opts);
-  return finishText(text, p, lang);
+  return finishText(text, p, lang, app);
 }
 
 // Whisper's two-letter language codes, from the catalog's multilingual Whisper.
@@ -504,14 +509,24 @@ export function localLanguage(m: SpeechModel, lang: string, p: Pick<SpeechPrefs,
 }
 
 /** The text fixes every engine gets: hallucinated silence out, the person's words in their spelling, filler words out,
- *  unambiguous spoken punctuation ("neuer Absatz", "Fragezeichen", …). */
-export function finishText(raw: string, p: SpeechPrefs, language: string): string {
+ *  unambiguous spoken punctuation in the person's languages ("neuer Absatz", "Fragezeichen", …). `appLanguage`: the
+ *  app's language, the person's language when Settings › Voice names none (`languagesOf`). */
+export function finishText(raw: string, p: SpeechPrefs, language: string, appLanguage: string): string {
   let text = raw.replace(/\s+/g, ' ').trim();
   if (HALLUCINATIONS.test(text)) return '';
-  const all = allWords(p);
-  text = makeSpeechTextCorrector(all.map((w) => w.term), all)(text);
-  if (p.removeFillers) text = removeSpeechFillerWords(text, language === 'auto' ? (guessLanguage(text) ?? undefined) : language);
-  return spokenMarks(text);
+  // Built-in names match only their spellings and aliases: fuzzy matching turns everyday phrases ("test does", "task takes") into "Taskdesk".
+  text = makeSpeechTextCorrector(p.words.map((w) => w.term), allWords(p))(text);
+  const mine = languagesOf(p, appLanguage);
+  if (p.removeFillers) {
+    const lang = language !== 'auto' ? language : mine.length === 1 ? mine[0] : guessable(mine) ? (guessLanguage(text) ?? undefined) : undefined;
+    text = removeSpeechFillerWords(text, lang);
+  }
+  return spokenMarks(text, mine);
+}
+
+/** The person's dictation languages: Settings › Voice, else the app's language. */
+export function languagesOfPerson(person?: string | null): string[] {
+  return languagesOf(speechPrefs(person), getSettings(person ?? null).language);
 }
 
 /** whisper.cpp here or the cloud keys of before (Automatic without a downloaded model). */
@@ -520,7 +535,7 @@ async function legacyTranscribe(wav: Buffer, language: string, opts: { person?: 
   const list = engines(opts.person, !!opts.voice);
   if (list.length && (cloudFirst() || !local)) {
     try {
-      const german = languagesOf(speechPrefs(opts.person), getSettings(opts.person ?? null).language).some((l) => /^de(-|$)/i.test(l));
+      const german = languagesOfPerson(opts.person).some((l) => /^de(-|$)/i.test(l));
       return await keyCloudTranscribe(wav, language, list, !!opts.voice && list[0].url.includes('openrouter'), opts.signal, german);
     } catch (e) {
       if (!local || opts.signal?.aborted) throw e;
@@ -718,8 +733,7 @@ export function guessLanguage(text: string): 'de' | 'en' | null {
  *  Spanish "Voy a revisar …" reads as English to it ("on" and "a" are among its English words). So it answers only for
  *  a person whose dictation languages are German, English or both; anyone else keeps the languages of Settings › Voice. */
 export function heardLanguage(text: string, person?: string | null): 'de' | 'en' | null {
-  const mine = languagesOf(speechPrefs(person), getSettings(person ?? null).language);
-  return mine.every((l) => /^(de|en)(-|$)/i.test(l)) ? guessLanguage(text) : null;
+  return guessable(languagesOfPerson(person)) ? guessLanguage(text) : null;
 }
 
 async function llmUp(): Promise<boolean> {
@@ -832,7 +846,7 @@ export function boxDraftOf(before: unknown, after: unknown): BoxDraft | null {
 export async function cleanup(raw: string, person?: string | null, draft?: BoxDraft | null): Promise<string> {
   const p = speechPrefs(person);
   const done = (t: string) => (p.snippets.length ? applySnippets(t, p.snippets).text : t);
-  const text = spokenMarks(raw.trim());
+  const text = spokenMarks(raw.trim(), languagesOfPerson(person));
   if (!p.cleanup.on) return done(text);
   if (text.split(/\s+/).length < 4) return done(text); // a few words: nothing to clean, no wait
   const names = [...p.words.map((w) => w.term), VOCAB].join(', ');
@@ -991,6 +1005,7 @@ export function faithful(source: string, out: string, extra = ''): string | null
 async function chat(url: string, headers: Record<string, string>, body: Record<string, unknown>): Promise<string> {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`llm ${res.status}`);
-  const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const j = (await res.json()) as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
+  if (j.choices?.[0]?.finish_reason === 'length') throw new Error('llm answer cut at its limit');
   return j.choices?.[0]?.message?.content ?? '';
 }

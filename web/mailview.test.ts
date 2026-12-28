@@ -88,6 +88,17 @@ test("plain-text mail folds Spanish and French sign-offs", () => {
   for (const signoff of ["Saludos,", "Un saludo,", "Atentamente,", "Cordialmente,", "Cordialement,", "Merci beaucoup !"]) assert.equal(trimText(`Hola Max:\n\nTe mando el archivo.\n\n${signoff}\nAna López\nEjemplo S.A.`).rest, "Ana López\nEjemplo S.A.", signoff);
 });
 
+test("plain-text mail folds English business sign-offs: Thanks & Regards, Yours faithfully, Respectfully", () => {
+  for (const signoff of ["Thanks & Regards,", "Thanks and Regards,", "Thanks & regards", "Thanks and best regards,", "Thanks & Kind Regards,", "Yours faithfully,", "Respectfully,", "Respectfully yours,"]) {
+    const t = `Hi team,\n\nPlease find the report attached.\n\n${signoff}\nJane Doe\nSenior Analyst | Example Corp`;
+    assert.equal(trimText(t).rest, "Jane Doe\nSenior Analyst | Example Corp", signoff);
+  }
+  // With the name on the same line, like "Warm regards, Jane": only with its comma.
+  assert.equal(trimText("Hi team,\n\nPlease find the report attached.\n\nThanks & Regards, Jane\nExample Corp").rest, "Example Corp");
+  // A sentence that thanks is no sign-off.
+  assert.equal(trimText("Hi team,\n\nsee below.\n\nThanks and regards to everyone who helped\nJane Doe").rest, "");
+});
+
 test("plain-text mail folds more sign-offs with the name on the same line", () => {
   for (const signoff of ["Warm regards, Jane", "Best wishes, Jane Doe", "All the best, Jane", "Sincerely, Jane Doe", "Mit freundlichen Grüßen, Jakob", "Mit freundlichen Gruessen Jakob Muster", "Schöne Grüße, Jakob"]) {
     const t = `Hi Max,\n\nsee below.\n\n${signoff}\nHead of Sales\nAcme Inc`;
@@ -217,6 +228,13 @@ test("plain-text mail folds the standard signature separator with CRLF line endi
   });
 });
 
+test("trimText keeps follow-up questions in scripts without letter case after a sign-off", () => {
+  for (const line of ["请在今天下午三点前确认报价，可以吗？", "오늘 오후 3시까지 확인해 주실 수 있나요?", "هل يمكنك التأكيد اليوم؟"]) {
+    const body = `Updated the quote.\nThanks!\n${line}`;
+    assert.deepEqual(trimText(body), { body, rest: "" });
+  }
+});
+
 test("fileSize: an attachment just under 1 MB reads 1.0 MB, not 1024 KB", () => {
   assert.equal(fileSize(0), "");
   assert.equal(fileSize(512), "512 B");
@@ -226,7 +244,52 @@ test("fileSize: an attachment just under 1 MB reads 1.0 MB, not 1024 KB", () => 
   assert.equal(fileSize(1.5 * 1024 * 1024), "1.5 MB");
 });
 
+test("linkify: an address with an accented letter links whole, Chinese or Hindi right before one stays text", () => {
+  for (const mail of ["jürgen@example.com", "rene\u0301e@example.com", "info@shop.müller.example"]) assert.deepEqual(linkify(mail), [{ text: mail, href: `mailto:${mail}` }]);
+  for (const text of ["请联系", "नमस्ते"]) assert.deepEqual(linkify(`${text}anna@example.com`), [{ text }, { text: "anna@example.com", href: "mailto:anna@example.com" }]);
+});
+
 test("linkify: Amharic punctuation ends a bare URL", () => {
   const url = "https://example.org/report";
   assert.deepEqual(linkify(`ሪፖርቱን ${url}፣ ነገ`), [{ text: "ሪፖርቱን " }, { text: url, href: url }, { text: "፣ ነገ" }]);
+});
+
+test("linkify: Hindi, Urdu and Arabic punctuation ends a bare URL", () => {
+  const url = "https://example.org/report";
+  for (const mark of ["\u0964", "\u0965", "\u06d4", "\u060c", "\u061b", "\u061f"]) {
+    assert.deepEqual(linkify(`रिपोर्ट ${url}${mark} कल`), [{ text: "रिपोर्ट " }, { text: url, href: url }, { text: `${mark} कल` }]);
+  }
+});
+
+test("linkify: an earlier @mention does not swallow a later web link or another mailto mention", () => {
+  assert.deepEqual(linkify("Hi @Alice, see docs<https://example.com/docs>"), [
+    { text: "Hi @Alice, see " },
+    { text: "docs", href: "https://example.com/docs" },
+  ]);
+  assert.deepEqual(linkify("Ask @Alice and @Bob Smith<mailto:bob@example.com>"), [
+    { text: "Ask @Alice and " },
+    { text: "@" },
+    { text: "Bob Smith", href: "mailto:bob@example.com" },
+  ]);
+  assert.deepEqual(linkify("Ask @Alice and @Bob Smith<MAILTO:bob@example.com>"), [
+    { text: "Ask @Alice and " },
+    { text: "@" },
+    { text: "Bob Smith", href: "MAILTO:bob@example.com" },
+  ]);
+});
+
+test("formatAddr escapes backslashes so parseAddrs keeps the recipient list intact", () => {
+  const header = [
+    formatAddr({ name: "Foo, Bar \\", email: "a@example.com" }),
+    formatAddr({ name: "A\\B, C", email: "c@example.com" }),
+    formatAddr({ name: "Jane", email: "jane@example.com" }),
+  ].join(", ");
+  assert.deepEqual(parseAddrs(header), [
+    { name: "Foo, Bar \\", email: "a@example.com" },
+    { name: "A\\B, C", email: "c@example.com" },
+    { name: "Jane", email: "jane@example.com" },
+  ]);
+  assert.deepEqual(parseAddrs(formatAddr({ name: "Foo\\Bar", email: "fb@example.com" })), [
+    { name: "Foo\\Bar", email: "fb@example.com" },
+  ]);
 });

@@ -87,19 +87,18 @@ export function readUsage() {
   return u && typeof u === 'object' && u.sessions && typeof u.sessions === 'object' ? u : { sessions: {} }
 }
 
-/** Atomic: own temp file per process, then rename (parallel sessions write too). */
-function writeUsage(u) {
-  fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true })
-  const tmp = `${USAGE_FILE}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, `${JSON.stringify(u, null, 2)}\n`, { mode: 0o600 })
-  fs.renameSync(tmp, USAGE_FILE)
-}
+/** Atomic (writeJson: own temp file per process, then rename; parallel sessions write too). */
+const writeUsage = u => writeJson(USAGE_FILE, u)
 
 export function recordUsage(input, now = Date.now()) {
   const limits = parseRateLimits(input)
   if (!limits || typeof input.session_id !== 'string') return null
   const u = readUsage()
   for (const [id, e] of Object.entries(u.sessions)) if (!(now - Date.parse(e.at) < KEEP)) delete u.sessions[id]
+  // The same values again are the timed re-run of a session without a new answer: they stay as old as they are, or an
+  // idle terminal's 40% would count as newer than the 99% another session just reported.
+  const had = u.sessions[input.session_id]
+  if (had && WINDOWS.every(([k]) => had[k]?.used === limits[k]?.used && had[k]?.resetsAt === limits[k]?.resetsAt)) return limits
   u.sessions[input.session_id] = {
     entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT || 'cli',
     source: 'terminal',

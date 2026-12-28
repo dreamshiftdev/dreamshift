@@ -113,6 +113,11 @@ const ERRORS: Def[] = [
   ['{name} is not installed on {computer}. Install it and sign in on that computer, then press Resume, or move this chat to {place} (⌘K → Run this chat on…).', 'danger', 'computer'],
   ['{name} is not signed in on {computer}. Install it and sign in on that computer, then press Resume, or move this chat to {place} (⌘K → Run this chat on…).', 'danger', 'computer'],
   ['Codex is not signed in on {computer}: run `codex login` there (or `codex login --device-auth`), then send the message again.', 'danger', 'computer'],
+  // The chat's agent has no sign-in for the person it runs as, on this server or in an incognito chat's box (runner.ts
+  // codexSignedOut, agySignedOut, and the incognito line of an ACP turn)
+  ['{name} is not signed in for {person}. Sign in with ChatGPT once (⇧A → {name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.', 'danger', 'lock'],
+  ['{name} is not signed in for {person}: {owner} signs in once (⇧A → {name} → Sign in), then send the message again.', 'danger', 'lock'],
+  ['{name} is not signed in for this incognito chat: its sign-in stays out of the box, so it runs there only with an API key (⇧A → {name} → API key).', 'danger', 'lock'],
 ];
 
 /** Dreamshift's messages to the agent in the person's place (runner.ts, routes/tasks.ts: `send(…, 'system')`).
@@ -287,19 +292,32 @@ function match(text: string, list: Compiled[], depth: number): { def: Def; vars?
 }
 
 /** The item of a status line, an error or a message Dreamshift sent in the person's place. Never throws. */
-export function noteItem(ev: NoteLike): NoteItem {
-  const kind = ev.kind === 'error' ? 'error' : ev.kind === 'user' ? 'system' : 'status';
-  const base: NoteItem = kind === 'error' ? { icon: 'danger', tone: 'danger' } : kind === 'system' ? { icon: 'retry', tone: 'info' } : { icon: 'info', tone: 'info' };
+const kindOf = (ev: NoteLike) => (ev.kind === 'error' ? 'error' : ev.kind === 'user' ? 'system' : 'status');
+
+/** The line of the table a status line, an error or a message in the person's place matched, or null. */
+function matchOf(ev: NoteLike) {
   // A message in the person's place shows its first line only (the rest is for the agent: cards still open, …).
   const whole = typeof ev.text === 'string' ? ev.text.trim() : '';
-  const text = kind === 'system' ? whole.split('\n')[0].trim() : whole;
-  if (!text || text.length > MAX_TEXT) return base;
-  let m: ReturnType<typeof match> = null;
+  const text = kindOf(ev) === 'system' ? whole.split('\n')[0].trim() : whole;
+  if (!text || text.length > MAX_TEXT) return null;
   try {
-    m = match(text, compiled()[kind], 0);
+    return match(text, compiled()[kindOf(ev)], 0);
   } catch {
-    m = null;
+    return null;
   }
+}
+
+/** The full English line of the table a row matched (not its short label) and its vars, or null: for code that asks
+ *  which of Dreamshift's own lines a stored row is (hiddenrows.ts), in any wording a stored row may have. */
+export function noteLine(ev: NoteLike): { key: string; vars: Record<string, string> } | null {
+  const m = matchOf(ev);
+  return m ? { key: m.def[0], vars: m.vars ?? {} } : null;
+}
+
+export function noteItem(ev: NoteLike): NoteItem {
+  const kind = kindOf(ev);
+  const base: NoteItem = kind === 'error' ? { icon: 'danger', tone: 'danger' } : kind === 'system' ? { icon: 'retry', tone: 'info' } : { icon: 'info', tone: 'info' };
+  const m = matchOf(ev);
   if (!m) return base;
   const labelKey = m.def[3] ?? m.def[0];
   const labelVars = m.def[3] ? pickNoteVars(labelKey, m.vars) : m.vars;

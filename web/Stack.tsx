@@ -411,8 +411,11 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
       }
       // Genuine error or agent updated card (`changed`): the typed note goes back into the reply box, nothing is lost.
       setAt(pickedCard.id);
+      // Returning to the failed pick is a retry, not a fresh card. A newer revision still resets the checklist.
+      lastShown.current = pickedCard.id;
+      lastRev.current = pickedCard.rev;
       restoreTargetDraft(task.id, note);
-      if (pickedLeftOut.length) setLeftOut(pickedLeftOut);
+      setLeftOut(pickedLeftOut);
       setError((e as Error).message);
     } finally {
       setCardInFlight(pickedCard.id, false);
@@ -446,7 +449,7 @@ function StackDockView({ task, stack, onClose }: StackDockProps) {
     const hasVisibleDialog = () =>
       Array.from(document.querySelectorAll("[role=dialog]")).some((el) => !el.closest("[hidden]") && el.getClientRects().length > 0);
     const letters = (e: KeyboardEvent) => {
-      if (!mine() || !root.current?.getClientRects().length || e.defaultPrevented || e.isComposing || hasVisibleDialog()) return;
+      if (!mine() || !root.current?.getClientRects().length || e.defaultPrevented || hasVisibleDialog()) return;
       const elsewhere = () => inOverlay(e) || !!document.activeElement?.closest(".term, .xterm, iframe, webview");
       // Shift+Enter sends the decisions that wait out their 5 s at once.
       if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key === "Enter" && !isTyping(e) && keys.current.hasUnsent) {

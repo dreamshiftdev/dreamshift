@@ -30,12 +30,14 @@ export function slimTask<T extends Partial<Task>>(t: T): T {
 
 /** Fields of a task the iPhone app never reads (its TaskItem decodes none of them): `?for=phone` leaves them out.
  *  The phone loads the whole list again whenever any task changes, every few seconds while agents work, and decodes
- *  and merges it each time; on a server with a thousand chats these and full prompts were about half of it. */
+ *  and merges it each time; on a server with a thousand chats these and full prompts were about half of it. `prs`
+ *  stays: the phones' chat search finds a chat by its pull request like the web's (web/prs.ts; "owner/repo#123", about
+ *  30 bytes each, only on chats that name one). */
 export const PHONE_SKIP = [
-  'sessionId', 'lastUuid', 'account', 'accountPin', 'prs', 'costUsd', 'contextUsed', 'contextUsedAt', 'reportedContext',
+  'sessionId', 'lastUuid', 'account', 'accountPin', 'costUsd', 'contextUsed', 'contextUsedAt', 'reportedContext',
   'lastMode', 'sessionProvider', 'sessionPlace', 'freshCards', 'freshRun', 'freshSince', 'createdBy', 'chrome', 'queue',
   'providerRetryAt', 'limitFrom', 'limitSignedOut', 'autoTurns', 'googleVerificationAt', 'heavyWait', 'macWait', 'resumeAt',
-  'endedRemindThen',
+  'undo',
 ] as const;
 
 /** How long a new task keeps its whole prompt in the phone's list: the chat shows it as the first message until the

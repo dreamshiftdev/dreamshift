@@ -28,12 +28,21 @@ class El {
   }
 }
 (globalThis as any).Element = El;
-const doc = { activeElement: null as El | null };
+const doc = { activeElement: null as El | null, querySelector: () => null };
 (globalThis as any).document = doc;
-const { guardComposing, inField, inOverlay, isTyping, isWebKit } = await import('./typing.ts');
+const { guardComposing, inField, inOverlay, isTyping, isWebKit, ownEsc } = await import('./typing.ts');
 
 const body = new El('BODY');
 const key = (target: El) => ({ target }) as unknown as Event;
+
+test('Esc in a field that cancels by itself (data-own-esc) is the field\'s own, any other Esc or key is not', () => {
+  const own = new El('INPUT', new El('DIV', body, 'issues-pg'), '', { 'data-own-esc': '' });
+  const plain = new El('INPUT', body);
+  const press = (k: string, target: El) => ownEsc({ key: k, target } as unknown as KeyboardEvent);
+  assert.equal(press('Escape', own), true);
+  assert.equal(press('Escape', plain), false);
+  assert.equal(press('Enter', own), false);
+});
 
 test('text fields, selects, editable text and the terminal are fields', () => {
   for (const el of [new El('INPUT', body), new El('TEXTAREA', body), new El('SELECT', body), new El('DIV', body, '', { contenteditable: 'true' }), new El('SPAN', new El('DIV', body, 'term'))])

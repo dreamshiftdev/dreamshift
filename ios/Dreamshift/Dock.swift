@@ -794,9 +794,14 @@ enum Takeover {
     static let yes = "takeover-yes"
     static let no = "takeover-no"
 
-    /// Whether a card with this proposal shows to `me` (nil: single-user, no person).
+    /// The replies of a teammate's held message's two buttons (server teammatemsg.ts, web/takeover.ts TEAMMATE_ALLOW).
+    static let teammateAllow = "teammate-allow"
+    static let teammateDecline = "teammate-decline"
+
+    /// Whether a card with this proposal shows to `me` (nil: single-user, no person). A teammate's message held for the
+    /// owner's OK (kind "teammate") shows only to the owner (`to`).
     static func shown(_ p: ChatEvent.Proposal?, me: String?) -> Bool {
-        guard p?.kind == "takeover" else { return true }
+        guard p?.kind == "takeover" || p?.kind == "teammate" else { return true }
         guard let me, !me.isEmpty else { return false }
         return p?.to == me
     }
@@ -832,6 +837,7 @@ struct SuggestBar: View {
         case "move": return "arrow.right.square"
         case "bug": return "ladybug"
         case "takeover": return "person.crop.circle.badge.checkmark"
+        case "teammate": return "person.crop.circle"
         case "risky-login", "hard-site", "site-blocked": return "exclamationmark.triangle"
         case "security-mode": return "checkmark.shield"
         default: return "desktopcomputer"
@@ -840,6 +846,7 @@ struct SuggestBar: View {
 
     private var tagText: String {
         if kind == "takeover" { return tr("Handover from {name}", ["name": fromName ?? event.proposal?.from ?? ""]) }
+        if kind == "teammate" { return tr("Message from {name}", ["name": fromName ?? event.proposal?.from ?? ""]) }
         return warns ? tr("Dreamshift warns") : tr("Dreamshift suggests")
     }
 
@@ -857,7 +864,8 @@ struct SuggestBar: View {
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
         // Server Security's three choices (server/securityguard.ts proposeGuardMode) say what each one does, in full; a
         // bug offer, a handover and a warning say what it means in their first paragraph.
-        if kind == "security-mode", let c = event.context, !c.isEmpty {
+        // A teammate's held message: all of what they sent.
+        if kind == "security-mode" || kind == "teammate", let c = event.context, !c.isEmpty {
             Markdown(text: c, card: true).font(.subheadline).foregroundStyle(Palette.inkMuted)
         } else if kind == "bug" || kind == "takeover" || warns, let c = event.context, !c.isEmpty {
             Text(c.components(separatedBy: "\n\n").first ?? c).font(.subheadline).foregroundStyle(Palette.inkMuted)
@@ -949,6 +957,9 @@ struct SuggestBar: View {
         if event.proposal?.kind == "takeover" {
             return event.options?[safe: i]?.reply == Takeover.no ? tr("Said no") : tr("Taken over")
         }
+        if event.proposal?.kind == "teammate" {
+            return event.options?[safe: i]?.reply == Takeover.teammateAllow ? tr("Allowed") : tr("Declined")
+        }
         guard i == 0 else { return tr("Sent: {label}", ["label": event.options?[safe: i]?.label ?? ""]) }
         switch event.proposal?.kind {
         case "split": return tr("Split into its own chat")
@@ -1000,11 +1011,10 @@ struct FoldedCard: View {
         if animateLocally { withAnimation(.snappy) { toggle() } } else { toggle() }
     }
 
-    /// The question as one plain line (web/headline.ts `plainLine`): heading and quote marks at a line's start,
-    /// emphasis and backticks out, line breaks as spaces.
+    /// The question as one plain line, for its accessibility hint: every line `unmarkedLine`, line breaks as spaces.
     static func plainLine(_ md: String) -> String {
         md.split(separator: "\n", omittingEmptySubsequences: false)
-            .map { String($0).replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespaces) }
+            .map { String($0).unmarkedLine }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
     }
@@ -1286,9 +1296,7 @@ enum CardFold {
     /// The first line with text, without Markdown marks (web/dock.ts `firstLine`): `#`/`>` only where they start a
     /// heading or a quote.
     static func firstLine(_ t: String) -> String {
-        t.components(separatedBy: "\n").lazy
-            .map { $0.replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty } ?? ""
+        t.components(separatedBy: "\n").lazy.map(\.unmarkedLine).first { !$0.isEmpty } ?? ""
     }
 }
 
@@ -1459,6 +1467,23 @@ struct FoldedOpenCard: View {
 enum DockRules {
     static func movesOn(_ e: ChatEvent) -> Bool {
         e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
+    }
+
+    /// A person's message below an open card closes it (web/dock.ts `closesCard`): any message, also a question the
+    /// agent only answers or a voice message still on its way; not an Explain, not Dreamshift's or an agent's messages,
+    /// not a voice message in which nothing was said.
+    static func closesCard(_ e: ChatEvent) -> Bool {
+        e.kind == "user" && e.explain != true && e.by == "person" && e.voice?.state != "empty"
+    }
+
+    /// The question card a person's message below it answers (web/dock.ts `answeredBelow`): the newest question card
+    /// (not a proposal) above their last message. It leaves the dock at once, before Dreamshift marks it answered, and
+    /// shows right above that message; an older open card (one that waits for the computer) stays open. The cases of
+    /// web/dock.cases.json "open" and web/chatrows.cases.json.
+    static func answeredBelow(_ events: [ChatEvent]) -> Set<String> {
+        guard let last = events.lastIndex(where: closesCard),
+              let card = events[..<last].last(where: { $0.kind == "ask" && $0.proposal == nil }) else { return [] }
+        return [card.id]
     }
 
     /// Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later `done` card or by a person's direct

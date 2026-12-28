@@ -4,6 +4,7 @@
 import { norm } from "./inboxsearch.ts";
 import { humanSize } from "./sidepane.ts";
 import { firstNameOf } from "./snippets.ts";
+import { urlChar } from "./urlfind.ts";
 
 export type Addr = { name: string; email: string };
 
@@ -80,16 +81,17 @@ export function recipientsLine(to: string | undefined, cc: string | undefined, m
 
 // Sign-off lines after which a mail's tail (name, title, address, legal footer) folds away. One short line. "ß" is
 // also "ss", as Swiss German writes it ("Freundliche Grüsse", "Mit freundlichen Grüssen"), and "ü" also "ue", as a
-// keyboard or system without umlauts writes it ("Viele Gruesse"). In the app's languages, and the one list: the Email
+// keyboard or system without umlauts writes it ("Viele Gruesse"). English business mail's "Thanks & Regards" (also
+// "Thanks and Regards"), "Yours faithfully" and "Respectfully" are sign-offs too. In the app's languages, and the one list: the Email
 // channel reads it too (`commandOf` in server/email.ts).
 const SIGNOFF =
-  /^((with |many |warm |kind |best |warmest |kindest |many thanks and best )?(regards|wishes)|many thanks and best|best|kind|warm|cheers|thanks( again| a lot)?|thank you|many thanks|all the best|sincerely( yours)?|yours( sincerely| truly)?|take care|talk soon|speak soon|(mit )?(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en|(viele |beste |liebe |herzliche |freundliche |schöne |sonnige )?gr(ü|ue)(ß|ss)e|gru(ß|ss)|lg|vg|mfg|bg|danke( dir| euch| ihnen| schön)?|vielen dank|besten dank|beste|bis (bald|dann|später)|(muchas |mil )?gracias|(un |cordiales )?saludos?( cordiales)?|atentamente|cordialmente|merci( beaucoup| bien)?|(bien )?cordialement)[\s,.!]*$/i;
+  /^((with |many |warm |kind |best |warmest |kindest |many thanks and best )?(regards|wishes)|many thanks and best|thanks (and|&) (best |kind |warm )?regards|best|kind|warm|cheers|thanks( again| a lot)?|thank you|many thanks|all the best|sincerely( yours)?|yours( sincerely| truly| faithfully)?|respectfully( yours)?|take care|talk soon|speak soon|(mit )?(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en|(viele |beste |liebe |herzliche |freundliche |schöne |sonnige )?gr(ü|ue)(ß|ss)e|gru(ß|ss)|lg|vg|mfg|bg|danke( dir| euch| ihnen| schön)?|vielen dank|besten dank|beste|bis (bald|dann|später)|(muchas |mil )?gracias|(un |cordiales )?saludos?( cordiales)?|atentamente|cordialmente|merci( beaucoup| bien)?|(bien )?cordialement)[\s,.!]*$/i;
 
 /** Whether one line is a sign-off ("Viele Grüße", "Best,", "Cheers"). */
 // "Gruß Reiner", "Viele Grüße, Jakob", "Best, Jane Doe": a sign-off with the name on the same line.
 // The longer English ones need their comma: "All the best Christmas Markets" is a sentence.
 const SIGNOFF_WORD =
-  /^((viele|beste|liebe|herzliche|freundliche|schöne|sonnige) )?(gruß|grüße|grüsse|gruesse|gruss|vg|lg|bg|mfg|best|cheers|thanks|regards|best regards|kind regards)[,!]?$|^mit (freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en[,!]?$|^(warm regards|best wishes|all the best|sincerely),$/i;
+  /^((viele|beste|liebe|herzliche|freundliche|schöne|sonnige) )?(gruß|grüße|grüsse|gruesse|gruss|vg|lg|bg|mfg|best|cheers|thanks|regards|best regards|kind regards)[,!]?$|^mit (freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en[,!]?$|^(warm regards|best wishes|all the best|sincerely|thanks (and|&) regards),$/i;
 const NAME = /^\p{Lu}[\p{L}.'-]*( \p{Lu}[\p{L}.'-]*)?$/u;
 const signoffWithName = (l: string) => {
   const words = l.split(" ");
@@ -107,6 +109,8 @@ export const isSignoff = (line: string) => {
 export const isProse = (line: string) => {
   const l = line.trim();
   if (l.startsWith(">")) return false;
+  // Scripts without letter case can't match the lowercase word check below.
+  if (/\p{Lo}/u.test(l) && /\p{Sentence_Terminal}$/u.test(l)) return true;
   const lower = l.split(/\s+/).filter((w) => /^\p{Ll}[\p{Ll}'’-]+[,.;:!?]*$/u.test(w)).length;
   return lower >= 3 || (lower > 0 && /[.?!]$/.test(l));
 };
@@ -139,11 +143,16 @@ export function trimText(text: string): { body: string; rest: string } {
 export type Seg = { text: string; href?: string };
 
 // A web address in plain text. Brackets count after the host and in pairs ("…/wiki/Mercury_(planet)"), so the ")" of
-// "(see https://example.com/x)" and the "(" of "https://example.com(new)" stay text, like the punctuation after it.
+// "(see https://example.com/x)" and the "(" of "https://example.com(new)" stay text, like the punctuation after it,
+// also that of every other script (urlChar in web/urlfind.ts).
 const PAIR = String.raw`\((?:[^\s<>()]|\([^\s<>()]*\))*\)`;
-const URL_BREAK = String.raw`\s<>()，。；：！？、【】（）「」『』《》〈〉“”‘’\u1361-\u1368`;
-const URL_END = String.raw`[^${URL_BREAK}.,;:!?'"]`;
-const WEB_URL = String.raw`https?:\/\/(?:[^${URL_BREAK}/?#]+[/?#](?:[^${URL_BREAK}]|${PAIR})*(?:${URL_END}|${PAIR})|[^${URL_BREAK}]+${URL_END})`;
+const URL_IN = urlChar("<>()");
+const URL_END = urlChar(`<>().,;:!?'"`);
+const WEB_URL = String.raw`https?:\/\/(?:${urlChar("<>()/?#")}+[/?#](?:${URL_IN}|${PAIR})*(?:${URL_END}|${PAIR})|${URL_IN}+${URL_END})`;
+
+// A letter, digit, _ or - of a mail address: Latin letters with their accents (jürgen@x, also as u + U+0308). Other
+// scripts stay out: Chinese or Hindi text may stand right before an address without a space.
+const MAIL_CHAR = String.raw`\w\p{Script=Latin}\u0300-\u036f\-`;
 
 /** Plain text with its links: URLs and addresses become links, and Outlook's `Name<mailto:x>` / `text<https://…>`
  *  becomes the name (from a mention's @, else the last word) as the link, without the raw address. */
@@ -153,7 +162,8 @@ export function linkify(text: string): Seg[] {
   const plain = (t: string) => {
     if (!t) return;
     // An apostrophe belongs to an address between its letters (sean.o'brien@x, d'angelo@x), not around it ('a@x').
-    const re = new RegExp(`(${WEB_URL})|([\\w.+-]+(?:'[\\w.+-]+)*@[\\w-]+(?:\\.[\\w-]+)+)`, "gi");
+    // It starts where its letters start, which also keeps a very long word fast.
+    const re = new RegExp(`(${WEB_URL})|((?<![${MAIL_CHAR}.+])[${MAIL_CHAR}.+]+(?:'[${MAIL_CHAR}.+]+)*@[${MAIL_CHAR}]+(?:\\.[${MAIL_CHAR}]+)+)`, "giu");
     let last = 0;
     for (const m of t.matchAll(re)) {
       const i = m.index ?? 0;
@@ -168,10 +178,17 @@ export function linkify(text: string): Seg[] {
     const i = m.index ?? 0;
     const before = src.slice(last, i);
     const line = before.slice(before.lastIndexOf("\n") + 1);
-    // A mention: from its "@" (up to 6 words back); else the last word.
+    // A mailto mention: from its nearest "@" (up to 6 words back); else the last word.
     const words = line.match(/\S+\s*/g) ?? [];
     let k = words.length - 1;
-    for (let j = words.length - 1; j >= Math.max(0, words.length - 6); j--) if (words[j].startsWith("@")) k = j;
+    if (/^mailto:/i.test(m[1])) {
+      for (let j = words.length - 1; j >= Math.max(0, words.length - 6); j--) {
+        if (words[j].startsWith("@")) {
+          k = j;
+          break;
+        }
+      }
+    }
     const label = words.slice(Math.max(0, k)).join("").trimEnd();
     if (!label || /\s$/.test(line)) {
       plain(before);
@@ -199,8 +216,8 @@ export function styledHtml(html: string): boolean {
   return /\bbgcolor\s*=|background(-color)?\s*:\s*(?!transparent|none|inherit|initial)[#a-z]|<table[^>]*\bwidth\s*=\s*["']?[4-9]\d\d/i.test(html);
 }
 
-/** One address for a header: a name with a comma, colon or quote is quoted ("Doe, Max" <m@x>), so the list splits right. */
-export const formatAddr = (a: Addr) => (!a.name ? a.email : /[",:;<>@]/.test(a.name) ? `"${a.name.replace(/"/g, "")}" <${a.email}>` : `${a.name} <${a.email}>`);
+/** One address for a header: a name with a comma, colon, quote or backslash is quoted ("Doe, Max" <m@x>), so the list splits right. */
+export const formatAddr = (a: Addr) => (!a.name ? a.email : /[",:;<>@\\]/.test(a.name) ? `"${a.name.replace(/"/g, "").replace(/\\/g, "\\\\")}" <${a.email}>` : `${a.name} <${a.email}>`);
 
 /** The thread's people for the compose's To on Reply (the sender) and Reply all (sender + the others, never me). The
  *  sender is the message's Reply-To when it has one (a mailing list, a notification's reply address), else its From:
@@ -229,7 +246,7 @@ export function replyRecipients(from: string, to: string | undefined, cc: string
 
 /** CSS with its remote url()s swapped for the proxied ones (`via`), others emptied. */
 export function proxyCss(css: string, via: (u: string) => string | null): string {
-  return css.replace(/url\(\s*(["']?)\s*(https?:[^)"'\s]+?)\s*\1\s*\)/gi, (_, _q: string, u: string) => {
+  return css.replace(/url\(\s*(["']?)\s*((?:https?:)?\/\/(?:[^()"'\s]|\([^()"'\s]*\))+?)\s*\1\s*\)/gi, (_, _q: string, u: string) => {
     const p = via(u);
     return p ? `url("${p}")` : "none";
   });

@@ -4,13 +4,13 @@ import { briefTitlePrompt, cleanTitle, mayRetitle, parseBriefTitle, promptTitle 
 
 test('promptTitle: first line, cut at 80, New task when empty', () => {
   assert.equal(promptTitle('  fix the login\nmore text'), 'fix the login');
-  assert.equal(promptTitle('x'.repeat(100)), `${'x'.repeat(77)}…`);
+  assert.equal(promptTitle('x'.repeat(100)), `${'x'.repeat(79)}…`);
   assert.equal(promptTitle('   \n  '), 'New chat');
 });
 
 test('promptTitle: the cut at 80 never splits an emoji (a lone surrogate failed the phones\' task list)', () => {
-  assert.equal(promptTitle(`${'a'.repeat(76)}😀 and more`), `${'a'.repeat(76)}…`);
-  assert.equal(promptTitle(`${'a'.repeat(75)}😀${'b'.repeat(10)}`), `${'a'.repeat(75)}😀…`);
+  assert.equal(promptTitle(`${'a'.repeat(78)}😀 and more`), `${'a'.repeat(78)}…`);
+  assert.equal(promptTitle(`${'a'.repeat(77)}😀${'b'.repeat(10)}`), `${'a'.repeat(77)}😀…`);
 });
 
 test('promptTitle: strips [image #n] chips and attached-files blocks', () => {
@@ -39,6 +39,15 @@ test('parseBriefTitle: markdown bold labels, colon outside bold, lists, German',
   const r3 = parseBriefTitle('- Titel: [image #1] Titel-Bugs beheben\n- Zusammenfassung: Behebt beide Titel-Bugs.');
   assert.equal(r3.title, 'Titel-Bugs beheben');
   assert.equal(r3.brief, 'Behebt beide Titel-Bugs.');
+});
+
+test('parseBriefTitle: the labels in French and Spanish, as a model that answers in the app\'s language writes them', () => {
+  assert.deepEqual(parseBriefTitle('Titre\u00A0: Corriger la redirection\nRésumé\u00A0: Corrige la redirection après la connexion.'), { title: 'Corriger la redirection', brief: 'Corrige la redirection après la connexion.' });
+  assert.deepEqual(parseBriefTitle('**Título:** Arreglar el inicio\n**Resumen:** Arregla el inicio de sesión.'), { title: 'Arreglar el inicio', brief: 'Arregla el inicio de sesión.' });
+  // Accents sent as a letter and a mark of its own.
+  assert.equal(parseBriefTitle('Título: Planear el viaje\nResumen: Planea un viaje.'.normalize('NFD')).title, 'Planear el viaje');
+  // Only the label goes, not the word in a title.
+  assert.equal(parseBriefTitle('Titre : Résumé du projet\nRésumé : Résume le projet.').title, 'Résumé du projet');
 });
 
 test('parseBriefTitle: a bare sentence is a summary only', () => {

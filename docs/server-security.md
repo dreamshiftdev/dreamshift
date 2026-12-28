@@ -2,7 +2,7 @@
 
 Server Security keeps a Dreamshift server up to date and watches what the internet can reach. It is optional and recommended. You turn it on in the server's setup ("Server security": Dreamshift's card with the three choices) or in Settings › Maintenance › Server security, which shows the same on the phones' Server page.
 
-A server set up before Server Security existed (0.5.x) has its setup's security step done already, so the setup never asks. After the update, its first admin gets the same card once: in their setup chat while it is still there, else in a chat "Keep this server safe" (Needs you). Any answer, "Not now" too, ends it; Settings stays the place to change it later.
+A server set up before Server Security existed (0.5.x) has its setup's security step done already, so the setup never asks. After the update, its first admin (or the person on a single-user server) gets the same card once: in their setup chat while it is still there, else in a chat "Keep this server safe" (Needs you). Any answer, "Not now" too, ends it; Settings stays the place to change it later.
 
 > **No guarantee.** Server Security lowers the risk; it does not make a server secure. You stay responsible for your server and should check that what it does fits you. It never looks at your own projects, your keys or your cloud accounts.
 
@@ -34,7 +34,7 @@ The three choices in the setup:
 
 ### What a finding means here
 
-One finding is one package at one version in one place (the host, one image, the running kernel) with all its CVEs. Its `level`:
+One finding is one package at one version in one place (the host, one image, the running kernel) with all its CVEs. An image finding names every tag the image runs under (`images`, the scanned one first): the apps and the bot show them all, and the emergency stop finds the container by any of them. Its `level`:
 
 | Level | When |
 | --- | --- |

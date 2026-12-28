@@ -216,7 +216,8 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
 1. the open question cards of the agent (`ask`, not answered, not closed, not `deciding`, no `proposal`);
 2. else an open proposal (`ask` with `proposal`) as a compact "Dreamshift suggests" card;
 3. else the open done card: the newest `done` event that no person message (other than a question only, mode `wait`, or
-   an Explain) came after, and whose next step was not chosen;
+   an Explain) came after, whose next step was not chosen and that is not `closed` (a `report_done` the orchestrator
+   sends back to work closes its card);
 4. else nothing (no card is open).
 
 - Only one question card is open (see "One open card"): no tabs. Old data with several open questions shows the
@@ -351,6 +352,18 @@ A Bot takeover offer (proposal kind `takeover`, `server/handover.ts` `syncOfferC
 with **Take it over** / **No**, shown only to the person the Bot is offered to (`proposalShown` in `web/takeover.ts`,
 cases `web/takeover.cases.json`, run by the web, iPhone and Android): for everyone else it is not in the chat at all, and
 it puts the Bot in nobody's Needs you. It closes by itself when the offer ends.
+
+### A teammate's message
+
+On a shared server a chat's turns run as its owner, so what someone else sends there (a message, a card's answer, a next
+step, a stack decision, Resume, a side chat, an item for a Bot's work list; also an admin, also their agent) starts no turn: the server holds it on a
+card in the owner's chat (proposal kind `teammate`, `server/teammatemsg.ts` `holdRequest`), and the answer says
+`held: true`. The card ("Message from Bob", the text, **Allow** / **Decline**, keys 1 and 2, ⌘K "Allow Bob's message")
+shows only to the owner (`proposalShown`, cases `web/takeover.cases.json`) and goes first in the dock, before the agent's
+own cards. It counts as a question: Needs you and a push for the owner, also while the agent works. Only the owner's own
+click decides (`answerTeammate`; a teammate, an admin and every agent get 403): Allow sends the request as it was sent,
+in the teammate's name ("[Bob wrote this, not Ann …]"), Decline drops it; the activity row says which. The owner's own
+agents (from their other chats and Bots) and the people on a Bot's team or its manager are not held. Stop is never held.
 
 ## 2. Questions
 

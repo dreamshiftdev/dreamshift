@@ -7,13 +7,13 @@
 // files are fetched here (Slack's file addresses need the token) and handed over as data: addresses; avatars and
 // custom emoji are public addresses the service loads through its image proxy (server/mailimg.ts).
 import path from 'node:path'
-import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackToken } from './inboxsync.mjs'
+import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackToken, threadReplies } from './inboxsync.mjs'
 import { CACHE_DIR, CONFIG_DIR, readJson, writeJson } from './util.mjs'
 import fs from 'node:fs'
 
 const CACHE = path.join(CACHE_DIR, 'inbox-sync')
 const DAY = 86_400_000
-/** A thread reads at most this many messages; a DM this many of its newest. */
+/** A thread shows at most this many messages, its first and the newest ones; a DM this many of its newest. */
 export const THREAD_MAX = 200
 export const DM_MAX = 40
 /** Images of files inline: at most this many per conversation, each at most this big. */
@@ -207,20 +207,13 @@ export async function readSlack(a, c, { fetcher = fetch, now = Date.now() } = {}
     info = (await slackCall(fetcher, token, 'conversations.info', { channel: channelId })).channel
   } catch {}
   const raw = []
-  if (threadTs) {
-    let cursor
-    do {
-      const r = await slackCall(fetcher, token, 'conversations.replies', { channel: channelId, ts: threadTs, limit: 100, cursor })
-      raw.push(...(r.messages ?? []))
-      cursor = r.response_metadata?.next_cursor || undefined
-    } while (cursor && raw.length < THREAD_MAX)
-  } else {
+  if (threadTs) raw.push(...await threadReplies(fetcher, token, channelId, threadTs, THREAD_MAX))
+  else {
     const r = await slackCall(fetcher, token, 'conversations.history', { channel: channelId, limit: DM_MAX })
     raw.push(...(r.messages ?? []))
     // Slack's history leaves sub-thread replies out: the newest threads of the DM are read too, like the sync.
     for (const root of raw.filter(m => Number(m.reply_count) > 0).sort((x, y) => Number(y.ts) - Number(x.ts)).slice(0, DM_THREADS)) {
-      const rr = await slackCall(fetcher, token, 'conversations.replies', { channel: channelId, ts: root.ts, limit: 100 })
-      for (const m of rr.messages ?? []) if (m.ts !== root.ts && !raw.some(x => x.ts === m.ts)) raw.push(m)
+      for (const m of await threadReplies(fetcher, token, channelId, root.ts, THREAD_MAX)) if (m.ts !== root.ts && !raw.some(x => x.ts === m.ts)) raw.push(m)
     }
   }
   const msgs = raw.filter(m => m?.ts).sort((x, y) => Number(x.ts) - Number(y.ts)).slice(-THREAD_MAX)

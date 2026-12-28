@@ -360,6 +360,24 @@ test('rename: the account name, the same for every connector; folder rules and a
   assert.equal((await call('carol', 'POST', '/api/connectors/rename', { name: 'notion', account: 'a\nb' })).status, 400);
 });
 
+test('rename: a scheduled chat whose runs name the connector keeps it', async () => {
+  const { createTask, getTask, updateTask } = await import('./store.ts');
+  const { id } = createTask({ prompt: 'New Notion pages', cwd: os.tmpdir(), model: 'sonnet' });
+  updateTask(id, { owner: 'carol', workflow: { jobs: [{ id: 'j1', cron: '0 9 * * *', prompt: 'New Notion pages', nextRunAt: Date.now() + 3_600_000, fresh: true, connectors: ['notion', 'browser'] }] } });
+  assert.equal((await call('carol', 'POST', '/api/connectors/rename', { name: 'notion', account: 'acme' })).json.name, 'notion-acme');
+  assert.deepEqual(getTask(id)?.workflow?.jobs[0].connectors, ['notion-acme', 'browser']);
+});
+
+test('rename: an Inbox channel read through the connector keeps it', async () => {
+  const { addSource, readInbox } = await import('./inbox.ts');
+  const { connectors } = (await call('carol', 'GET', '/api/connectors/list')).json as { connectors: { name: string }[] };
+  const name = connectors.find((c) => c.name.startsWith('notion'))!.name;
+  addSource('carol', { channel: 'email', account: 'carol@example.com', connector: name });
+  const to = (await call('carol', 'POST', '/api/connectors/rename', { name, account: 'mail' })).json.name;
+  assert.equal(to, 'notion-mail');
+  assert.equal(readInbox('carol').sources[0].connector, to);
+});
+
 test('folder rules are per person; a session gets its own gateway only under a limit', async () => {
   const saved = await call('alice', 'POST', '/api/connectors', { rules: [{ folder: '~/Source/site', servers: ['notion', 'missing'] }], default: null });
   assert.equal(saved.status, 200);
@@ -495,4 +513,12 @@ test('gateway sign-in on the own address: the kit gets the client metadata docum
   } finally {
     S.setSigninReturn(null);
   }
+});
+
+test('a key value is checked once for every way a key is stored', () => {
+  assert.equal(kit.keyValueProblem('  sk-live-1 \n'), null);
+  assert.equal(kit.keyValueProblem(' \t '), 'empty');
+  assert.equal(kit.keyValueProblem(undefined), 'empty');
+  assert.equal(kit.keyValueProblem('a\0b'), 'not-a-key');
+  assert.equal(kit.keyValueProblem('x'.repeat(64 * 1024 + 1)), 'not-a-key');
 });

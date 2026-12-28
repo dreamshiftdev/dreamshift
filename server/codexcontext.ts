@@ -1,6 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { endProcess } from './capout.ts';
 import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
+import { commandText } from '../web/slash.ts';
 
 export type ContextUsage = { used: number; capacity: number };
 
@@ -16,7 +18,7 @@ export function codexUsage(params: Record<string, unknown> | undefined, threadId
 /** A manual compaction the person asked for: `/compact`, alone or with instructions after it (what to keep). null: a
  *  plain message ("/compacting is slow" is not a command). */
 export function compactRequest(message: string): { instructions: string } | null {
-  const m = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
+  const m = commandText(message).trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
   return m ? { instructions: (m[1] ?? '').trim() } : null;
 }
 
@@ -149,21 +151,6 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
   });
 }
 
-/** Ends a Codex app server and waits until its process is gone: Codex lets go of a thread's writer lock only then.
- *  One that ignores the stop is killed hard after `graceMs`; a process that never started, or a wrapper that never says
- *  it ended, lets go after one second more, so a helper never holds up the turn for long. */
-export function stopAppServer(child: ChildProcess, graceMs = 2000): Promise<void> {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(hard);
-      clearTimeout(cap);
-      child.off('exit', done);
-      resolve();
-    };
-    const hard = setTimeout(() => child.kill('SIGKILL'), graceMs);
-    const cap = setTimeout(done, graceMs + 1000);
-    child.once('exit', done);
-    child.kill();
-  });
-}
+/** Ends a Codex app server and waits until its process is gone: Codex lets go of a thread's writer lock only then
+ *  (endProcess: killed hard after `graceMs`, no longer than one second more). One that never started is no wait. */
+export const stopAppServer = (child: ChildProcess, graceMs = 2000): Promise<void> => (child.pid === undefined ? Promise.resolve() : endProcess(child, { graceMs }));

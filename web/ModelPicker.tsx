@@ -210,7 +210,7 @@ export function ModelPicker({
   // ⌘1–⌘9 and ⌘⇧↑/↓ win over the app while the picker is open (capture phase, like T3).
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!mod(e) || e.altKey || e.isComposing) return;
+      if (!mod(e) || e.altKey) return;
       if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
         const r = pickable[Number(e.code.slice(5)) - 1];
         if (!r) return;
@@ -282,7 +282,6 @@ export function ModelPicker({
               value={q}
               onChange={setQ}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
                 if (e.key === 'ArrowDown') setActive((a) => Math.min(rows.length - 1, a + 1));
                 else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
                 else if (e.key === 'Enter') {
@@ -453,7 +452,7 @@ function Footer({ options, traits, onSet }: { options: OptionDescriptor[]; trait
   );
 }
 
-/** The button under the reply box: "<logo> Opus 5.5  Medium · Fast". It opens the picker docked above it (⌘⇧M; ⌘⇧E on
+/** The button under the reply box: "<logo> Opus 5.6  Medium · Fast". It opens the picker docked above it (⌘⇧M; ⌘⇧E on
  *  the Reasoning column). A pick changes this task from the next message. */
 export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'start' | 'end' }) {
   const tr = useT();

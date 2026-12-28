@@ -598,8 +598,3 @@ export function Panel({ task, events, info, onPreview, onOpenFile, onCompact, on
   ) : content;
 }
 
-/** A short name for a job: its prompt up to the first "run." or sentence end. */
-export function schedTitle(prompt: string) {
-  const t = prompt.trim().split(/\s+run\b|(?<=[.!?])\s/)[0] ?? prompt;
-  return t.length > 60 ? `${t.slice(0, 57)}…` : t;
-}

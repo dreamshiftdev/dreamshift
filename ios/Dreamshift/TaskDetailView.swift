@@ -737,8 +737,9 @@ struct TaskChat: View {
         // How many rows the chat shows while the person types (the typing meter's "rows ≤", Perf.swift).
         .onChange(of: model.useLazyList ? rows.count : min(rows.count, pageLength), initial: true) { _, n in TypingMeter.shared.rows = n }
         .onDisappear { if focused { TypingMeter.shared.focus(false) } }
-        // Find in chat searches the whole chat: the part before the loaded page comes first (ChatModel.page).
-        .onChange(of: showFind) { _, on in if on { model.loadWhole() } }
+        // Find in chat searches the whole chat: the part before the loaded page comes once (ChatModel.loadAllEarlier);
+        // closed at the newest part, the chat holds its page again.
+        .onChange(of: showFind) { _, on in if on { model.loadAllEarlier() } else if layout.atEnd { model.dropEarlier() } }
         // The task's whole topic under the top bar (the bar itself has no room next to its buttons): one line, a tap
         // shows all of it.
         // iPad: files and pictures dragged in from another app (Files, Photos, Safari) attach to the reply, as a paste does.
@@ -1092,7 +1093,7 @@ struct TaskChat: View {
             onCardInSightChanged: { v in if cardInSight != v { cardInSight = v } },
             onReadingCardChanged: { r in if readingCard != r { readingCard = r } },
             onConsumedScroll: { id in if lazyScrollRequest?.id == id { lazyScrollRequest = nil } },
-            onNearTop: { model.loadWhole() }
+            onNearTop: { model.loadEarlier() }
         )
         ChatList(input: listInput)
             .ignoresSafeArea(.container, edges: .top)
@@ -1608,8 +1609,8 @@ struct TaskChat: View {
     private func loadEarlierIfNear() {
         guard !model.useLazyList else { return }
         guard layout.spinnerNear, layout.pagingReady, layout.earlierAnchor == nil else { return }
-        // Every loaded row shows: the chat before the loaded page comes from the server (ChatModel.page).
-        guard hiddenRows > 0 else { return model.loadWhole() }
+        // Every loaded row shows: the page before them comes from the server (ChatModel.loadEarlier).
+        guard hiddenRows > 0 else { return model.loadEarlier() }
         layout.earlierAnchor = visibleRows.first?.id
         shown += Self.pageSize
     }
@@ -1642,8 +1643,14 @@ struct TaskChat: View {
         syncCardPlace()
         rowsAtLeave = v ? nil : rows.count
         seenAtLeave = v ? nil : events.count
-        // Back at the newest part for a moment (not only passing through on a fling): the earlier pages go again.
-        if v { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { trimEarlier() } }
+        // Back at the newest part for a moment (not only passing through on a fling): the earlier pages go again, the
+        // rows shown and the older pages loaded from the server (ChatModel.dropEarlier).
+        if v {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                trimEarlier()
+                if layout.atEnd, !showFind { model.dropEarlier() }
+            }
+        }
     }
 
     /// At the newest part, the chat holds one page again (web: chatwindow.ts goes back to its size at the bottom).
@@ -3234,7 +3241,7 @@ struct EventView: View {
                     }
                     if replyCount > 0, let showReplies {
                         Button(action: showReplies) {
-                            Text(replyCount == 1 ? tr("1 reply") : tr("{n} replies", ["n": replyCount]))
+                            Text(plural("1 reply", "{n} replies", replyCount))
                                 .font(.caption)
                                 .foregroundStyle(Palette.inkFaint)
                         }
@@ -3423,19 +3430,6 @@ struct DoneCard: View {
     private var picked: [Int] {
         let many = event.chosenMany ?? []
         return many.isEmpty ? (event.chosen.map { [$0] } ?? []) : many
-    }
-
-    /// The first sentence of a summary as plain text, for a one-line preview (web/headline.ts `headline`).
-    static func headline(_ md: String) -> String {
-        let line = md.split(separator: "\n").lazy.map { l in
-            String(l).replacingOccurrences(of: #"^[#>*+\-\s]+"#, with: "", options: .regularExpression)
-                // A numbered list mark ("1. Fixed it.") is not the first sentence (web/headline.ts).
-                .replacingOccurrences(of: #"^\d{1,9}[.)]\s+"#, with: "", options: .regularExpression)
-                .noMarks
-                .trimmingCharacters(in: .whitespaces)
-        }.first { !$0.isEmpty } ?? ""
-        if let r = line.range(of: #"^.+?[.!?](?=\s|$)"#, options: .regularExpression) { return String(line[r]) }
-        return line
     }
 
     var body: some View {
@@ -3949,7 +3943,7 @@ extension View {
         init(_ t: String = "", rev: Int = 0) {
             empty = t.isEmpty
             blank = t.allSatisfy(\.isWhitespace)
-            command = t.hasPrefix("/") ? (t.contains(where: \.isWhitespace) ? "" : t) : nil
+            command = TextIn.slashDraft(t) != nil ? (t.contains(where: \.isWhitespace) ? "" : t) : nil
             self.rev = rev
         }
     }
@@ -4136,14 +4130,11 @@ enum RemindTime {
     static func text(_ ms: Double) -> String {
         let d = Date(timeIntervalSince1970: ms / 1000)
         let cal = Calendar.current
-        let locale = L10n.shared.locale
-        let time = d.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
+        let time = DateText.time(d)
         if cal.isDateInToday(d) { return tr("today {time}", ["time": time]) }
         if cal.isDateInTomorrow(d) { return tr("tomorrow {time}", ["time": time]) }
         // Another year's day names its year: a yearly job's next run is "Fri 17 Dec 2027", never "Fri 17 Dec" (yesterday).
-        var style = Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()
-        if cal.component(.year, from: d) != cal.component(.year, from: Date()) { style = style.year() }
-        return d.formatted(style.locale(locale))
+        return "\(DateText.weekday(d)) \(DateText.day(d, year: cal.component(.year, from: d) != cal.component(.year, from: Date()))) \(time)"
     }
 
     /// The tag on an agent's remind button: its time, or what the agent wrote.
@@ -4252,7 +4243,7 @@ struct BotTiles: View {
                 tile(tr("AI use"), BotStats.money(b.aiCost ?? 0))
             } else {
                 tile(tr("Outcome"), b.bot.metric?.text ?? b.stateText)
-                tile(tr("Shipped"), b.shipped == 1 ? tr("{n} PR", ["n": b.shipped]) : tr("{n} PRs", ["n": b.shipped]))
+                tile(tr("Shipped"), plural("{n} PR", "{n} PRs", b.shipped))
                 tile(tr("Spend"), b.budget > 0 ? "\(BotStats.money(b.spent)) / \(BotStats.money(b.budget))" : BotStats.money(b.spent), warn: b.budgetState != "ok" && b.budget > 0)
                 tile(tr("Next"), b.working ? tr("now") : b.nextWake.map(BotStats.when) ?? tr("none"))
             }
@@ -4379,7 +4370,7 @@ private extension TaskChat {
         }
     }
 
-    var slash: Bool { editable && quote == nil && files.isEmpty && draft.hasPrefix("/") }
+    var slash: Bool { editable && quote == nil && files.isEmpty && TextIn.slashDraft(draft) != nil }
 
     func loadCommands() async -> [ChatHistory.Command]? {
         if let commands { return commands }
@@ -4394,7 +4385,7 @@ private extension TaskChat {
     func runCommandAction(_ name: String, _ body: [String: Any] = [:]) async {
         let previous = draft
         if await store.run(taskId, name, body: body) {
-            if previous.hasPrefix("/"), draft == previous { draft = "" }
+            if TextIn.slashDraft(previous) != nil, draft == previous { draft = "" }
             await load()
         }
     }
@@ -4448,7 +4439,7 @@ private struct HistorySearch: View {
     @State private var query = ""
     var body: some View {
         NavigationStack {
-            let found = SearchMatch.filter(tasks, query) { [$0.rowTitle, $0.cwd] }
+            let found = SearchMatch.terms(query).isEmpty ? tasks : tasks.filter { SearchMatch.chatHit([$0.rowTitle, $0.cwd], prs: $0.prs, query) }
             List {
                 ForEach(found) { task in
                     Button { dismiss(); open(task.id) } label: { Text(task.rowTitle, highlighting: query) }
@@ -4520,9 +4511,15 @@ private struct LinearIssuesSheet: View {
 extension String {
     private static let codeSpanRe = try! NSRegularExpression(pattern: #"`[^`\n]*`"#)
 
-    /// Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`): an underscore
-    /// inside a name (`parse_date`) stays, and inline code keeps every sign it holds, only its backticks go
-    /// (`__init__.py`, `**kwargs`).
+    /// One line without its heading or quote marks at the start and without Markdown marks (`noMarks`), trimmed: what a
+    /// folded card's title (`CardFold.firstLine`) and its one-line question (`FoldedCard.plainLine`) are made of.
+    var unmarkedLine: String {
+        replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`, the cases of
+    /// web/headline.cases.json): an underscore inside a name (`parse_date`) stays, and inline code keeps every sign it
+    /// holds, only its backticks go (`__init__.py`, `**kwargs`).
     var noMarks: String {
         func strip(_ s: String) -> String {
             s.replacingOccurrences(of: #"(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])"#, with: "$1$3", options: .regularExpression)

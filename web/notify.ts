@@ -9,6 +9,14 @@ export function canNotify(): 'on' | 'ask' | 'off' {
   return Notification.permission === 'granted' ? 'on' : Notification.permission === 'default' ? 'ask' : 'off';
 }
 
+/** Reads the browser's notification permission again for Settings: the row's state and App's "notifications on"
+ *  together, so allowing or blocking the site keeps Web Push and the notification kinds in step. */
+export function readNotifyPermission(onChange: (on: boolean) => void): ReturnType<typeof canNotify> {
+  const now = canNotify();
+  onChange(now === 'on');
+  return now;
+}
+
 let seen: Set<string> | null = null;
 
 const WHY: Record<string, string> = {
@@ -44,12 +52,14 @@ export function notifyNew(input: Task[], open?: (id: string) => void): Task[] {
 }
 
 /** Multiplayer: a teammate replied on or answered one of my tasks. A system notification while the tab is in the
- *  background (true); otherwise false, and the app shows it as a toast. */
-export function notifyTeammate(text: string, taskId: string): boolean {
+ *  background (true); otherwise false, and the app shows it as a toast. Its click brings the tab forward and opens
+ *  that task (`open`). */
+export function notifyTeammate(text: string, taskId: string, open?: (id: string) => void): boolean {
   if (canNotify() !== 'on' || !document.hidden) return false;
   const n = new Notification(text, { tag: `taskdesk-mate-${taskId}` });
   n.onclick = () => {
     window.focus();
+    open?.(taskId);
     n.close();
   };
   return true;

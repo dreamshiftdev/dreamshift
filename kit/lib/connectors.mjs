@@ -3,6 +3,7 @@
 // `taskdesk headers <name>` (headersHelper), local servers are started by `taskdesk run <name>`.
 // So ~/.claude.json never holds a key, and nothing depends on the claude.ai account.
 import { mayCall, proxyHeaders, readLive } from './meshlive.mjs'
+import { ownListener } from './loopowner.mjs'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,7 +15,7 @@ import { LOGIN_TEXT, loginMethod } from './probe.mjs'
 import { applyPluginServersQuietly } from './plugins.mjs'
 import { deleteSecret, getSecret, hasSecret, keychainRead, keychainWrite, promptSecret } from './secrets.mjs'
 import { CONNECTOR_NAME, appConnector, isGithubMcp } from './github.mjs'
-import { BIN, CACHE_DIR, CONFIG_DIR, HOME, NODE, UPDATING, fail, fill, has, placeholders, readJson, slug, tryRun, writeJson } from './util.mjs'
+import { BIN, CACHE_DIR, CONFIG_DIR, HOME, NODE, UPDATING, expandKitPath, fail, fill, has, placeholders, readJson, slug, tryRun, writeJson } from './util.mjs'
 import { googleAccount, renameSignin, signinState } from './signin.mjs'
 import { defOf } from './credseal.mjs'
 import { ms365Pin } from './msclient.mjs'
@@ -442,6 +443,15 @@ export const offForAgents = c => c?.level === 'never'
 /** "Asks you" for a connector whose key or sign-in the kit keeps (a protected one asks by its nature). */
 export const asksFirst = c => c?.level === 'approval' && !c.protected
 
+/** A connector's state, one rule for `taskdesk list` (its --json `state`) and `taskdesk doctor`: off (Never for
+ *  agents), waiting (for a key or a tool), asks (Asks you), registered or not registered (in ~/.claude.json). */
+export function connectorState(c, registered) {
+  const waitsFor = blockers(c)
+  const state = offForAgents(c) ? 'off' : waitsFor.length ? 'waiting' : asksFirst(c) ? 'asks' : registered ? 'registered' : 'not registered'
+  const text = { off: 'off for agents', waiting: `waits for: ${waitsFor.join(', ')}`, asks: 'asks you (through Dreamshift)', registered: 'registered', 'not registered': 'not registered (taskdesk apply)' }[state]
+  return { state, waitsFor, text }
+}
+
 /** Sets a connector's level and registers it again (or takes it out of Claude Code). Returns the new level. */
 export function setLevel(name, level, { load = loadConnectors, store = save, reg = register, unreg = unregister } = {}) {
   if (!LEVELS.includes(level)) throw new Error(`level: ${LEVELS.join(', ')}`)
@@ -587,9 +597,13 @@ export function gatewayHeaders(token, { url = serverMode(), live = readLive() } 
  * gateway also for connectors this kit runs itself (a fresh scheduled run, a folder rule), and the gateway only
  * takes its bearer key.
  */
-export function printHeaders(name, { gateway = false } = {}) {
+export function printHeaders(name, { gateway = false, gatewayPort = null } = {}) {
   if (gateway || viaGateway(loadConnectors()[name] ?? {})) {
     const token = getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3)
+    // On the server itself the gateway is this user's own (or root's systemd socket): the key never goes to a port
+    // another user holds (lib/loopowner.mjs).
+    const port = gatewayPort && !serverMode() ? gatewayPort() : null
+    if (port !== null && !ownListener(port)) fail(`taskdesk: 127.0.0.1:${port} is not your gateway right now (another user holds the port)`, 3)
     let headers
     try {
       headers = gatewayHeaders(token)
@@ -606,8 +620,6 @@ export function printHeaders(name, { gateway = false } = {}) {
 
 /** Per-connector file paths for Microsoft 365 (lib/providers/microsoft.mjs). */
 export { ms365Paths }
-
-const expandKitPath = v => String(v ?? '').replaceAll('${HOME}', HOME).replaceAll('${TASKDESK_KIT_HOME}', CONFIG_DIR)
 
 /** Saves `id` as the Microsoft app of ms365 connector `name` (its sign-in is bound to it from now on); returns it. */
 export function pinMs365Client(name, id) {

@@ -3,7 +3,7 @@
 // Only a title that is still the automatic one is replaced: a title the person, the agent (set_title), a to-do or a
 // next step gave stays. Pure, tested in firsttitle.test.ts.
 
-import { clip, cutLine } from '../web/imagerefs.ts';
+import { clip, clipDots } from '../shared/text/clip.ts';
 
 const IMAGE_REF = /\[image[ \u00A0]#\d+\]/gi;
 const ATTACHED_MARKERS = ['\n\nAttached files (open them with the Read tool):', '\n\nElements picked in the local browser', '\n\nElements picked in the preview'];
@@ -28,7 +28,7 @@ export function promptTitle(prompt: string): string {
       .split('\n')
       .map((l) => l.replace(/[ \t]+/g, ' ').trim())
       .find(Boolean) ?? '';
-  return cutLine(first, 80) || 'New chat';
+  return clipDots(first, 80) || 'New chat';
 }
 
 /** The small model's instructions: one title line and one summary line. */
@@ -71,11 +71,18 @@ export function unwrapQuotes(s: string): string {
   return s;
 }
 
+/** The labels of the two lines. A model that writes them in the app's language often translates the label too. */
+const TITLE = 'title|titel|titre|t[ií]tulo';
+const SUMMARY = 'summary|zusammenfassung|r[ée]sumé|resumen';
+const BEFORE = '^\\s*(?:[-*•]|\\d+[.)])?\\s*(?:\\*\\*)?\\s*';
+const TITLE_LABEL = new RegExp(`${BEFORE}(?:${TITLE})\\s*(?:\\*\\*)?\\s*:\\s*(?:\\*\\*(?!\\*))?`, 'i');
+const SUMMARY_LABEL = new RegExp(`${BEFORE}(?:${SUMMARY})\\s*(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?`, 'i');
+
 /** A model title cleaned for the list; '' when it is not usable. */
 export function cleanTitle(raw: string): string {
   const t0 = unmark(
     raw
-      .replace(/^\s*(?:[-*•]|\d+[.)])?\s*(?:\*\*)?\s*(?:title|titel)\s*(?:\*\*)?\s*:\s*(?:\*\*(?!\*))?/i, '')
+      .replace(TITLE_LABEL, '')
       .replace(IMAGE_REF, ' '),
   )
     .trim();
@@ -91,13 +98,11 @@ export function cleanTitle(raw: string): string {
 
 /** Reads the model's two lines. A reply without the labels counts as a summary only (the older format). */
 export function parseBriefTitle(text: string): { title: string; brief: string } {
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const titleRe = /^(?:[-*•]|\d+[.)])?\s*(?:\*\*)?\s*(?:title|titel)\s*(?:\*\*)?\s*:/i;
-  const briefRe = /^(?:[-*•]|\d+[.)])?\s*(?:\*\*)?\s*(?:summary|zusammenfassung)\s*(?:\*\*)?\s*:\s*(?:\*\*)?/i;
-  const titleLine = lines.find((l) => titleRe.test(l));
-  const briefLine = lines.find((l) => briefRe.test(l));
+  const lines = text.normalize('NFC').split('\n').map((l) => l.trim()).filter(Boolean);
+  const titleLine = lines.find((l) => TITLE_LABEL.test(l));
+  const briefLine = lines.find((l) => SUMMARY_LABEL.test(l));
   const title = titleLine ? cleanTitle(titleLine) : '';
-  const rawBrief = (briefLine ? briefLine.replace(briefRe, '') : titleLine ? '' : text).trim();
+  const rawBrief = (briefLine ? briefLine.replace(SUMMARY_LABEL, '') : titleLine ? '' : text).trim();
   const brief = briefLine && /^\s*(?:[-*•]|\d+[.)])?\s*\*\*/.test(briefLine) && (rawBrief.match(/\*\*/g)?.length ?? 0) % 2 === 1 ? rawBrief.replace(/\*\*$/, '').trim() : rawBrief;
   return { title, brief: clip(unwrapQuotes(brief), 300) };
 }

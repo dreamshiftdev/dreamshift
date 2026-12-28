@@ -16,7 +16,8 @@ import { Worker } from 'node:worker_threads';
 import { readTextSafe } from './safefile.ts';
 import { DATA_DIR, getEvents, listTasks, type ChatEvent } from './store.ts';
 import { clip } from '../web/imagerefs.ts';
-import { instantOf } from '../web/wallclock.ts';
+import { fold } from '../web/search.ts';
+import { instantOf, wallOf } from '../web/wallclock.ts';
 
 export type ChatEntry = {
   /** ms */
@@ -38,20 +39,12 @@ export const monthOf = (at: number) => {
   const d = new Date(at);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 };
-/** The wall clock of `tz` at `at` (to the minute) as ms whose UTC fields are its fields; the server's zone without `tz`. */
-export function wallOf(at: number, tz?: string | null): number {
-  const f = new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
-  const p = Object.fromEntries(f.formatToParts(at).map((x) => [x.type, Number(x.value)]));
-  const d = new Date(Date.UTC(2000, p.month - 1, p.day, p.hour, p.minute));
-  d.setUTCFullYear(p.year);
-  return d.getTime();
-}
 /** The instant that shows the wall clock `wall` (from `wallOf`) in `tz`; a time the clock skips is the time it skipped to. */
 export function instantAt(wall: number, tz?: string | null): number {
   return instantOf(wall, -Infinity, tz ?? undefined) ?? wall;
 }
 /** "2026-12-03 19:09" in `tz` (the server's zone without one). */
-export const stamp = (at: number, tz?: string | null) => new Date(wallOf(at, tz)).toISOString().slice(0, 16).replace('T', ' ');
+export const stamp = (at: number, tz?: string | null) => new Date(wallOf(at, tz ?? undefined)).toISOString().slice(0, 16).replace('T', ' ');
 
 /** Adds one message to the person's log. Never throws: a full disk must not stop the chat. */
 export function appendChat(person: string | null, e: ChatEntry) {
@@ -115,13 +108,9 @@ export function renderChat(entries: ChatEntry[], name: string, max = 60_000, tz?
   return out.reverse().join('\n');
 }
 
-/** Case and accents do not count: "Müller" matches "muller" (not "mueller"; the agent tries spellings itself). */
-export const fold = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/ß/g, 'ss');
+/** The app's search rule (docs/search.md): "Müller" matches "muller" (not "mueller"; the agent tries spellings itself).
+ *  NFC first: a Mac's file names come with Korean and Japanese letters taken apart. */
+const plain = (s: string) => fold(s.normalize('NFC'));
 
 export type SearchOpts = {
   /** Words that must all be in a message (any order), or a regular expression with `regex`. */
@@ -184,11 +173,11 @@ export async function searchChat(person: string | null, o: SearchOpts, name: str
     const words = o.query
       .split(/\s+/)
       .filter(Boolean)
-      .map((w) => w.split('|').map(fold).filter(Boolean))
+      .map((w) => w.split('|').map(plain).filter(Boolean))
       .filter((alts) => alts.length > 0);
     test = (t) => {
       if (!words.length) return false;
-      const f = fold(t);
+      const f = plain(t);
       return words.every((alts) => alts.some((a) => f.includes(a)));
     };
   }
@@ -210,7 +199,7 @@ export async function searchChat(person: string | null, o: SearchOpts, name: str
 
 /** The start of a "chat day": 04:00 in `tz`, so a late evening and the night belong to the day before. */
 export const DAY_START_HOUR = 4;
-export const chatDay = (at: number, tz?: string | null) => new Date(wallOf(at, tz) - DAY_START_HOUR * 3600_000).toISOString().slice(0, 10);
+export const chatDay = (at: number, tz?: string | null) => new Date(wallOf(at, tz ?? undefined) - DAY_START_HOUR * 3600_000).toISOString().slice(0, 10);
 /** Idle time after which the first message of a new chat day starts a new session. */
 export const IDLE_FOR_NEW_SESSION = 4 * 3600_000;
 

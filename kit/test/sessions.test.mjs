@@ -336,3 +336,23 @@ test('a title or message cut at its limit never ends in half an emoji', async ()
   assert.equal(s.messages[0].text, 'x'.repeat(5999) + '…')
   assert.ok(!s.messages.some((m) => lone.test(m.text)) && !lone.test(s.title))
 })
+
+test('Claude Code: background task notes and command output are not the person\'s words; a ! command with its output are left out', () => {
+  const u = (content) => j({ type: 'user', entrypoint: 'cli', cwd: '/x', message: { role: 'user', content } })
+  const r = readClaude([
+    u('<bash-input>git status</bash-input><bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>'),
+    u('Fix the login test'),
+    u('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>'),
+    u('<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>'),
+    u('<local-command-stderr>Error: nope</local-command-stderr>'),
+  ], 'aaaaaaaa-1111')
+  assert.deepEqual(r.messages.map((m) => m.text), ['Fix the login test'])
+  assert.equal(r.meta.title, 'Fix the login test')
+})
+
+test('Claude Code: the desktop app\'s reminders in front of a message are cut off and the person\'s words stay; its own notes are left out', () => {
+  const reminder = { type: 'text', text: '<system-reminder>\nLinked sessions now: none.\n</system-reminder>' }
+  const u = (text) => j({ type: 'user', entrypoint: 'claude-desktop', cwd: '/x', message: { role: 'user', content: [reminder, reminder, { type: 'text', text }] } })
+  const r = readClaude([u('Fix the footer'), u('<side-sessions-event>\nDone.\n</side-sessions-event>'), u('<ci-monitor-event>\nCI failed.\n</ci-monitor-event>')], 'x')
+  assert.deepEqual(r?.messages.map((m) => m.text), ['Fix the footer'])
+})

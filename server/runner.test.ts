@@ -102,7 +102,7 @@ if [ "$mode" = kit ] && [ "$2" = codex-usage ]; then
   shift
   HOME="$L/$user" CODEX_HOME="$L/$user/.codex" exec '${process.execPath}' '${path.resolve(import.meta.dirname, '../kit/bin/taskdesk')}' "$@"
 fi
-if [ "$mode" = codex ] && [ "$2" = app-server ] && [ -f "$L/$user/app-server.cjs" ]; then
+if [ "$mode" = codex ] && [[ " $* " == *" app-server "* ]] && [ -f "$L/$user/app-server.cjs" ]; then
   if [ -f "$L/expected-account" ] && [ "$account" != "$(cat "$L/expected-account")" ]; then exit 1; fi
   exec '${process.execPath}' "$L/$user/app-server.cjs"
 fi
@@ -1240,6 +1240,70 @@ for (const end of ['stopped', 'failed'] as const) test(`Codex counts the finishe
   assert.ok(store.getEvents(task.id).every((e) => e.kind !== 'user' || !e.codexPosition), 'Rewind takes completed turns only');
 });
 
+test('Codex counts the model calls of every turn that ran on one app-server process', async (t) => {
+  const { loadRows } = await import('./usagelog.ts');
+  codexFallback(t);
+  process.env.TASKDESK_CODEX_TRANSPORT = 'appserver';
+  t.after(() => { process.env.TASKDESK_CODEX_TRANSPORT = 'sdk'; });
+  const started = Date.now(), threadId = randomUUID(), turnIds = [randomUUID(), randomUUID()];
+  const home = path.join(log, 'td-sam'), sessionDir = path.join(home, '.codex', 'sessions', '2026', '01', '01');
+  fs.mkdirSync(sessionDir, { recursive: true });
+  const file = path.join(sessionDir, `rollout-2026-01-01T10-00-00-${threadId}.jsonl`);
+  fs.writeFileSync(file, turnIds.map((turn_id, i) =>
+    JSON.stringify({ timestamp: new Date().toISOString(), type: 'token_usage_record', payload: { thread_id: threadId, turn_id, response_id: randomUUID(), model: 'gpt-test', usage: { input_tokens: 100 + i, cached_input_tokens: 0, output_tokens: 10 } } }) + '\n').join(''));
+  const appServer = path.join(home, 'app-server.cjs');
+  fs.writeFileSync(appServer, `
+    const threadId = '${threadId}', turns = ${JSON.stringify(turnIds)}, say = (m) => console.log(JSON.stringify(m));
+    const end = () => say({method: 'turn/completed', params: {threadId, turn: {id: turns.shift(), status: 'completed'}}});
+    require('node:readline').createInterface({input: process.stdin}).on('line', (line) => {
+      const {id, method} = JSON.parse(line);
+      if (id == null) return;
+      if (method === 'turn/steer') { say({id, error: {code: -32600, message: 'no active turn'}}); return end(); }
+      say({id, result: {userAgent: 'taskdesk/0.177.1', thread: {id: threadId, path: '${file}'}, turn: {id: turns[0]},
+        data: method === 'hooks/list' ? [{hooks: [{key: '/<session-flags>/config.toml:pre_tool_use:0:0', trustStatus: 'trusted'}]}] : [{id: '${turnIds[1]}', status: 'completed'}]}});
+      if (method === 'thread/resume') say({method: 'thread/tokenUsage/updated', params: {threadId, tokenUsage: {last: {totalTokens: 10}, modelContextWindow: 100}}});
+      if (method === 'turn/start') { say({method: 'turn/started', params: {threadId, turn: {id: turns[0]}}}); if (turns.length === 1) end(); }
+    });
+  `);
+  t.after(() => fs.rmSync(appServer, { force: true }));
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  const run = send(task.id, 'first', 'wait');
+  await until('the first turn started', () => store.getTask(task.id)?.sessionId === threadId);
+  await send(task.id, 'second', 'wait');
+  await run;
+  assert.deepEqual(loadRows(started).filter((r) => r.task === task.id).map((r) => r.i), [100, 101]);
+});
+
+test('Codex: a queued message whose turn fails to start on the reused app-server process waits for the next turn', async (t) => {
+  codexFallback(t);
+  process.env.TASKDESK_CODEX_TRANSPORT = 'appserver';
+  t.after(() => { process.env.TASKDESK_CODEX_TRANSPORT = 'sdk'; });
+  const appServer = path.join(log, 'td-sam', 'app-server.cjs');
+  fs.mkdirSync(path.dirname(appServer), { recursive: true });
+  fs.writeFileSync(appServer, `
+    const threadId = '${randomUUID()}', say = (m) => console.log(JSON.stringify(m));
+    let starts = 0;
+    require('node:readline').createInterface({input: process.stdin}).on('line', (line) => {
+      const {id, method} = JSON.parse(line);
+      if (id == null) return;
+      if (method === 'turn/steer') { say({id, error: {code: -32600, message: 'no active turn'}}); return say({method: 'turn/completed', params: {threadId, turn: {id: 'turn-1', status: 'completed'}}}); }
+      if (method === 'turn/start' && ++starts === 2) return say({id, error: {code: -32603, message: 'internal error'}});
+      say({id, result: {userAgent: 'taskdesk/0.177.1', thread: {id: threadId}, turn: {id: 'turn-1'},
+        data: method === 'hooks/list' ? [{hooks: [{key: '/<session-flags>/config.toml:pre_tool_use:0:0', trustStatus: 'trusted'}]}] : []}});
+      if (method === 'turn/start') say({method: 'turn/started', params: {threadId, turn: {id: 'turn-1'}}});
+    });
+  `);
+  t.after(() => fs.rmSync(appServer, { force: true }));
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  store.updateTask(task.id, { unread: [{ text: 'read by the first turn', evIds: [] }] });
+  const run = send(task.id, 'first', 'wait');
+  await until('the first turn started', () => store.getTask(task.id)?.sessionId);
+  await send(task.id, 'second', 'wait');
+  await run;
+  assert.deepEqual(store.getTask(task.id)?.unread?.map((m) => m.text), ['second']);
+  assert.ok(store.getEvents(task.id).some((e) => e.kind === 'user' && e.text === 'second' && e.queued), 'it shows Queued');
+});
+
 test('Send now works on non-Claude engines: stops the running step and delivers the queued message at once', { timeout: 30_000 }, async () => {
   const { sendNow } = await import('./runner.ts');
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'codex-sendnow', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] }]));
@@ -1460,6 +1524,16 @@ test('a busy Claude server (429, "not your usage limit") is no used-up account: 
   assert.equal(crashRetryDelay(`Claude Code returned an error result: ${text}`, 1, 2), 30);
 });
 
+test('a turn that goes on after an API error and ends well keeps no error', async () => {
+  const { handleMessage } = await import('./runner.ts');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus' });
+  const run = { outcome: { error: null, limit: null } } as Parameters<typeof handleMessage>[2];
+  handleMessage(task.id, { type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' } as never, run, new Map());
+  assert.equal(run.outcome.error, 'API Error: 529 Overloaded');
+  handleMessage(task.id, { type: 'result', subtype: 'success', is_error: false, result: 'answer' } as never, run, new Map());
+  assert.equal(run.outcome.error, null);
+});
+
 test("a subagent refused at its own model's limit leaves the chat without a limit", async () => {
   const { handleMessage } = await import('./runner.ts');
   const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'bob' });
@@ -1485,11 +1559,13 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d('Claude Code process exited with code 1. stderr: Error: EACCES: permission denied', 1), null);
   assert.equal(d('Claude Code process exited with code 1. stderr: API Error: 529 overloaded_error', 1), 30);
   assert.equal(d('Claude Code process exited with code 1. stderr: Failed to start transient service unit: Unit td-x.service was already loaded or has a fragment file.', 1), 30, 'the unit is stopped, the next try is free');
-  // Antigravity / Gemini gRPC 5xx errors are transient; 4xx errors (INVALID_ARGUMENT, NOT_FOUND) are not retried.
+  // Antigravity / Gemini gRPC 5xx errors and its transient "Requested entity was not found." 404 are retried;
+  // other 4xx errors (INVALID_ARGUMENT, missing models) are not.
   assert.equal(d('UNAVAILABLE (code 503): The service is currently unavailable.', 1), 30);
   assert.equal(d('INTERNAL (code 500): Internal error encountered.', 1), 30);
+  assert.equal(d('NOT_FOUND (code 404): Requested entity was not found.', 1), 30);
   assert.equal(d('INVALID_ARGUMENT (code 400): missing field.', 1), null);
-  assert.equal(d('NOT_FOUND (code 404): Requested entity was not found.', 1), null);
+  assert.equal(d('NOT_FOUND (code 404): models/does-not-exist is not found.', 1), null);
 });
 
 test('a missing or too old engine reads as one plain sentence: no retry, no bug report offer (#1720, #2309)', async () => {

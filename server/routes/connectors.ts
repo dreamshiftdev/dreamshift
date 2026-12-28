@@ -7,6 +7,7 @@ import { openRouterCallback } from './accounts.ts';
 import { actingPerson } from '../authz.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
+import { kitFail } from './kitfail.ts';
 import { DEMO, DEMO_SERVERS, json, meshName, readBody, requestHost, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { finishCallback, gatewayCallback, gatewayRedirect, loopbackRedirect, takeSignin } from '../oauthcallback.ts';
@@ -18,8 +19,10 @@ import { publicHosts } from '../mode.ts';
 import { APP_RETURN, refreshLogins, renameSigninFailed, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
 import { markWebReturn, signinReturnBase, signinReturnOrigin, signinReturnProblem, startLink } from '../signinreturn.ts';
-import { KitError, addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, renameConnector, searchConnectors, setKey } from '../kit.ts';
+import { addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, renameConnector, searchConnectors, setKey } from '../kit.ts';
 import { forgetCatalog } from './connectorcatalog.ts';
+import { listTasks, updateTask } from '../store.ts';
+import { renameSourceConnector } from '../inbox.ts';
 import { clip } from '../../web/imagerefs.ts';
 
 /** The signed-in person (multiplayer, a person and not an agent), or null. */
@@ -114,7 +117,6 @@ export function noteWebReturn(req: http.IncomingMessage, person: string, name: s
   if (!app && h && publicHosts().includes(h) && h !== meshName()) markWebReturn(person, name, h);
 }
 
-const fail = (res: http.ServerResponse, e: unknown) => json(res, e instanceof KitError && e.code === null ? 400 : 502, { error: e instanceof Error ? e.message : String(e) });
 
 /** The person's connectors (multiplayer): list, search, add, remove, keys, gateway sign-in. Not found otherwise. */
 async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerResponse, url: URL, parts: string[], method: string): Promise<boolean> {
@@ -149,9 +151,14 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
       if (c.protected) return json(res, 400, { error: 'A sign-in on your phone keeps its name: sign it in again on the server first.' });
       const to = await renameConnector(p, name, typeof body.account === 'string' ? body.account : '');
       if (to !== name) {
-        // What Dreamshift keeps by the connector's name goes along: its folder rules and a failed sign-in.
+        // What Dreamshift keeps by the connector's name goes along: folder rules, a failed sign-in, Inbox channels and scheduled chats.
         savePersonRules(p.id, renameInRules(personRules(p.id), name, to));
         renameSigninFailed(p.id, name, to);
+        renameSourceConnector(p.id, name, to);
+        for (const t of listTasks()) {
+          if (t.owner !== p.id || !t.workflow?.jobs.some((j) => j.connectors?.includes(name))) continue;
+          updateTask(t.id, { workflow: { jobs: t.workflow.jobs.map((j) => (j.connectors ? { ...j, connectors: j.connectors.map((n) => (n === name ? to : n)) } : j)) } });
+        }
       }
       forgetPersonServers(p.id);
       forgetCatalog(p.id);
@@ -180,7 +187,7 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
       return json(res, 200, { ...started, url, ...(r.loopback ? { loopback: true } : {}) });
     }
   } catch (e) {
-    return fail(res, e);
+    return kitFail(res, e);
   }
   return false;
 }
@@ -279,7 +286,7 @@ export function register(router: Router) {
         return false;
       }
       // Single user: reading connectors/rules is fine for an agent, changing them is the person's own click.
-      if (method !== 'GET' && byAgent(ctx)) return json(res, 403, { error: 'Only the person changes connectors, keys and folder rules here, in Settings �?� Connectors.' });
+      if (method !== 'GET' && byAgent(ctx)) return json(res, 403, { error: 'Only the person changes connectors, keys and folder rules here, in Settings › Connectors.' });
       // Connectors per folder: which MCP servers the sessions in a folder get.
       const servers = DEMO ? DEMO_SERVERS : userServers();
       if (method === 'GET') return json(res, 200, { ...getSettings().mcp, servers });

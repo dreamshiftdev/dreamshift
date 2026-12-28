@@ -120,7 +120,7 @@ test('no home: a pick outside a limit, a pay-per-use provider, a removed provide
   for (const id of cases) {
     await move(id, 'claude', 'opus');
     assert.equal(store.getTask(id)!.limitFrom, null);
-    assert.equal(lastModelRow(id), 'Model: Opus 5.5');
+    assert.equal(lastModelRow(id), 'Model: Opus 5.6');
     await done(id);
   }
 });
@@ -248,4 +248,11 @@ test('a task that waits at a limit goes on once, though both ways on find the sa
   await turnEnded(id);
   assert.equal(store.getEvents(id).filter((e) => e.kind === 'user').length, 1);
   assert.equal(store.getEvents(id).filter((e) => e.kind === 'activity' && e.act === 'provider').length, 1);
+});
+
+test('a chat on Automatic that moved up to the strong model at a limit goes back on the strong one', async () => {
+  const id = taskOn('codex', 'gpt-test', { pending: 'reply', route: { pick: 'opus', up: true }, limitFrom: { provider: 'claude', model: 'sonnet', until: Date.now() - 1000 } });
+  await returnFromLimit();
+  assert.deepEqual(placeOf(id), { provider: undefined, model: 'opus', limitFrom: null });
+  await done(id);
 });

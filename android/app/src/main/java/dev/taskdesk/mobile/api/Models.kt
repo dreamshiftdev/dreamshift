@@ -82,6 +82,9 @@ data class TaskItem(
     override val sideOf: String? = null,
     val createdAt: Double = 0.0,
     val channel: String? = null,
+    /** The GitHub pull requests the chat names ("owner/repo#123", lower case, server Task.prs): the chat list's search
+     *  finds the chat by them (SearchMatch.chatHit). Older servers leave it out of the phone's list. */
+    val prs: List<String>? = null,
     val contextWindow: Int? = null,
     /** Started from the system health notice ("Fix it", POST /api/system/fix). */
     val systemFix: Boolean? = null,
@@ -295,7 +298,8 @@ data class ChatEvent(
     /** Images and videos of a card (paths on the Dreamshift machine, read through /media?path=). */
     val media: List<String>? = null,
     /** The step list's tools (TaskCreate, TaskUpdate, TodoWrite) keep their input and result (server/mobile.ts
-     *  slimEvents) for older apps; this one shows Task.plan. */
+     *  slimEvents) for older apps; this one shows Task.plan, and the item-only page leaves `args` out (Copy the input
+     *  as JSON loads it, Api.toolInput). */
     val args: String? = null,
     val result: String? = null,
     /** A decision stack (kind "stack", server/stack.ts; Stack.kt): its title and cards. `closed` says why it closed. */
@@ -344,9 +348,10 @@ data class ChatEvent(
      *  ("{before} → {after} tokens"), the summary the agent keeps is `summary`. */
     val sizeKey: String? = null,
     val sizeVars: Map<String, String>? = null,
-    /** The event as a typed item (shared/contracts/chatitem.schema.json, gen/ChatItem.kt), sent next to the older
-     *  fields. Decoded only for now: the screens still read the older fields. An unknown or broken item reads as
-     *  UnknownItem and never fails the chat. */
+    /** The event as a typed item (shared/contracts/chatitem.schema.json, gen/ChatItem.kt). The events page sends each
+     *  field once (`item=1`, server/phoneitems.ts): the fields above that the event leaves out are filled from it when
+     *  it is decoded (ItemFields), and some screens read it directly (keep, a thought, an exit code, a file change, a
+     *  notice's action, a message's origin). An unknown or broken item reads as UnknownItem and never fails the chat. */
     val item: dev.taskdesk.mobile.gen.ChatItem? = null,
     /** Emoji reactions on this message (web/reactions.ts): the person's and the agent's. */
     val reactions: List<Reaction>? = null,
@@ -517,6 +522,8 @@ data class ChatEvent(
     /** This server's own name ("Janik's server", server/servername.ts): the saved server's name in the switcher; null off a server or from an older one. */
     val hub: String? = null,
     val meshSwitch: MeshSwitchFacts? = null,
+    /** A shared server's one-time notice is still open: teammates read your chats, their messages wait for your OK (server/teammatemsg.ts, ServerInfo.sharedChatsNotice). */
+    val sharedChats: Boolean? = null,
 ) {
     /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. `team`:
      *  Settings › Team, a server's admins and the one person of a server for one person (null: an older server). */
@@ -669,6 +676,10 @@ data class ChatEvent(
     val short: String? = null,
     val vendor: String? = null,
     val docs: String? = null,
+    /** Whether the provider trains on the person's chats and where they turn it off (server KIND_TRAINING). */
+    val training: Training? = null,
+    /** What Dreamshift turns off when it starts it (server KIND_TURNED_OFF, AGENT_TURNED_OFF), one short line. */
+    val turnedOff: String? = null,
     val installed: Boolean? = null,
     /** An agent on this machine or one Dreamshift can install; the tour lists only these. */
     val installable: Boolean? = null,
@@ -677,6 +688,8 @@ data class ChatEvent(
     val account: Boolean? = null,
 ) {
     val entryId: String get() = if (kind == "acp") "acp:${agent.orEmpty()}" else kind
+
+    @Serializable data class Training(val note: String = "", val url: String = "")
 }
 
 @Serializable data class ProviderStub(
@@ -1084,6 +1097,8 @@ data class ChatEvent(
         val kind: String = "host",
         val target: String = "",
         val image: String? = null,
+        /** Every name the image runs under, the scanned one first; older servers send only `image`. */
+        val images: List<String>? = null,
         val pkg: String = "",
         val installed: String = "",
         val fixed: List<String> = emptyList(),
