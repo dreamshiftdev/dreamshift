@@ -4,9 +4,25 @@
 // DOMPurify's own list keeps `style`, `class`, <style> and <form>: enough to lay a link over the whole window
 // (`position: fixed`, or one of the app's own class names such as `lightbox`), to hide the sidebar and the reply box,
 // or to post what a person types to another site.
+import type { MarkedExtension } from 'marked';
 
 /** Elements that are dropped; their text stays. */
 export const FORBID_TAGS = ['style', 'form', 'button', 'textarea', 'select', 'dialog'];
+
+/** Elements whose text the browser reads up to their end tag and the sanitizer then drops with them, or keeps as raw
+ *  markup. Written in a message ("the <title> tag", "a <script> block"), they would take the text after them along,
+ *  on a card also its question (#7808), so they show as written (`textTags`). */
+export const TEXT_TAGS = ['title', 'script', 'style', 'textarea', 'template', 'noscript', 'iframe', 'xmp', 'noembed', 'noframes', 'plaintext'];
+const TEXT_TAG = new RegExp(String.raw`<(?=\/?(?:${TEXT_TAGS.join('|')})(?![\w-]))`, 'gi');
+const TEXT_TAG_START = new RegExp(String.raw`^ {0,3}${TEXT_TAG.source}`, 'i');
+
+/** For marked (md.tsx): a tag of `TEXT_TAGS` is text. At a line's start it begins a paragraph (undefined), not a block
+ *  of HTML, which for <script>, <style> and <textarea> runs to the end tag and has no Markdown; `false`: marked's own
+ *  rule. Code keeps every tag as it is. */
+export const textTags: MarkedExtension = {
+  tokenizer: { html: (src) => (TEXT_TAG_START.test(src) ? undefined : false) },
+  renderer: { html: ({ text }) => text.replace(TEXT_TAG, '&lt;') },
+};
 
 /** Attributes that are dropped on every element. `overflow` and `transform` let an <svg> draw over the whole window
  *  (overflow="visible" with a large shape, transform="scale(80)"), `role="dialog"` turns a card's keys off (Stack.tsx). */

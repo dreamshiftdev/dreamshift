@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput } from './mdclean.ts';
+import { Marked } from 'marked';
+import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput, textTags } from './mdclean.ts';
 
 test('a message keeps a code block\'s language and the chat\'s own chips, no other class name', () => {
   assert.equal(keptClasses('language-bash'), 'language-bash');
@@ -22,4 +23,14 @@ test('of the form controls only a task list\'s check box stays', () => {
 test('styles and forms are on the lists md.tsx hands to the sanitizer', () => {
   for (const a of ['style', 'overflow', 'transform', 'role']) assert.ok(FORBID_ATTR.includes(a), a);
   for (const tag of ['style', 'form', 'button', 'textarea', 'select', 'dialog']) assert.ok(FORBID_TAGS.includes(tag), tag);
+});
+
+test('a <title> or <script> in a message shows as written and takes no text along, code keeps its tags (#7808)', () => {
+  const md = new Marked({ gfm: true, breaks: true }, textTags);
+  for (const [text, html] of [
+    ['Why does the <title> tag show **twice**?', '<p>Why does the &lt;title> tag show <strong>twice</strong>?</p>'],
+    ['<script> is old.\n\nRemove **it**', '<p>&lt;script> is old.</p>\n<p>Remove <strong>it</strong></p>'],
+    ['<div>\n<textarea>a</textarea> <b>b</b>\n</div>', '<div>\n&lt;textarea>a&lt;/textarea> <b>b</b>\n</div>'],
+    ['`<title>` and <kbd>K</kbd>', '<p><code>&lt;title&gt;</code> and <kbd>K</kbd></p>'],
+  ]) assert.equal(md.parse(text, { async: false }).trim(), html, text);
 });
