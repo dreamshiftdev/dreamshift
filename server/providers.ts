@@ -457,6 +457,7 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
   const dup = duplicateProviderError(next, list, id);
   if (dup) throw new Error(dup);
   invalidateProviderStatus(id);
+  if (next.kind === 'anthropic') dropModels(id);
   list[i] = next;
   save(list);
   return withCustomKey(next);
@@ -510,6 +511,7 @@ export async function removeProvider(id: string) {
   }
   providerShares.forget(id);
   invalidateProviderStatus(id);
+  if (p?.kind === 'anthropic') dropModels(id);
   for (const k of seenEmails.keys()) if (k.endsWith(`\0${id}`)) seenEmails.delete(k);
   save(loadSaved().filter((p) => p.id !== id));
 }
@@ -1638,19 +1640,24 @@ const modelCache = new Map<string, { at: number; models: Model[] }>();
 const MODELS_CACHE_MS = 5 * 60_000;
 const MODELS_EMPTY_MS = 30_000;
 
-async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
+async function getJson(url: string, headers: Record<string, string> = {}, redirect: RequestRedirect = 'follow'): Promise<unknown> {
+  const r = await fetch(url, { headers, redirect, signal: AbortSignal.timeout(4000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
+}
+
+function chatModelIds(body: unknown): string[] {
+  const { data } = body as { data?: { id?: unknown }[] };
+  return (data ?? []).map((m) => m?.id).filter((id): id is string => typeof id === 'string' && !!id.trim() && !/embed|rerank/i.test(id));
 }
 
 const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
 const LABELS: Record<string, string> = { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', 'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-5-6': 'Sonnet 5.6', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
 
-/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models).
+/** The models a provider offers: its favourites first, then what its API lists.
  *  An ACP agent's are what `person`'s own sessions reported (acpprobe.ts keeps them per person). */
 export async function providerModels(p: Provider, person?: string | null): Promise<Model[]> {
-  const cacheKey = ['acp', 'antigravity', 'codex'].includes(p.kind) ? scopedModelKey(p, person) : p.id;
+  const cacheKey = ['acp', 'antigravity', 'codex', 'anthropic'].includes(p.kind) ? scopedModelKey(p, person) : p.id;
   const hit = modelCache.get(cacheKey);
   if (hit && Date.now() - hit.at < MODELS_CACHE_MS) return hit.models;
   const ids = [...p.models];
@@ -1682,9 +1689,12 @@ export async function providerModels(p: Provider, person?: string | null): Promi
       // capabilities keeps all its models, as before.
       const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string; capabilities?: unknown }[] };
       ids.push(...(j.models ?? []).filter((m) => !Array.isArray(m.capabilities) || m.capabilities.includes('tools')).map((m) => m.name));
-    } else if (p.kind === 'lmstudio') {
-      const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
-      ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
+    } else if ((p.kind === 'lmstudio' || p.kind === 'anthropic') && p.baseUrl) {
+      const key = p.kind === 'anthropic' && !p.keyless && p.key ? readSharedKeyFor(p, person).key : null;
+      const headers: Record<string, string> = key ? { 'x-api-key': key, Authorization: `Bearer ${key}`, 'anthropic-version': '2023-06-01' } : {};
+      // A custom endpoint's key must stay at its own address.
+      const j = await getJson(`${withoutV1(p.baseUrl)}/v1/models`, headers, key ? 'error' : 'follow');
+      ids.push(...chatModelIds(j));
     } else if (p.kind === 'openrouter') {
       const j = (await getJson('https://openrouter.ai/api/v1/models?supported_parameters=tools')) as { data?: { id: string; name?: string }[] };
       learnNames(j.data ?? []);
@@ -1770,14 +1780,16 @@ function acpModelsOf(p: Provider, person: string | null | undefined): { id: stri
   if (DEMO) return DEMO_ACP[p.agent ?? ''] ?? DEMO_ACP.kiro;
   return learnedAll(person)[p.agent ?? '']?.models ?? [];
 }
-/** Drops a provider's cached model lists (every person's for an ACP agent, Codex or Antigravity). */
+/** Drops a provider's cached model lists for everyone. */
 export const dropModels = (id: string) => {
   for (const k of modelCache.keys()) if (k === id || k.startsWith(`${id}\0`)) modelCache.delete(k);
 };
 
 export function refreshSignInModels(p: Provider, person?: string | null) {
   invalidateProviderStatus(p.id);
-  modelCache.delete(scopedModelKey(p, person));
+  // A custom endpoint's list is asked with the key, which other members may use through a share: theirs go too.
+  if (p.kind === 'anthropic') dropModels(p.id);
+  else modelCache.delete(scopedModelKey(p, person));
   agyCatalogs.delete(scopedModelKey(p, person));
   tierCache.delete(`${person ?? ''}\0${p.id}`);
 }
@@ -2235,19 +2247,19 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     const out = checked.result.ok ? '' : checked.result.out;
     return { ...base, ready: false, status: antigravityErrorStatus(out), loginCommand: login };
   }
-  // Local servers and custom endpoints: is the server up? A local server also needs a model: without one no task can start.
   const url = p.baseUrl ?? info.baseUrl ?? '';
+  if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom, limitOn: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
+  // A local server needs to be up and have a model before a task can start.
   try {
     // A local server's list must be the live one, not the picker's cached list with the favourites.
     if (p.kind === 'ollama' || p.kind === 'lmstudio') modelCache.delete(p.id);
     const models = (await providerModels({ ...p, models: [] })).length;
     if (p.kind === 'ollama') await getJson(`${url}/api/version`);
     else if (p.kind === 'lmstudio') await getJson(`${url}/v1/models`);
-    if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom, limitOn: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
     if (!models) return { ...base, ready: false, status: `Running, but no model yet: add one in ${info.label}` };
     return { ...base, ready: true, status: `Running · ${models} model${models === 1 ? '' : 's'}` };
   } catch {
-    return { ...base, ready: false, status: p.kind === 'anthropic' ? url : `Not running at ${url}` };
+    return { ...base, ready: false, status: `Not running at ${url}` };
   } finally {
     // The list above was without the favourite models: it must not stay in the cache for the model picker (also on failure).
     modelCache.delete(p.id);

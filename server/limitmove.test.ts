@@ -195,8 +195,10 @@ test('a provider in between without a saved model: a task gets one the server ha
   assert.deepEqual(placeOf(served.id), { provider: 'ollama', model: 'local-model', limitFrom: served.limitFrom });
   store.updateTask(served.id, { status: 'archived', limitFrom: null });
 
-  // A custom endpoint lists none: without a name no turn can start there.
-  const { id, limitFrom } = belowLocal(t, { id: 'custom', kind: 'anthropic', name: 'Custom endpoint', baseUrl, models: [] });
+  // A custom endpoint whose list does not answer and has no favourite has no model to start a turn with.
+  const off = await localServer(t);
+  await off.stop();
+  const { id, limitFrom } = belowLocal(t, { id: 'custom', kind: 'anthropic', name: 'Custom endpoint', baseUrl: off.baseUrl, models: [] });
   assert.equal(await returnFromLimit(), 0);
   assert.deepEqual(placeOf(id), { provider: 'openrouter', model: 'vendor/test-model', limitFrom });
 });
