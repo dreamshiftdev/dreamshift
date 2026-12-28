@@ -809,22 +809,24 @@ const startingFor = new Set<string>();
 
 /** The person's message into the chat task (starting it when there is none). */
 export async function deliver(person: string | null, text: string, voice?: string, ref?: number, ch?: ChannelId, own = text) {
+  // An answer to what the person just sent never waits for a messenger: the adapter's receive queue waits for it.
+  const answer = (md: string) => say(person, md, [], { wait: false });
   const ctx: Ctx = person ? { person, actor: { kind: 'person', person } } : { person: null, actor: { kind: 'system' } };
   const st = chatState(person);
   const live = (t: Task | undefined): t is Task => !!t && (person === null || t.owner === person);
   const task = st.taskId ? getTask(st.taskId) : undefined;
   // The whole message is the command ("/new", Telegram's "/new@my_bot", "／ｓｔｏｐ" from a CJK keyboard); "/new idea: …" is a message.
   const cmd = !voice ? COMMANDS[plainInput(own).trim().toLowerCase().replace(/@\w+$/, '')] : undefined;
-  if (cmd === 'help') return say(person, `${ownWords(person, 'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.')}\n${ownWords(person, channel(ch)?.commands ?? '/new: start a fresh chat\n/stop: stop what I am doing')}`);
+  if (cmd === 'help') return answer(`${ownWords(person, 'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.')}\n${ownWords(person, channel(ch)?.commands ?? '/new: start a fresh chat\n/stop: stop what I am doing')}`);
   if (cmd === 'new') {
     newChat(person);
-    return say(person, ownWords(person, 'OK, the next message starts a fresh chat.'));
+    return answer(ownWords(person, 'OK, the next message starts a fresh chat.'));
   }
   // After help and new, which do not call the API: the first load of tools.ts is slow (a test that sends /new should not wait for it).
   const { callApi } = await import('./tools.ts');
   if (cmd === 'stop') {
     if (live(task)) await callApi(ctx, 'POST', `/api/tasks/${task.id}/stop`);
-    return say(person, ownWords(person, 'Stopped.'));
+    return answer(ownWords(person, 'Stopped.'));
   }
   if (live(task)) {
     inboundNow.add(task.id);
@@ -840,7 +842,7 @@ export async function deliver(person: string | null, text: string, voice?: strin
         if (again.status < 400) return;
       }
       console.error(`[chat] reply failed: ${JSON.stringify(res.body)}`);
-      return say(person, ownWords(person, `⚠️ Dreamshift could not take this message (${(res.body as { error?: string })?.error ?? res.status}).`));
+      return answer(ownWords(person, `⚠️ Dreamshift could not take this message (${(res.body as { error?: string })?.error ?? res.status}).`));
     } finally {
       inboundNow.delete(task.id);
     }
@@ -851,7 +853,7 @@ export async function deliver(person: string | null, text: string, voice?: strin
   const id = (res.body as { id?: string })?.id;
   if (res.status >= 400 || !id) {
     console.error(`[chat] new chat failed: ${JSON.stringify(res.body)}`);
-    return say(person, ownWords(person, `⚠️ Dreamshift could not start the chat (${(res.body as { error?: string })?.error ?? res.status}).`));
+    return answer(ownWords(person, `⚠️ Dreamshift could not start the chat (${(res.body as { error?: string })?.error ?? res.status}).`));
   }
   writeChatState(person, { taskId: id });
 }
@@ -859,6 +861,8 @@ export async function deliver(person: string | null, text: string, voice?: strin
 // ---------- outgoing ----------
 
 const queues = new Map<string, Promise<void>>();
+/** How long a message waits for a linked messenger that is reconnecting, from when it was made. */
+const RECONNECT_WAIT = 10 * 60_000;
 
 /** Fails when `c` would leave one of these files out: the same rule its `send` reads them by. */
 function checkMedia(person: string | null, c: Channel, media: string[]) {
@@ -888,14 +892,28 @@ export function formatParts(c: Channel, md: string): string[] {
 /** Sends markdown (and media, and a card's choices) to the person's chat, in order, on the messenger they use. */
 /** `strict`: the returned promise fails when this message did not go out (the queue goes on either way), and a file the
  *  messenger cannot send stops the whole message. */
-export function say(person: string | null, md: string, media: string[] = [], o: { log?: boolean; choices?: { label: string }[]; card?: string; via?: Channel; strict?: boolean } = {}): Promise<void> {
+export function say(person: string | null, md: string, media: string[] = [], o: { log?: boolean; choices?: { label: string }[]; card?: string; via?: Channel; strict?: boolean; wait?: boolean } = {}): Promise<void> {
   const key = keyOf(person);
+  const made = Date.now();
   const job = (queues.get(key) ?? Promise.resolve()).then(async () => {
-    const c = o.via ?? replyChannel(person);
+    const pick = () => (o.via?.live(person) ? o.via : replyChannel(person));
+    let c = o.strict ? (o.via ?? replyChannel(person)) : pick();
+    // A linked messenger that is reconnecting (a restart, a dropped line): the message waits for it, behind the ones
+    // before it, at most RECONNECT_WAIT from when it was made, so one that never comes back does not hold each in turn.
+    const linked = () => !o.strict && o.wait !== false && linkedLabels(person).length > 0;
+    let waited = false;
+    while (!c && linked() && Date.now() - made < RECONNECT_WAIT) {
+      waited = true;
+      await new Promise((r) => setTimeout(r, 250).unref()); // the server keeps running; a test or a CLI may end meanwhile
+      c = pick();
+    }
     if (!c) {
       if (o.strict) throw new Error('No messenger is connected');
+      if (waited && linked()) console.error(`[chat] ${key}: no linked messenger reachable within ${RECONNECT_WAIT / 60_000} min: a message was not sent`);
       return;
     }
+    // A question answered or closed in the app while it waited does not go out.
+    if (waited && o.card && !cardOpen(person, o.card)) return;
     if (o.strict) checkMedia(person, c, media);
     if (o.log !== false) appendChat(person, { ...agentEntry(Date.now(), md), ...(media.length ? { text: [md, ...media.map((f) => `[sent ${path.basename(f)}]`)].join('\n') } : {}) });
     const re = replyRef(md);
@@ -908,10 +926,10 @@ export function say(person: string | null, md: string, media: string[] = [], o: 
   return o.strict ? job : safe;
 }
 
-/** One line from Dreamshift itself to the person's chat while a messenger is up (logins.ts: a connector that broke);
- *  nothing otherwise. It goes past the chat task: the agent does not see it. */
+/** One line from Dreamshift itself to the person's chat when a messenger is linked (logins.ts: a connector that broke;
+ *  it waits for one that reconnects like every message); nothing otherwise. It goes past the chat task: the agent does not see it. */
 export async function notifyChat(person: string | null, text: string): Promise<void> {
-  if (!chatLive(person)) return;
+  if (!linkedLabels(person).length) return;
   await say(person, ownWords(person, text));
 }
 
@@ -987,7 +1005,8 @@ export function startChannels() {
     const out = outgoingMd(m.event, !!c?.buttons, langOf(person), before);
     if (!out) return;
     remember(m.event.id);
-    // The same messenger the text was made for (buttons or numbers), even if `via` changes meanwhile.
+    // The same messenger the text was made for (buttons or numbers), even if `via` changes meanwhile; one that dropped
+    // meanwhile: the person's live one (say).
     void say(person, out.text, out.media, { choices: out.choices, card: out.card, ...(c ? { via: c } : {}) });
   });
   typing ??= setInterval(() => {

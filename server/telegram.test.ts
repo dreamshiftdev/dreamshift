@@ -112,11 +112,14 @@ test('an account taken off the list gets nothing more, even when it wrote last',
   await until('the second account got the help', () => toSecond() > 0, 3000);
   tg.setTelegramAllow(null, ['1001']);
   const before = toSecond();
-  await ch.say(null, 'Morning briefing', []);
-  assert.equal(toSecond(), before, 'nothing goes to the removed account');
-  // The person writes again: the chat answers there.
+  // It waits for a messenger the person can be reached on (#3898): here, until they write again.
+  void ch.say(null, 'Morning briefing', []);
+  // The person writes again: the chat answers there, and the briefing goes there too.
   queue.push(msg(1001, '/help'));
-  await until('the person got the help', () => calls.some((c) => c.method === 'sendMessage' && String(c.body.chat_id) === '1001' && /new/i.test(String(c.body.text))), 3000);
+  const toPerson = (re: RegExp) => calls.some((c) => c.method === 'sendMessage' && String(c.body.chat_id) === '1001' && re.test(String(c.body.text)));
+  await until('the person got the help', () => toPerson(/new/i), 3000);
+  await until('the briefing reached the person', () => toPerson(/Morning briefing/), 3000);
+  assert.equal(toSecond(), before, 'nothing goes to the removed account');
 });
 
 test('the allowlist takes numeric ids only', () => {

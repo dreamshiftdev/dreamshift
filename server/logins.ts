@@ -324,7 +324,7 @@ export function withVaultLevels(status: GatewayStatus, accounts: Pick<Account, '
 let reader: Reader = readKit;
 type Notifier = (person: string, title: string, body: string) => Promise<unknown>;
 let pushNotify: Notifier | null = null;
-/** One line to the person's WhatsApp chat (whatsapp.ts notifyWhatsApp; nothing when it is not live). */
+/** One line to the person's messenger chat (channels.ts notifyChat; nothing when none is linked). */
 type ChatNotifier = (person: string, text: string) => Promise<unknown>;
 let chatNotify: ChatNotifier | null = null;
 /** Read the state, send pushes and WhatsApp lines (index.ts; tests use fakes). */
@@ -354,7 +354,8 @@ export async function refreshLogins(p: KitPerson, { notify = true }: { notify?: 
   if (notify || fresh.length === 0) saveTold({ ...told, [p.id]: now.broken.map((b) => b.id) });
   broadcast({ type: 'logins', person: p.id, broken: now.broken.length, ...(notify && fresh.length ? { notice: noticeText(fresh) } : {}) });
   if (notify && fresh.length && pushNotify) await pushNotify(p.id, 'A login needs you', `${noticeText(fresh)}. Open Connectors to fix it.`).catch(() => {});
-  if (notify && fresh.length && chatNotify) await chatNotify(p.id, chatText(fresh, publicHosts()[0])).catch(() => {});
+  // Not awaited: the line may wait for a messenger that reconnects (channels.ts say).
+  if (notify && fresh.length && chatNotify) void chatNotify(p.id, chatText(fresh, publicHosts()[0])).catch(() => {});
   return now;
 }
 

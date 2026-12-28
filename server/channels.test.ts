@@ -22,11 +22,12 @@ const { isRunning } = await import('./runner.ts');
 // A messenger with buttons that records what it sends.
 const sent: { parts: string[]; choices?: { label: string }[]; card?: string }[] = [];
 let refuse = ''; // the messenger's error for the next send (a blocked bot, a closed socket)
+let up = true; // false while the messenger reconnects
 ch.registerChannel({
   id: 'email',
   label: 'Fake',
   available: () => true,
-  live: () => true,
+  live: () => up,
   linked: () => true,
   format: (md) => md,
   maxLen: 4000,
@@ -349,6 +350,27 @@ test('a mail that answers "2" with "Sent from my iPhone" below picks the second 
   // The turn that reads the answer: the test ends only after it, so a throw in it (markAnswered reads the card) fails here.
   const answer = user()!.id;
   await until('the turn the answer started is over', () => !isRunning(task.id) && store.getEvents(task.id).findIndex((e) => e.id === answer) < store.getEvents(task.id).length - 1);
+});
+
+test('what the agent sends while the messenger reconnects goes out in order once it is back (#3898)', async () => {
+  // Only these two count (an earlier test's run may still send its own line).
+  const ours = () => sent.filter((m) => m.parts.join('') === 'Made while it reconnects.' || m.choices?.[0]?.label === 'Yes');
+  sent.length = 0;
+  up = false;
+  let ask!: { id: string };
+  try {
+    store.addEvent(task.id, { kind: 'assistant', text: 'Made while it reconnects.' } as never);
+    ask = store.addEvent(task.id, { kind: 'ask', question: 'Keep it?', options: [{ label: 'Yes' }, { label: 'No' }] } as never);
+    await assert.rejects(ch.sendText(null, 'an alert'), /No messenger is connected/, 'POST /api/chat/send still fails at once (#3029)');
+    await settle();
+    assert.equal(ours().length, 0);
+  } finally {
+    up = true;
+  }
+  await until('both messages', () => ours().length === 2);
+  assert.equal(ours()[0].parts.join(''), 'Made while it reconnects.', 'in the order they were made');
+  assert.deepEqual(ours()[1].choices, [{ label: 'Yes' }, { label: 'No' }]);
+  store.patchEvent(task.id, ask.id, { answered: 'Yes' });
 });
 
 test('POST /api/chat/send: a message the messenger refused is an error, not { ok: true }', async () => {

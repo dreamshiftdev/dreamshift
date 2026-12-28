@@ -2,6 +2,8 @@
 
 Your Dreamshift agent can be your assistant in a messenger app. There is one assistant chat (the Personal Assistant under Bots); every messenger you link talks to that same chat. You write, send a voice note, a photo or a file, and the agent answers in the messenger you wrote from last.
 
+An answer or question made while your messenger reconnects (after a restart of Dreamshift, or a short drop of the line) waits for it and goes out once it is back, in order. After 10 minutes without a linked messenger coming back, Dreamshift gives up on that message and writes a line to the service log; the message stays in the app.
+
 These are the personal assistant's own channels: it has the bot, the number or the mailbox for itself, and only you and the people you allow write with it there. They are grouped under **Settings › Messenger apps**. Your own accounts (your mail, your Slack), where agents read what other people send you and write drafts, are a different thing: the Inbox (docs/inbox.md), set up in **Inbox › Channels and style**.
 
 | Messenger | How Dreamshift connects | Guide |

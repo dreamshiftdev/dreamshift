@@ -254,11 +254,12 @@ test('a user taken off the list gets nothing more, even when they wrote last', a
   await until('the second user got the help', () => to(DM2).length > 0, 3000);
   dc.setDiscordAllow(null, [ADA]);
   calls.length = 0;
-  await say(null, 'Morning briefing', []);
-  assert.equal(to(DM2).length, 0, 'nothing goes to the removed user');
-  // The person writes again: the chat answers there.
+  // It waits for a messenger the person can be reached on (#3898): here, until they write again.
+  void say(null, 'Morning briefing', []);
+  // The person writes again: the chat answers there, and the briefing goes there too.
   dm(ADA, 'help', { id: '950000000000000002' });
-  await until('the person got the help', () => to(DM).length > 0, 3000);
+  await until('the briefing and the help reached the person', () => to(DM).length > 1 && to(DM).some((c) => JSON.stringify(c.body).includes('Morning briefing')), 3000);
+  assert.equal(to(DM2).length, 0, 'nothing goes to the removed user');
 });
 
 test('the allowlist takes user ids only', () => {
