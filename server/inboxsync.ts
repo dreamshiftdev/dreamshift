@@ -11,7 +11,7 @@
 import { composeMail, fetchThread, gmailAction, mirrorAction, readable, readAgenda, readMail, runSync, searchMail, sendReply, type AgendaInput, type AgendaEvent, type ComposeInput, type ComposeResult, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
 import { answeredToDone, applyMirror, markMirrored, readInbox, retireAgent, setSourceSync, upsertThread } from './inbox.ts';
-import { getTask, updateTask } from './store.ts';
+import { comeBack, getTask, undoWith, updateTask, wasAtWork } from './store.ts';
 import { isNudged, settleFollowUps } from './inboxsend.ts';
 import { send, stop } from './runner.ts';
 import { managerRound } from './inboxmanager.ts';
@@ -27,14 +27,15 @@ export const syncEvery = (env: NodeJS.ProcessEnv = process.env) => Math.max(30_0
  * A conversation put away (Done): its session goes to the archive too, so it does not wait in Needs you or open as the
  * next task (#1597). The person's own Done in the Inbox (`stopWorking`) stops a session that still works; a Done in
  * Gmail (applyMirror) leaves one alone that works or waits for the person. It comes back with the conversation
- * (unarchiveSession).
+ * (unarchiveSession), Stopped with Resume when this cut its work off (`undo.stopped`).
  */
 export function archiveSession(t: Pick<InboxThread, 'task'>, stopWorking = false): boolean {
   const task = t.task ? getTask(t.task) : undefined;
   if (!task || task.status === 'archived') return false;
+  if (!stopWorking && (task.busy || task.status === 'working' || task.asking)) return false;
+  const stopped = wasAtWork(task);
   if (stopWorking) stop(task.id);
-  else if (task.busy || task.status === 'working' || task.asking) return false;
-  updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+  updateTask(task.id, { status: 'archived', pending: null, remindAt: null, undo: undoWith(task, { stopped }) });
   return true;
 }
 
@@ -42,7 +43,7 @@ export function archiveSession(t: Pick<InboxThread, 'task'>, stopWorking = false
 export function unarchiveSession(t: Pick<InboxThread, 'task'>): boolean {
   const task = t.task ? getTask(t.task) : undefined;
   if (!task || task.status !== 'archived') return false;
-  updateTask(task.id, { status: 'input', pending: null });
+  updateTask(task.id, comeBack(task));
   return true;
 }
 

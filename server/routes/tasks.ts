@@ -36,7 +36,7 @@ import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
 import { SKIP, waiting } from '../stack.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, wasAtWork, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { phonePanel } from '../phonepanel.ts';
@@ -195,14 +195,15 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
   void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
-/** Archive and Merge put a task's open side chats away with it. Bringing them back is `updateTask`'s: it does it
- *  whenever the main task leaves Archive. */
+/** Archive and Merge put a task's open side chats away with it; one at work comes back Stopped. Bringing them back is
+ *  `updateTask`'s: it does it whenever the main task leaves Archive. */
 export function archiveSideChats(main: Task) {
   for (const s of listTasks()) {
     if (s.sideOf !== main.id || s.status === 'archived') continue;
     const sideReminder = s.remindAt ? { at: s.remindAt, then: s.remindThen } : undefined;
+    const stopped = wasAtWork(s);
     stop(s.id);
-    updateTask(s.id, { status: 'archived', pending: null, remindAt: null, undo: undoWith(s, { sideReminder }) });
+    updateTask(s.id, { status: 'archived', pending: null, remindAt: null, undo: undoWith(s, { sideReminder, stopped }) });
   }
 }
 
@@ -211,6 +212,19 @@ export function archiveSideChats(main: Task) {
 function undoBackToBots(id: string) {
   const last = getEvents(id).findLast((e) => e.kind === 'activity' && !e.hidden);
   if (last?.kind === 'activity' && last.act === 'archive' && last.text.startsWith('Back to Bots')) bringBackSideChats(id, last.at, true);
+}
+
+/** Undo of a reminder with follow-up work on a scheduled chat (`undo.split`): the chat splitReminder made for it goes
+ *  while it still waits, only when its split row is this chat's last activity row (an Undo of something later leaves it
+ *  alone) and only for whoever may delete it. */
+function undoSplitReminder(ctx: Ctx, task: Task) {
+  const split = task.undo?.split;
+  if (!split || getEvents(task.id).findLast((e) => e.kind === 'activity' && !e.hidden)?.id !== split.row) return;
+  updateTask(task.id, { undo: undoWith(task, { split: undefined }) });
+  const t = getTask(split.task);
+  if (!t || t.status !== 'input' || !t.remindAt || t.sessionId || !can(ctx, t, 'delete')) return;
+  deleteTask(t.id);
+  activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
 }
 
 /** The first message of a task split off for a reminder: the follow-up, where it comes from, and its due time. */
@@ -242,7 +256,8 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt, ...(ctx.person ? { by: ctx.person } : {}) } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
   activity(next.id, 'remind', `Reminder set for ${remindLabel(until, tz)}, then the agent starts`, { by: byOf(ctx, task.id) });
-  activity(task.id, 'split', `Reminder for ${remindLabel(until, tz)} split off`, { ref: refOf(next.id) });
+  const row = activity(task.id, 'split', `Reminder for ${remindLabel(until, tz)} split off`, { ref: refOf(next.id) });
+  updateTask(task.id, { undo: undoWith(task, { split: { task: next.id, row: row.id } }) });
   activity(next.id, 'split', 'Split off from', { ref: refOf(task.id) });
   if (!title) void laterTitle(next.id, then.reply);
   return { newTaskId: next.id };
@@ -1953,7 +1968,8 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'unarchive') {
-          // The phones' Undo of Back to Bots is this call too: its done card opens again.
+          // Phone apps from before their Undo sent `restore` send this for Undo of Back to Bots: its done card opens
+          // again. Remove the Bot part after 2027-06-30, once those apps are gone (test server/botbackarchive.test.ts).
           const card = task.status !== 'archived' && standingBot(task) && reopenDone(task.id);
           // Restore Bot starts the kept routines only for whoever may change the schedule: they run as the owner.
           const maySchedule = standingBot(task) && (can(ctx, task, 'schedule') || isAdmin(ctx));
@@ -1999,6 +2015,7 @@ export function register(router: Router) {
             : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
+          undoSplitReminder(ctx, task);
           // Undo of Restore Bot ends the Bot again, as End Bot does, for whoever may change the schedule.
           const endAgain = standingBot(task) && body.status === 'archived' && was.status !== 'archived' && !!task.workflow?.jobs.length && (can(ctx, task, 'schedule') || isAdmin(ctx));
           if (status !== 'archived') leaveArchiveByUndo(task);
@@ -2015,7 +2032,9 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'unremind') {
+          // The phones' Undo of a reminder is this call too: one split off into a chat of its own goes with it.
           if (task.remindAt) activity(task.id, 'unremind', 'Reminder removed', { by: byOf(ctx, task.id) });
+          else undoSplitReminder(ctx, task);
           updateTask(task.id, { remindAt: null });
           return json(res, 200, { ok: true });
         }

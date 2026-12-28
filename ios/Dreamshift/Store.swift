@@ -1438,6 +1438,22 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Undo of Archive (and of Back to Bots): `t` is the chat from before it. The service's `restore` puts back its
+    /// state, its reminder with the follow-up, and a turn that was running goes on, the same call as the web's Undo.
+    func undoArchive(_ t: TaskItem) async {
+        // Working between turns: the archive's stop ended that, so it comes back Stopped, with Resume, as on the web.
+        let stopped = t.status == "working" && !t.busy
+        var body: [String: Any] = ["status": stopped ? "input" : t.status, "resume": t.busy]
+        if let pending = stopped ? "stopped" : t.pending { body["pending"] = pending }
+        if let at = t.remindAt { body["remindAt"] = at }
+        if let then = t.remindThen {
+            var r: [String: Any] = ["reply": then.reply]
+            if let askId = then.askId { r["askId"] = askId }
+            body["remindThen"] = r
+        }
+        await run(t.id, "restore", body: body)
+    }
+
     /// Runs a task action: the result shows at once, the Mac gets it in the background.
     /// false: the call did not go through (the caller puts back what it took, e.g. the reply box's text).
     @discardableResult

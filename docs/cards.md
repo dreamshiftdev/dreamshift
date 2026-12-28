@@ -398,6 +398,9 @@ Answer cards are gone):
 After a decision in a chat (an option, a next step, a proposal, Archive, a reminder) every client stays in the chat: the toast has a **Next chat** button (web: →) that opens the next chat that needs the person. The iPhone has
 a setting on the device, "Open the next chat after a decision" (off by default), that opens it **at once** instead; the web and the desktop app have the same switch, by the same name, for a chat that is put away (off by default, per device: Archive, a merge or a reminder opens it at once, a chat that goes on stays open). Off is the default on every device, so the person sees what they just decided and can press Undo. The chat's row leaves Needs you at once (only the chat stays open). The call never waits (no waiting bar, no waiting for the network: the call runs behind the screen). A toast
 says what happened ("Sent", "Archived", "Back Fri 9:35"), with **Undo** when the action has one (Archive, reminder).
+Undo of Archive is the same call on every app (`restore` with the state from before): a chat from Later is back in Later
+with its reminder and what the agent was to do then, a chat whose turn was running goes on, one between turns is back
+as Stopped with Resume.
 Next = the chat in Needs you that waits longest (oldest `updatedAt`), not the current one. Nothing left: back to the
 list (iPhone) or stay (web), with "Nothing else needs you". A call that fails after the screen moved on shows as an
 alert (iPhone) or a toast (web).

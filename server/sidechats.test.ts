@@ -100,6 +100,15 @@ test('undo of an archive (restore) brings the side chats back too', async () => 
   assert.equal(sides(main.id)[0].status, 'input');
 });
 
+test('a side chat at work when its main chat was archived comes back Stopped, with Resume', async () => {
+  const main = newTask();
+  const side = store.createTask({ prompt: 's', cwd: dir, model: 'opus', sideOf: main.id });
+  assert.equal(side.status, 'working');
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
+  assert.deepEqual([store.getTask(side.id)!.status, store.getTask(side.id)!.pending], ['input', 'stopped']);
+});
+
 test('undo restores a side chat reminder and delivers its follow-up once', async (t) => {
   const main = newTask();
   const opened = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {});

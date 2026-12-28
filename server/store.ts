@@ -796,6 +796,13 @@ export type Undo = {
   remind?: NonNullable<Task['remindThen']> & { at: number };
   /** The reminder put away with this side chat when its main chat was archived. Gone once it leaves Archive. */
   sideReminder?: { at: number; then?: Task['remindThen'] };
+  /** Put away with another chat while at work or Stopped (`wasAtWork`): it comes back Stopped, with Resume, by whatever
+   *  way it leaves Archive (`comeBack`). Gone once it leaves Archive. */
+  stopped?: true;
+  /** The chat a reminder with follow-up work was split off into (`splitReminder`) and this chat's activity row that
+   *  says so: Undo (`restore`, the phones' `unremind`) deletes that chat while the row is still the last one here and
+   *  the chat still waits. Gone once used or with the next split. */
+  split?: { task: string; row: string };
 };
 
 /** The task's Undo record with `part` changed (an undefined key removes that part); undefined once nothing is left. */
@@ -865,7 +872,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (task.status === 'archived') {
     if (!wasArchived) task.archivedAt = now;
   } else delete task.archivedAt;
-  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) task.undo = undoWith(task, { sideReminder: undefined });
+  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) task.undo = undoWith(task, { sideReminder: undefined, stopped: undefined });
   if (!task.undo) delete task.undo;
   // Archiving a task with a schedule (or sending a standing Bot Back to Bots) puts its open cards away: the person
   // decided, and an archived workflow or idle Bot with an open card would stay under Needs input (viewOf in push.ts,
@@ -902,9 +909,16 @@ export function bringBackSideChats(mainId: string, since: number, restoreReminde
     const reminder = restoreReminders && s.undo?.sideReminder;
     // Match Undo on the main chat: once the scheduled time has passed, the follow-up stays canceled.
     const restored = reminder && reminder.at > Date.now() ? { remindAt: reminder.at, remindThen: reminder.then ?? null } : {};
-    updateTask(s.id, { status: 'input', pending: null, ...restored });
+    updateTask(s.id, { ...comeBack(s), ...restored });
   }
 }
+
+/** A chat put away together with another (a side chat with its main chat, an Inbox session with its conversation),
+ *  read before its `stop`: one at work, or already Stopped, keeps that in `undo.stopped`. */
+export const wasAtWork = (t: Pick<Task, 'busy' | 'status' | 'pending'>): true | undefined => (t.busy || t.status === 'working' || t.pending === 'stopped') || undefined;
+
+/** Such a chat out of Archive again: Stopped, with Resume, when its work was cut off, else idle. */
+export const comeBack = (t: Pick<Task, 'undo'>) => ({ status: 'input' as const, pending: t.undo?.stopped ? ('stopped' as const) : null });
 
 /** Undo or Restore that takes an archived main chat out of Archive: its side chats come back with the reminders they
  *  had (updateTask alone brings them back without). Call before the updateTask that leaves Archive. */
