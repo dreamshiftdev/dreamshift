@@ -19,7 +19,7 @@ import type { ChildProcess } from 'node:child_process';
 import readline from 'node:readline';
 import type { ThreadErrorEvent, ThreadEvent, ThreadItem, TurnFailedEvent } from '@openai/codex-sdk';
 import { sessionHookTrust } from './codexhooks.ts';
-import { type CodexAuth, isTokenRefresh, loginParams, tokenRefreshAnswer } from './codexauth.ts';
+import { type CodexAuth, isTokenRefresh, loginStart, tokenRefreshAnswer } from './codexauth.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { type SessionState, codexSessionEvents } from './sessionstate.ts';
 import { codexFailure } from './turnfailure.ts';
@@ -532,8 +532,8 @@ async function* run(spawnChild: AppServerSpawn, opts: AppServerTurnOptions, inpu
     write({ method: 'initialized' });
     if (opts.auth) {
       // The owner's current token (renewed first when it is about to expire); a failure is the turn's: the sign-in is gone.
-      const tokens = await opts.auth.tokens(signal);
-      const login = yield* answer(request('account/login/start', loginParams(tokens)), 60_000, 'account/login/start');
+      const params = await loginStart(opts.auth, signal);
+      const login = yield* answer(request('account/login/start', params), 60_000, 'account/login/start');
       if (login.error?.code === -32601) throw new AppServerUnavailable('Codex app-server has no external sign-in');
       if (login.error) throw new Error(`Codex did not take the shared sign-in: ${login.error.message ?? ''}`);
     }
