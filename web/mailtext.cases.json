@@ -1,5 +1,5 @@
 {
-  "about": "Mail text as a person reads it: readable (web/inbox-rules.ts, kit/lib/mailtext.mjs decodeEntities + tidyText) and a list row's one line (previewText without Slack emoji). The same cases run in web/inbox-rules.test.ts, the iPhone's MailTextTests and Android's MailTextTest.",
+  "about": "Mail text as a person reads it: readable (web/inbox-rules.ts, kit/lib/mailtext.mjs decodeEntities + tidyText) and a list row's one line (previewText without Slack emoji, cut at 200 UTF-16 units, never through an emoji). The same cases run in web/inbox-rules.test.ts, the iPhone's MailTextTests and Android's MailTextTest.",
   "cases": [
     { "name": "arrows and Greek letters", "text": "View your order &rarr; &Delta;&delta; &alpha;&beta; &rArr; &there4;", "readable": "View your order → Δδ αβ ⇒ ∴" },
     { "name": "the basic five", "text": "a &amp; b &lt;c&gt; &quot;d&quot; &apos;e&apos;", "readable": "a & b <c> \"d\" 'e'" },
@@ -23,6 +23,13 @@
     { "name": "other Unicode spaces trim at a line's ends", "text": "\u3000\u2003x\u00a0\u202f\n\u2028y\u205f", "readable": "x\ny" },
     { "name": "a list row: one line", "text": "Shipped\n thanks &amp; bye", "readable": "Shipped\nthanks & bye", "preview": "Shipped thanks & bye" },
     { "name": "a list row: entities and filler", "text": "\u200c\u200c Your order &rarr; shipped\n\n\nTrack it&nbsp;here", "readable": "Your order → shipped\n\nTrack it here", "preview": "Your order → shipped Track it here" },
-    { "name": "a list row: Slack names stay without emoji", "text": "Mail with :tada:", "readable": "Mail with :tada:", "preview": "Mail with :tada:" }
+    { "name": "a list row: Slack names stay without emoji", "text": "Mail with :tada:", "readable": "Mail with :tada:", "preview": "Mail with :tada:" },
+    { "name": "one pass: a decoded ampersand starts no new reference", "text": "&amp;rarr; &amp;amp; &amp;#65;", "readable": "&rarr; &amp; &#65;" },
+    { "name": "a name without its semicolon stays", "text": "&amp &lt x &rarr x&", "readable": "&amp &lt x &rarr x&" },
+    { "name": "the last code point decodes", "text": "&#x10FFFF; &#1114111;", "readable": "\udbff\udfff \udbff\udfff" },
+    { "name": "a lone carriage return is no line end", "text": "a\rb", "readable": "a\rb" },
+    { "name": "NEL, vertical tab and form feed in a line stay, the row line makes them spaces", "text": "a\u0085b c\u000bd e\ff", "readable": "a\u0085b c\u000bd e\ff", "preview": "a\u0085b c d e f" },
+    { "name": "a list row: cut at 200", "text": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "readable": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "preview": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+    { "name": "a list row: never cut through an emoji", "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀 tail", "readable": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀 tail", "preview": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
   ]
 }

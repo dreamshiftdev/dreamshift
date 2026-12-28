@@ -8,14 +8,19 @@ import Foundation
 enum MailText {
     static func readable(_ t: String) -> String { tidyText(decodeEntities(t)) }
 
-    /// One line of a message for a list row: the web's `previewText` without Slack's emoji names (the row's line limit cuts it).
-    static func preview(_ t: String) -> String {
+    /// One line of a message for a list row: the web's `previewText` without Slack's emoji names, cut to `max` UTF-16
+    /// units as the web cuts it, never through an emoji (a high surrogate left at the end goes).
+    static func preview(_ t: String, max: Int = 200) -> String {
         var out: [UInt16] = []
         var gap = false
         for c in readable(t).utf16 {
             if isSpace(c) { gap = true; continue }
             if gap { out.append(space); gap = false }
             out.append(c)
+        }
+        if out.count > max {
+            out.removeLast(out.count - max)
+            if let c = out.last, c >= 0xD800, c <= 0xDBFF { out.removeLast() }
         }
         return String(decoding: out, as: UTF16.self)
     }

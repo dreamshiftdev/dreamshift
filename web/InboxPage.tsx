@@ -206,7 +206,7 @@ function rowTag(t: InboxThread, view: string, tr: (k: string) => string) {
 
 /** The row's gray text: what the agent is doing or needs, else its summary, else the newest message. */
 const rowLine = (t: InboxThread, last: InboxMessage | undefined, emoji: Record<string, string> | null) =>
-  t.researching && !t.draft ? t.summary || tMod("Its agent reads the conversation…") : t.waits && !t.draft ? t.waits : previewText(t.summary || last?.text || "", emoji);
+  t.researching && !t.draft ? previewText(t.summary || "", emoji) || tMod("Its agent reads the conversation…") : t.waits && !t.draft ? t.waits : previewText(t.summary || last?.text || "", emoji);
 
 const typing = () => isTyping();
 

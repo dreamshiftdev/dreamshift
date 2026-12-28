@@ -12,8 +12,11 @@ import dev.taskdesk.mobile.gen.MailEntities
 object MailText {
     fun readable(t: String): String = tidyText(decodeEntities(t))
 
-    /** One line of a message for a list row: the web's `previewText` without Slack's emoji names (the row's line limit cuts it). */
-    fun preview(t: String): String {
+    /**
+     * One line of a message for a list row: the web's `previewText` without Slack's emoji names, cut to `max` UTF-16 units
+     * as the web cuts it, never through an emoji (a high surrogate left at the end goes).
+     */
+    fun preview(t: String, max: Int = 200): String {
         val out = StringBuilder()
         var gap = false
         for (c in readable(t)) {
@@ -21,6 +24,7 @@ object MailText {
             if (gap) { out.append(' '); gap = false }
             out.append(c)
         }
+        if (out.length > max) out.setLength(if (max > 0 && Character.isHighSurrogate(out[max - 1])) max - 1 else max)
         return out.toString()
     }
 
