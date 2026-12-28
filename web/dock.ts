@@ -8,6 +8,7 @@ import { plainLines } from './headline.ts';
 import { isPagedAnswer } from './multiask.ts';
 import { monitorStackOf, openStackOf, type StackEv } from './stack.ts';
 import { proposalShown } from './takeover.ts';
+import { plainInput } from './textin.ts';
 
 type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
 export type AskEv = Ev<'ask'>;
@@ -238,10 +239,10 @@ type CardShape = Pick<AskEv, 'options' | 'input' | 'commands' | 'browser'> & { p
 export const wantsText = (a: CardShape): boolean =>
   !a.proposal && (!!a.input || (a.options.every((o) => o.kind === 'remind') && a.commands.length === 0 && !a.browser));
 
-/** A question mark outside code and links, also the Persian and Arabic "؟" and the Chinese and Japanese "？": the
- *  message asks something (server asks.ts uses the same rule). */
+/** A question mark outside code and links, also the Persian and Arabic "؟" and the full-width one of a Chinese or
+ *  Japanese keyboard (plainInput): the message asks something (server asks.ts uses the same rule). */
 export function asksSomething(text: string): boolean {
-  return /[?؟？]/.test(text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, ''));
+  return /[?؟]/.test(plainInput(text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, '')));
 }
 
 /**
