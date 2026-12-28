@@ -12,6 +12,7 @@ import { useCodexSignIn } from './CodexSignIn.tsx';
 import { I } from './icons.tsx';
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { record, samePick, undoable } from './undo.ts';
+import { useAfterUndo } from './useAfterUndo.ts';
 import { ROUTE_MODE_INFO } from './modelpicker.ts';
 import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type SessionSource, type SwitchMode, type TeamAccount, type Use } from './api.ts';
 import { Skeleton } from './components/ui/skeleton.tsx';
@@ -515,6 +516,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const showOrderSkeleton = subsPending && ((fastSubs ?? []).length > 1 || otherStubs.length > 0);
   const current = use ?? cached.use;
   const providersChanged = () => (loadProviders(), void refreshModels());
+  // Z of a provider added here (the wizard) or elsewhere: its own list reloads (Models.tsx refreshes the pickers' cache).
+  useAfterUndo('providers', loadProviders);
   // Save the flat global order and keep Claude's accountOrder + each multi-account provider's accountOrder in sync.
   const saveFlatOrder = (nextIds: string[]) => {
     if (nextIds.join() === flatIds.join()) return;

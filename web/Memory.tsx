@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping, escUsed } from "./typing.ts";
-import { undoTopic, UNDONE_EVENT, type Undone } from "./undo.ts";
+import { undoTopic } from "./undo.ts";
+import { useAfterUndo } from "./useAfterUndo.ts";
 import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
 import { plural, useT } from "./i18n.ts";
@@ -61,17 +62,12 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         setError(null);
       })
       .catch((e) => setError((e as Error).message));
-  useEffect(() => {
+  useEffect(() => void load(), []);
+  // Z on a note (forget, restore, save; undoapi.ts area "memory") changes the list: read it again.
+  useAfterUndo("memory", () => {
+    setGone(null);
     void load();
-    // Z on a note (forget, restore, save; undoapi.ts topics `memory:…`) changes the list: read it again.
-    const undone = (e: Event) => {
-      if (!(e as CustomEvent<Undone>).detail?.topic?.startsWith("memory:")) return;
-      setGone(null);
-      void load();
-    };
-    window.addEventListener(UNDONE_EVENT, undone);
-    return () => window.removeEventListener(UNDONE_EVENT, undone);
-  }, []);
+  });
   // "/" searches the notes while this page is open (the app's own "/" is the task search).
   useEffect(() => {
     const on = (e: KeyboardEvent) => {

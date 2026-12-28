@@ -10,7 +10,7 @@ import { escUsed, isTyping } from "./typing.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api.ts";
-import { SNIPPETS_CHANGED } from "./undoapi.ts";
+import { onUndone } from "./undo.ts";
 import { Button, Dialog, Empty, Highlight, IconButton, SearchEmpty, SearchField, Switch } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
@@ -36,12 +36,11 @@ export function reloadSnippets(): Promise<void> {
   ));
 }
 let readAt = 0;
-if (typeof window !== "undefined") {
-  window.addEventListener(SNIPPETS_CHANGED, () => {
-    readAt = 0;
-    if (subs.size) void reloadSnippets();
-  });
-}
+// Z of a snippet change (from anywhere): the shared copy reads the list again.
+onUndone("snippets", () => {
+  readAt = 0;
+  if (subs.size) void reloadSnippets();
+});
 function useSnippets(): State {
   const [s, setS] = useState(state);
   useEffect(() => {

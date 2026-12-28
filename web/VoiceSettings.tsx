@@ -18,6 +18,7 @@ import { Embedded } from "./surface.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
+import { useAfterUndo } from "./useAfterUndo.ts";
 import { Bars, VOICE_SETTING } from "./Voice.tsx";
 import { downloadPercent, formatSize, shownRole, speechLanguageChoices } from "./speech.ts";
 import { langCursor, langList, suggestLangs, type LangRow } from "./langsearch.ts";
@@ -84,6 +85,8 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
   useEffect(() => {
     void load();
   }, [load]);
+  // Z of a stopped download starts it again: read the models, so the progress (and its polling) shows.
+  useAfterUndo("voice", load);
   // While a model downloads, look every second.
   const busy = !!s?.models.some((m) => m.state === "downloading" || m.state === "verifying");
   useEffect(() => {

@@ -12,6 +12,7 @@ import { api, type MeshDevice, type PairedMacRow, type Place } from "./api.ts";
 import { computerLabel } from "./device.ts";
 import { ENV_EVENT, takeEnvironmentsAction } from "./envaction.ts";
 import { usePlaces } from "./Places.tsx";
+import { useAfterUndo } from "./useAfterUndo.ts";
 import { actionsFor, envDevices, fitView, GROUPS, layoutMap, placeSaveBody, removeTarget, zoomAt, type EnvAction, type EnvDevice, type EnvKind, type MapLayout, type View } from "./envmap.ts";
 import { JoinBox, useMeshJoin, useMeshShares, useMeshSsh } from "./Network.tsx";
 import { SetAdvanced } from "./Settings.tsx";
@@ -61,6 +62,8 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
   const tn = useTN();
   const admin = amAdmin();
   const { places, reload, setPlaces } = usePlaces();
+  // Z of a place added (the undo table's step): the list reads again.
+  useAfterUndo("places", () => reload(true));
   const [meshDevices, setMeshDevices] = useState<MeshDevice[]>([]);
   const [macs, setMacs] = useState<PairedMacRow[]>([]);
   // The map and the list wait for all three reads (places, network devices, paired computers), so phones and
