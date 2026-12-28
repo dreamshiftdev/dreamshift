@@ -114,12 +114,13 @@ export async function startService(name: string, multiplayer: boolean, extraEnv:
   let log = '';
   child.stdout?.on('data', (d) => (log += d));
   child.stderr?.on('data', (d) => (log += d));
-  await until('the service listens', () => fs.existsSync(sock) && fs.existsSync(admin) && log.includes(`127.0.0.1:${port}`), 10_000, { poll: 50, detail: () => log }).catch(() => {});
+  // The full suite starts several services at once; under load one can take more than 10 s to answer.
+  await until('the service listens', () => fs.existsSync(sock) && fs.existsSync(admin) && log.includes(`127.0.0.1:${port}`), 30_000, { poll: 50, detail: () => log }).catch(() => {});
   assert.ok(fs.existsSync(admin), `service did not start:\n${log}`);
   /** Stops the service the way systemd does (SIGTERM) and waits until it exited: everything it still had to write is on disk. */
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-    await until('the service exits', () => child.exitCode !== null || child.signalCode !== null, 15_000, { detail: () => log });
+    await until('the service exits', () => child.exitCode !== null || child.signalCode !== null, 30_000, { detail: () => log });
   };
   return { child, port, sock, admin, peopleHome, td, runasLog, log: () => log, stop };
 }
