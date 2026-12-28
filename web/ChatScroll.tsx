@@ -3,7 +3,7 @@
 // first view. Chat.tsx calls `follow()` where the person sends or picks something, so their own action brings them down.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { atBottom, cardTop, firstBelow, leavesBottom, lastSeen, newSince, seenUpTo, showsJumpDown, followsAgainAfterResize, pillCount } from "./chatscroll.ts";
+import { atBottom, cardTop, firstBelow, leavesBottom, lastSeen, newSince, seenUpTo, showsJumpDown, followsAgainAfterResize, pillCount, pillText } from "./chatscroll.ts";
 import { isTyping } from "./typing.ts";
 import { isMacLike } from "./keys.ts";
 import { useOwns } from "./chatowner.ts";
@@ -12,7 +12,7 @@ import { reportError } from "./errors.ts";
 
 /** ⌘K "Go to the newest message" sends this; the open chat goes to its bottom. */
 export const TO_NEWEST = "taskdesk:to-newest";
-import { useT, plural } from "./i18n.ts";
+import { useT } from "./i18n.ts";
 import { Button, IconButton } from "./ui.tsx";
 import { I } from "./icons.tsx";
 
@@ -275,7 +275,7 @@ export function NewMessagesPill({ count, onClick }: { count: number; onClick: ()
   return (
     <div className="chat-new-pill-wrap">
       <Button variant="primary" size="sm" className="chat-new-pill" icon={<I.chevronDown />} tip={tr("Go to the newest message · ⌘↓")} aria-keyshortcuts={isMacLike() ? "Meta+ArrowDown" : "Control+ArrowDown"} onClick={onClick}>
-        {plural("1 new message", "{n} new messages", count)}
+        {pillText(count)}
       </Button>
     </div>
   );
