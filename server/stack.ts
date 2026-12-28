@@ -4,7 +4,7 @@
 import type { Link, Option } from './store.ts';
 import type { CardQuestion } from './cardqa.ts';
 import { clip } from '../shared/text/clip.ts';
-import { unfinishedCard } from '../web/stack.ts';
+import { unfinishedCard, unsentPick } from '../web/stack.ts';
 
 /** open: waits for the person. back: the agent brought it back (it needs the person again, `note` says why).
  *  decided: the person picked (sent to the agent once `decision.sent`). running / done / failed: what the agent did with
@@ -264,7 +264,8 @@ export function undo(stack: Stack, cardId: string): UndoResult {
   if (c.state === 'withdrawn') return { error: 'This card was withdrawn.', status: 409 };
   if (!c.decision) return { error: 'This card is not decided.', status: 409 };
   const was = c.decision;
-  if (c.state !== 'decided') return { stack, kind: 'ask', was };
+  // The question names the pick, so a pick not sent yet does not follow it.
+  if (c.state !== 'decided') return { stack: { ...stack, cards: stack.cards.map((x) => (x.id === c.id ? { ...c, decision: { ...was, sent: true } } : x)) }, kind: 'ask', was };
   const { decision: _d, ...rest } = c;
   const card: StackCard = { ...rest, state: 'open', rev: c.rev + 1 };
   const next = { ...stack, cards: stack.cards.map((x) => (x.id === c.id ? card : x)) };
@@ -272,7 +273,7 @@ export function undo(stack: Stack, cardId: string): UndoResult {
 }
 
 /** Picks not handed to the agent yet (a closed stack never flushes picks). */
-export const unsent = (s: Stack) => (s.closed ? [] : s.cards.filter((c) => c.state === 'decided' && c.decision && !c.decision.sent));
+export const unsent = (s: Stack) => (s.closed ? [] : s.cards.filter(unsentPick));
 
 /** When the picks waiting now go to the agent: GRACE_MS after the newest, but no later than BUNDLE_MAX_MS after the
  *  oldest (a person who clicks on and on still gets the work started). null: nothing waits. */

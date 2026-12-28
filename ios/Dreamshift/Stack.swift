@@ -91,10 +91,10 @@ enum Stacks {
         return nil
     }
 
-    /// Decided cards still inside the 5 s grace window (not yet handed to the agent).
-    static func unsent(_ cards: [StackCard]) -> [StackCard] {
-        cards.filter { $0.state == "decided" && $0.decision != nil && $0.decision?.sent != true }
-    }
+    /// A pick the agent did not get yet, whatever status the card has (web/stack.ts `unsentPick`).
+    static func unsentPick(_ c: StackCard) -> Bool { c.decision != nil && c.decision?.sent != true && c.state != "withdrawn" }
+    /// Picks still inside the 5 s grace window (not yet handed to the agent).
+    static func unsent(_ cards: [StackCard]) -> [StackCard] { cards.filter(unsentPick) }
 
     /// When queued picks flush to the agent (matches server/stack.ts `flushAt`), or nil when none wait in grace.
     static func graceDueAt(_ cards: [StackCard]) -> Double? {

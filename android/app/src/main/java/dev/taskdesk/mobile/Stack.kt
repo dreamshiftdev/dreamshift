@@ -80,13 +80,15 @@ object Stacks {
         return null
     }
 
+    /** A pick the agent did not get yet, whatever status the card has (web/stack.ts `unsentPick`). */
+    fun unsentPick(c: StackCard): Boolean = c.decision != null && c.decision.sent != true && c.state != "withdrawn"
+
     /** A card that keeps its stack from being finished: still waiting, running, or picked and not sent to the agent yet
      *  (web/stack.ts unfinishedCard). */
-    fun unfinished(c: StackCard): Boolean = waiting(c) || c.state == "running" || (c.state == "decided" && c.decision?.sent != true)
+    fun unfinished(c: StackCard): Boolean = waiting(c) || c.state == "running" || unsentPick(c)
 
-    /** Decided cards still inside the 5 s grace window (not yet handed to the agent). */
-    fun unsent(cards: List<StackCard>): List<StackCard> =
-        cards.filter { it.state == "decided" && it.decision != null && it.decision.sent != true }
+    /** Picks still inside the 5 s grace window (not yet handed to the agent). */
+    fun unsent(cards: List<StackCard>): List<StackCard> = cards.filter(::unsentPick)
 
     /** When queued picks flush to the agent (matches server/stack.ts `flushAt`), or null when none wait in grace. */
     fun graceDueAt(cards: List<StackCard>): Double? {

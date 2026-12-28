@@ -23,10 +23,13 @@ export function shownReset(seen: Shown, now: Shown): 'none' | 'items' | 'all' {
 
 /** A card that waits for the person: open, or brought back by the agent. */
 export const waitingCard = (c: Pick<StackCard, 'state'>) => c.state === 'open' || c.state === 'back';
+/** A pick the agent did not get yet. The card's status does not change that: the agent may still act on the answer
+ *  before this one. */
+export const unsentPick = (c: { state: string; decision?: { sent?: boolean } | null }) => !!c.decision && !c.decision.sent && c.state !== 'withdrawn';
 /** A card that keeps its stack from being finished: still waiting, running, or picked and not sent to the agent yet
  *  (server/stack.ts unfinished, chattail.ts chatEnd). */
 export const unfinishedCard = (c: { state: string; decision?: { sent?: boolean } | null }) =>
-  c.state === 'open' || c.state === 'back' || c.state === 'running' || (c.state === 'decided' && !c.decision?.sent);
+  c.state === 'open' || c.state === 'back' || c.state === 'running' || unsentPick(c);
 /** Every card the person sees in the order (not the withdrawn ones). */
 export const shownCards = (s: StackData) => s.cards.filter((c) => c.state !== 'withdrawn');
 
@@ -55,9 +58,8 @@ export function monitorStackOf(events: ChatEvent[]): StackEv | null {
   return null;
 }
 
-/** Decided cards still inside the 5 s grace window (not yet handed to the agent). */
-export const unsentCards = (cards: StackCard[]): StackCard[] =>
-  cards.filter((c) => c.state === 'decided' && !!c.decision && !c.decision.sent);
+/** Picks still inside the 5 s grace window (not yet handed to the agent). */
+export const unsentCards = (cards: StackCard[]): StackCard[] => cards.filter(unsentPick);
 
 /** When queued picks flush to the agent (matches server/stack.ts `flushAt`), or null when none wait in grace. */
 export function graceDueAt(cards: StackCard[]): number | null {

@@ -125,7 +125,8 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
   under the context.
 - **To the agent:** picks go out 5 s after the newest one (`GRACE_MS`), at most 15 s after the oldest waiting one
   (`BUNDLE_MAX_MS`), several in one message (`decisionsText`), as Dreamshift's own message: live into a running turn
-  (Claude Code), else it starts the next turn (Codex and Antigravity get it at the turn's end). The chat shows its first
+  (Claude Code), else it starts the next turn (Codex and Antigravity get it at the turn's end). A pick goes out even when
+  the agent set the card's status in that time: it may still act on the answer before it. The chat shows its first
   line, "Decisions: pr-2059 Merge · …". Each card's block names the picked option and, word for word, its description
   and reply when they say more than the label (bots put the approved text there, e.g. a Slack draft; the pick keeps
   the description, `StackDecision.description`). `Task.stackDue` keeps the time across a restart (`resumeStackFlushes`).
