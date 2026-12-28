@@ -38,6 +38,15 @@ enum NewChatUndo {
     static func quote(_ s: String?, max: Int = 40) -> String {
         let t = (s ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if t.isEmpty { return "it" } // i18n-ignore: as the web's quote
-        return t.count > max ? "“\(t.prefix(max - 1))…”" : "“\(t)”"
+        return t.utf16.count > max ? "“\(clip(t, max - 1))…”" : "“\(t)”"
+    }
+
+    /// The first `max` UTF-16 units, never half an emoji: the web's clip (web/imagerefs.ts) and Android's
+    /// NewChatUndo.clip, the `clip` cases of web/undo.cases.json.
+    static func clip(_ s: String, _ max: Int) -> String {
+        let u = Array(s.utf16)
+        guard u.count > max else { return s }
+        let n = max > 0 && UTF16.isLeadSurrogate(u[max - 1]) ? max - 1 : max
+        return String(decoding: u[..<n], as: UTF16.self)
     }
 }

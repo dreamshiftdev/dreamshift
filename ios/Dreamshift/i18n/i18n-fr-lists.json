@@ -843,10 +843,11 @@
   "Started the new chat {title}": "Nouvelle discussion {title} démarrée",
   "Forked {title}": "Dérivé de {title}",
   "Hired a Bot": "Bot recruté",
-  "Handed “{text}” to an agent": "« {text} » confiée à un agent",
+  "Handed “{text}” to an agent": "« {text} » confiée à un agent",
   "Started an agent to free up this computer": "Agent démarré pour libérer cet ordinateur",
   "Started a chat to connect {name}": "Discussion démarrée pour connecter {name}",
-  "Can't undo: {what}. {why}": "Impossible d’annuler : {what}. {why}",
+  "Can't undo: {what}. {why}": "Impossible d’annuler : {what}. {why}",
   "The chat has work in it now. Delete it from its menu.": "Cette discussion contient déjà du travail. Supprimez-la depuis son menu.",
-  "The chat is gone already.": "La discussion n’est déjà plus là."
+  "The chat is gone already.": "La discussion n’est déjà plus là.",
+  "Opened a side chat": "Discussion parallèle ouverte"
 }

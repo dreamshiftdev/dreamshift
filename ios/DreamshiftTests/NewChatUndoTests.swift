@@ -6,7 +6,8 @@ import XCTest
 final class NewChatUndoTests: XCTestCase {
     struct Line: Decodable { var kind: String; var hidden: String?; var labelKey: String? }
     struct Case: Decodable { var name: String; var chat: [Line]; var wentOn: Bool }
-    struct File: Decodable { var forkedFrom: String; var cases: [Case] }
+    struct Clip: Decodable { var name: String; var text: String; var max: Int; var out: String }
+    struct File: Decodable { var forkedFrom: String; var cases: [Case]; var clip: [Clip] }
 
     func testCases() throws {
         let url = try XCTUnwrap(Bundle(for: NewChatUndoTests.self).url(forResource: "undo.cases", withExtension: "json"))
@@ -17,6 +18,7 @@ final class NewChatUndoTests: XCTestCase {
             let chat = c.chat.map { NewChatUndo.Line(kind: $0.kind, hidden: $0.hidden != nil, labelKey: $0.labelKey) }
             XCTAssertEqual(NewChatUndo.wentOn(chat), c.wentOn, c.name)
         }
+        for c in file.clip { XCTAssertEqual(NewChatUndo.clip(c.text, c.max), c.out, c.name) }
     }
 
     func testQuote() {

@@ -2065,8 +2065,9 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** New chat opens again (MainActivity): Undo of a new chat gave its text back (`waitingDrafts`). */
-    val newChatAgain = MutableStateFlow(0)
+    /** New chat opens again (MainActivity): Undo of a new chat gave its text back (`waitingDrafts`). A one-time event,
+     *  taken once: an activity made again (dark mode, another language) does not open New chat a second time. */
+    val newChatAgain = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
     private fun decided(id: String, text: String, undo: (() -> Unit)? = null, leave: Boolean = false) {
         val next = nextNeedsYou(id)
@@ -2527,6 +2528,10 @@ class Store(app: Application) : AndroidViewModel(app) {
             if (eventId != null) {
                 val from = tasks.value.firstOrNull { it.id == id }?.title
                 newChatMade(tr("Forked {title}", "title" to NewChatUndo.quote(from)), chat.newTaskId) { if (openTask.value == null) open(id) }
+            } else {
+                // Undo of a side chat (the web's Z): it is archived and the chat it came from opens again.
+                val side = chat.newTaskId
+                toast.value = Toast(tr("Opened a side chat"), undo = { action(side, "archive") { if (openTask.value == side) open(id) } })
             }
         }
     }
@@ -2810,7 +2815,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 newChatMade(tr("Started the new chat {title}", "title" to NewChatUndo.quote(made.title.ifBlank { text })), id) {
                     if (text.isEmpty() && files.isEmpty()) return@newChatMade
                     waitingDrafts.value = listOf(Shared(prompt, files, null, project)) + waitingDrafts.value
-                    newChatAgain.value++
+                    newChatAgain.trySend(Unit)
                 }
                 refreshNow()
             } catch (e: Exception) {

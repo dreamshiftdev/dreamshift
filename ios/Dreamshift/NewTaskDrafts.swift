@@ -3,6 +3,8 @@ import Foundation
 /// New tasks that did not start, waiting for New task (web/newdraft.ts). A start can fail long after the next New task
 /// opened: the failed text joins this list and never replaces the text being typed. Pure, tested.
 struct WaitingDraft: Equatable {
+    /// The text for the box. After an Undo of a new chat it ends with the chat's files (Attachments' list, the message
+    /// as it was sent): New task puts them back into its files (AttachmentDraft.restore) and keeps only the words.
     var text: String
     /// The id of the task that did not start: the same text sent again keeps it (and so its Idempotency-Key, #984).
     var id: String

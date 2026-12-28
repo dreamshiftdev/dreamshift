@@ -4374,6 +4374,10 @@ private extension TaskChat {
                 if eventId != nil {
                     let from = taskId, open = openTask
                     store.newChatMade(tr("Forked {title}", ["title": NewChatUndo.quote(store.task(from)?.title)]), result.newTaskId) { open(from) }
+                } else {
+                    // Undo of a side chat (the web's Z): it is archived and the chat it came from opens again.
+                    let from = taskId, open = openTask, side = result.newTaskId, st = store
+                    store.show(tr("Opened a side chat"), undo: { Task { if await st.run(side, "archive"), current == st.pairing { open(from) } } }, reopen: nil)
                 }
             } catch { self.error = error.localizedDescription }
         }

@@ -36,6 +36,10 @@ class NewChatUndoTest {
             }
             assertEquals(c["name"]!!.jsonPrimitive.content, c["wentOn"]!!.jsonPrimitive.boolean, NewChatUndo.wentOn(chat))
         }
+        for (c in file["clip"]!!.jsonArray.map { it.jsonObject }) {
+            val max = c["max"]!!.jsonPrimitive.content.toInt()
+            assertEquals(c["name"]!!.jsonPrimitive.content, c["out"]!!.jsonPrimitive.content, NewChatUndo.clip(c["text"]!!.jsonPrimitive.content, max))
+        }
     }
 
     private var server: LocalHttpStub? = null
@@ -85,5 +89,46 @@ class NewChatUndoTest {
         waitFor("the toast says why") { store.toast.value?.text?.startsWith("Can't undo") == true }
         assertEquals("Can't undo: Handed “Water the plants” to an agent. The chat has work in it now. Delete it from its menu.", store.toast.value!!.text)
         assertTrue(asked.none { it.endsWith("/delete") })
+    }
+
+    private fun stub(asked: MutableList<String>, events: String) = LocalHttpStub { req ->
+        val json = mapOf("Content-Type" to "application/json")
+        if (req.method == "POST") asked.add(req.path)
+        when {
+            req.method == "POST" && req.path == "/api/tasks" -> LocalHttpStub.Action.Reply(200, json, """{"id":"n1","title":"Plan the trip","status":"working"}""")
+            req.path == "/api/tasks/a/side" -> LocalHttpStub.Action.Reply(200, json, """{"newTaskId":"s1"}""")
+            Regex("/api/tasks/[^/]+/events.*").matches(req.path) -> LocalHttpStub.Action.Reply(200, json, """{"events":$events}""")
+            Regex("/api/tasks/[^/?]+(/.*)?").matches(req.path) && req.method == "POST" -> LocalHttpStub.Action.Reply(200, json, "{}")
+            req.path.startsWith("/api/tasks/s1") -> LocalHttpStub.Action.Reply(200, json, """{"id":"s1","title":"Side","status":"input","sideOf":"a"}""")
+            req.path.startsWith("/api/tasks") -> LocalHttpStub.Action.Reply(200, json, "[]")
+            else -> LocalHttpStub.Action.Reply(404, json, "{}")
+        }
+    }
+
+    @Test fun undoOfANewChatGivesItsTextBackAndOpensNewChatOnce() {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val s = stub(asked, """[{"id":"u1","kind":"user","text":"Plan the trip"}]""").also { server = it }
+        val store = Store(RuntimeEnvironment.getApplication())
+        store.pairing.value = Pairing("127.0.0.1", s.port, "b".repeat(32))
+        store.newTask("Plan the trip", "~", null) {}
+        waitFor("the toast") { store.toast.value?.undo != null && store.toast.value!!.text.startsWith("Started the new chat") }
+        store.toast.value!!.undo!!()
+        waitFor("the chat is deleted") { asked.any { it.endsWith("/delete") } }
+        waitFor("the text is back") { store.waitingDrafts.value.any { it.text == "Plan the trip" } }
+        // One event, taken once: an activity made again (dark mode) does not open New chat a second time.
+        assertTrue(store.newChatAgain.tryReceive().isSuccess)
+        assertTrue(store.newChatAgain.tryReceive().isFailure)
+    }
+
+    @Test fun undoOfASideChatArchivesIt() {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val s = stub(asked, "[]").also { server = it }
+        val store = Store(RuntimeEnvironment.getApplication())
+        store.pairing.value = Pairing("127.0.0.1", s.port, "b".repeat(32))
+        store.branch("a", null)
+        waitFor("the toast") { store.toast.value?.undo != null }
+        assertEquals("Opened a side chat", store.toast.value!!.text)
+        store.toast.value!!.undo!!()
+        waitFor("the side chat is archived") { "/api/tasks/s1/archive" in asked }
     }
 }

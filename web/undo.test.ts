@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { chatWentOn, makeHistory, quiet, quote, record, recordCant, history, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
 import { FORKED_FROM, forkedFromNote } from "../shared/items/noteitem.ts";
+import { clip } from "./imagerefs.ts";
 
 test("undo: Z takes steps back newest first, many in a row", async () => {
   const h = makeHistory();
@@ -88,6 +89,7 @@ test("chatWentOn: every case of web/undo.cases.json (the phones run the same)", 
   assert.equal(file.forkedFrom, FORKED_FROM);
   assert.ok(file.cases.length > 5);
   for (const c of file.cases) assert.equal(chatWentOn(c.chat), c.wentOn, c.name);
+  for (const c of file.clip) assert.equal(clip(c.text, c.max), c.out, c.name);
   // A fork of a chat with no title, before a message with no text: the server still sets the key (forkedFromNote).
   assert.equal(chatWentOn([{ kind: "user" }, { kind: "assistant" }, forkedFromNote("", "")]), false);
 });

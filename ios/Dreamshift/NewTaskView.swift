@@ -333,7 +333,7 @@ struct NewTaskView: View {
                         prompt = d
                         store.newTaskDraft = nil
                     } else if let w = WaitingDraft.take(&store.waitingDrafts, project: project?.id) {
-                        prompt = w.text
+                        prompt = files.restore(w.text, api: store.api)
                         kept = (w.id, w.text)
                         draftProject = w.projectId
                         if pickedProjectId == nil { pickedProjectId = w.projectId }
@@ -532,11 +532,12 @@ struct NewTaskView: View {
                 let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
                                        provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId, repeatCron: repeatCron, tz: tz)
                 store.finishStarting(id, task: created)
-                // Undo (the web's Z): the chat goes, its text comes back into New chat (a fresh id: this one is deleted).
+                // Undo (the web's Z): the chat goes, its text and files come back into New chat (a fresh id: this one
+                // is deleted). `full` carries the uploaded files; New chat takes them back out (AttachmentDraft.restore).
                 let st = store
                 st.newChatMade(tr("Started the new chat {title}", ["title": NewChatUndo.quote(created.title.isEmpty ? text : created.title)]), id) {
-                    guard !text.isEmpty else { return }
-                    st.waitingDrafts.insert(WaitingDraft(text: text, id: String(format: "%08x", UInt32.random(in: .min ... .max)), projectId: projectId), at: 0)
+                    guard !full.isEmpty else { return }
+                    st.waitingDrafts.insert(WaitingDraft(text: full, id: String(format: "%08x", UInt32.random(in: .min ... .max)), projectId: projectId), at: 0)
                     st.reopenNewChat += 1
                 }
                 if projectId != nil { store.projectsDue() }

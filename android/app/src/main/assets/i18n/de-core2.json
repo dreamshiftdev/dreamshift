@@ -613,5 +613,6 @@
  "Started a chat to connect {name}": "Chat zum Verbinden von {name} gestartet",
  "Can't undo: {what}. {why}": "Nicht rückgängig zu machen: {what}. {why}",
  "The chat has work in it now. Delete it from its menu.": "In diesem Chat steckt schon Arbeit. Lösche ihn über sein Menü.",
- "The chat is gone already.": "Der Chat ist schon weg."
+ "The chat is gone already.": "Der Chat ist schon weg.",
+ "Opened a side chat": "Nebenchat geöffnet"
 }

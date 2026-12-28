@@ -269,8 +269,7 @@ class MainActivity : ComponentActivity() {
                 var newTaskProject by rememberSaveable { mutableStateOf<String?>(null) }
                 LaunchedEffect(newTask) { if (!newTask) newTaskProject = null }
                 // Undo of a new chat (Store.undoNewChat): New chat opens again with its text.
-                val newChatAgain by store.newChatAgain.collectAsStateWithLifecycle()
-                LaunchedEffect(newChatAgain) { if (newChatAgain > 0 && !newTask) { store.loadNewTask(); newTask = true } }
+                LaunchedEffect(Unit) { for (u in store.newChatAgain) if (!newTask) { store.loadNewTask(); newTask = true } }
                 var projectPage by rememberSaveable { mutableStateOf<String?>(null) }
                 val projectsInfo by store.projects.collectAsStateWithLifecycle()
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a

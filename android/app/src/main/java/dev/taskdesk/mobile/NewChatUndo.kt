@@ -36,11 +36,11 @@ object NewChatUndo {
         return if (t.length <= max) "“$t”" else "“${clip(t, max - 1)}…”"
     }
 
-    /** The first `max` chars, never half an emoji (web/imagerefs.ts clip). */
+    /** The first `max` chars, never half an emoji: the web's clip (web/imagerefs.ts), the `clip` cases of
+     *  web/undo.cases.json. */
     fun clip(s: String, max: Int): String {
         if (s.length <= max) return s
-        val cut = s.take(max)
-        return if (cut.last().isHighSurrogate()) cut.dropLast(1) else cut
+        return s.take(if (max > 0 && s[max - 1].isHighSurrogate()) max - 1 else max)
     }
 
     /** MainActivity: Store.newChatMade. */
