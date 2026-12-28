@@ -14,6 +14,7 @@ import { getTask } from './store.ts';
 import type { Task } from './store.ts';
 import { kitText } from './kit.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
+import { askInCall, withNotes } from './callquestion.ts';
 import { checkHelperHeaders } from './mcpproxy.ts';
 import { gatewayOwned } from './gatewayroute.ts';
 // Sealed connectors link their requests to a key request on the person's devices (its hooks register on import).
@@ -160,16 +161,19 @@ export async function primeTools(personId: string, connector: string): Promise<v
   if (tools) toolLists.set(`${personId}/${connector}`, tools);
 }
 
-async function toGateway(personId: string, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string; cred?: Cred }): Promise<Msg & { result?: unknown; error?: unknown }> {
+/** Who answers what the connector asks during a call (callquestion.ts); without it the question gets no answer. */
+type OnQuestion = (params: { message?: string; requestedSchema?: unknown; url?: string }, signal: AbortSignal) => Promise<unknown>;
+
+async function toGateway(personId: string, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string; cred?: Cred }, onQuestion?: OnQuestion): Promise<Msg & { result?: unknown; error?: unknown }> {
   const person = getPerson(personId);
   if (!person) throw new Error('No such person.');
   if (grant?.cred && !handed.has(`${person.gateway.port}/${grant.id}`)) await handCred(personId, person.gateway.port, connector, grant as typeof grant & { cred: Cred });
-  const first = await gatewayCall(personId, person.gateway.port, connector, msg, grant);
+  const first = await gatewayCall(personId, person.gateway.port, connector, msg, grant, onQuestion);
   const code = (first.error as { code?: number } | undefined)?.code;
   // The gateway restarted since the hand-over: once more with the credential.
   if (grant?.cred && code === CRED_MISSING) {
     await handCred(personId, person.gateway.port, connector, grant as typeof grant & { cred: Cred });
-    return gatewayCall(personId, person.gateway.port, connector, msg, grant);
+    return gatewayCall(personId, person.gateway.port, connector, msg, grant, onQuestion);
   }
   // The access token the device minted ends: that device refreshes again (connseal.ts remintFor), then once more.
   if (grant?.cred && code === MINT_NEEDED) {
@@ -180,12 +184,12 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
     if (!now?.cred) return first;
     const next = { ...grant, cred: now.cred };
     await handCred(personId, person.gateway.port, connector, next as typeof next & { cred: Cred });
-    return gatewayCall(personId, person.gateway.port, connector, msg, next);
+    return gatewayCall(personId, person.gateway.port, connector, msg, next, onQuestion);
   }
   return first;
 }
 
-async function gatewayCall(personId: string, port: number, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string }): Promise<Msg & { result?: unknown; error?: unknown }> {
+async function gatewayCall(personId: string, port: number, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string }, onQuestion?: OnQuestion): Promise<Msg & { result?: unknown; error?: unknown }> {
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: await gatewayKey(personId, connector, port) };
   if (grant) {
     headers['x-taskdesk-grant'] = grant.id;
@@ -194,14 +198,59 @@ async function gatewayCall(personId: string, port: number, connector: string, ms
     headers['x-taskdesk-grant-expires'] = String(grant.until);
     if (grant.scope) headers['x-taskdesk-grant-scopes'] = grant.scope;
   }
-  const r = await fetch(`http://127.0.0.1:${port}/u/${encodeURIComponent(personId)}/mcp/${encodeURIComponent(connector)}`, { method: 'POST', headers, body: JSON.stringify(msg), signal: AbortSignal.timeout(15 * 60_000) });
+  const url = `http://127.0.0.1:${port}/u/${encodeURIComponent(personId)}/mcp/${encodeURIComponent(connector)}`;
+  const post = (body: unknown) => fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(15 * 60_000) });
+  const r = await post(msg);
   if (r.status === 403) keys.delete(personId);
-  const text = await r.text();
+  const text = await readAnswer(r, post, onQuestion);
   try {
     return parseAnswer(text, msg.id) as Msg;
   } catch {
     return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: `gateway ${r.status}` } } as Msg;
   }
+}
+
+/** The whole answer, once it ended. In an event stream, what the connector asks the person meanwhile goes to `onQuestion`
+ *  and its answer back in a POST of its own. */
+async function readAnswer(r: Response, post: (body: unknown) => Promise<unknown>, onQuestion?: OnQuestion): Promise<string> {
+  if (!r.body || !/text\/event-stream/.test(r.headers.get('content-type') ?? '')) return r.text();
+  const open = new Map<unknown, AbortController>();
+  const asked: Promise<unknown>[] = [];
+  let text = '';
+  let read = 0;
+  const line = (l: string) => {
+    if (!l.startsWith('data:')) return;
+    let m: Msg & { params?: Record<string, unknown> };
+    try {
+      m = JSON.parse(l.slice(5)) as Msg;
+    } catch {
+      return;
+    }
+    if (m.method === 'notifications/cancelled') return open.get(m.params?.requestId)?.abort();
+    if (m.method !== 'elicitation/create' || m.id === undefined) return;
+    const ac = new AbortController();
+    open.set(m.id, ac);
+    const q = Promise.resolve(onQuestion?.(m.params ?? {}, ac.signal) ?? { action: 'cancel' })
+      .then((result) => (ac.signal.aborted ? null : post({ jsonrpc: '2.0', id: m.id, result })))
+      .catch(() => undefined)
+      .finally(() => open.delete(m.id));
+    asked.push(q);
+  };
+  try {
+    const decoder = new TextDecoder();
+    for await (const chunk of r.body) {
+      text += decoder.decode(chunk, { stream: true });
+      for (let nl = text.indexOf('\n', read); nl >= 0; nl = text.indexOf('\n', read)) {
+        line(text.slice(read, nl).trimEnd());
+        read = nl + 1;
+      }
+    }
+  } finally {
+    for (const ac of open.values()) ac.abort();
+    // Their notes go with the answer.
+    await Promise.all(asked);
+  }
+  return text;
 }
 
 /** The gateway's answer: JSON, or (a remote connector) an event stream whose data line answers this id. */
@@ -545,7 +594,19 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
     }
     const access = accessOf(g.id);
     if (!access) return toolError(msg.id, `The access to ${connector} is over. Call the tool again to ask anew.`);
-    const r = await toGateway(personId, connector, msg, { id: g.id, token: access.token, mode: g.mode, until: access.until, scope: access.scope, cred: access.cred });
+    const notes: string[] = [];
+    // What the connector itself asks during the call: a card for the person whose connector it is.
+    const onQuestion: OnQuestion | undefined =
+      personId !== task.owner
+        ? undefined
+        : async (q, signal) => {
+            const { note, ...answer } = await askInCall(taskId, { from: connector, message: q.message ?? '', schema: q.requestedSchema, url: q.url, call: { tool, input: msg.params?.arguments ?? {} } }, { signal });
+            if (note) notes.push(note);
+            return answer;
+          };
+    const r = await toGateway(personId, connector, msg, { id: g.id, token: access.token, mode: g.mode, until: access.until, scope: access.scope, cred: access.cred }, onQuestion);
+    if (notes.length && r.error) r.error = { ...r.error, message: [(r.error as { message?: string }).message, ...notes].filter(Boolean).join('\n\n') };
+    else if (notes.length) r.result = withNotes(r.result, notes);
     const result = r.result as { isError?: boolean; content?: { text?: string }[] } | undefined;
     const err = r.error as { message?: string } | undefined;
     const text = err?.message ?? (result?.isError ? (result.content?.[0]?.text ?? '') : '');

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { answerText, answered, emptyPage, isPagedAnswer, pageAnswer, pagesOf, pickOn, type PageState } from "./multiask.ts";
+import { answerText, answered, emptyPage, isPagedAnswer, pageAnswer, pagesOf, pickOn, readAnswerText, type PageState } from "./multiask.ts";
 
 // The same cases run in the phone apps: ios/DreamshiftTests/MultiAskTests.swift and Android's MultiAskTest.
 const cases = JSON.parse(fs.readFileSync(new URL("./multiask.cases.json", import.meta.url), "utf8"));
@@ -40,4 +40,8 @@ for (const c of cases.answers)
     const text = answerText(pages, c.states);
     assert.equal(text, c.text);
     assert.equal(isPagedAnswer(cases.ask, text), true);
+    const states: PageState[] = pages.map((_, i) => c.states[i] ?? emptyPage());
+    const read = states.some((s) => !s.skipped && s.other?.trim()) ? null : states.map((s) => (s.skipped ? [] : s.picked));
+    assert.deepEqual(readAnswerText(pages, text), read, "read back; a written Other is no pick");
+    assert.equal(readAnswerText(pages, `${text}\n\nand one more thing`), null);
   });

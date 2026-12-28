@@ -8,6 +8,8 @@
 //   Every client's initialize is answered from the one upstream initialize; request ids are mapped per client.
 //   A GET opens the server's stream (Streamable HTTP, text/event-stream): the process's list_changed notifications
 //   (tools, prompts, resources) go to every open stream of that connector; its other notifications are dropped.
+//   A question it asks the person in the middle of a call (elicitation) goes to the client of that call: its POST answer
+//   becomes an event stream with the question in it, and the client posts the answer (`Questions`).
 // - HTTP connectors with a key (Linear, GitHub) are passed through with their headers filled in here.
 // - HTTP connectors with an OAuth login are passed through with this server's login (gateway-logins.json, 600).
 //   Only the gateway refreshes those tokens, so no other machine ever holds a refresh token that could go stale.
@@ -557,6 +559,11 @@ class Local {
     this.seq = 0
     this.timer = null
     this.busy = 0
+    // The tool calls that run now, each with its way to ask its client.
+    this.calls = new Set()
+    // It asked the person something once: from then on a call that starts next to another one runs in the next process.
+    this.asks = false
+    this.next = null
   }
   start() {
     if (this.ready) return this.ready
@@ -580,7 +587,7 @@ class Local {
     // A server that exits before it reads its input: the next write gets EPIPE. Unhandled, that ends the gateway.
     p.stdin.on('error', () => {})
     this.ready = (async () => {
-      const init = await this.call('initialize', { protocolVersion: PROTOCOL, capabilities: { roots: { listChanged: false } }, clientInfo: { name: 'taskdesk-gateway', version: '1' } }, 120_000)
+      const init = await this.call('initialize', { protocolVersion: PROTOCOL, capabilities: { roots: { listChanged: false }, elicitation: { form: {}, url: {} } }, clientInfo: { name: 'taskdesk-gateway', version: '1' } }, 120_000)
       if (this.proc === p) this.write({ jsonrpc: '2.0', method: 'notifications/initialized' })
       return init
     })()
@@ -598,6 +605,7 @@ class Local {
     // Its exit handler will no longer act, so settle its calls now.
     for (const { reject } of this.pending.values()) reject(new Error(`${this.name} stopped`))
     this.pending.clear()
+    this.next?.stop()
     this.onStop?.()
   }
   touch() {
@@ -632,6 +640,9 @@ class Local {
       this.pending.delete(m.id)
       return m.error ? p.resolve({ error: m.error }) : p.resolve({ result: m.result })
     }
+    if (m.id !== undefined && m.method === 'elicitation/create') return void this.question(m)
+    // It stopped waiting for an answer.
+    if (m.method === 'notifications/cancelled') for (const c of this.calls) c.ask.drop(m.params?.requestId)
     // Requests from the server to its client (roots, ping, sampling): answered here, nobody else is listening.
     if (m.id !== undefined && m.method) {
       const result = m.method === 'roots/list' ? { roots: [] } : m.method === 'ping' ? {} : null
@@ -641,13 +652,36 @@ class Local {
     // Notifications from the server (list_changed, progress, log messages): to whoever listens (serve: noticeOf).
     if (m.id === undefined && typeof m.method === 'string') this.onNotify?.(m)
   }
-  /** One JSON-RPC message from a client; the answer (or null for a notification). */
-  async handle(msg) {
-    if (msg.id === undefined) return null
+  /**
+   * The process asks the person something. It does not say in which call, and it serves every client, so only the client
+   * of the one call that runs is asked: a wrong chat must never confirm.
+   */
+  async question(m) {
+    const [call] = this.calls
+    const proc = this.proc
+    this.asks = true
+    const answer = !call?.ask.can
+      ? rpcError(m.id, 'nobody can answer here', -32601)
+      : this.calls.size > 1
+        ? rpcError(m.id, `${this.name} asked something while several calls ran, so nobody was asked: make this call again on its own`)
+        : { jsonrpc: '2.0', ...(await call.ask.put(m)), id: m.id }
+    if (this.proc === proc) this.write(answer)
+  }
+  /** One JSON-RPC message from a client; the answer (or null for a notification). `ask`: that client's Questions. */
+  async handle(msg, ask) {
+    // No method: an answer to a question that is over (takeAnswers knows the open ones).
+    if (msg.id === undefined || !msg.method) return null
+    const running = msg.method === 'tools/call' && ask ? { ask } : null
+    const elsewhere = running && this.asks && this.calls.size > 0
+    if (running && !elsewhere) this.calls.add(running)
     this.busy++
     clearTimeout(this.timer)
     this.timer = null
     try {
+      if (elsewhere) {
+        this.next ??= Object.assign(new Local(this.name, this.command, this.env, this.idleMs), { asks: true })
+        return await this.next.handle(msg, ask)
+      }
       const init = await this.start()
       if (msg.method === 'initialize') {
         if (init.error) return { jsonrpc: '2.0', id: msg.id, error: init.error }
@@ -661,10 +695,80 @@ class Local {
     } catch (e) {
       return rpcError(msg.id, e.message)
     } finally {
+      this.calls.delete(running)
       this.busy--
       if (this.proc) this.touch()
     }
   }
+}
+
+const SSE = { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }
+const event = m => `event: message\ndata: ${JSON.stringify(m)}\n\n`
+
+/** Questions that wait for a client's answer, by the id they went out with. That id is random: only the client of the
+ *  call has it, so nobody else with this person's key (their agents have it) can answer in its place. */
+const asked = new Map()
+
+/** The answer to one POST: one JSON body, or an event stream once a connector asks something during its call (only for a
+ *  client that reads one: `can`). */
+class Questions {
+  constructor(req, res) {
+    this.res = res
+    this.can = /text\/event-stream/.test(req.headers.accept ?? '')
+    this.open = new Map()
+    this.beat = null
+  }
+  /** Sends the question; the client's result or error for it. */
+  put(m) {
+    if (this.res.destroyed) return { result: { action: 'cancel' } }
+    if (!this.beat) {
+      this.res.writeHead(200, SSE)
+      this.beat = setInterval(() => this.res.write(': ping\n\n'), HEARTBEAT_MS)
+      this.beat.unref?.()
+      // The client is gone: nobody answers any more.
+      this.res.on('close', () => {
+        clearInterval(this.beat)
+        for (const [id, done] of [...this.open.values()]) (asked.delete(id), done({ result: { action: 'cancel' } }))
+      })
+    }
+    const id = `ask-${crypto.randomUUID()}`
+    return new Promise(resolve => {
+      const done = r => (this.open.delete(m.id), resolve(r))
+      this.open.set(m.id, [id, done])
+      asked.set(id, done)
+      this.res.write(event({ ...m, id }))
+    })
+  }
+  /** The connector stopped waiting for this one: so does the client. */
+  drop(requestId) {
+    const [id, done] = this.open.get(requestId) ?? []
+    if (!id) return
+    asked.delete(id)
+    this.res.write(event({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id } }))
+    done({ result: { action: 'cancel' } })
+  }
+  end(answers, many) {
+    if (!this.beat) return answers.length ? send(this.res, 200, many ? answers : answers[0]) : send(this.res, 202, '')
+    for (const a of answers) this.res.write(event(a))
+    this.res.end()
+  }
+}
+
+/** A client's answers to questions of a connector: taken here, whatever connector they came from. */
+function takeAnswers(body) {
+  let j
+  try {
+    j = JSON.parse(body.toString())
+  } catch {
+    return false
+  }
+  const list = (Array.isArray(j) ? j : [j]).filter(m => m && !m.method && asked.has(m.id))
+  for (const m of list) {
+    const done = asked.get(m.id)
+    asked.delete(m.id)
+    done(m.error ? { error: m.error } : { result: m.result })
+  }
+  return list.length > 0
 }
 
 async function local(l, req, res, body, listen) {
@@ -677,9 +781,8 @@ async function local(l, req, res, body, listen) {
     return send(res, 400, rpcError(null, 'Parse error', -32700))
   }
   const list = Array.isArray(j) ? j : [j]
-  const answers = (await Promise.all(list.map(m => l.handle(m)))).filter(Boolean)
-  if (!answers.length) return send(res, 202, '')
-  send(res, 200, Array.isArray(j) ? answers : answers[0])
+  const ask = new Questions(req, res)
+  ask.end((await Promise.all(list.map(m => l.handle(m, ask)))).filter(Boolean), Array.isArray(j))
 }
 
 // ---------- Server notifications: the GET stream (Streamable HTTP) ----------
@@ -696,7 +799,7 @@ const HEARTBEAT_MS = 25_000
 class Streams {
   by = new Map()
   open(key, res) {
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+    res.writeHead(200, SSE)
     // A comment line: the client has the headers at once and knows the stream is open.
     res.write(': open\n\n')
     let set = this.by.get(key)
@@ -712,7 +815,7 @@ class Streams {
     })
   }
   send(key, m) {
-    const line = `event: message\ndata: ${JSON.stringify(m)}\n\n`
+    const line = event(m)
     for (const res of this.by.get(key) ?? []) if (!res.writableEnded && !res.destroyed) res.write(line)
   }
   closeAll() {
@@ -775,8 +878,9 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
   const list = Array.isArray(j) ? j : [j]
   const grant = fromService(req) ? grantOf(req) : null
   const cache = readCache(store, name)
+  const ask = new Questions(req, res)
   const answer = async m => {
-    if (m.id === undefined) return null
+    if (m.id === undefined || !m.method) return null
     if (!grant) {
       if (!FREE.has(m.method)) return rpcError(m.id, `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Dreamshift asks when a chat calls it).`)
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} }
@@ -805,14 +909,12 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
       // The approval's end stops its server, whatever happens in between.
       if (grant?.expiresAt) setTimeout(() => slot.l.stop(), Math.max(1000, grant.expiresAt - Date.now())).unref?.()
     }
-    const r = await slot.l.handle(m)
+    const r = await slot.l.handle(m, ask)
     if (m.method === 'initialize' && r?.result) writeCache(store, name, { ...(readCache(store, name) ?? {}), init: r.result })
     if (m.method === 'tools/list' && wholeTools(r?.result) && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
     return r
   }
-  const answers = (await Promise.all(list.map(answer))).filter(Boolean)
-  if (!answers.length) return send(res, 202, '')
-  send(res, 200, Array.isArray(j) ? answers : answers[0])
+  ask.end((await Promise.all(list.map(answer))).filter(Boolean), Array.isArray(j))
 }
 
 // ---------- Sealed connectors (lib/credseal.mjs) ----------
@@ -1006,6 +1108,7 @@ export function serve({ hosts, port = gatewayPort(), fd = null, single, runComma
     const chunks = []
     for await (const ch of req) chunks.push(ch)
     const body = Buffer.concat(chunks)
+    if (req.method === 'POST' && asked.size && takeAnswers(body)) return send(res, 202, '')
     if (c.protected) return protectedCall(store, name, c, req, res, body, { locals, runCommand, streams })
     // "Asks you" (asksFirst): without an approval's headers (loopback only, from Dreamshift) only initialize, ping and
     // tools/list (the tool names, no data); with them the call runs as usual, with the key or sign-in the kit keeps.

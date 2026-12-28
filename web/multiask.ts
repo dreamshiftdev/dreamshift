@@ -40,6 +40,24 @@ export function answerText(pages: AskPage[], states: PageState[]): string {
   return pages.map((p, i) => `${i + 1}. ${strip(p.question)}\n→ ${pageAnswer(p, states[i] ?? emptyPage())}`).join("\n\n");
 }
 
+/** Reads `answerText` back: the picked option indices per page (none for a skipped one), or null for any other text, also
+ *  with a written "Other". */
+export function readAnswerText(pages: AskPage[], text: string): number[][] | null {
+  let rest = text;
+  const out: number[][] = [];
+  for (const [i, p] of pages.entries()) {
+    const head = `${i ? "\n\n" : ""}${i + 1}. ${strip(p.question)}\n→ `;
+    if (!rest.startsWith(head)) return null;
+    const [answer] = rest.slice(head.length).split("\n", 1);
+    rest = rest.slice(head.length + answer.length);
+    const replies = p.options.map((o) => (o.reply || o.label).trim());
+    const picked = answer === "(skipped)" ? [] : (p.multi ? answer.split("; ") : [answer]).map((a) => replies.indexOf(a));
+    if (picked.includes(-1)) return null;
+    out.push(picked);
+  }
+  return rest ? null : out;
+}
+
 /** The message Submit sends for this card (`answerText`): it repeats the questions, so it holds a "?" but answers the
  *  card; never a side question (dock.ts `sideQuestion`). */
 export function isPagedAnswer(ask: { question: string; options: AskOption[]; more?: AskPage[] }, text: string): boolean {

@@ -62,6 +62,7 @@ import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../sl
 import { costOf, taskRows } from '../usagelog.ts';
 import { planOf } from '../../web/plan.ts';
 import { activity, backToBotsRow, byOf, refOf } from '../activity.ts';
+import { answerInCall } from '../callquestion.ts';
 import { answerTeammate, heldFor, holdRequest } from '../teammatemsg.ts';
 import { addJob, checkCron, jobWithCron, normalizeCron } from '../addjob.ts';
 import { botDirOf } from '../../web/botdir.ts';
@@ -1525,6 +1526,10 @@ export function register(router: Router) {
           // A merge or split card (streams.ts): Dreamshift answers it, not the agent. Only its buttons answer it; other
           // text (the iPhone sends the newest open card's id with a typed message) goes to the agent as a message.
           const found = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask') : undefined;
+          // A question in the middle of a call (callquestion.ts): the answer goes to the call that waits. Anything else
+          // written on that card, also a note with a pick, is a message to the agent.
+          const toCall = found?.inCall && !note ? answerInCall(ctx, task, found, picked) : null;
+          if (toCall) return json(res, toCall.status, toCall.body);
           // An agent's issue text for GitHub (bugreport.ts offerDraft): the person's Send is the approval and Dreamshift
           // starts the task that posts it; then the pick goes to the agent like any answer to its card.
           let draftAnswer: unknown;

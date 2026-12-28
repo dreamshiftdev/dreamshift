@@ -264,6 +264,26 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
   the question, the action as the first option (⌘↵, 1) and "Not now" (2), which Dreamshift adds and which tells the
   agent no. No Skip. The orchestrator never answers it.
 
+### A question in the middle of a call
+
+A connector (MCP server) may ask the person something while the agent's tool call runs (MCP elicitation), for example
+"Do you confirm that this deletes all matching documents?". It is an ordinary question card in the chat whose call it is
+(`inCall` on the `ask` event names the connector; `server/callquestion.ts`), so every client shows and answers it like
+one from `ask_user`. The context holds the connector's own text and the call with its input. The connector's form maps to
+what a card has: a field with choices becomes the options (**Allow** / **Decline** when there is no form), several of them a
+page each, a field to type becomes one of the card's `fields`, and a page to open is a link (https only).
+
+- **Needs you:** the card counts as a question, with a push, also while the agent works. The push carries no answer
+  button.
+- **The answer** goes to the call that waits, not to the agent; the chat keeps it as the person's message. Only the
+  chat's owner gives it, never an agent. A value the connector does not take is refused with the reason, and the card
+  stays.
+- **Anything else** written on the card (a pick with a note, Skip, a question) is a message to the agent, as on every
+  card: the card closes and the call goes on without an answer.
+- **No late answer:** when the connector or Dreamshift stops waiting, the turn is stopped, or Dreamshift restarts, the
+  card closes and the agent is told that nobody answered, not that the person refused. It may make the call again, which
+  asks again.
+
 ### Cards that close by themselves (sign-ins)
 
 A card that waits for a step Dreamshift can check answers itself once the step worked, so the person does not have to

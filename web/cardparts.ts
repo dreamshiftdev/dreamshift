@@ -78,6 +78,26 @@ export function fieldsReply(fields: { label: string }[], values: string[]): stri
     .join('\n');
 }
 
+/** Reads a form's message back (`fieldsReply`, `replyWithFields`): each field's value ('' when left out or empty) and
+ *  what follows the form, e.g. the picked option. */
+export function readFieldsReply(fields: { label: string }[], text: string): { values: string[]; rest: string } {
+  const values = fields.map(() => '');
+  const lines = text.split('\n');
+  let at = 0;
+  for (let i = 0; i < fields.length; i++) {
+    const { label } = fields[i];
+    if (lines[at] === `${label}:`) {
+      const from = ++at;
+      while (at < lines.length && lines[at].startsWith('  ')) at++;
+      values[i] = lines.slice(from, at).map((l) => l.slice(2)).join('\n');
+    } else if (lines[at]?.startsWith(`${label}: `)) {
+      const v = lines[at++].slice(label.length + 2);
+      values[i] = v === '(left empty)' ? '' : v;
+    }
+  }
+  return { values, rest: lines.slice(at).join('\n') };
+}
+
 /** An option's reply with the card's filled-in fields in front (ask_user `fields` + `options`): a value the person typed
  *  must reach the agent whichever button they press. Empty fields are left out; no filled field: the reply as it is. */
 export function replyWithFields(fields: { label: string }[] | undefined, values: string[], reply: string): string {
