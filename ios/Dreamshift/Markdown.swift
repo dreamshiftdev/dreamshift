@@ -13,7 +13,8 @@ struct Markdown: View {
         case heading(String, Int)
         case list([Item])
         case table([String], [[String]])
-        case quote([Block])
+        /// The quote's blocks and its Markdown (what a card's Copy writes, `CardParts.quoteCopy`).
+        case quote([Block], String)
         case rule
         case code(String)
         case paragraph(String)
@@ -48,7 +49,10 @@ struct Markdown: View {
     }
 
     static func parse(_ text: String) -> [Block] {
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\t", with: "    ").components(separatedBy: "\n")
+        let unix = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = unix.replacingOccurrences(of: "\t", with: "    ").components(separatedBy: "\n")
+        // As written, tabs too: a quote's Markdown for Copy (`CardParts.quoteAt`).
+        let written = unix.components(separatedBy: "\n")
         var out: [Block] = []
         var para: [String] = []
         var items: [Item] = []
@@ -88,6 +92,7 @@ struct Markdown: View {
             }
             if line.hasPrefix(">") {
                 flush()
+                let start = i
                 var q: [String] = []
                 while i < lines.count {
                     let l = lines[i].trimmingCharacters(in: .whitespaces)
@@ -95,7 +100,7 @@ struct Markdown: View {
                     q.append(String(l.dropFirst().drop { $0 == " " }))
                     i += 1
                 }
-                out.append(.quote(parse(q.joined(separator: "\n"))))
+                out.append(.quote(parse(q.joined(separator: "\n")), CardParts.quoteAt(written, start).source))
                 continue
             }
             if line.contains("|"), i + 1 < lines.count, isTableRule(lines[i + 1]) {
@@ -278,9 +283,9 @@ private struct BlocksView: View {
             }
         case let .table(head, rows):
             TableView(head: head, rows: rows)
-        case let .quote(inner) where card:
-            CardQuote(blocks: inner)
-        case let .quote(inner):
+        case let .quote(inner, source) where card:
+            CardQuote(blocks: inner, source: source)
+        case let .quote(inner, _):
             BlocksView(blocks: inner)
                 .foregroundStyle(Palette.inkMuted)
                 .padding(.leading, 12)
@@ -631,17 +636,11 @@ private struct CardSteps: View {
 /// A quote in a card: a callout when it starts with [!WARNING] etc., else a text to send or keep, with Copy.
 private struct CardQuote: View {
     let blocks: [Markdown.Block]
+    /// Its Markdown: Copy writes what it says (`CardParts.quoteCopy`, the same rule as the web and Android).
+    let source: String
     @State private var copied = false
 
-    private var plain: String {
-        blocks.compactMap { b -> String? in
-            switch b {
-            case let .paragraph(t), let .heading(t, _), let .code(t): return t
-            case let .list(items): return items.map { "\($0.marker) \($0.text)" }.joined(separator: "\n")
-            default: return nil
-            }
-        }.joined(separator: "\n\n")
-    }
+    private var plain: String { CardParts.quoteCopy(source) }
 
     var body: some View {
         if case let .paragraph(first)? = blocks.first, let call = CardParts.calloutOf(first) {

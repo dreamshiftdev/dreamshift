@@ -3,7 +3,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { SHELL_LANGS, commandOf, langOf, shellTokens } from './shellblock.ts';
 import { copyLine } from './copyline.ts';
-import { calloutOf, linkLine, linkPlace, siteOf } from './cardparts.ts';
+import { calloutOf, linkLine, linkPlace, quoteCopy, quoteSources, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
 import { agoShort } from './ago.ts';
 import { appPage } from './links.ts';
@@ -87,11 +87,11 @@ function onCodeCopy(e: React.MouseEvent<HTMLDivElement>, onRun?: (command: strin
   const btn = target.closest('.code-copy');
   if (btn) {
     // A code block's button sits in its <pre>; a copy line's button sits in its .copy-line (no <pre> there).
-    // A card's quote (a text to send): its text without the button.
-    const quote = btn.closest('.card-quote');
+    // A card's quote (a text to send): what its Markdown says (`quoteCopy`, set by cardParts), not what it shows. Only
+    // the quote's own button: a code block or a copy line inside the quote copies itself.
+    const quote = btn.parentElement?.classList.contains('card-quote') ? btn.parentElement : null;
     if (quote) {
-      const text = [...quote.children].filter((c) => c !== btn).map((c) => (c as HTMLElement).innerText).join('\n\n').trim();
-      void navigator.clipboard.writeText(text).then(() => flash(btn, tr('Copy')));
+      void navigator.clipboard.writeText(quote.getAttribute('data-copy') ?? '').then(() => flash(btn, tr('Copy')));
       return;
     }
     const box = btn.closest('pre') ?? btn.closest('.copy-line');
@@ -208,11 +208,13 @@ function splitLoneLines(el: Element) {
   else el.replaceChildren(...paras);
 }
 
-function cardParts(frag: DocumentFragment) {
+function cardParts(frag: DocumentFragment, md: string) {
   for (const el of frag.querySelectorAll('p, li')) splitLoneLines(el);
   for (const ol of frag.querySelectorAll('ol')) if (!ol.parentElement?.closest('ol, ul')) ol.classList.add('card-steps');
-  for (const q of frag.querySelectorAll('blockquote')) {
-    if (q.parentElement?.closest('blockquote')) continue;
+  const sources = quoteSources(marked.lexer(md));
+  const quotes = [...frag.querySelectorAll('blockquote')].filter((q) => !q.parentElement?.closest('blockquote'));
+  for (const [i, q] of quotes.entries()) {
+    const source = sources[i] ?? q.textContent ?? '';
     const first = q.querySelector('p');
     const head = first?.firstChild;
     const call = head?.nodeType === Node.TEXT_NODE ? calloutOf(head.textContent ?? '') : null;
@@ -225,6 +227,7 @@ function cardParts(frag: DocumentFragment) {
       continue;
     }
     q.classList.add('card-quote');
+    q.setAttribute('data-copy', quoteCopy(source));
     q.insertAdjacentHTML('afterbegin', codeCopy(tr('Copy')));
   }
   for (const t of frag.querySelectorAll('table')) {
@@ -252,7 +255,7 @@ function mdHtml(text: string, runs: boolean, card: boolean | undefined): string 
     pre.insertAdjacentHTML('afterbegin', shell && runs ? `<span class="code-btns">${codeRun()}${codeCopy()}</span>` : codeCopy());
     if (shell) pre.classList.add('shell');
   }
-  if (card) cardParts(frag);
+  if (card) cardParts(frag, text);
   for (const el of frag.querySelectorAll('p, li')) {
     if (card) toLinkRow(el);
     if (!el.classList.contains('card-link-line')) toCopyLine(el);

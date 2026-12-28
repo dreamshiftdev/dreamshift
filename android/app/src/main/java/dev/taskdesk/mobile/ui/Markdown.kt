@@ -162,10 +162,10 @@ fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false
                 while (i < lines.size) {
                     val line = lines[i++]
                     if (card && line.trimStart().startsWith(">")) {
-                        val quote = mutableListOf(line)
-                        while (i < lines.size && lines[i].trimStart().startsWith(">")) quote += lines[i++]
+                        val (quote, next) = CardParts.quoteAt(lines, i - 1)
+                        i = next
                         flushRun()
-                        CardQuote(quote.joinToString("\n") { it.trimStart().removePrefix(">").removePrefix(" ") }, style)
+                        CardQuote(quote, style)
                         continue
                     }
                     if (card) {
@@ -338,7 +338,7 @@ private fun CardQuote(text: String, style: androidx.compose.ui.text.TextStyle) {
     LaunchedEffect(copied) { if (copied) { delay(1200); copied = false } }
     Column(Modifier.fillMaxWidth().background(p.bubble, RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp)).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp)) {
         Text(Md.inline(text, p.info), style = style, color = p.ink, modifier = Modifier.padding(end = 8.dp))
-        TextButton(onClick = { clip.setText(AnnotatedString(text)); copied = true }, modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = 8.dp)) {
+        TextButton(onClick = { clip.setText(AnnotatedString(CardParts.quoteCopy(text))); copied = true }, modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text(if (copied) tr("Copied") else tr("Copy"), fontSize = 12.sp, color = if (copied) p.live else p.inkFaint)
         }
     }
