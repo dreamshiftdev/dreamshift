@@ -95,25 +95,65 @@ test('signalGroup with a bare pid: only its group gets the signal, signal 0 only
   other.kill('SIGKILL')
 })
 
-test('signalGroup on Windows: the child\'s whole tree through taskkill; a bare pid and signal 0 get nothing', () => {
+test('endProcess with group: a leader that ends on SIGTERM does not end it while one of its group ignores it', { skip: !posix }, async () => {
+  // The shell ends on SIGTERM; the node it started ignores SIGTERM and prints its pid once it does.
+  const ignorer = `process.on('SIGTERM', () => {}); console.log(process.pid); setInterval(() => {}, 1000)`
+  const leader = spawn('bash', ['-c', `${JSON.stringify(process.execPath)} -e ${JSON.stringify(ignorer)} & wait`], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  const member = Number(String(await started(leader)).trim())
+  const again = spawn('bash', ['-c', `${JSON.stringify(process.execPath)} -e ${JSON.stringify(ignorer)} & wait`], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  const left = Number(String(await started(again)).trim())
+  try {
+    assert.ok(alive(member))
+    assert.equal(await endProcess(leader, { graceMs: 300, group: true }), 'killed')
+    assert.equal(leader.signalCode, 'SIGTERM')
+    assert.ok(!alive(member), 'the one that ignored SIGTERM got the SIGKILL')
+    // A leader that already ended with its group still there: the group gets the same steps.
+    const leaderGone = new Promise((r) => again.once('exit', r))
+    process.kill(again.pid, 'SIGTERM')
+    await leaderGone
+    assert.ok(alive(left))
+    assert.equal(await endProcess(again, { graceMs: 300, group: true }), 'killed')
+    assert.ok(!alive(left))
+  } finally {
+    for (const pid of [member, left]) if (alive(pid)) process.kill(pid, 'SIGKILL')
+  }
+})
+
+test('signalGroup never signals a pid below 2 (kill(-1) would reach every process)', () => {
+  let asked = 0
+  assert.equal(signalGroup({ pid: 1 }, 'SIGTERM'), false)
+  assert.equal(signalGroup({ pid: 0 }, 0), false)
+  assert.equal(signalGroup({ pid: 1, kill: () => (asked++, true) }, 0), false)
+  assert.equal(asked, 0)
+})
+
+test('signalGroup on Windows: the child\'s whole tree through the system\'s taskkill; nothing for a bare pid, signal 0 or an ended child', () => {
   const calls = []
-  const execFile = (file, args) => calls.push([file, ...args])
+  let fail = null
+  const execFile = (file, args, _o, cb) => (calls.push([file, ...args]), cb(fail))
   const killed = []
-  const child = { pid: 4242, kill: (s) => (killed.push(s), true) }
+  const child = { pid: 4242, exitCode: null, signalCode: null, kill: (s) => (killed.push(s), true) }
   assert.equal(signalGroup(child, 'SIGTERM', { platform: 'win32', execFile }), true)
-  assert.deepEqual(calls, [['taskkill', '/pid', '4242', '/T', '/F']])
+  assert.equal(calls.length, 1)
+  assert.match(calls[0][0], /[\\/]System32[\\/]taskkill\.exe$/)
+  assert.deepEqual(calls[0].slice(1), ['/pid', '4242', '/T', '/F'])
   assert.deepEqual(killed, [])
   assert.equal(signalGroup({ pid: 4242 }, 'SIGTERM', { platform: 'win32', execFile }), false)
   assert.equal(signalGroup(child, 0, { platform: 'win32', execFile }), false)
+  assert.equal(signalGroup({ ...child, exitCode: 0 }, 'SIGKILL', { platform: 'win32', execFile }), false, 'an ended child: its pid may be reused')
   assert.equal(calls.length, 1)
+  // taskkill failed (not there, refused): the child itself, while it still runs.
+  fail = new Error('spawn taskkill.exe ENOENT')
+  assert.equal(signalGroup(child, 'SIGTERM', { platform: 'win32', execFile }), true)
+  assert.deepEqual(killed, ['SIGTERM'])
   // No pid (it never started): the child itself.
   assert.equal(signalGroup({ kill: child.kill }, 'SIGKILL', { platform: 'win32', execFile }), true)
-  assert.deepEqual(killed, ['SIGKILL'])
+  assert.deepEqual(killed, ['SIGTERM', 'SIGKILL'])
 })
 
 test('endProcess with group on Windows ends the tree, and the SIGKILL step once more if it is still there', async () => {
   const calls = []
-  const execFile = (file, args) => calls.push(args.join(' '))
+  const execFile = (file, args, _o, cb) => (calls.push(args.join(' ')), cb(null))
   const child = { pid: 7, exitCode: null, signalCode: null, kill: () => true, once() {}, off() {} }
   assert.equal(await endProcess(child, { graceMs: 10, group: true, platform: 'win32', execFile }), 'killed')
   assert.deepEqual(calls, ['/pid 7 /T /F', '/pid 7 /T /F'])
