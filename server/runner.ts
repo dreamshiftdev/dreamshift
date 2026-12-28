@@ -16,13 +16,14 @@ import path from 'node:path';
 import fs from 'node:fs';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
+import { tokenId } from './claudelogin.ts';
 import { fileURLToPath } from 'node:url';
 import { can, capsOf, foreignSession, unsupported, type Engine } from './engines.ts';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { loadLedgerRows, loadRows, observeAntigravityTurn, observeUsage, recordCodexUsage, type UsageKind } from './usagelog.ts';
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
-import { aiLimitText, backToBots, botChatNote, botTitle, botNote, budgetLine, familyOf, monthStart, paidSpentOf, spentOf, standingBot, statsOf, subscriptionPctOf, weekStart } from './bots.ts';
+import { aiLimitText, backToBots, botChatNote, botOf, botTitle, botNote, budgetLine, familyOf, monthStart, paidSpentOf, spentOf, standingBot, statsOf, subscriptionPctOf, weekStart } from './bots.ts';
 import { nonBotScheduleNote } from './straycron.ts';
 import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, STEP_LIST_NOTE, stepListReminder, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
@@ -1392,6 +1393,8 @@ type Run = {
   lostTimer?: NodeJS.Timeout;
   /** Server mode: the Claude account this session runs on (its usage limits count for that account). */
   account?: string | null;
+  /** Which token of that account it runs with (a hash, `tokenId`): a refusal of an older token renews nothing. */
+  tokenId?: string | null;
   /** Multiplayer: the systemd unit the session runs in (stop goes through the run-as wrapper). */
   unit?: string;
   /** Multiplayer: why the run-as wrapper refused to start the session (its "taskdesk-as: …" line), and when its
@@ -1813,7 +1816,7 @@ function botPeers(t: Task): string[] {
   const co = (b.company ?? '').trim().toLowerCase();
   return listTasks()
     .filter((o) => o.id !== t.id && o.bot && o.bot.unit?.toLowerCase() === unit && (o.bot.company ?? '').trim().toLowerCase() === co && (o.status !== 'archived' || !!o.workflow?.jobs?.length))
-    .map((o) => botTitle(o.bot!))
+    .map((o) => botTitle(botOf(o)!))
     .sort();
 }
 
@@ -2956,10 +2959,11 @@ function firstUnread(run: Run, started: boolean): Pushed[] {
 function takeLeft(run: Run): Pushed[] {
   // Claude Code's first message is in the inbox until it is read, or until a drain moves it whole to the task's queue.
   const unreadFirst = run.firstUuid ? run.inbox.unread.has(run.firstUuid) : !run.outcome.read;
+  // Before the engine started no session has the first message (firstUnread, as in park); a Stop drops its own note.
   const first = run.loopMessage
     ? firstUnread(run, true)
-    : !run.engineAt && run.first
-      ? (run.first.keep ?? [run.first]).filter((p) => !p.note)
+    : !run.engineAt
+      ? firstUnread(run, false).filter((p) => !p.note)
       : unreadFirst
         ? (run.waited ?? [])
         : [];
@@ -3222,6 +3226,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // running session's account (nothing starts, so no login goes out).
   const login: { env: Record<string, string>; account: string | null; plain?: Record<string, string> } = attach ? { env: {}, account: run.account ?? null } : provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
   run.account = login.account;
+  if (!attach) run.tokenId = tokenId(login.env.CLAUDE_CODE_OAUTH_TOKEN);
   if (owner && !attach) updateTask(task.id, { account: login.account });
   // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
   // TASKDESK_TASK: everything the session starts carries it, so Dreamshift can end what the task leaves behind (cleanup.ts).
@@ -6096,7 +6101,10 @@ export function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvent
     else if (outcome.textRow) patchEvent(taskId, outcome.textRow, { phase: 'final_answer' });
     // Why, from the result's own fields; a turn that went on after an API error and ended well failed nowhere.
     if (m.subtype !== 'success' || m.is_error) outcome.failure = claudeResultFailure(m, outcome.error ?? '') ?? outcome.failure;
-    else delete outcome.failure;
+    else {
+      outcome.error = null;
+      delete outcome.failure;
+    }
     outcome.textRow = undefined;
   }
 }
@@ -6330,7 +6338,8 @@ async function settleTurn(taskId: string, run: Run) {
   // billing, …), not because of the task. The account is skipped from now on and the task goes on with the owner's next
   // account at once; without one it waits like at a usage limit.
   const problem = onServerClaude && isMultiplayer() && run.account && !outcome.limit && outcome.error ? accountProblem([outcome.lastText, outcome.error]) : null;
-  const hit = problem && run.account ? accountProblemHit(run.account, problem, task.owner ?? null) : null;
+  const hit = problem && run.account ? await accountProblemHit(run.account, problem, task.owner ?? null, run.tokenId) : null;
+  if (hit && turnSuperseded(taskId, run)) return; // stopped or a newer turn started while the renewal ran
   let accountHandled = false;
   if (hit) {
     if (hit.next) {
@@ -6354,7 +6363,7 @@ async function settleTurn(taskId: string, run: Run) {
   // "the login expired" (loginfail.ts).
   const failure = !accountHandled && loginFailed ? loginFailure(onServerClaude, claudeConfigured(task.owner ?? null)) : null;
   if (failure) {
-    if (failure.login && onServerClaude) serverTokenRejected(run.account ?? null, task.owner ?? null);
+    if (failure.login && onServerClaude) serverTokenRejected(run.account ?? null, task.owner ?? null, run.tokenId);
     outcome.limit = { text: failure.text, resetsAt: null };
   }
   // Another machine's setup says nothing about the server's account or quota, and moving could leave unpushed work.
@@ -8140,6 +8149,8 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
 /** The turn's state a detach keeps in `Task.relay.run`, for the reattach after the restart. */
 type RunSnap = {
   mode: Mode;
+  /** Run.tokenId: after the restart a refusal of an older token still renews nothing. */
+  tokenId?: string | null;
   lastUuid: string | null | undefined;
   firstUuid?: string | null;
   tools: string[];
@@ -8174,6 +8185,7 @@ export function snapshotRun(taskId: string, run: Run): RunSnap {
     live: [...run.live],
     idle: run.idle,
     account: run.account ?? null,
+    tokenId: run.tokenId ?? null,
     outcome: { ...run.outcome, shellCalls: run.outcome.shellCalls && [...run.outcome.shellCalls] },
     toolEvents: [...(run.toolEvents ?? new Map<string, string>())],
     unread: [...run.inbox.unread],
@@ -8204,6 +8216,7 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     idle: s.idle,
     session: new SessionState(),
     account: s.account,
+    tokenId: s.tokenId ?? null,
     lastUuid: s.lastUuid,
     firstUuid: s.firstUuid ?? null,
     tools: new Set(s.tools),
@@ -9383,9 +9396,9 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     if (t.bot && current) {
       const run = goalRun(current, t.id);
       updateTask(t.id, { bot: { ...t.bot, ...metricFields(goals.map(g => g === current ? run.goal : g)) } });
-      prompt = botNote({ id: t.id, title: t.title, bot: { ...t.bot, job: 'Check the approved goal described below.' } }, ownerName(t), connectors, botNames(t), botPeers(t)) + run.prompt;
+      prompt = botNote({ id: t.id, title: t.title, bot: { ...botOf(t)!, job: 'Check the approved goal described below.' } }, ownerName(t), connectors, botNames(t), botPeers(t)) + run.prompt;
     } else {
-      prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
+      prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: botOf(t, linkedLabels(t.owner ?? null))! }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
     }
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: job.id } });

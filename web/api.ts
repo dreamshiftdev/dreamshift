@@ -13,7 +13,7 @@ import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
 import type { DevServerList, DevServerStart } from './devservers.ts';
 import type { OptionDescriptor, Traits } from './modeloptions.ts';
 import { serverText, t as tr } from './i18n.ts';
-import { clip } from './imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 import { GATEWAY_GAP_MS, GATEWAY_WAIT_MS, gatewayDown } from './restartnotice.ts';
 // Client side of the Dreamshift service.
 import type { FeatureSettings } from './features.ts';
@@ -779,9 +779,8 @@ export function fitQuery(text: string, keep: 'start' | 'end', max = 4000): strin
   let t = text;
   while (t && encodeURIComponent(t).length > max) {
     const n = Math.floor(t.length * 0.8);
-    t = keep === 'end' ? t.slice(t.length - n) : t.slice(0, n);
-    // A cut through an emoji leaves half of it, and encodeURIComponent throws on a half ("URI malformed").
-    t = keep === 'end' ? t.replace(/^[\uDC00-\uDFFF]/, '') : t.replace(/[\uD800-\uDBFF]$/, '');
+    // Never through an emoji: encodeURIComponent throws on half of one ("URI malformed").
+    t = keep === 'end' ? clipEnd(t, n) : clip(t, n);
   }
   return t;
 }
@@ -1469,7 +1468,8 @@ const rawApi = {
   onboardingStep: (step: string, action: 'done' | 'skip' | 'reopen', value?: unknown) => call<OnboardingState>('POST', '/api/onboarding', { step, action, ...(value !== undefined ? { value } : {}) }),
   onboardingFinish: (then: 'agent' | 'none') => call<OnboardingState>('POST', '/api/onboarding', { action: 'finish', then }),
   onboardingSteps: (steps: string[]) => call<OnboardingState>('POST', '/api/onboarding', { action: 'steps', steps }),
-  setupAgent: (ids?: string[]) => call<Task>('POST', '/api/setup-items/agent', ids ? { ids } : {}),
+  /** `reused`: the setup chat that was already working, no new one. */
+  setupAgent: (ids?: string[]) => call<Task & { reused?: true }>('POST', '/api/setup-items/agent', ids ? { ids } : {}),
   /** Opens "Create my server" in the person's open desktop app (the setup agent's `place` step), optionally with a
    *  provider (hetzner, digitalocean, vultr, linode, hostinger) and size (small, rec, team) picked ahead. 409 when no
    *  desktop app window is open: then walk the person through docs/deploy.md (Make a setup token) instead. */
@@ -1731,7 +1731,7 @@ export type UpdateChannel = 'stable' | 'beta' | 'edge';
 /** GET /api/server-update (server/serverupdate.ts). */
 /** Server Security (server/securityguard.ts guardOverview, docs/server-security.md). */
 export type GuardMode = "off" | "basic" | "full";
-export type GuardFinding = { id: string; kind: "host" | "image" | "kernel"; target: string; image?: string; pkg: string; installed: string; fixed: string[]; severity: string; cves: string[]; cveCount: number; kev: string[]; exposed: boolean; why: string; level: "act" | "watch" | "info"; ignored?: string };
+export type GuardFinding = { id: string; kind: "host" | "image" | "kernel"; target: string; image?: string; images?: string[]; pkg: string; installed: string; fixed: string[]; severity: string; cves: string[]; cveCount: number; kev: string[]; exposed: boolean; why: string; level: "act" | "watch" | "info"; ignored?: string };
 /** GET /api/server-security: the hardening (server/serversecurity.ts) and Server Security (`guard`). */
 export type ServerSecurityState = {
   installed: boolean;
