@@ -264,13 +264,37 @@ enum ConnMint {
         return RefreshResult(accessToken: access, expiresAt: now + life * 1000, scope: scope, refreshToken: newRt)
     }
 
-    /// The bundle with the new refresh token in its mint part, nothing else changed: the kit writes it into the token
-    /// files when the sign-in goes back to "Fills at once" (kit/lib/credseal.mjs importCred, electron/connmint.cjs rotate).
+    /// The bundle with the new refresh token in place of the old one wherever it holds it in the clear: the mint part,
+    /// the OAuth entry, a Google token file, the one entry of a Microsoft cache that had it (a second account's stays).
+    /// An encrypted Microsoft cache stays: the kit writes it there (kit/lib/credseal.mjs importCred, connmint.cjs rotate).
     static func rotate(_ bundle: [String: Any], got: RefreshResult) -> [String: Any] {
+        guard let rt = got.refreshToken else { return bundle }
         var next = bundle
         var mint = next["mint"] as? [String: Any] ?? [:]
-        if let rt = got.refreshToken { mint["refreshToken"] = rt }
+        let old = mint["refreshToken"] as? String
+        mint["refreshToken"] = rt
         next["mint"] = mint
+        if var logins = next["logins"] as? [String: Any], let old, logins["refreshToken"] as? String == old {
+            logins["refreshToken"] = rt
+            next["logins"] = logins
+        }
+        if var files = next["files"] as? [[String: Any]], let old {
+            for i in files.indices {
+                guard let content = files[i]["content"] as? String,
+                      var j = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any]
+                else { continue }
+                var hit = false
+                if j["refresh_token"] as? String == old { j["refresh_token"] = rt; hit = true }
+                if var rts = j["RefreshToken"] as? [String: Any] {
+                    for (k, v) in rts {
+                        if var e = v as? [String: Any], e["secret"] as? String == old { e["secret"] = rt; rts[k] = e; hit = true }
+                    }
+                    j["RefreshToken"] = rts
+                }
+                if hit, let out = try? JSONSerialization.data(withJSONObject: j), let str = String(data: out, encoding: .utf8) { files[i]["content"] = str }
+            }
+            next["files"] = files
+        }
         return next
     }
 
@@ -290,6 +314,17 @@ enum ConnMint {
             "box": s.box.base64EncodedString(),
             "kid": PwCrypto.keyCode(target.publicKey),
         ]
+    }
+
+    /// The sign-in in a claim's answer (server sitelogins.ts claimMint): nil from a server before it sent one; one that
+    /// does not read fails like on the computer (electron/connmint.cjs claimedMint).
+    static func claimAnswer(_ data: Data) throws -> LoginMint? {
+        let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard let m = raw?["mint"], !(m is NSNull) else { return nil }
+        guard let f = try? JSONDecoder().decode(ClaimAnswer.self, from: data).mint else {
+            throw APIError.http(0, tr("The sign-in changed since it was shown. Look at it again."))
+        }
+        return f
     }
 
     /// The sign-in to open after the claim (#3887, electron/connmint.cjs claimedMint): the claim's answer brings it as

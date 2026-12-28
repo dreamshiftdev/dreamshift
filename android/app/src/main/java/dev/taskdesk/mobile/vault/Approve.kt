@@ -261,8 +261,7 @@ object Approve {
                     return Note(false, e.message ?: tr("Approved on another device."))
                 }
                 // The sign-in as it is now: an approval of it just before may have rotated its refresh token.
-                val fresh = runCatching { obj(claim)["mint"]?.let { json.decodeFromJsonElement(LoginMint.serializer(), it) } }.getOrNull()
-                val (mint, moved) = ConnMint.claimed(g.mint, fresh)
+                val (mint, moved) = ConnMint.claimed(g.mint, ConnMint.claimAnswer(obj(claim)))
                 val minted = ConnMint.mintFromAsk(page.person, mint, if (moved) targetToken ?: "" else vaultToken, if (moved) null else targetToken)
                 if (minted.held != null) MintHolder.hold(g.id, minted.held, g.minutes)
                 body["tokens"] = tokens

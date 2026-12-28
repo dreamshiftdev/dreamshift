@@ -369,14 +369,22 @@ test('the computer approves the same way; a rotated refresh token is sealed agai
   // The phone opens the new one with its own copy (the computer may be off next time).
   const now = signinValue('ann', 'gmail', 'phone');
   assert.match(now.mint.refreshToken, /^RT-rotated-/);
+  assert.equal(JSON.parse(now.files[0].content).refresh_token, now.mint.refreshToken, 'the token file too, for "Fills at once"');
   assert.ok(!onDisk(data).includes(now.mint.refreshToken), 'never in the clear on the server');
   v.end('ann', g.id);
 });
 
-test('two requests of the same sign-in: one refresh at a time, the next claim brings the rotated sign-in, a lost claim frees it', async () => {
+test('two requests of the same sign-in: one refresh at a time, the next claim brings the rotated sign-in, a lost claim frees it but keeps its refresh', async () => {
   const tasks = [1, 2, 3].map(() => store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]));
   const [a, b, c] = tasks.map((t) => sl.getLoginGrant(v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((x) => x.connector === 'gmail')!, reason: 'read mail' }).linked!)!);
   const shown = cm.readMint((sl.phoneView('ann').grants.find((x) => x.id === b.id) as unknown as { mint: unknown }).mint)!;
+  // Nothing is claimed for a device without a box of its own, nor while the sign-in is written back ("Fills at once").
+  await assert.rejects(sl.claimMint('ann', b.id, b.rev, 'mac', 'computer:other', 'other-key', 0), /cannot open/);
+  let free = () => {};
+  const held = sl.holdSignin(a.id, () => new Promise<void>((r) => (free = r)));
+  await assert.rejects(sl.claimMint('ann', b.id, b.rev, 'mac', who('computer'), macPub, 0), /being finished/);
+  free();
+  await held;
   provider.rotate = true;
   const doneA = approveOn('ann', a, 'phone');
   await assert.rejects(sl.claimMint('ann', b.id, b.rev, 'mac', who('computer'), macPub, 0), /being finished/);
@@ -389,9 +397,20 @@ test('two requests of the same sign-in: one refresh at a time, the next claim br
   assert.notDeepEqual(fresh.mint.box, shown.box);
   assert.match(signinValue('ann', 'gmail', 'computer').mint.refreshToken, /^RT-rotated-/);
   assert.throws(() => cm.claimedMint(fresh.mint, { ...mint, reveal: true }), /changed since it was shown/);
+  // B refreshes (the provider rotates) but answers after its lease, C's claim ended it: its new sign-in is still kept.
+  const keepOpen = (box: unknown, slug: string) => sealed.open(mac.getPrivateKey(), macPub, box as Parameters<typeof sealed.open>[2], sealed.aadFor('keep', 'ann', slug));
+  const m = fresh.mint;
+  provider.rotate = true;
+  const late = await cm.mintFromAsk({ person: 'ann', mint: m, vaultToken: keepOpen(m.keep, m.vault), targetToken: m.moveTo ? keepOpen(m.moveTo.keep, m.moveTo.vault) : undefined }, { open: sealed.open, seal: sealed.seal, fetch: providerFetch });
+  provider.rotate = false;
+  const before = signinValue('ann', 'gmail', 'computer').mint.refreshToken;
   // A device that claims and goes away holds the sign-in for CLAIM_LEASE_MS at most.
   sl.claimLogin('ann', c.id, c.rev, 'phone', 'phone', Date.now() + sl.CLAIM_LEASE_MS + 1);
   assert.equal(sl.getLoginGrant(b.id)!.state, 'ended');
+  await assert.rejects(sl.approveLogin('ann', b.id, {}, b.rev, undefined, 'mac', undefined, late.answer, who('computer')), /ended already/);
+  const after = signinValue('ann', 'gmail', 'computer').mint.refreshToken;
+  assert.notEqual(after, before);
+  assert.match(after, /^RT-rotated-/);
   for (const t of tasks) v.endTaskGrants(t.id);
 });
 
@@ -511,6 +530,8 @@ test('a sign-in sealed before (in the vault that asks): its next request moves i
   const t2 = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   const g2 = v.request({ person: 'ann', taskId: t2.id, taskTitle: 'y', account: v.kitAccountsOf('ann').find((a) => a.connector === 'drive')!, reason: 'read more files' });
   assert.equal(sl.getLoginGrant(g2.linked!)!.mint?.vault, keys.slug);
+  assert.deepEqual(sl.getLoginGrant(g2.linked!)!.mint?.moveTo, lg.mint?.moveTo, 'both move it to the same new item');
+  const shown2 = cm.readMint((sl.phoneView('ann').grants.find((x) => x.id === g2.linked) as unknown as { mint: unknown }).mint)!;
   // A third chat's approval failed before the move: Try again asks for the sign-in where it is by then.
   const t3 = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
   const g3 = v.request({ person: 'ann', taskId: t3.id, taskTitle: 'z', account: v.kitAccountsOf('ann').find((a) => a.connector === 'drive')!, reason: 'read files too' });
@@ -526,6 +547,8 @@ test('a sign-in sealed before (in the vault that asks): its next request moves i
   const lg2 = sl.getLoginGrant(g2.linked!)!;
   assert.deepEqual({ vault: lg2.mint?.vault, id: lg2.mint?.id, moveTo: lg2.mint?.moveTo }, { vault: now.vault.slug, id: now.item.id, moveTo: undefined });
   assert.ok(cm.readMint((sl.phoneView('ann').grants.find((x) => x.id === lg2.id) as unknown as { mint: unknown }).mint), 'the phone gets its boxes');
+  // A phone that showed the second request before the move opens the moved sign-in from its claim's answer.
+  assert.deepEqual(cm.claimedMint(shown2, sl.mintAskOf(lg2, 'phone')).moved, true);
   await approveOn('ann', lg2, 'phone');
   assert.equal(v.accessOf(g2.id)!.cred!.minted!.accessToken.startsWith('AT-'), true);
   assert.equal(cs.credItem('ann', 'drive')!.item.id, now.item.id, 'still the one sign-in');

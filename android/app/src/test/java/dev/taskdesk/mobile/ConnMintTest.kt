@@ -124,8 +124,7 @@ class ConnMintTest {
         )
         val again = json.parseToJsonElement(PwKeys.openField(PwKeys.parse(token), pub, item, "value", resealed)).jsonObject
         assertEquals("RT-2", again["mint"]?.jsonObject?.get("refreshToken")?.jsonPrimitive?.content)
-        // Only the mint part changes: the kit writes the new token into the sign-in when it goes back in the clear.
-        assertEquals("RT-1", again["logins"]?.jsonObject?.get("refreshToken")?.jsonPrimitive?.content)
+        assertEquals("RT-2", again["logins"]?.jsonObject?.get("refreshToken")?.jsonPrimitive?.content)
 
         // Remint uses the rotated refresh token and does not reseal when provider doesn't rotate again.
         val held = res.held!!

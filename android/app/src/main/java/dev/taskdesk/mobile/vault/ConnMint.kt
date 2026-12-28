@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -230,12 +231,41 @@ object ConnMint {
         return RefreshResult(access, now + lifeSec * 1000L, scope, newRt)
     }
 
-    /** The bundle with the new refresh token in its mint part, nothing else changed: the kit writes it into the token
-     *  files when the sign-in goes back to "Fills at once" (kit/lib/credseal.mjs importCred, electron/connmint.cjs rotate). */
+    /** The bundle with the new refresh token in place of the old one wherever it holds it in the clear: the mint part,
+     *  the OAuth entry, a Google token file, the one entry of a Microsoft cache that had it (a second account's stays).
+     *  An encrypted Microsoft cache stays: the kit writes it there (kit/lib/credseal.mjs importCred, connmint.cjs rotate). */
     fun rotate(bundle: JsonObject, got: RefreshResult): JsonObject {
         val rt = got.refreshToken ?: return bundle
-        val mint = (bundle["mint"] as? JsonObject).orEmpty() + ("refreshToken" to JsonPrimitive(rt))
-        return JsonObject(bundle + ("mint" to JsonObject(mint)))
+        val oldMint = bundle["mint"] as? JsonObject
+        val old = oldMint?.let { str(it, "refreshToken") }
+        val next = bundle.toMutableMap()
+        next["mint"] = JsonObject(oldMint.orEmpty() + ("refreshToken" to JsonPrimitive(rt)))
+        if (old == null) return JsonObject(next)
+        (bundle["logins"] as? JsonObject)?.let { l -> if (str(l, "refreshToken") == old) next["logins"] = JsonObject(l + ("refreshToken" to JsonPrimitive(rt))) }
+        (bundle["files"] as? JsonArray)?.let { files ->
+            next["files"] = JsonArray(files.map { el ->
+                val f = el as? JsonObject ?: return@map el
+                val j = runCatching { json.parseToJsonElement(str(f, "content") ?: return@map el).jsonObject }.getOrNull() ?: return@map el
+                var hit = false
+                val jm = j.toMutableMap()
+                if (str(j, "refresh_token") == old) { jm["refresh_token"] = JsonPrimitive(rt); hit = true }
+                (j["RefreshToken"] as? JsonObject)?.let { rts ->
+                    jm["RefreshToken"] = JsonObject(rts.mapValues { (_, v) ->
+                        val e = v as? JsonObject
+                        if (e != null && str(e, "secret") == old) { hit = true; JsonObject(e + ("secret" to JsonPrimitive(rt))) } else v
+                    })
+                }
+                if (hit) JsonObject(f + ("content" to JsonPrimitive(JsonObject(jm).toString()))) else el
+            })
+        }
+        return JsonObject(next)
+    }
+
+    /** The sign-in in a claim's answer (server sitelogins.ts claimMint): null from a server before it sent one; one that
+     *  does not read fails like on the computer (electron/connmint.cjs claimedMint). */
+    fun claimAnswer(answer: JsonObject): LoginMint? {
+        val el = answer["mint"]?.takeIf { it !is JsonNull } ?: return null
+        return runCatching { json.decodeFromJsonElement(LoginMint.serializer(), el) }.getOrElse { throw IllegalStateException(tr("The sign-in changed since it was shown. Look at it again.")) }
     }
 
     /** The sign-in to open after the claim (#3887, electron/connmint.cjs claimedMint): the claim's answer brings it as

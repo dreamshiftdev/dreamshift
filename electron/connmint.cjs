@@ -180,11 +180,30 @@ async function refresh(mint, { fetch: f = fetch, now = Date.now(), sleep } = {})
   return { accessToken: t.access_token, expiresAt: now + life * 1000, ...(typeof t.scope === 'string' ? { scope: t.scope.slice(0, 4000) } : {}), ...(typeof t.refresh_token === 'string' && t.refresh_token && t.refresh_token !== mint.refreshToken ? { refreshToken: t.refresh_token } : {}) };
 }
 
-/** The bundle with a new refresh token in its mint part, and nothing else changed: the kit writes it into the OAuth
- *  entry or the token file it replaces when the sign-in goes back to "Fills at once" (credseal.mjs importCred, only
- *  where the old one was: a second account in the same Microsoft cache keeps its own). */
+/** The bundle with the new refresh token in place of the old one wherever it holds it in the clear: the mint part,
+ *  the OAuth entry, a Google token file, the one entry of a Microsoft cache that had it (a second account's stays).
+ *  An encrypted Microsoft cache stays as it is: the kit writes the token into it when the sign-in goes back to
+ *  "Fills at once" (credseal.mjs importCred, the same rule). */
 function rotate(bundle, got) {
-  return { ...bundle, mint: { ...bundle.mint, refreshToken: got.refreshToken } };
+  const next = JSON.parse(JSON.stringify(bundle));
+  const old = next.mint.refreshToken;
+  const rt = got.refreshToken;
+  next.mint.refreshToken = rt;
+  if (next.logins && next.logins.refreshToken === old) next.logins.refreshToken = rt;
+  for (const f of Array.isArray(next.files) ? next.files : []) {
+    let j;
+    try {
+      j = JSON.parse(f.content);
+    } catch {
+      continue;
+    }
+    if (!j || typeof j !== 'object') continue;
+    let hit = false;
+    if (j.refresh_token === old) (j.refresh_token = rt), (hit = true);
+    for (const e of Object.values(j.RefreshToken && typeof j.RefreshToken === 'object' ? j.RefreshToken : {})) if (e && e.secret === old) (e.secret = rt), (hit = true);
+    if (hit) f.content = JSON.stringify(j);
+  }
+  return next;
 }
 
 /**

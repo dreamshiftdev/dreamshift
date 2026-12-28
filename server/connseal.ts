@@ -36,7 +36,7 @@ import { CRED_SERVICE, findSecret, secretsVault, setSecretLevel } from './secret
 import { type StoredVault, createVault, deleteItem, hasDevice, newItemId, putItem, putSealedSignin, storedVaults } from './pwstore.ts';
 import { type Sealed, isSealed } from './sealed.ts';
 import { type Cred, type Grant, approve, deny, end, fail, grantsOf, onGrantChange, renewMinted, setKitAsk, setLinker } from './vault.ts';
-import { type LoginGrant, askRemint, boxFor, computersOf, endLogin, forgetMint, getLoginGrant, loginGrantsOf, onLoginGrantChange, phoneKeyOf, remintWaiting, requestSecret, retargetMint, setMintBoxes, takeMinted, takeSecretValues, vaultsOf } from './sitelogins.ts';
+import { type LoginGrant, askRemint, boxFor, computersOf, endLogin, forgetMint, getLoginGrant, holdSignin, loginGrantsOf, onLoginGrantChange, phoneKeyOf, remintWaiting, requestSecret, retargetMint, setLateResealed, setMintBoxes, takeMinted, takeSecretValues, vaultsOf } from './sitelogins.ts';
 import { setAside } from './setaside.ts';
 
 /** Why "Asks you" is not offered to a person without a device (the level form, the level route). */
@@ -294,7 +294,10 @@ const modeText = (g: Pick<Grant, 'mode'>) => (g.mode === 'write' ? 'read and wri
 function mintOf(person: string, name: string, reveal = false): LoginGrant['mint'] | undefined {
   const si = signinOf(person, name);
   if (!si) return undefined;
-  const moveTo = si.vault.level === 'never' ? undefined : { vault: signinVault(person).slug, id: newItemId() };
+  // Every open request of the same earlier seal moves it to the same new item: the first approval moves it, the others
+  // are pointed there (retargetMint) and their device checks the claim's answer against that item (claimedMint).
+  const open = loginGrantsOf(person).find((g) => g.mint?.moveTo && g.mint.vault === si.vault.slug && g.mint.id === si.id && (g.state === 'pending' || g.state === 'approving' || g.state === 'active'));
+  const moveTo = si.vault.level === 'never' ? undefined : (open?.mint?.moveTo ?? { vault: signinVault(person).slug, id: newItemId() });
   return { vault: si.vault.slug, id: si.id, title: `${name} sign-in`, ...(reveal ? { reveal: true as const } : {}), ...(moveTo && !reveal ? { moveTo } : {}) };
 }
 
@@ -350,6 +353,21 @@ function writeResealed(lg: LoginGrant, name: string, box: Sealed) {
     retargetMint(lg.person, { vault: m.vault, id: m.id }, m.moveTo, lg.id);
   } else putSealedSignin(lg.person, m.vault, { id: m.id, title: `${name} sign-in`, name, service: CRED_SERVICE, box });
 }
+
+/** A rotated sign-in that came after its claim's lease (sitelogins.ts approveLogin): written only when the stored one is
+ *  still the one the device was handed, so a newer approval's is never overwritten. */
+setLateResealed((lg, box, claimBox, hash) => {
+  const m = lg.mint;
+  const it = m && !m.reveal ? storedVaults(lg.person).find((x) => x.slug === m.vault)?.items.find((i) => i.id === m.id && !i.archivedAt) : undefined;
+  const name = it?.secret?.name;
+  if (!it || !name || hash(it.fields.value) !== claimBox) return false;
+  try {
+    writeResealed(lg, name, box);
+    return true;
+  } catch {
+    return false;
+  }
+});
 
 /** The credential handed to the gateway: the access token the device minted (none for a connector with keys only), its
  *  keys by name, and what the connector was when sealed (the gateway refuses it for a connector changed since). */
@@ -467,7 +485,8 @@ async function finishUnseal(lg: LoginGrant) {
   const vals = lg.state === 'active' ? takeSecretValues(lg.id) : null;
   const opened = takeMinted(lg.id);
   if (!p || !vals) return void broadcast({ type: 'logins', person: lg.person });
-  await once(`${lg.person}\n${name}`, async () => {
+  // No other request of the sign-in is claimed until it is back in the clear (or stays sealed).
+  await holdSignin(lg.id, () => once(`${lg.person}\n${name}`, async () => {
     const rec = recOf(lg.person, name);
     const si = rec?.cred ? signinOf(lg.person, name) : null;
     const raw = rec?.cred ? opened?.revealed : undefined;
@@ -499,7 +518,7 @@ async function finishUnseal(lg: LoginGrant) {
     } catch (e) {
       console.log(`[connseal] ${lg.person || 'single'}: ${name} not unsealed: ${(e as Error).message}`);
     }
-  });
+  }));
   broadcast({ type: 'logins', person: lg.person });
 }
 

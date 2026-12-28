@@ -97,8 +97,7 @@ final class ConnMintTests: XCTestCase {
         ) { try v.priv.sharedSecretFromKeyAgreement(with: $0) }
         let again = try XCTUnwrap(JSONSerialization.jsonObject(with: opened) as? [String: Any])
         XCTAssertEqual((again["mint"] as? [String: Any])?["refreshToken"] as? String, "RT-2")
-        // Only the mint part changes: the kit writes the new token into the sign-in when it goes back in the clear.
-        XCTAssertEqual((again["logins"] as? [String: Any])?["refreshToken"] as? String, "RT-1")
+        XCTAssertEqual((again["logins"] as? [String: Any])?["refreshToken"] as? String, "RT-2")
 
         // Remint uses the rotated refresh token without resealing again when provider doesn't rotate.
         let held = try XCTUnwrap(res.held)

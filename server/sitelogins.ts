@@ -188,6 +188,9 @@ export type LoginGrant = {
   claimedBy?: string;
   /** When it claimed it: the claim holds the sign-in for CLAIM_LEASE_MS at most (`sweep`). */
   claimedAt?: number;
+  /** The sealed sign-in it was handed at the claim (a hash): a device that answers after the lease still gets its
+   *  rotated sign-in written, when nothing was written since (`lateResealed`). */
+  claimBox?: string;
 };
 
 export const DEFAULT_MINUTES = 120;
@@ -901,7 +904,7 @@ export function sweep(now = Date.now()) {
     } else if (g.mint && g.state === 'approving') {
       // A device that claimed and then went away (closed, offline): the sign-in is free for the next approval.
       if (now - (g.claimedAt ?? g.createdAt) > CLAIM_LEASE_MS) {
-        g.error = 'The device did not finish the approval in time.';
+        g.error = LEASE_ENDED;
         finish(g, 'ended', 'error');
         changed = true;
       }
@@ -1163,7 +1166,7 @@ const signinOf = (g: LoginGrant) => (g.mint ? [`${g.mint.vault}/${g.mint.id}`, .
  *  refresh token is never used twice (#3887). */
 function refreshing(g: LoginGrant): LoginGrant | undefined {
   const mine = signinOf(g);
-  return load().grants.find((x) => x.id !== g.id && x.person === g.person && x.state === 'approving' && signinOf(x).some((k) => mine.includes(k)));
+  return load().grants.find((x) => x.id !== g.id && x.person === g.person && (x.state === 'approving' || writing.has(x.id)) && signinOf(x).some((k) => mine.includes(k)));
 }
 
 /**
@@ -1171,7 +1174,7 @@ function refreshing(g: LoginGrant): LoginGrant | undefined {
  * claims, and answers with the sign-in as it is now (`mint`, this device's boxes): an approval before it may have
  * rotated the refresh token, so the boxes the device was shown can hold one the provider no longer accepts.
  */
-export async function claimMint(person: string, grantId: string, rev: unknown, by: 'phone' | 'mac', who: string, device: string, waitMs = 10_000): Promise<{ grant: LoginGrant; mint: Record<string, unknown> | null }> {
+export async function claimMint(person: string, grantId: string, rev: unknown, by: 'phone' | 'mac', who: string, device: string, waitMs = 10_000): Promise<{ grant: LoginGrant; mint: Record<string, unknown> }> {
   const until = Date.now() + waitMs;
   for (;;) {
     sweep();
@@ -1180,8 +1183,36 @@ export async function claimMint(person: string, grantId: string, rev: unknown, b
     if (!busy || Date.now() >= until) break;
     await untilDone(busy.id, until - Date.now());
   }
+  const g = getLoginGrant(grantId);
+  // A device without a box of its own for this sign-in cannot refresh it: it is not claimed for one.
+  if (g?.person === person && g.mint && g.state === 'pending' && !mintAskOf(g, device)) throw new Error('This device cannot open this sign-in.');
   const grant = claimLogin(person, grantId, rev, by, who);
-  return { grant, mint: mintAskOf(grant, device) };
+  const mint = mintAskOf(grant, device);
+  if (!mint) throw new Error('This device cannot open this sign-in.');
+  const box = boxHash(mint.box);
+  if (grant.claimBox !== box) (grant.claimBox = box), save();
+  return { grant, mint };
+}
+
+const LEASE_ENDED = 'The device did not finish the approval in time.';
+const boxHash = (b: unknown) => createHash('sha256').update(JSON.stringify(b), 'utf8').digest('hex');
+/** connseal.ts writes a rotated sign-in that came after the lease (pwstore.ts cannot be imported here): only when the
+ *  stored sign-in is still the one the device was handed. */
+type LateResealed = (g: LoginGrant, box: Sealed, claimBox: string, hash: (b: unknown) => string) => boolean;
+let lateResealed: LateResealed = () => false;
+export const setLateResealed = (fn: LateResealed) => void (lateResealed = fn);
+
+/** Requests whose sign-in is being written back while they no longer approve ("Fills at once", connseal.ts
+ *  finishUnseal): no other request of it is claimed meanwhile. */
+const writing = new Set<string>();
+export async function holdSignin<T>(grantId: string, fn: () => Promise<T>): Promise<T> {
+  writing.add(grantId);
+  try {
+    return await fn();
+  } finally {
+    writing.delete(grantId);
+    wake(grantId);
+  }
 }
 
 /** What the device answered for a mint request, by request: memory only, taken once (connseal.ts). */
@@ -1556,6 +1587,17 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
     // request stays open for a device that can.
     if (mintBody === undefined) throw new Error(UPDATE_TO_MINT);
     if (g.state === 'pending') throw new Error('Claim the request first.');
+    // The lease ran out while the device refreshed: the provider may have rotated the refresh token already, so its
+    // new sign-in is kept (nothing else of the answer: the approval is over).
+    if (g.state === 'ended' && g.error === LEASE_ENDED && who && g.claimedBy === who && g.claimBox) {
+      let late: Minted | null = null;
+      try {
+        late = readMinted(mintBody);
+      } catch {
+        late = null;
+      }
+      if (late?.resealed && lateResealed(g, late.resealed, g.claimBox, boxHash)) delete g.claimBox, save();
+    }
     if (g.state !== 'approving' || !who || g.claimedBy !== who) throw new Error(g.state === 'approving' ? 'Approved on another device.' : `This request is ${g.state} already.`);
     let m: Minted;
     try {

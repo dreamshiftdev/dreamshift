@@ -138,7 +138,7 @@ enum ApproveActions {
                     return (false, error.localizedDescription)
                 }
                 // The sign-in as it is now: an approval of it just before may have rotated its refresh token.
-                let at = try ConnMint.claimed(shown: mint, fresh: (try? JSONDecoder().decode(ClaimAnswer.self, from: claim))?.mint)
+                let at = try ConnMint.claimed(shown: mint, fresh: try ConnMint.claimAnswer(claim))
                 let minted = try await ConnMint.mintFromAsk(person: page.person, mint: at.mint, vaultToken: at.moved ? (targetToken ?? "") : vaultToken, targetToken: at.moved ? nil : targetToken)
                 if let held = minted.held { await MintHolder.shared.hold(g.id, held, minutes: g.minutes) }
                 body["tokens"] = tokens
