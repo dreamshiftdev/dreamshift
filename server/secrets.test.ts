@@ -399,3 +399,10 @@ test('Dreamshift\'s own services never become secrets; ones an earlier move put 
   assert.ok(!fs.readFileSync(path.join(data, 'passwords', 'ann', `${v.slug}.json`), 'utf8').includes('taskdesk-claude-tokens'), 'gone for good, not archived');
   assert.ok(s.findSecret('ann', 'LINEAR_API_KEY'), 'other secrets stay');
 });
+
+test('a new value drops the check of the value it replaced', () => {
+  s.putSecret('bob', { name: 'OPENROUTER_API_KEY', value: 'old' });
+  s.noteSecretCheck('bob', 'OPENROUTER_API_KEY', 'taskdesk', { ok: false, detail: 'OpenRouter refused it (401)' });
+  s.putSecret('bob', { name: 'OPENROUTER_API_KEY', value: 'new' });
+  assert.equal(s.secretCheckState('bob', 'OPENROUTER_API_KEY'), null);
+});
