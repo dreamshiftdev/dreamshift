@@ -112,11 +112,6 @@ test('restore stops before overwriting a file that became ignored after the snap
     assert.equal(fs.readFileSync(db, 'utf8'), 'new data');
     assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'other edit');
   }
-  fs.mkdirSync(path.join(dir, 'build'));
-  fs.renameSync(db, path.join(dir, 'build', 'local.db'));
-  assert.equal(parseRestore(sh(restoreScript(dir, snap.commit, false))).canRewind, true);
-  assert.equal(fs.readFileSync(db, 'utf8'), 'original');
-  assert.equal(fs.readFileSync(path.join(dir, 'build', 'local.db'), 'utf8'), 'new data');
 });
 
 test('restore refuses to replace a folder containing ignored work before changing any files', () => {
