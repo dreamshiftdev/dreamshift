@@ -34,6 +34,7 @@ import { isHiddenTask } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
 import { onServer } from './people.ts';
 import { doneStands } from '../shared/items/chatitem.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -180,9 +181,7 @@ export const phoneSeen = (person: string | null, now = Date.now()) => now - (loa
 
 // Written whole or not at all: a stop halfway leaves the old list, not half of one.
 function saveDevices(list: Device[]) {
-  const tmp = `${DEVICES_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, DEVICES_FILE);
+  writeFileAtomic(DEVICES_FILE, JSON.stringify(list, null, 2), { mode: 0o600 });
 }
 
 /** A phone tells us its device token (on every start: tokens can change) and whether its notifications are on (its

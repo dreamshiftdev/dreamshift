@@ -38,6 +38,7 @@ import { type Sealed, isSealed } from './sealed.ts';
 import { type Cred, type Grant, approve, deny, end, fail, grantsOf, onGrantChange, renewMinted, setKitAsk, setLinker } from './vault.ts';
 import { type LoginGrant, askRemint, boxFor, computersOf, endLogin, forgetMint, getLoginGrant, holdSignin, holdsSignin, loginGrantsOf, onLoginGrantChange, phoneKeyOf, remintWaiting, requestSecret, retargetMint, setLateResealed, setMintBoxes, takeMinted, takeSecretValues, vaultsOf } from './sitelogins.ts';
 import { setAside } from './setaside.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** Why "Asks you" is not offered to a person without a device (the level form, the level route). */
 export const NO_DEVICE = '“Asks you” keeps the sign-in sealed to your devices: set up the phone app or this computer first (Settings › Passwords and keys › Your devices).';
@@ -62,9 +63,7 @@ function load(): Record<string, Record<string, Rec>> {
   }
 }
 function save(all: Record<string, Record<string, Rec>>) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(`${FILE()}.tmp`, JSON.stringify(all), { mode: 0o600 });
-  fs.renameSync(`${FILE()}.tmp`, FILE());
+  writeFileAtomic(FILE(), JSON.stringify(all), { mode: 0o600 });
 }
 const recOf = (person: string, name: string): Rec | undefined => load()[person]?.[name];
 function setRec(person: string, name: string, rec: Rec | null) {

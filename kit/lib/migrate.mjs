@@ -7,7 +7,8 @@
 // date the next start removes both (only when they are still ours).
 import fs from 'node:fs'
 import path from 'node:path'
-import { BIN, CACHE_DIR, CONFIG_DIR, HOME, KIT, tryRun, writeFileAtomic } from './util.mjs'
+import { BIN, CACHE_DIR, CONFIG_DIR, HOME, KIT, tryRun } from './util.mjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 
 const OLD = 'claude-kit'
 const OLD_ENV = 'CLAUDE_KIT_'
@@ -157,7 +158,7 @@ function rewriteFile(file, kitDir, command = false) {
   }
   const next = command ? text.split(OLD).join('taskdesk') : rewriteText(text, kitDir)
   if (next === text) return false
-  writeFileAtomic(file, next, { mode: fs.statSync(file).mode & 0o777 })
+  writeFileAtomic(file, next)
   return true
 }
 
@@ -212,8 +213,7 @@ function migrateStores(done) {
     }
     const next = renameStore(all)
     if (JSON.stringify(next) === JSON.stringify(all)) continue
-    fs.writeFileSync(`${file}.taskdesk.tmp`, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
-    fs.renameSync(`${file}.taskdesk.tmp`, file)
+    writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
     done.push(`${f}: key services renamed`)
   }
   const checks = path.join(CONFIG_DIR, 'secret-checks.json')

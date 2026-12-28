@@ -9,6 +9,7 @@
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
 // sets them in the app. A session of that person gets the key as a secret through the run-as wrapper (providerSecrets).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -358,10 +359,7 @@ function lastAccountNumber(kind: string, list: Provider[], removing = false): nu
   const file = path.join(DATA_DIR, `last-${kind}-account`);
   const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : 1;
   const last = Math.max(saved, ...accountsOf(kind, list).map((p) => p.id === kind ? 1 : Number(p.id.slice(kind.length + 1))));
-  if (removing && last > saved) {
-    fs.writeFileSync(file + '.tmp', String(last));
-    fs.renameSync(file + '.tmp', file);
-  }
+  if (removing && last > saved) writeFileAtomic(file, String(last));
   return last;
 }
 

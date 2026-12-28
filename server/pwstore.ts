@@ -40,6 +40,7 @@ import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
 import { OWN as KIT_OWN_SERVICES } from '../kit/lib/secrets.mjs';
 import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type Level = 'free' | 'approval' | 'never';
 export const LEVELS: Level[] = ['free', 'approval', 'never'];
@@ -281,11 +282,7 @@ onComputerRemoved((person, publicKey) => {
   }
 });
 function write(person: string, v: StoredVault) {
-  fs.mkdirSync(dirOf(person), { recursive: true, mode: 0o700 });
-  const f = fileOf(person, v.slug);
-  const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(v), { mode: 0o600 });
-  fs.renameSync(tmp, f);
+  writeFileAtomic(fileOf(person, v.slug), JSON.stringify(v), { mode: 0o600, dirMode: 0o700 });
 }
 function mustRead(person: string, slug: unknown): StoredVault {
   const v = typeof slug === 'string' && SLUG.test(slug) ? read(person, slug) : null;

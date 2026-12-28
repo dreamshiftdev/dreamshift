@@ -21,6 +21,7 @@ import { getPlace, isMacPlace, isRemote } from './places.ts';
 import { previewCommand, previewStopCommand } from './prompts.ts';
 import { meshConfig } from './mesh.ts';
 import { createShare, deleteShare, devShareId, listShares, pauseShare, shareDeepLink } from './meshshare.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type DevConfig = {
   name: string;
@@ -167,9 +168,7 @@ function load(): DevEntry[] {
   }
 }
 function save(list: DevEntry[]) {
-  fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-  fs.writeFileSync(FILE() + '.tmp', JSON.stringify(list, null, 2));
-  fs.renameSync(FILE() + '.tmp', FILE());
+  writeFileAtomic(FILE(), JSON.stringify(list, null, 2));
 }
 const put = (e: DevEntry) => save([...load().filter((x) => x.unit !== e.unit), e]);
 const drop = (unit: string) => save(load().filter((x) => x.unit !== unit));

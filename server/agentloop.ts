@@ -21,6 +21,7 @@ import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
 import { endProcess } from './capout.ts';
 import { readSafe } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
@@ -138,10 +139,7 @@ export function loadSession(file: string, id: string): Session {
 }
 
 export function saveSession(file: string, s: Session) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ...s, updatedAt: Date.now() }), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify({ ...s, updatedAt: Date.now() }), { mode: 0o600, dirMode: 0o700 });
 }
 
 /** Takes the turn's message back out of the saved session when no model answered it (it is still the last one): it

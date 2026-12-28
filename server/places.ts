@@ -5,6 +5,7 @@
 // settings.ts asPerson). The runner does not run tasks on other places in multiplayer yet (SSH would go out as the
 // service with its keys), so those lists only matter once it does.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
@@ -87,10 +88,7 @@ function readFile(file = placesFile()): Place[] {
 }
 
 function writeFile(file: string, places: Place[]) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(places, null, 2));
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(places, null, 2));
 }
 
 /** The person's Mac as a place (macplace.ts registers it; server mode only). Without a paired Mac: none. */

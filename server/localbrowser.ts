@@ -21,6 +21,7 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
@@ -122,10 +123,7 @@ function load(): LocalBrowserRoot[] {
 }
 function save(list: LocalBrowserRoot[]) {
   cache = list;
-  fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-  const tmp = `${FILE()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list), { mode: 0o600 });
-  fs.renameSync(tmp, FILE());
+  writeFileAtomic(FILE(), JSON.stringify(list), { mode: 0o600 });
 }
 /** Tests: forget the cached list (another data folder). */
 export function resetLocalBrowser() {

@@ -22,6 +22,7 @@ import { setAside } from './setaside.ts';
 import { findThread, markSent, readInbox, updateThread, type InboxThread } from './inbox.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { cleanRemind, cleanSendAt, cleanZone, dueSends, followUpStep, pruneItems, remindAt, tooLate, undoSecondsOf, type FollowUp, type OutBody, type OutData, type OutItem, type UndoSeconds } from '../web/sendlater.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type { OutItem, FollowUp } from '../web/sendlater.ts';
 
@@ -65,16 +66,7 @@ export function readOut(person: string | null): OutData {
 function save(person: string | null, data: OutData) {
   data.items = pruneItems(data.items, clock());
   const file = fileOf(person);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  const fd = fs.openSync(tmp, 'w', 0o600);
-  try {
-    fs.writeSync(fd, JSON.stringify(data, null, 1));
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(data, null, 1), { mode: 0o600 });
   cache.set(person ?? '', data);
   broadcast({ type: 'inbox', person });
 }

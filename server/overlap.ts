@@ -14,6 +14,7 @@
 // A note reaches a working Claude Code agent at its next tool call (a PostToolUse hook, `takeNotes`), else with its
 // next turn; either way it waits in the saved `Task.notes`. Nothing wakes an idle agent. TASKDESK_OVERLAP=off turns all of it off.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { activity, refOf } from './activity.ts';
 import { getPerson, isMultiplayer } from './people.ts';
@@ -436,9 +437,7 @@ function save(now: number) {
     if (live.length) s.named[id] = live;
     else delete s.named[id];
   }
-  const tmp = `${STATE_FILE()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(s));
-  fs.renameSync(tmp, STATE_FILE());
+  writeFileAtomic(STATE_FILE(), JSON.stringify(s));
 }
 
 /** A pair is told again at most this often (ms). */

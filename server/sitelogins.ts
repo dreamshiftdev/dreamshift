@@ -40,6 +40,7 @@ import { PAUSE_MS, limited, readableVaultError } from './vaulterrors.ts';
 import { readLoginToken, writeLoginToken, deleteLoginToken } from './tokenstore.ts';
 import { pairedComputers } from './macchannel.ts';
 import { computerLabel } from '../web/device.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type Tier = 'free' | 'request' | 'item';
 export type VaultCfg = {
@@ -396,9 +397,7 @@ function save() {
     for (const g of drop) (secrets.delete(g.id), keyValues.delete(g.id));
     s.grants = s.grants.filter((g) => !drop.includes(g));
   }
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FILE + '.tmp', JSON.stringify(s, null, 1), { mode: 0o600 });
-  fs.renameSync(FILE + '.tmp', FILE);
+  writeFileAtomic(FILE, JSON.stringify(s, null, 1), { mode: 0o600 });
 }
 const cfgOf = (person: string): PersonCfg => (load().people[person] ??= { vaults: [] });
 

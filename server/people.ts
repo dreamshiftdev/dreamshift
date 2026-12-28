@@ -6,6 +6,7 @@
 // with a log line, and a file that does not parse at all means multiplayer with nobody in it (every request is
 // refused until the file is fixed).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { clip } from '../shared/text/clip.ts';
@@ -220,16 +221,9 @@ function readPeopleFile(): ({ people: unknown[] } & Record<string, unknown>) | n
   }
 }
 
-/** Writes people.json whole (same mode, moved into place) and reads it again. */
+/** Writes people.json whole (it keeps its mode; a new one is 640) and reads it again. */
 function writePeopleFile(data: Record<string, unknown>): void {
-  let mode = 0o640;
-  try {
-    mode = fs.statSync(PEOPLE_FILE).mode & 0o777;
-  } catch {}
-  const tmp = `${PEOPLE_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode });
-  fs.chmodSync(tmp, mode);
-  fs.renameSync(tmp, PEOPLE_FILE);
+  writeFileAtomic(PEOPLE_FILE, `${JSON.stringify(data, null, 2)}\n`, fs.existsSync(PEOPLE_FILE) ? {} : { mode: 0o640 });
   reloadPeople();
 }
 

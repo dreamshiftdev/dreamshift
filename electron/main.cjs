@@ -20,6 +20,7 @@ const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 const chromeSession = require('./chrome-session.cjs');
 const connect = require('./connect.cjs');
 const thisMachine = require('./thismachine.cjs');
@@ -187,10 +188,8 @@ function readPrefs() {
 function setPref(key, value) {
   const prefs = { ...readPrefs(), [key]: value };
   try {
-    // Through a temp file and a rename, so a crash mid-write never leaves a broken prefs.json.
-    const tmp = `${PREFS_FILE}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(prefs, null, 2));
-    fs.renameSync(tmp, PREFS_FILE);
+    // Whole or not at all, so a crash mid-write never leaves a broken prefs.json.
+    writeFileAtomic(PREFS_FILE, JSON.stringify(prefs, null, 2));
   } catch (err) {
     console.log('[prefs] could not save:', err.message);
   }
@@ -1950,9 +1949,7 @@ const PROGRESS_FILE = path.join(homeDataDir(), 'update-progress.json');
 function writeProgressFile(p) {
   try {
     const keep = Object.fromEntries(['where', 'phase', 'percent', 'received', 'total', 'version', 'message'].filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
-    fs.mkdirSync(path.dirname(PROGRESS_FILE), { recursive: true });
-    fs.writeFileSync(`${PROGRESS_FILE}.tmp`, JSON.stringify({ ...keep, at: Math.round(p.at / 1000) }));
-    fs.renameSync(`${PROGRESS_FILE}.tmp`, PROGRESS_FILE);
+    writeFileAtomic(PROGRESS_FILE, JSON.stringify({ ...keep, at: Math.round(p.at / 1000) }));
   } catch {}
 }
 // Update now asked from the person's phone or the web (server/computerupdate.ts). The Mac app that carries the service:

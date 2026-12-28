@@ -20,6 +20,7 @@ import { computerWord } from './macchannel.ts';
 import { standingBot } from './bots.ts';
 import { clipDots } from '../shared/text/clip.ts';
 import { plainLines } from '../web/headline.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** The first line with text, without Markdown marks (`plainLines` of web/headline.ts, as a folded card and a push: a `*`
  *  or `_` of the text stays, `rm *.tmp` keeps its star), at most `max` characters. */
@@ -159,9 +160,7 @@ function load(): State {
 }
 
 function save() {
-  const tmp = `${STATE_FILE()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(load(), null, 1));
-  fs.renameSync(tmp, STATE_FILE());
+  writeFileAtomic(STATE_FILE(), JSON.stringify(load(), null, 1));
 }
 
 export const pairKey = (a: string, b: string) => [a, b].sort().join(':');

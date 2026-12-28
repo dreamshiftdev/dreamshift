@@ -29,6 +29,7 @@ const { createCipheriv, createDecipheriv, createECDH, createHash, createPublicKe
 const { t: L } = require('./i18n.cjs');
 const connmint = require('./connmint.cjs');
 const { clip } = require('./clip.cjs');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 
 // ---------- sealed boxes and the pairing code (the same as server/sealed.ts and server/macguardsig.ts) ----------
 
@@ -304,16 +305,9 @@ function pickPasswordStore({ env = process.env, argv = process.argv, names }) {
   return null;
 }
 
+/** Windows keeps only the read-only bit of the mode: the user's own profile folder protects it there. */
 function writePrivate(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  try {
-    fs.chmodSync(file, 0o600);
-  } catch {
-    // Windows: the user's own profile folder protects it
-  }
+  writeFileAtomic(file, text, { mode: 0o600 });
 }
 
 /**

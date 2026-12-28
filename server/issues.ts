@@ -9,6 +9,7 @@ import { applyDueFields } from './duefields.ts';
 // issue follows its task: title, Done with report_done or Archive (`syncFromTask`). The old to-do calls (/api/todos,
 // the phone apps) read and write the same issues: "my to-dos" are the issues a person does themselves.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast, eventsLoaded, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
@@ -162,11 +163,7 @@ function adoptSingle(f: File): boolean {
 }
 
 function write(f: File) {
-  const file = FILE();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(f, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(FILE(), JSON.stringify(f, null, 1), { mode: 0o600 });
 }
 
 function save(f: File) {

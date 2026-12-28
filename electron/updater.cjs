@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { homeDataDir } = require('./dreamshift-paths.cjs');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 
 const REPO = 'dreamshiftdev/dreamshift';
 const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
@@ -518,10 +519,8 @@ function refreshInstalledIcon(iconFile, { execPath = process.execPath, exists = 
       have = fsx.readFileSync(target);
     } catch {}
     if (have && Buffer.compare(have, want) === 0) return false;
-    // Through a temp file and a rename, so a crash mid-write never leaves Installed apps a broken icon.
-    const tmp = `${target}.tmp-${process.pid}`;
-    fsx.writeFileSync(tmp, want);
-    fsx.renameSync(tmp, target);
+    // Whole or not at all, so a crash mid-write never leaves Installed apps a broken icon.
+    writeFileAtomic(target, want);
     return true;
   } catch {
     return false;

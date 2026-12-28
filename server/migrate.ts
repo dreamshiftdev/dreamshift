@@ -3,6 +3,7 @@
 // first admin and copies settings.json to that admin's people/<id>/settings.json. Without people.json nothing
 // happens. Safe to run on every start: each step only does what is still missing.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { isMultiplayer, listPeople } from './people.ts';
 import { DATA_DIR, migrateTasks, type Task, type Undo } from './store.ts';
@@ -25,9 +26,7 @@ function readState(): State {
 }
 
 function writeState(state: State) {
-  const tmp = `${STATE_FILE()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
-  fs.renameSync(tmp, STATE_FILE());
+  writeFileAtomic(STATE_FILE(), JSON.stringify(state, null, 2));
 }
 
 /** Copies tasks.json and events/ to backups/<time>/; returns that folder. */

@@ -30,6 +30,7 @@ import { isMultiplayer, listPeople } from './people.ts';
 import { isServer } from './mode.ts';
 import { getProvider } from './providers.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const SCHEMA = 'taskdesk.bug-report/1';
 export const DEFAULT_REPORT_URL = 'https://reports.taskdesk.dev/api/taskdesk-reports';
@@ -404,9 +405,7 @@ export const reportsDir = (dataDir = DATA_DIR) => path.join(dataDir, 'bug-report
 const fileOf = (id: string) => path.join(reportsDir(), `${id.replace(/[^a-z0-9_]/gi, '')}.json`);
 
 export function saveStored(s: Stored) {
-  fs.mkdirSync(reportsDir(), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(`${fileOf(s.id)}.tmp`, JSON.stringify(s), { mode: 0o600 });
-  fs.renameSync(`${fileOf(s.id)}.tmp`, fileOf(s.id));
+  writeFileAtomic(fileOf(s.id), JSON.stringify(s), { mode: 0o600, dirMode: 0o700 });
 }
 export function getStored(id: string): Stored | null {
   try {

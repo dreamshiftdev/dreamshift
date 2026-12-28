@@ -30,6 +30,7 @@ import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
 import { isInside } from './safefile.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -158,10 +159,7 @@ export function readConfig(person: string | null): WaConfig {
 
 function writeConfig(person: string | null, patch: Partial<WaConfig>) {
   const next = { ...readConfig(person), ...patch };
-  fs.mkdirSync(dirOf(person), { recursive: true, mode: 0o700 });
-  const tmp = `${configFile(person)}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, configFile(person));
+  writeFileAtomic(configFile(person), JSON.stringify(next, null, 2), { mode: 0o600, dirMode: 0o700 });
   return next;
 }
 
@@ -351,13 +349,12 @@ export async function status(person: string | null): Promise<WaStatus> {
       c.qrFile = path.join(dir, `${own}${randomBytes(12).toString('hex')}.png`);
     }
     const target = c.qrFile;
-    const tmp = `${target}.${randomBytes(4).toString('hex')}.tmp`;
-    await QRCode.toFile(tmp, c.qr, { errorCorrectionLevel: 'L', margin: 4, width: 480, type: 'png' });
-    // The link may have ended while it was written: then the file must not come back.
+    const png = await QRCode.toBuffer(c.qr, { errorCorrectionLevel: 'L', margin: 4, width: 480, type: 'png' });
+    // The link may have ended while it was drawn: then the file must not come back.
     if (c.qrFile === target) {
-      fs.renameSync(tmp, target);
+      writeFileAtomic(target, png);
       out.qrFile = target;
-    } else fs.rmSync(tmp, { force: true });
+    }
   }
   if (c?.state === 'linking' && c.code) out.code = c.code;
   return out;

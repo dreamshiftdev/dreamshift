@@ -19,9 +19,9 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const path = require('node:path');
 const { clip } = require('./clip.cjs');
 const { isLoopbackName } = require('./thismachine.cjs');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 
 /** Dreamshift Cloud's own address. TASKDESK_CLOUD_URL overrides it for tests and local runs (http only on localhost). */
 const CLOUD_URL = 'https://app.dreamshift.dev';
@@ -214,10 +214,7 @@ function tokenStore({ file, safeStorage, fsx = fs }) {
       mem = token;
       if (!sealed()) return false;
       try {
-        fsx.mkdirSync(path.dirname(file), { recursive: true });
-        const tmp = `${file}.${process.pid}.tmp`;
-        fsx.writeFileSync(tmp, safeStorage.encryptString(token), { mode: 0o600 });
-        fsx.renameSync(tmp, file);
+        writeFileAtomic(file, safeStorage.encryptString(token), { mode: 0o600 });
         return true;
       } catch {
         return false;

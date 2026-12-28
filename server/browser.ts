@@ -52,6 +52,7 @@ import { type FillRequest, type FillResult, fillTab, pickTab } from './loginfill
 import { type CardRequest, type CardResult, fillCardTab } from './cardfill.ts';
 import { CARD_COOLDOWN_MS, CARD_HOLD_MS, cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
 import { homeData } from './datahome.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DATA_DIR = process.env.TASKDESK_DATA ?? homeData();
@@ -3208,9 +3209,7 @@ function macTaskConfigFile(p: Profile, task: { id: string; label?: string }): st
 }
 
 function writePrivate(file: string, text: string) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, text, { mode: 0o600 });
 }
 
 /** chrome-devtools-mcp from this checkout (a dependency), started with node. */

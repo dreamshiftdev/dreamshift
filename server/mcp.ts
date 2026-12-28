@@ -4,6 +4,7 @@
 // count once approved, in ~/.claude.json or in Claude Code's settings files (mcpjsonApproval).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import os from 'node:os';
 import path from 'node:path';
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
@@ -206,11 +207,7 @@ export function renameInRules(r: McpSettings, from: string, to: string): McpSett
 
 export function savePersonRules(person: string, v: unknown): McpSettings {
   const clean = cleanMcp(v);
-  const file = rulesFile(person);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(clean, null, 2));
-  fs.renameSync(tmp, file);
+  writeFileAtomic(rulesFile(person), JSON.stringify(clean, null, 2));
   return clean;
 }
 

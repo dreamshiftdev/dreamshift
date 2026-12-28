@@ -77,6 +77,7 @@ import {
   syncFromEnv,
   writePersonOrder,
 } from './serveraccounts.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 const LIVE = 'Claude Code-credentials';
 const SAVED = 'taskdesk-accounts';
@@ -173,9 +174,7 @@ async function writeItem(service: string, account: string, value: Record<string,
   const text = JSON.stringify(value);
   if (!caps.keychain) {
     if (service !== LIVE) throw new Error('No Keychain in server mode.');
-    fs.mkdirSync(path.dirname(CRED_FILE), { recursive: true });
-    fs.writeFileSync(`${CRED_FILE}.tmp`, text, { mode: 0o600 });
-    fs.renameSync(`${CRED_FILE}.tmp`, CRED_FILE);
+    writeFileAtomic(CRED_FILE, text, { mode: 0o600 });
     return;
   }
   execFileSync('security', ['add-generic-password', '-U', '-s', service, '-a', account, '-X', Buffer.from(text, 'utf8').toString('hex')], { stdio: 'ignore' });
@@ -765,9 +764,7 @@ function localIndex(): LocalIndex {
   return { active, accounts };
 }
 function saveLocalIndex(idx: LocalIndex) {
-  fs.mkdirSync(path.dirname(localFile()), { recursive: true });
-  fs.writeFileSync(`${localFile()}.tmp`, JSON.stringify(idx, null, 2), { mode: 0o600 });
-  fs.renameSync(`${localFile()}.tmp`, localFile());
+  writeFileAtomic(localFile(), JSON.stringify(idx, null, 2), { mode: 0o600 });
 }
 function readLocalToken(email: string): string | null {
   try {

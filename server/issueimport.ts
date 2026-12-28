@@ -8,6 +8,7 @@
 // the server's key, which reads the whole workspace (then only an admin imports); GitHub with the person's own `gh`
 // login, run as them; a CSV file is what the person uploads. People are matched by email, GitHub login or name.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -678,9 +679,7 @@ export function recordRun(person: string | null, source: ImportSource, what: str
   const all = readRuns();
   const k = person ?? '';
   all[k] = [{ source, at: Date.now(), what: what.slice(0, 20), ...r }, ...(all[k] ?? [])].slice(0, KEEP);
-  const tmp = `${RUNS()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
-  fs.renameSync(tmp, RUNS());
+  writeFileAtomic(RUNS(), JSON.stringify(all), { mode: 0o600 });
   return r;
 }
 

@@ -16,6 +16,7 @@
 // the output). A command while the Mac is away waits on its card and runs when the Mac comes back.
 import { type ComputerPlatform, cleanLabel, computerLabel, computerName, normPlatform } from '../web/device.ts';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -110,10 +111,7 @@ function load(): Saved {
   }
 }
 function save(d: Saved) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${FILE}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, FILE);
+  writeFileAtomic(FILE, JSON.stringify(d, null, 2), { mode: 0o600 });
 }
 
 /** All paired Macs of `key`, migrating a legacy single-Mac entry on read. */

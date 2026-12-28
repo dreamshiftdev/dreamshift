@@ -380,7 +380,7 @@ import type { TeammateProposal } from './teammatemsg.ts';
 export type { SiteBlockedProposal } from './siteblock.ts';
 import type { SiteBlockedProposal } from './siteblock.ts';
 import { homeData } from './datahome.ts';
-import { writeAtomic } from './writeatomic.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { urlChar, urlEnd } from '../web/urlfind.ts';
 
 /** The cards of hardsites.ts: a sign-in that waits (risky-login) or a hint (hard-site). */
@@ -597,12 +597,12 @@ function flush(): boolean {
       const key = listsKey(disk.commands);
       // The lists first: a tasks.json on disk never names a list task-commands.json does not have.
       if (key !== commandsKey) {
-        writeAtomic(COMMANDS_FILE, JSON.stringify(disk.commands));
+        writeFileAtomic(COMMANDS_FILE, JSON.stringify(disk.commands));
         commandsKey = key;
         keepOnly(disk.commands);
       }
       // No indent: the file is rewritten after every task change, and the indent was a fifth of its size and time.
-      writeAtomic(TASKS_FILE, disk.data);
+      writeFileAtomic(TASKS_FILE, disk.data);
       disk.done();
       tasksDirty = false;
       noteSave(built - started, performance.now() - built, disk.stringified);
@@ -785,7 +785,7 @@ function rememberOwnSession(id: string) {
   ownSessions = [...ownSessions!, id].slice(-20_000);
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    writeAtomic(OWN_SESSIONS, JSON.stringify(ownSessions));
+    writeFileAtomic(OWN_SESSIONS, JSON.stringify(ownSessions));
   } catch {}
 }
 
@@ -1055,9 +1055,9 @@ function compactEvents(taskId: string, list: ChatEvent[], size: number, patchByt
   const text = list.length ? `${list.map((e) => JSON.stringify(e)).join('\n')}\n` : '';
   if (text.length * 2 > size) return size;
   try {
-    writeAtomic(eventsFile(taskId), text);
+    writeFileAtomic(eventsFile(taskId), text);
   } catch (e) {
-    // The file is as it was and writeAtomic left no half-written copy behind. No retry on every read until the next
+    // The file is as it was and writeFileAtomic left no half-written copy behind. No retry on every read until the next
     // start (a full disk).
     compactFailed.add(taskId);
     console.error(`[store] could not compact the events of ${taskId}: ${(e as Error).message}`);

@@ -8,6 +8,7 @@
 // callers never reach it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import http from 'node:http';
 import { relayStatus } from './relaystatus.ts';
 import net from 'node:net';
@@ -104,11 +105,7 @@ function load(): MeshShare[] {
 
 function save(list: MeshShare[]) {
   cache = list;
-  fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-  const tmp = `${FILE()}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
-  fs.renameSync(tmp, FILE());
+  writeFileAtomic(FILE(), JSON.stringify(list, null, 2), { mode: 0o600 });
 }
 
 /** Ports allowed to be shared: non-privileged TCP ports (1024..65535), never Dreamshift's own ports. */

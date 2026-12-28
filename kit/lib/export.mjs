@@ -18,6 +18,7 @@ import { DEFAULT_PORT, GATEWAY_FILE, LOGINS, loadLogins, validPerson, validPort 
 import os from 'node:os'
 import { getSecret, hasSecret, secretExists, setSecret, setSecrets } from './secrets.mjs'
 import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from './util.mjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 import { mayCall, meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
 import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
@@ -182,8 +183,7 @@ export function importBundle(b, { claude = 'claude', plugins = true } = {}) {
         ok('Google login', `${f.replace(/\.json$/, '')} (kept the server's)`)
         continue
       }
-      fs.writeFileSync(`${dest}.tmp`, content, { mode: 0o600 })
-      fs.renameSync(`${dest}.tmp`, dest)
+      writeFileAtomic(dest, content, { mode: 0o600 })
       ok('Google login', f.replace(/\.json$/, ''))
     }
   }
@@ -807,10 +807,7 @@ export function importFromComputer(b, { git = 'git', home = HOME, now = new Date
         fs.writeFileSync(kept, before, { mode })
         fs.chmodSync(kept, mode)
       }
-      fs.rmSync(`${file}.tmp`, { force: true })
-      fs.writeFileSync(`${file}.tmp`, m.text, { mode, flag: 'wx' })
-      fs.chmodSync(`${file}.tmp`, mode)
-      fs.renameSync(`${file}.tmp`, file)
+      writeFileAtomic(file, m.text, { mode })
       return part('done', kept ? `${count(m.added, 'paragraph')} added under “From ${from}”; the file before is ${kept.replace(home, '~')}` : 'Your rules, plus the server part')
     })
   if (b.git) run('git', () => importGitPart(b.git, { git }))

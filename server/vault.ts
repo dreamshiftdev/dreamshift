@@ -34,6 +34,7 @@ import { readableConnectorError } from './vaulterrors.ts';
 import { setAside } from './setaside.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
 import { microsoftClient } from '../kit/lib/msclient.mjs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type ProviderId = 'microsoft' | 'google';
 export type Mode = 'read' | 'write';
@@ -285,9 +286,7 @@ function save() {
     const old = s.grants.slice(0, -200).filter((g) => g.state === 'pending' || g.state === 'active');
     s.grants = [...old, ...s.grants.slice(-200)];
   }
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FILE + '.tmp', JSON.stringify(s, null, 1), { mode: 0o600 });
-  fs.renameSync(FILE + '.tmp', FILE);
+  writeFileAtomic(FILE, JSON.stringify(s, null, 1), { mode: 0o600 });
 }
 
 const id = (p: string) => `${p}_${randomBytes(6).toString('hex')}`;

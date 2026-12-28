@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -221,14 +222,10 @@ export async function fetchVerified(url, sha256, name = path.basename(new URL(ur
   fs.mkdirSync(dir, { recursive: true });
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  const tmp = `${file}.part-${process.pid}`;
-  fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
-  const got = sha256File(tmp);
-  if (got !== sha256) {
-    fs.rmSync(tmp, { force: true });
-    throw new Error(`${name}: SHA-256 ${got}, expected ${sha256}`);
-  }
-  fs.renameSync(tmp, file);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const got = createHash('sha256').update(buf).digest('hex');
+  if (got !== sha256) throw new Error(`${name}: SHA-256 ${got}, expected ${sha256}`);
+  writeFileAtomic(file, buf);
   return file;
 }
 

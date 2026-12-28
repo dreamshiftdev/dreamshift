@@ -8,7 +8,7 @@
 'use strict';
 
 const fs = require('node:fs');
-const path = require('node:path');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 
 const FIELDS = ['provider', 'id', 'name', 'consoleUrl', 'at', 'ip', 'scriptId', 'scriptDropped'];
 
@@ -33,11 +33,8 @@ function createdList(file) {
     }
   }
   function write(list) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
     if (!list.length) return void fs.rmSync(file, { force: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify(list, null, 2)}\n`, { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    writeFileAtomic(file, `${JSON.stringify(list, null, 2)}\n`, { mode: 0o600 });
   }
   return {
     read,

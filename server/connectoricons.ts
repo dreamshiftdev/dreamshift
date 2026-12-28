@@ -16,6 +16,7 @@ import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { blockedAddress } from './netaddr.ts';
 import { DIST } from './routes/router.ts';
+import { writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
 
 export const ICON_PREFIX = '/connector-icons/';
 export const ICON_MAX = 256 * 1024;
@@ -175,11 +176,8 @@ async function obtain(hash: string, deps: IconDeps): Promise<{ file: string; typ
     run = (async () => {
       try {
         const { type, body } = await fetchIcon(url, deps);
-        await fs.promises.mkdir(ICON_DIR(), { recursive: true });
         const file = path.join(ICON_DIR(), `${hash}.${TYPES[type]}`);
-        const tmp = `${file}.${process.pid}.tmp`;
-        await fs.promises.writeFile(tmp, body);
-        await fs.promises.rename(tmp, file);
+        await writeFileAtomicAsync(file, body);
         return { file, type };
       } catch (e) {
         failedUntil.set(hash, Date.now() + FAILED_MS);

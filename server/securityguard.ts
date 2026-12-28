@@ -19,7 +19,7 @@ import { addEvent, createTask, getEvents, getTask, updateTask, type Task } from 
 import type { Bot } from './bots.ts';
 import { adminOnServer, getPerson } from './people.ts';
 import { botDataDirFor } from './botdatadir.ts';
-import { writeAtomic } from './writeatomic.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const STATE_DIR = process.env.TASKDESK_SECURITY_STATE ?? path.dirname(SECURITY_STATUS);
 /** The root side of Server Security is installed (install-server.sh puts the broker's path unit there). */
@@ -67,7 +67,7 @@ export function readGuardSettings(dir = SECURITY_DIR, now = Date.now()): GuardSe
 }
 
 /** The guard's own files: its folder made, only the service and the admin group read them. */
-const writeGuardFile = (file: string, text: string) => writeAtomic(file, text, { mode: 0o640, dirMode: 0o750 });
+const writeGuardFile = (file: string, text: string) => writeFileAtomic(file, text, { mode: 0o640, dirMode: 0o750 });
 
 /** A settings change from the app: checked fields only, anything else is an error text. Pure. */
 export function settingsPatch(body: Record<string, unknown>, now = Date.now()): Partial<GuardSettings> | string {
