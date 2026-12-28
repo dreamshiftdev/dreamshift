@@ -171,7 +171,7 @@ import { ChatSkeleton, SidebarDrawersSkeleton, SidebarTasksSkeleton } from "./sk
 import { CHAT_STEPS, chatStepsMode, chatStepsOf, type ChatSteps } from "./turnfold.ts";
 import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH, NewBotFolderPopover, NewFolderButton } from "./BotFolders.tsx";
-import { builderPrompt } from "./botdir.ts";
+import { builderPrompt, fixedBotDefault } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { LIST_PAGES, chatOnScreen, parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
@@ -390,12 +390,11 @@ const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
 
 /** Fallback Bot profile for Dreamshift's fixed Bots when GET /api/bots does not list them (e.g. an old assistant chat after /new). */
 function fixedBotFallback(t: Pick<Task, "channel" | "createdAt">): BotStats["bot"] {
+  const def = fixedBotDefault(t.channel ?? "");
   return {
-    name: t.channel === "whatsapp" ? tr("Personal Assistant") : tr("Inbox manager"),
-    face: "g:smile",
-    job: t.channel === "whatsapp"
-      ? tr("Your personal assistant in WhatsApp: travel and bookings, reminders, mails and the daily summary. You talk to it there; it runs there.")
-      : tr("Goes through every new message of your Inbox: archives what your sorting rules say, writes drafts where a reply makes sense, and sums up what you need to know."),
+    name: tr(def.name),
+    face: def.face,
+    job: tr(def.job),
     budget: 0,
     level: 1 as const,
     dir: "",
@@ -3234,6 +3233,7 @@ export function App() {
   const botTask = useMemo(() => {
     if (!task) return null;
     if (!isFixedBot) return task;
+    // The server's (GET /api/bots); until it answers, the same default (task.bot holds only what the person changed).
     const baseBot = fixedBotStats?.bot ?? fixedBotFallback(task);
     return { ...task, bot: { ...baseBot, ...(task.bot ?? {}) } };
   }, [task, isFixedBot, fixedBotStats, tr]);
