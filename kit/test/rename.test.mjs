@@ -54,13 +54,18 @@ test('a sealed connector stays sealed and names its old name for Dreamshift to m
 test('a sealed connector keeps the tool list chats see under its new name; remove takes it and the limit along', () => {
   const store = { dir: process.env.TASKDESK_KIT_HOME }
   const kept = { init: { serverInfo: { name: 'notes' } }, tools: [{ name: 'list_notes' }] }
-  saveConnectors({ notes: { ...remote, level: 'approval', sealed: { at: 1 } } })
+  const leftover = { tools: [{ name: 'of_a_removed_account' }] }
+  saveConnectors({ notes: { ...remote, level: 'approval', sealed: { at: 1 } }, other: remote })
   writeCache(store, 'notes', kept)
+  writeCache(store, 'notes-work', leftover)
+  writeCache(store, 'other-2', leftover)
   setMaxAge('notes', 7)
 
   renameConnector('notes', 'notes-work')
   assert.deepEqual(readCache(store, 'notes-work'), kept)
   assert.equal(readCache(store, 'notes'), null)
+  renameConnector('other', 'other-2')
+  assert.equal(readCache(store, 'other-2'), null, 'a leftover is not its own')
 
   removeConnector('notes-work')
   assert.equal(readCache(store, 'notes-work'), null)
